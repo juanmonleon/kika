@@ -13,17 +13,26 @@ from . import DERIVED, DerivationContext, register
 __all__ = ["matFromTable", "deriveSuite"]
 
 
+#: The neutron's MAT: 100 Z + 25 with Z = 0, ENDF-6's rule for a lightest isotope, and
+#: the one ENDF/B-VIII.1's n-000_n_001 carries. The table has no entry for it.
+NEUTRON_MAT = 25
+
+
 def matFromTable(suite) -> Optional[int]:
     """The ENDF MAT of the target from ENDF-6's assignment table, or ``None``.
 
-    The ground state's MAT, or the isomer table's when the target id carries an
-    ``_e<n>`` suffix. This is the number every library uses for the material,
+    The ground state's MAT, or the isomer table's when the target is an excited
+    level (an ``_e<n>`` id, or a metastable alias of one). This is the number every library uses for the material,
     so it is derived, not assumed; a target the table does not know is refused.
     """
     from kika._constants import ZAID_TO_ENDF_MAT, ZAID_TO_ENDF_MAT_ISOMER
     from kika.nuclear_data.model.pops import zaFromPid
 
     target = str(getattr(suite, "target", "") or "")
+    if target == "n":
+        return NEUTRON_MAT
+    particle = suite.PoPs.get(target) if getattr(suite, "PoPs", None) is not None else None
+    target = str(getattr(particle, "id", None) or target)
     try:
         za = zaFromPid(target)
     except ValueError:

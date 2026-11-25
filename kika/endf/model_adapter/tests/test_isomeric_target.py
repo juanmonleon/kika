@@ -52,6 +52,7 @@ def test_the_header_comes_back_through_gnds(tmp_path):
     for written in (direct, back):
         # ELIS, STA, LIS, LISO
         assert _record(written, 1, 451, 1)[:44] == _record(TAPE, 1, 451, 1)[:44]
+        assert Path(written).read_text().splitlines()[1][66:70] == "9547"
     for mt in (51, 52, 53):
         assert _record(direct, 3, mt, 1) == _record(TAPE, 3, mt, 1)
 
@@ -95,3 +96,11 @@ def test_the_isomer_cascades_come_back_as_read(tmp_path):
         # through GNDS, NS is rebuilt from the level (the tape's counts one more)
         for index in (1, 2):
             assert _record(back, 12, mt, index) == _record(CD115M, 12, mt, index)
+
+
+def test_the_neutron_target_has_a_mat():
+    from types import SimpleNamespace
+
+    from kika.endf.model_adapter.derive.suite import matFromTable
+
+    assert matFromTable(SimpleNamespace(target="n", PoPs=None)) == 25
