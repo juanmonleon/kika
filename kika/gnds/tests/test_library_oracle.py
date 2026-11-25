@@ -115,6 +115,13 @@ EXPECTED: List[Expected] = [
     Expected("xs", r"\w+ MT\d+: energies \(NNDC's nine digits\)",
              "NNDC wrong: the tape states energies to ten digits (Li-7 MT102: 0.1090507741 eV); kika "
              "keeps them, FUDGE writes nine"),
+    Expected("field", r"Reactions MT(19|20|21|38) \| outputChannel\.products\[n#0\]\.multiplicity\.forms: "
+                      r"none in kika, a link to MT18's nu-bar in NNDC",
+             "a fission chance's neutrons: the tape gives nu-bar for MT18 only and kika states none per "
+             "chance; FUDGE links each chance to MT18's"),
+    Expected("field", r"OrphanProducts MT18 \| outputChannel\.Q\.value: MF3's QI in kika, MT18's Q in NNDC",
+             "MT18's photons on an orphan: kika's keeps the tape's MF3 QI; NNDC's file has no QI for "
+             "MT18, so the orphan made on reading it takes MT18's Q"),
     Expected("field", r".*\.href: the same reaction's, labelled by each code its own way",
              "a link into a reaction: kika labels it MT<n>, FUDGE by its process; both name one MT"),
     Expected("field", r".*: only the last value of a histogram, which no interval uses",
@@ -566,6 +573,12 @@ def _sized(check, where, message, a, b):
     """One ``modelDifferences`` message as a Difference, with its relative size where it has one."""
     path, _, rest = message.partition(": ")
     relative = path[1:]
+    if (check == "field" and relative.endswith("multiplicity.forms") and rest == "keys [] != ['eval']"
+            and re.fullmatch(r"reactions/reaction\[MT18\]/outputChannel/products/product\[@label='n'\]/multiplicity",
+                             _hrefByMT(getattr(_resolve(b, relative).get("eval"), "href", ""),
+                                       _FIELD_LABELS[1]).rsplit("/reactionSuite/", 1)[-1])):
+        return Difference(check, f"{where}{_normalisedPath(path)}: none in kika, a link to MT18's "
+                                 f"nu-bar in NNDC")
     if check == "field" and relative.endswith(".href"):
         x, y = _resolve(a, relative), _resolve(b, relative)
         if _hrefByMT(x, _FIELD_LABELS[0]) == _hrefByMT(y, _FIELD_LABELS[1]):
@@ -690,7 +703,21 @@ def fieldDifferences(mine, theirs):
             elif mr.outputChannel is not None:
                 out += _channelDifferences(mr.outputChannel, tr.outputChannel,
                                            f"{where}outputChannel.")
-    return out
+    return [_fissionOrphanQ(d, M, T) for d in out]
+
+
+def _fissionOrphanQ(difference, M, T):
+    """MT18's photon orphan: kika's has MF3's QI, NNDC's (made on read) MT18's Q, which kika's sum has too."""
+    if not difference.key.startswith("OrphanProducts MT18 | outputChannel.Q.value"):
+        return difference
+    q = lambda r: getattr(r.outputChannel.Q, "value", None)  # noqa: E731
+    sums = M.get(("Sums", 18)), T.get(("Sums", 18))
+    orphans = M[("OrphanProducts", 18)], T[("OrphanProducts", 18)]
+    if (all(sums) and len(orphans[1]) == 1 and q(orphans[1][0]) == q(sums[1][0]) == q(sums[0][0])
+            and q(orphans[0][0]) != q(sums[0][0])):
+        return Difference("field", "OrphanProducts MT18 | outputChannel.Q.value: MF3's QI in kika, "
+                                   "MT18's Q in NNDC")
+    return difference
 
 
 def test_other_fields_are_nndcs(tape, suites):
