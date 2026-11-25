@@ -350,6 +350,22 @@ def _byMT(suite):
     return out
 
 
+def _productPid(production):
+    products = production.outputChannel.products.products if production.outputChannel else []
+    return next((q.pid for q in products if q.pid != "photon"), None)
+
+
+def _paired(key, mine, theirs):
+    """``(pairs, kika's unpaired, NNDC's unpaired)``: productions by their product, the rest in order."""
+    if key[0] != "Productions":
+        n = min(len(mine), len(theirs))
+        return list(zip(mine, theirs)), mine[n:], theirs[n:]
+    byPid = {_productPid(t): t for t in theirs}
+    pairs = [(m, byPid[_productPid(m)]) for m in mine if _productPid(m) in byPid]
+    paired = {id(t) for _, t in pairs} | {id(m) for m, _ in pairs}
+    return pairs, [m for m in mine if id(m) not in paired], [t for t in theirs if id(t) not in paired]
+
+
 def _pointwise(form):
     if isinstance(form, ResonancesWithBackground):
         pieces = [_pointwise(region) for region in form.background.regions.values()
@@ -410,10 +426,13 @@ def crossSectionDifferences(mine, theirs):
                                     f"{', on an MT with no cross section' if hostless else ''}"))
     for key in sorted(set(M) & set(T)):
         name = f"{key[0]} MT{key[1]}"
-        if len(M[key]) != len(T[key]):
-            out.append(Difference("xs", f"{name}: {len(M[key])} != {len(T[key])} reactions"))
-            continue
-        for mr, tr in zip(M[key], T[key]):
+        pairs, onlyM, onlyT = _paired(key, M[key], T[key])
+        for extra, side in ((onlyM, "kika"), (onlyT, "NNDC")):
+            for reaction in extra:
+                out.append(Difference("xs", f"{name} {_productPid(reaction) or ''}: only in {side}"
+                                      if key[0] == "Productions" else
+                                      f"{name}: {len(M[key])} != {len(T[key])} reactions"))
+        for mr, tr in pairs:
             mf = mr.crossSection.forms if mr.crossSection else {}
             tf = tr.crossSection.forms if tr.crossSection else {}
             if set(mf) != set(tf):
@@ -788,7 +807,7 @@ def fieldDifferences(mine, theirs):
     _FIELD_LABELS[0].update(labelsM), _FIELD_LABELS[1].update(labelsT)
     for key in sorted(set(M) & set(T)):
         where = f"{key[0]} MT{key[1]} | "
-        for mr, tr in zip(M[key], T[key]):
+        for mr, tr in _paired(key, M[key], T[key])[0]:
             _FIELD_REACTIONS[:] = [mr, tr, theirs]
             out += [_sized("field", where, d, mr, tr)
                     for d in modelDifferences(mr, tr, path="@", ignore=IGNORED_FIELDS
