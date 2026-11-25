@@ -109,6 +109,14 @@ EXPECTED: List[Expected] = [
                       r"\['eval'\]\.function1ds\[i\]\.interpolation: <Interpolation\.linlin: 'lin-lin'> != "
                       r"<Interpolation\.flat: 'flat'>", tapes="n-011_Na_023",
              reason="the tape's histogram region has sigma_g = 0; a zero multiplicity is the same in any law"),
+    Expected("xs", r"\w+ MT\d+: values at a resonance-region edge \(NNDC's nine digits\)",
+             "a point both codes add where the background splits at a region edge (Ru-104 MT2 at "
+             "11120 eV), interpolated in the tape's table: kika keeps the double, FUDGE nine digits"),
+    Expected("xs", r"\w+ MT\d+: energies \(NNDC's nine digits\)",
+             "NNDC wrong: the tape states energies to ten digits (Li-7 MT102: 0.1090507741 eV); kika "
+             "keeps them, FUDGE writes nine"),
+    Expected("field", r".*\.href: the same reaction's, labelled by each code its own way",
+             "a link into a reaction: kika labels it MT<n>, FUDGE by its process; both name one MT"),
     Expected("field", r".*: only the last value of a histogram, which no interval uses",
              "kika keeps the tape's trailing value of a flat table, FUDGE writes 0"),
     Expected("field", r".*: NNDC moved a step or end point by at most 0\.001 eV",
@@ -331,6 +339,9 @@ def _comparePointwise(check, name, mine, theirs):
         return []
     if check == "xs" and np.array_equal(mx, tx) and np.array_equal(_nineDigits(my), ty):
         return [Difference(check, f"{name}: values (NNDC's nine digits)")]
+    if (check == "xs" and np.array_equal(_nineDigits(mx), tx)
+            and (np.array_equal(my, ty) or np.array_equal(_nineDigits(my), ty))):
+        return [Difference(check, f"{name}: energies (NNDC's nine digits)")]
     return [Difference(check, f"{name}: values", max(_relative(mx, tx), _relative(my, ty)))]
 
 
@@ -366,8 +377,26 @@ def crossSectionDifferences(mine, theirs):
                 out.append(Difference("xs", f"{name}: not compared, {type(a).__name__} "
                                             f"against {type(b).__name__}"))
                 continue
-            out += _comparePointwise("xs", name, pa, pb)
+            out += [_atRegionEdges(d, a, pa, pb) for d in _comparePointwise("xs", name, pa, pb)]
     return out
+
+
+def _atRegionEdges(difference, form, mine, theirs):
+    """Nine-digit differences only where the background splits at a resonance-region edge.
+
+    There both codes add a point the tape does not state, interpolated in the
+    tape's table: kika keeps the double, FUDGE writes nine digits.
+    """
+    if not (difference.key.endswith("values (NNDC's nine digits)")
+            and isinstance(form, ResonancesWithBackground)):
+        return difference
+    (mx, my), (_, ty) = (_collapseRepeatedPoints(*mine), _collapseRepeatedPoints(*theirs))
+    edges = {float(e) for r in form.background.regions.values() if r is not None
+             for e in (r.domainMin, r.domainMax)}
+    if all(float(x) in edges for x in mx[my != ty]):
+        return Difference("xs", difference.key.replace(
+            "values", "values at a resonance-region edge"))
+    return difference
 
 
 def test_cross_sections_are_nndcs(tape, suites):
@@ -524,10 +553,24 @@ def _regionsAreNudgedTable(regions, table):
                for f, g in zip(mine, theirs))
 
 
+#: ``(kika's, NNDC's)`` reaction label -> MT while :func:`fieldDifferences` runs.
+_FIELD_LABELS = ({}, {})
+
+
+def _hrefByMT(href, labels):
+    return re.sub(r"(reaction|crossSectionSum|fissionComponent)\[@label='([^']*)'\]",
+                  lambda m: f"{m.group(1)}[MT{labels.get(m.group(2), m.group(2))}]", href)
+
+
 def _sized(check, where, message, a, b):
     """One ``modelDifferences`` message as a Difference, with its relative size where it has one."""
     path, _, rest = message.partition(": ")
     relative = path[1:]
+    if check == "field" and relative.endswith(".href"):
+        x, y = _resolve(a, relative), _resolve(b, relative)
+        if _hrefByMT(x, _FIELD_LABELS[0]) == _hrefByMT(y, _FIELD_LABELS[1]):
+            return Difference(check, f"{where}{_normalisedPath(path)}: the same reaction's, "
+                                     f"labelled by each code its own way")
     if rest == "arrays differ":
         x, y = (np.asarray(_resolve(o, relative), float) for o in (a, b))
         if relative.endswith((".xs", ".ys")) and _zeroAgainstBox(_resolve(a, relative[:-3]),
@@ -630,6 +673,8 @@ def fieldDifferences(mine, theirs):
     out = []
     M, T = _byMT(mine), _byMT(theirs)
     labelsM, labelsT = _labelsToMT(mine), _labelsToMT(theirs)
+    _FIELD_LABELS[0].clear(), _FIELD_LABELS[1].clear()
+    _FIELD_LABELS[0].update(labelsM), _FIELD_LABELS[1].update(labelsT)
     for key in sorted(set(M) & set(T)):
         where = f"{key[0]} MT{key[1]} | "
         for mr, tr in zip(M[key], T[key]):
