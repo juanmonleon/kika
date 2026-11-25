@@ -1313,6 +1313,19 @@ def _resonance_mass(resonances,target_id):
     return None
 
 
+def _region_spins(resonances):
+    """The target spins the regions' own PoPs state (B-VIII.1 Sm-153: 5/2 resolved, 3/2 unresolved)."""
+    sources=[r.formalism for r in resonances.resolved or []]
+    if resonances.unresolved is not None:sources.append(resonances.unresolved.tabulatedWidths)
+    spins=set()
+    for source in sources:
+        local=getattr(source,'PoPs',None)
+        particles=list(local.particles.values()) if local is not None else []
+        if len(particles)==1 and particles[0].spin is not None:
+            spins.add(float(particles[0].spin.convertedTo('hbar').value))
+    return spins
+
+
 def reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',options=None,progress=None,workers=None):
     """Reconstruct a complete supported resonance model suite without mutating it.
 
@@ -1438,6 +1451,8 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
     if context is None and has_resonances:
         try:target=suite.PoPs[suite.target];neutron=suite.PoPs[suite.projectile]
         except KeyError as exc:raise ValueError('supply explicit NeutronContext when model particles are incomplete') from exc
+        if target.spin is None and len(_region_spins(suite.resonances))>1:
+            raise UnsupportedResonanceError('the resonance regions state different target spins; one context spin cannot serve them',category='inconsistent-target-spin')
         if target.mass is None or neutron.mass is None or target.spin is None:
             raise ValueError('supply explicit NeutronContext when model mass/spin are incomplete')
         mass=_resonance_mass(suite.resonances,suite.target) or target.mass
