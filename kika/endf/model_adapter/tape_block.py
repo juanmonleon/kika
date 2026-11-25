@@ -11,7 +11,7 @@ from typing import Dict, List, Optional, Tuple
 from kika.nuclear_data.model.endf_conversion import EndfTapeData
 from kika.nuclear_data.model.provenance import EndfProvenance
 
-from kika.gnds.tape_data import pieces, tables
+from kika.gnds.tape_data import functionTables, pieces, tables
 
 from .derive import DERIVED, provenanceNodes
 
@@ -99,7 +99,8 @@ def _background(suite) -> Dict[str, object]:
 
     ``repeats``: a point a table states several times over, ``[x, y, times]``, which a
     GNDS table holds once. ``absent``: the background regions whose upper edge the
-    GNDS writer adds a point at, where the tape has none."""
+    GNDS writer adds a point at, where the tape has none. ``points``: by :func:`functionTables`
+    path, the repeats and the step edges (:func:`_edges`) of every other table."""
     from kika.nuclear_data.model import resonance_background
     from kika.nuclear_data.model import EVAL_LABEL
 
@@ -118,7 +119,31 @@ def _background(suite) -> Dict[str, object]:
                        if resonance_background.DELETE in flag]
             if regions:
                 absent[path] = regions
-    return {key: value for key, value in (("repeats", repeats), ("absent", absent)) if value}
+    points = {}
+    for path, form in functionTables(suite):
+        entry = {key: value for key, value in (("repeats", _repeats(form)), ("edges", _edges(form)))
+                 if value}
+        if entry:
+            points[path] = entry
+    return {key: value for key, value in (("repeats", repeats), ("absent", absent),
+                                          ("points", points)) if value}
+
+
+def _edges(form) -> list:
+    """``[where, x, y]`` of the point beyond a step at the table's first or last x, which
+    the GNDS writer drops (``encode._stepPieces``)."""
+    from kika.gnds.encode import _stepPieces
+
+    runs = pieces(form)
+    out = []
+    for where, piece in (("first", runs[0]), ("last", runs[-1])) if runs else ():
+        kept = _stepPieces(piece)
+        end = 0 if where == "first" else -1
+        point = [float(piece.xs[end]), float(piece.ys[end])]
+        written = kept[end][:2] if where == "first" else kept[end][-2:]
+        if [float(v) for v in written] != point:
+            out.append([where, *point])
+    return out
 
 
 def _kinematics(suite) -> Dict[str, object]:

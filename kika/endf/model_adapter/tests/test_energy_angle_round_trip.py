@@ -282,6 +282,22 @@ def test_lct_three_on_one_side_of_the_split_comes_back_through_kikas_gnds(tmp_pa
     before = read_endf(tape, mf_numbers=[6]).mf[6].mt[mt]
     after = read_endf(str(tmp_path / "t.endf"), mf_numbers=[6]).mf[6].mt[mt]
     assert before._lct == 3 and after._lct == 3
+    assert str(after) == str(before)
+
+
+@pytest.mark.parametrize("name,mt", [("micro_tl205_mf6", 16), ("micro_ne22_mf8_lmf6", 5)])
+def test_the_points_a_gnds_table_cannot_hold_come_back_through_kikas_gnds(tmp_path, name, mt):
+    """Tl-205's photon spectra end on a step, (E, p) then (E, 0); Ne-22's Ne-21 yield states (30 MeV, y) twice."""
+    import kika
+
+    tape = f"kika/endf/tests/data/{name}.endf"
+    kika.write(kika.read(tape), tmp_path / "t.gnds.xml", format="gnds")
+    kika.write(kika.read(str(tmp_path / "t.gnds.xml")), tmp_path / "t.endf", format="endf")
+
+    def section(path):
+        return [line[:75] for line in open(path) if line[70:72] == " 6" and line[72:75].strip() == str(mt)]
+
+    assert section(tmp_path / "t.endf") == section(tape)
 
 
 @pytest.mark.parametrize("lct,expected", [(1, Frame.lab), (2, Frame.centerOfMass)])

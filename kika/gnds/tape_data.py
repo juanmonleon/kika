@@ -83,8 +83,9 @@ def read(block: ET.Element) -> EndfTapeData:
 
 def applyToModel(suite, data: EndfTapeData, report) -> None:
     """Restore the entries that belong to the model: the LRF=7 particle pairs, the
-    points an MF3 table states several times over and an LRF=3 range's AWRI by l."""
+    table points GNDS holds once or not at all and an LRF=3 range's AWRI by l."""
     _restoreRepeats(suite, data.background.get("repeats") or {}, report)
+    _restorePoints(suite, data.background.get("points") or {}, report)
     _restoreAwriByL(suite, data)
     from kika.nuclear_data.model.resonances.r_matrix import ChannelKinematics, ChannelParticle
 
@@ -129,19 +130,91 @@ def _restoreRepeats(suite, repeats, report) -> None:
     found = {path + suffix: form for path, node in provenanceNodes(suite)
              for suffix, form in tables(node)}
     for path, runs in repeats.items():
+        _insertRepeats(pieces(found[path]) if path in found else [], runs, path, report)
+
+
+def _insertRepeats(candidates, runs, path, report) -> None:
+    for x, y, times in runs:
+        hits = [(piece, np.flatnonzero((piece.xs == x) & (piece.ys == y))) for piece in candidates]
+        present = sum(found.size for _, found in hits)
+        first = next(((piece, found[0]) for piece, found in hits if found.size), None)
+        if first is None:
+            report.lost(f"kika's {TAG} states ({x}, {y}) {times} times in {path}, "
+                        f"whose table has no such point; it is not restored")
+            continue
+        piece, at = first
+        if present < times:
+            piece.xs = np.insert(piece.xs, at, [x] * (times - present))
+            piece.ys = np.insert(piece.ys, at, [y] * (times - present))
+
+
+def _restorePoints(suite, points, report) -> None:
+    """Put back the points the GNDS writer drops from the tables :func:`functionTables` names:
+    a point stated several times over, and the far side of a step at either end."""
+    if not points:
+        return
+    found = dict(functionTables(suite))
+    for path, entry in points.items():
         candidates = pieces(found[path]) if path in found else []
-        for x, y, times in runs:
-            hits = [(piece, np.flatnonzero((piece.xs == x) & (piece.ys == y))) for piece in candidates]
-            present = sum(found.size for _, found in hits)
-            first = next(((piece, found[0]) for piece, found in hits if found.size), None)
-            if first is None:
-                report.lost(f"kika's {TAG} states ({x}, {y}) {times} times in {path}, "
-                            f"whose table has no such point; it is not restored")
+        if not candidates:
+            report.lost(f"kika's {TAG} states points of {path}, which this suite has no "
+                        f"table at; they are not restored")
+            continue
+        _insertRepeats(candidates, entry.get("repeats") or (), path, report)
+        for where, x, y in entry.get("edges") or ():
+            piece = candidates[0] if where == "first" else candidates[-1]
+            at = 0 if where == "first" else piece.xs.size
+            if piece.xs.size and piece.xs[min(at, piece.xs.size - 1)] == x \
+                    and piece.ys[min(at, piece.ys.size - 1)] == y:
                 continue
-            piece, at = first
-            if present < times:
-                piece.xs = np.insert(piece.xs, at, [x] * (times - present))
-                piece.ys = np.insert(piece.ys, at, [y] * (times - present))
+            piece.xs = np.insert(piece.xs, at, x)
+            piece.ys = np.insert(piece.ys, at, y)
+
+
+def functionTables(suite):
+    """``(path, table)`` for each outermost ``XYs1d`` or ``Regions1d`` of *suite*, the
+    :func:`tables` the ``repeats`` entry covers excepted."""
+    import dataclasses
+
+    from kika.nuclear_data.model import Regions1d, XYs1d
+    from kika.nuclear_data.model.provenance import provenanceNodes
+
+    covered = {id(form) for _, node in provenanceNodes(suite) for _, form in tables(node)}
+    seen = set()
+    leaves = (str, bytes, int, float, complex, bool, type(None), np.ndarray, np.generic)
+
+    def named(items):
+        names = [next((v for v in (getattr(item, a, None) for a in ("label", "pid", "id"))
+                       if isinstance(v, str) and v), str(index))
+                 for index, item in enumerate(items)]
+        return [(n if names.count(n) == 1 else str(i), item)
+                for i, (n, item) in enumerate(zip(names, items))]
+
+    def walk(obj, path):
+        if isinstance(obj, leaves) or id(obj) in seen or id(obj) in covered:
+            return
+        seen.add(id(obj))
+        if isinstance(obj, (XYs1d, Regions1d)):
+            yield path, obj
+        elif dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+            for f in dataclasses.fields(obj):
+                if f.name not in ("provenance", "report", "applicationData"):
+                    yield from walk(getattr(obj, f.name), f"{path}.{f.name}")
+        elif isinstance(obj, dict):
+            for key, value in obj.items():
+                yield from walk(value, f"{path}[{key}]")
+        elif isinstance(obj, (list, tuple)) or (hasattr(obj, "__iter__") and hasattr(obj, "__len__")):
+            try:
+                items = list(obj)
+            except Exception:
+                return
+            for name, value in named(items):
+                yield from walk(value, f"{path}[{name}]")
+            extra = getattr(obj, "multiplicitySums", None)
+            if extra is not None:
+                yield from walk(extra, f"{path}.multiplicitySums")
+
+    yield from walk(suite, "suite")
 
 
 def pieces(form) -> list:
