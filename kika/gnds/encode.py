@@ -1089,8 +1089,8 @@ class _SuiteWriter:
           reaction's own photon product instead. ``unspecified`` is then the
           accurate word for its multiplicity too.
 
-        Anything else stays an empty ``<multiplicity/>`` and is reported, the
-        doctrine of :meth:`multiplicity`.
+        Anything else is written ``unspecified`` and reported, the doctrine of
+        :meth:`multiplicity`.
         """
         count = _impliedCount(mt, product.pid)
         if count is not None and domain is None:
@@ -1119,7 +1119,7 @@ class _SuiteWriter:
     @writes("multiplicityForm", "constant1d", "reference", "branching1d",
             "unspecified")
     def multiplicity(self, parent: ET.Element, multiplicity, where: str) -> None:
-        """§17.3, and **one form or an empty node**.
+        """§17.3: every form, or ``unspecified`` when kika has none.
 
         The four functionals go out through :func:`_function` — ``constant1d``
         included. It used to have a branch of its own that rebuilt the node from
@@ -1133,22 +1133,23 @@ class _SuiteWriter:
         and the node came out empty — invalid, in 17 749 places across the
         distribution, for a reason that was never a decision.
 
-        An empty ``<multiplicity/>`` still does not validate — ``gnds.xsd:1626``
-        requires a child — and that is the same judgement the empty
-        ``<distribution/>`` gets: the file announces its own incompleteness
-        rather than asserting a 1 on the evaluator's behalf. What is left in
-        that state is a multiplicity kika genuinely could not read.
+        A multiplicity kika could not read is written ``unspecified``: an empty
+        ``<multiplicity/>`` does not validate (``MultiplicityType``,
+        ``gnds.xsd:1626``, requires a child), and ``unspecified`` states no number
+        on the evaluator's behalf either.
         """
         element = ET.SubElement(parent, "multiplicity")
         if multiplicity is None:
-            self.report.lost(f"{where}: no multiplicity, so <multiplicity> is empty")
+            self.report.lost(f"{where}: no multiplicity, so <multiplicity> is unspecified")
+            _set(ET.SubElement(element, "unspecified"), label="eval")
             return
         forms = list(multiplicity.items())
         if not forms:
             self.report.lost(
                 f"{where}: the multiplicity held no form kika could read, so "
-                f"<multiplicity> is empty rather than filled with a 1"
+                f"<multiplicity> is unspecified rather than filled with a 1"
             )
+            _set(ET.SubElement(element, "unspecified"), label="eval")
             return
         # Every form with its own label, the way `distribution` and
         # `crossSection` are written. §17.3's choice is maxOccurs="unbounded",

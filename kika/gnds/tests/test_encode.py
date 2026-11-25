@@ -354,26 +354,16 @@ def test_the_only_schema_errors_are_the_nodes_phase_7b_will_fill(
     """Every node the writer emits validates, except the ones it leaves empty.
 
     A product whose §18 law kika does not read gets an empty
-    ``<distribution/>``, and one whose §17.3 multiplicity form it does not
-    model gets an empty ``<multiplicity/>``. Both are deliberate and both are
-    invalid, which is the point: the file announces its own incompleteness to
-    any validator rather than asserting, on the evaluator's behalf, that
-    nothing was given. This test says those are the *only* things wrong with
-    the file, so the day the last one lands the count goes to zero and this is
-    what notices.
-
-    **The multiplicity half was not here until ``s36`` was committed**, and its
-    absence was not a decision — no committed fixture carried a ``branching1d``,
-    ``reference`` or ``unspecified`` multiplicity, so a whole second family of
-    deliberate invalidity had never been written by a test. 14 032 + 3 539 + 178
-    occurrences across the distribution say it is not the rare half.
+    ``<distribution/>``: deliberate and invalid, so the file announces its own
+    incompleteness to any validator. A multiplicity kika has no form for is
+    written ``unspecified``, which validates. This test says the empty
+    distributions are the *only* things wrong with the file.
     """
     suite = kika.read(evaluation, covariances=False)
     path, report = _write(suite, tmp_path)
 
     errors = _schemaErrors(path)
     assert all("Element 'distribution': Missing child element" in error
-               or "Element 'multiplicity': Missing child element" in error
                for error in errors), errors
 
     products = [product for reaction in _everyReaction(suite)
@@ -382,11 +372,7 @@ def test_the_only_schema_errors_are_the_nodes_phase_7b_will_fill(
         1 for product in products
         if product.distribution is None or len(product.distribution) == 0
     )
-    withoutMultiplicity = sum(
-        1 for product in products
-        if product.multiplicity is not None and product.multiplicity.form is None
-    )
-    assert len(errors) == withoutDistribution + withoutMultiplicity, errors
+    assert len(errors) == withoutDistribution, errors
 
     if withoutDistribution:
         assert any(str(withoutDistribution) in entry
@@ -1780,3 +1766,17 @@ def test_the_mf35_href_now_resolves_to_something(micro_pfns_tape, tmp_path):
     found = root.find("." + href[len("/reactionSuite"):])
     assert found is not None, f"{href} resolves to nothing"
     assert [child.tag for child in found] == ["uncorrelated"]
+
+
+def test_a_multiplicity_with_no_form_is_written_unspecified(h2_gnds, tmp_path):
+    """``MultiplicityType`` requires a child: no form is ``unspecified``, not an empty node."""
+    from kika.nuclear_data.model import Multiplicity
+
+    suite = kika.read(h2_gnds, covariances=False)
+    product = next(p for r in suite.reactions for p in r.outputChannel.products
+                   if p.pid == "photon" and p.multiplicity is not None)
+    product.multiplicity = Multiplicity()
+    path, report = _write(suite, tmp_path)
+    found = [m for m in ET.parse(path).getroot().iter("multiplicity") if len(m) == 0]
+    assert not found
+    assert any("<multiplicity> is unspecified" in entry for entry in report.losses)
