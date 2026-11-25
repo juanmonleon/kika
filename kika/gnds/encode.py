@@ -1652,11 +1652,13 @@ def writeReactionSuite(suite, format: Optional[str] = None,
         suite,saved=extract(suite)
     from . import processed
 
-    from . import fission_chances
+    from . import fission_chances, gas_production
     fission = fission_chances.lower(suite)
+    gas = gas_production.lower(suite)
     try:
         lowered = processed.lower(suite)
     except BaseException:
+        gas_production.restore(gas, suite)
         fission_chances.restore(fission, suite)
         raise
     from .encode_resonances import AWRI_KEPT, KINEMATICS_KEPT
@@ -1669,6 +1671,7 @@ def writeReactionSuite(suite, format: Optional[str] = None,
         root = writer.write(chooseFormat(suite, format))
     finally:
         processed.restore(lowered, suite)
+        gas_production.restore(gas, suite)
         fission_chances.restore(fission, suite)
         KINEMATICS_KEPT.pop(id(report), None)
         AWRI_KEPT.pop(id(report), None)
