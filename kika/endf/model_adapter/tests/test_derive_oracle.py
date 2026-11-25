@@ -51,8 +51,9 @@ PENDING = {
         "and H-2 MT16's LCT=1, which no frame states because phase space is "
         "centre of mass whatever LCT says (kika's GNDS keeps it as tape data), "
         "and LCT=3 where every product lies on one side of A<=4 (Fe-55 and "
-        "Ne-22 MT5: heavy products only), which states the same frames as "
-        "LCT=1, so the model cannot tell the two apart. "
+        "Ne-22 MT5: heavy products only; Tl-205 MT16: light only), which "
+        "states the same frames as LCT=1 or 2, so the model cannot tell them "
+        "apart (kika's GNDS keeps it as tape data). "
         "A photon spectrum split into lines derives back as FUDGE's "
         "gammasToENDF6_MF6 regroups it: every number ENDF writes is the file's "
         "on Pt-190 MT102; what differs is the record's bookkeeping (the node "
@@ -131,7 +132,7 @@ ONLY_ON = {
                                        "micro_h3_he4_mf6", "micro_p_he3_mf6",
                                        "micro_t_li7_mf6", "micro_u235_mf6",
                                        "micro_u235_photons", "micro_b11_photons",
-                                       "micro_pt190_photons"},
+                                       "micro_pt190_photons", "micro_tl205_mf6"},
     ("FissionEnergyRelease", "headerFields.replaced"): {"micro_u235_fission_energy"},
     ("refused", "no mass for the target 'Fe'"): {"micro_fe_photoatomic", "micro_fe_electrons"},
 }

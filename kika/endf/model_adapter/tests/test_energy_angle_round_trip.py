@@ -270,6 +270,20 @@ def test_phase_space_under_lct_one_comes_back_through_kikas_gnds(tmp_path):
     assert str(after) == str(before)
 
 
+@pytest.mark.parametrize("name,mt", [("micro_fe55_mf8_lmf6_isomer", 5), ("micro_ne22_mf8_lmf6", 5),
+                                     ("micro_tl205_mf6", 16)])
+def test_lct_three_on_one_side_of_the_split_comes_back_through_kikas_gnds(tmp_path, name, mt):
+    """Heavy products only (Fe-55, Ne-22) state LCT=1's frames, light only (Tl-205's n and photon) LCT=2's."""
+    import kika
+
+    tape = f"kika/endf/tests/data/{name}.endf"
+    kika.write(kika.read(tape), tmp_path / "t.gnds.xml", format="gnds")
+    kika.write(kika.read(str(tmp_path / "t.gnds.xml")), tmp_path / "t.endf", format="endf")
+    before = read_endf(tape, mf_numbers=[6]).mf[6].mt[mt]
+    after = read_endf(str(tmp_path / "t.endf"), mf_numbers=[6]).mf[6].mt[mt]
+    assert before._lct == 3 and after._lct == 3
+
+
 @pytest.mark.parametrize("lct,expected", [(1, Frame.lab), (2, Frame.centerOfMass)])
 def test_lct_one_and_two_are_the_whole_sections_answer(lct, expected):
     for zap in (0, 1, 1001, 26056):
