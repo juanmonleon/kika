@@ -181,8 +181,8 @@ def test_dropping_a_state_rebuilds_mf8_and_keeps_what_it_cannot_model(tmp_path):
     assert [s.lfs for s in read_endf(str(out)).mf[10].mt[16].states] == [0]
 
 
-def test_an_lmf6_state_refers_to_the_reactions_product_and_mf8_comes_back(tmp_path):
-    """LMF=6: σ and multiplicity are the reaction's and its product's, as FUDGE's ``m(E)*X``."""
+def test_an_lmf6_state_whose_product_the_reaction_lacks_travels_as_text(tmp_path):
+    """LMF=6 refers to the reaction's product; Co-59 MT17 carries no Co57, so MF8 stays text."""
     text = CO59.read_text().splitlines()
     for k, line in enumerate(text):
         _, mf, mt = parse_endf_id(line) if len(line) >= 75 else (0, 0, 0)
@@ -191,17 +191,9 @@ def test_an_lmf6_state_refers_to_the_reactions_product_and_mf8_comes_back(tmp_pa
     edited = tmp_path / "lmf6.endf"
     edited.write_text("\n".join(text) + "\n")
     suite, report = _decode(edited)
-    reaction = suite.reactionByENDF_MT(17)
-    made = [p for p in suite.productions if p.ENDF_MT == 17]
-    hosted = {p.pid for p in reaction.outputChannel.products}
-    for production in made:
-        product = production.outputChannel.products.products[0]
-        assert product.pid in hosted
-        assert type(production.crossSection["eval"]).__name__ == "Reference"
-        assert product.multiplicity.form.href.endswith(
-            f"product[@label='{product.pid}']/multiplicity")
-    if not made:
-        assert "LMF=6" in _messages(report)
+    assert "Co57" not in {p.pid for p in suite.reactionByENDF_MT(17).outputChannel.products}
+    assert not [p for p in suite.productions if p.ENDF_MT == 17]
+    assert "LMF=6" in _messages(report)
     out, _ = _write(suite, tmp_path)
     assert _sections(out)[(8, 17)] == _sections(edited)[(8, 17)]
 
