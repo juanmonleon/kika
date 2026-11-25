@@ -57,6 +57,18 @@ def test_a_level_qm_off_its_pops_energy_comes_back(zr90_b81_tape, tmp_path):
     assert _sections(tmp_path / "bare.endf", 3)[651][1][0] == -6128786.0
 
 
+@pytest.mark.tape
+def test_a_mat_the_table_does_not_give_comes_back(sr85_b81_tape, tmp_path):
+    """B-VIII.1 numbers Sr-85 3828 (ENDF-6's 3825 + 3 per mass unit), the MAT table Sr-86."""
+    suite = kika.read(str(sr85_b81_tape), covariances=False)
+    kika.write(suite, tmp_path / "out.xml", format="gnds")
+    back = kika.read(tmp_path / "out.xml", covariances=False)
+    assert EndfTapeData.of(back).nodes["suite"]["mat"] == 3828
+    kika.write(back, tmp_path / "back.endf", format="endf")
+    assert {line[66:70] for line in open(tmp_path / "back.endf") if line[70:72].strip() not in ("", "0")} \
+        == {"3828"}
+
+
 def test_the_block_reads_back_what_it_wrote():
     import xml.etree.ElementTree as ET
 
