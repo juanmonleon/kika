@@ -357,6 +357,23 @@ def _withFlags(suite, flags):
 def _writeLinkedPair(suite, path, format, report, writeReactionSuite,
                      writeCovarianceSuite, serialise, sha1, ExternalFile,
                      externalPaths=None):
+    from kika.gnds import fission_chances, gas_production
+
+    # Lowered before the covariance file is written, so its hrefs name GNDS's layout too.
+    fission = fission_chances.lower(suite)
+    gas = gas_production.lower(suite)
+    try:
+        return _writeLoweredPair(suite, path, format, report, writeReactionSuite,
+                                 writeCovarianceSuite, serialise, sha1, ExternalFile,
+                                 externalPaths)
+    finally:
+        gas_production.restore(gas, suite)
+        fission_chances.restore(fission, suite)
+
+
+def _writeLoweredPair(suite, path, format, report, writeReactionSuite,
+                      writeCovarianceSuite, serialise, sha1, ExternalFile,
+                      externalPaths=None):
     covariancePath = None
     flags, radii = [], []
     if suite.covarianceSuite is not None:

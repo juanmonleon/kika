@@ -47,3 +47,13 @@ def raise_(suite) -> None:
         suite.reactions.reactions.insert(position, reaction)
     _rewrite(suite, [(f"/incompleteReactions/reaction[@label='{r.label}']",
                       f"/reactions/reaction[@label='{r.label}']") for r in moved])
+
+
+def raiseCovarianceLinks(suite) -> None:
+    """The covariance suite's links to raised gas productions, once it is attached."""
+    if getattr(suite, "covarianceSuite", None) is None:
+        return
+    _rewrite(suite, [(f"/incompleteReactions/reaction[@label='{r.label}']",
+                      f"/reactions/reaction[@label='{r.label}']")
+                     for r in suite.reactions if r.ENDF_MT in GAS_MTS],
+             roots=[suite.covarianceSuite])

@@ -46,12 +46,14 @@ def _hrefHolders(root):
     return out
 
 
-def _rewrite(suite, replacements: List[Tuple[str, str]], record=None) -> None:
+def _rewrite(suite, replacements: List[Tuple[str, str]], record=None, roots=None) -> None:
     """Each ``(old, new)`` replaces *old* where it is the whole href or followed by ``/``."""
     patterns = [(re.compile(re.escape(old) + r"(?=/|$)"), new) for old, new in replacements]
-    for holder in _hrefHolders([suite.resonances, suite.reactions, suite.sums, suite.fissionComponents,
-                                suite.orphanProducts, suite.productions,
-                                suite.incompleteReactions]):
+    if roots is None:
+        roots = [suite.resonances, suite.reactions, suite.sums, suite.fissionComponents,
+                 suite.orphanProducts, suite.productions, suite.incompleteReactions,
+                 getattr(suite, "covarianceSuite", None)]
+    for holder in _hrefHolders(roots):
         new = holder.href
         for pattern, replacement in patterns:
             new = pattern.sub(replacement, new)
@@ -112,6 +114,25 @@ def restore(lowered: Optional[Lowered], suite) -> None:
     suite.reactions.reactions = lowered.reactions
     suite.sums.reactions = lowered.sums
     suite.fissionComponents.reactions = lowered.components
+
+
+def raiseCovarianceLinks(suite) -> None:
+    """The covariance suite's links to a raised MT18 and its chances, once it is attached."""
+    totals = [s for s in suite.sums if s.ENDF_MT == FISSION_MT]
+    if len(totals) != 1 or getattr(suite, "covarianceSuite", None) is None:
+        return
+    total = totals[0]
+    labels = [_labelOf(add.href) for add in getattr(total, "summands", None) or []]
+    chances = [r for r in suite.reactions if r.label in labels and r.ENDF_MT in CHANCE_MTS]
+    if not chances or any(r.label == total.label for r in suite.reactions):
+        return
+    replacements = [(f"/fissionComponents/fissionComponent[@label='{c.label}']",
+                     f"/reactions/reaction[@label='{c.label}']") for c in chances]
+    # As the ENDF decode links them: MT18's σ in the sum, its products' data under the reaction label.
+    replacements.append((f"/reactions/reaction[@label='{total.label}']/crossSection",
+                         f"/sums/crossSectionSums/crossSectionSum[@label='{total.label}']"
+                         f"/crossSection"))
+    _rewrite(suite, replacements, roots=[suite.covarianceSuite])
 
 
 def raise_(suite) -> None:
