@@ -278,3 +278,32 @@ def test_an_lmf3_state_with_no_mf3_is_a_loss_that_leaves_the_cross_sections_alon
     suite = kika.read(str(path), covariances=False)
     assert any("LMF=3" in m and "no MF3 cross section" in m for m in suite.report.losses)
     assert suite.report.isCleanFor("cross-sections")
+
+
+def test_an_mf6_isomer_is_the_mf8_level_it_counts(tmp_path):
+    """ENDF/B-VIII.1 Fe-55 cut to MT5's Fe52 products: MF6 LIP=1 is MF8's LFS=10 (6.958 MeV).
+
+    The product and its production are the level, aliased as the first isomer, and both
+    MF6 (LIP=1) and MF8 come back as read, through the model and through kika's GNDS.
+    """
+    tape = DATA / "micro_fe55_mf8_lmf6_isomer.endf"
+    suite, _ = _decode(tape)
+    products = {p.pid for p in suite.reactionByENDF_MT(5).outputChannel.products}
+    assert {"Fe52", "Fe52_e10"} <= products and "Fe52_e1" not in products
+    assert sorted(_productPids(suite)) == ["Fe52", "Fe52_e10"]
+    assert suite.PoPs.aliases["Fe52_m1"].pid == "Fe52_e10"
+    out, _ = _write(suite, tmp_path)
+    assert _sections(out, (6, 8)) == _sections(tape, (6, 8))
+    gnds = tmp_path / "fe55.gnds.xml"
+    kika.write(suite, gnds, format="gnds")
+    back = kika.read(str(gnds))
+    assert back.PoPs.aliases["Fe52_m1"].pid == "Fe52_e10"
+    again, _ = _write(back, tmp_path, "from_gnds.endf")
+    lips = sorted(int(line[22:33]) for line in Path(again).read_text().splitlines()
+                  if len(line) >= 75 and parse_endf_id(line)[1:] == (6, 5) and line[:11].strip()
+                  in ("2.605200+4", "26052.0000"))
+    assert lips == [0, 1]
+
+
+def _productPids(suite):
+    return [p.outputChannel.products.products[0].pid for p in suite.productions]

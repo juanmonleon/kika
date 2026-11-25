@@ -378,7 +378,34 @@ def _whyNotModelled(suite, section, mf, mt) -> Optional[str]:
     return None
 
 
-def _fromMf6(suite, index: _Mf8Section, mt: int, state) -> bool:
+def _isomerOfState(suite, index: _Mf8Section, reaction, state, levels):
+    """MF6's product for an excited *state*: its LIP counts isomers, MF8's LFS levels.
+
+    The k-th excited state of a nuclide in MF8 (by LFS) is MF6's product with LIP = k
+    (Fe-55 MT5: Fe52 LIP=1 is LFS=10). It is renamed to the level, as FUDGE names it.
+    """
+    from .residuals import _nameAsLevel
+
+    excited = sorted(s.lfs for s in index.states if s.zap == state.zap and s.lfs > 0)
+    lip = excited.index(state.lfs) + 1
+    matches = [p for p in reaction.outputChannel.products.products
+               if p.pid == pidFromZA(state.zap, lip)]
+    if len(matches) != 1:
+        return None
+    pid = pidFromZA(state.zap, state.lfs)
+    old = matches[0].pid
+    _nameAsLevel(suite, matches[0], pid, reaction)
+    stillUsed = any(p.pid == old for r in suite.reactions for p in r.outputChannel.products)
+    particle = suite.PoPs.particles.pop(old, None) if not stillUsed else None
+    if particle is not None and pid not in suite.PoPs.particles:
+        particle.id, particle.nuclearLevel = pid, int(state.lfs)
+        suite.PoPs.add(particle)
+    _addNuclide(suite, pid, state.zap, state.lfs, state.elfs)
+    levels.setdefault(state.zap, {})[state.lfs] = pid
+    return matches[0]
+
+
+def _fromMf6(suite, index: _Mf8Section, mt: int, state, levels) -> bool:
     """An ``LMF=6`` state as a production whose σ and multiplicity refer to the reaction's.
 
     The reaction must carry exactly one product of the state's id; False leaves the
@@ -391,6 +418,9 @@ def _fromMf6(suite, index: _Mf8Section, mt: int, state) -> bool:
     reaction, path = host
     pid = pidFromZA(state.zap, state.lfs)
     matches = [p for p in reaction.outputChannel.products.products if p.pid == pid]
+    if not matches and state.lfs > 0 and state.zap >= 1000:
+        renamed = _isomerOfState(suite, index, reaction, state, levels)
+        matches = [renamed] if renamed is not None else []
     if len(matches) != 1 or matches[0].multiplicity is None:
         return False
     multiplicity = Multiplicity(form=Reference(
@@ -420,7 +450,7 @@ def _fromMf8(suite, index: _Mf8Section, mt: int, modelled, levels, report) -> No
                         f"MF{state.lmf}, which does not model it; MF8 is kept as read",
                         unaffectedScopes=("cross-sections",))
             continue
-        if state.lmf == LMF_MF6 and _fromMf6(suite, index, mt, state):
+        if state.lmf == LMF_MF6 and _fromMf6(suite, index, mt, state, levels):
             modelled.add(key)
             continue
         if state.lmf != LMF_MF3 or state.zap < 1000:

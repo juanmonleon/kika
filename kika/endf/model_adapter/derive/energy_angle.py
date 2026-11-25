@@ -353,6 +353,11 @@ def mf6Fields(reaction, context, report) -> Optional[dict]:
                         f"MF6/MT{mt} is not written")
             return None
         za, lip = _zap(product.pid)
+        # MF6's LIP counts isomers: a level a metastable alias names (Fe52_e10 as Fe52_m1) is LIP=1
+        alias = next((a for a in getattr(context.suite.PoPs, "aliases", {}).values()
+                      if a.pid == product.pid), None)
+        if alias is not None:
+            lip = int(alias.metaStableIndex)
         # FUDGE's rule (gndsToENDF6.toENDF6_MF6): a level reaction's MT already
         # says which level the residual is left in, so LIP is 0 there.
         if 50 <= mt <= 91 or 600 <= mt <= 850:
