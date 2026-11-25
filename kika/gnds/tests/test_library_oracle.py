@@ -112,6 +112,9 @@ EXPECTED: List[Expected] = [
     Expected("xs", r"\w+ MT\d+: values at a resonance-region edge \(NNDC's nine digits\)",
              "a point both codes add where the background splits at a region edge (Ru-104 MT2 at "
              "11120 eV), interpolated in the tape's table: kika keeps the double, FUDGE nine digits"),
+    Expected("xs", r"OrphanProducts MT\d+: only in kika, on an MT with no cross section",
+             "NNDC wrong: MF13 photons on an MT with no MF3 (N-14 MT28 and MT32); kika keeps them with "
+             "the section's own sigma_g, as NJOY does, FUDGE drops them"),
     Expected("xs", r"\w+ MT\d+: energies \(NNDC's nine digits\)",
              "NNDC wrong: the tape states energies to ten digits (Li-7 MT102: 0.1090507741 eV); kika "
              "keeps them, FUDGE writes nine"),
@@ -135,7 +138,7 @@ EXPECTED: List[Expected] = [
              "a step in outgoing energy: kika keeps it as two regions, FUDGE moves the point by 1e-6 eV"),
     Expected("field", r"Reactions MT\d+ \| outputChannel\.(products\[[^\]]+\]\.outputChannel\.)?"
                       r"products\[photon#\d+\]\.(multiplicity\.forms\['eval'\]\.ys|distribution\.forms"
-                      r"\['eval'\]\.energy\.function1ds\[i\]\.ys): arrays differ", bound=5e-15,
+                      r"\['eval'\]\.energy(\.function1ds\[i\])+\.ys): arrays differ", bound=5e-15,
              reason="photon yields and normalised spectra are computed doubles; FUDGE writes them at 15 "
                     "significant digits, at most 5e-15 off (Pb-207 MT16: kika's equal the tape's decode)"),
     Expected("field", r".*delayedNeutrons\[i\]\.label: '#' != '#'",
@@ -157,9 +160,11 @@ EXPECTED: List[Expected] = [
     Expected("field", r"Reactions MT\d+ \| outputChannel\.products\[[^\]]+\]\.distribution\.forms\['eval'\]"
                       r"\.energy\.mass\.value: # != #", bound=2.1e-10,
              reason="phase-space mass APSX * m_n: kika's m_n is CODATA's 1.00866491595 u, FUDGE's differs"),
-    Expected("field", r"Productions MT\d+ \| outputChannel\.products\[[^\]]+\]\.multiplicity\.forms\['eval'\]"
-                      r"\.domain(Min|Max)_: # != #", bound=3e12, tapes="n-025_Mn_055|n-040_Zr_090|n-092_U_235",
-             reason="kika states the MF10 table's domain (Mn-55 MT30: 29.4-60 MeV); FUDGE the reaction's, or 1e-5-20 MeV"),
+    Expected("field", r"Productions MT\d+ \| outputChannel\.(products\[[^\]]+\]\.multiplicity\.forms\['eval'\]"
+                      r"\.domain(Min|Max)_|Q\.domain(Min|Max)): the production's own domain in kika, its reaction's or the "
+                      r"projectile's in NNDC",
+             "a constant yield and the Q: kika states them on the production's table (Mn-55 MT30: 29.4-60 MeV), FUDGE "
+             "on the reaction's domain or the projectile's"),
     Expected("field", r"Reactions MT\d+ \| outputChannel\.products\[n#0\]\.distribution\.forms\['eval'\]"
                       r"\.energy\.weighted\[i\]\.weight\.label: None != 'weight'",
              "a form label FUDGE writes and kika omits"),
@@ -364,7 +369,12 @@ def crossSectionDifferences(mine, theirs):
     out = []
     M, T = _byMT(mine), _byMT(theirs)
     for key in sorted(set(M) ^ set(T)):
-        out.append(Difference("xs", f"{key[0]} MT{key[1]}: only in {'kika' if key in M else 'NNDC'}"))
+        hostless = (key in M and key[0] == "OrphanProducts"
+                    and not any(k[1] == key[1] for k in M if k != key)
+                    and not any(isinstance(r.crossSection.forms.get("eval"), Reference) for r in M[key]))
+        out.append(Difference("xs", f"{key[0]} MT{key[1]}: only in "
+                                    f"{'kika' if key in M else 'NNDC'}"
+                                    f"{', on an MT with no cross section' if hostless else ''}"))
     for key in sorted(set(M) & set(T)):
         name = f"{key[0]} MT{key[1]}"
         if len(M[key]) != len(T[key]):
@@ -567,6 +577,25 @@ def _regionsAreNudgedTable(regions, table):
 _FIELD_LABELS = ({}, {})
 
 
+#: ``[kika's reaction, NNDC's reaction, NNDC's suite]`` being compared by :func:`fieldDifferences`.
+_FIELD_REACTIONS: list = [None, None, None]
+
+
+def _productionDomain(path, x, y):
+    """kika: the production's own table (MF10's sigma, else MF9's yield); NNDC: its reaction's, the projectile's or FUDGE's default."""
+    mine, theirs, suite = _FIELD_REACTIONS
+    end = "Min" if re.search(r"Min_?$", path) else "Max"
+    table = mine.crossSection.get("eval")
+    if isinstance(table, Reference):
+        table = mine.outputChannel.products.products[0].multiplicity.form
+    own = getattr(table, f"domain{end}", None)
+    host = suite.reactionByENDF_MT(theirs.ENDF_MT) if theirs.ENDF_MT is not None else None
+    stated = [getattr(host.crossSection.get("eval"), f"domain{end}", None)] if host else []
+    domain = getattr(suite.styles.evaluatedFor("eval"), "projectileEnergyDomain", None)
+    stated += [getattr(domain, end.lower(), None), {"Min": 1e-5, "Max": 2e7}[end]]
+    return x == own and y in stated
+
+
 def _hrefByMT(href, labels):
     return re.sub(r"(reaction|crossSectionSum|fissionComponent)\[@label='([^']*)'\]",
                   lambda m: f"{m.group(1)}[MT{labels.get(m.group(2), m.group(2))}]", href)
@@ -626,6 +655,13 @@ def _sized(check, where, message, a, b):
         if np.all(np.asarray(table.ys, float) == float(constant.constant)):
             return Difference(check, f"{where}{_normalisedPath(path)}: a constant XYs1d against "
                                      f"Constant1d, same value")
+    if (check == "field" and where.startswith("Productions MT")
+            and re.search(r"(multiplicity\.forms\['eval'\]\.domain(Min|Max)_|^\.Q\.domain(Min|Max))$",
+                          relative)):
+        x, y = _resolve(a, relative), _resolve(b, relative)
+        if _productionDomain(relative, x, y):
+            return Difference(check, f"{where}{_normalisedPath(path)}: the production's own domain in "
+                                     f"kika, its reaction's or the projectile's in NNDC")
     numbers = re.fullmatch(r"(\S+) != (\S+)", rest)
     if numbers and all(re.fullmatch(r"[-+]?[\d.]+(e[-+]?\d+)?", v) for v in numbers.groups()):
         x, y = (float(v) for v in numbers.groups())
@@ -697,6 +733,7 @@ def fieldDifferences(mine, theirs):
     for key in sorted(set(M) & set(T)):
         where = f"{key[0]} MT{key[1]} | "
         for mr, tr in zip(M[key], T[key]):
+            _FIELD_REACTIONS[:] = [mr, tr, theirs]
             out += [_sized("field", where, d, mr, tr)
                     for d in modelDifferences(mr, tr, path="@", ignore=IGNORED_FIELDS
                                               + ("outputChannel", "id", "summands"))]
