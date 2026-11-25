@@ -123,6 +123,11 @@ EXPECTED: List[Expected] = [
     Expected("xs", r"OrphanProducts MT\d+: only in kika, on an MT with no cross section",
              "NNDC wrong: MF13 photons on an MT with no MF3 (N-14 MT28 and MT32); kika keeps them with "
              "the section's own sigma_g, as NJOY does, FUDGE drops them"),
+    *(Expected(check, r"OrphanProducts MT\d+: MF13 with no MF3, the tape's sigma_g in kika, m times an "
+                      r"MT\d+ sum in NNDC",
+               "MF13 on an MT with no MF3 (Mo-92 MT3): kika's orphan states the tape's sigma_g with the "
+               "lines' sigma_k/sigma_g, FUDGE builds the MT sum the tape does not state and divides by it; "
+               "proven per line on the tape (mf13WithoutMf3)") for check in ("xs", "field")),
     Expected("xs", r"\w+ MT\d+: energies \(NNDC's nine digits\)",
              "NNDC wrong: the tape states energies to ten digits (Li-7 MT102: 0.1090507741 eV); kika "
              "keeps them, FUDGE writes nine"),
@@ -471,8 +476,94 @@ def _atRegionEdges(difference, form, mine, theirs):
     return difference
 
 
-def test_cross_sections_are_nndcs(tape, suites):
-    _assertExplained(tape, crossSectionDifferences(*suites))
+def test_cross_sections_are_nndcs(tape, paths, suites):
+    _assertExplained(tape, mf13WithoutMf3(paths[0], *suites, crossSectionDifferences(*suites)))
+
+
+#: How closely NNDC's multiplicity times the MT3 sum FUDGE builds gives back the tape's sigma_g.
+MF13_SUM_BOUND = 6e-3
+
+
+def _photonEnergy(product):
+    return float(getattr(product.distribution.forms["eval"].energy, "value", 0.0) or 0.0)
+
+
+def _at(form, energies):
+    x, y = _pointwise(form)
+    return np.interp(energies, x, y)
+
+
+def _formByHref(suite, href):
+    label = re.search(r"\[@label='([^']*)'\]", href).group(1)
+    return next((r.crossSection.forms.get("eval") for container in (suite.sums, suite.reactions)
+                 for r in container if r.label == label), None)
+
+
+def _mf13WithoutMf3Proven(endf, mine, theirs):
+    """The MTs whose MF13 has no MF3 where both files give the tape's sigma_g back per line.
+
+    kika's orphan has the tape's sigma_g as its cross section, so m*sigma is MF13's table
+    exactly; NNDC's refers to a sum over the MT FUDGE builds, and m times that sum is MF13's
+    table within MF13_SUM_BOUND. Lines are paired by energy; steps are not compared.
+    """
+    from kika.endf.read_endf import read_endf
+
+    tape = read_endf(str(endf))
+    if 13 not in tape.mf:
+        return set()
+    proven = set()
+    for mt, section in tape.mf[13].mt.items():
+        if 3 in tape.mf and mt in tape.mf[3].mt:
+            continue
+        a = [o for o in mine.orphanProducts if o.ENDF_MT == mt]
+        b = [o for o in theirs.orphanProducts if o.ENDF_MT == mt]
+        if len(a) != 1 or len(b) != 1:
+            continue
+        sigmaA, reference = a[0].crossSection.forms.get("eval"), b[0].crossSection.forms.get("eval")
+        if isinstance(sigmaA, Reference) or not isinstance(reference, Reference):
+            continue
+        sigmaB = _formByHref(theirs, reference.href)
+        lines = sorted(section.photons, key=lambda line: line.eg)
+        sides = [sorted((p for p in o.outputChannel.products if p.pid == "photon"), key=_photonEnergy)
+                 for o in (a[0], b[0])]
+        if (sigmaB is None or _pointwise(sigmaA) is None or _pointwise(sigmaB) is None
+                or any(len(side) != len(lines) for side in sides)):
+            continue
+        ok = True
+        for k, line in enumerate(lines):
+            e, y = np.asarray(line.x, float), np.asarray(line.y, float)
+            single = np.r_[e[1:] != e[:-1], True] & np.r_[True, e[1:] != e[:-1]]
+            for sigma, products, bound in ((sigmaA, sides[0], 1e-12), (sigmaB, sides[1], MF13_SUM_BOUND)):
+                multiplicity = _pointwise(products[k].multiplicity.forms["eval"])
+                if multiplicity is None or _photonEnergy(products[k]) != line.eg:
+                    ok = False
+                    break
+                inside = single & (e >= multiplicity[0][0]) & (e <= multiplicity[0][-1])
+                product = np.interp(e[inside], *multiplicity) * _at(sigma, e[inside])
+                ok = ok and np.all(np.abs(product - y[inside]) <= bound * np.abs(y[inside]) + 1e-300)
+            if not ok:
+                break
+        if ok:
+            proven.add(mt)
+    return proven
+
+
+def mf13WithoutMf3(endf, mine, theirs, differences):
+    """*differences* with those of a proven MF13-without-MF3 MT as one entry each; distributions are not proven."""
+    proven = _mf13WithoutMf3Proven(endf, mine, theirs)
+    out = []
+    for difference in differences:
+        mt = next((m for m in proven if re.match(rf"(OrphanProducts MT{m}( \||:)|Sums MT{m}: only in NNDC)",
+                                                difference.key)
+                   and ".distribution." not in difference.key), None)
+        if mt is None:
+            out.append(difference)
+            continue
+        replaced = Difference(difference.check, f"OrphanProducts MT{mt}: MF13 with no MF3, the tape's "
+                                                f"sigma_g in kika, m times an MT{mt} sum in NNDC")
+        if replaced not in out:
+            out.append(replaced)
+    return out
 
 
 def _resonanceRows(form):
@@ -838,8 +929,8 @@ def _fissionOrphanQ(difference, M, T):
     return difference
 
 
-def test_other_fields_are_nndcs(tape, suites):
-    _assertExplained(tape, fieldDifferences(*suites))
+def test_other_fields_are_nndcs(tape, paths, suites):
+    _assertExplained(tape, mf13WithoutMf3(paths[0], *suites, fieldDifferences(*suites)))
 
 
 def _components(form):

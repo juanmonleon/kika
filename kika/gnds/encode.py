@@ -819,8 +819,10 @@ class _SuiteWriter:
         writeDoubleDifferentialCrossSection(
             element, getattr(reaction, "doubleDifferentialCrossSection", None),
             self.report, f"{reaction.label!r}")
+        # An orphan's own σ is MF13's σγ, to which the resonances add nothing.
         self.crossSection(element, reaction.crossSection,
                           f"{reaction.label!r}", reaction.ENDF_MT,
+                          None if parent.tag == "orphanProducts" else
                           f"/reactionSuite/{parent.tag}/{tag}[@label='{reaction.label}']")
         self.outputChannel(element, reaction.outputChannel,
                            f"{reaction.label!r}", reaction.ENDF_MT,
