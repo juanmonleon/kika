@@ -200,9 +200,10 @@ class _SuiteReader:
         sums = root.find("sums")
         if sums is not None:
             suite.sums = self.readSums(sums, f"{path}/sums")
-        from . import fission_chances, gas_production
+        from . import fission_chances, fission_production, gas_production
         fission_chances.raise_(suite)
         gas_production.raise_(suite)
+        fission_production.raise_(suite)
 
         applicationData = root.find("applicationData")
         if applicationData is not None:

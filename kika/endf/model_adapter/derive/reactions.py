@@ -335,15 +335,6 @@ def _regionsAsFudgeWrites(form) -> list:
     return pairs
 
 
-def _incompleteFissionHead(suite) -> dict:
-    """MF10/MT18's head for a fission with no products (``IZAP=-1``), as the decoder keeps it."""
-    target = getattr(suite, "target", None)
-    particle = suite.PoPs.get(target) if suite.PoPs is not None and target else None
-    lis = int(getattr(particle, "nuclearLevel", 0) or 0)
-    # Every such section of ENDF/B-VIII.1 (W-182 to Po-208) states QM = 2e8 eV and QI = 0.
-    return {"order": 0, "lis": lis, "l2": 0, "n2": 0, "qi": 0.0, "lfs": 0}
-
-
 def deriveReaction(reaction, path, context: DerivationContext, report):
     """MF3's provenance for one reaction or cross-section sum."""
     from kika.nuclear_data.model import CrossSectionSum, EVAL_LABEL, EndfProvenance
@@ -357,8 +348,6 @@ def deriveReaction(reaction, path, context: DerivationContext, report):
     # MT28/32) has no MF3 section of its own: no LR and no MF3 regions, as one
     # read from the tape carries none.
     orphan = any(reaction is o for o in context.suite.orphanProducts)
-    # An incomplete fission (MF10/MT18 IZAP=-1, Os-191) has no MF3 either: no LR.
-    incomplete = any(reaction is r for r in context.suite.incompleteReactions)
     regions = []
     if orphan:
         lr = None
@@ -368,10 +357,6 @@ def deriveReaction(reaction, path, context: DerivationContext, report):
                    else form.toEndfRegions()[2])
 
     header = {"qi": qi} if qi != q else {}
-    if incomplete:
-        lr = None
-        if mt == 18:
-            header["mf10"] = _incompleteFissionHead(context.suite)
     joins = _backgroundJoins(reaction, context)
     if joins:
         header["backgroundJoins"] = joins

@@ -89,9 +89,9 @@ def productionHref(mt: int, pid: str) -> str:
     return f"/reactionSuite/productions/production[@label='{productionLabel(mt, pid)}']/crossSection"
 
 
-def incompleteFissionHref() -> str:
-    """xPath to the cross section of the incomplete fission an MF10/MT18 ``IZAP=-1`` state is."""
-    return "/reactionSuite/incompleteReactions/reaction[@label='MT18']/crossSection"
+def fissionProductionHref() -> str:
+    """xPath to the cross section of the fission production an MF10/MT18 ``IZAP=-1`` state is."""
+    return "/reactionSuite/productions/production[@label='MT18']/crossSection"
 
 
 def angularDistributionHref(mt: int) -> str:
@@ -1083,7 +1083,7 @@ def decodeMF40MT(mf40mt, report: Optional[ConversionReport] = None,
             report.lost(f"MF40/MT{mt} LFS={lfs}: IZAP={int(state.izap)} is not a nuclide, so the "
                         f"state has no production in the model to be the covariance of; not read")
             continue
-        rowHref = (incompleteFissionHref() if int(state.izap) == IZAP_FISSION
+        rowHref = (fissionProductionHref() if int(state.izap) == IZAP_FISSION
                    else productionHref(mt, pidFromZA(int(state.izap), lfs)))
         if mf10mt is not None and mf10mt.get_state(int(state.izap), lfs) is None:
             report.warn(f"MF40/MT{mt} LFS={lfs}: MF10/MT{mt} has no state IZAP={int(state.izap)} "
@@ -1130,7 +1130,7 @@ def decodeMF40MT(mf40mt, report: Optional[ConversionReport] = None,
                 label=f"MF40-MT{mt}-LFS{lfs}" + ("" if same else f"-MT{mt1}-LFS{lfs1}"),
                 rowData=DataLink(href=rowHref, ENDF_MFMT=f"40/{mt}"),
                 columnData=(None if same else DataLink(
-                    href=(incompleteFissionHref() if columnIzap == IZAP_FISSION
+                    href=(fissionProductionHref() if columnIzap == IZAP_FISSION
                           else productionHref(mt1, pidFromZA(columnIzap, lfs1))),
                     ENDF_MFMT=f"40/{mt1}")),
                 form=_storedAs(_matrixForm(covmat.matrices[0], grid, covmat.is_relative[0]),
@@ -1158,21 +1158,15 @@ def _derivedMF40Header(suite, section, mt: int) -> Optional[dict]:
     from GNDS): QM, QI, IZAP and LFS as the MF10 state is written, XMF1 = 10."""
     import re
 
-    from .productions import _classify, _incompleteFissionState
+    from .productions import _classify
 
     def state(link):
-        match = re.search(r"/reactionSuite/(productions/production|incompleteReactions/reaction)"
-                          r"\[@label='([^']+)'\]", getattr(link, "href", "") or "")
+        match = re.search(r"/reactionSuite/productions/production\[@label='([^']+)'\]",
+                          getattr(link, "href", "") or "")
         if match is None:
             return None
-        container = (suite.productions if match.group(1).startswith("productions")
-                     else suite.incompleteReactions)
-        node = next((r for r in container if r.label == match.group(2)), None)
-        if node is None:
-            return None
-        if container is suite.incompleteReactions:
-            return _incompleteFissionState(node)
-        return _classify(suite, node, ConversionReport())
+        node = next((r for r in suite.productions if r.label == match.group(1)), None)
+        return None if node is None else _classify(suite, node, ConversionReport())
 
     row = state(section.rowData)
     column = row if section.columnData is None else state(section.columnData)

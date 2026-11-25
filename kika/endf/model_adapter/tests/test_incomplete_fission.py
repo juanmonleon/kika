@@ -1,7 +1,8 @@
 """MF10/MT18 with one state IZAP=-1: ENDF/B-VIII.1 Os-191 cut to MF8/MF10/MF40 MT18.
 
-The state is fission as a whole, with no product, and is GNDS's incompleteReactions
-fission; MF40/MT18 is its covariance.
+The state is fission as a whole, with no product: a production with no product in kika's
+model, so processing sees what MF8-10 state, and GNDS's incompleteReactions fission in a
+GNDS file, as FUDGE writes it. MF40/MT18 is its covariance.
 """
 from pathlib import Path
 
@@ -30,14 +31,29 @@ def _number(field):
     return float(field)
 
 
-def test_the_state_is_an_incomplete_fission():
+def test_the_state_is_a_production_with_no_product():
     suite = kika.read(str(TAPE), covariances=True)
-    (fission,) = suite.incompleteReactions
-    assert (fission.ENDF_MT, fission.id.fissionGenre) == (18, "total")
-    assert fission.outputChannel.Q.value == 2e8
-    assert not any(r.ENDF_MT == 18 for r in suite.productions)
+    assert len(suite.incompleteReactions) == 0
+    (fission,) = [r for r in suite.productions if r.ENDF_MT == 18]
+    assert (fission.id.fissionGenre, fission.outputChannel.genre) == ("total", "production")
+    assert fission.outputChannel.Q.value == 2e8 and not fission.outputChannel.products
     (section,) = suite.covarianceSuite.covarianceSections
-    assert section.rowData.href == "/reactionSuite/incompleteReactions/reaction[@label='MT18']/crossSection"
+    assert section.rowData.href == "/reactionSuite/productions/production[@label='MT18']/crossSection"
+
+
+def test_gnds_states_it_as_an_incomplete_fission(tmp_path):
+    suite = kika.read(str(TAPE), covariances=True)
+    kika.write(suite, tmp_path / "os.gnds.xml", format="gnds")
+    text = (tmp_path / "os.gnds.xml").read_text(encoding="utf-8")
+    incomplete = text[text.index("<incompleteReactions>"):]
+    assert incomplete[:incomplete.index("</incompleteReactions>")].count('<reaction label="MT18" ENDF_MT="18"') == 1
+    covariances = "".join(p.read_text(encoding="utf-8") for p in tmp_path.rglob("*covar*.xml"))
+    assert "/incompleteReactions/reaction[@label='MT18']/crossSection" in covariances
+    assert [r.ENDF_MT for r in suite.productions if r.ENDF_MT == 18] == [18]
+    back = kika.read(str(tmp_path / "os.gnds.xml"), covariances=True)
+    assert len(back.incompleteReactions) == 0 and [r.label for r in back.productions if r.ENDF_MT == 18] == ["MT18"]
+    (section,) = back.covarianceSuite.covarianceSections
+    assert section.rowData.href.endswith("/productions/production[@label='MT18']/crossSection")
 
 
 @pytest.mark.parametrize("through", ["endf", "gnds"])

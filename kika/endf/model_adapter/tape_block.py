@@ -62,8 +62,10 @@ def collect(suite) -> Optional[EndfTapeData]:
         fields = nodes[path].provenance.headerFields
         kept = data.nodes.setdefault(path, {}).setdefault("headerFields", {})
         kept.update({key: fields[key] for key in KEYS[kind] if key in fields})
+    from .productions import isFissionProduction
+
     for path, node in nodes.items():
-        if any(node is r for r in suite.incompleteReactions):
+        if any(node is r for r in suite.productions) and isFissionProduction(node):
             provenance = node.provenance
             fields = (getattr(provenance, "headerFields", None) or {}).get("mf10")
             if fields and isinstance(provenance, EndfProvenance):

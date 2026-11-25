@@ -34,10 +34,12 @@ def deriveProduction(production, path: str, context: DerivationContext, report) 
     from kika.nuclear_data.model.functions.simple import Constant1d
 
     from ..photons import _tab1Of
-    from ..productions import _levelOf, _mergedRegions
+    from ..productions import _levelOf, _mergedRegions, isFissionProduction
 
     if production.ENDF_MT is None:
         return None
+    if isFissionProduction(production):
+        return _deriveFission(production, context)
     products = [p for p in production.outputChannel.products if p.pid != "photon"]
     sigma = production.crossSection.get(EVAL_LABEL)
     if len(products) != 1 or sigma is None or products[0].multiplicity is None:
@@ -69,6 +71,28 @@ def deriveProduction(production, path: str, context: DerivationContext, report) 
                           awr=context.awr, qm=qm,
                           interpolationRegions=[tuple(pair) for pair in regions],
                           headerFields=header)
+
+
+def _deriveFission(production, context: DerivationContext):
+    """MF10/MT18's ``IZAP=-1`` state: QM is the production's Q, the head as the decoder keeps it."""
+    from kika.nuclear_data.model import EVAL_LABEL, EndfProvenance
+
+    from ..photons import _tab1Of
+    from ..productions import _mergedRegions
+
+    sigma = production.crossSection.get(EVAL_LABEL)
+    if sigma is None:
+        return None
+    target = getattr(context.suite, "target", None)
+    particle = context.suite.PoPs.get(target) if context.suite.PoPs is not None and target else None
+    lis = int(getattr(particle, "nuclearLevel", 0) or 0)
+    q = getattr(production.outputChannel.Q, "value", None)
+    # Every such section of ENDF/B-VIII.1 (W-182 to Po-208) states QM = 2e8 eV and QI = 0.
+    return EndfProvenance(sourceFormat=DERIVED, mat=context.mat, za=context.za, awr=context.awr,
+                          qm=None if q is None else float(q),
+                          interpolationRegions=[tuple(p) for p in _mergedRegions(_tab1Of(sigma)[0])],
+                          headerFields={"mf10": {"order": 0, "lis": lis, "l2": 0, "n2": 0,
+                                                 "qi": 0.0, "lfs": 0}})
 
 
 def _kindOf(production) -> Optional[str]:

@@ -43,8 +43,9 @@ holding a cross section and an output channel with the one product made.
 What stays unmodelled, and is said per occurrence: ``LMF=6`` states (the
 multiplicity lives in MF6) and MF9/MF10 states whose ``IZAP`` is not a nuclide
 (beside other states); both travel as the file's text. An MF10/MT18 whose one
-state is ``IZAP=-1`` (B-VIII.1 Os-191, Po-210: fission, no products) is the
-``incompleteReactions`` fission FUDGE makes of it.
+state is ``IZAP=-1`` (B-VIII.1 Os-191, Po-210: fission, no products) is a production
+with no product, :func:`isFissionProduction`; GNDS states it as an ``incompleteReactions``
+fission, as FUDGE writes it (``kika.gnds.fission_production``).
 A GNDS production whose cross section and multiplicity are both references
 (FUDGE's ``m(E)*X`` for an MT5 product) is written back as its ``LMF=6`` state.
 """
@@ -293,7 +294,7 @@ def attachProductions(suite, endf, report: Optional[ConversionReport] = None) ->
             if section is None:
                 continue
             if _isIncompleteFission(section, mf, mt):
-                suite.incompleteReactions.append(_incompleteFission(section))
+                suite.productions.append(_fissionProduction(section))
                 modelled.add((int(section.states[0].izap), int(section.states[0].lfs)))
                 continue
             why = _whyNotModelled(suite, section, mf, mt)
@@ -376,14 +377,21 @@ def _reportLevelDisagreements(suite, stated, report) -> None:
 IZAP_FISSION = -1
 
 
+def isFissionProduction(reaction) -> bool:
+    """The production an MF10/MT18 ``IZAP=-1`` state is: fission, with no product."""
+    return (getattr(reaction, "ENDF_MT", None) == 18
+            and getattr(reaction.outputChannel, "genre", None) == "production"
+            and not [p for p in reaction.outputChannel.products if p.pid != "photon"])
+
+
 def _isIncompleteFission(section, mf: int, mt: int) -> bool:
     """MF10/MT18 with its one state ``IZAP=-1``: a fission cross section with no products."""
     return (mf == 10 and mt == 18 and len(section.states) == 1
             and int(section.states[0].izap) == IZAP_FISSION)
 
 
-def _incompleteFission(section) -> Reaction:
-    """MF10/MT18 ``IZAP=-1`` as GNDS's ``incompleteReactions`` fission, as FUDGE reads it.
+def _fissionProduction(section) -> Reaction:
+    """MF10/MT18 ``IZAP=-1`` as a production with no product.
 
     The Q is the state's QM, the fission Q (B-VIII.1 Os-191: QM = 2e8, QI = 0);
     QI, LFS and the section's head fields stay in the provenance.
@@ -396,7 +404,7 @@ def _incompleteFission(section) -> Reaction:
     domain = _domainOf(table)
     reaction = Reaction(
         id=ReactionId(label="MT18", ENDF_MT=18, fissionGenre="total"),
-        outputChannel=OutputChannel(genre="NBody",
+        outputChannel=OutputChannel(genre="production",
                                     Q=Q(value=float(state.qm), unit="eV",
                                         domainMin=domain[0], domainMax=domain[1])),
         provenance=EndfProvenance(
@@ -409,8 +417,8 @@ def _incompleteFission(section) -> Reaction:
     return reaction
 
 
-def _incompleteFissionState(reaction) -> Optional[_State]:
-    """The MF10/MT18 ``IZAP=-1`` state of an incomplete fission reaction."""
+def _fissionState(reaction) -> Optional[_State]:
+    """The MF10/MT18 ``IZAP=-1`` state of a fission production."""
     form = reaction.crossSection.get(EVAL_LABEL) if hasattr(reaction.crossSection, "get") else None
     if reaction.ENDF_MT != 18 or form is None or isinstance(form, Reference):
         return None
@@ -607,6 +615,8 @@ def _tableWithKeptRegions(function, kept) -> Tuple[List[Tuple[int, int]], List[f
 
 
 def _classify(suite, production, report) -> Optional[_State]:
+    if isFissionProduction(production):
+        return _fissionState(production)
     mt = production.ENDF_MT
     products = [p for p in production.outputChannel.products if p.pid != "photon"]
     if mt is None or len(products) != 1:
@@ -773,10 +783,6 @@ def encodeProductionSections(suite, mat: Optional[int] = None,
     byMt: Dict[int, List[_State]] = {}
     for production in suite.productions:
         state = _classify(suite, production, report)
-        if state is not None:
-            byMt.setdefault(state.mt, []).append(state)
-    for reaction in suite.incompleteReactions:
-        state = _incompleteFissionState(reaction)
         if state is not None:
             byMt.setdefault(state.mt, []).append(state)
 
