@@ -245,6 +245,31 @@ def test_lct_three_splits_the_frame_on_the_product_mass():
     assert frames["C12"] is Frame.lab
 
 
+def test_phase_space_is_centre_of_mass_whatever_lct_says():
+    """H-2's MT16 states LAW=6 under LCT=1; NJOY's ACER also writes its TYR as centre of mass."""
+    endf = read_endf("kika/endf/tests/data/micro_h2_mf6.endf", mf_numbers=[6])
+    section = endf.mf[6].mt[16]
+    assert section._lct == 1 and {p.law for p in section.products} == {6}
+    _encoded, entries, _provenance, _report = _roundTrip(section, 16)
+    assert {pid for _label, pid, _m, _d in entries} == {"n", "H1"}
+    for _label, _pid, _multiplicity, distribution in entries:
+        assert distribution.productFrame is Frame.centerOfMass
+        assert distribution.angular.productFrame is Frame.centerOfMass
+
+
+def test_phase_space_under_lct_one_comes_back_through_kikas_gnds(tmp_path):
+    """The frames no longer state the tape's LCT=1, so kika's GNDS keeps it for the way back."""
+    import kika
+
+    tape = "kika/endf/tests/data/micro_h2_mf6.endf"
+    kika.write(kika.read(tape), tmp_path / "h2.gnds.xml", format="gnds")
+    kika.write(kika.read(str(tmp_path / "h2.gnds.xml")), tmp_path / "h2.endf", format="endf")
+    before = read_endf(tape, mf_numbers=[6]).mf[6].mt[16]
+    after = read_endf(str(tmp_path / "h2.endf"), mf_numbers=[6]).mf[6].mt[16]
+    assert after._lct == 1
+    assert str(after) == str(before)
+
+
 @pytest.mark.parametrize("lct,expected", [(1, Frame.lab), (2, Frame.centerOfMass)])
 def test_lct_one_and_two_are_the_whole_sections_answer(lct, expected):
     for zap in (0, 1, 1001, 26056):

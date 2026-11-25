@@ -552,7 +552,8 @@ def _distributionOf(product, index: int, mt: int, frame: Frame,
         return form, modelled, report
 
     if law == 6:
-        return _phaseSpace(product.law_data, frame), True, report
+        # ENDF-6 §6.2.7 states phase space in the centre of mass whatever LCT says
+        return _phaseSpace(product.law_data, Frame.centerOfMass), True, report
 
     if law == 7:
         return _labAngleEnergy(product.law_data, index, mt, frame, report)
