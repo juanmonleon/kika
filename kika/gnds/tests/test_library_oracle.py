@@ -115,6 +115,9 @@ EXPECTED: List[Expected] = [
     Expected("xs", r"\w+ MT\d+: energies \(NNDC's nine digits\)",
              "NNDC wrong: the tape states energies to ten digits (Li-7 MT102: 0.1090507741 eV); kika "
              "keeps them, FUDGE writes nine"),
+    Expected("field", r".*\.forms: none in kika, unspecified in NNDC",
+             "a quantity the tape does not state (MF1/455 without MF5/455: the families' yields and "
+             "spectra): kika writes no form, FUDGE an unspecified one"),
     Expected("field", r"Reactions MT(19|20|21|38) \| outputChannel\.products\[n#0\]\.multiplicity\.forms: "
                       r"none in kika, a link to MT18's nu-bar in NNDC",
              "a fission chance's neutrons: the tape gives nu-bar for MT18 only and kika states none per "
@@ -573,6 +576,9 @@ def _sized(check, where, message, a, b):
     """One ``modelDifferences`` message as a Difference, with its relative size where it has one."""
     path, _, rest = message.partition(": ")
     relative = path[1:]
+    if (check == "field" and relative.endswith(".forms") and rest == "keys [] != ['eval']"
+            and type(_resolve(b, relative).get("eval")).__name__.startswith("Unspecified")):
+        return Difference(check, f"{where}{_normalisedPath(path)}: none in kika, unspecified in NNDC")
     if (check == "field" and relative.endswith("multiplicity.forms") and rest == "keys [] != ['eval']"
             and re.fullmatch(r"reactions/reaction\[MT18\]/outputChannel/products/product\[@label='n'\]/multiplicity",
                              _hrefByMT(getattr(_resolve(b, relative).get("eval"), "href", ""),
