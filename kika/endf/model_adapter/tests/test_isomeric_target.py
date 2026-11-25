@@ -90,6 +90,7 @@ def test_the_isomer_cascades_come_back_as_read(tmp_path):
     kika.write(suite, gnds, format="gnds")
     back = tmp_path / "back.endf"
     kika.write(kika.read(str(gnds)), back, format="endf")
+    assert back.read_text().splitlines()[1][66:70] == "4853"
     for mt in (51, 52, 55):
         for index in range(3):
             assert _record(direct, 12, mt, index) == _record(CD115M, 12, mt, index)
