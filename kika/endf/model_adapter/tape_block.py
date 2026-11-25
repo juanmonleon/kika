@@ -154,7 +154,8 @@ def _mf6Awps(suite, nodes) -> Dict[str, Dict[int, float]]:
 
 
 def _mf6Lcts(nodes) -> Dict[str, int]:
-    """MF6's LCT by reaction path, where its LAW=6 products leave the other frames unable to state it."""
+    """MF6's LCT by reaction path, where its products' frames state another: LCT=3 with every
+    product on one side of A<=4, or a LAW=6 product, whose phase space states no frame."""
     from .derive.energy_angle import lctOf
     from .energy_angle import frameForProduct
 
@@ -166,8 +167,6 @@ def _mf6Lcts(nodes) -> Dict[str, int]:
         if not isinstance(mf6, dict) or "lct" not in mf6:
             continue
         products = mf6.get("products", ())
-        if not any(int(p.get("law", 0)) == 6 for p in products):
-            continue
         lct = int(mf6["lct"])
         frames = [(int(p["zap"]) % 1000 <= 4, frameForProduct(lct, int(p["zap"])))
                   for p in products if int(p.get("law", 0)) != 6]
