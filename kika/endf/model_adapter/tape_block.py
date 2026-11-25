@@ -60,6 +60,15 @@ def collect(suite) -> Optional[EndfTapeData]:
         fields = nodes[path].provenance.headerFields
         kept = data.nodes.setdefault(path, {}).setdefault("headerFields", {})
         kept.update({key: fields[key] for key in KEYS[kind] if key in fields})
+    for path, node in nodes.items():
+        if any(node is r for r in suite.incompleteReactions):
+            provenance = node.provenance
+            fields = (getattr(provenance, "headerFields", None) or {}).get("mf10")
+            if fields and isinstance(provenance, EndfProvenance):
+                entry = data.nodes.setdefault(path, {})
+                entry.setdefault("headerFields", {})["mf10"] = fields
+                entry["qm"] = provenance.qm
+                entry["interpolationRegions"] = [list(p) for p in provenance.interpolationRegions or ()]
     data.mf32 = _mf32(suite)
     data.kinematics = _kinematics(suite)
     data.background = _background(suite)

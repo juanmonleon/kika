@@ -42,7 +42,9 @@ holding a cross section and an output channel with the one product made.
 
 What stays unmodelled, and is said per occurrence: ``LMF=6`` states (the
 multiplicity lives in MF6) and MF9/MF10 states whose ``IZAP`` is not a nuclide
-(JENDL-5's sub-actinide fission, ``ZAP=-1``); both travel as the file's text.
+(beside other states); both travel as the file's text. An MF10/MT18 whose one
+state is ``IZAP=-1`` (B-VIII.1 Os-191, Po-210: fission, no products) is the
+``incompleteReactions`` fission FUDGE makes of it.
 A GNDS production whose cross section and multiplicity are both references
 (FUDGE's ``m(E)*X`` for an MT5 product) is written back as its ``LMF=6`` state.
 """
@@ -290,6 +292,10 @@ def attachProductions(suite, endf, report: Optional[ConversionReport] = None) ->
             section = files.get(mf, {}).get(mt)
             if section is None:
                 continue
+            if _isIncompleteFission(section, mf, mt):
+                suite.incompleteReactions.append(_incompleteFission(section))
+                modelled.add((int(section.states[0].izap), int(section.states[0].lfs)))
+                continue
             why = _whyNotModelled(suite, section, mf, mt)
             if why is not None:
                 _keep(suite, ACTIVATION_VERBATIM_KEY, f"{mf}/{mt}", _sectionLines(section))
@@ -364,6 +370,60 @@ def _reportLevelDisagreements(suite, stated, report) -> None:
             f"keeps {keeps}. An ENDF tape written from this suite keeps each state's "
             f"QM; through GNDS every QM is rebuilt from the PoPs energy",
             unaffectedScopes=("cross-sections",))
+
+
+#: The ``IZAP`` of an MF10 state that is no nuclide but fission as a whole.
+IZAP_FISSION = -1
+
+
+def _isIncompleteFission(section, mf: int, mt: int) -> bool:
+    """MF10/MT18 with its one state ``IZAP=-1``: a fission cross section with no products."""
+    return (mf == 10 and mt == 18 and len(section.states) == 1
+            and int(section.states[0].izap) == IZAP_FISSION)
+
+
+def _incompleteFission(section) -> Reaction:
+    """MF10/MT18 ``IZAP=-1`` as GNDS's ``incompleteReactions`` fission, as FUDGE reads it.
+
+    The Q is the state's QM, the fission Q (B-VIII.1 Os-191: QM = 2e8, QI = 0);
+    QI, LFS and the section's head fields stay in the provenance.
+    """
+    state = section.states[0]
+    table = _function1d(state.interp, state.x, state.y, axes=crossSectionAxes())
+    table.label = EVAL_LABEL
+    if hasattr(table, "index"):
+        table.index = None
+    domain = _domainOf(table)
+    reaction = Reaction(
+        id=ReactionId(label="MT18", ENDF_MT=18, fissionGenre="total"),
+        outputChannel=OutputChannel(genre="NBody",
+                                    Q=Q(value=float(state.qm), unit="eV",
+                                        domainMin=domain[0], domainMax=domain[1])),
+        provenance=EndfProvenance(
+            mat=section._mat, awr=section._awr, za=section.zaid, qm=float(state.qm),
+            interpolationRegions=list(state.interp),
+            headerFields={"mf10": {"order": 0, "lis": section._lis, "l2": section._l2,
+                                   "n2": section._n2, "pad": _pad(section),
+                                   "qi": float(state.qi), "lfs": int(state.lfs)}}))
+    reaction.crossSection[EVAL_LABEL] = table
+    return reaction
+
+
+def _incompleteFissionState(reaction) -> Optional[_State]:
+    """The MF10/MT18 ``IZAP=-1`` state of an incomplete fission reaction."""
+    form = reaction.crossSection.get(EVAL_LABEL) if hasattr(reaction.crossSection, "get") else None
+    if reaction.ENDF_MT != 18 or form is None or isinstance(form, Reference):
+        return None
+    provenance = getattr(reaction, "provenance", None)
+    fields = (getattr(provenance, "headerFields", None) or {}).get("mf10") or {}
+    q = getattr(reaction.outputChannel.Q, "value", None)
+    q = float(q) if q is not None else 0.0
+    qm = getattr(provenance, "qm", None) if fields else None
+    kept = getattr(provenance, "interpolationRegions", None) if fields else None
+    return _State(production=reaction, mt=18, lmf=LMF_MF10, izap=IZAP_FISSION,
+                  lfs=int(fields.get("lfs", 0)), qi=float(fields.get("qi", q)),
+                  qm=float(qm) if qm is not None else q, order=(0, 0, IZAP_FISSION * 1000),
+                  table=_tableWithKeptRegions(form, kept), fields=fields)
 
 
 def _whyNotModelled(suite, section, mf, mt) -> Optional[str]:
@@ -680,7 +740,10 @@ def _mf8For(suite, mt: int, states: List[_State], kept: Optional[List[str]], opa
         if old is not None and old.lmf == state.lmf:
             blocks.append(old.lines)
             continue
-        _, energy = _levelOf(suite, pidFromZA(state.izap, state.lfs))
+        if state.izap == IZAP_FISSION:
+            energy = state.qm - state.qi
+        else:
+            _, energy = _levelOf(suite, pidFromZA(state.izap, state.lfs))
         line, _ = emit_cont(float(state.izap), energy, state.lmf, state.lfs, 0, 0, mat, 8, mt, 0)
         blocks.append([line])
     if index is not None:
@@ -710,6 +773,10 @@ def encodeProductionSections(suite, mat: Optional[int] = None,
     byMt: Dict[int, List[_State]] = {}
     for production in suite.productions:
         state = _classify(suite, production, report)
+        if state is not None:
+            byMt.setdefault(state.mt, []).append(state)
+    for reaction in suite.incompleteReactions:
+        state = _incompleteFissionState(reaction)
         if state is not None:
             byMt.setdefault(state.mt, []).append(state)
 
