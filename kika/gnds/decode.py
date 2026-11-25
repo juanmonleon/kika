@@ -200,6 +200,8 @@ class _SuiteReader:
         sums = root.find("sums")
         if sums is not None:
             suite.sums = self.readSums(sums, f"{path}/sums")
+        from .fission_chances import raise_
+        raise_(suite)
 
         applicationData = root.find("applicationData")
         if applicationData is not None:
