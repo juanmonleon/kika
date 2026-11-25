@@ -103,6 +103,14 @@ EXPECTED: List[Expected] = [
              "outputChannel/@process is FUDGE's descriptive tag; kika does not write it"),
     Expected("field", r".*products\[[^\]]+\]: only in NNDC, distribution Unspecified",
              "FUDGE adds the residual ENDF does not tabulate, with an unspecified distribution"),
+    Expected("field", r".*\.distribution\.forms\['eval'\]: unspecified on both sides, the frame "
+                      r"<Frame\.lab: 'lab'> != <Frame\.centerOfMass: 'centerOfMass'>",
+             "a residual with no MF4/MF6 (B-10 MT601): an unspecified form carries no data; kika "
+             "gives it the model's default frame, FUDGE the centre of mass"),
+    Expected("field", r"Reactions MT\d+ \| \w+: MF4 LCT=2 with MF5 on the tape, centre of mass in kika, "
+                      r"lab in NNDC",
+             "kika follows the tape: the angular distribution's frame is MF4's LCT (O-18 MT16); "
+             "FUDGE puts the product in the lab, the frame of MF5's spectra"),
     Expected("field", r"Sums MT\d+ \| summands: MT \[.*\] != \[.*\]",
              "kika sums over partial sums (MT3, MT4…), FUDGE over the leaves; the xs test compares the values"),
     Expected("field", r"OrphanProducts MT\d+ \| outputChannel\.products\[photon#\d+\]\.multiplicity"
@@ -595,6 +603,34 @@ def mf13WithoutMf3(endf, mine, theirs, differences):
     return out
 
 
+_MF4_FRAME = re.compile(r"Reactions MT(\d+) \| outputChannel\.products\[(\w+)#0\]\.distribution\.forms"
+                        r"\['eval'\](\.angular)?\.productFrame: <Frame\.centerOfMass: 'centerOfMass'> != "
+                        r"<Frame\.lab: 'lab'>")
+
+
+def mf4FrameWithMf5(endf, differences):
+    """*differences* with kika's CM against NNDC's lab as one entry per MT whose MF4 is LCT=2 beside an MF5."""
+    from kika.endf.read_endf import read_endf
+
+    matched = [(d, _MF4_FRAME.fullmatch(d.key)) for d in differences]
+    if not any(m for _, m in matched):
+        return differences
+    tape = read_endf(str(endf), mf_numbers=[4, 5])
+    mf4 = tape.mf[4].mt if 4 in tape.mf else {}
+    mf5 = tape.mf[5].mt if 5 in tape.mf else {}
+    out = []
+    for difference, match in matched:
+        mt = int(match.group(1)) if match else None
+        if mt is None or mt not in mf4 or mt not in mf5 or int(mf4[mt]._lct) != 2:
+            out.append(difference)
+            continue
+        replaced = Difference("field", f"Reactions MT{mt} | {match.group(2)}: MF4 LCT=2 with MF5 on "
+                                       f"the tape, centre of mass in kika, lab in NNDC")
+        if replaced not in out:
+            out.append(replaced)
+    return out
+
+
 def _resonanceRows(form):
     rows = []
     for group in getattr(form, "spinGroups", None) or []:
@@ -827,6 +863,11 @@ def _sized(check, where, message, a, b):
     """One ``modelDifferences`` message as a Difference, with its relative size where it has one."""
     path, _, rest = message.partition(": ")
     relative = path[1:]
+    if check == "field" and relative.endswith(".productFrame"):
+        form = path[:-len(".productFrame")]
+        if all(type(_resolve(o, form[1:])).__name__.startswith("Unspecified") for o in (a, b)):
+            return Difference(check, f"{where}{_normalisedPath(form)}: unspecified on both sides, "
+                                     f"the frame {rest}")
     if (check == "field" and relative.endswith(".forms") and rest == "keys [] != ['eval']"
             and type(_resolve(b, relative).get("eval")).__name__.startswith("Unspecified")):
         return Difference(check, f"{where}{_normalisedPath(path)}: none in kika, unspecified in NNDC")
@@ -986,7 +1027,8 @@ def _fissionOrphanQ(difference, M, T):
 
 
 def test_other_fields_are_nndcs(tape, paths, suites):
-    _assertExplained(tape, mf13WithoutMf3(paths[0], *suites, fieldDifferences(*suites)))
+    _assertExplained(tape, mf4FrameWithMf5(paths[0], mf13WithoutMf3(paths[0], *suites,
+                                                                     fieldDifferences(*suites))))
 
 
 def _components(form):
