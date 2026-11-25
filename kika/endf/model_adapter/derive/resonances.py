@@ -137,7 +137,8 @@ def _radiusOnly(resonances, context, report):
         return None
     region = {"kind": "radiusOnly", "lru": 0, "lrf": 0, "nro": 0, "naps": 0,
               "el": domain[0], "eh": domain[1], "spi": spin,
-              "ap": float(radiusToEndf(radius.constant)), "isotope_index": 0}
+              "ap": float(radiusToEndf(radius.constant)), "isotope_index": 0,
+              "abn": 1.0, "nls": None, "nlsc": None, "lad": None}
     return _provenance(context, [region])
 
 
@@ -536,6 +537,7 @@ def _isConstant(values) -> bool:
 def _unresolvedRange(resonances, context, report):
     """The fields of the LRU=2 range and the isotope's LFW; raises ``ValueError`` saying why not."""
     from kika.nuclear_data.model.enums import INTERPOLATION_TO_ENDF_INT, Interpolation
+    from kika.nuclear_data.model.resonances import radiusToEndf
     from ..resonances import unresolvedChannelRoles
 
     urr = resonances.unresolved
@@ -560,13 +562,17 @@ def _unresolvedRange(resonances, context, report):
         here = f"{where}, L={group.L} J={group.J:g}"
         present = {roles[c.label] for c in group.channels}
         if case == "C":
-            interpolation = getattr(group.levelSpacingFunction, "interpolation", None)
-            if group.crossSectionInterpolation is None and interpolation is None:
+            # The encoder's order: the cross-section INT first, then the spacing table's.
+            interpolation = (group.crossSectionInterpolation
+                             or getattr(group.levelSpacingFunction, "interpolation", None))
+            if interpolation is None:
                 raise ValueError(f"{here}: the level spacing is not one table, so it "
                                  f"states no INT for case C")
-            states.append({"l": group.L, "j": group.J, "int_code": (
-                None if interpolation is None
-                else INTERPOLATION_TO_ENDF_INT[Interpolation(interpolation)])})
+            grid = (group.levelSpacingEnergies if group.levelSpacingEnergies is not None
+                    else widths.energyGrid)
+            states.append({"l": group.L, "j": group.J,
+                           "int_code": INTERPOLATION_TO_ENDF_INT[Interpolation(interpolation)],
+                           "energy_grid": None if grid is None else np.asarray(grid, dtype=float)})
             continue
         constant = {roles[c.label]: c for c in group.channels if c.constantWidth is not None}
         if not _isConstant(group.levelSpacing) or not {"neutron", "capture"} <= set(constant):
@@ -581,8 +587,11 @@ def _unresolvedRange(resonances, context, report):
     region = {"kind": "unresolved", "lru": 2, "lrf": lrf, "nro": 0, "naps": 0,
               "el": float(urr.domainMin), "eh": float(urr.domainMax), "spi": spin,
               "nls": len({g.L for g in widths.spinGroups}), "isotope_index": 0,
-              "urr_case": case, "j_states": states,
-              **({} if awri is None else {"awri": awri})}
+              "urr_case": case, "j_states": states, "abn": 1.0, "nlsc": None, "lad": None,
+              "lssf": int(bool(widths.selfShieldingOnly)),
+              **({} if awri is None else {"awri": awri}),
+              **({"ap": float(radiusToEndf(widths.scatteringRadius))}
+                 if isinstance(widths.scatteringRadius, (int, float)) else {})}
     return region, lfw
 
 

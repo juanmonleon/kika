@@ -63,6 +63,8 @@ def _same(a, b) -> bool:
         # numbers. ENDF reads a blank integer field as 0, so this compares what
         # the record says, not its spelling.
         return _fields(a) == _fields(b)
+    a, b = (v.tolist() if hasattr(v, "tolist") and hasattr(v, "ndim") and v.ndim else v
+            for v in (a, b))
     if isinstance(a, float) or isinstance(b, float):
         try:
             return math.isclose(float(a), float(b), rel_tol=1e-9, abs_tol=1e-12)
