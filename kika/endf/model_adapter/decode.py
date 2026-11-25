@@ -291,7 +291,10 @@ def decodeMF1MT451(mt451, report: Optional[ConversionReport] = None):
 
     za = _za(mt451)
     pops = PoPs()
-    if za:
+    if za == 1:
+        # n + n: the target is the neutron, a baryon; a Nuclide with Z = 0 has no element to go in
+        pops.add(_neutron())
+    elif za:
         # AWR is the target's mass in neutron masses; PoPs states it in amu.
         # FUDGE fills the mass the same way, and it is what lets MF1/451 be
         # derived again from a GNDS file this suite is written to.
