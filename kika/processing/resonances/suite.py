@@ -1452,7 +1452,7 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
         try:target=suite.PoPs[suite.target];neutron=suite.PoPs[suite.projectile]
         except KeyError as exc:raise ValueError('supply explicit NeutronContext when model particles are incomplete') from exc
         if target.spin is None and len(_region_spins(suite.resonances))>1:
-            raise UnsupportedResonanceError('the resonance regions state different target spins; one context spin cannot serve them',category='inconsistent-target-spin')
+            raise UnsupportedResonanceError('the resonance regions state different target spins; one context spin cannot serve them',category='unsupported-physics')
         if target.mass is None or neutron.mass is None or target.spin is None:
             raise ValueError('supply explicit NeutronContext when model mass/spin are incomplete')
         mass=_resonance_mass(suite.resonances,target.id) or target.mass
