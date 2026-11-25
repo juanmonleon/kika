@@ -175,10 +175,10 @@ def _level(suite, target: str, report) -> Tuple[int, float, int, int]:
     # evaluator's flag, not a decay fact. U-235 and U-238 are unstable and every
     # library writes STA=0 for them, so a numeric half-life must not set it. The
     # ENDF decoder writes the literal "unstable" for STA=1, as FUDGE does, which
-    # is what makes this field go round.
+    # is what makes this field go round. Not LIS either: Cd-115m1 states STA=0.
     halflife = getattr(particle, "halflife", None)
     marked = isinstance(halflife, str) and halflife.lower() == "unstable"
-    sta = 1 if marked or lis else 0
+    sta = 1 if marked else 0
 
     elis = 0.0
     liso = 0
