@@ -378,31 +378,33 @@ def _whyNotModelled(suite, section, mf, mt) -> Optional[str]:
     return None
 
 
-def _isomerOfState(suite, index: _Mf8Section, reaction, state, levels):
-    """MF6's product for an excited *state*: its LIP counts isomers, MF8's LFS levels.
+def _renameIsomers(suite, index: _Mf8Section, reaction, zap: int, levels) -> None:
+    """MF6's products of *zap* named by MF8's levels: LIP counts isomers, LFS levels.
 
     The k-th excited state of a nuclide in MF8 (by LFS) is MF6's product with LIP = k
-    (Fe-55 MT5: Fe52 LIP=1 is LFS=10). It is renamed to the level, as FUDGE names it.
+    (Fe-55 MT5: Fe52 LIP=1 is LFS=10), renamed to the level as FUDGE names it.
     """
     from .residuals import _nameAsLevel
 
-    excited = sorted(s.lfs for s in index.states if s.zap == state.zap and s.lfs > 0)
-    lip = excited.index(state.lfs) + 1
-    matches = [p for p in reaction.outputChannel.products.products
-               if p.pid == pidFromZA(state.zap, lip)]
-    if len(matches) != 1:
-        return None
-    pid = pidFromZA(state.zap, state.lfs)
-    old = matches[0].pid
-    _nameAsLevel(suite, matches[0], pid, reaction)
-    stillUsed = any(p.pid == old for r in suite.reactions for p in r.outputChannel.products)
-    particle = suite.PoPs.particles.pop(old, None) if not stillUsed else None
-    if particle is not None and pid not in suite.PoPs.particles:
-        particle.id, particle.nuclearLevel = pid, int(state.lfs)
-        suite.PoPs.add(particle)
-    _addNuclide(suite, pid, state.zap, state.lfs, state.elfs)
-    levels.setdefault(state.zap, {})[state.lfs] = pid
-    return matches[0]
+    excited = sorted((s for s in index.states if s.zap == zap and s.lfs > 0), key=lambda s: s.lfs)
+    byLip = {lip: [p for p in reaction.outputChannel.products.products if p.pid == pidFromZA(zap, lip)]
+             for lip in range(1, len(excited) + 1)}
+    pairs = [(found[0], state) for lip, state in enumerate(excited, start=1)
+             for found in [byLip[lip]] if len(found) == 1]
+    # highest LIP first: LFS >= LIP, so each new name is free when it is taken
+    for product, state in reversed(pairs):
+        pid, old = pidFromZA(zap, state.lfs), product.pid
+        if pid == old:
+            continue
+        _nameAsLevel(suite, product, pid, reaction)
+        stillUsed = any(p.pid == old for r in suite.reactions for p in r.outputChannel.products)
+        particle = suite.PoPs.particles.pop(old, None) if not stillUsed else None
+        if particle is not None and pid not in suite.PoPs.particles:
+            particle.id, particle.nuclearLevel = pid, int(state.lfs)
+            suite.PoPs.add(particle)
+    for _, state in pairs:
+        _addNuclide(suite, pidFromZA(zap, state.lfs), zap, state.lfs, state.elfs)
+        levels.setdefault(zap, {})[state.lfs] = pidFromZA(zap, state.lfs)
 
 
 def _fromMf6(suite, index: _Mf8Section, mt: int, state, levels) -> bool:
@@ -416,11 +418,12 @@ def _fromMf6(suite, index: _Mf8Section, mt: int, state, levels) -> bool:
     if reference is None:
         return False
     reaction, path = host
+    renamed = getattr(index, "isomersRenamed", set())
+    if state.zap >= 1000 and (mt, state.zap) not in renamed:
+        _renameIsomers(suite, index, reaction, state.zap, levels)
+        index.isomersRenamed = renamed | {(mt, state.zap)}
     pid = pidFromZA(state.zap, state.lfs)
     matches = [p for p in reaction.outputChannel.products.products if p.pid == pid]
-    if not matches and state.lfs > 0 and state.zap >= 1000:
-        renamed = _isomerOfState(suite, index, reaction, state, levels)
-        matches = [renamed] if renamed is not None else []
     if len(matches) != 1 or matches[0].multiplicity is None:
         return False
     multiplicity = Multiplicity(form=Reference(
