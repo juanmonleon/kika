@@ -54,3 +54,44 @@ def test_the_header_comes_back_through_gnds(tmp_path):
         assert _record(written, 1, 451, 1)[:44] == _record(TAPE, 1, 451, 1)[:44]
     for mt in (51, 52, 53):
         assert _record(direct, 3, mt, 1) == _record(TAPE, 3, mt, 1)
+
+
+CD115M = TAPE.with_name("micro_cd115m1_isomer_cascade.endf")
+
+
+def test_levels_cascade_through_the_isomer():
+    # ENDF/B-VIII.1 Cd-115m1 (MF3/MF12 MT51, 52, 55): MF12 MT51 states the target's own
+    # 181 keV decay; MT55's level decays into the target's, then on to the ground state.
+    from kika.nuclear_data.model import cascadeLines
+
+    suite, _ = decodeReactionSuite(read_endf(str(CD115M)))
+    lines = {pid: [(line.energy, line.photons) for line in cascadeLines(suite.PoPs, pid)]
+             for pid in ("Cd115_e1", "Cd115_e2", "Cd115_e5")}
+    assert lines == {"Cd115_e1": [(181000.0, 1.0)], "Cd115_e2": [(229100.0, 1.0)],
+                     "Cd115_e5": [(212900.0, 1.0), (181000.0, 1.0)]}
+
+
+def test_mt51_of_an_isomer_has_no_photon():
+    # The tape contradicts itself: MF3 QI = +ELIS takes MT51 to the ground state, MF12 MT51
+    # puts it on the target's level. kika follows MF3, so a line on MT51 would count the
+    # isomer's energy twice; NJOY reads MF12 as stated and emits it.
+    suite, _ = decodeReactionSuite(read_endf(str(CD115M)))
+    mt51 = suite.findReactionByENDF_MT(51)
+    assert all(p.pid != "photon" for p in mt51.outputChannel.products)
+    assert suite.PoPs.get("Cd115") is None or suite.PoPs.get("Cd115").decayData is None
+
+
+def test_the_isomer_cascades_come_back_as_read(tmp_path):
+    suite, _ = decodeReactionSuite(read_endf(str(CD115M)))
+    direct = tmp_path / "direct.endf"
+    writeEndfTape(suite, direct)
+    gnds = tmp_path / "cd.gnds.xml"
+    kika.write(suite, gnds, format="gnds")
+    back = tmp_path / "back.endf"
+    kika.write(kika.read(str(gnds)), back, format="endf")
+    for mt in (51, 52, 55):
+        for index in range(3):
+            assert _record(direct, 12, mt, index) == _record(CD115M, 12, mt, index)
+        # through GNDS, NS is rebuilt from the level (the tape's counts one more)
+        for index in (1, 2):
+            assert _record(back, 12, mt, index) == _record(CD115M, 12, mt, index)

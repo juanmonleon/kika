@@ -924,6 +924,9 @@ def _levelEnergies(suite, sections12, series) -> Dict[int, float]:
 
     start = series[0]
     energies = {0: 0.0}
+    targetLevel = isomerLevel(suite) if start == 50 else 0
+    if targetLevel:
+        energies[targetLevel] = _quantityEv(getattr(suite.PoPs.get(suite.target), "energy", None))
     for reaction in suite.reactions:
         mt = reaction.ENDF_MT
         found = levelSeries(int(mt), isomerLevel(suite)) if mt is not None else None
@@ -932,11 +935,11 @@ def _levelEnergies(suite, sections12, series) -> Dict[int, float]:
         provenance = getattr(reaction, "provenance", None)
         qi = getattr(reaction.outputChannel.Q, "value", None)
         qm = getattr(provenance, "qm", None)
-        if qi is not None and qm is not None:
+        if qi is not None and qm is not None and found[2]:
             energies[found[2]] = float(qm) - float(qi)
     for mt, section in sections12.items():
         found = levelSeries(int(mt), isomerLevel(suite))
-        if found is not None and found[0] == start and section.lo == 2:
+        if found is not None and found[0] == start and section.lo == 2 and found[2]:
             energies[found[2]] = float(section.es_ns)
     return energies
 
@@ -961,6 +964,76 @@ def _levelOf(energies: Dict[int, float], es: float) -> Optional[int]:
     return None
 
 
+def _quantityEv(quantity) -> float:
+    if quantity is None:
+        return 0.0
+    return float(quantity.convertedTo("eV").value if hasattr(quantity, "convertedTo") else quantity.value)
+
+
+def _levelDecay(suite, section, energies, residualZA):
+    """One electromagnetic ``decayMode`` per MF12 LO=2 transition, or ``None`` if one ends at no level."""
+    from kika.nuclear_data.model import (ELECTROMAGNETIC, Decay, DecayMode, DecayModes,
+                                         DecayPath, Nuclide, PhotonEmissionProbabilities,
+                                         PhysicalQuantity, Product, Shell, pidFromZA)
+
+    lg = int(section.lg)
+    modes = DecayModes()
+    finals = []
+    for k, row in enumerate(section.transitions):
+        es, tp = float(row[0]), float(row[1])
+        index = _levelOf(energies, es)
+        if index is None:
+            return None, (f"transition {k} ends at ES={es!r} eV, which is no level this "
+                          f"evaluation names in the series")
+        final = pidFromZA(residualZA, index)
+        if final not in suite.PoPs.particles:
+            suite.PoPs.add(Nuclide(id=final, Z=residualZA // 1000, A=residualZA % 1000,
+                                   nuclearLevel=index,
+                                   energy=(PhysicalQuantity(value=energies[index], unit="eV")
+                                           if index else None)))
+        elif index and getattr(suite.PoPs.particles[final], "energy", None) is None:
+            # A level built earlier as a reaction's residual, with no cascade of
+            # its own to state its energy (O-16's 6.049 MeV 0+, which decays by
+            # pair emission): the transition into it names it, and without an
+            # energy every line feeding it was dropped from the cascades.
+            suite.PoPs.particles[final].energy = PhysicalQuantity(value=energies[index], unit="eV")
+        emission = (PhotonEmissionProbabilities(shells=[Shell(label="total",
+                                                              value=float(row[2]))])
+                    if lg == 2 else None)
+        modes.decayModes.append(DecayMode(
+            label=str(k), mode=ELECTROMAGNETIC, probability=tp,
+            photonEmissionProbabilities=emission,
+            decayPath=DecayPath(decays=[Decay(index=k, products=[
+                Product(pid="photon", label="photon"), Product(pid=final, label=final)])])))
+        finals.append((final, es))
+    return (modes, finals), None
+
+
+def _targetDecay(suite, section, sections12, series, report) -> None:
+    """An isomeric target's MF12 MT51 LO=2 as the decay of the target's own level.
+
+    The tape puts that section on the target's level (ES_NS = ELIS), while MF3's
+    QI = ELIS says MT51 leaves the ground state. kika keeps MT51 without photons
+    (a line on it would count the isomer's energy twice; NJOY emits it) and lets
+    the levels that decay through the isomer cascade on to the ground state.
+    """
+    from kika.nuclear_data.model import DecayData
+    from kika.nuclear_data.model.pops import zaFromPid
+
+    target = suite.PoPs.get(suite.target)
+    elis = _quantityEv(getattr(target, "energy", None))
+    if target is None or not elis or getattr(target, "decayData", None) is not None:
+        return
+    if abs(float(section.es_ns) - elis) > _LEVEL_TOLERANCE * elis:
+        return
+    found, why = _levelDecay(suite, section, _levelEnergies(suite, sections12, series),
+                             zaFromPid(target.id))
+    if found is None:
+        report.warn(f"MT51: MF12 states the isomeric target's own decay, but its {why}")
+        return
+    target.decayData = DecayData(decayModes=found[0])
+
+
 def _attachCascade(suite, sections, sections12, mt, report) -> Optional[str]:
     """MF12 LO=2 (+MF14 LI=1) → the level's ``decayData`` in PoPs. ``None`` on success.
 
@@ -971,10 +1044,8 @@ def _attachCascade(suite, sections, sections12, mt, report) -> Optional[str]:
     ``branching1d``/``branching3d`` photon that points at it -- as FUDGE writes
     it and as NNDC's GNDS reads.
     """
-    from kika.nuclear_data.model import (ELECTROMAGNETIC, Branching1d, Branching3d,
-                                         Decay, DecayData, DecayMode, DecayModes,
-                                         DecayPath, Nuclide, PhotonEmissionProbabilities,
-                                         PhysicalQuantity, Product, Shell, pidFromZA)
+    from kika.nuclear_data.model import (Branching1d, Branching3d, DecayData, Nuclide,
+                                         PhysicalQuantity, Product, pidFromZA)
     from kika.nuclear_data.model.pops import zaFromPid
 
     from kika.nuclear_data.model.endf_conversion import isomerLevel
@@ -990,6 +1061,7 @@ def _attachCascade(suite, sections, sections12, mt, report) -> Optional[str]:
     if series is None:
         return "LO=2 on an MT that is not a discrete level, which has no level to decay"
     if series[2] == 0:
+        _targetDecay(suite, section, sections12, series, report)
         return "its MT leaves the ground state (an isomeric target's), which has nothing to decay"
     reaction = suite.findReactionByENDF_MT(mt)
     if reaction is None or not any(reaction is r for r in suite.reactions):
@@ -1032,35 +1104,10 @@ def _attachCascade(suite, sections, sections12, mt, report) -> Optional[str]:
                 f"the MF12 section keeps its own when the tape is written back")
 
     lg = int(section.lg)
-    modes = DecayModes()
-    finals = []
-    for k, row in enumerate(section.transitions):
-        es, tp = float(row[0]), float(row[1])
-        index = _levelOf(energies, es)
-        if index is None:
-            return (f"transition {k} ends at ES={es!r} eV, which is no level this "
-                    f"evaluation names in the series")
-        final = pidFromZA(residualZA, index)
-        if final not in suite.PoPs.particles:
-            suite.PoPs.add(Nuclide(id=final, Z=residualZA // 1000, A=residualZA % 1000,
-                                   nuclearLevel=index,
-                                   energy=(PhysicalQuantity(value=energies[index], unit="eV")
-                                           if index else None)))
-        elif index and getattr(suite.PoPs.particles[final], "energy", None) is None:
-            # A level built earlier as a reaction's residual, with no cascade of
-            # its own to state its energy (O-16's 6.049 MeV 0+, which decays by
-            # pair emission): the transition into it names it, and without an
-            # energy every line feeding it was dropped from the cascades.
-            suite.PoPs.particles[final].energy = PhysicalQuantity(value=energies[index], unit="eV")
-        emission = (PhotonEmissionProbabilities(shells=[Shell(label="total",
-                                                              value=float(row[2]))])
-                    if lg == 2 else None)
-        modes.decayModes.append(DecayMode(
-            label=str(k), mode=ELECTROMAGNETIC, probability=tp,
-            photonEmissionProbabilities=emission,
-            decayPath=DecayPath(decays=[Decay(index=k, products=[
-                Product(pid="photon", label="photon"), Product(pid=final, label=final)])])))
-        finals.append((final, es))
+    found, why = _levelDecay(suite, section, energies, residualZA)
+    if found is None:
+        return why
+    modes, finals = found
 
     level = suite.PoPs.particles.get(levelPid)
     if level is None:
