@@ -56,6 +56,8 @@ def collect(suite) -> Optional[EndfTapeData]:
     nodes = dict(provenanceNodes(suite))
     for path, awps in _mf6Awps(suite, nodes).items():
         data.nodes.setdefault(path, {})["mf6Awp"] = awps
+    for path, lct in _mf6Lcts(nodes).items():
+        data.nodes.setdefault(path, {})["mf6Lct"] = lct
     for path, kind, _ in tapeOnlyNodes(suite):
         fields = nodes[path].provenance.headerFields
         kept = data.nodes.setdefault(path, {}).setdefault("headerFields", {})
@@ -151,6 +153,26 @@ def _mf6Awps(suite, nodes) -> Dict[str, Dict[int, float]]:
     return out
 
 
+def _mf6Lcts(nodes) -> Dict[str, int]:
+    """MF6's LCT by reaction path, where its products' frames do not state it (LAW=6 ones)."""
+    from .derive.energy_angle import lctOf
+    from .energy_angle import frameForProduct
+
+    out = {}
+    for path, node in nodes.items():
+        provenance = node.provenance
+        fields = (provenance.headerFields or {}) if isinstance(provenance, EndfProvenance) else {}
+        mf6 = fields.get("mf6")
+        if not isinstance(mf6, dict) or "lct" not in mf6:
+            continue
+        lct = int(mf6["lct"])
+        frames = [(int(p["zap"]) % 1000 <= 4, frameForProduct(lct, int(p["zap"])))
+                  for p in mf6.get("products", ()) if int(p.get("law", 0)) != 6]
+        if lctOf(frames) != lct:
+            out[path] = lct
+    return out
+
+
 def _mf32(suite) -> Dict[str, object]:
     """MF32's head fields GNDS's parameter covariance has no place for, by range kind.
 
@@ -229,6 +251,9 @@ def apply(suite, report) -> None:
         for name, value in fields.items():
             if name == "headerFields":
                 provenance.headerFields.update(value)
+            elif name == "mf6Lct":
+                if isinstance(provenance.headerFields.get("mf6"), dict):
+                    provenance.headerFields["mf6"]["lct"] = int(value)
             elif name == "mf6Awp":
                 for product in (provenance.headerFields.get("mf6") or {}).get("products", ()):
                     product["awp"] = value.get(int(product["index"]), product["awp"])

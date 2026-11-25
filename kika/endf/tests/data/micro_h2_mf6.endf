@@ -1,0 +1,286 @@
+ ENDF/B-VIII.1                                                         0  0
+ 1.002000+3 1.996800+0          0          0          0          0 128 1451
+ 0.000000+0 0.000000+0          0          0          0          6 128 1451
+ 1.000000+0 1.500000+8          1          0         10          8 128 1451
+ 0.000000+0 0.000000+0          0          0        216          3 128 1451
+  1-H -  2 LANL       EVAL-FEB97 P.G.Young,G.M.Hale,M.B.Chadwick   128 1451
+ CH97,CH99            DIST-AUG24 REV1-JAN23            20240830    128 1451
+---- ENDF/B-VIII.1    MATERIAL  128         REVISION 1             128 1451
+----- INCIDENT-NEUTRON DATA                                        128 1451
+------ ENDF-6                                                      128 1451
+                                                                   128 1451
+ ****  Modifications ( ENDF/B-VIII.b5, Sept 2017 ) **************  128 1451
+ *   MF4/MT2 from JEFF-3.3T2 in the range 1e-5 eV - 28 MeV      *  128 1451
+ *                                                              *  128 1451
+ *   MF33/MT2 modified at 1e-5 eV - 2 MeV  (first 3 bins),      *  128 1451
+ *   uncertainty of (n,tot) and (n,n) : +/- 1.5% at E < 2 MeV   *  128 1451
+ ****************************************************************  128 1451
+                                                                   128 1451
+ Covariances were adopted from COMMARA-2.0 in July 2011.           128 1451
+ Covariances are supplied for elastic, (n,2n) and radiative        128 1451
+ capture. Covariances were estimated at LANL based on a brief      128 1451
+ analysis of experimental data and their agreement with the        128 1451
+ ENDF/B-VII.0 central values.                                      128 1451
+                                                                   128 1451
+ ****************************************************************  128 1451
+                                                                   128 1451
+ ENDF/B-VII  CONVERTED FROM ENDF/B-VI BY NNDC OCT 2004             128 1451
+                                                                   128 1451
+ ****************************************************************  128 1451
+                                                                   128 1451
+ ENDF/B-VI MOD 4 Evaluation, February 1997, M.B. Chadwick,         128 1451
+                 P.G. Young, and G. M. Hale  (LANL)                128 1451
+                                                                   128 1451
+ Produced with FKK/GNASH/GSCAN code in cooperation with ECN Petten 128 1451
+                                                                   128 1451
+SUMMARY                                                            128 1451
+                                                                   128 1451
+  This evaluation provides a complete representation of the        128 1451
+nuclear data needed for transport, damage, heating,                128 1451
+radioactivity, and shielding applications over the incident        128 1451
+neutron energy range from 1.0E-11 to 150 MeV.  Below 50 MeV the    128 1451
+evaluation is based mainly on the ENDF/B-VI.3 (Release 3)          128 1451
+evaluation by Young (Yo94).                                        128 1451
+                                                                   128 1451
+ To summarize, the following ENDF sections are utilized at all     128 1451
+energies:                                                          128 1451
+                                                                   128 1451
+  MF=3 MT=  1  Total Cross Section                                 128 1451
+       MT=  2  Elastic Scattering Cross Section                    128 1451
+       MT=  3  Nonelastic Cross Section                            128 1451
+       MT= 16  2H(n,2n)1H Cross Section                            128 1451
+       MT=102  Radiative Capture Cross Section (Estimate Only at   128 1451
+               higher energies)                                    128 1451
+                                                                   128 1451
+  MF=4 MT=  2  Elastic Angular Distributions                       128 1451
+                                                                   128 1451
+  MF=6 MT= 16  Production Cross Sections and Energy-Angle          128 1451
+               Distributions for Emission Neutrons, Protons,       128 1451
+               Deuterons, and Alphas; and Angle-Integrated         128 1451
+               Spectra for Gamma Rays and Residual Nuclei That     128 1451
+               Are Stable Against Particle Emission                128 1451
+                                                                   128 1451
+                                                                   128 1451
+The following modifications were made to the ENDF/B-VI.3           128 1451
+evaluation:                                                        128 1451
+                                                                   128 1451
+1.  The (n,2n), elastic, and nonelastic cross sections were        128 1451
+revised slightly above 10 MeV to better reflect experimental       128 1451
+data;                                                              128 1451
+                                                                   128 1451
+2.  The tabulated elastic scattering angular distributions         128 1451
+(MF=4, MT=2) below 3.2 MeV and above 20 MeV were revised           128 1451
+slightly to better reflect measurements.  The results below 3.2    128 1451
+MeV are based on a couple-channels R-matrix analysis.              128 1451
+                                                                   128 1451
+METHODOLOGY USED IN NEW EVALUATION                                 128 1451
+                                                                   128 1451
+  The neutron total cross section is based on ENDF/B-VI below      128 1451
+100 MeV and on experimental data between 100 and 200 MeV.  The     128 1451
+elastic scattering, nonelastic, and 2H(n,2n)1H cross sections      128 1451
+were determined above 10 MeV in concert, using the fact that the   128 1451
+nonelastic cross section essentially equals the (n,2n) cross       128 1451
+section above En ~ 1 keV, and the elastic and nonelastic cross     128 1451
+sections must sum to the total cross section.  Note that we        128 1451
+revised the existing ENDF/B-VI (n,2n) cross section at most        128 1451
+energies between 10 and 100 MeV to improve the agreement with      128 1451
+experimental data.  We also included experimental data for the     128 1451
+proton reaction cross section of 2H in our analysis, as we         128 1451
+determined empirically that it is entirely consistent with the     128 1451
+neutron nonelastic (or reaction) cross section above an incident   128 1451
+nucleon energy of about 20 MeV.                                    128 1451
+                                                                   128 1451
+  The elastic cross section and angular distributions below an     128 1451
+incident energy of 4 MeV were validated by comparing to results    128 1451
+of a coupled-channels R-matrix analysis.  No changes were made     128 1451
+to the existing ENDF/B-VI.2 cross section evaluation because the   128 1451
+results were consistent with data and the R-matrix analysis;       128 1451
+the elastic angular distributions below 3.2 MeV were replaced      128 1451
+with tabulated distributions from the R-matrix analysis.           128 1451
+                                                                   128 1451
+  Several elastic scattering angular distribution measurements     128 1451
+exist above 20 MeV which we fit with Legendre expansions to get    128 1451
+integrated cross sections and to establish the evaluated angular   128 1451
+distributions.  Especially important are the measurements of       128 1451
+Romero, Wang, and Howard, as well as the partial distributions     128 1451
+of Yountz and Palmieri.  We inferred nonelastic cross sections     128 1451
+from the elastic scattering angular distribution measurements      128 1451
+above 20 MeV, combined with our evaluated total cross section      128 1451
+from experimental data.                                            128 1451
+                                                                   128 1451
+  We assume that the energy distributions of neutrons from         128 1451
+2H(n,2n)1H follow a pure three-body phase space distribution at    128 1451
+all incident neutron energies and utilize LAW=6 in MF=6 to         128 1451
+represent these energy distributions.                              128 1451
+                                                                   128 1451
+----------------------------------------------------------------   128 1451
+                                                                   128 1451
+REFERENCES                                                         128 1451
+                                                                   128 1451
+[Ch97].  M.B. Chadwick, P G. Young, and G. M. Hale, "Evaluation    128 1451
+  of n + 2H Cross Sections," Group T-2 Progress Report for the     128 1451
+  Accelerator Production of Tritium Program, 1 January - 1         128 1451
+  February 1997.                                                   128 1451
+[Ch99]  M.B. Chadwick, P.G. Young, G.M. Hale, et al., Los Alamos   128 1451
+  National Laboratory report, LA-UR-99-1222 (1999)                 128 1451
+[Yo94].  P.G. Young, "n + D Evaluation to 100 MeV," Release 3,     128 1451
+  ENDF/B-VI evaluation, distributed April, 1995.                   128 1451
+                                                                   128 1451
+****************************************************************** 128 1451
+                                                                   128 1451
+ ENDF/B-VI MOD 3 Revision, November 1996, P.G.Young (LANL)         128 1451
+                                                                   128 1451
+   File 6, MT=16: Second subsection added.                         128 1451
+                                                                   128 1451
+****************************************************************   128 1451
+                                                                   128 1451
+ ENDF/B-VI MOD 2 Evaluation, March 1994, M.B. Chadwick,            128 1451
+                 P.G. Young, and G.M. Hale  (LANL)                 128 1451
+                                                                   128 1451
+   This evaluation is a revision of the ENDF/B-VI evaluation       128 1451
+ by Stewart and Horsley (LA-3271, 1968).  The evaluation was       128 1451
+ extended to 100 MeV based on experimental total, elastic, and     128 1451
+ (n,2n) cross section measurements and elastic scattering          128 1451
+ angular distribution measurements.  Additionally, the total       128 1451
+ cross section (and elastic cross section) were revised between    128 1451
+ 3 and 8 MeV on the basis of newer data, and similarly the (n,2n)  128 1451
+ cross section was revised above 10 MeV.                           128 1451
+                                                                   128 1451
+****************************************************************** 128 1451
+                                                                   128 1451
+ ENDF/B-VI MOD 1 Evaluation, December 1989, R.E. MacFarlane (LANL) 128 1451
+                                                                   128 1451
+       CONVERTED FOR ENDF/B-VI AT LOS ALAMOS NATIONAL LABORATORY.  128 1451
+       THE CROSS SECTIONS, ELASTIC MF4, AND PHOTON PRODUCTION      128 1451
+       DATA WERE LEFT UNCHANGED.  MF4 AND MF5 FOR THE (N,2N)       128 1451
+       REACTION WERE REMOVED AND REPLACED BY AN MF6 USING AN       128 1451
+       ANALYTIC PHASE-SPACE REPRESENTATION.  THIS IS CONSISTANT    128 1451
+       WITH THE ORIGINAL EVALUATION, BUT PROVIDES A MORE           128 1451
+       ACCURATE REPRESENTATION OF THE ENERGY-ANGLE CORRELATION     128 1451
+       OF (N,2N) NEUTRONS.                                         128 1451
+                                                                   128 1451
+------------------------------------------------------------------ 128 1451
+                                                                   128 1451
+MF=2   NO RESONANCE PARAMETERS GIVEN                               128 1451
+                                                                   128 1451
+MF=3                                                               128 1451
+                                                                   128 1451
+  MT=1                                                             128 1451
+      TOTAL CROSS SECTIONS.  ALL DATA PLOTTED AND COMPARED UP TO   128 1451
+      1967 IN LA-3271.  CHANGES INCORPORATED BELOW 1.5 MEV BUT     128 1451
+      EVALUATION DOES NOT AGREE WITH LOW-ENERGY EXPERIMENTS AT     128 1451
+      NBS (WHICH ARE PRELIMINARY) BUT AGREES AT HIGHER ENERGIES.   128 1451
+      THE DAVIS DATA SHOW A PECULIAR DROP OF A FEW PERCENT FROM    128 1451
+      3.5 TO 9 MEV BUT AGREE ABOVE AND BELOW THESE ENERGIES.       128 1451
+                                                                   128 1451
+  MT=2                                                             128 1451
+      ELASTIC CROSS SECTIONS.  DATA OBTAINED FROM INTEGRATING N-D  128 1451
+      AND P-D ANGULAR DISTRIBUTIONS.  SINCE THE RADIATIVE          128 1451
+      CAPTURE IS IN MICROBARNS, THE ELASTIC IS ESSENTIALLY         128 1451
+      EQUAL TO THE TOTAL CROSS SECTION BELOW THE N,2N              128 1451
+      THRESHOLD AND THE TOTAL MINUS THE N,2N ABOVE THE             128 1451
+      THRESHOLD.  CHECKS AND BALANCES WERE ALWAYS MADE.  SEE       128 1451
+      LA-3271 FOR THE GRAPHICAL COMPARISONS.                       128 1451
+                                                                   128 1451
+  MT=16                                                            128 1451
+      N,2N CROSS SECTION.  DATA TAKEN FROM HOLMBERG AND FROM       128 1451
+      CATRON.  SEE LA-3271.  NOTHING IS KNOWN ABOUT THE CROSS      128 1451
+      SECTION ABOVE 14 MEV.                                        128 1451
+                                                                   128 1451
+  MT=102                                                           128 1451
+      RADIATIVE CAPTURE CROSS SECTION.  THE THERMAL CROSS SECTION  128 1451
+      IS 506 MICROBARNS WHICH WAS EXTRAPOLATED AS 1/V UP TO        128 1451
+      1 KEV.  CURVE WAS DRAWN ABOVE THIS ENERGY TO INCLUDE         128 1451
+      MEASUREMENTS ON THE INVERSE REACTION BY BOSCH.  THE          128 1451
+      14 MEV VALUE IS A FACTOR OF 3 LOWER THAN CERINEO.            128 1451
+      SEE LA-3271 FOR GRAPHICAL RESULTS.                           128 1451
+                                                                   128 1451
+MF=4                                                               128 1451
+                                                                   128 1451
+  MT=2                                                             128 1451
+      ELASTIC ANGULAR DISTRIBUTIONS TAKEN FROM N-D AND P-D SCAT.   128 1451
+      AGREEMENT IS GOOD WITH VAN OERS ANALYSIS.  SEE LA-3271.      128 1451
+                                                                   128 1451
+                                 MF=6                              128 1451
+  MT=16                                                            128 1451
+     ENERGY-ANGLE DISTRIBUTIONS REPRESENTED AS A                   128 1451
+     3-BODY PHASE SPACE DISTRIBUTION.                              128 1451
+                                                                   128 1451
+                             MF= 8 AND 9                           128 1451
+                                                                   128 1451
+  MT=102 DECAY INFORMATION ADDED FOR TRITIUM PRODUCTION            128 1451
+                                                                   128 1451
+                           MF=12 AND   MF=14                       128 1451
+                                                                   128 1451
+  MT=102                                                           128 1451
+      ASSUMED A SINGLE GAMMA EMITTED AT ALL ENERGIES.              128 1451
+      EMPLOYED THE LP = 2 FLAG TO CONSERVE ENERGY                  128 1451
+                                                                   128 1451
+  FOR REFERENCES, SEE LA-3271.                                     128 1451
+                                                                   128 1451
+ ************************ C O N T E N T S ************************ 128 1451
+                                1        451        223          0 128 1451
+                                3         16         45          0 128 1451
+                                6         16          9          0 128 1451
+ 0.000000+0 0.000000+0          0          0          0          0 128 1  0
+                                                                   128 0  0
+ 1.002000+3 1.996800+0          0          0          0          0 128 3 16
+-2.225002+6-2.225002+6          0          0          1        124 128 3 16
+        124          2                                             128 3 16
+ 3.339000+6 0.000000+0 3.400000+6 1.200000-3 3.500000+6 2.900000-3 128 3 16
+ 3.750000+6 7.103183-3 4.000000+6 1.350000-2 4.250000+6 1.903124-2 128 3 16
+ 4.500000+6 2.500000-2 5.000000+6 3.700000-2 5.500000+6 4.864145-2 128 3 16
+ 5.600000+6 5.102363-2 6.000000+6 6.020000-2 6.500000+6 7.117423-2 128 3 16
+ 7.000000+6 8.200000-2 7.250000+6 8.730046-2 7.500000+6 9.259276-2 128 3 16
+ 7.850000+6 9.977260-2 8.000000+6 1.027000-1 8.500000+6 1.118532-1 128 3 16
+ 9.000000+6 1.200000-1 9.500000+6 1.272547-1 9.700000+6 1.300055-1 128 3 16
+ 1.000000+7 1.340000-1 1.050000+7 1.398330-1 1.100000+7 1.452787-1 128 3 16
+ 1.150000+7 1.502780-1 1.175000+7 1.525949-1 1.200000+7 1.547832-1 128 3 16
+ 1.217000+7 1.561829-1 1.225000+7 1.568118-1 1.250000+7 1.586586-1 128 3 16
+ 1.300000+7 1.618434-1 1.350000+7 1.644091-1 1.400000+7 1.664243-1 128 3 16
+ 1.410000+7 1.667670-1 1.450000+7 1.679534-1 1.500000+7 1.690560-1 128 3 16
+ 1.550000+7 1.700984-1 1.600000+7 1.707540-1 1.650000+7 1.710910-1 128 3 16
+ 1.700000+7 1.711696-1 1.750000+7 1.710506-1 1.800000+7 1.707607-1 128 3 16
+ 1.850000+7 1.703035-1 1.900000+7 1.696836-1 1.950000+7 1.689065-1 128 3 16
+ 2.000000+7 1.679780-1 2.100000+7 1.665638-1 2.200000+7 1.648983-1 128 3 16
+ 2.300000+7 1.629853-1 2.400000+7 1.608339-1 2.500000+7 1.593771-1 128 3 16
+ 2.600000+7 1.576816-1 2.700000+7 1.557620-1 2.800000+7 1.536349-1 128 3 16
+ 2.900000+7 1.513173-1 3.000000+7 1.488273-1 3.100000+7 1.461892-1 128 3 16
+ 3.200000+7 1.434758-1 3.300000+7 1.407629-1 3.400000+7 1.381097-1 128 3 16
+ 3.500000+7 1.355616-1 3.600000+7 1.325041-1 3.700000+7 1.296402-1 128 3 16
+ 3.800000+7 1.269855-1 3.900000+7 1.245498-1 4.000000+7 1.223389-1 128 3 16
+ 4.200000+7 1.183047-1 4.400000+7 1.146225-1 4.600000+7 1.113194-1 128 3 16
+ 4.630000+7 1.108553-1 4.800000+7 1.084042-1 5.000000+7 1.058750-1 128 3 16
+ 5.200000+7 1.036822-1 5.300000+7 1.026708-1 5.400000+7 1.017032-1 128 3 16
+ 5.600000+7 9.991127-2 5.800000+7 9.833763-2 6.000000+7 9.696000-2 128 3 16
+ 6.200000+7 9.570599-2 6.400000+7 9.451418-2 6.600000+7 9.338129-2 128 3 16
+ 6.800000+7 9.230421-2 7.000000+7 9.128000-2 7.200000+7 9.030588-2 128 3 16
+ 7.400000+7 8.937921-2 7.600000+7 8.849754-2 7.800000+7 8.765853-2 128 3 16
+ 8.000000+7 8.686000-2 8.200000+7 8.609374-2 8.400000+7 8.535282-2 128 3 16
+ 8.600000+7 8.463701-2 8.800000+7 8.394598-2 9.000000+7 8.327934-2 128 3 16
+ 9.200000+7 8.263662-2 9.400000+7 8.201736-2 9.600000+7 8.142104-2 128 3 16
+ 9.800000+7 8.084710-2 1.000000+8 8.029500-2 1.020000+8 7.969921-2 128 3 16
+ 1.040000+8 7.905802-2 1.060000+8 7.838199-2 1.080000+8 7.768052-2 128 3 16
+ 1.100000+8 7.696190-2 1.120000+8 7.623345-2 1.140000+8 7.550156-2 128 3 16
+ 1.160000+8 7.477184-2 1.180000+8 7.404916-2 1.200000+8 7.333773-2 128 3 16
+ 1.220000+8 7.264119-2 1.240000+8 7.196267-2 1.260000+8 7.130484-2 128 3 16
+ 1.280000+8 7.066997-2 1.290000+8 7.036177-2 1.300000+8 7.006000-2 128 3 16
+ 1.320000+8 6.947025-2 1.340000+8 6.889450-2 1.360000+8 6.833210-2 128 3 16
+ 1.380000+8 6.778248-2 1.400000+8 6.724508-2 1.420000+8 6.671936-2 128 3 16
+ 1.440000+8 6.620485-2 1.460000+8 6.570107-2 1.480000+8 6.520760-2 128 3 16
+ 1.500000+8 6.472402-2                                             128 3 16
+ 0.000000+0 0.000000+0          0          0          0          0 128 3  0
+                                                                   128 0  0
+ 1.002000+3 1.996800+0          0          1          2          0 128 6 16
+ 1.000000+0 1.000000+0          0          6          1          2 128 6 16
+          2          2                                             128 6 16
+ 3.339002+6 2.000000+0 1.500000+8 2.000000+0                       128 6 16
+ 2.998620+0 0.000000+0          0          0          0          3 128 6 16
+ 1.001000+3 9.986200-1          0          6          1          2 128 6 16
+          2          2                                             128 6 16
+ 3.339002+6 1.000000+0 1.500000+8 1.000000+0                       128 6 16
+ 2.998620+0 0.000000+0          0          0          0          3 128 6 16
+ 0.000000+0 0.000000+0          0          0          0          0 128 6  0
+                                                                   128 0  0
+                                                                     0 0  0
+                                                                    -1 0  0

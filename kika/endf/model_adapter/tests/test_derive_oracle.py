@@ -47,7 +47,9 @@ PENDING = {
         "and the LAW=4 recoil of it, a particle the evaluation gives two masses "
         "(alpha AWP beside the He-4 target's AWR; C-12's MT5 residual) where "
         "PoPs holds one, ND>0 (Be-9 MT701's discrete photon point), and "
-        "U-235's MT18 at JP=11 with its P(nu) subsections (no model node). "
+        "U-235's MT18 at JP=11 with its P(nu) subsections (no model node), "
+        "and H-2 MT16's LCT=1, which no frame states because phase space is "
+        "centre of mass whatever LCT says (kika's GNDS keeps it as tape data). "
         "A photon spectrum split into lines derives back as FUDGE's "
         "gammasToENDF6_MF6 regroups it: every number ENDF writes is the file's "
         "on Pt-190 MT102; what differs is the record's bookkeeping (the node "
@@ -120,7 +122,7 @@ ONLY_ON = {
                                             "micro_u238_mf34_l0"},
     ("ReactionSuite", "headerFields.awi"): {"micro_a_he4_mf6", "micro_d_h2_mf6"},
     ("Reaction", "headerFields.mf6"): {"micro_a_he4_mf6", "micro_be9_mf6",
-                                       "micro_c12_mf6", "micro_d_h2_mf6",
+                                       "micro_c12_mf6", "micro_d_h2_mf6", "micro_h2_mf6",
                                        "micro_h3_he4_mf6", "micro_p_he3_mf6",
                                        "micro_t_li7_mf6", "micro_u235_mf6",
                                        "micro_u235_photons", "micro_b11_photons",
