@@ -53,15 +53,6 @@ def _suiteFlag(context: DerivationContext, name: str) -> Optional[int]:
     return None
 
 
-def _tapeMat(suite) -> Optional[int]:
-    """The MAT kika's GNDS keeps as tape data, where the table does not give the tape's."""
-    from kika.nuclear_data.model.endf_conversion import EndfTapeData
-
-    data = EndfTapeData.of(suite)
-    mat = (data.nodes.get("suite") or {}).get("mat") if data else None
-    return None if mat is None else int(mat)
-
-
 def _isThermal(suite) -> bool:
     from kika.nuclear_data.model.thermal_scattering import TNSL_INTERACTION
 
@@ -69,13 +60,10 @@ def _isThermal(suite) -> bool:
 
 
 def _mat(context: DerivationContext, report) -> int:
-    """MAT, in the order: the caller's, FUDGE's ``MAT=`` flag, kika's tape data, the ENDF table."""
+    """MAT, in the order: the caller's, FUDGE's ``MAT=`` flag, the ENDF table."""
     if context.mat is not None:
         return int(context.mat)
     mat = _suiteFlag(context, "MAT")
-    if mat is not None:
-        return mat
-    mat = _tapeMat(context.suite)
     if mat is not None:
         return mat
     if _isThermal(context.suite):

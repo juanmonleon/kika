@@ -416,7 +416,7 @@ ENDF_MAT_TO_ZAID = {
     3328: 33076, 3331: 33077, 3425: 34074, 3428: 34075, 3431: 34076, 3434: 34077, 3437: 34078, 3440: 34079, 3443: 34080,
     3446: 34081, 3449: 34082, 3519: 35077, 3525: 35079, 3528: 35080, 3531: 35081, 3534: 35082, 3625: 36078, 3628: 36079,
     3631: 36080, 3634: 36081, 3637: 36082, 3640: 36083, 3643: 36084, 3646: 36085, 3649: 36086, 3725: 37085, 3728: 37086,
-    3731: 37087, 3734: 37088, 3822: 38083, 3825: 38084, 3828: 38086, 3831: 38087, 3834: 38088, 3837: 38089, 3840: 38090,
+    3731: 37087, 3734: 37088, 3822: 38083, 3825: 38084, 3828: 38085, 3831: 38086, 3834: 38087, 3837: 38088, 3840: 38089,
     3843: 38090, 3919: 39087, 3922: 39088, 3925: 39089, 3928: 39090, 3931: 39091, 4025: 40090, 4028: 40091, 4031: 40092,
     4034: 40093, 4037: 40094, 4040: 40095, 4043: 40096, 4119: 41091, 4122: 41092, 4125: 41093, 4128: 41094, 4129: 41094,
     4131: 41095, 4225: 42092, 4228: 42093, 4231: 42094, 4234: 42095, 4237: 42096, 4240: 42097, 4243: 42098, 4246: 42099,
@@ -466,23 +466,23 @@ ENDF_MAT_TO_ZAID = {
     9552: 95244, 9553: 95244, 9625: 96240, 9628: 96241, 9631: 96242, 9634: 96243, 9637: 96244, 9640: 96245, 9643: 96246,
     9646: 96247, 9649: 96248, 9652: 96249, 9655: 96250, 9740: 97245, 9743: 97246, 9746: 97247, 9749: 97248, 9752: 97249,
     9755: 97250, 9843: 98246, 9846: 98247, 9849: 98248, 9852: 98249, 9855: 98250, 9858: 98251, 9861: 98252, 9864: 98253,
-    9867: 98254, 9911: 99251, 9912: 99252, 9913: 99253, 9914: 99254, 9915: 99254, 9916: 99255, 9936: 99255,
-    3228: 32071,  # Ge-71: ENDF/B-VIII.1 states it, and ENDF-6 gives it (Ge-70 at 3225, A steps by 3)
+    9867: 98254, 9911: 99251, 9912: 99252, 9913: 99253, 9914: 99254, 9915: 99254, 9916: 99255, 9936: 100255,
+    # Checked against every ENDF/B-VIII.1 and JEFF-4.0 neutron tape's MF1/451.
+    25: 1, 428: 4010, 631: 6014, 1128: 11024, 1234: 12027, 1843: 18042, 3228: 32071, 3926: 39089, 4019: 40088,
+    4022: 40089, 4126: 41093, 4729: 47108, 4847: 48113, 6322: 63150, 6519: 65157, 7219: 72172, 7238: 72178,
+    7446: 74187, 7655: 76194, 7841: 78195, 8019: 80194, 8219: 82202, 8243: 82210, 8319: 83207, 8840: 88228,
 }
 
-# Reverse mapping: ZAID to ENDF MAT number.
-# Isomers share the ZAID of their ground state and are told apart only by the MAT
-# number: the ground state always takes the lower one and each isomer the next
-# (9546 = Am-242, 9547 = Am-242m). Keep the ground state in the main mapping and
-# collect the isomers separately, or the reverse mapping would silently resolve
-# every one of those 22 nuclides to its isomer.
+# Reverse mapping: ZAID to ENDF MAT number, isomers apart (they share the ground state's
+# ZAID). Below Z=99 a ground state's MAT is 100 Z + 25 + 3 k and an isomer's is not, even
+# with no ground state in the table (Ag-118m1, 4759); Es and Fm count up (9914, 9915 = Es-254m).
 ZAID_TO_ENDF_MAT: dict[int, int] = {}
 ZAID_TO_ENDF_MAT_ISOMER: dict[int, int] = {}
 for _mat, _zaid in sorted(ENDF_MAT_TO_ZAID.items()):
-    if _zaid in ZAID_TO_ENDF_MAT:
+    if (_mat % 100 - 25) % 3 if _mat < 9900 else _zaid in ZAID_TO_ENDF_MAT:
         ZAID_TO_ENDF_MAT_ISOMER.setdefault(_zaid, _mat)
     else:
-        ZAID_TO_ENDF_MAT[_zaid] = _mat
+        ZAID_TO_ENDF_MAT.setdefault(_zaid, _mat)
 del _mat, _zaid
 
 

@@ -14,7 +14,6 @@ from kika.nuclear_data.model.provenance import EndfProvenance
 from kika.gnds.tape_data import functionTables, pieces, tables
 
 from .derive import DERIVED, provenanceNodes
-from .derive.suite import matFromTable
 
 __all__ = ["collect", "apply", "levelQms"]
 
@@ -72,9 +71,6 @@ def collect(suite) -> Optional[EndfTapeData]:
                 entry.setdefault("headerFields", {})["mf10"] = fields
                 entry["qm"] = provenance.qm
                 entry["interpolationRegions"] = [list(p) for p in provenance.interpolationRegions or ()]
-    mat = getattr(suite.provenance, "mat", None)
-    if mat is not None and matFromTable(suite) != int(mat):
-        data.nodes.setdefault("suite", {})["mat"] = int(mat)
     data.mf32 = _mf32(suite)
     data.kinematics = _kinematics(suite)
     data.background = _background(suite)

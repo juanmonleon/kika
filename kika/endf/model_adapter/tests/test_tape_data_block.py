@@ -58,12 +58,11 @@ def test_a_level_qm_off_its_pops_energy_comes_back(zr90_b81_tape, tmp_path):
 
 
 @pytest.mark.tape
-def test_a_mat_the_table_does_not_give_comes_back(sr85_b81_tape, tmp_path):
-    """B-VIII.1 numbers Sr-85 3828 (ENDF-6's 3825 + 3 per mass unit), the MAT table Sr-86."""
+def test_the_mat_comes_back_from_the_table(sr85_b81_tape, tmp_path):
+    """B-VIII.1 numbers Sr-85 3828 (ENDF-6: 3825 + 3 per mass unit); the way back takes it from the table."""
     suite = kika.read(str(sr85_b81_tape), covariances=False)
     kika.write(suite, tmp_path / "out.xml", format="gnds")
     back = kika.read(tmp_path / "out.xml", covariances=False)
-    assert EndfTapeData.of(back).nodes["suite"]["mat"] == 3828
     kika.write(back, tmp_path / "back.endf", format="endf")
     assert {line[66:70] for line in open(tmp_path / "back.endf") if line[70:72].strip() not in ("", "0")} \
         == {"3828"}
