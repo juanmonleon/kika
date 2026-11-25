@@ -378,6 +378,34 @@ def _whyNotModelled(suite, section, mf, mt) -> Optional[str]:
     return None
 
 
+def _fromMf6(suite, index: _Mf8Section, mt: int, state) -> bool:
+    """An ``LMF=6`` state as a production whose σ and multiplicity refer to the reaction's.
+
+    The reaction must carry exactly one product of the state's id; False leaves the
+    state undecoded.
+    """
+    host = _host(suite, mt)
+    reference = _reference(host) if host is not None else None
+    if reference is None:
+        return False
+    reaction, path = host
+    pid = pidFromZA(state.zap, state.lfs)
+    matches = [p for p in reaction.outputChannel.products.products if p.pid == pid]
+    if len(matches) != 1 or matches[0].multiplicity is None:
+        return False
+    multiplicity = Multiplicity(form=Reference(
+        href=(f"/reactionSuite/{path}[@label='{reaction.label}']/outputChannel/products/"
+              f"product[@label='{matches[0].label}']/multiplicity"), label=EVAL_LABEL))
+    form = reaction.crossSection[EVAL_LABEL]
+    domain = (float(form.domainMin), float(form.domainMax))
+    qi = getattr(reaction.outputChannel.Q, "value", None)
+    provenance = EndfProvenance(mat=getattr(suite.provenance, "mat", None),
+                                awr=index.awr, za=int(round(index.za)), headerFields={"mf8": {}})
+    suite.productions.append(_production(suite, mt, pid, reference, multiplicity,
+                                         qi if qi is not None else 0.0, domain, provenance))
+    return True
+
+
 def _fromMf8(suite, index: _Mf8Section, mt: int, modelled, levels, report) -> None:
     """MF8 states MF9/MF10 did not already give: ``LMF=3`` decoded, the rest declared."""
     for order, state in enumerate(index.states):
@@ -391,6 +419,9 @@ def _fromMf8(suite, index: _Mf8Section, mt: int, modelled, levels, report) -> No
             report.lost(f"MF8/MT{mt}: state ZAP={state.zap} LFS={state.lfs} points at "
                         f"MF{state.lmf}, which does not model it; MF8 is kept as read",
                         unaffectedScopes=("cross-sections",))
+            continue
+        if state.lmf == LMF_MF6 and _fromMf6(suite, index, mt, state):
+            modelled.add(key)
             continue
         if state.lmf != LMF_MF3 or state.zap < 1000:
             report.unsupportedNode(
