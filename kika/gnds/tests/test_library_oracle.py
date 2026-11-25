@@ -18,9 +18,10 @@ full. There is no tolerance outside that list.
 
 Data: the tapes from ``KIKA_LIB_TAPES`` (``endfb81/``), NNDC's GNDS from
 ``KIKA_GNDS_LIB`` or ``gnds/endfb81`` beside ``KIKA_LIB_TAPES``. Without them
-the tests skip. ``KIKA_LIBRARY_TAPES`` restricts the run to a comma-separated
-list of tapes, by file stem (``n-026_Fe_056``) or by nuclide (``Fe-56``,
-``Am-242m1``)::
+the tests skip. ``KIKA_LIBRARY=jeff40`` runs the library ``jeff40/`` instead;
+with no NNDC GNDS for it, only the reconstruction test runs. ``KIKA_LIBRARY_TAPES``
+restricts the run to a comma-separated list of tapes, by file stem
+(``n-026_Fe_056``, ``Fe56_jeff4.0``) or by nuclide (``Fe-56``, ``Am-242m1``)::
 
     KIKA_LIBRARY_TAPES=H-1,Fe-56 pytest -m slow kika/gnds/tests/test_library_oracle.py
 
@@ -56,6 +57,13 @@ pytestmark = [pytest.mark.slow, pytest.mark.tape, pytest.mark.gnds]
 #: Bookkeeping the field comparison skips everywhere: none of it is physics, and
 #: ``crossSection`` is compared number by number in its own test.
 IGNORED_FIELDS = ("report", "provenance", "applicationData", "documentation", "crossSection")
+
+LIBRARY = os.environ.get("KIKA_LIBRARY", "endfb81")
+#: Each library's tape files, in every naming they come in.
+TAPE_GLOBS = {"endfb81": ("n-*.endf",), "jeff40": ("*_jeff4.0.endf", "n_*.jeff")}
+#: (symbol, mass, isomer) in a tape's stem: n-026_Fe_056, Fe56_jeff4.0, n_26-Fe-056g.
+STEM_NUCLIDE = (r"n-\d+_([A-Za-z]+)_(\d+)(m\d*)?", r"([A-Za-z]+)(\d+)(m\d*)?_jeff4\.0",
+                r"n_\d+-([A-Za-z]+)-(\d+)(?:g|(m\d*))?")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -186,9 +194,11 @@ EXPECTED: List[Expected] = [
              reason="NNDC wrong: FUDGE's lumped sum is 8.9e-4 off the tape's log-log summands, kika's 7.9e-5"),
     Expected("res", r"unresolved\.tabulatedWidths\.scatteringRadius: # != #", bound=2e-16,
              reason="AP * 10 to fm in binary; FUDGE writes the decimal"),
-    Expected("res", r"unresolved\.tabulatedWidths\.PoPs\.particles\['[^']+'\]\.mass\.value: # != #", bound=2.1e-10,
-             reason="the target mass is AWRI * m_n in kika, FUDGE's PoPs value"),
-    Expected("res", r"unresolved\.tabulatedWidths\.PoPs\.particles\['[^']+'\]\.(charge|energy): None != .*",
+    Expected("res", r"unresolved\.tabulatedWidths\.PoPs\.particles\['[^']+'\]\.mass\.value: one AWRI "
+                    r"times each code's neutron mass",
+             "the URR target mass is the tape's AWRI times the neutron mass: kika's is CODATA 2018's "
+             "1.00866491595 u, FUDGE's 1.00866491574 u, written to 12 digits"),
+    Expected("res", r"unresolved\.tabulatedWidths\.PoPs\.particles\['[^']+'\]\.(charge|energy|halflife): None != .*",
              "kika's URR PoPs carries the target's mass and spin only"),
     Expected("res", r"unresolved\.spinGroups\[i\]\.levelSpacingFunction\.label: 'eval' != None",
              "a form label kika writes and FUDGE omits"),
@@ -226,29 +236,49 @@ def _nndcDirectory() -> Optional[Path]:
     if stated:
         return Path(stated)
     tapes = os.environ.get("KIKA_LIB_TAPES")
-    return Path(tapes).parent / "gnds" / "endfb81" if tapes else None
+    return Path(tapes).parent / "gnds" / LIBRARY if tapes else None
 
 
-def _stemOf(token):
+def _nuclide(symbol, mass, isomer):
+    # JEFF writes the first isomer as plain m, ENDF/B as m1
+    return symbol.capitalize(), int(mass), "m1" if isomer == "m" else isomer or ""
+
+
+def _nuclideOfStem(stem):
+    for pattern in STEM_NUCLIDE:
+        match = re.fullmatch(pattern, stem)
+        if match:
+            return _nuclide(*match.groups())
+    return None
+
+
+def _wanted(token, stems):
+    """The stems *token* names: a stem itself, or a nuclide (``Fe-56``, ``Am-242m1``)."""
     token = token.strip()
-    if token.startswith("n-"):
-        return token
+    if token in stems:
+        return {token}
     match = re.fullmatch(r"([A-Za-z]+)-?(\d+)(m\d*)?", token)
     if match is None:
         raise ValueError(f"KIKA_LIBRARY_TAPES: {token!r} is neither a tape stem nor a nuclide")
-    symbol, mass, meta = match.groups()
-    return f"_{symbol.capitalize()}_{int(mass):03d}{meta or ''}"
+    nuclide = _nuclide(*match.groups())
+    return {s for s in stems if _nuclideOfStem(s) == nuclide}
+
+
+def _tapeFiles(library):
+    return {p.stem: p for pattern in TAPE_GLOBS[LIBRARY] for p in library.glob(pattern)}
 
 
 def _tapes():
-    library = _root.resolve_library("endfb81")
+    if LIBRARY not in TAPE_GLOBS:
+        raise ValueError(f"KIKA_LIBRARY: {LIBRARY!r} is not one of {sorted(TAPE_GLOBS)}")
+    library = _root.resolve_library(LIBRARY)
     if library is None:
-        return None, "the ENDF/B-VIII.1 tapes (set KIKA_LIB_TAPES)"
-    stems = sorted(p.stem for p in library.glob("n-*.endf"))
+        return None, f"the {LIBRARY} tapes (set KIKA_LIB_TAPES)"
+    stems = sorted(_tapeFiles(library))
     wanted = os.environ.get("KIKA_LIBRARY_TAPES")
     if wanted:
-        keys = [_stemOf(t) for t in wanted.split(",") if t.strip()]
-        stems = [s for s in stems if any(s == k or s.endswith(k) for k in keys)]
+        chosen = set().union(*(_wanted(t, stems) for t in wanted.split(",") if t.strip()))
+        stems = [s for s in stems if s in chosen]
     return library, stems
 
 
@@ -264,10 +294,13 @@ def pytest_generate_tests(metafunc):
 
 
 @pytest.fixture(scope="module")
-def paths(tape):
-    library, _ = _tapes()
+def endf(tape):
+    return _tapeFiles(_tapes()[0])[tape]
+
+
+@pytest.fixture(scope="module")
+def paths(tape, endf):
     nndc = _nndcDirectory()
-    endf = library / f"{tape}.endf"
     if nndc is None or not (nndc / f"{tape}.endf.gnds.xml").is_file():
         pytest.skip(f"NNDC's GNDS of {tape} not reachable (set KIKA_GNDS_LIB or KIKA_LIB_TAPES)")
     return endf, nndc
@@ -298,8 +331,8 @@ def _readGnds(path, covariances=False):
 
 
 @pytest.fixture(scope="module")
-def kikaGnds(tape, paths, tmp_path_factory):
-    return _writeKikaGnds(paths[0], tmp_path_factory.mktemp(tape), covariances=True)
+def kikaGnds(tape, endf, tmp_path_factory):
+    return _writeKikaGnds(endf, tmp_path_factory.mktemp(tape), covariances=True)
 
 
 @pytest.fixture(scope="module")
@@ -466,7 +499,8 @@ def resonanceDifferences(mine, theirs):
     if (ua is None) != (ub is None):
         out.append(Difference("res", f"unresolved only in {'kika' if ua is not None else 'NNDC'}"))
     elif ua is not None:
-        out += _unresolvedDifferences(ua, ub, _labelsToMT(mine), _labelsToMT(theirs))
+        out += _unresolvedDifferences(ua, ub, _labelsToMT(mine), _labelsToMT(theirs),
+                                      (_neutronMass(mine), _neutronMass(theirs)))
     return out
 
 
@@ -478,11 +512,33 @@ def _channelRoles(resonanceReactions, channels, labels):
             if c.constantWidth or (c.widths is not None and np.any(np.asarray(c.widths) != 0))}
 
 
-def _unresolvedDifferences(ua, ub, labelsA, labelsB):
+def _neutronMass(suite):
+    try:
+        return suite.PoPs[suite.projectile].mass.convertedTo("amu").value
+    except (KeyError, AttributeError):
+        return None
+
+
+def _sameAwri(mine, theirs, neutrons):
+    """*theirs* is *mine*'s AWRI times the other neutron mass, at some count of digits."""
+    if None in neutrons:
+        return False
+    other = mine / neutrons[0] * neutrons[1]
+    return any(float(f"{other:.{digits}g}") == theirs for digits in range(9, 18))
+
+
+def _unresolvedDifferences(ua, ub, labelsA, labelsB, neutrons=(None, None)):
     # resonanceReactions only name the channels' reactions; the channels are paired through them
     ignore = IGNORED_FIELDS + ("spinGroups", "resonanceReactions")
-    out = [_sized("res", "unresolved.", d, ua, ub)
-           for d in modelDifferences(ua, ub, path="@", ignore=ignore)]
+    out = []
+    for d in modelDifferences(ua, ub, path="@", ignore=ignore):
+        path = d.partition(": ")[0]
+        if (re.fullmatch(r"@\.tabulatedWidths\.PoPs\.particles\['[^']+'\]\.mass\.value", path)
+                and _sameAwri(_resolve(ua, path[1:]), _resolve(ub, path[1:]), neutrons)):
+            out.append(Difference("res", f"unresolved.{_normalisedPath(path)}: one AWRI times "
+                                         f"each code's neutron mass"))
+        else:
+            out.append(_sized("res", "unresolved.", d, ua, ub))
     ta, tb = ua.tabulatedWidths, ub.tabulatedWidths
     if ta is None or tb is None or len(ta.spinGroups) != len(tb.spinGroups):
         return out + [Difference("res", "unresolved: spin groups not paired")]
@@ -939,12 +995,12 @@ def reconstructionDifferences(fromTape, fromGnds):
     return out
 
 
-def test_reconstruction_from_kikas_gnds_is_the_tapes(tape, paths, kikaGnds):
+def test_reconstruction_from_kikas_gnds_is_the_tapes(tape, endf, kikaGnds):
     from kika.processing.resonances.grid import ReconstructionConvergenceError
     from kika.processing.resonances.prepare import UnsupportedResonanceError
 
     try:
-        fromTape = _reconstructed(paths[0], True)
+        fromTape = _reconstructed(endf, True)
     except (UnsupportedResonanceError, ReconstructionConvergenceError) as refusal:
         pytest.skip(f"the reconstruction refuses the tape itself: {refusal}")
     _assertExplained(tape, reconstructionDifferences(fromTape, _reconstructed(kikaGnds, False)))
