@@ -21,7 +21,7 @@ from typing import Optional, Tuple
 
 __all__ = ["levelSeries", "attachResiduals", "residualOf"]
 
-from kika.nuclear_data.model.endf_conversion import levelSeries
+from kika.nuclear_data.model.endf_conversion import isomerLevel, levelSeries
 
 def _suffix(n: int) -> str:
     """0 → ``a``, 25 → ``z``, 26 → ``aa``: FUDGE's ``incrementSuffix`` sequence."""
@@ -174,7 +174,7 @@ def residualOf(suite, reaction, report, *, force: bool = False):
 
     zas = _zas(suite)
     mt = reaction.ENDF_MT
-    series = levelSeries(int(mt)) if mt is not None else None
+    series = levelSeries(int(mt), isomerLevel(suite)) if mt is not None else None
     provenance = getattr(reaction, "provenance", None)
     if zas is None or series is None or provenance is None:
         return None

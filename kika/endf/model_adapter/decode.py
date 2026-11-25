@@ -46,6 +46,7 @@ from kika.nuclear_data.model import (
     Q,
     RangeQuantity,
     Isotropic2d,
+    MetaStable,
     Reaction,
     ReactionId,
     ReactionSuite,
@@ -311,10 +312,14 @@ def decodeMF1MT451(mt451, report: Optional[ConversionReport] = None):
         # LIS too: a metastable target (ENDF/B-VIII.1 Re-186m1, LIS=4) is
         # that level, and MF1/451's LIS/ELIS/LISO are derived back from it.
         elis = getattr(mt451, "_elis", None)
-        pops.add(Nuclide(id=pidFromZA(za), Z=za // 1000, A=za % 1000, mass=mass,
-                         halflife=halflife,
-                         nuclearLevel=int(getattr(mt451, "_lis", 0) or 0),
+        lis, liso = int(getattr(mt451, "_lis", 0) or 0), int(getattr(mt451, "_liso", 0) or 0)
+        # An isomer's target is its level, named in GNDS by the metastable alias (Cd115_m1 -> Cd115_e1)
+        pops.add(Nuclide(id=pidFromZA(za, lis), Z=za // 1000, A=za % 1000, mass=mass,
+                         halflife=halflife, nuclearLevel=lis,
                          energy=PhysicalQuantity(value=float(elis or 0.0), unit="eV")))
+        if lis and liso:
+            alias = f"{pidFromZA(za)}_m{liso}"
+            pops.aliases[alias] = MetaStable(id=alias, pid=pidFromZA(za, lis), metaStableIndex=liso)
 
     style = Evaluated(
         label=EVAL_LABEL,
@@ -338,6 +343,23 @@ def decodeMF1MT451(mt451, report: Optional[ConversionReport] = None):
             text="\n".join(line.rstrip() for line in descriptiveText)))
     return pops, style, provenance, report
 
+
+
+def _isomerInResonancePoPs(suite) -> None:
+    """An isomeric target's level, not its ground state, in the resonance formalisms' PoPs."""
+    target = suite.PoPs.get(suite.target)
+    level = int(getattr(target, "nuclearLevel", 0) or 0)
+    if not level:
+        return
+    formalisms = [region.formalism for region in suite.resonances.resolved]
+    formalisms.append(getattr(suite.resonances.unresolved, "tabulatedWidths", None))
+    ground = pidFromZA(target.ZA)
+    for formalism in formalisms:
+        pops = getattr(formalism, "PoPs", None)
+        particle = pops.particles.pop(ground, None) if pops is not None else None
+        if particle is not None:
+            particle.id, particle.nuclearLevel = target.id, level
+            pops.add(particle)
 
 
 def _summationMTs(present) -> set:
@@ -388,7 +410,7 @@ def _targetSpinFromMF2(suite, provenance) -> None:
              if r.get("spi") is not None and (r.get("lru"), r.get("lrf")) != (1, 7)}
     from .resonances import _elasticTargetSpin
     spins |= {s for s in (_elasticTargetSpin(r.formalism) for r in suite.resonances.resolved) if s is not None}
-    target = suite.PoPs.particles.get(suite.target)
+    target = suite.PoPs.get(suite.target)
     if len(spins) != 1 or target is None or target.spin is not None:
         return
     target.spin = PhysicalQuantity(value=spins.pop(), unit="hbar")
@@ -440,7 +462,7 @@ def _captureResidual(suite, formalism, reaction, neutronMass: float) -> None:
     """
     from kika.nuclear_data.model.pops import Nuclide, PoPs, pidFromZA
 
-    target = suite.PoPs.particles.get(suite.target)
+    target = suite.PoPs.get(suite.target)
     if not isinstance(target, Nuclide) or target.ZA is None or target.nuclearLevel:
         return
     pid = pidFromZA(target.ZA + 1)
@@ -540,9 +562,10 @@ def _pairParticlesFromMF2(suite) -> None:
             if len(reactions) != 1:
                 continue
             products = [p.pid for p in reactions[0].outputChannel.products if p.pid != "photon"]
-            if channelReaction.reactionMT == 2 and suite.target not in products:
+            target = getattr(suite.PoPs.get(suite.target), "id", suite.target)
+            if channelReaction.reactionMT == 2 and target not in products:
                 # kika's elastic lists the neutron alone; the residual is the target.
-                products.append(suite.target)
+                products.append(target)
             pair = []
             for particle in (kinematics.particleA, kinematics.particleB):
                 match = [pid for pid in products if nuclearCharge(pid) == particle.charge]
@@ -550,7 +573,7 @@ def _pairParticlesFromMF2(suite) -> None:
             if channelReaction.reactionMT == 2:
                 # Elastic is the projectile and the target by definition; some tapes
                 # write ZB=0 for a neutral pair (Cu-63), which no charge matches.
-                pair = [suite.projectile, suite.target]
+                pair = [suite.projectile, target]
             if None in pair or pair[0] == pair[1]:
                 continue
             if channelReaction.ejectile is None:
@@ -601,7 +624,7 @@ def decodeReactionSuite(endf, report: Optional[ConversionReport] = None):
     else:
         report.lost("no MF1/451: the evaluation has no header, so no PoPs and no style")
 
-    target = next(iter(pops.particles), "unknown")
+    target = next(iter(pops.aliases), None) or next(iter(pops.particles), "unknown")
     projectile, particle = _projectile(headerProvenance)
     suite = ReactionSuite(
         evaluation=(headerProvenance.evaluationInfo.get("material_id", "") if headerProvenance else ""),
@@ -689,6 +712,7 @@ def decodeReactionSuite(endf, report: Optional[ConversionReport] = None):
         if tapeOnly:
             resonanceProvenance.headerFields[MF2_TAPE_KEY] = tapeOnly
         suite.resonances = resonances
+        _isomerInResonancePoPs(suite)
         _targetSpinFromMF2(suite, resonanceProvenance)
         from kika.nuclear_data.model.resonances import RMatrix
         for region in resonances.resolved:

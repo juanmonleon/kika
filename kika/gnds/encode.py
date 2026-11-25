@@ -431,13 +431,15 @@ def _recoilNode(distribution: ET.Element, label: str, href: str) -> None:
 
 def _residualPid(suite, mt: int, ejectile) -> Optional[str]:
     """The residual of two-body MT *mt*: the target for MT2, else the series' level."""
-    from kika.nuclear_data.model.endf_conversion import levelSeries
+    from kika.nuclear_data.model.endf_conversion import isomerLevel, levelSeries
     from kika.nuclear_data.model.pops import pidFromZA, zaFromPid
 
     target = getattr(suite, "target", None)
     if mt == 2:
-        return target if ejectile.pid == (getattr(suite, "projectile", None) or "n") else None
-    series = levelSeries(mt)
+        particle = suite.PoPs.get(target) if suite.PoPs is not None else None
+        return (getattr(particle, "id", target)
+                if ejectile.pid == (getattr(suite, "projectile", None) or "n") else None)
+    series = levelSeries(mt, isomerLevel(suite))
     try:
         targetZA = zaFromPid(target)
         projectileZA = zaFromPid(getattr(suite, "projectile", None) or "n")

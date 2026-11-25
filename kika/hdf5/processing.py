@@ -1016,7 +1016,8 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
             cs[RECON_LABEL] = m.XYs1d(xs=x, ys=y, axes=m.crossSectionAxes(), label=RECON_LABEL)
         channel = channelOf(reaction)
         _products(reaction, channel, mt, awr, zaTarget, tabOptions, report, work.PoPs, flags=photonFlags,
-                  particles=particles, qi=channel.Q.value, totals=work.sums.multiplicitySums)
+                  particles=particles, qi=channel.Q.value, totals=work.sums.multiplicitySums,
+                  targetLevel=_isomerLevel(work))
         redundant = 1 if (mt == 18 and chances) else 0
         rid = m.ReactionId(label=reaction.label, ENDF_MT=mt, fissionGenre=reaction.id.fissionGenre)
         new = (m.CrossSectionSum if redundant else m.Reaction)(
@@ -1517,7 +1518,7 @@ def _keptOrphan(orphan, own, mt, heated, grids, awr, zaTarget, options, report, 
 
 
 def _products(reaction, channel, mt, awr, zaTarget, options, report, pops=None, flags=None,
-              particles=("n", "photon"), qi=None, totals=None):
+              particles=("n", "photon"), qi=None, totals=None, targetLevel=0):
     """The ``particles`` products with Monte Carlo distributions, onto ``channel``."""
     m = _m()
     from kika.processing.tabulation import TabulationContext, tabulateDistribution
@@ -1553,7 +1554,7 @@ def _products(reaction, channel, mt, awr, zaTarget, options, report, pops=None, 
                 channel.products.products.append(new)
                 explicitPhotons = True
     if not explicitPhotons:
-        for photon in _cascadePhotons(pops, reaction, awr):
+        for photon in _cascadePhotons(pops, reaction, awr, targetLevel):
             channel.products.products.append(photon)
     data = reaction.outputChannel.fissionFragmentData
     if data is not None and len(data.delayedNeutrons):
@@ -1622,7 +1623,12 @@ def _decayPhotons(reaction):
     return out
 
 
-def _cascadePhotons(pops, reaction, awr):
+def _isomerLevel(suite) -> int:
+    from kika.nuclear_data.model.endf_conversion import isomerLevel
+    return isomerLevel(suite)
+
+
+def _cascadePhotons(pops, reaction, awr, targetLevel=0):
     """The gamma lines of the residual level a reaction leaves, as photon products.
 
     An evaluation such as ENDF/B-VIII.1 Fe-56 states a level's de-excitation
@@ -1641,7 +1647,7 @@ def _cascadePhotons(pops, reaction, awr):
     # decay was then attached) de-excites the level its MT names.
     from kika.endf.model_adapter.residuals import levelSeries
 
-    series = levelSeries(int(reaction.ENDF_MT)) if reaction.ENDF_MT is not None else None
+    series = levelSeries(int(reaction.ENDF_MT), targetLevel) if reaction.ENDF_MT is not None else None
     if series is not None and series[2] > 0:
         for i, pid in enumerate(residuals):
             try:

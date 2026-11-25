@@ -1455,7 +1455,7 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
             raise UnsupportedResonanceError('the resonance regions state different target spins; one context spin cannot serve them',category='inconsistent-target-spin')
         if target.mass is None or neutron.mass is None or target.spin is None:
             raise ValueError('supply explicit NeutronContext when model mass/spin are incomplete')
-        mass=_resonance_mass(suite.resonances,suite.target) or target.mass
+        mass=_resonance_mass(suite.resonances,target.id) or target.mass
         context=NeutronContext(mass.convertedTo('amu').value/neutron.mass.convertedTo('amu').value,
                                target.spin.convertedTo('hbar').value)
     from .prepare_r_matrix import normalize_suite_pairs

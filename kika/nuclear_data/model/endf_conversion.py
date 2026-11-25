@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 __all__ = ["ENDF_CONVERSION_INSTITUTION", "EndfConversionFlags", "EndfTapeData", "parseFlags",
-           "OMIT_FLAG", "QI_FLAGGED_MTS", "isOmitted", "levelSeries", "reactionHref", "reactionQI",
+           "OMIT_FLAG", "QI_FLAGGED_MTS", "isOmitted", "isomerLevel", "levelSeries", "reactionHref", "reactionQI",
            "MF32MT151_KEY"]
 
 #: The ``institution`` label FUDGE files the node under.
@@ -44,15 +44,30 @@ _SERIES = {50: 1, 600: 1001, 650: 1002, 700: 1003, 750: 2003, 800: 2004, 875: 2}
 _CONTINUUM = {91, 649, 699, 749, 799, 849, 891}
 
 
-def levelSeries(mt: int) -> Optional[Tuple[int, int, int]]:
-    """``(series start, ejectile ZA, level index)`` for a discrete-level MT, else ``None``."""
+def levelSeries(mt: int, targetLevel: int = 0) -> Optional[Tuple[int, int, int]]:
+    """``(series start, ejectile ZA, level index)`` for a discrete-level MT, else ``None``.
+
+    *targetLevel* is an isomeric target's level (:func:`isomerLevel`): MT51 onwards count the
+    target's other levels, so the levels below it take MT51..MT(50+targetLevel).
+    """
     if mt in _CONTINUUM:
         return None
     for start, ejectile in _SERIES.items():
         end = 91 if start == 50 else 891 if start == 875 else start + 49
         if start <= mt < end:
-            return start, ejectile, mt - start
+            level = mt - start
+            if start == 50 and 0 < level <= targetLevel:
+                level -= 1
+            return start, ejectile, level
     return None
+
+
+def isomerLevel(suite) -> int:
+    """The target's level when it is an excited one and the projectile a neutron, else 0."""
+    if (getattr(suite, "projectile", None) or "n") != "n" or getattr(suite, "PoPs", None) is None:
+        return 0
+    target = suite.PoPs.get(getattr(suite, "target", None))
+    return int(getattr(target, "nuclearLevel", 0) or 0)
 
 
 def reactionHref(reaction) -> str:

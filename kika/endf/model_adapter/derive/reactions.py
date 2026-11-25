@@ -38,7 +38,7 @@ _LIGHT = {"n", "H1", "H2", "H3", "He3", "He4"}
 
 
 # The model's: kika.hdf5 and kika.processing name a reaction's flags too.
-from kika.nuclear_data.model.endf_conversion import reactionHref  # noqa: E402
+from kika.nuclear_data.model.endf_conversion import isomerLevel, reactionHref  # noqa: E402
 
 
 def _count(product) -> int:
@@ -238,7 +238,7 @@ def _qValues(reaction, mt: int, context: DerivationContext, report):
             level = _levelEnergy(context.suite, residual) if lr == 0 else None
             shift = level if level is not None else decayQ
             qm = None if qi is None or shift is None else qi + shift
-        elif mt == 4 and context.suite.projectile == "n" and "_e" not in context.suite.target:
+        elif mt == 4 and context.suite.projectile == "n" and not isomerLevel(context.suite):
             qm = 0.0
         elif mt in _CONTINUUM_SERIES and not isinstance(reaction, CrossSectionSum):
             qm, lr = _continuum(reaction, mt, qi, context, report)

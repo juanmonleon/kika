@@ -919,13 +919,14 @@ def _levelEnergies(suite, sections12, series) -> Dict[int, float]:
     MF3's ``QM - QI`` -- the excitation energy the residual decay carries. The
     ground state is 0.
     """
+    from kika.nuclear_data.model.endf_conversion import isomerLevel
     from .residuals import levelSeries
 
     start = series[0]
     energies = {0: 0.0}
     for reaction in suite.reactions:
         mt = reaction.ENDF_MT
-        found = levelSeries(int(mt)) if mt is not None else None
+        found = levelSeries(int(mt), isomerLevel(suite)) if mt is not None else None
         if found is None or found[0] != start:
             continue
         provenance = getattr(reaction, "provenance", None)
@@ -934,7 +935,7 @@ def _levelEnergies(suite, sections12, series) -> Dict[int, float]:
         if qi is not None and qm is not None:
             energies[found[2]] = float(qm) - float(qi)
     for mt, section in sections12.items():
-        found = levelSeries(int(mt))
+        found = levelSeries(int(mt), isomerLevel(suite))
         if found is not None and found[0] == start and section.lo == 2:
             energies[found[2]] = float(section.es_ns)
     return energies
@@ -976,6 +977,7 @@ def _attachCascade(suite, sections, sections12, mt, report) -> Optional[str]:
                                          PhysicalQuantity, Product, Shell, pidFromZA)
     from kika.nuclear_data.model.pops import zaFromPid
 
+    from kika.nuclear_data.model.endf_conversion import isomerLevel
     from .residuals import levelSeries, residualOf
 
     section, mf14 = sections[12], sections.get(14)
@@ -984,9 +986,11 @@ def _attachCascade(suite, sections, sections12, mt, report) -> Optional[str]:
     if mf14 is not None and mf14.li != 1:
         return ("its MF14 is anisotropic, and a level's cascade has no place for a "
                 "per-transition angular distribution in GNDS (branching3d)")
-    series = levelSeries(int(mt))
+    series = levelSeries(int(mt), isomerLevel(suite))
     if series is None:
         return "LO=2 on an MT that is not a discrete level, which has no level to decay"
+    if series[2] == 0:
+        return "its MT leaves the ground state (an isomeric target's), which has nothing to decay"
     reaction = suite.findReactionByENDF_MT(mt)
     if reaction is None or not any(reaction is r for r in suite.reactions):
         return "there is no MF3 reaction for this level"

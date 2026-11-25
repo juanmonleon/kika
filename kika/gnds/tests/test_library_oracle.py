@@ -209,6 +209,10 @@ EXPECTED: List[Expected] = [
              "a form label kika writes and FUDGE omits"),
     Expected("res", r"unresolved\.tabulatedWidths\.PoPs: PoPs != NoneType",
              "kika writes the URR's own PoPs (target spin and mass); FUDGE reads them from the suite's"),
+    Expected("res", r"unresolved\.tabulatedWidths\.PoPs\.particles: keys \['(\w+)_e\d+'\] != "
+                    r"\['\1', '\1_e\d+'\]",
+             "an isomeric target (Cd-115m1): kika's URR PoPs holds the target's level, FUDGE's the "
+             "level and its ground state, which the resonances do not involve"),
     Expected("field", r".*products\[[^\]]+\]\.label: '[^']*' != '[^']*'",
              "a product label is a name; the photons of a channel are matched by line, not by label"),
     Expected("cov", r"parameterCovariance\[\d+\]: matrix", bound=1e-15,
