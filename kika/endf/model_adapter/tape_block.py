@@ -154,8 +154,7 @@ def _mf6Awps(suite, nodes) -> Dict[str, Dict[int, float]]:
 
 
 def _mf6Lcts(nodes) -> Dict[str, int]:
-    """MF6's LCT by reaction path, where its products' frames state another: LCT=3 with every
-    product on one side of A<=4, or a LAW=6 product, whose phase space states no frame."""
+    """MF6's LCT by reaction path, where its products' frames state another (LCT=3 on one side of A<=4, LAW=6)."""
     from .derive.energy_angle import lctOf
     from .energy_angle import frameForProduct
 
