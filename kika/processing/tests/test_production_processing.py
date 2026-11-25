@@ -136,3 +136,16 @@ def test_process_endf_reconstructs_a_tape_with_productions(spliced):
     result = process_endf(spliced, ProcessingPlan(temperatures=(), workers=1))
     status = {s.stage: s.status for s in result.stages}
     assert status["reconstruct"] == "done", result.stages
+
+
+def test_process_endf_takes_mf8_lmf6_productions(tmp_path):
+    """ENDF/B-VIII.1 Ne-22 cut to MF3 MT2/5/102, three MF6 MT5 products and their MF8 LMF=6 states:
+    the states decode as productions, which processing sets aside as it does MF9/MF10's."""
+    from kika.endf import ProcessingPlan, process_endf
+
+    tape = TAPE.parent / "micro_ne22_mf8_lmf6.endf"
+    assert sorted(p.label for p in _suite(tape).productions) == ["MT5 Be7", "MT5 Li6", "MT5 Ne21"]
+    result = process_endf(tape, ProcessingPlan(temperatures=(), workers=1))
+    status = {s.stage: s.status for s in result.stages}
+    assert status["reconstruct"] == "done", result.stages
+    result.write_pendf(tmp_path / "ne22.pendf")
