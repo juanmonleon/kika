@@ -21,6 +21,26 @@ from .plot_data import (
 )
 from ._backend_utils import _configure_figure_interactivity
 
+#: Up to this many cells a heatmap is drawn cell by cell, so SVG and PDF keep
+#: them as vectors; above it, as one image (a mesh of millions of cells takes
+#: minutes and gigabytes to draw, and hundreds of MB as SVG).
+_VECTOR_CELLS_MAX = 20_000
+
+
+def _paint_values(M):
+    """``M`` as float32 when that changes no colour: half the memory to paint."""
+    data = np.ma.getdata(M)
+    finite = np.abs(data[np.isfinite(data)])
+    nonzero = finite[finite > 0]
+    if nonzero.size and (nonzero.max() > 1e37 or nonzero.min() < 1e-30):
+        return M
+    return np.ma.asarray(M).astype(np.float32)
+
+
+def _lay_out(fig) -> None:
+    """Settle the layout without painting: the matrix is painted once, on save."""
+    fig.get_figure(root=True).draw_without_rendering()
+
 
 class HeatmapBuilder(PlotBuilder):
     """
@@ -73,6 +93,7 @@ class HeatmapBuilder(PlotBuilder):
         font_family: Optional[str] = None,
         notebook_mode: Optional[bool] = None,
         interactive: Optional[bool] = None,
+        background: Optional[str] = None,
     ):
         """
         Initialize the HeatmapBuilder.
@@ -98,6 +119,9 @@ class HeatmapBuilder(PlotBuilder):
             Force notebook mode (auto-detected if None)
         interactive : bool, optional
             Force interactive mode (auto-detected if None)
+        background : str, optional
+            Page colour in place of the style's, for a heatmap shown on a
+            surface of that colour; cells with no data are drawn just off it.
         """
         super().__init__(
             style=style,
@@ -119,6 +143,7 @@ class HeatmapBuilder(PlotBuilder):
         self._heatmap_block_label_fontsize: Optional[float] = None
         self._heatmap_colorbar_fontsize: Optional[float] = None
         self._heatmap_colorbar_tick_fontsize: Optional[float] = None
+        self._background: Optional[str] = background
 
     def _is_multi_block(self, heatmap_data: 'HeatmapPlotData') -> bool:
         """
@@ -929,6 +954,10 @@ class HeatmapBuilder(PlotBuilder):
         """
         return self.style_spec
 
+    def _page_color(self, key: str) -> Any:
+        """The style's ``key`` face colour, or the requested background."""
+        return self._background or self.heatmap_style().rc_value(key)
+
     def _masked_cell_color(self) -> str:
         """The colour of a cell with no data: just off the page, never a hole in it.
 
@@ -938,7 +967,7 @@ class HeatmapBuilder(PlotBuilder):
         not part of the colour map — in either direction.
         """
         style = self.heatmap_style()
-        background = mpl.colors.to_rgb(style.rc_value('axes.facecolor', 'white'))
+        background = mpl.colors.to_rgb(self._background or style.rc_value('axes.facecolor', 'white'))
         ink = mpl.colors.to_rgb(style.rc_value('text.color', 'black'))
         blended = tuple(b + (i - b) * 0.08 for b, i in zip(background, ink))
         return mpl.colors.to_hex(blended)
@@ -966,9 +995,9 @@ class HeatmapBuilder(PlotBuilder):
             'lines.linewidth': 2.2,
             'lines.markersize': 7,
             'axes.grid': False,
-            'axes.facecolor': style.rc_value('axes.facecolor'),
-            'figure.facecolor': style.rc_value('figure.facecolor'),
-            'savefig.facecolor': style.rc_value('figure.facecolor'),
+            'axes.facecolor': self._page_color('axes.facecolor'),
+            'figure.facecolor': self._page_color('figure.facecolor'),
+            'savefig.facecolor': self._page_color('figure.facecolor'),
             'axes.edgecolor': style.rc_value('axes.edgecolor'),
             'axes.labelcolor': style.rc_value('axes.labelcolor'),
             'text.color': style.rc_value('text.color'),
@@ -1162,8 +1191,12 @@ class HeatmapBuilder(PlotBuilder):
         plot_y_edges = cropped_y_edges if use_cropped_data and cropped_y_edges is not None else getattr(heatmap_data, "y_edges", None)
 
         if plot_x_edges is not None and plot_y_edges is not None:
-            X, Y = np.meshgrid(plot_x_edges, plot_y_edges)
-            im = ax_heatmap.pcolormesh(X, Y, M, cmap=cmap, norm=norm, shading="flat")
+            if np.size(M) <= _VECTOR_CELLS_MAX:
+                X, Y = np.meshgrid(plot_x_edges, plot_y_edges)
+                im = ax_heatmap.pcolormesh(X, Y, M, cmap=cmap, norm=norm, shading="flat")
+            else:
+                im = ax_heatmap.pcolorfast(np.asarray(plot_x_edges), np.asarray(plot_y_edges),
+                                           _paint_values(M), cmap=cmap, norm=norm)
 
             # Always use full extent of (cropped) data
             x_limits = (plot_x_edges[0], plot_x_edges[-1])
@@ -1296,7 +1329,7 @@ class HeatmapBuilder(PlotBuilder):
 
         # Draw pending block labels NOW (after layout is finalized)
         if pending_block_labels is not None and self._heatmap_show_block_labels:
-            fig.canvas.draw()  # Ensure layout is updated
+            _lay_out(fig)
             self._add_block_labels_figure_fixed(
                 fig, ax_heatmap,
                 pending_block_labels.get('centers'),
@@ -1313,7 +1346,7 @@ class HeatmapBuilder(PlotBuilder):
 
         # Add colorbar if enabled
         if self._heatmap_show_colorbar:
-            fig.canvas.draw()
+            _lay_out(fig)
             heatmap_pos = ax_heatmap.get_position()
             cbar_ax = fig.add_axes([
                 heatmap_pos.x1 + 0.10,
