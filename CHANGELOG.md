@@ -24,6 +24,12 @@
 
 ### Changed results
 
+- The joint MF31/MF33 check (`joint_not_positive_semidefinite`) runs on the long-range part of
+  each block, LB=8/9 left out. A self block that paired LB=5 with LB=8 and had no sigma(E) was
+  dropped from the joint, and with sigma(E) the short-range variance hid cross blocks that
+  disagree with their self blocks. TENDL files written by TEFAL (LB=5 and LB=6 with the threshold
+  at different energies) now get a defect: TENDL-2026 Ne-20, Ru-100, Sn-116 and Th-227, and
+  ENDF/B-VIII.1 V-51. ENDF/B-VIII.1 F-19 gets a second one. MF40 has the same joint check.
 - MF32 LCOMP=2 (LRF=1-3): the matrix covers ER, GN, GG and, on a fissile nuclide, the fission
   widths, as ENDF-6 §32.2.3.1-2 states, zero uncertainties included. kika counted only the widths
   with a non-zero uncertainty, so sections that follow the format (JEFF-4.0 Tc-98, Re-186m, Pt-191,

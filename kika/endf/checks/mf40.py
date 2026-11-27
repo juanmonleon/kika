@@ -25,8 +25,8 @@ from .findings import DEFECT, NOTE, CovarianceFinding, CovarianceLocation
 
 def check_mf40(ctx, mf_obj, out: List[CovarianceFinding]) -> None:
     from .covariances import (RELATIVE_LB, VALID_LTY, _assemble33, _check_cross_block,
-                              _check_record, _check_self_block, _count, _grids, _ls1_finding,
-                              _triangle_rho)
+                              _check_record, _check_self_block, _count, _grids, _joint_ni,
+                              _ls1_finding, _triangle_rho)
 
     views: Dict[Tuple[int, int], object] = {}
     usable: Dict[Tuple[int, int, int, int, int], List[Tuple[int, object]]] = {}
@@ -150,6 +150,16 @@ def check_mf40(ctx, mf_obj, out: List[CovarianceFinding]) -> None:
         extra = {"stored_triangle_max_abs_rho": max(tri.values())} if tri and all(
             v is not None for v in tri.values()) else None
         _check_cross_block(res[0], np.diag(row[0]), np.diag(col[0]), grid, loc, out, extra)
+
+    blocks = {((mt, lfs), (mt1, lfs1)): good
+              for (mt, lfs, mat1, mt1, lfs1), good in usable.items()
+              if mat1 == 0 and (mt1, lfs1) in views}
+    if blocks:
+        _joint_ni(blocks, lambda n: views[n], lambda n: n[0], None,
+                  lambda n: f"MT{n[0]}/LFS{n[1]}",
+                  lambda a, b: CovarianceLocation(mat=mat, mf=40, mt=a[0], lfs=a[1], mat1=0,
+                                                  mt1=b[0], lfs1=b[1]),
+                  CovarianceLocation(mat=mat, mf=40), out)
 
     if mf_obj.mt:
         why = "kika does not read MF10, the production cross sections MF40 is about"

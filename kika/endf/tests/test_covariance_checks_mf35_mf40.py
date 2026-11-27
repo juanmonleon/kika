@@ -184,6 +184,7 @@ def test_mf40_blocks_are_named_by_mt_and_final_state():
         ns=5)))
     assert _faults(report) == [("defect", "correlation_out_of_bounds"),
                                ("defect", "count_mismatch"),
+                               ("defect", "joint_not_positive_semidefinite"),
                                ("defect", "missing_partner"),
                                ("defect", "missing_self_block")]
     rho = report.by_check("correlation_out_of_bounds")[0]
@@ -191,6 +192,22 @@ def test_mf40_blocks_are_named_by_mt_and_final_state():
     assert str(rho.location).startswith("MF40 MT16/LFS0xMT16/LFS1")
     assert report.by_check("missing_self_block")[0].location.lfs == 2
     assert report.by_check("missing_partner")[0].location.mt1 == 17
+
+
+def test_mf40_states_are_checked_as_one_joint_matrix():
+    # |rho| <= 0.9 everywhere, but x = (1, -1, -1) over the three states has variance 3 - 5.4.
+    one = [1.0e6, 2.0e7]
+
+    def rho(v):
+        return _lb5([[v]], ls=0, grid=one)
+    unit = _lb5([[1.0]], grid=one)
+    report = check_covariances(_tape(40, _mf40(
+        16, (0, [_sub(16, 0, unit), _sub(16, 1, rho(0.9)), _sub(16, 2, rho(0.9))]),
+        (1, [_sub(16, 1, unit), _sub(16, 2, rho(-0.9))]),
+        (2, [_sub(16, 2, unit)]))))
+    assert _faults(report) == [("defect", "joint_not_positive_semidefinite")]
+    f = report.by_check("joint_not_positive_semidefinite")[0]
+    assert f.location.mf == 40 and f.evidence["nodes"] == ["MT16/LFS0", "MT16/LFS1", "MT16/LFS2"]
 
 
 def test_an_ls1_triangle_between_two_final_states_is_flagged_where_it_is():

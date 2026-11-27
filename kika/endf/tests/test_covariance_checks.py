@@ -743,6 +743,32 @@ def test_pairwise_compatible_blocks_can_make_an_indefinite_joint():
     assert report.by_check("joint_not_positive_semidefinite") == ()
 
 
+def _joint_tape_with_short_range(r23):
+    def lb5(v):
+        return _lb5([[v]], grid=ONE, ls=0)
+
+    def self_block():
+        return [_lb5([[1.0]], grid=ONE), _lb1([4.0], grid=ONE, lb=8)]
+    return _tape(_section({2: self_block(), 4: [lb5(0.9)], 102: [lb5(0.9)]}, mt=2),
+                 _section({4: self_block(), 102: [lb5(r23)]}, mt=4),
+                 _section({102: self_block()}, mt=102))
+
+
+def test_short_range_variances_neither_stop_nor_hide_the_joint():
+    # TENDL pairs every LB=5 with an LB=8. Without sigma(E) those self blocks were
+    # left out of the joint, and with it the LB=8 variance hid the indefinite cross blocks.
+    xs = {mt: SimpleNamespace(energies=np.array(ONE), values=np.array([1.0, 1.0]))
+          for mt in (2, 4, 102)}
+    for kwargs in ({}, {"xs_sections": xs}):
+        f = _only(check_covariances(_joint_tape_with_short_range(-0.9), **kwargs),
+                  "joint_not_positive_semidefinite")
+        assert f.level == DEFECT and f.evidence["nodes"] == ["MT2", "MT4", "MT102"]
+        expected = np.linalg.eigvalsh([[1, .9, .9], [.9, 1, -.9], [.9, -.9, 1]])[0]
+        assert f.evidence["lambda_min"] == pytest.approx(expected)
+        report = check_covariances(_joint_tape_with_short_range(0.9), **kwargs)
+        assert report.by_check("joint_not_positive_semidefinite") == ()
+
+
 def test_a_node_left_out_of_the_joint_is_reported():
     # MT102's self block is absolute (LB=0) and its cross blocks relative: one
     # matrix cannot hold both, so the joint runs without MT102 and says so.
