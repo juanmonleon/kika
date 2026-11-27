@@ -90,3 +90,20 @@ def test_background_replaces_the_page_and_the_empty_cells_follow_it():
 def test_a_grid_takes_the_background_too():
     fig = heatmap_grid([_builder(40, background="#f8fafc"), _builder(30, background="#f8fafc")])
     assert to_hex(fig.get_facecolor()) == "#f8fafc"
+
+
+def test_energy_labels_thin_to_a_regular_stride_and_clear_the_block_seam():
+    from kika.plotting.heatmap_builder import _labels_that_fit
+
+    labels, decades = {}, {}
+    for block, start in enumerate((0.0, 14.0)):
+        for i, decade in enumerate(range(-5, 9)):
+            pos = start + i
+            labels[pos] = f"1e{decade:+03d}"
+            decades[pos] = (decade, 1.0)
+    kept = _labels_that_fit(labels, decades, min_gap=2.5)
+    kept_decades = [decades[p][0] for p in sorted(kept)]
+    assert all(d % 3 == 0 for d in kept_decades)
+    gaps = np.diff(sorted(kept))
+    assert gaps.min() >= 2.5
+    assert len(kept) >= 6

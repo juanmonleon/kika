@@ -37,6 +37,30 @@ def _paint_values(M):
     return np.ma.asarray(M).astype(np.float32)
 
 
+def _labels_that_fit(labels: Dict[float, str], decades: Dict[float, Tuple[int, float]],
+                     min_gap: float) -> Dict[float, str]:
+    """``labels`` thinned so no two are closer than ``min_gap`` (data units).
+
+    In a block whose decades are too close for every label, every k-th decade
+    keeps its label (k the same for the whole block, so 1e-04, 1e+00, 1e+04
+    and not a ragged pick); then, across blocks, a label too close to the one
+    before it is dropped, as where one block's 1e+08 meets the next one's 1e-05.
+    """
+    kept: Dict[float, str] = {}
+    last = None
+    for pos in sorted(labels):
+        if pos in decades:
+            decade, per_decade = decades[pos]
+            stride = max(1, int(np.ceil(min_gap / per_decade))) if per_decade > 0 else 1
+            if decade % stride:
+                continue
+        if last is not None and pos - last < min_gap:
+            continue
+        kept[pos] = labels[pos]
+        last = pos
+    return kept
+
+
 def _lay_out(fig) -> None:
     """Settle the layout without painting: the matrix is painted once, on save."""
     fig.get_figure(root=True).draw_without_rendering()
@@ -1741,6 +1765,8 @@ class HeatmapBuilder(PlotBuilder):
         all_minor_y_positions = []
         tick_labels_x = {}
         tick_labels_y = {}
+        decades_x: Dict[float, Tuple[int, float]] = {}
+        decades_y: Dict[float, Tuple[int, float]] = {}
 
         sorted_keys = sorted(block_ranges.keys())
 
@@ -1802,11 +1828,13 @@ class HeatmapBuilder(PlotBuilder):
                         if is_visible_x and coord_start_x <= pos <= coord_end_x and e_x_lo <= e <= e_x_hi:
                             all_major_x_positions.append(pos)
                             tick_labels_x[pos] = f'1e{decade:+03d}'
-                        
+                            decades_x[pos] = (decade, coord_span_full / log_span)
+
                         # Add to y-axis if in visible coord range AND within energy limits
                         if is_visible_y and coord_start_y <= pos <= coord_end_y and e_y_lo <= e <= e_y_hi:
                             all_major_y_positions.append(pos)
                             tick_labels_y[pos] = f'1e{decade:+03d}'
+                            decades_y[pos] = (decade, coord_span_full / log_span)
 
                 for decade in range(decade_min, decade_max + 1):
                     for mult in [2, 3, 4, 5, 6, 7, 8, 9]:
@@ -1857,6 +1885,17 @@ class HeatmapBuilder(PlotBuilder):
                     if is_visible_y and coord_start_y <= pos <= coord_end_y and e_y_lo <= e <= e_y_hi:
                         all_major_y_positions.append(pos)
                         tick_labels_y[pos] = label
+
+        # Labels that would overlap are left blank; their tick marks stay.
+        points_per_inch = 72.0 / ax.get_figure(root=True).dpi
+        width_pt = max(ax.bbox.width * points_per_inch, 1.0)
+        height_pt = max(ax.bbox.height * points_per_inch, 1.0)
+        # The top labels are turned 30 degrees: neighbours clear each other at
+        # twice the text height apart.
+        tick_labels_x = _labels_that_fit(
+            tick_labels_x, decades_x, 2.6 * tick_fontsize * abs(xlim[1] - xlim[0]) / width_pt)
+        tick_labels_y = _labels_that_fit(
+            tick_labels_y, decades_y, 1.4 * tick_fontsize * abs(ylim[1] - ylim[0]) / height_pt)
 
         # Set up top axis
         ax_top.set_xlim(xlim)
