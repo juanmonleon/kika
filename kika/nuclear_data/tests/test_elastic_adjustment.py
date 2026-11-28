@@ -250,6 +250,11 @@ def test_pb208_prior_resolves_the_elastic_sum(tape, lo, hi, tmp_path):
     assert any("sum" in n for n in p.notes)
     g = np.searchsorted(p.sigma_edges, 2.05e6) - 1
     assert lo < np.sqrt(p.sigma_relative[g, g]) < hi
+    if tape.startswith("jeff40"):
+        # the 7 MeV edge of JEFF-4.0's sum: the stated MT2-MTi blocks correlate across it
+        a, b = (np.searchsorted(p.sigma_edges, e) - 1 for e in (6.5e6, 7.2e6))
+        rel = p.sigma_relative
+        assert rel[a, b] / np.sqrt(rel[a, a] * rel[b, b]) == pytest.approx(0.594, abs=0.01)
 
 
 def test_the_adjusted_tape_carries_the_posterior(suite, tmp_path):
@@ -260,13 +265,24 @@ def test_the_adjusted_tape_carries_the_posterior(suite, tmp_path):
     new, rep = _small_adjustment(suite)
     sig_edges = np.linspace(2.0e6, 3.0e6, 6)
     leg_edges = np.linspace(2.5e6, 3.0e6, 3)
-    out = ea.write_adjusted_tape(rep, suite, FE56, FE56, tmp_path / "post.endf",
+    out = ea.write_adjusted_tape(rep, suite, FE56, FE56, tmp_path / "post.endf", prior=_prior(),
                                  sigma_edges=sig_edges, legendre_edges=leg_edges)
     s, _ = decodeReactionSuite(read_endf(str(out)))
     x, y, _ = s.reactions[2].crossSection["eval"].toEndfRegions()
     q = np.linspace(2.05e6, 2.95e6, 19)
     assert np.allclose(np.interp(q, x, y), ElasticView.from_suite(new).sigma(q), rtol=1e-6)
     cov, _ = decodeCovarianceSuite(read_endf(str(out)))
-    (_, m), = mb.cross_section_covariance_blocks(cov, mt=[2], relative=True)
-    gc = rep.group_covariances(suite, sig_edges, leg_edges)
-    assert np.allclose(m, gc["sigma_relative"], rtol=1e-5, atol=1e-12)
+    idx = mb.cross_section_covariance_index(cov, mt=[2], relative=True)
+    (key, m), = mb.cross_section_covariance_blocks(cov, mt=[2], relative=True)
+    edges = np.asarray(next(iter(idx[key]["grids"].values())))
+    lo, hi = ea._extended(SIGMA_NODES)[[0, -1]]
+    inside = (edges[:-1] >= lo) & (edges[1:] <= hi)
+    gc = rep.group_covariances(suite, edges[np.flatnonzero(inside)[0]:np.flatnonzero(inside)[-1] + 2],
+                               leg_edges)
+    assert np.allclose(m[np.ix_(inside, inside)], gc["sigma_relative"], rtol=1e-5, atol=1e-12)
+    # outside: the evaluation's own groups and values; nothing between the two
+    out_g = np.flatnonzero(~inside & (edges[:-1] >= 1.0e6) & (edges[1:] <= 4.0e6))
+    assert out_g.size and np.allclose(np.diag(m)[out_g], 0.05 ** 2, rtol=1e-5)
+    assert not np.any(m[np.ix_(inside, ~inside)])
+
+
