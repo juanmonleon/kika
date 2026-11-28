@@ -20,24 +20,27 @@ coefficients).
 
 **Prior.**  The evaluation's MF33 for MT2 (relative, with the part an ENDF file
 states as a sum of other reactions, NC LTY=0, resolved here) and its MF34 for MT2,
-both read at the nodes, plus a *model-defect* term: a Gaussian process per
-quantity, squared-exponential in :math:`\ln E` for the cross section and in
-:math:`E` for the coefficients, independent between orders and scaled for each
-order by the evaluation's own rms coefficient (an order the evaluation does not use
-stays as it is).  Without it an
-evaluation's broad groups would forbid the data from moving anything inside a
-group.  Its amplitudes and lengths are chosen by the marginal likelihood of the
-data.  A prior that is not positive semi-definite has its negative eigenvalues set
-to zero, and the report says how much that took away.
+both read at the nodes, plus a *model-defect* term.  Without it an evaluation's
+broad groups would forbid the data from moving anything inside a group.  For the
+cross section it is a Gaussian process in :math:`\ln E` whose amplitude and length
+are chosen by the marginal likelihood of the data.  For the angular distribution
+it is a relative defect of :math:`f(\mu, E)` itself, a Gaussian process in
+:math:`\mu` and :math:`E` projected on the Legendre orders (so it is small where
+:math:`f` is small, and the orders are correlated); its amplitude and lengths are
+stated, not fitted (:data:`FITTED` says why).  A prior that is not positive
+semi-definite has its negative eigenvalues set to zero, and the report says how
+much that took away.
 
 **Data.**  A table of laboratory differential cross sections (energies × angles),
 independent statistical uncertainties, and optional fully correlated systematic
 components (a normalisation, the efficiency of one detector across energies).
 
 **Solution.**  :func:`kika.algebra.linear_update`, iterated as Gauss-Newton,
-because :math:`\sigma f` is bilinear in the two corrections.  The sensitivities
-are exact for the model as written: the fold of each reading is a sum over its
-nodes, and the corrections are linear between their nodes.
+because :math:`\sigma f` is bilinear in the two corrections; a step that would make
+:math:`f` negative is halved.  The sensitivities are those of the model as written
+(the fold of each reading is a sum over its nodes, and the corrections are linear
+between their nodes), exact up to the lin-lin tolerances with which a corrected
+cross section and a corrected angular table are re-gridded.
 
 **Not included.**  Correlations between the corrected range and the energies
 outside it: outside the node grids the evaluation and its covariance are kept as
@@ -66,6 +69,7 @@ __all__ = [
     "ElasticAdjustment",
     "elastic_prior",
     "adjust_elastic",
+    "write_adjusted_tape",
 ]
 
 ELASTIC_MT = 2
@@ -152,12 +156,14 @@ def _mt2_sum_statement(covariances):
             continue
         form = section.form
         components = getattr(form, "components", None) or [form]
-        for c in components:
-            summands = getattr(c, "summands", None)
-            if summands is not None:
-                terms = [(int(str(s.ENDF_MFMT).split(",")[1]), float(s.coefficient))
-                         for s in summands]
-                return terms, (float(c.domainMin or 0.0), float(c.domainMax or np.inf))
+        sums = [c for c in components if getattr(c, "summands", None) is not None]
+        if len(sums) > 1:
+            raise NotImplementedError("MF33 MT2 states more than one sum (NC) sub-subsection")
+        if sums:
+            c = sums[0]
+            terms = [(int(str(x.ENDF_MFMT).split(",")[1]), float(x.coefficient))
+                     for x in c.summands]
+            return terms, (float(c.domainMin or 0.0), float(c.domainMax or np.inf))
     return None
 
 
@@ -165,10 +171,12 @@ def elastic_prior(covariances, suite, *, orders: Optional[Sequence[int]] = None)
     """The MT2 covariances an evaluation states, as an :class:`ElasticPrior`.
 
     The cross-section part is MF33's MT2 self-covariance.  Where the file states
-    MT2 as a sum of other reactions (NC LTY=0, such as MT1 minus the partials), the
-    sum is resolved with the stated covariances of its terms, in absolute units with
-    the group averages of the evaluation's own cross sections, and added to the
-    explicit (NI) part.  The angular part is MF34's MT2, relative, for *orders*.
+    MT2 as a sum of other reactions (NC LTY=0, such as MT1 minus the partials), each
+    group inside the sum's range is that sum of its terms' groups, so its covariance
+    with any group (inside, or outside through the MT2-MTi blocks the file states) is
+    resolved from the stated covariances, in absolute units with the group averages
+    of the evaluation's own cross sections; the explicit (NI) part is added to it.
+    The angular part is MF34's MT2, relative, for *orders*.
 
     Parameters
     ----------
@@ -202,28 +210,38 @@ def elastic_prior(covariances, suite, *, orders: Optional[Sequence[int]] = None)
         absolute = joint * np.outer(means, means)
         mts = [int(mt) for _za, mt in pairs]
         g = edges.size - 1
-        cov2 = np.zeros((g, g))
-        if ELASTIC_MT in mts:
-            k = mts.index(ELASTIC_MT)
-            cov2 += absolute[k * stride:k * stride + g, k * stride:k * stride + g]
-            notes.append("MF33 MT2: the explicit (NI) part as stated")
+        k2 = mts.index(ELASTIC_MT) if ELASTIC_MT in mts else None
+        rows2 = None if k2 is None else k2 * stride + np.arange(g)
         statement = _mt2_sum_statement(covariances)
+        inside = np.zeros(g, bool)
+        m = np.zeros((g, joint.shape[0]))
         if statement is not None:
             terms, (lo, hi) = statement
             inside = (edges[:-1] >= lo * (1 - 1e-9)) & (edges[1:] <= hi * (1 + 1e-9))
-            t = np.zeros((g, joint.shape[0]))
+            straddle = ((edges[:-1] < lo) & (edges[1:] > lo)) | ((edges[:-1] < hi) & (edges[1:] > hi))
+            if straddle.any():
+                notes.append(f"MF33 MT2: {int(straddle.sum())} groups straddle the sum's "
+                             "range and are read as outside it")
             missing = []
             for mt, coefficient in terms:
                 if mt not in mts:
                     missing.append(mt)
                     continue
                 k = mts.index(mt)
-                t[np.arange(g), k * stride + np.arange(g)] = coefficient * inside
-            cov2 += t @ absolute @ t.T
+                m[np.flatnonzero(inside), k * stride + np.flatnonzero(inside)] = coefficient
             notes.append(f"MF33 MT2: the sum over {lo:.6g}-{hi:.6g} eV resolved from "
-                         f"MT {', '.join(str(m) for m, _ in terms)}"
+                         f"MT {', '.join(str(t) for t, _ in terms)}"
                          + (f"; MT {missing} state no covariance and count as exact"
                             if missing else ""))
+        if rows2 is not None:
+            out = np.flatnonzero(~inside)
+            m[out, rows2[out]] = 1.0
+        cov2 = m @ absolute @ m.T
+        if rows2 is not None:
+            ni = absolute[np.ix_(rows2, rows2)].copy()
+            ni[np.ix_(~inside, ~inside)] = 0.0        # already in m A m^T
+            cov2 += ni
+            notes.append("MF33 MT2: the explicit (NI) part as stated")
         m2 = _group_means(suite, ELASTIC_MT, edges)
         with np.errstate(divide="ignore", invalid="ignore"):
             rel = cov2 / np.outer(m2, m2)
@@ -509,13 +527,16 @@ class ElasticAdjustment:
                           cross_section_label: Optional[str] = None) -> dict:
         r"""The posterior on groups, relative, as ENDF MF33 and MF34 state it.
 
-        The group cross section is :math:`\int_g \sigma_0 (1 + \sum_k x_k h_k) / \int_g
-        \sigma_0`, so its relative covariance is :math:`C P C^T` with
-        :math:`C_{gk} = \int_g \sigma_0 h_k / \int_g \sigma_0`. A group coefficient is
+        Both are relative to the corrected evaluation's own group values (the posterior
+        mean), which is what an ENDF file pairs its covariance with.  The group cross
+        section is :math:`\bar\sigma_{0,g} (1 + C_g x)` with
+        :math:`C_{gk} = \int_g \sigma_0 h_k / \int_g \sigma_0`, so its relative
+        covariance is :math:`C P C^T / ((1 + C x)(1 + C x)^T)`. A group coefficient is
         the flat average of :math:`a_l` over the group; its relative covariance divides
         by the posterior-mean averages, and is undefined where an average is near zero
-        (the ``small`` entries).  Groups outside the node grids carry no posterior
-        and come back zero: the evaluation's own covariance applies there.
+        (the ``small`` entries, written as zero).  A group outside the node grids
+        comes back zero, and one partly outside counts its outside part as exact: the
+        evaluation's own covariance applies there.
 
         Parameters
         ----------
@@ -529,7 +550,8 @@ class ElasticAdjustment:
         Returns
         -------
         dict
-            ``"sigma_relative"`` ``(G, G)``; ``"legendre_relative"`` and
+            ``"sigma_relative"`` ``(G, G)`` and ``"sigma_ratio"``, the posterior group
+            cross section over the evaluation's; ``"legendre_relative"`` and
             ``"legendre_absolute"`` ``(G_a * L, G_a * L)``, energy-major (the layout
             of :func:`kika.endf.writers.mf34_writer.create_mf34_from_covariance`);
             ``"legendre_mean"`` ``(G_a, L)``; ``"small"``, the ``(group, order)``
@@ -551,7 +573,8 @@ class ElasticAdjustment:
             den = np.trapezoid(s0, x)
             if den > 0:
                 c[g] = np.trapezoid(s0[:, None] * _hats(self.sigma_nodes, x), x, axis=0) / den
-        sig_rel = c @ self.covariance[:k, :k] @ c.T
+        scale = 1.0 + c @ self.mean[:k]
+        sig_rel = c @ self.covariance[:k, :k] @ c.T / np.outer(scale, scale)
         ga = le.size - 1
         dmat = np.zeros((ga, j))
         abar = np.zeros((ga, lmax))
@@ -573,6 +596,7 @@ class ElasticAdjustment:
         relative[np.ix_(small, np.ones(flat.size, bool))] = 0.0
         relative[np.ix_(np.ones(flat.size, bool), small)] = 0.0
         return {"sigma_relative": 0.5 * (sig_rel + sig_rel.T),
+                "sigma_ratio": scale,
                 "legendre_relative": 0.5 * (relative + relative.T),
                 "legendre_absolute": 0.5 * (absolute + absolute.T),
                 "legendre_mean": abar,
@@ -788,8 +812,8 @@ def _fit_defect(r, fixed_part, gsig, sigma_nodes, start: ModelDefect, bounds):
 
     def full(free):
         theta = fixed.copy()
-        theta[FITTED] = free
-        return np.clip(theta, bounds[:, 0], bounds[:, 1])
+        theta[FITTED] = np.clip(free, bounds[FITTED, 0], bounds[FITTED, 1])
+        return theta
 
     def objective(free):
         try:
@@ -799,7 +823,10 @@ def _fit_defect(r, fixed_part, gsig, sigma_nodes, start: ModelDefect, bounds):
 
     res = minimize(objective, full(fixed[FITTED])[FITTED], method="Nelder-Mead",
                    options={"xatol": 1e-3, "fatol": 1e-3, "maxiter": 300, "maxfev": 450})
-    return ModelDefect.from_log(full(res.x)), float(-res.fun), res
+    theta = full(res.x)
+    at_bound = [int(i) for i in FITTED if np.isclose(theta[i], bounds[i, 0], atol=1e-3)
+                or np.isclose(theta[i], bounds[i, 1], atol=1e-3)]
+    return ModelDefect.from_log(theta), float(-res.fun), at_bound
 
 
 def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSetup, *,
@@ -908,7 +935,8 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
         ln = np.arange(lo, hi + 0.5 * legendre_spacing_ev, legendre_spacing_ev)
     if max_order is None:
         a_probe = legendre_coefficients(view0, ln, 30)
-        present = int(np.max(np.nonzero(np.any(np.abs(a_probe) > 1e-12, axis=0))[0]) + 1)
+        used = np.nonzero(np.any(np.abs(a_probe) > 1e-12, axis=0))[0]
+        present = int(used.max() + 1) if used.size else 1
         max_order = max(present, max(prior.legendre_orders, default=0))
     a0 = legendre_coefficients(view0, ln, max_order)
 
@@ -948,9 +976,17 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
     x = np.zeros(n)
     dcs0, g0, b0, q0 = model.read(base)
     chi2_prior = _chi2(d - reduced(dcs0, g0)[0], v)
+    names = ("sigma_amplitude", "sigma_length", "legendre_amplitude", "legendre_length", "legendre_mu_length")
+    zero = sn[np.diag(stated)[:k] == 0]
+    if zero.size:
+        notes.append(f"the evaluation states no cross-section variance at {zero.size} of "
+                     f"{k} nodes ({zero.min():.6g}-{zero.max():.6g} eV): only the model "
+                     "defect is uncertain there")
     if fit_model_defect:
-        defect, logev, _ = evidence_fit(dcs0, g0, b0, q0, x, defect)
-        notes.append(f"model defect fitted at the prior mean: log evidence {logev:.6g}")
+        defect, logev, at_bound = evidence_fit(dcs0, g0, b0, q0, x, defect)
+        notes.append(f"model defect fitted at the prior mean: log evidence {logev:.6g}"
+                     + (f"; {', '.join(names[i] for i in at_bound)} at the bound of "
+                        "its range" if at_bound else ""))
 
     def gauss_newton(x, defect, dcs_now, g_now):
         c = _assemble(stated, _sigma_defect(sn, defect), ca)
@@ -959,19 +995,31 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
         for it in range(1, max_iterations + 1):
             mod, gm = reduced(dcs_now, g_now)
             upd = linear_update(np.zeros(n), c, gm, d - mod + gm @ x, v, check=False)
-            step = gm @ (upd.mean - x)
-            x = upd.mean
-            cur, _inh = model.apply(x)
+            full_step = upd.mean - x
+            for halving in range(7):
+                trial = x + 0.5 ** halving * full_step
+                try:
+                    cur, _inh = model.apply(trial)
+                    break
+                except ValueError:
+                    if halving == 6:
+                        raise
+            if halving:
+                notes.append(f"Gauss-Newton step {it} halved {halving} times to keep f >= 0")
+            step = gm @ (trial - x)
+            x = trial
             dcs_now, g_now, b_now, q_now = model.read(cur)
-            if np.max(np.abs(step) / np.sqrt(np.diag(v))) < tolerance:
+            if halving == 0 and np.max(np.abs(step) / np.sqrt(np.diag(v))) < tolerance:
                 converged = True
                 break
         return x, c, converged, it, dcs_now, g_now, b_now, q_now
 
     x, c, converged, iters, dcs1, g1, b1, q1 = gauss_newton(x, defect, dcs0, g0)
     if fit_model_defect:
-        defect2, logev2, _ = evidence_fit(dcs1, g1, b1, q1, x, defect)
-        notes.append(f"model defect refitted at the result: log evidence {logev2:.6g}")
+        defect2, logev2, at_bound = evidence_fit(dcs1, g1, b1, q1, x, defect)
+        notes.append(f"model defect refitted at the result: log evidence {logev2:.6g}"
+                     + (f"; {', '.join(names[i] for i in at_bound)} at the bound of "
+                        "its range" if at_bound else ""))
         if not np.allclose(defect2.as_log(), defect.as_log(), atol=0.05):
             defect = defect2
             x, c, converged, more, dcs1, g1, b1, q1 = gauss_newton(x, defect, dcs1, g1)
@@ -989,3 +1037,95 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
         chi2_prior=chi2_prior, chi2_posterior=chi2_post, chi2_predictive=float(final.chi2),
         n_data=int(d.size), iterations=iters, converged=converged, prior_repair=repair,
         notes=notes)
+
+
+def write_adjusted_tape(adjustment: ElasticAdjustment, suite, source, pendf, out, *,
+                        sigma_edges, legendre_edges,
+                        cross_section_label: Optional[str] = None):
+    """The corrected evaluation as an ENDF tape, with its posterior MF33 and MF34 for MT2.
+
+    The tape is *source* with MF3 from RECONR's *pendf* and LRP=2 (the cross sections
+    are complete pointwise, the resonance parameters stay for reference), and then:
+    MF3 MT2 is the posterior cross section; MF3 MT1 moves by the same amount, so the
+    total still sums; MF4 MT2 is the posterior angular distribution; MF33 MT2 and MF34
+    MT2 are :meth:`ElasticAdjustment.group_covariances` on *sigma_edges* and
+    *legendre_edges*, relative to the corrected values.  Every other section,
+    covariances between MT2 and other reactions included, is the evaluation's.
+
+    Parameters
+    ----------
+    adjustment : ElasticAdjustment
+        What :func:`adjust_elastic` returned.
+    suite : ReactionSuite
+        The evaluation the adjustment started from (read with its reconstruction).
+    source, pendf : path-like
+        The evaluation's ENDF tape and the RECONR output the suite was read with.
+    out : path-like
+        The tape to write.
+    sigma_edges, legendre_edges : array_like
+        Group boundaries of the two covariances [eV].
+    cross_section_label : str, optional
+        The MT2 cross section of *suite*; by default ``'recon'`` when present.
+
+    Returns
+    -------
+    pathlib.Path
+        *out*.
+    """
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    from kika.endf import read_endf
+    from kika.endf.model_adapter import decodeReactionSuite, encodeMF3MT, encodeMF4MT
+    from kika.endf.writers.endf_writer import ENDFWriter
+    from kika.endf.writers.mf33_writer import create_mf33_from_covariance, write_mf33_to_file
+    from kika.endf.writers.mf34_writer import create_mf34_from_covariance, write_mf34_to_file
+    from kika.endf.writers.update_directory import update_mf1_directory
+    from kika.nuclear_data.model.functions import XYs1d
+    from kika.sampling.resonance_region import reconstructedBase
+
+    out = Path(out)
+    label = _rc._cross_section_label(suite, cross_section_label)
+    post = adjustment.apply(suite, cross_section_label=label)
+    v0 = ElasticView.from_suite(suite, cross_section_label=label)
+    v1 = ElasticView.from_suite(post, cross_section_label=label)
+    with tempfile.TemporaryDirectory() as tmp:
+        base = reconstructedBase(Path(source), Path(pendf), Path(tmp) / "base.endf")
+        bsuite, _ = decodeReactionSuite(read_endf(str(base)))
+        mt2 = bsuite.reactions[ELASTIC_MT]
+        old = mt2.crossSection["eval"]
+        mt2.crossSection["eval"] = XYs1d(v1.xs_energies, v1.xs_values,
+                                         axes=getattr(old, "axes", None), label="eval")
+        sections = [(3, ELASTIC_MT, encodeMF3MT(mt2)[0])]
+        total = next((r for r in getattr(bsuite, "sums", []) or [] if r.ENDF_MT == 1), None)
+        if total is not None:
+            x, y, _ = total.crossSection["eval"].toEndfRegions()
+            x = np.asarray(x, float)
+            grid = np.unique(np.concatenate([x, v1.xs_energies]))
+            new = np.interp(grid, x, np.asarray(y, float)) + v1.sigma(grid) - v0.sigma(grid)
+            tx = total.crossSection["eval"]
+            total.crossSection["eval"] = XYs1d(grid, new, axes=getattr(tx, "axes", None),
+                                               label="eval")
+            sections.append((3, 1, encodeMF3MT(total)[0]))
+        product = post.reactions[ELASTIC_MT].outputChannel.products.byPid("n")[0]
+        sections.append((4, ELASTIC_MT, encodeMF4MT(product.distribution["eval"],
+                                                    product.provenance, ELASTIC_MT)[0]))
+        shutil.copyfile(base, out)
+    for mf, mt, encoded in sections:
+        if not ENDFWriter(str(out)).replace_mt_section(encoded, mf_number=mf,
+                                                       output_filepath=str(out),
+                                                       update_directory=False):
+            raise RuntimeError(f"writing MF{mf}/MT{mt} of {out} failed")
+    update_mf1_directory(str(out))
+    gc = adjustment.group_covariances(suite, sigma_edges, legendre_edges,
+                                      cross_section_label=label)
+    tape = read_endf(str(out))
+    za, mat = float(tape.zaid), int(tape.mat)
+    write_mf33_to_file(str(out), create_mf33_from_covariance(
+        gc["sigma_relative"], np.asarray(sigma_edges, float), za, v0.awr, mat, ELASTIC_MT),
+        str(out))
+    write_mf34_to_file(str(out), create_mf34_from_covariance(
+        gc["legendre_relative"], np.asarray(legendre_edges, float), adjustment.max_order,
+        za, v0.awr, mat, ELASTIC_MT), str(out))
+    return out

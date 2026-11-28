@@ -91,7 +91,7 @@ def test_the_sensitivities_are_the_derivatives_of_the_reading(suite, at_zero):
 
 
 def test_a_linear_problem_gives_the_linear_update(suite):
-    """σ only, small corrections: the result is one linear update of the prior."""
+    """σ only, small corrections, every row angle by angle: one linear update of the prior."""
     from kika.algebra import linear_update
 
     m = _model(suite)
@@ -105,7 +105,7 @@ def test_a_linear_problem_gives_the_linear_update(suite):
     _, rep = ea.adjust_elastic(suite, E, MU, data, err, SETUP, prior=_prior(), bins_ev=BINS,
                                sigma_nodes_ev=SIGMA_NODES, legendre_nodes_ev=LEG_NODES,
                                max_order=MAX_ORDER, model_defect=defect, fit_model_defect=False,
-                               max_iterations=1)
+                               max_iterations=1, shape_emin_ev=0.0)
     lu = linear_update(np.zeros(n), rep.prior_covariance, g0, (data - dcs0).ravel(),
                        np.diag(err.ravel() ** 2), check=False)
     assert np.allclose(rep.mean[:k], lu.mean[:k], rtol=1e-6, atol=1e-9)
@@ -220,7 +220,10 @@ def test_narrow_groups_give_the_pointwise_posterior(suite):
     leg_edges = np.array([2.7e6 - 50.0, 2.7e6 + 50.0])
     gc = rep.group_covariances(suite, sig_edges, leg_edges)
     rel = gc["sigma_relative"][::2, ::2]
-    assert np.allclose(rel, rep.ratio_covariance(centres), rtol=1e-3)
+    r = rep.ratio(centres)
+    assert np.allclose(gc["sigma_ratio"][::2], r, rtol=1e-6)
+    # relative to the corrected group cross section, as an ENDF file pairs them
+    assert np.allclose(rel, rep.ratio_covariance(centres) / np.outer(r, r), rtol=1e-3)
     point = rep.legendre_covariance(np.array([2.7e6]))[0, :, 0, :]
     assert np.allclose(gc["legendre_absolute"], point, rtol=1e-3, atol=1e-14)
 
@@ -247,3 +250,23 @@ def test_pb208_prior_resolves_the_elastic_sum(tape, lo, hi, tmp_path):
     assert any("sum" in n for n in p.notes)
     g = np.searchsorted(p.sigma_edges, 2.05e6) - 1
     assert lo < np.sqrt(p.sigma_relative[g, g]) < hi
+
+
+def test_the_adjusted_tape_carries_the_posterior(suite, tmp_path):
+    from kika.endf import read_endf
+    from kika.endf.model_adapter import decodeCovarianceSuite, decodeReactionSuite
+    from kika.sampling import model_blocks as mb
+
+    new, rep = _small_adjustment(suite)
+    sig_edges = np.linspace(2.0e6, 3.0e6, 6)
+    leg_edges = np.linspace(2.5e6, 3.0e6, 3)
+    out = ea.write_adjusted_tape(rep, suite, FE56, FE56, tmp_path / "post.endf",
+                                 sigma_edges=sig_edges, legendre_edges=leg_edges)
+    s, _ = decodeReactionSuite(read_endf(str(out)))
+    x, y, _ = s.reactions[2].crossSection["eval"].toEndfRegions()
+    q = np.linspace(2.05e6, 2.95e6, 19)
+    assert np.allclose(np.interp(q, x, y), ElasticView.from_suite(new).sigma(q), rtol=1e-6)
+    cov, _ = decodeCovarianceSuite(read_endf(str(out)))
+    (_, m), = mb.cross_section_covariance_blocks(cov, mt=[2], relative=True)
+    gc = rep.group_covariances(suite, sig_edges, leg_edges)
+    assert np.allclose(m, gc["sigma_relative"], rtol=1e-5, atol=1e-12)
