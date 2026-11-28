@@ -393,8 +393,29 @@ def test_the_floor_defect_is_scaled_to_the_minimum_of_f_on_the_low_orders_only()
     assert not ea._floor_defect(a0, nodes, ea.ModelDefect(legendre_floor=0.0)).any()
 
 
+@pytest.mark.parametrize("lmax", [5, 2])
+def test_the_floor_defect_integrates_to_kappa_times_the_minimum_of_f(lmax):
+    """∫ Var δf dμ = Σ_l (2l+1)/2 · Var a_l, against a minimum found by a fine search."""
+    from scipy.optimize import minimize_scalar
+
+    a0 = np.array([[0.3, 0.1, 0.02, 0.01, 0.005], [0.35, 0.12, 0.03, 0.01, 0.004]])[:, :lmax]
+    c = ea._floor_defect(a0, np.array([2.0e6, 2.5e6]), ea.ModelDefect(legendre_floor=0.4))
+    for jj, row in enumerate(a0):
+        f = np.polynomial.legendre.Legendre(np.r_[0.5, row * (2 * np.arange(1, lmax + 1) + 1) / 2])
+        m = min(minimize_scalar(f, bounds=b, method="bounded", options={"xatol": 1e-10}).fun
+                for b in [(-1, 0), (0, 1)])
+        m = min(m, f(-1.0), f(1.0))
+        var = sum((2 * l + 1) / 2 * c[(l - 1) * 2 + jj, (l - 1) * 2 + jj] for l in range(1, lmax + 1))
+        assert np.isclose(var, (0.4 * m) ** 2, rtol=1e-4)
+
+
 def test_refitting_the_defect_keeps_the_stated_angular_parameters():
     d = ea.ModelDefect(0.01, 0.03, 0.2, 4e5, 0.1, legendre_floor=0.7)
     e = d.with_log(d.as_log() + np.array([0.5, -0.5, 0, 0, 0]))
-    assert e.legendre_floor == 0.7 and np.isclose(e.legendre_amplitude, 0.2)
-    assert np.isclose(e.sigma_amplitude, 0.01 * np.exp(0.5))
+    assert e.legendre_floor == 0.7 and np.isclose(e.sigma_amplitude, 0.01 * np.exp(0.5))
+    rng = np.random.default_rng(3)
+    gsig = rng.standard_normal((6, 3))
+    bounds = np.log(np.array([[1e-5, 0.5], [1e-3, 2.0], [1e-4, 5.0], [1.0, 2e7], [1e-3, 10.0]]))
+    fitted, _, _ = ea._fit_defect(rng.standard_normal(6), np.eye(6), gsig, np.array([1e6, 2e6, 3e6]),
+                                  d, bounds)
+    assert fitted.legendre_floor == 0.7 and np.isclose(fitted.legendre_mu_length, d.legendre_mu_length)

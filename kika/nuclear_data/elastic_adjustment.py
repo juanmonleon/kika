@@ -359,10 +359,10 @@ class ModelDefect:
     legendre_mu_length : float
         Correlation length of that correction in the cosine.
     legendre_floor : float
-        Standard deviation of an absolute correction to f, as a fraction of the
-        evaluation's minimum of :math:`f(\mu, E)` over the cosine at each energy,
-        carried by :math:`a_1..a_4` independently (same energy length).  It lets the
-        data fill or deepen the minima of f, which the relative defect cannot.
+        :math:`\kappa` of an absolute defect carried by :math:`a_1..a_4`
+        independently (same energy length): :math:`\int \mathrm{Var}\,\delta f\,d\mu
+        = (\kappa \min_\mu f_0(\mu, E))^2`.  It lets the data fill or deepen the
+        minima of f, which the relative defect cannot.
     """
 
     sigma_amplitude: float = 0.02
@@ -373,7 +373,7 @@ class ModelDefect:
     legendre_floor: float = 0.3
 
     def as_log(self) -> np.ndarray:
-        """The five Gaussian-process parameters, in the order of the evidence's bounds."""
+        """The parameters the evidence's bounds cover, in their order."""
         return np.log([self.sigma_amplitude, self.sigma_length, self.legendre_amplitude,
                        self.legendre_length, self.legendre_mu_length])
 
@@ -391,8 +391,7 @@ class ModelDefect:
 #: uncertainty (synthetic closure on ELISA's grid: 2σ coverage of a_1..a_4 fell from
 #: ≥ 91 % to 44-83 % either way).  The defaults (30 %, 0.5 MeV, 0.15 in the cosine,
 #: floor 0.3) cover that closure (8 seeds): 99 % of f(μ) and ≥ 99 % of a_1..a_4
-#: within 2σ.  The floor was chosen on that closure (0.2-0.4 tried; larger ones give
-#: negative draws) and checked on 16 more seeds.
+#: within 2σ.
 FITTED = np.array([0, 1])
 
 
@@ -713,11 +712,16 @@ def _floor_defect(a0: np.ndarray, legendre_nodes, defect: ModelDefect) -> np.nda
     r"""Covariance of the absolute defect in :math:`a_1..a_4`, order-major.
 
     Each order is independent, with standard deviation
-    :math:`s(E) = \kappa \min_\mu f_0(\mu, E) / \sqrt{\sum_l (2l+1)/2}`, so the orders
-    together move f by about :math:`\kappa \min_\mu f_0`: at most a fraction of
-    the shallowest point of f, which keeps the draws positive where f is deep.
+    :math:`s(E) = \kappa \min_\mu f_0(\mu, E) / \sqrt{\sum_l (2l+1)/2}`
+    (:math:`\kappa` = ``legendre_floor``), so :math:`\int \mathrm{Var}\,\delta f\,d\mu
+    = (\kappa \min_\mu f_0)^2`; pointwise the standard deviation runs from about 0.6
+    (μ = 0) to 1.85 (μ = ±1) times :math:`\kappa \min_\mu f_0`.  :math:`f_0` is the
+    series up to ``max_order``: truncating the evaluation changes its minimum.
     """
     j, lmax = a0.shape
+    c = np.zeros((lmax * j, lmax * j))
+    if lmax == 0:
+        return c
     mu = np.linspace(-1.0, 1.0, 801)
     lv = np.polynomial.legendre.legvander(mu, lmax)
     f0 = 0.5 + (a0 * (2 * np.arange(1, lmax + 1) + 1) / 2.0) @ lv[:, 1:].T
@@ -725,7 +729,6 @@ def _floor_defect(a0: np.ndarray, legendre_nodes, defect: ModelDefect) -> np.nda
     s = (defect.legendre_floor * np.clip(f0.min(axis=1), 0.0, None)
          / np.sqrt(sum((2 * l + 1) / 2.0 for l in range(1, orders + 1))))
     ke = _sq_exp(np.asarray(legendre_nodes, float), defect.legendre_length) * np.outer(s, s)
-    c = np.zeros((lmax * j, lmax * j))
     for l in range(orders):
         c[l * j:(l + 1) * j, l * j:(l + 1) * j] = ke
     return c
