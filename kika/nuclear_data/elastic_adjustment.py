@@ -1055,8 +1055,9 @@ def _merged_edges(prior_edges, inside_edges, lo, hi):
     """The prior's group edges outside ``[lo, hi]``, *inside_edges* within it."""
     pe = np.asarray(prior_edges, float)
     ie = np.asarray(inside_edges, float)
-    ie = ie[(ie > lo) & (ie < hi)]
-    return np.unique(np.concatenate([pe[pe < lo], [lo], ie, [hi], pe[pe > hi]]))
+    tol = 1e-9 * hi
+    ie = ie[(ie > lo + tol) & (ie < hi - tol)]
+    return np.unique(np.concatenate([pe[pe < lo - tol], [lo], ie, [hi], pe[pe > hi + tol]]))
 
 
 def write_adjusted_tape(adjustment: ElasticAdjustment, suite, source, pendf, out, *,
@@ -1074,11 +1075,14 @@ def write_adjusted_tape(adjustment: ElasticAdjustment, suite, source, pendf, out
       :meth:`ElasticAdjustment.group_covariances` on *sigma_edges* / *legendre_edges*,
       relative to the corrected values; outside it the evaluation's own (*prior*, the
       MF33 sum resolved), on its own groups; nothing between the two;
-    * every covariance between MT2 and another reaction is removed (MT2's cross
-      sub-sections and the MT1-MT2 one in MT1's section): the update does not move the
-      other reactions, and a stated cross block against a moved MT2 would no longer be
-      a covariance.  The joint MF33 stays positive semi-definite where the
-      evaluation's was.
+    * every covariance the file states between MT2 and another reaction is removed
+      (MT2's cross sub-sections and the MT1-MT2 one in MT1's section): the update does
+      not move the other reactions, and a stated cross block against a moved MT2 would
+      no longer be a covariance.  A covariance another reaction *derives* through MT2
+      (an NC sum that names MT2, such as JEFF's MT1 = MT2 + MT102 below 1 MeV) stays,
+      and follows MT2's.  The joint MF33 keeps the evaluation's inertia;
+    * Legendre orders the evaluation's MF34 states above ``max_order`` keep its
+      covariance everywhere: the update did not move them.
 
     Every other section is the evaluation's.
 
@@ -1192,10 +1196,15 @@ def write_adjusted_tape(adjustment: ElasticAdjustment, suite, source, pendf, out
         rel = prior.legendre_relative.reshape(nlp, npg, nlp, npg)
         g = _group_index(prior.legendre_edges, 0.5 * (le[:-1] + le[1:]))
         ok = np.flatnonzero((g >= 0) & ~l_in)
+        # orders the update does not correct keep the evaluation's covariance inside too
+        kept = np.flatnonzero((g >= 0) & l_in)
         for il, l in enumerate(prior.legendre_orders):
             for jl, l1 in enumerate(prior.legendre_orders):
-                block = rel[il, :, jl, :][np.ix_(g[ok], g[ok])]
-                leg[ok[:, None], l - 1, ok[None, :], l1 - 1] = block
+                block = rel[il, :, jl, :]
+                leg[ok[:, None], l - 1, ok[None, :], l1 - 1] = block[np.ix_(g[ok], g[ok])]
+                if l > adjustment.max_order and l1 > adjustment.max_order:
+                    leg[kept[:, None], l - 1, kept[None, :], l1 - 1] = \
+                        block[np.ix_(g[kept], g[kept])]
     lp = adjustment.max_order
     post_rel = gc["legendre_relative"].reshape(li.size, lp, li.size, lp)
     leg[np.ix_(li, np.arange(lp), li, np.arange(lp))] = post_rel

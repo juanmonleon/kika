@@ -286,3 +286,34 @@ def test_the_adjusted_tape_carries_the_posterior(suite, tmp_path):
     assert not np.any(m[np.ix_(inside, ~inside)])
 
 
+
+
+def test_the_adjusted_tape_mf34_keeps_the_orders_it_did_not_correct(suite, tmp_path):
+    from kika.endf import read_endf
+    from kika.endf.model_adapter import decodeCovarianceSuite
+    from kika.sampling import model_blocks as mb
+
+    _, rep = _small_adjustment(suite)
+    p = _prior()
+    p.legendre_orders = list(range(1, 7))
+    p.legendre_edges = np.array([1.0e6, 2.75e6, 4.0e6])
+    p.legendre_relative = np.diag(np.repeat(0.1 ** 2, 12))
+    leg_edges = np.linspace(2.5e6, 3.0e6, 3)
+    out = ea.write_adjusted_tape(rep, suite, FE56, FE56, tmp_path / "post.endf", prior=p,
+                                 sigma_edges=np.linspace(2.0e6, 3.0e6, 6),
+                                 legendre_edges=leg_edges)
+    cov, _ = decodeCovarianceSuite(read_endf(str(out)))
+    info = mb.legendre_covariance_index(cov, mt=[2], orders=range(1, 7), relative=True)
+    (key, m), = mb.legendre_covariance_blocks(cov, mt=[2], orders=range(1, 7), relative=True)
+    edges = np.asarray(next(iter(info[key]["grids"].values())))
+    ng = edges.size - 1
+    d = np.diag(m).reshape(6, ng)                      # order-major
+    lo, hi = ea._extended(LEG_NODES)[[0, -1]]
+    inside = (edges[:-1] >= lo) & (edges[1:] <= hi)
+    outside = ~inside & (edges[:-1] >= 1.0e6) & (edges[1:] <= 4.0e6)
+    assert np.allclose(d[:, outside], 0.01, rtol=1e-5)            # the evaluation's, every order
+    assert np.allclose(d[MAX_ORDER:, inside], 0.01, rtol=1e-5)    # orders not corrected
+    gc = rep.group_covariances(suite, np.linspace(2.0e6, 3.0e6, 6),
+                               edges[np.flatnonzero(inside)[0]:np.flatnonzero(inside)[-1] + 2])
+    post = np.diag(gc["legendre_relative"]).reshape(int(inside.sum()), MAX_ORDER).T
+    assert np.allclose(d[:MAX_ORDER, inside], post, rtol=1e-4, atol=1e-12)
