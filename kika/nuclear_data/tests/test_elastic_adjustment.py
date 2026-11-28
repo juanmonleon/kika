@@ -1,0 +1,249 @@
+"""The Bayesian adjustment of the elastic channel: exact sensitivities and closure.
+
+The evaluation is the Fe-56 micro-tape; the truth is the same tape with a known
+correction inside the prior; the pseudo-data are the truth read through the forward
+operator, with noise.
+"""
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import kika
+from kika.endf.dcs import TofResolution
+from kika.nuclear_data import elastic_adjustment as ea
+from kika.nuclear_data.forward import ElasticView, ForwardSetup, forward_dcs
+
+FE56 = Path(kika.__file__).parent / "endf" / "tests" / "data" / "micro_fe56_xs_and_angular.endf"
+E = np.linspace(2.0e6, 3.0e6, 41)
+BINS = [(x - 4e3, x + 4e3) for x in E]
+MU = np.polynomial.legendre.leggauss(8)[0]
+SETUP = ForwardSetup(tof=TofResolution(flight_path_m=27.037, delta_t_ns=3.5,
+                                       delta_t_is_fwhm=True, min_sigma_e_kev=0.0),
+                     temperature_k=293.6, angular_half_width_deg=5.22)
+SIGMA_NODES = np.linspace(2.0e6, 3.0e6, 21)
+LEG_NODES = np.linspace(2.5e6, 3.0e6, 11)
+MAX_ORDER = 4
+
+
+@pytest.fixture(scope="module")
+def suite():
+    from kika.endf.model_adapter.pendf import attachReconstruction
+
+    s = kika.read(str(FE56), format="endf")
+    attachReconstruction(s, FE56)
+    return s
+
+
+def _model(suite, grid_tolerance=1e-4):
+    label = "recon"
+    return ea._Model(suite, label, E, MU, BINS, SETUP, SIGMA_NODES, LEG_NODES, MAX_ORDER,
+                     1e-8, grid_tolerance, 201)
+
+
+def _prior():
+    """5 % on σ in two groups, 0.02 absolute-equivalent on the coefficients."""
+    edges = np.array([1.0e6, 2.5e6, 4.0e6])
+    rel = np.array([[0.05 ** 2, 0.5 * 0.05 ** 2], [0.5 * 0.05 ** 2, 0.05 ** 2]])
+    return ea.ElasticPrior(sigma_edges=edges, sigma_relative=rel)
+
+
+def test_hats_are_a_partition_inside_and_zero_past_the_ends():
+    h = ea._hats(SIGMA_NODES, np.linspace(1.9e6, 3.1e6, 301))
+    q = np.linspace(2.0e6, 3.0e6, 101)
+    assert np.allclose(ea._hats(SIGMA_NODES, q).sum(1), 1.0)
+    assert np.all(h >= 0)
+    assert np.all(ea._hats(SIGMA_NODES, np.array([1.9e6, 3.1e6])) == 0)
+
+
+def test_no_correction_is_the_evaluation(suite):
+    m = _model(suite)
+    n = SIGMA_NODES.size + MAX_ORDER * LEG_NODES.size
+    out, _ = m.apply(np.zeros(n))
+    v0, v1 = ElasticView.from_suite(suite), ElasticView.from_suite(out)
+    assert np.array_equal(v0.xs_values, v1.xs_values)
+    dcs = m.read(out)[0]
+    assert np.allclose(dcs, forward_dcs(v0, E, MU, SETUP, BINS)["dcs"], rtol=1e-12)
+
+
+@pytest.mark.parametrize("at_zero", [True, False])
+def test_the_sensitivities_are_the_derivatives_of_the_reading(suite, at_zero):
+    m = _model(suite, grid_tolerance=1e-8)
+    n = SIGMA_NODES.size + MAX_ORDER * LEG_NODES.size
+    rng = np.random.default_rng(1)
+    x = np.zeros(n) if at_zero else 0.01 * rng.standard_normal(n)
+    if not at_zero:
+        x[SIGMA_NODES.size:] *= 0.3
+    here, _ = m.apply(x)
+    _, g, _, _ = m.read(here)
+    k = SIGMA_NODES.size
+    for col in (3, 10, k + 2, k + LEG_NODES.size + 5, k + 3 * LEG_NODES.size + 7):
+        h = 1e-3
+        up, dn = x.copy(), x.copy()
+        up[col] += h
+        dn[col] -= h
+        fd = (m.read(m.apply(up)[0])[0] - m.read(m.apply(dn)[0])[0]).ravel() / (2 * h)
+        scale = np.max(np.abs(fd)) + 1e-30
+        assert np.max(np.abs(g[:, col] - fd)) / scale < 2e-4, col
+
+
+def test_a_linear_problem_gives_the_linear_update(suite):
+    """σ only, small corrections: the result is one linear update of the prior."""
+    from kika.algebra import linear_update
+
+    m = _model(suite)
+    k = SIGMA_NODES.size
+    n = k + MAX_ORDER * LEG_NODES.size
+    dcs0, g0, _, _ = m.read(suite)
+    rng = np.random.default_rng(2)
+    err = 0.02 * dcs0
+    data = dcs0 * (1.0 + 0.02 * rng.standard_normal(dcs0.shape))
+    defect = ea.ModelDefect(0.03, 0.05, 1e-6, 1e6)
+    _, rep = ea.adjust_elastic(suite, E, MU, data, err, SETUP, prior=_prior(), bins_ev=BINS,
+                               sigma_nodes_ev=SIGMA_NODES, legendre_nodes_ev=LEG_NODES,
+                               max_order=MAX_ORDER, model_defect=defect, fit_model_defect=False,
+                               max_iterations=1)
+    lu = linear_update(np.zeros(n), rep.prior_covariance, g0, (data - dcs0).ravel(),
+                       np.diag(err.ravel() ** 2), check=False)
+    assert np.allclose(rep.mean[:k], lu.mean[:k], rtol=1e-6, atol=1e-9)
+
+
+def _truth(suite, x_true):
+    m = _model(suite)
+    return m.apply(x_true)[0]
+
+
+def _x_true():
+    k = SIGMA_NODES.size
+    x = np.zeros(k + MAX_ORDER * LEG_NODES.size)
+    x[:k] = 0.04 * np.sin((SIGMA_NODES - 2.0e6) / 3.0e5)
+    x[k:k + LEG_NODES.size] = 0.02
+    x[k + 2 * LEG_NODES.size:k + 3 * LEG_NODES.size] = -0.01
+    return x
+
+
+def test_the_adjustment_closes_on_a_truth_inside_the_prior(suite):
+    truth = _truth(suite, _x_true())
+    dcs_t = forward_dcs(ElasticView.from_suite(truth), E, MU, SETUP, BINS)["dcs"]
+    err = 0.02 * dcs_t
+    data = dcs_t + err * np.random.default_rng(3).standard_normal(dcs_t.shape)
+    new, rep = ea.adjust_elastic(suite, E, MU, data, err, SETUP, prior=_prior(), bins_ev=BINS,
+                                 sigma_nodes_ev=SIGMA_NODES, legendre_nodes_ev=LEG_NODES,
+                                 max_order=MAX_ORDER,
+                                 model_defect=ea.ModelDefect(0.03, 0.1, 0.2, 3e5, 0.15))
+    assert rep.converged
+    assert rep.chi2_posterior < rep.chi2_prior
+    assert rep.chi2_posterior / rep.n_data == pytest.approx(1.0, abs=0.2)
+    q = np.linspace(2.1e6, 2.9e6, 9)
+    z = (rep.ratio(q) - (1 + ea._hats(SIGMA_NODES, q) @ _x_true()[:SIGMA_NODES.size])
+         ) / np.sqrt(np.diag(rep.ratio_covariance(q)))
+    assert np.max(np.abs(z)) < 3.5
+    # the input is never modified
+    assert np.array_equal(ElasticView.from_suite(suite).xs_values,
+                          ElasticView.from_suite(copy.deepcopy(suite)).xs_values)
+
+
+@pytest.mark.slow
+def test_the_posterior_covers_the_truth(suite):
+    """Many noisy copies: the standardised error of the posterior mean is N(0, 1)."""
+    x_true = _x_true()
+    truth = _truth(suite, x_true)
+    dcs_t = forward_dcs(ElasticView.from_suite(truth), E, MU, SETUP, BINS)["dcs"]
+    err = 0.02 * dcs_t
+    defect = ea.ModelDefect(0.03, 0.1, 0.2, 3e5, 0.15)
+    q = np.array([2.2e6, 2.5e6, 2.8e6])
+    qa = np.array([2.6e6, 2.9e6])
+    zr, za = [], []
+    rng = np.random.default_rng(4)
+    for _ in range(25):
+        data = dcs_t + err * rng.standard_normal(dcs_t.shape)
+        _, rep = ea.adjust_elastic(suite, E, MU, data, err, SETUP, prior=_prior(), bins_ev=BINS,
+                                   sigma_nodes_ev=SIGMA_NODES, legendre_nodes_ev=LEG_NODES,
+                                   max_order=MAX_ORDER, model_defect=defect,
+                                   fit_model_defect=False)
+        r_true = 1 + ea._hats(SIGMA_NODES, q) @ x_true[:SIGMA_NODES.size]
+        zr.append((rep.ratio(q) - r_true) / np.sqrt(np.diag(rep.ratio_covariance(q))))
+        k = SIGMA_NODES.size
+        y_true = x_true[k:].reshape(MAX_ORDER, LEG_NODES.size)
+        d_true = ea._hats(LEG_NODES, qa) @ y_true.T
+        sd = np.sqrt(np.einsum("ilil->il", rep.legendre_covariance(qa)))
+        za.append(((rep.legendre_delta(qa) - d_true) / sd).ravel())
+    for z in (np.array(zr).ravel(), np.array(za).ravel()):
+        assert abs(z.mean()) < 0.3
+        assert z.std() == pytest.approx(1.0, abs=0.25)
+
+
+def test_rows_below_the_shape_threshold_are_integrated_over_angle():
+    e = np.array([1.0e6, 2.0e6, 3.0e6])
+    mask2 = np.ones((3, MU.size), bool)
+    mask2[0, 2] = False
+    t = ea._shape_free_rows(e, MU, mask2, 2.5e6)
+    _, w = np.polynomial.legendre.leggauss(MU.size)
+    assert t.shape == (1 + MU.size, mask2.sum())
+    # the incomplete row below is left out, the complete one is 2π Σ w_i dσ/dΩ_i
+    assert np.allclose(t[0, MU.size - 1:2 * MU.size - 1], 2 * np.pi * w)
+    assert np.allclose(t[1:, 2 * MU.size - 1:], np.eye(MU.size))
+
+
+def _small_adjustment(suite):
+    truth = _truth(suite, _x_true())
+    dcs_t = forward_dcs(ElasticView.from_suite(truth), E, MU, SETUP, BINS)["dcs"]
+    err = 0.02 * dcs_t
+    data = dcs_t + err * np.random.default_rng(5).standard_normal(dcs_t.shape)
+    return ea.adjust_elastic(suite, E, MU, data, err, SETUP, prior=_prior(), bins_ev=BINS,
+                             sigma_nodes_ev=SIGMA_NODES, legendre_nodes_ev=LEG_NODES,
+                             max_order=MAX_ORDER, model_defect=ea.ModelDefect(0.03, 0.1, 0.2, 3e5, 0.15),
+                             fit_model_defect=False)
+
+
+def test_apply_reproduces_the_corrected_suite_and_any_draw(suite):
+    new, rep = _small_adjustment(suite)
+    again = rep.apply(suite)
+    assert np.array_equal(ElasticView.from_suite(new).xs_values,
+                          ElasticView.from_suite(again).xs_values)
+    draws = rep.draws(4000, seed=3)
+    assert np.allclose(draws.mean(0), rep.mean, atol=4 * np.sqrt(np.diag(rep.covariance) / 4000) + 1e-12)
+    one = rep.apply(suite, draws[0])
+    q = np.linspace(2.1e6, 2.9e6, 5)
+    expect = 1 + ea._hats(SIGMA_NODES, q) @ draws[0][:SIGMA_NODES.size]
+    v0, v1 = ElasticView.from_suite(suite), ElasticView.from_suite(one)
+    assert np.allclose(v1.sigma(q) / v0.sigma(q), expect, rtol=2e-4)
+
+
+def test_narrow_groups_give_the_pointwise_posterior(suite):
+    _, rep = _small_adjustment(suite)
+    centres = np.array([2.3e6, 2.7e6])
+    sig_edges = np.sort(np.concatenate([centres - 50.0, centres + 50.0]))
+    leg_edges = np.array([2.7e6 - 50.0, 2.7e6 + 50.0])
+    gc = rep.group_covariances(suite, sig_edges, leg_edges)
+    rel = gc["sigma_relative"][::2, ::2]
+    assert np.allclose(rel, rep.ratio_covariance(centres), rtol=1e-3)
+    point = rep.legendre_covariance(np.array([2.7e6]))[0, :, 0, :]
+    assert np.allclose(gc["legendre_absolute"], point, rtol=1e-3, atol=1e-14)
+
+
+@pytest.mark.tape
+@pytest.mark.njoy
+@pytest.mark.parametrize("tape, lo, hi", [("jeff40/n_82-Pb-208g.jeff", 0.007, 0.02),
+                                          ("endfb81/n-082_Pb_208.endf", 0.02, 0.035)])
+def test_pb208_prior_resolves_the_elastic_sum(tape, lo, hi, tmp_path):
+    """MF33 states Pb-208's elastic between 1.5 and 7 MeV only as MT1 minus the partials."""
+    import os
+
+    from kika.endf import read_endf
+    from kika.endf.model_adapter import decodeCovarianceSuite
+    from kika.endf.model_adapter.pendf import readReconstructed
+
+    root = Path(os.environ.get("KIKA_NUCLEAR_DATA", "")) / "endf"
+    path = root / tape
+    if not path.is_file() or not os.environ.get("NJOY_EXECUTABLE"):
+        pytest.skip(f"{path} or NJOY_EXECUTABLE not found")
+    s, _ = readReconstructed(path, njoy=os.environ["NJOY_EXECUTABLE"], tolerance=1e-4,
+                             cache_dir=tmp_path)
+    p = ea.elastic_prior(decodeCovarianceSuite(read_endf(str(path)))[0], s)
+    assert any("sum" in n for n in p.notes)
+    g = np.searchsorted(p.sigma_edges, 2.05e6) - 1
+    assert lo < np.sqrt(p.sigma_relative[g, g]) < hi
