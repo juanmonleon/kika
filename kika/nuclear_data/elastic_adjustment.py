@@ -26,8 +26,10 @@ cross section it is a Gaussian process in :math:`\ln E` whose amplitude and leng
 are chosen by the marginal likelihood of the data.  For the angular distribution
 it is a relative defect of :math:`f(\mu, E)` itself, a Gaussian process in
 :math:`\mu` and :math:`E` projected on the Legendre orders (so it is small where
-:math:`f` is small, and the orders are correlated); its amplitude and lengths are
-stated, not fitted (:data:`FITTED` says why).  A prior that is not positive
+:math:`f` is small, and the orders are correlated), plus an absolute defect in
+:math:`a_1..a_4` scaled to the minimum of :math:`f` over the cosine, so the data
+can also fill or deepen its minima; their amplitudes and lengths are stated, not
+fitted (:data:`FITTED` says why).  A prior that is not positive
 semi-definite has its negative eigenvalues set to zero, and the report says how
 much that took away.
 
@@ -53,7 +55,7 @@ from __future__ import annotations
 
 import copy
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -356,6 +358,11 @@ class ModelDefect:
         Correlation length of that correction in incident energy [eV].
     legendre_mu_length : float
         Correlation length of that correction in the cosine.
+    legendre_floor : float
+        :math:`\kappa` of an absolute defect carried by :math:`a_1..a_4`
+        independently (same energy length): :math:`\int \mathrm{Var}\,\delta f\,d\mu
+        = (\kappa \min_\mu f_0(\mu, E))^2`.  It lets the data fill or deepen the
+        minima of f, which the relative defect cannot.
     """
 
     sigma_amplitude: float = 0.02
@@ -363,14 +370,18 @@ class ModelDefect:
     legendre_amplitude: float = 0.3
     legendre_length: float = 5.0e5
     legendre_mu_length: float = 0.15
+    legendre_floor: float = 0.3
 
     def as_log(self) -> np.ndarray:
+        """The parameters the evidence's bounds cover, in their order."""
         return np.log([self.sigma_amplitude, self.sigma_length, self.legendre_amplitude,
                        self.legendre_length, self.legendre_mu_length])
 
-    @classmethod
-    def from_log(cls, v) -> "ModelDefect":
-        return cls(*[float(x) for x in np.exp(v)])
+    def with_log(self, v) -> "ModelDefect":
+        """A copy with the parameters of :meth:`as_log` set from *v*."""
+        s, sl, la, ll, lm = (float(x) for x in np.exp(v))
+        return replace(self, sigma_amplitude=s, sigma_length=sl, legendre_amplitude=la,
+                       legendre_length=ll, legendre_mu_length=lm)
 
 
 #: The model-defect parameters the evidence chooses: the cross section's amplitude and
@@ -378,8 +389,9 @@ class ModelDefect:
 #: the high orders, and the evidence shrinks the amplitude or stretches the length
 #: until the truth's difference comes back aliased into the low orders, outside their
 #: uncertainty (synthetic closure on ELISA's grid: 2σ coverage of a_1..a_4 fell from
-#: ≥ 91 % to 44-83 % either way).  The defaults (30 %, 0.5 MeV, 0.15 in the cosine)
-#: cover that closure (8 seeds): 98 % of f(μ) and ≥ 99 % of a_1..a_4 within 2σ.
+#: ≥ 91 % to 44-83 % either way).  The defaults (30 %, 0.5 MeV, 0.15 in the cosine,
+#: floor 0.3) cover that closure (8 seeds): 99 % of f(μ) and ≥ 99 % of a_1..a_4
+#: within 2σ.
 FITTED = np.array([0, 1])
 
 
@@ -693,6 +705,35 @@ def _legendre_defect(a0: np.ndarray, legendre_nodes, defect: ModelDefect) -> np.
     return c.transpose(1, 0, 3, 2).reshape(lmax * j, lmax * j)
 
 
+_FLOOR_ORDERS = 4
+
+
+def _floor_defect(a0: np.ndarray, legendre_nodes, defect: ModelDefect) -> np.ndarray:
+    r"""Covariance of the absolute defect in :math:`a_1..a_4`, order-major.
+
+    Each order is independent, with standard deviation
+    :math:`s(E) = \kappa \min_\mu f_0(\mu, E) / \sqrt{\sum_l (2l+1)/2}`
+    (:math:`\kappa` = ``legendre_floor``), so :math:`\int \mathrm{Var}\,\delta f\,d\mu
+    = (\kappa \min_\mu f_0)^2`; pointwise the standard deviation runs from about 0.6
+    (μ = 0) to 1.85 (μ = ±1) times :math:`\kappa \min_\mu f_0`.  :math:`f_0` is the
+    series up to ``max_order``: truncating the evaluation changes its minimum.
+    """
+    j, lmax = a0.shape
+    c = np.zeros((lmax * j, lmax * j))
+    if lmax == 0:
+        return c
+    mu = np.linspace(-1.0, 1.0, 801)
+    lv = np.polynomial.legendre.legvander(mu, lmax)
+    f0 = 0.5 + (a0 * (2 * np.arange(1, lmax + 1) + 1) / 2.0) @ lv[:, 1:].T
+    orders = min(_FLOOR_ORDERS, lmax)
+    s = (defect.legendre_floor * np.clip(f0.min(axis=1), 0.0, None)
+         / np.sqrt(sum((2 * l + 1) / 2.0 for l in range(1, orders + 1))))
+    ke = _sq_exp(np.asarray(legendre_nodes, float), defect.legendre_length) * np.outer(s, s)
+    for l in range(orders):
+        c[l * j:(l + 1) * j, l * j:(l + 1) * j] = ke
+    return c
+
+
 def _assemble(stated, ks, ca):
     k = ks.shape[0]
     c = stated.copy()
@@ -832,7 +873,7 @@ def _fit_defect(r, fixed_part, gsig, sigma_nodes, start: ModelDefect, bounds):
     lsig = np.log(sigma_nodes)
 
     def predictive(theta):
-        d = ModelDefect.from_log(theta)
+        d = start.with_log(theta)
         ks = _sq_exp(lsig, d.sigma_length) * d.sigma_amplitude ** 2
         s = fixed_part + gsig @ ks @ gsig.T
         return 0.5 * (s + s.T)
@@ -855,7 +896,7 @@ def _fit_defect(r, fixed_part, gsig, sigma_nodes, start: ModelDefect, bounds):
     theta = full(res.x)
     at_bound = [int(i) for i in FITTED if np.isclose(theta[i], bounds[i, 0], atol=1e-3)
                 or np.isclose(theta[i], bounds[i, 1], atol=1e-3)]
-    return ModelDefect.from_log(theta), float(-res.fun), at_bound
+    return start.with_log(theta), float(-res.fun), at_bound
 
 
 def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSetup, *,
@@ -999,7 +1040,7 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
         [max(np.min(np.diff(ln)), 1.0), 2.0e7],
         [1e-3, 10.0],
     ]))
-    ca = _legendre_defect(a0, ln, defect)
+    ca = _legendre_defect(a0, ln, defect) + _floor_defect(a0, ln, defect)
 
     def evidence_fit(dcs_now, g_now, b_now, q_now, x_now, start):
         mod, gm = reduced(dcs_now, g_now)
