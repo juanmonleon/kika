@@ -283,7 +283,7 @@ def elastic_prior(covariances, suite, *, orders: Optional[Sequence[int]] = None)
 def _extended(nodes: np.ndarray) -> np.ndarray:
     """The nodes with one zero node a spacing past each end (the low one kept above
     zero: half the first node when a full spacing would reach it)."""
-    if nodes.size == 1:
+    if nodes.size < 2:
         raise ValueError("a node grid needs at least two nodes")
     if nodes[0] <= 0:
         raise ValueError("node energies must be positive")
@@ -958,12 +958,12 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
     label = _rc._cross_section_label(base, cross_section_label)
     view0 = ElasticView.from_suite(base, cross_section_label=label)
 
-    sn = np.sort(np.asarray(sigma_nodes_ev if sigma_nodes_ev is not None else e, float))
+    sn = np.unique(np.asarray(sigma_nodes_ev if sigma_nodes_ev is not None else e, float))
     if legendre_nodes_ev is not None:
-        ln = np.sort(np.asarray(legendre_nodes_ev, float))
+        ln = np.unique(np.asarray(legendre_nodes_ev, float))
     else:
         lo = _rc._resolved_top(base) if legendre_emin_ev is None else float(legendre_emin_ev)
-        if lo <= 0:
+        if legendre_emin_ev is None and lo <= 0:
             lo = float(e.min())
         hi = float(e.max()) if legendre_emax_ev is None else float(legendre_emax_ev)
         ln = np.arange(lo, hi + 0.5 * legendre_spacing_ev, legendre_spacing_ev)
