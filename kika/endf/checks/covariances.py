@@ -1383,8 +1383,8 @@ def _nc_references(sections, sec, sub, loc, out) -> None:
                         "nc_chained", DEFECT,
                         f"NC LTY=0 derives this covariance from MT{mti}, which is itself "
                         f"derived (LTY=0) over {chained[0].e1:.6g}-{chained[0].e2:.6g} eV, "
-                        f"overlapping {nc.e1:.6g}-{nc.e2:.6g} eV; ENDF-6 §33.3.1 does not "
-                        "allow a constituent derived in the same range", nloc,
+                        f"overlapping {nc.e1:.6g}-{nc.e2:.6g} eV; ENDF-6 §33.2.2.1 derives only "
+                        "from cross sections whose covariance there is NI-type", nloc,
                         {"xmti": mti, "range": [nc.e1, nc.e2],
                          "constituent_range": [chained[0].e1, chained[0].e2]}))
                 elif _derives(sections, mti, mt):
@@ -1666,10 +1666,10 @@ def _joint_reduced(members, grids, selfs, cross):
             change[1:] |= np.any(np.diff(s, axis=0) != 0, axis=1)
             change[1:] |= np.any(np.diff(s.T, axis=0) != 0, axis=1)
         live = np.any(s != 0, axis=1) | np.any(s != 0, axis=0)
-        for (a, b), block in cross.items():
+        for a, b in cross:
             if a not in members or b not in members or (a != m and b != m):
                 continue
-            rows = np.asarray(block) if a == m else np.asarray(block).T
+            rows = np.asarray(cross[a, b]) if a == m else np.asarray(cross[a, b]).T
             if k > 1:
                 change[1:] |= np.any(np.diff(rows, axis=0) != 0, axis=1)
             live |= np.any(rows != 0, axis=1)
@@ -1687,9 +1687,9 @@ def _joint_reduced(members, grids, selfs, cross):
     for m in members:
         o, i = offsets[m], idx[m]
         joint[o:o + i.size, o:o + i.size] = np.asarray(selfs[m])[np.ix_(i, i)]
-    for (a, b), block in cross.items():
+    for a, b in cross:
         if a in offsets and b in offsets:
-            sub = np.asarray(block)[np.ix_(idx[a], idx[b])]
+            sub = np.asarray(cross[a, b])[np.ix_(idx[a], idx[b])]
             oa, ob = offsets[a], offsets[b]
             joint[oa:oa + sub.shape[0], ob:ob + sub.shape[1]] = sub
             joint[ob:ob + sub.shape[1], oa:oa + sub.shape[0]] = sub.T

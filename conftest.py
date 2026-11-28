@@ -6,7 +6,7 @@ Three jobs, and nothing else:
    paths and three private ``_resolve_*`` helpers that disagreed with each
    other. Everything that needs a real ENDF/ACE tape, a Serpent input or an
    NJOY binary now goes through the fixtures defined here, which look under a
-   single root: ``$KIKA_TAPES`` (default ``/share_snc/snc/JuanMonleon``).
+   single root: ``$KIKA_NUCLEAR_DATA`` (see ``kika/_nuclear_data.py``).
 
 2. **Markers.** ``tape``, ``njoy``, ``gnds`` and ``slow`` are applied
    *automatically* from the fixtures a test requests, so the marker can never
@@ -32,7 +32,7 @@ Typical use::
     pytest -m njoy                          # the ones that spawn NJOY
     pytest -m "not tape and not njoy"       # what CI runs
     pytest --deep                           # workstation: prove nothing skipped
-    KIKA_TAPES=/other/root pytest --deep
+    KIKA_NUCLEAR_DATA=/other/root pytest --deep
 """
 from __future__ import annotations
 
@@ -43,45 +43,27 @@ from typing import Dict, Optional, Sequence, Tuple
 
 import pytest
 
+from kika._nuclear_data import nuclear_data
+
 REPO_ROOT = Path(__file__).resolve().parent
 
 # --------------------------------------------------------------------------
 # Where tapes are looked for
 # --------------------------------------------------------------------------
 
-#: Root of the shared data tree. Everything in ``_TAPES`` is relative to one of
-#: the roots returned by :func:`_search_roots`.
-_DEFAULT_TAPE_ROOT = "/share_snc/snc/JuanMonleon"
-
-#: The shared *library* tree, one level up from the personal one: whole
-#: evaluated libraries as distributed, in per-library directories
-#: (``endfb81/``, ``jeff40/``, ``jendl5/`` …). The personal root holds working
-#: copies and grafts; this one holds the pristine originals, and the PFNS work
-#: is the first to need a tape that exists only here (ENDF/B-VIII.1 has no
-#: counterpart under ``JuanMonleon/``). Kept as a second root rather than
-#: reached by ``../../lib/endf`` from the first, which would break the moment
-#: ``KIKA_TAPES`` points somewhere else.
-_DEFAULT_LIB_ROOT = "/share_snc/lib/endf"
-#: Where the same libraries sit on the WSL workstation, one directory deeper
-#: (``<lib>/neutrons/``). ``/share_snc/lib/endf`` does not exist there
-#: (measured 2026-10-05), so without this root every library-only tape skips
-#: on the one machine the PFNS gates are run from.
-_SOFT_LIB_ROOT = "/soft_snc/lib/endf"
-
-
 def _search_roots() -> Tuple[Path, ...]:
     """Directories searched for tapes, most specific first.
 
-    ``KIKA_ENDF_FILES`` and ``<repo>/files/endf`` are kept because several test
-    modules already documented them; they are now additional roots instead of
-    competing resolvers.
+    Under ``$KIKA_NUCLEAR_DATA``: the test tapes (working copies and grafts),
+    then the evaluated libraries as distributed (``endf/<lib>/``). ``KIKA_ENDF_FILES``
+    and ``<repo>/files`` point at a checkout's own files, for worktrees.
     """
-    roots = [Path(os.environ.get("KIKA_TAPES", _DEFAULT_TAPE_ROOT))]
+    roots = [nuclear_data("_kika-tests", "tapes")] if nuclear_data() else []
     env_endf = os.environ.get("KIKA_ENDF_FILES")
     if env_endf:
         roots.append(Path(env_endf))
-    roots.append(Path(os.environ.get("KIKA_LIB_TAPES", _DEFAULT_LIB_ROOT)))
-    roots.append(Path(_SOFT_LIB_ROOT))
+    if nuclear_data():
+        roots.append(nuclear_data("endf"))
     roots.append(_downloadCacheRoot())
     roots.append(REPO_ROOT / "files" / "endf")
     roots.append(REPO_ROOT / "files")
@@ -162,11 +144,11 @@ _TAPES: Dict[str, Sequence[str]] = {
     "dy162_b81": ("endfb81/n-066_Dy_162.endf", "n-066_Dy_162.endf"),
     # The two PFNS tapes the pre-flight refused (PF-7, PF-8): a correlation
     # above 1 by 1.2e-5, and a band stated as a 1x1 zero.
-    "pu240_b71": ("endfb71/neutrons/n-094_Pu_240.endf",),
+    "pu240_b71": ("endfb71/neutrons/n-094_Pu_240.endf", "endfb71/n-094_Pu_240.endf"),
     "pu242_j40": ("jeff40/neutrons/94-Pu-242g.txt", "jeff40/n_94-Pu-242g.jeff",
                   "jeff40/neutrons/n_94-Pu-242g.jeff"),
-    "th232": ("jeff40-endf/90-Th-232g.txt", "90-Th-232g.txt"),
-    "pu241": ("jeff40-endf/94-Pu-241g.txt", "94-Pu-241g.txt"),
+    "th232": ("jeff40-endf/90-Th-232g.txt", "90-Th-232g.txt", "jeff40/n_90-Th-232g.jeff"),
+    "pu241": ("jeff40-endf/94-Pu-241g.txt", "94-Pu-241g.txt", "jeff40/n_94-Pu-241g.jeff"),
     "u238": ("jeff40-endf/92-U-238g.txt", "U238_jeff4.0_n.endf",
              "jeff40/n_92-U-238g.jeff"),
     # JEFF-4.0 Fe-56 as distributed, from the library tree: NOT the host tape
@@ -221,8 +203,10 @@ _TAPES: Dict[str, Sequence[str]] = {
     # only section on this machine long enough to wrap the sequence number.
     "mn55_b81": ("endfb81/n-025_Mn_055.endf", "endfb8.1/n/25055.endf"),
     "ta181_b81": ("endfb81/n-073_Ta_181.endf", "endfb8.1/n/73181.endf"),
-    "mn55_jendl": ("jendl5/n/25055.endf", "JENDL-5/Mn55_jendl5_n.endf"),
-    "pu239_jendl": ("jendl5/n/94239.endf", "JENDL-5/Pu239_jendl5_n.endf"),
+    "mn55_jendl": ("jendl5/n/25055.endf", "JENDL-5/Mn55_jendl5_n.endf",
+                   "jendl5/n_025-Mn-055.dat"),
+    "pu239_jendl": ("jendl5/n/94239.endf", "JENDL-5/Pu239_jendl5_n.endf",
+                    "jendl5/n_094-Pu-239.dat"),
     # The ENDF/B-VIII.1 GNDS distribution, as published by the NNDC. Only the
     # oracle tests need it: they compare what the GNDS reader gets out of Fe-56
     # against what the ENDF adapter gets out of the same evaluation, and that
@@ -231,7 +215,7 @@ _TAPES: Dict[str, Sequence[str]] = {
     "fe56_gnds": (
         "ENDF-B-VIII.1-GNDS/ENDF-B-VIII.1-GNDS/neutrons/n-026_Fe_056.endf.gnds.xml",
         "ENDF-B-VIII.1-GNDS/neutrons/n-026_Fe_056.endf.gnds.xml",
-        # NuclearData's layout (gnds/endfb81 beside endf/), from KIKA_LIB_TAPES.
+        # NuclearData's layout (gnds/endfb81 beside endf/).
         "../gnds/endfb81/n-026_Fe_056.endf.gnds.xml",
     ),
     # The same evaluation as ``fe56_gnds`` below, in ENDF-6. This pair is the
@@ -302,6 +286,9 @@ _TAPES: Dict[str, Sequence[str]] = {
     # MF32 and MF35 of JEFF-4.0 for the same layer-1 checks, phase C8.
     "k41_jeff40": ("jeff40/n_19-K-041g.jeff", "jeff40/neutrons/n_19-K-041g.jeff"),
     "u239_jeff40": ("jeff40/n_92-U-239g.jeff", "jeff40/neutrons/n_92-U-239g.jeff"),
+    # MF32 stating other values than MF2: Tc-98's EH, Ac-227's GT.
+    "tc98_jeff40": ("jeff40/n_43-Tc-098g.jeff",),
+    "ac227_jeff40": ("jeff40/n_89-Ac-227g.jeff",),
     # The ACE of that same evaluation (ENDF/B-VIII.1, 293.6 K), and a PENDF of the
     # JEFF-4.0 host: the three sources kika.plotting.plottable overlays in its
     # acceptance test.
@@ -309,7 +296,8 @@ _TAPES: Dict[str, Sequence[str]] = {
     # He-3 of ENDF/B-VIII.1 as NJOY processed it: n + He-3 -> d + d (MT650)
     # lists MT650 twice in the deuteron's MTRH, one entry per deuteron, the
     # one table where an IXS MT repeats (kika/ace/classes/ixs_keys.py).
-    "he3_ace_b81": ("ace/endfb81/293.6K/2003.10c", "ace/2003.10c", "ACE_samples/2003.10c"),
+    "he3_ace_b81": ("ace/endfb81/293.6K/2003.10c", "ace/2003.10c", "ACE_samples/2003.10c",
+                    "../ace/endfb81/293.6K/2003.10c"),
     "fe56_pendf": ("pendf/Fe56.pendf",),
     # MF6, the energy-angle distributions. These three are not a sample: they
     # are the carriers. Swept over all 557 ENDF/B-VIII.1 neutron tapes, LAW=7
@@ -367,8 +355,7 @@ _TAPES: Dict[str, Sequence[str]] = {
     # fixtures are small and the full-size witnesses are reached from here.
     #
     # ENDF/B-VIII.1, one per format branch that needs a full-size witness. The
-    # second path is NuclearData's layout (tsl/endfb81 beside endf/), reached
-    # from KIKA_LIB_TAPES.
+    # second path is NuclearData's layout (tsl/endfb81 beside endf/).
     "tsl_h_h2o": ("endfb81/tsl/tsl-HinH2O.endf",        # 94 temperatures, NS=1
                  "../tsl/endfb81/tsl-HinH2O.endf"),
     "tsl_ortho_h": ("endfb81/tsl/tsl-ortho-H.endf",     # the only LASYM=1
@@ -384,9 +371,10 @@ _TAPES: Dict[str, Sequence[str]] = {
     # elemental ZA (4000, not the pseudo-ZA 126 ENDF/B writes for the same
     # material), and LIST bodies padded with explicit zeros. ``tsl_Be_BeO.txt``
     # is the control — the *same* evaluation as ENDF/B's, adopted, 75-column.
-    "tsl_jeff_be": ("jeff40/tsl/tsl_4-Be.txt",),
-    "tsl_jeff_be_beo": ("jeff40/tsl/tsl_Be_BeO.txt",),
-    "tsl_jeff_si": ("jeff40/tsl/tsl_Si.txt",),
+    # The IAEA's copy, in NuclearData's tsl/jeff40, keeps the NEA dialect.
+    "tsl_jeff_be": ("jeff40/tsl/tsl_4-Be.txt", "../tsl/jeff40/tsl_4-Be-_0026.dat"),
+    "tsl_jeff_be_beo": ("jeff40/tsl/tsl_Be_BeO.txt", "../tsl/jeff40/tsl_Be_BeO_0027.dat"),
+    "tsl_jeff_si": ("jeff40/tsl/tsl_Si.txt", "../tsl/jeff40/tsl_Si_0059.dat"),
     "serpent_input": ("serpent/PWRSphere.sss2", "PWRSphere.sss2"),
     # Smallest real Fe-56 ACE on the share (16 MB) is preferred over the
     # 112 MB JEFF one: the round-trip gate reads and rewrites the whole XSS,
@@ -431,9 +419,9 @@ def resolve_tape(name: str) -> Optional[Path]:
 
 
 #: G4NDL libraries are *directories* — a tree of per-isotope files — so they
-#: get their own resolver rather than a ``_TAPES`` entry. ``KIKA_G4NDL`` names
-#: the directory the libraries were unpacked into; a ``G4NDL/`` folder under
-#: any tape root is tried after it. Each candidate is the unpacked library
+#: get their own resolver rather than a ``_TAPES`` entry, under
+#: ``$KIKA_NUCLEAR_DATA/g4ndl``; a ``G4NDL/`` folder under any tape root is
+#: tried after it. Each candidate is the unpacked library
 #: root, recognised by having ``Elastic/FS`` inside it.
 _G4NDL_LIBRARIES: Dict[str, Sequence[str]] = {
     # The IAEA translation of JEFF-4.0 (Mendoza & Cano-Ott), as unpacked from
@@ -448,9 +436,7 @@ _G4NDL_LIBRARIES: Dict[str, Sequence[str]] = {
 
 def resolve_g4ndl(name: str) -> Optional[Path]:
     """Return the root of G4NDL library *name*, or ``None`` if not reachable."""
-    roots = []
-    if os.environ.get("KIKA_G4NDL"):
-        roots.append(Path(os.environ["KIKA_G4NDL"]))
+    roots = [nuclear_data("g4ndl")] if nuclear_data() else []
     roots += [root / name for root in _search_roots() for name in ("g4ndl", "G4NDL")]
     for root in roots:
         for rel in _G4NDL_LIBRARIES[name]:
@@ -554,9 +540,7 @@ _GNDS_FIXTURES = frozenset({
 #: explicit ``-m``, so nothing about what *gets* verified changes — only what a
 #: no-argument invocation defaults to.
 #:
-#: The alternative was the ``KIKA_TAPES=`` trick, and it is worse: ``Path("")``
-#: is ``PosixPath('.')``, so an empty value makes the search root the *current
-#: directory* rather than nowhere, and it leaves ``KIKA_LIB_TAPES`` and the
+#: The alternative was unsetting the data root, and it is worse: it leaves the
 #: download cache resolving ~23 tapes anyway. A mark is deterministic.
 _EXPENSIVE_MARKS = frozenset({"njoy", "slow", "perf", "tape"})
 
@@ -616,7 +600,7 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config) -> None:
         return
     terminalreporter.section("kika: unresolved external data")
     terminalreporter.write_line(
-        f"KIKA_TAPES={os.environ.get('KIKA_TAPES', _DEFAULT_TAPE_ROOT)}"
+        f"KIKA_NUCLEAR_DATA={os.environ.get('KIKA_NUCLEAR_DATA', '(unset)')}"
     )
     for what, detail in sorted(_UNRESOLVED.items()):
         terminalreporter.write_line(f"  {what}: {detail}")
@@ -651,7 +635,7 @@ def _g4ndl_fixture(name: str):
         path = resolve_g4ndl(name)
         if path is None:
             _missing(request, f"g4ndl:{name}",
-                     "set KIKA_G4NDL to the directory holding "
+                     "set KIKA_NUCLEAR_DATA; g4ndl/ under it must hold "
                      + " or ".join(_G4NDL_LIBRARIES[name]))
         return path
 
@@ -705,6 +689,8 @@ fe57_jeff40_tape = _tape_fixture("fe57_jeff40")
 hf176_jeff40_tape = _tape_fixture("hf176_jeff40")
 k41_jeff40_tape = _tape_fixture("k41_jeff40")
 u239_jeff40_tape = _tape_fixture("u239_jeff40")
+tc98_jeff40_tape = _tape_fixture("tc98_jeff40")
+ac227_jeff40_tape = _tape_fixture("ac227_jeff40")
 fe56_ace_b81_tape = _tape_fixture("fe56_ace_b81")
 he3_ace_b81_tape = _tape_fixture("he3_ace_b81")
 fe56_pendf_tape = _tape_fixture("fe56_pendf")
@@ -776,13 +762,13 @@ def neutron_libraries(request: pytest.FixtureRequest) -> Dict[str, Path]:
 
     All three or nothing: a census over two of them would report a different
     set of numbers and look like a regression. At home the libraries are under
-    ``NuclearData/endf``; point ``KIKA_LIB_TAPES`` there.
+    ``$KIKA_NUCLEAR_DATA/endf``.
     """
     found = {name: resolve_library(name) for name in NEUTRON_LIBRARIES}
     missing = [name for name, path in found.items() if path is None]
     if missing:
         _missing(request, "libraries:" + ",".join(missing),
-                 "set KIKA_LIB_TAPES to the directory holding "
+                 "set KIKA_NUCLEAR_DATA; endf/ under it must hold "
                  + ", ".join(f"{m}/" for m in NEUTRON_LIBRARIES))
     return found
 
@@ -822,7 +808,7 @@ def njoy_exe(request: pytest.FixtureRequest) -> Path:
 @pytest.fixture(scope="session")
 def tape_root() -> Path:
     """The configured tape root itself, for tests that build their own paths."""
-    return Path(os.environ.get("KIKA_TAPES", _DEFAULT_TAPE_ROOT))
+    return nuclear_data("_kika-tests", "tapes") or REPO_ROOT / "missing-KIKA_NUCLEAR_DATA"
 
 
 # --------------------------------------------------------------------------

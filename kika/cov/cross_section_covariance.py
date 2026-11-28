@@ -227,7 +227,7 @@ class CrossSectionCovariance:
         One flag per block: True for a relative covariance (dimensionless, the
         covariance of ``Δσ/σ`` in each group, not a percentage), False for an
         absolute one (in the square of the cross-section unit). A list shorter
-        than *matrices* is allowed (the readers of COVERX and BOXER leave it
+        than *matrices* is allowed (the BOXER and COVERX text readers leave it
         empty): the code of this class reads a missing flag as relative.
     cross_sections : dict
         ``(isotope, mt)`` to a vector of ``G`` group cross sections, as the
@@ -599,10 +599,12 @@ class CrossSectionCovariance:
         ...     suite.covarianceSections[0], nuclide=92235)
         >>> plot_covariance_heatmap(band, nuclide=92235, mt=18)   # doctest: +SKIP
         """
+        from kika.cov.group_arithmetic import matrix_form
+
+        where = f"covariance section {getattr(section, 'label', '?')!r}"
+        form = getattr(section, 'form', None)
         form = require_single_matrix(
-            getattr(section, 'form', None),
-            f"covariance section {getattr(section, 'label', '?')!r}",
-        )
+            matrix_form(form, where) if getattr(form, 'components', None) is not None else form, where)
 
         matrix = np.asarray(form.matrix, dtype=float)
         grid = getattr(form, 'rowGrid', None)

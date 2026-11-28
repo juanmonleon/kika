@@ -1307,9 +1307,9 @@ def _matOf(suite) -> Optional[int]:
     default.
     """
     from kika._constants import ZAID_TO_ENDF_MAT, ZAID_TO_ENDF_MAT_ISOMER
-    from kika.sampling.model_blocks import _za_of
+    from kika.sampling.model_blocks import covariance_za
 
-    za = _za_of(suite, None)
+    za = covariance_za(suite, None)
     if not za:
         return None
     target = str(getattr(suite, "target", "") or "")
@@ -2058,6 +2058,39 @@ def _mtsOfCovariances(endfObj, mf):
     return sorted(mts)
 
 
+def _collapseComponentForms(covariances, endfObj, sourcePath, pendfSource, log):
+    """*covariances* with each multi-component MF31/MF33 section summed on its own grid (the samplers take one matrix)."""
+    import dataclasses
+
+    from kika.sampling.mf33_sampling import collapseComponentForms, needsCollapse
+    from kika.sampling.model_blocks import _is_endf_mf
+
+    sections = list(getattr(covariances, "covarianceSections", covariances) or [])
+    pending = [s for s in sections
+               if any(_is_endf_mf(s.rowData, m) for m in (31, 33)) and needsCollapse(s.form)]
+    if not pending:
+        return covariances
+
+    def mixed(form):
+        comps = [c for c in (getattr(form, "components", None) or [form])
+                 if getattr(c, "summands", None) is None]
+        kinds = {bool(getattr(c, "isRelative", False)) and not hasattr(c, "dependenceOnProcessedGroupWidth")
+                 for c in comps}
+        return len(kinds) > 1
+
+    mfs = sorted({m for s in pending for m in (31, 33) if _is_endf_mf(s.rowData, m)})
+    central = (_centralValuesForConversion(endfObj, sourcePath, mfs, pendfSource)
+               if any(mixed(s.form) for s in pending) else {})
+    collapsed, unresolved = collapseComponentForms(sections, central)
+    if unresolved:
+        log.warning(f"{len(unresolved)} covariance section(s) sum absolute and relative parts "
+                    f"and no central value was found to divide by; not drawn: {', '.join(unresolved)}",
+                    subject="absolute sections", sections=list(unresolved))
+    if dataclasses.is_dataclass(covariances):
+        return dataclasses.replace(covariances, covarianceSections=collapsed)
+    return collapsed
+
+
 def _relativiseAbsoluteSections(covariances, request, endfObj, sourcePath, *,
                                 grouping, onMissing, pendfSource,
                                 skipped, log):
@@ -2748,24 +2781,30 @@ def _emitHdf5(suite, pset, sampleDir: Path, ctx, log, number: int) -> Dict[str, 
     return files
 
 
-def _hdf5Pieces(options, suite, tape, log):
+def _hdf5Pieces(options, suite, tape, log, computed=None):
     """What every sample shares, computed once on the unperturbed
-    evaluation: ``{"urr": {kelvin: tables}}``."""
-    shared = {}
+    evaluation: ``{"urr": {kelvin: tables}}``. *computed* is another emitter's
+    pieces, reused when they were made with the same temperatures, ceiling and
+    thinning."""
     unresolved = suite.resonances is not None and suite.resonances.unresolved is not None
-    if "urr" not in options.omit and unresolved:
-        from kika.hdf5.processing import urrTablesOf
+    if "urr" in options.omit or not unresolved:
+        return None
+    key = (tuple(float(t) for t in options.temperatures), options.thnmax, options.thinning)
+    if computed is not None and computed.get("key") == key:
+        return computed
+    from kika.hdf5.processing import urrTablesFor
 
-        context = None
-        if tape is not None:
-            from kika.endf.read_endf import read_endf
-            from kika.endf.reconstruction import context_from_endf
+    context = None
+    if tape is not None:
+        from kika.endf.read_endf import read_endf
+        from kika.endf.reconstruction import context_from_endf
 
-            context, _ = context_from_endf(read_endf(str(tape), mf_numbers=[1, 2]), suite)
-        with log.timed("note", "URR probability tables for the hdf5 emitter (unperturbed)",
-                       subject="hdf5"):
-            shared["urr"] = urrTablesOf(suite, list(options.temperatures), context=context)
-    return shared or None
+        context, _ = context_from_endf(read_endf(str(tape), mf_numbers=[1, 2]), suite)
+    with log.timed("note", "URR probability tables for the hdf5 and ace emitters (unperturbed, "
+                   "reconstructed and broadened as each sample is)", subject="hdf5"):
+        tables = urrTablesFor(suite, list(options.temperatures), context=context,
+                              thnmax=options.thnmax, thinning=options.thinning)
+    return {"urr": tables, "key": key}
 
 
 def _processSample(number: int, drawn: Mapping[Hashable, np.ndarray],
@@ -3554,6 +3593,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
             resonanceNotes.append(note)
             log.warning(note, subject="MF2", code="resonance_background_only")
     log.stage = "request"
+    covariances = _collapseComponentForms(covariances, endfObj, sourcePath, pendfSource, log)
     expansionNotes: List[str] = []
     lumped, remainders = {}, {}
     if crossSectionSums:
@@ -3724,6 +3764,10 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     if stem.endswith(".gnds"):
         stem = stem[:-5]
     emitTapes = outputDir is not None and not dryRun
+    hdf5Pieces = (_hdf5Pieces(hdf5, suite, originalSourcePath or sourcePath, log)
+                  if ("hdf5" in formats and emitTapes) else None)
+    acePieces = (_hdf5Pieces(ace, suite, originalSourcePath or sourcePath, log, hdf5Pieces)
+                 if ("ace" in formats and emitTapes and ace.engine == "kika") else None)
     context = _SampleContext(
         sourcePath=sourcePath, sourceFormat=sourceFormat, index=index,
         labelPrefix=labelPrefix, seed=seed, space=space, grouping=grouping,
@@ -3735,10 +3779,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         originalSourcePath=originalSourcePath, pendfPath=pendfPath, resonanceTape=resonanceTape,
         angularPositivity=angularPositivity,
         hdf5=hdf5 if "hdf5" in formats else None,
-        hdf5Pieces=_hdf5Pieces(hdf5, suite, originalSourcePath or sourcePath, log)
-        if ("hdf5" in formats and emitTapes) else None,
-        acePieces=_hdf5Pieces(ace, suite, originalSourcePath or sourcePath, log)
-        if ("ace" in formats and emitTapes and ace.engine == "kika") else None)
+        hdf5Pieces=hdf5Pieces, acePieces=acePieces)
 
     parallel = nWorkers > 1 and nSamples > 1 and emitTapes
     if nWorkers > 1 and not parallel:

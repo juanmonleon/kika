@@ -40,6 +40,7 @@ from kika.endf.classes.mf33 import mixesAbsoluteAndRelative
 # resolved range.
 from kika.endf.classes.mf33.mf33 import bin_average_xs as _bin_average_xs
 from kika.algebra import interval_laws
+from kika.cov.group_arithmetic import table_bin_average
 from kika.processing.njoy_pendf_cache import (
     find_njoy_executable,
     get_or_create_pendf,
@@ -168,6 +169,28 @@ def build_mf33_covariance(
             mf3_sections=mf3_sections if mf3_sections else None,
         )
 
+    unified, union_grid = combine_mf33_covariances(
+        per_mt_covs, mts_present, mf3_sections, energy_unit=energy_unit, logger=logger,
+    )
+    return unified, union_grid, mts_present
+
+
+def combine_mf33_covariances(
+    per_mt_covs: Dict[int, CrossSectionCovariance],
+    mts_present: Sequence[int],
+    mf3_sections: Optional[Dict[int, object]] = None,
+    *,
+    energy_unit: str = "eV",
+    logger=None,
+) -> Tuple[CrossSectionCovariance, List[float]]:
+    """Steps 4-6 of :func:`load_mf33_covariance`: per-MT blocks → one relative covariance on their union grid.
+
+    *per_mt_covs* maps each row MT to its blocks on their own grids, from a tape
+    (``MF33MT.to_xs_covmat``) or from a covariance suite
+    (:func:`per_mt_covariances_from_suite`). An absolute block whose row or column
+    σ(E) is not in *mf3_sections* is dropped with a warning.
+    """
+    mf3_sections = mf3_sections or {}
     union_grid = _build_union_grid(per_mt_covs, mts_present)
     if len(union_grid) < 2:
         raise RuntimeError(
@@ -179,12 +202,7 @@ def build_mf33_covariance(
     if mf3_sections:
         for mt in mts_present:
             if mt in mf3_sections:
-                section = mf3_sections[mt]
-                energies = np.asarray(section.energies, dtype=float)
-                bin_xs[mt] = _bin_average_xs(
-                    energies, np.asarray(section.cross_sections, dtype=float), union_grid,
-                    interval_laws(energies.size, list(getattr(section, 'energy_interpolation', ()))),
-                )
+                bin_xs[mt] = table_bin_average(mf3_sections[mt], union_grid)
 
     unified = CrossSectionCovariance(
         num_groups=len(union_grid) - 1,
@@ -235,7 +253,281 @@ def build_mf33_covariance(
                 is_relative=True,
             )
 
-    return unified, list(union_grid), mts_present
+    return unified, list(union_grid)
+
+
+#: Why a row MT was left out: its blocks need σ(E) and none was given.
+NEEDS_CROSS_SECTIONS = "needs_cross_sections"
+#: Why a row MT was left out: none of its blocks resolves to a matrix.
+NO_MATRIX = "no_matrix"
+
+
+@dataclasses.dataclass
+class Declined:
+    """One row MT :func:`per_mt_covariances_from_suite` left out: a code and the sentence behind it."""
+
+    code: str
+    message: str
+
+
+@dataclasses.dataclass
+class SuiteBlocks:
+    """What :func:`per_mt_covariances_from_suite` built, and what it could not."""
+
+    per_mt: Dict[int, CrossSectionCovariance]
+    declined: Dict[int, Declined]
+    #: Blocks with another material, not part of one evaluation's covariance.
+    other_material: List[str]
+
+
+def per_mt_covariances_from_suite(
+    suite,
+    mf: int = 33,
+    cross_sections: Optional[Dict[int, object]] = None,
+    *,
+    energy_unit: str = "eV",
+    logger=None,
+) -> SuiteBlocks:
+    """A covariance suite's MF33 (or MF31) sections → per-row-MT blocks, as ``MF33MT.to_xs_covmat`` gives them.
+
+    Works on the model, so a suite read from ENDF and one read from GNDS give the
+    same blocks: each section's form is collapsed by
+    :func:`kika.cov.group_arithmetic.collapse_form` (a ``mixed`` of matrices and
+    short-range variances summed on its union grid). *cross_sections* maps MT to
+    σ(E), anything :func:`~kika.cov.group_arithmetic.table_bin_average` reads; it
+    is read only for a block that mixes absolute and relative components, and a
+    summation MT it lacks is summed from its partials as on the tape path. A row
+    MT whose blocks need σ(E) (:func:`suite_needs_cross_sections`) when none is
+    given, or that resolve to no matrix, is left out whole and named in
+    ``declined``: the tape path would sum relative matrices directly there.
+    """
+    from kika.cov.group_arithmetic import MixedKindsNeedCrossSections
+    from kika.sampling.model_blocks import _endf_mfmt, covariance_za
+
+    rows: Dict[int, Dict[int, object]] = {}
+    other_material: List[str] = []
+    for section in getattr(suite, "covarianceSections", suite):
+        mfmt = _endf_mfmt(section.rowData)
+        if mfmt is None or mfmt[0] != mf:
+            continue
+        if getattr(section.columnData, "otherEvaluation", None) is not None:
+            other_material.append(str(getattr(section, "label", "?")))
+            continue
+        col = _endf_mfmt(section.columnData) if section.columnData is not None else None
+        mt1 = col[1] if col is not None else mfmt[1]
+        if mt1 in rows.setdefault(mfmt[1], {}):
+            raise ValueError(f"MF{mf}: two covariance sections for the block MT{mfmt[1]}→MT{mt1}")
+        rows[mfmt[1]][mt1] = section
+
+    resolver = _SuiteSumResolver(rows, cross_sections, logger)
+    per_mt: Dict[int, CrossSectionCovariance] = {}
+    declined: Dict[int, str] = {}
+    for mt in sorted(rows):
+        if not cross_sections and _blocks_need_cross_sections(rows[mt].values()):
+            declined[mt] = Declined(NEEDS_CROSS_SECTIONS,
+                                    f"MF{mf} MT{mt} states a sum or an absolute component, "
+                                    f"which needs σ(E) of its reactions")
+            continue
+        cov = CrossSectionCovariance(energy_unit=energy_unit)
+        try:
+            for mt1, section in rows[mt].items():
+                block = resolver.block(mt, mt1)
+                if block is None:
+                    continue
+                matrix, grid, is_relative = block
+                za = covariance_za(suite, section)
+                cov.add_matrix(za, mt, za, mt1, matrix, energy_grid=grid,
+                               is_relative=bool(is_relative))
+        except MixedKindsNeedCrossSections as why:
+            declined[mt] = Declined(NEEDS_CROSS_SECTIONS, str(why))
+            if logger is not None:
+                logger.warning(f"[MF{mf}] MT{mt} left out: {why}")
+            continue
+        if cov.matrices:
+            per_mt[mt] = cov
+        else:
+            declined[mt] = Declined(NO_MATRIX, f"MF{mf} MT{mt}: no block resolves to a matrix")
+    return SuiteBlocks(per_mt=per_mt, declined=declined, other_material=other_material)
+
+
+def _component_needs_cross_sections(component) -> bool:
+    if getattr(component, "summands", None) is not None:
+        return True
+    if hasattr(component, "dependenceOnProcessedGroupWidth"):
+        return True
+    return getattr(component, "isRelative", True) is False
+
+
+def _blocks_need_cross_sections(sections) -> bool:
+    for section in sections:
+        form = section.form
+        components = getattr(form, "components", None)
+        if any(_component_needs_cross_sections(c)
+               for c in (components if components is not None else [form])):
+            return True
+    return False
+
+
+def suite_needs_cross_sections(suite, mt_list: Optional[Sequence[int]] = None, mf: int = 33) -> bool:
+    """Whether the MF33 (or MF31) blocks of *mt_list* (default: all) need σ(E) to be assembled.
+
+    The model's form of the tape path's rule: a stated sum (ENDF NC LTY=0), an
+    absolute matrix (LB=0) or a short-range variance (LB=8/9).
+    """
+    from kika.sampling.model_blocks import _endf_mfmt
+
+    wanted = None if mt_list is None else {int(mt) for mt in mt_list}
+    sections = [s for s in getattr(suite, "covarianceSections", suite)
+                if (m := _endf_mfmt(s.rowData)) is not None and m[0] == mf
+                and (wanted is None or m[1] in wanted)
+                and getattr(s.columnData, "otherEvaluation", None) is None]
+    return _blocks_need_cross_sections(sections)
+
+
+def _summand_mt(summand) -> int:
+    return int(str(summand.ENDF_MFMT).replace("/", ",").split(",")[1])
+
+
+class _SuiteSumResolver:
+    """The blocks of a suite's rows the way ``MF33MT.to_xs_covmat`` builds them from a tape.
+
+    A section's explicit components are collapsed; a ``sum`` is resolved by
+    :func:`kika.cov.sum_rule.sum_rule_covariance` from the first ``sum`` of the
+    row MT's *self* section, which is what the tape path does for every block
+    of that MT, cross blocks included.
+    """
+
+    def __init__(self, rows, cross_sections, logger):
+        self.rows = rows
+        self.xs = cross_sections
+        self.sum_xs = cross_sections if cross_sections else None
+        self.logger = logger
+
+    def _components(self, section):
+        form = section.form
+        comps = getattr(form, "components", None)
+        return list(comps) if comps is not None else [form]
+
+    def _explicit(self, mt, mt1, section):
+        from types import SimpleNamespace
+
+        from kika.cov.group_arithmetic import collapse_form
+        from kika.endf.classes.mf33.mf33 import cross_section_or_sum
+
+        explicit = [c for c in self._components(section) if getattr(c, "summands", None) is None]
+        if not explicit:
+            return None
+        return collapse_form(
+            SimpleNamespace(components=explicit),
+            xs_row=cross_section_or_sum(self.xs, mt),
+            xs_col=cross_section_or_sum(self.xs, mt1),
+            label=f"MT{mt}→MT{mt1}", logger=self.logger,
+        )
+
+    def _first_sum(self, mt):
+        section = self.rows.get(mt, {}).get(mt)
+        if section is None:
+            return None
+        return next((c for c in self._components(section)
+                     if getattr(c, "summands", None) is not None), None)
+
+    def _sum(self, mt, resolving):
+        from kika.cov.sum_rule import sum_rule_covariance
+
+        stated = self._first_sum(mt)
+        if stated is None:
+            return None
+        terms = [(float(s.coefficient), _summand_mt(s)) for s in stated.summands]
+        return sum_rule_covariance(mt, terms, self._self_block, self._cross_blocks,
+                                   xs=self.sum_xs, resolving=resolving, logger=self.logger)
+
+    def _self_block(self, mt, resolving):
+        from kika.cov.sum_rule import combine_sum_and_explicit
+
+        section = self.rows.get(mt, {}).get(mt)
+        if section is None:
+            return None
+        resolved = self._sum(mt, (resolving or set()) | {mt})
+        return combine_sum_and_explicit(resolved, self._explicit(mt, mt, section),
+                                        label=f"MT{mt}→MT{mt}", logger=self.logger)
+
+    def _cross_blocks(self, mts):
+        index = {}
+        for src in mts:
+            for tgt, section in self.rows.get(src, {}).items():
+                if tgt == src or tgt not in mts:
+                    continue
+                bundle = self._explicit(src, tgt, section)
+                if bundle is not None:
+                    index[(src, tgt)] = bundle
+        return index
+
+    def _pair(self, a, b, resolving):
+        """``Cov(a, b)`` as the file states it, transposed when only ``Cov(b, a)`` is stated."""
+        if a == b:
+            return self._self_block(a, set(resolving))
+        section = self.rows.get(a, {}).get(b)
+        bundle = None if section is None else self._explicit(a, b, section)
+        if bundle is not None:
+            return bundle
+        section = self.rows.get(b, {}).get(a)
+        bundle = None if section is None else self._explicit(b, a, section)
+        if bundle is None:
+            return None
+        matrix, grid, is_rel = bundle
+        return np.asarray(matrix).T, grid, is_rel
+
+    def _cross_sum(self, mt, mt1, stated):
+        from kika.cov.sum_rule import sum_rule_cross_covariance
+
+        terms = [(float(s.coefficient), _summand_mt(s)) for s in stated.summands]
+        return sum_rule_cross_covariance(mt, terms, mt1, lambda a, b: self._pair(a, b, {mt}),
+                                         xs=self.sum_xs, logger=self.logger)
+
+    def block(self, mt, mt1):
+        """One ``(matrix, grid, is_relative)`` block, or ``None`` when it resolves to nothing."""
+        from kika.cov.sum_rule import combine_sum_and_explicit
+
+        section = self.rows[mt][mt1]
+        stated = next((c for c in self._components(section)
+                       if getattr(c, "summands", None) is not None), None)
+        if stated is None:
+            resolved = None
+        elif mt1 != mt:
+            resolved = self._cross_sum(mt, mt1, stated)
+        else:
+            resolved = self._sum(mt, {mt})
+        return combine_sum_and_explicit(resolved, self._explicit(mt, mt1, section),
+                                        label=f"MT{mt}→MT{mt1}", logger=self.logger)
+
+
+def build_mf33_covariance_from_suite(
+    suite,
+    mt_list: Optional[Sequence[int]] = None,
+    cross_sections: Optional[Dict[int, object]] = None,
+    *,
+    mf: int = 33,
+    energy_unit: str = "eV",
+    logger=None,
+) -> Tuple[CrossSectionCovariance, List[float], List[int], SuiteBlocks]:
+    """:func:`build_mf33_covariance` from a covariance suite in the model, whatever format filled it.
+
+    Returns the unified relative covariance, its union grid, the MTs in it and
+    the :class:`SuiteBlocks` it was built from (``declined`` says which requested
+    MTs were left out and why). *mt_list* None takes every MT that has blocks.
+    """
+    blocks = per_mt_covariances_from_suite(suite, mf, cross_sections,
+                                           energy_unit=energy_unit, logger=logger)
+    requested = (sorted(blocks.per_mt) if mt_list is None
+                 else sorted({int(mt) for mt in mt_list}))
+    present = [mt for mt in requested if mt in blocks.per_mt]
+    if not present:
+        raise RuntimeError(f"None of MTs {requested} have MF{mf} blocks in the suite")
+    unified, grid = combine_mf33_covariances(
+        {mt: blocks.per_mt[mt] for mt in present}, present, cross_sections,
+        energy_unit=energy_unit, logger=logger,
+    )
+    return unified, grid, present, blocks
 
 
 # ---------------------------------------------------------------------------
@@ -370,7 +662,7 @@ def relativiseOnAssemblyGrids(suite, central, gridOf, *, mfs=(31, 33), mts=None)
     covariance there is zero.
     """
     from kika._covariance_forms import require_single_matrix
-    from kika.sampling.model_blocks import _endf_mt, _is_endf_mf, _stated_matrix, _za_of
+    from kika.sampling.model_blocks import _endf_mt, _is_endf_mf, _stated_matrix, covariance_za
 
     out, converted, unresolved, inertBins = [], [], [], {}
     for section in local_sections(suite):
@@ -396,7 +688,7 @@ def relativiseOnAssemblyGrids(suite, central, gridOf, *, mfs=(31, 33), mts=None)
         if table.get(mtRow) is None or table.get(mtCol) is None:
             unresolved.append(label)
             continue
-        za = _za_of(suite, section)
+        za = covariance_za(suite, section)
         rowUnion, colUnion = gridOf(za, mf, mtRow), gridOf(za, mf, mtCol)
         rowCentral = binAveragedCentral(table[mtRow], rowUnion)
         colCentral = binAveragedCentral(table[mtCol], colUnion)
@@ -420,6 +712,67 @@ def _lift_matrix_diag(form, union) -> np.ndarray:
     grid = np.asarray(form.rowGrid, dtype=float)
     lift = _lift_matrix(grid, np.asarray(union, dtype=float))
     return np.einsum("ij,jk,ik->i", lift, np.asarray(form.matrix, dtype=float), lift)
+
+
+def needsCollapse(form) -> bool:
+    """Whether a section's form states more than one matrix (a ``mixed``, or a short-range variance)."""
+    if hasattr(form, "dependenceOnProcessedGroupWidth"):
+        return True
+    components = getattr(form, "components", None)
+    if components is None:
+        return False
+    explicit = [c for c in components if getattr(c, "summands", None) is None]
+    return len(explicit) > 1 or any(hasattr(c, "dependenceOnProcessedGroupWidth") for c in explicit)
+
+
+def collapseComponentForms(suite, central=None, *, mfs=(31, 33)):
+    """*suite*'s MF31/MF33 sections with each multi-component form summed into one matrix on its own grid.
+
+    The samplers take one matrix per section. A block the model keeps as its
+    components (an LB=8/9 term, or absolute beside relative) is summed here the
+    way ``MF33MT.to_xs_covmat`` sums its records, on the block's own grid, so
+    the draw is the one the tape path gives; a ``sum`` beside them is kept.
+    *central* maps ``mf -> {mt: σ(E)}`` and is read only where absolute and
+    relative parts meet. Returns ``(sections, unresolved)``: the new section
+    list and the labels of sections that needed σ(E) and had none (left out).
+    """
+    import dataclasses
+    from types import SimpleNamespace
+
+    from kika._covariance_forms import local_sections
+    from kika.cov.group_arithmetic import MixedKindsNeedCrossSections, collapse_form
+    from kika.endf.classes.mf33.mf33 import cross_section_or_sum
+    from kika.nuclear_data.model import CovarianceMatrix, Mixed
+    from kika.sampling.model_blocks import _endf_mt, _is_endf_mf
+
+    out, unresolved = [], []
+    for section in getattr(suite, "covarianceSections", suite):
+        form = getattr(section, "form", None)
+        mf = next((m for m in mfs if _is_endf_mf(section.rowData, m)), None)
+        if mf is None or form is None or not needsCollapse(form):
+            out.append(section)
+            continue
+        components = getattr(form, "components", None)
+        components = list(components) if components is not None else [form]
+        explicit = [c for c in components if getattr(c, "summands", None) is None]
+        sums = [c for c in components if getattr(c, "summands", None) is not None]
+        colData = section.columnData if section.columnData is not None else section.rowData
+        xs = (central or {}).get(mf) or None
+        try:
+            matrix, grid, relative = collapse_form(
+                SimpleNamespace(components=explicit),
+                xs_row=cross_section_or_sum(xs, _endf_mt(section.rowData)) if xs else None,
+                xs_col=cross_section_or_sum(xs, _endf_mt(colData)) if xs else None,
+                label=str(getattr(section, "label", "?")))
+        except MixedKindsNeedCrossSections:
+            unresolved.append(str(getattr(section, "label", "?")))
+            continue
+        grid = np.asarray(grid, dtype=float)
+        collapsed = CovarianceMatrix(matrix=np.asarray(matrix, dtype=float), rowGrid=grid,
+                                     columnGrid=grid, isRelative=bool(relative))
+        out.append(dataclasses.replace(
+            section, form=collapsed if not sums else Mixed(components=[collapsed] + sums, label="eval")))
+    return out, unresolved
 
 
 def loadCrossSectionBlocks(endfObj, mtList, centralSections, *, mf: int = 33,
@@ -478,6 +831,11 @@ def loadCrossSectionBlocks(endfObj, mtList, centralSections, *, mf: int = 33,
     suite, report = decodeCovarianceSuite(endfObj)
     if logger is not None and not report.isClean:
         logger.info(f"[MF{mf}] covariance decode: {report.summary()}")
+    suite, unresolvedForms = collapseComponentForms(
+        suite, {mf: dict(centralSections or {})}, mfs=(mf,))
+    if unresolvedForms and logger is not None:
+        logger.warning(f"[MF{mf}] {unresolvedForms}: absolute beside relative and no "
+                       f"central values to divide by; left out.")
 
     # The union grid, before any conversion: the conversion has to divide by a
     # central value binned on the grid the blocks will end up on, so the grid

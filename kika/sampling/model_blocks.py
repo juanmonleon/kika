@@ -24,6 +24,7 @@ the same reason and imports nothing itself.
 """
 from __future__ import annotations
 
+import re
 import warnings
 from typing import Any, Dict, Hashable, List, Optional, Sequence, Tuple
 
@@ -261,7 +262,7 @@ def assemble_joint(entries, atol: float = 1e-12,
     return keys, joint, stride
 
 
-def _za_of(suite, section) -> int:
+def covariance_za(suite, section) -> int:
     """The ZA a covariance section is about, from the section or from the suite.
 
     An ENDF-decoded section carries it in its provenance. A GNDS-decoded one
@@ -280,7 +281,7 @@ def _za_of(suite, section) -> int:
     if isinstance(target, str) and target:
         from kika._constants import SYMBOL_TO_ATOMIC_NUMBER
 
-        name = target.split("_e")[0]
+        name = re.sub(r"_[em]\d+$", "", target)
         if name.startswith("ZA") and name[2:].isdigit():
             return int(name[2:])
         symbol = name.rstrip("0123456789")
@@ -430,7 +431,7 @@ def _mf34_entries(suite, mt=None, orders=None, relative=None):
         ):
             continue
 
-        za = _za_of(suite, section)
+        za = covariance_za(suite, section)
         rowGrid = np.asarray(form.rowGrid, dtype=float)
         colGrid = (rowGrid if form.columnGrid is None
                    else np.asarray(form.columnGrid, dtype=float))
@@ -478,7 +479,7 @@ def mf34_frames(suite) -> Dict[Tuple[int, int], str]:
         colData = rowData if colData is None else colData
         frame = normaliseFrame(getattr(getattr(section, "form", None),
                                        "productFrame", None))
-        za = _za_of(suite, section)
+        za = covariance_za(suite, section)
         for link in (rowData, colData):
             seen.setdefault((za, _endf_mt(link)), set()).add(frame)
     frames = {}
@@ -534,7 +535,7 @@ def _mf35_sections(suite, mt=None, bands=None):
         rowData = section.rowData
         if not _is_endf_mf(rowData, 35):
             continue
-        za = _za_of(suite, section)
+        za = covariance_za(suite, section)
         section_mt = _endf_mt(rowData)
         index = counters.get((za, section_mt), 0)
         counters[(za, section_mt)] = index + 1
@@ -703,8 +704,9 @@ def _stated_matrix(form, where: str):
     sections, which :mod:`kika.sampling.cross_section_sums` realises on the
     draw (a derived sum is re-derived, a ``Remainder`` takes the difference),
     so it contributes no block here. Any other form without one matrix still
-    raises: a GNDS ``mixed`` of matrices, or one holding a
-    ``shortRangeSelfScalingVariance``, is not decided.
+    raises: the sampler does not yet take a GNDS ``mixed`` of matrices or one
+    holding a ``shortRangeSelfScalingVariance``, which
+    :func:`kika.cov.group_arithmetic.collapse_form` sums for reading.
     """
     if _is_sum_statement(form):
         return None
@@ -806,7 +808,7 @@ def _cross_section_entries(suite, mf: int = 33, mt=None, relative=None):
         if relative is not None and bool(form.isRelative) != bool(relative):
             continue
 
-        za = _za_of(suite, section)
+        za = covariance_za(suite, section)
         rowGrid = np.asarray(form.rowGrid, dtype=float)
         colGrid = (rowGrid if form.columnGrid is None
                    else np.asarray(form.columnGrid, dtype=float))
