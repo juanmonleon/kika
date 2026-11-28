@@ -21,7 +21,11 @@ from kika.endf import read_endf
 from kika.endf.model_adapter import decodeReactionSuite
 from kika.endf.model_adapter.multiplicity import nubarNode
 from kika.nuclear_data.model import Legendre, Regions2d, XYs2d
-from kika.sampling.model_perturbation import G4NDLOptions, perturbFromModel
+from kika.sampling.cross_section_sums import Remainder
+from kika.sampling.joint_blocks import ComponentKey
+from kika.sampling.model_perturbation import (G4NDLOptions, _g4ndlScope, _sumStatements,
+                                              _zeroVarianceNotes, perturbFromModel)
+from kika.sampling.run_log import RunLog
 
 ROOT = Path(__file__).resolve().parents[2]
 TAPE = ROOT / "endf" / "tests" / "data" / "micro_fe56_xs_and_angular.endf"
@@ -56,9 +60,12 @@ def _reference(run):
     """The run's own LRP=2 base tape, with every sample's set applied to it."""
     metadata = json.loads(run.files["metadata"].read_text(encoding="utf-8"))
     assert metadata["resonanceRegion"]["reconstructed"]
-    suite, _ = decodeReactionSuite(read_endf(metadata["resonanceRegion"]["base"]))
+    endf = read_endf(metadata["resonanceRegion"]["base"])
+    suite, _ = decodeReactionSuite(endf)
+    lumped, remainders = _sumStatements(suite, endf, None, RunLog())
     for sample in run.samples:
-        sample["set"].applyToSuite(suite, multiplicityResolver=nubarNode)
+        sample["set"].applyToSuite(suite, multiplicityResolver=nubarNode,
+                                   lumped=lumped, remainders=remainders)
     return suite
 
 
@@ -163,11 +170,54 @@ def test_what_g4ndl_cannot_carry_is_refused_before_anything_is_written(tmp_path,
                          formats=("g4ndl",), g4ndl=G4NDLOptions(str(base)),
                          resonanceRegion="evaluated")
     other = ROOT / "endf" / "tests" / "data" / "micro_fe56_mf33.endf"
-    with pytest.raises(ValueError, match="elastic channel only.*MF33/MT16"):
+    with pytest.raises(ValueError, match="nothing this request draws reaches it"):
         perturbFromModel(other, {33: None}, 1, outputDir=tmp_path / "other",
                          formats=("g4ndl",), g4ndl=G4NDLOptions(str(base)))
     assert not (tmp_path / "evaluated" / "0000").exists()
     assert not (tmp_path / "other" / "0000").exists()
+
+
+ZA = 82208
+MT1, MT2, MT4 = (ComponentKey(ZA, 33, mt) for mt in (1, 2, 4))
+REMAINDER = {2: (Remainder(total=1, minus=(4, 16, 102), lo=1.5e6, hi=2.0e7),)}
+
+
+def _blocks(*components, zero=()):
+    diagonal = np.concatenate([np.zeros(3) if c in zero else np.full(3, 0.01)
+                               for c in components])
+    key = ("MF33",)
+    return [(key, np.diag(diagonal))], {key: {"components": list(components), "stride": 3}}
+
+
+def test_a_remainder_drawn_without_its_total_is_named():
+    blocks, index = _blocks(MT2, zero=(MT2,))
+    (note,) = _zeroVarianceNotes(blocks, index, REMAINDER)
+    assert "zero variance in every bin" in note and "MT1 minus MT4" in note
+    assert "Add MT1" in note
+
+
+def test_a_remainder_drawn_with_its_total_is_not_a_finding():
+    blocks, index = _blocks(MT1, MT2, MT4, zero=(MT2,))
+    assert _zeroVarianceNotes(blocks, index, REMAINDER) == []
+
+
+def test_a_quantity_with_no_stated_uncertainty_is_named():
+    blocks, index = _blocks(MT2, MT4, zero=(MT4,))
+    (note,) = _zeroVarianceNotes(blocks, index, {})
+    assert note.startswith(MT4.describe()) and "stays as evaluated" in note
+
+
+def test_g4ndl_takes_mt2_as_a_remainder_and_says_what_it_does_not_write():
+    _, index = _blocks(MT1, MT2, MT4)
+    note = _g4ndlScope(index, REMAINDER)
+    assert "MF33/MT1, MF33/MT4" in note and "do not reach the library" in note
+    _, index = _blocks(MT1, MT4)
+    assert "MF33/MT1" in _g4ndlScope(index, REMAINDER)
+    _, index = _blocks(MT2)
+    assert _g4ndlScope(index, REMAINDER) is None
+    _, index = _blocks(MT4)
+    with pytest.raises(ValueError, match="nothing this request draws reaches it"):
+        _g4ndlScope(index, REMAINDER)
 
 
 @pytest.mark.tape
@@ -204,3 +254,31 @@ def test_pb208_jeff40_three_realisations(tmp_path, pb208_jeff40_tape, g4ndl_jeff
         now = (base / rel).stat()
         assert (now.st_size, now.st_mtime_ns, now.st_mode) == (
             stat.st_size, stat.st_mtime_ns, stat.st_mode)
+
+
+@pytest.mark.tape
+def test_pb208_b81_elastic_moves_as_the_remainder_of_the_total(
+        tmp_path, t3_pb208_b81_tape, g4ndl_jeff40_library):
+    """ENDF/B-VIII.1 Pb-208 states MF33 MT2 only as MT1 - MT4 - MT16 - MT102 above 1.5 MeV."""
+    alone = perturbFromModel(t3_pb208_b81_tape, {33: [2]}, 1, seed=1, dryRun=True)
+    assert any("MF33/MT2" in n and "zero variance" in n and "Add MT1" in n for n in alone.notes)
+
+    run = perturbFromModel(t3_pb208_b81_tape, {33: [1, 2, 4, 16, 102], 34: [2]}, 2,
+                           seed=20261128, outputDir=tmp_path, formats=("g4ndl",),
+                           g4ndl=G4NDLOptions(str(g4ndl_jeff40_library)))
+    assert any("elastic channel only" in n and "MF33/MT1" in n for n in run.notes)
+    assert not any("MF33/MT2" in n and "zero variance" in n for n in run.notes)
+    reference = _reference(run)
+    evaluated = reference.reactions[2].crossSection["eval"]
+    for sample, library in zip(run.samples, run.paths("g4ndl")):
+        back = kika.read(str(library), format="g4ndl", target="Pb208")
+        written = back.reactions[2].crossSection["recon"]
+        x, y, _ = reference.reactions[2].crossSection[sample["label"]].toEndfRegions()
+        assert np.array_equal(written.xs, x)
+        np.testing.assert_allclose(written.ys, y, rtol=1e-6, atol=0)
+        ratio = written.ys / evaluated.evaluate(written.xs)
+        assert np.allclose(ratio[written.xs < 1.5e6], 1.0, rtol=1e-6)
+        assert np.max(np.abs(ratio[written.xs > 2e6] - 1)) > 1e-2
+        for (_, a), (_, b) in zip(_legendre(_neutron(back).distribution["eval"]),
+                                  _legendre(_neutron(reference).distribution[sample["label"]])):
+            np.testing.assert_allclose(a, b, rtol=1e-6, atol=1e-12)

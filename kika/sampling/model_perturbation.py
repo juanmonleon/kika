@@ -30,9 +30,9 @@ sections a realisation touched and patches them into the tape that was read, so
 everything else survives verbatim (the MF1/MT451 directory is rebuilt). ``endf-tape`` and ``gnds`` write the whole
 model, which can hold less than the tape: whatever the decoder kept only as
 declared bytes (MF1/460, MF8-10) and the covariance a realisation does not
-restate. ``g4ndl`` writes the elastic channel alone (a request that moves any
-other reaction is refused), from the 0 K reconstructed cross section, into a
-copy of a base G4NDL library.
+restate. ``g4ndl`` writes the elastic channel alone, from the 0 K reconstructed
+cross section, into a copy of a base G4NDL library; what the draw moves in
+other reactions stays on the model, with a warning.
 """
 from __future__ import annotations
 
@@ -108,9 +108,11 @@ __all__ = ["perturbFromModel", "RunResult", "EMITTERS", "TAPE_EMITTERS", "AceOpt
 #:     also when the request moves no cross section; with
 #:     ``resonanceRegion="evaluated"`` such a tape is refused. The angular
 #:     distribution is the realisation's MF4 Legendre series. Only the elastic
-#:     is written: a request whose draw moves another reaction is refused
-#:     (the total re-derived from MT2 is not drawn, and has no G4NDL file).
-#:     Needs a :class:`G4NDLOptions`.
+#:     is written. A draw that also moves other reactions is accepted with a
+#:     warning: when MF33 states MT2 only as a total minus its other partials
+#:     (ENDF/B-VIII.1 Pb-208 above 1.5 MeV), drawing them is how MT2 moves.
+#:     A draw that reaches MT2 neither directly nor as such a remainder is
+#:     refused. Needs a :class:`G4NDLOptions`.
 EMITTERS = ("endf-delta", "endf-tape", "gnds", "ace", "hdf5", "g4ndl")
 
 #: The emitters that need nothing beyond the run itself -- every one but
@@ -2869,15 +2871,53 @@ def _emitG4ndl(suite, pset, sampleDir: Path, ctx) -> Dict[str, Any]:
             "report": result.report.summary()}
 
 
-def _refuseNonElasticForG4ndl(index) -> None:
-    """``"g4ndl"`` writes MT2 alone: refuse a draw that moves anything else."""
-    others = sorted({(int(c.mf), int(c.mt)) for meta in index.values()
-                     for c in meta["components"] if int(c.mt) != 2})
-    if others:
+def _g4ndlScope(index, remainders) -> Optional[str]:
+    """What ``"g4ndl"`` will not write, as a note; raises when nothing reaches MT2.
+
+    MT2 moves when it is drawn, or when MF33 states it as a remainder of a total
+    that is drawn (the applier then takes the difference).
+    """
+    drawn = {(int(c.mf), int(c.mt)) for meta in index.values() for c in meta["components"]}
+    totals = {(33, statement.total) for statement in remainders.get(2, ())}
+    if not any(mt == 2 for _mf, mt in drawn) and not (totals & drawn):
         raise ValueError(
-            "the g4ndl emitter writes the elastic channel only, and this request also "
-            "perturbs " + ", ".join(f"MF{mf}/MT{mt}" for mf, mt in others)
-            + ": those would not reach the library. Ask for MT2 alone, or drop 'g4ndl'")
+            "the g4ndl emitter writes the elastic channel only, and nothing this request "
+            "draws reaches it: ask for MF33 or MF34 of MT2, or drop 'g4ndl'")
+    others = sorted(key for key in drawn if key[1] != 2)
+    if not others:
+        return None
+    return ("the g4ndl emitter writes the elastic channel only: "
+            + ", ".join(f"MF{mf}/MT{mt}" for mf, mt in others)
+            + " are drawn and moved on the model (MT2 may be their remainder), "
+              "and their own changes do not reach the library")
+
+
+def _zeroVarianceNotes(blocks, index, remainders) -> List[str]:
+    """A note per requested component whose stated variance is zero in every bin."""
+    drawn = {(int(c.mf), int(c.mt)) for meta in index.values() for c in meta["components"]}
+    notes = []
+    for key, matrix in blocks:
+        meta = index[key]
+        diagonal = np.diag(np.asarray(matrix, dtype=float))
+        stride = meta["stride"]
+        for i, component in enumerate(meta["components"]):
+            if np.any(diagonal[i * stride:(i + 1) * stride] != 0):
+                continue
+            statements = remainders.get(int(component.mt), ()) if component.mf == 33 else ()
+            if statements and all((33, s.total) in drawn for s in statements):
+                continue
+            note = f"{component.describe()} has zero variance in every bin: "
+            if statements:
+                note += "MF33 states it only as " + "; ".join(
+                    f"MT{s.total} minus {_mtRanges(s.minus)} over [{s.lo:.4g}, {s.hi:.4g}] eV"
+                    for s in statements) + (
+                    ", so it moves only when that total is drawn too. Add "
+                    + ", ".join(f"MT{t}" for t in sorted({s.total for s in statements}))
+                    + " and the reactions it is the sum of to the request")
+            else:
+                note += "the evaluation states no uncertainty for it, and it stays as evaluated"
+            notes.append(note)
+    return notes
 
 
 def _hdf5Pieces(options, suite, tape, log, computed=None):
@@ -3522,8 +3562,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     ValueError
         If *formats* names an unknown emitter, or lacks the *ace*, *hdf5* or
         *g4ndl* options it needs, or those options fail their ``validate``;
-        ``"g4ndl"`` is asked for a request whose draw moves a reaction other
-        than MT2, or with ``resonanceRegion="evaluated"`` on a tape that
+        ``"g4ndl"`` is asked for a request whose draw does not reach MT2, or with ``resonanceRegion="evaluated"`` on a tape that
         states a resonance region; *nWorkers* is
         below 1; *space*, *onMissing*, *resonanceRegion*, *reconstructionEngine*,
         *sumBlocks*, *angularPositivity*, *decompositionMethod*, *samplingMethod*
@@ -3797,8 +3836,14 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         description = describeRequest(entries, grouping=grouping)
         info["groups"] = len(blocks)
         info["description"] = description
+    for note in _zeroVarianceNotes(blocks, index, remainders):
+        skipped.append(note)
+        log.warning(note, subject="covariance", code="zero_variance")
     if "g4ndl" in formats:
-        _refuseNonElasticForG4ndl(index)
+        note = _g4ndlScope(index, remainders)
+        if note is not None:
+            skipped.append(note)
+            log.warning(note, subject="g4ndl", code="g4ndl_elastic_only")
 
     # A request may name reactions this evaluation does not state. Naming some
     # that exist and some that do not is the case that used to pass in silence:

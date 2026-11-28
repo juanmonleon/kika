@@ -65,6 +65,8 @@ TITLES = {
     "covariance_from_another_file": "The covariance comes from another file",
     "mat_from_table": "The MAT number was taken from kika's table",
     "njoy_fallback": "NJOY was replaced by kika",
+    "zero_variance": "A requested quantity has no stated uncertainty",
+    "g4ndl_elastic_only": "G4NDL carries the elastic channel only",
 }
 #: Codes about how the run was executed, not about the samples: details only.
 _MECHANICS = {"workers"}
