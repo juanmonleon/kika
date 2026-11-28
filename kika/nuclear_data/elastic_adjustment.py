@@ -285,6 +285,8 @@ def _extended(nodes: np.ndarray) -> np.ndarray:
     zero: half the first node when a full spacing would reach it)."""
     if nodes.size == 1:
         raise ValueError("a node grid needs at least two nodes")
+    if nodes[0] <= 0:
+        raise ValueError("node energies must be positive")
     low = 2 * nodes[0] - nodes[1]
     if low <= 0:
         low = 0.5 * nodes[0]
@@ -429,6 +431,10 @@ class ElasticAdjustment:
         removed when negative eigenvalues were set to zero.
     notes : list of str
         The prior's notes and what the update did.
+    table_tolerance, grid_tolerance : float
+        Lin-lin tolerances the corrected records were built with.
+    positivity_points : int
+        Cosines at which every corrected record was checked.
     """
 
     sigma_nodes: np.ndarray
@@ -446,6 +452,9 @@ class ElasticAdjustment:
     converged: bool
     prior_repair: Dict[str, Dict[str, float]] = field(default_factory=dict)
     notes: List[str] = field(default_factory=list)
+    table_tolerance: float = 1e-4
+    grid_tolerance: float = 1e-4
+    positivity_points: int = 2001
 
     @property
     def _k(self) -> int:
@@ -494,8 +503,8 @@ class ElasticAdjustment:
         return self.mean + (z * np.sqrt(w)) @ v.T
 
     def apply(self, suite, parameters=None, *, cross_section_label: Optional[str] = None,
-              table_tolerance: float = 1e-4, grid_tolerance: float = 1e-4,
-              positivity_points: int = 2001):
+              table_tolerance: Optional[float] = None, grid_tolerance: Optional[float] = None,
+              positivity_points: Optional[int] = None):
         """The evaluation with a parameter vector's corrections (the posterior mean by default).
 
         Parameters
@@ -506,10 +515,12 @@ class ElasticAdjustment:
             A parameter vector, such as a row of :meth:`draws`; None is :attr:`mean`.
         cross_section_label : str, optional
             The MT2 cross section to correct; by default ``'recon'`` when present.
-        table_tolerance, grid_tolerance : float
-            Lin-lin tolerances of a corrected angular table and cross section.
-        positivity_points : int
-            Cosines at which every corrected record is checked.
+        table_tolerance, grid_tolerance : float, optional
+            Lin-lin tolerances of a corrected angular table and cross section; by
+            default the ones the adjustment used.
+        positivity_points : int, optional
+            Cosines at which every corrected record is checked; by default the
+            adjustment's.
 
         Returns
         -------
@@ -524,9 +535,11 @@ class ElasticAdjustment:
         """
         x = self.mean if parameters is None else np.asarray(parameters, float)
         label = _rc._cross_section_label(suite, cross_section_label)
+        tt = self.table_tolerance if table_tolerance is None else table_tolerance
+        gt = self.grid_tolerance if grid_tolerance is None else grid_tolerance
+        pp = self.positivity_points if positivity_points is None else positivity_points
         model = _Model(suite, label, np.zeros(1), np.zeros(1), None, ForwardSetup(),
-                       self.sigma_nodes, self.legendre_nodes, self.max_order,
-                       table_tolerance, grid_tolerance, positivity_points)
+                       self.sigma_nodes, self.legendre_nodes, self.max_order, tt, gt, pp)
         return model.apply(x)[0]
 
     def group_covariances(self, suite, sigma_edges, legendre_edges, *,
@@ -884,7 +897,8 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
         *legendre_emin_ev* to *legendre_emax_ev*.
     legendre_emin_ev : float, optional
         Lowest coefficient node; by default the top of the resolved resonance
-        region (the angular shape there comes from the resonance parameters).
+        region (the angular shape there comes from the resonance parameters), or the
+        lowest row energy when there is none.
     legendre_emax_ev : float, optional
         Highest coefficient node; by default the highest row energy.
     legendre_spacing_ev : float
@@ -949,6 +963,8 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
         ln = np.sort(np.asarray(legendre_nodes_ev, float))
     else:
         lo = _rc._resolved_top(base) if legendre_emin_ev is None else float(legendre_emin_ev)
+        if lo <= 0:
+            lo = float(e.min())
         hi = float(e.max()) if legendre_emax_ev is None else float(legendre_emax_ev)
         ln = np.arange(lo, hi + 0.5 * legendre_spacing_ev, legendre_spacing_ev)
     if max_order is None:
@@ -1054,17 +1070,21 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
         covariance=final.covariance, prior_covariance=c, model_defect=defect,
         chi2_prior=chi2_prior, chi2_posterior=chi2_post, chi2_predictive=float(final.chi2),
         n_data=int(d.size), iterations=iters, converged=converged, prior_repair=repair,
-        notes=notes)
+        notes=notes, table_tolerance=table_tolerance, grid_tolerance=grid_tolerance,
+        positivity_points=positivity_points)
 
 
-def _merged_edges(prior_edges, inside_edges, lo, hi):
+def _merged_edges(prior_edges, inside_edges, lo, hi, rtol=5e-6):
     """The prior's group edges, with *inside_edges* added within ``[lo, hi]``: no group
-    straddles a prior edge, so the prior lifts onto the merged groups exactly."""
-    pe = np.asarray(prior_edges, float)
-    ie = np.concatenate([np.asarray(inside_edges, float), pe])
-    tol = 1e-9 * hi
-    ie = ie[(ie > lo + tol) & (ie < hi - tol)]
-    return np.unique(np.concatenate([pe[pe < lo - tol], [lo], ie, [hi], pe[pe > hi + tol]]))
+    straddles a prior edge, so the prior lifts onto the merged groups exactly.  An edge
+    within *rtol* of one already kept (``lo`` and ``hi`` first, then the prior's) is
+    dropped: ENDF's seven digits would write the two as one energy."""
+    kept = [float(lo), float(hi)]
+    inside = [x for x in np.asarray(inside_edges, float) if lo < x < hi]
+    for x in list(np.asarray(prior_edges, float)) + inside:
+        if not np.any(np.isclose(x, kept, rtol=rtol, atol=0.0)):
+            kept.append(float(x))
+    return np.unique(kept)
 
 
 def write_adjusted_tape(adjustment: ElasticAdjustment, suite, source, pendf, out, *,
@@ -1078,10 +1098,12 @@ def write_adjusted_tape(adjustment: ElasticAdjustment, suite, source, pendf, out
     * MF3 MT2 is the posterior cross section, and MF3 MT1 moves by the same amount, so
       the total still sums; MF4 MT2 is the posterior angular distribution;
     * MF33 MT2 and MF34 MT2 are one self-covariance each on a merged grid: inside the
-      corrected range (the node grid with the one-spacing tails its corrections reach)
-      :meth:`ElasticAdjustment.group_covariances` on *sigma_edges* / *legendre_edges*,
-      relative to the corrected values; outside it the evaluation's own (*prior*, the
-      MF33 sum resolved), on its own groups; nothing between the two;
+      node range :meth:`ElasticAdjustment.group_covariances` on *sigma_edges* /
+      *legendre_edges*, relative to the corrected values; outside it the evaluation's
+      own (*prior*, the MF33 sum resolved), on its own groups; nothing between the
+      two.  The one-spacing tails past the end nodes move with the correction but take
+      the evaluation's covariance: the hats pin the correction to zero at their ends,
+      so the posterior there would claim an exactness the data do not give;
     * every covariance the file states between MT2 and another reaction is removed
       (MT2's cross sub-sections and the MT1-MT2 one in MT1's section): the update does
       not move the other reactions, and a stated cross block against a moved MT2 would
@@ -1106,8 +1128,8 @@ def write_adjusted_tape(adjustment: ElasticAdjustment, suite, source, pendf, out
     prior : ElasticPrior
         The evaluation's covariance the adjustment used (:func:`elastic_prior`).
     sigma_edges, legendre_edges : array_like
-        Group boundaries [eV] of the posterior inside the corrected range; edges
-        outside it are ignored.
+        Group boundaries [eV] of the posterior inside the node range; edges outside it
+        are ignored.
     cross_section_label : str, optional
         The MT2 cross section of *suite*; by default ``'recon'`` when present.
 
@@ -1177,8 +1199,8 @@ def write_adjusted_tape(adjustment: ElasticAdjustment, suite, source, pendf, out
 
     tape = read_endf(str(out))
     za, mat = float(tape.zaid), int(tape.mat)
-    s_lo, s_hi = _extended(adjustment.sigma_nodes)[[0, -1]]
-    a_lo, a_hi = _extended(adjustment.legendre_nodes)[[0, -1]]
+    s_lo, s_hi = adjustment.sigma_nodes[[0, -1]]
+    a_lo, a_hi = adjustment.legendre_nodes[[0, -1]]
     se = _merged_edges(prior.sigma_edges, sigma_edges, s_lo, s_hi)
     le = _merged_edges(prior.legendre_edges, legendre_edges, a_lo, a_hi)
     s_in = (se[:-1] >= s_lo) & (se[1:] <= s_hi)

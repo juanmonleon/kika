@@ -275,15 +275,26 @@ def test_the_adjusted_tape_carries_the_posterior(suite, tmp_path):
     idx = mb.cross_section_covariance_index(cov, mt=[2], relative=True)
     (key, m), = mb.cross_section_covariance_blocks(cov, mt=[2], relative=True)
     edges = np.asarray(next(iter(idx[key]["grids"].values())))
-    lo, hi = ea._extended(SIGMA_NODES)[[0, -1]]
+    lo, hi = SIGMA_NODES[[0, -1]]
     inside = (edges[:-1] >= lo) & (edges[1:] <= hi)
     gc = rep.group_covariances(suite, edges[np.flatnonzero(inside)[0]:np.flatnonzero(inside)[-1] + 2],
                                leg_edges)
     assert np.allclose(m[np.ix_(inside, inside)], gc["sigma_relative"], rtol=1e-5, atol=1e-12)
-    # outside: the evaluation's own groups and values; nothing between the two
+    # outside, the one-spacing tails included: the evaluation's own; nothing between
     out_g = np.flatnonzero(~inside & (edges[:-1] >= 1.0e6) & (edges[1:] <= 4.0e6))
     assert out_g.size and np.allclose(np.diag(m)[out_g], 0.05 ** 2, rtol=1e-5)
     assert not np.any(m[np.ix_(inside, ~inside)])
+    # MT1 moves with MT2, and MF4 is the posterior angular distribution
+    t0, _ = decodeReactionSuite(read_endf(str(FE56)))
+    tot0 = next(r for r in t0.sums if r.ENDF_MT == 1).crossSection["eval"].toEndfRegions()
+    tot1 = next(r for r in s.sums if r.ENDF_MT == 1).crossSection["eval"].toEndfRegions()
+    v0, v1 = ElasticView.from_suite(suite), ElasticView.from_suite(new)
+    shift = np.interp(q, tot1[0], tot1[1]) - np.interp(q, tot0[0], tot0[1])
+    assert np.allclose(shift, v1.sigma(q) - v0.sigma(q), rtol=1e-5, atol=1e-6)
+    s.resonances = None                     # LRP=2: MF3 is complete, the parameters are for reference
+    vt = ElasticView.from_suite(s, cross_section_label="eval")
+    assert np.allclose(ea.legendre_coefficients(vt, q, MAX_ORDER),
+                       ea.legendre_coefficients(v1, q, MAX_ORDER), atol=1e-5)
 
 
 
@@ -297,7 +308,8 @@ def test_the_adjusted_tape_mf34_keeps_the_orders_it_did_not_correct(suite, tmp_p
     p = _prior()
     p.legendre_orders = list(range(1, 7))
     p.legendre_edges = np.array([1.0e6, 2.75e6, 4.0e6])
-    p.legendre_relative = np.diag(np.repeat(0.1 ** 2, 12))
+    # every order and group correlated (0.5), so a lost cross term shows
+    p.legendre_relative = 0.1 ** 2 * (0.5 + 0.5 * np.eye(12))
     leg_edges = np.linspace(2.5e6, 3.0e6, 3)
     out = ea.write_adjusted_tape(rep, suite, FE56, FE56, tmp_path / "post.endf", prior=p,
                                  sigma_edges=np.linspace(2.0e6, 3.0e6, 6),
@@ -308,11 +320,22 @@ def test_the_adjusted_tape_mf34_keeps_the_orders_it_did_not_correct(suite, tmp_p
     edges = np.asarray(next(iter(info[key]["grids"].values())))
     ng = edges.size - 1
     d = np.diag(m).reshape(6, ng)                      # order-major
-    lo, hi = ea._extended(LEG_NODES)[[0, -1]]
+    lo, hi = LEG_NODES[[0, -1]]
     inside = (edges[:-1] >= lo) & (edges[1:] <= hi)
-    outside = ~inside & (edges[:-1] >= 1.0e6) & (edges[1:] <= 4.0e6)
+    covered = (edges[:-1] >= 1.0e6) & (edges[1:] <= 4.0e6)
+    outside = ~inside & covered
     assert np.allclose(d[:, outside], 0.01, rtol=1e-5)            # the evaluation's, every order
-    assert np.allclose(d[MAX_ORDER:, inside], 0.01, rtol=1e-5)    # orders not corrected
+    # the evaluation's lifted onto the merged groups
+    g = np.searchsorted(p.legendre_edges, 0.5 * (edges[:-1] + edges[1:])) - 1
+    lifted = p.legendre_relative.reshape(6, 2, 6, 2)[:, g][:, :, :, g]
+    m4 = m.reshape(6, ng, 6, ng)
+    kept = np.zeros((6, ng), bool)
+    kept[:, outside] = True
+    kept[MAX_ORDER:, covered] = True                              # orders not corrected
+    assert np.allclose(m4[kept][:, kept], lifted[kept][:, kept], rtol=1e-5)
+    fixed = np.zeros((6, ng), bool)
+    fixed[:MAX_ORDER, inside] = True
+    assert not np.any(m4[fixed][:, ~fixed])                       # nothing between the two
     gc = rep.group_covariances(suite, np.linspace(2.0e6, 3.0e6, 6),
                                edges[np.flatnonzero(inside)[0]:np.flatnonzero(inside)[-1] + 2])
     post = np.diag(gc["legendre_relative"]).reshape(int(inside.sum()), MAX_ORDER).T
@@ -323,6 +346,14 @@ def test_the_extended_low_node_stays_positive():
     ext = ea._extended(np.array([0.5e6, 1.2e6, 2.0e6]))
     assert ext[0] == pytest.approx(0.25e6)
     assert np.allclose(ea._hats(np.array([0.5e6, 1.2e6, 2.0e6]), np.array([0.25e6, 0.2e6])), 0)
+    with pytest.raises(ValueError):
+        ea._extended(np.array([0.0, 1.0e5]))
+
+
+def test_the_merged_grid_has_no_edges_endf_would_write_as_one():
+    e = ea._merged_edges([1.0e6, 2.6e6, 4.0e6], [2.2e6, 2.6e6 * (1 + 1e-10), 2.0e6 * (1 + 1e-7),
+                                                  2.8e6], 2.0e6, 3.0e6)
+    assert np.array_equal(e, [1.0e6, 2.0e6, 2.2e6, 2.6e6, 2.8e6, 3.0e6, 4.0e6])
 
 
 def test_the_angular_defect_keeps_f_normalised_and_is_its_projection():
