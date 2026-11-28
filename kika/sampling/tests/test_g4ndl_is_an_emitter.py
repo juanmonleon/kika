@@ -172,7 +172,11 @@ def test_what_g4ndl_cannot_carry_is_refused_before_anything_is_written(tmp_path,
 
 @pytest.mark.tape
 def test_pb208_jeff40_three_realisations(tmp_path, pb208_jeff40_tape, g4ndl_jeff40_library):
-    """Pb-208 of JEFF-4.0 into the JEFF-4.0 G4NDL library, by hard links."""
+    """Pb-208 of JEFF-4.0 into the JEFF-4.0 G4NDL library, by hard links.
+
+    Its MF34 states relative covariances far below -1 at the high orders, so the
+    angular distribution is drawn in linear space.
+    """
     elastic = ("Elastic/CrossSection/82_208_Lead", "Elastic/FS/82_208_Lead")
     base = Path(g4ndl_jeff40_library)
     baseFiles = {rel: (base / rel).stat() for rel in
@@ -181,7 +185,7 @@ def test_pb208_jeff40_three_realisations(tmp_path, pb208_jeff40_tape, g4ndl_jeff
     assert baseFiles
     run = perturbFromModel(pb208_jeff40_tape, REQUEST, 3, seed=20261128,
                            outputDir=tmp_path, formats=("g4ndl",),
-                           g4ndl=G4NDLOptions(str(base)))
+                           g4ndl=G4NDLOptions(str(base)), space={33: "log", 34: "linear"})
     reference = _reference(run)
     for sample, library in zip(run.samples, run.paths("g4ndl")):
         back = kika.read(str(library), format="g4ndl", target="Pb208")
