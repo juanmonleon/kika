@@ -391,6 +391,8 @@ def test_the_floor_defect_is_scaled_to_the_minimum_of_f_on_the_low_orders_only()
             want = block if l == m < 4 else 0.0
             assert np.allclose(c[l * j:(l + 1) * j, m * j:(m + 1) * j], want, rtol=1e-12, atol=0)
     assert not ea._floor_defect(a0, nodes, ea.ModelDefect(legendre_floor=0.0)).any()
+    with pytest.raises(ValueError):
+        ea._floor_defect(a0, nodes, ea.ModelDefect(legendre_floor=-0.1))
 
 
 @pytest.mark.parametrize("lmax", [5, 2])

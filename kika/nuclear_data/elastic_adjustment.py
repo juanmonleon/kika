@@ -390,7 +390,7 @@ class ModelDefect:
 #: until the truth's difference comes back aliased into the low orders, outside their
 #: uncertainty (synthetic closure on ELISA's grid: 2σ coverage of a_1..a_4 fell from
 #: ≥ 91 % to 44-83 % either way).  The defaults (30 %, 0.5 MeV, 0.15 in the cosine,
-#: floor 0.3) cover that closure (8 seeds): 99 % of f(μ) and ≥ 99 % of a_1..a_4
+#: floor 0.3) cover that closure (8 seeds): ≥ 98 % of f(μ) and ≥ 99 % of a_1..a_4
 #: within 2σ.
 FITTED = np.array([0, 1])
 
@@ -714,10 +714,12 @@ def _floor_defect(a0: np.ndarray, legendre_nodes, defect: ModelDefect) -> np.nda
     Each order is independent, with standard deviation
     :math:`s(E) = \kappa \min_\mu f_0(\mu, E) / \sqrt{\sum_l (2l+1)/2}`
     (:math:`\kappa` = ``legendre_floor``), so :math:`\int \mathrm{Var}\,\delta f\,d\mu
-    = (\kappa \min_\mu f_0)^2`; pointwise the standard deviation runs from about 0.6
-    (μ = 0) to 1.85 (μ = ±1) times :math:`\kappa \min_\mu f_0`.  :math:`f_0` is the
+    = (\kappa \min_\mu f_0)^2`; pointwise, with all four orders, the standard deviation
+    runs from about 0.5 (μ ≈ ±0.3) to 1.85 (μ = ±1) times :math:`\kappa \min_\mu f_0`.  :math:`f_0` is the
     series up to ``max_order``: truncating the evaluation changes its minimum.
     """
+    if defect.legendre_floor < 0:
+        raise ValueError(f"legendre_floor must be >= 0, got {defect.legendre_floor}")
     j, lmax = a0.shape
     c = np.zeros((lmax * j, lmax * j))
     if lmax == 0:
