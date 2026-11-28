@@ -376,8 +376,8 @@ class ModelDefect:
 #: the high orders, and the evidence shrinks the amplitude or stretches the length
 #: until the truth's difference comes back aliased into the low orders, outside their
 #: uncertainty (synthetic closure on ELISA's grid: 2σ coverage of a_1..a_4 fell from
-#: ≥ 91 % to 44-83 % either way).  The defaults (20 %, 0.5 MeV, 0.15 in the cosine)
-#: cover that closure: 97 % of f(μ) and ≥ 99 % of a_1..a_4 within 2σ.
+#: ≥ 91 % to 44-83 % either way).  The defaults (30 %, 0.5 MeV, 0.15 in the cosine)
+#: cover that closure (8 seeds): 98 % of f(μ) and ≥ 99 % of a_1..a_4 within 2σ.
 FITTED = np.array([0, 1])
 
 
