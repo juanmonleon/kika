@@ -101,7 +101,7 @@ def test_a_linear_problem_gives_the_linear_update(suite):
     rng = np.random.default_rng(2)
     err = 0.02 * dcs0
     data = dcs0 * (1.0 + 0.02 * rng.standard_normal(dcs0.shape))
-    defect = ea.ModelDefect(0.03, 0.05, 1e-6, 1e6)
+    defect = ea.ModelDefect(0.03, 0.05, 1e-6, 1e6, legendre_floor=0.0)
     _, rep = ea.adjust_elastic(suite, E, MU, data, err, SETUP, prior=_prior(), bins_ev=BINS,
                                sigma_nodes_ev=SIGMA_NODES, legendre_nodes_ev=LEG_NODES,
                                max_order=MAX_ORDER, model_defect=defect, fit_model_defect=False,
