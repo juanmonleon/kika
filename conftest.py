@@ -288,6 +288,8 @@ _TAPES: Dict[str, Sequence[str]] = {
     # MF32 stating other values than MF2: Tc-98's EH, Ac-227's GT.
     "tc98_jeff40": ("jeff40/n_43-Tc-098g.jeff",),
     "ac227_jeff40": ("jeff40/n_89-Ac-227g.jeff",),
+    # MF33 and MF34 of MT2: the elastic realisations written as G4NDL.
+    "pb208_jeff40": ("jeff40/n_82-Pb-208g.jeff", "jeff40/neutrons/n_82-Pb-208g.jeff"),
     # The ACE of that same evaluation (ENDF/B-VIII.1, 293.6 K), and a PENDF of the
     # JEFF-4.0 host: the three sources kika.plotting.plottable overlays in its
     # acceptance test.
@@ -688,6 +690,7 @@ k41_jeff40_tape = _tape_fixture("k41_jeff40")
 u239_jeff40_tape = _tape_fixture("u239_jeff40")
 tc98_jeff40_tape = _tape_fixture("tc98_jeff40")
 ac227_jeff40_tape = _tape_fixture("ac227_jeff40")
+pb208_jeff40_tape = _tape_fixture("pb208_jeff40")
 fe56_ace_b81_tape = _tape_fixture("fe56_ace_b81")
 he3_ace_b81_tape = _tape_fixture("he3_ace_b81")
 fe56_pendf_tape = _tape_fixture("fe56_pendf")

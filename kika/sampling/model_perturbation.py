@@ -51,7 +51,7 @@ from kika.sampling.model_blocks import mf34_frames
 from kika.sampling.perturbation_set import PerturbationSet
 
 __all__ = ["perturbFromModel", "RunResult", "EMITTERS", "TAPE_EMITTERS", "AceOptions",
-           "HDF5Options"]
+           "HDF5Options", "G4NDLOptions"]
 
 #: The formats a realisation can be written as, and what each one is for.
 #:
@@ -95,11 +95,26 @@ __all__ = ["perturbFromModel", "RunResult", "EMITTERS", "TAPE_EMITTERS", "AceOpt
 #:     MF33 reaches them (factors on its smooth cross sections, LSSF=1; band
 #:     cross sections scaled by it in processSuite, LSSF=0). Needs an
 #:     :class:`HDF5Options`.
-EMITTERS = ("endf-delta", "endf-tape", "gnds", "ace", "hdf5")
+#: ``"g4ndl"``
+#:     A whole G4NDL library per sample under ``NNNN/g4ndl/``, for Geant4's
+#:     ``G4NEUTRONHPDATA``: a copy of a base library (hard links by default)
+#:     whose elastic files of the nuclide (``Elastic/CrossSection`` and
+#:     ``Elastic/FS``) are the realisation's, written by
+#:     :func:`kika.g4ndl.patch_isotope`, with its ``kika_manifest.json``. The
+#:     cross section is the 0 K pointwise one (Geant4 broadens it itself), so a
+#:     tape with a resonance region is always reconstructed for this emitter,
+#:     also when the request moves no cross section; with
+#:     ``resonanceRegion="evaluated"`` such a tape is refused. The angular
+#:     distribution is the realisation's MF4 Legendre series. Only the elastic
+#:     is written: a request that perturbs another reaction is refused (MT1,
+#:     the total, has no G4NDL file and does not count). Needs a
+#:     :class:`G4NDLOptions`.
+EMITTERS = ("endf-delta", "endf-tape", "gnds", "ace", "hdf5", "g4ndl")
 
 #: The emitters that need nothing beyond the run itself -- every one but
 #: ``"ace"``, which needs an :class:`AceOptions` (and NJOY unless its engine is
-#: ``"kika"``), and ``"hdf5"``, which needs an :class:`HDF5Options`.
+#: ``"kika"``), ``"hdf5"``, which needs an :class:`HDF5Options`, and
+#: ``"g4ndl"``, which needs a :class:`G4NDLOptions`.
 TAPE_EMITTERS = ("endf-delta", "endf-tape", "gnds")
 
 
@@ -160,6 +175,51 @@ class HDF5Options:
                              f"be omitted are urr, kerma and damage")
         if self.baseLibrary is not None and not Path(self.baseLibrary).exists():
             raise ValueError(f"HDF5Options.baseLibrary {self.baseLibrary} does not exist")
+
+
+@dataclass(frozen=True)
+class G4NDLOptions:
+    """What the ``"g4ndl"`` emitter needs beyond the perturbation.
+
+    Pass it as the ``g4ndl`` argument of :func:`perturbFromModel` when ``"g4ndl"``
+    is among ``formats``; it does nothing otherwise.
+
+    Attributes
+    ----------
+    baseLibrary : str
+        The G4NDL root every sample is a copy of (what ``G4NEUTRONHPDATA`` points
+        at). Read only: kika never writes into it.
+    share : str
+        ``"hardlink"`` (default) links every file the sample does not change to
+        the base, so a sample costs two files and not a whole library; both trees
+        must then be on one volume. ``"copy"`` copies them.
+    compressed : bool or None
+        ``True`` writes ``.z``, ``False`` plain text, ``None`` the variant the base
+        uses for the nuclide (``.z`` when the base does not have it).
+    header : str or None
+        The ``G4NDL <label>`` header of the two files: ``"keep"`` (default) writes
+        back the provenance's (an ENDF source has none), ``None`` writes none, any
+        other one-token string writes that label.
+    """
+
+    baseLibrary: str
+    share: str = "hardlink"
+    compressed: Optional[bool] = None
+    header: Optional[str] = "keep"
+
+    def validate(self) -> None:
+        """Check the options and raise on the first one that cannot be used.
+
+        Raises
+        ------
+        ValueError
+            If ``baseLibrary`` is not a directory or ``share`` is neither
+            ``"hardlink"`` nor ``"copy"``.
+        """
+        if not Path(self.baseLibrary).is_dir():
+            raise ValueError(f"G4NDLOptions.baseLibrary {self.baseLibrary} is not a directory")
+        if self.share not in ("hardlink", "copy"):
+            raise ValueError(f"G4NDLOptions.share must be 'hardlink' or 'copy', got {self.share!r}")
 
 
 @dataclass(frozen=True)
@@ -343,7 +403,10 @@ class RunResult:
         temperature that failed has no path, and the key is absent when all
         failed); a dict with ``"h5"`` (path), ``"cross_sections"`` (path, present
         only with a ``baseLibrary``) and ``"report"`` (the summary string of the
-        conversion report) for ``"hdf5"``; and a path for ``"perturbation-set"``
+        conversion report) for ``"hdf5"``; a dict with ``"library"`` (the
+        sample's G4NDL root), ``"manifest"`` (its ``kika_manifest.json``) and
+        ``"report"`` (the summary string of the conversion report) for
+        ``"g4ndl"``; and a path for ``"perturbation-set"``
         when ``writeSets`` was on. An ``"ace"`` run
         with ``engine="njoy"`` also puts the ENDF tape it fed to NJOY here, under
         ``"endf-delta"`` or ``"endf-tape"``, even when that emitter was not asked
@@ -487,13 +550,15 @@ class RunResult:
         by temperature. A temperature whose ACE failed has no entry, so the list is
         not aligned with ``samples`` (see :meth:`aceFailures`). For ``"hdf5"`` it is
         each sample's ``.h5`` file; the overlay ``cross_sections.xml`` and the
-        report summary stay on ``samples[i]["files"]["hdf5"]``.
+        report summary stay on ``samples[i]["files"]["hdf5"]``. For ``"g4ndl"`` it
+        is each sample's library root.
 
         Parameters
         ----------
         emitter
             A key of the ``"files"`` dict of the entries of ``samples``: one of
-            ``"endf-delta"``, ``"endf-tape"``, ``"gnds"``, ``"ace"``, ``"hdf5"``, or
+            ``"endf-delta"``, ``"endf-tape"``, ``"gnds"``, ``"ace"``, ``"hdf5"``,
+            ``"g4ndl"``, or
             ``"perturbation-set"`` (the per-sample JSON that ``writeSets`` asks for).
 
         Returns
@@ -509,7 +574,7 @@ class RunResult:
             if value is None:
                 continue
             if isinstance(value, dict):
-                value = value["h5"]
+                value = value["h5"] if "h5" in value else value["library"]
             out.extend(value if isinstance(value, list) else [value])
         return out
 
@@ -2757,6 +2822,7 @@ class _SampleContext:
     #: ``"hdf5"`` only: the options, and the NJOY pieces computed once.
     hdf5: Optional[HDF5Options] = None
     hdf5Pieces: Optional[Any] = None
+    g4ndl: Optional[G4NDLOptions] = None
     #: ``"ace"`` with ``engine="kika"``: what every sample shares (the URR tables).
     acePieces: Optional[Any] = None
 
@@ -2779,6 +2845,37 @@ def _emitHdf5(suite, pset, sampleDir: Path, ctx, log, number: int) -> Dict[str, 
         overlay(options.baseLibrary, {name: files["h5"]}, files["cross_sections"])
     files["report"] = report.summary()
     return files
+
+
+def _emitG4ndl(suite, pset, sampleDir: Path, ctx) -> Dict[str, Any]:
+    """One sample as a whole G4NDL library. See :data:`EMITTERS`."""
+    from kika.g4ndl.decode import ELASTIC_MT
+    from kika.g4ndl.patch import patch_isotope
+    from kika.nuclear_data.model import EVAL_LABEL
+
+    options = ctx.g4ndl
+    elastic = suite.reactions[ELASTIC_MT]
+    neutron = elastic.outputChannel.products.byPid("n")[0]
+    crossSection = pset.label if pset.label in elastic.crossSection.keys() else EVAL_LABEL
+    angular = pset.label if pset.label in neutron.distribution.keys() else EVAL_LABEL
+    result = patch_isotope(options.baseLibrary, suite, sampleDir / "g4ndl",
+                           processes=("elastic",), compressed=options.compressed,
+                           share=options.share, overwrite=True,
+                           crossSectionLabel=crossSection, angularLabel=angular,
+                           header=options.header)
+    return {"library": result.output, "manifest": result.manifest,
+            "report": result.report.summary()}
+
+
+def _refuseNonElasticForG4ndl(index) -> None:
+    """``"g4ndl"`` writes MT2 alone: refuse a draw that moves anything else."""
+    others = sorted({(int(c.mf), int(c.mt)) for meta in index.values()
+                     for c in meta["components"] if int(c.mt) not in (1, 2)})
+    if others:
+        raise ValueError(
+            "the g4ndl emitter writes the elastic channel only, and this request also "
+            "perturbs " + ", ".join(f"MF{mf}/MT{mt}" for mf, mt in others)
+            + ": those would not reach the library. Ask for MT2 alone, or drop 'g4ndl'")
 
 
 def _hdf5Pieces(options, suite, tape, log, computed=None):
@@ -2853,7 +2950,7 @@ def _processSample(number: int, drawn: Mapping[Hashable, np.ndarray],
         # ACE needs an ENDF tape on disk. The delta is the faithful one
         # when there is a tape to patch; otherwise the whole tape from the
         # model. Either is written on demand if it was not asked for.
-        tapeFormats = [fmt for fmt in ctx.formats if fmt not in ("ace", "hdf5")]
+        tapeFormats = [fmt for fmt in ctx.formats if fmt not in ("ace", "hdf5", "g4ndl")]
         njoyAce = "ace" in ctx.formats and ctx.ace.engine == "njoy"
         if njoyAce and not any(
                 fmt in tapeFormats for fmt in ("endf-delta", "endf-tape")):
@@ -2899,6 +2996,10 @@ def _processSample(number: int, drawn: Mapping[Hashable, np.ndarray],
                 files["hdf5"] = _emitHdf5(suite, pset, sampleDir, ctx, log, number)
                 info["path"] = str(files["hdf5"]["h5"])
                 info["bytes"] = files["hdf5"]["h5"].stat().st_size
+        if "g4ndl" in ctx.formats:
+            with log.timed("emitted", "g4ndl", subject="g4ndl", sample=number) as info:
+                files["g4ndl"] = _emitG4ndl(suite, pset, sampleDir, ctx)
+                info["path"] = str(files["g4ndl"]["library"])
         if ctx.writeSets:
             files["perturbation-set"] = pset.write(
                 sampleDir / "perturbation.json")
@@ -3045,6 +3146,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                      writeSets: bool = False,
                      ace: Optional[AceOptions] = None,
                      hdf5: Optional[HDF5Options] = None,
+                     g4ndl: Optional[G4NDLOptions] = None,
                      nWorkers: int = 1,
                      covarianceSource=None,
                      onMissing: str = "raise",
@@ -3081,6 +3183,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                                                    reconstruction (its inputs)
         <outputDir>/NNNN/hdf5/<nuclide>.h5         hdf5
         <outputDir>/NNNN/cross_sections.xml        hdf5 with a base library
+        <outputDir>/NNNN/g4ndl/                    g4ndl (a whole library)
         <outputDir>/NNNN/perturbation.json         with writeSets
         <outputDir>/factors.parquet                with writeFactors
         <outputDir>/conditioning_plan.json         unless conditioningPlan=False
@@ -3093,7 +3196,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     asked for, repaired, drawn and written, with every warning and error.
 
     What goes wrong is refused or recorded, depending on where. *formats*, *ace*,
-    *hdf5*, *nWorkers*, *space*, *onMissing*, *resonanceRegion* and
+    *hdf5*, *g4ndl*, *nWorkers*, *space*, *onMissing*, *resonanceRegion* and
     *reconstructionEngine* are checked first: a bad one raises before the log
     starts, and leaves no log. Every other failure is after the ``started`` event
     (*sumBlocks*, *grouping*, *decompositionMethod*, *samplingMethod*,
@@ -3143,7 +3246,8 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         ``samples`` is filled without files.
     formats
         The emitters to write, any of ``"endf-delta"``, ``"endf-tape"``,
-        ``"gnds"``, ``"ace"`` and ``"hdf5"`` (the strings of ``EMITTERS``); an
+        ``"gnds"``, ``"ace"``, ``"hdf5"`` and ``"g4ndl"`` (the strings of
+        ``EMITTERS``); an
         unknown name is refused. ``"endf-delta"`` (the default) re-encodes only the
         sections the realisation changed and patches them into the source tape;
         every other section is copied byte for byte, and the MF1/MT451 directory
@@ -3151,8 +3255,8 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         are written). ``"endf-tape"`` writes the whole tape from the model, which
         can hold less than the source tape. ``"gnds"`` writes a ``reactionSuite``
         that carries the evaluated form and the realisation, each under its own
-        label; the covariance is not rewritten. ``"ace"`` needs *ace* and
-        ``"hdf5"`` needs *hdf5*. ACE through NJOY feeds NJOY the ``endf-delta`` if
+        label; the covariance is not rewritten. ``"ace"`` needs *ace*,
+        ``"hdf5"`` needs *hdf5* and ``"g4ndl"`` needs *g4ndl*. ACE through NJOY feeds NJOY the ``endf-delta`` if
         that emitter ran, else the ``endf-tape``; when neither was asked for, it
         writes ``endf-delta`` for a tape source and ``endf-tape`` for a GNDS one.
         Nothing is written without an *outputDir* or in a dry run, but the names and
@@ -3261,6 +3365,10 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         *formats* only its ``njoyExe`` is read.
     hdf5
         An :class:`HDF5Options`, required when ``"hdf5"`` is among *formats*:
+        validated before anything is drawn, dry run included. It is ignored
+        otherwise.
+    g4ndl
+        A :class:`G4NDLOptions`, required when ``"g4ndl"`` is among *formats*:
         validated before anything is drawn, dry run included. It is ignored
         otherwise.
     nWorkers
@@ -3410,8 +3518,11 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     Raises
     ------
     ValueError
-        If *formats* names an unknown emitter, or lacks the *ace* or *hdf5*
-        options it needs, or those options fail their ``validate``; *nWorkers* is
+        If *formats* names an unknown emitter, or lacks the *ace*, *hdf5* or
+        *g4ndl* options it needs, or those options fail their ``validate``;
+        ``"g4ndl"`` is asked for a request that perturbs a reaction other than
+        MT2 (and MT1), or with ``resonanceRegion="evaluated"`` on a tape that
+        states a resonance region; *nWorkers* is
         below 1; *space*, *onMissing*, *resonanceRegion*, *reconstructionEngine*,
         *sumBlocks*, *angularPositivity*, *decompositionMethod*, *samplingMethod*
         or *psdMethod* is not one of its allowed values; the request names a
@@ -3460,6 +3571,11 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
             raise ValueError("formats includes 'hdf5' and no HDF5Options were given: the "
                              "temperatures have to be named")
         hdf5.validate()
+    if "g4ndl" in formats:
+        if g4ndl is None:
+            raise ValueError("formats includes 'g4ndl' and no G4NDLOptions were given: the "
+                             "base library has to be named")
+        g4ndl.validate()
     nWorkers = int(nWorkers)
     if nWorkers < 1:
         raise ValueError(f"nWorkers must be at least 1, got {nWorkers}")
@@ -3550,7 +3666,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     movesCrossSections = any(
         sel.mf == 33 or (sel.mf == 34 and (sel.index is None or 0 in (
             sel.index if isinstance(sel.index, (list, tuple, set)) else [sel.index])))
-        for sel in _asSelections(request))
+        for sel in _asSelections(request)) or "g4ndl" in formats
     ranges = []
     if (movesCrossSections and sourceFormat == "endf" and endfObj is not None
             and needsReconstruction(endfObj)):
@@ -3586,6 +3702,11 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                 f"LRP=2 (MF2 kept for information and for the unresolved "
                 f"self-shielding), and ACE is made from the perturbed PENDF")
         else:
+            if "g4ndl" in formats:
+                raise ValueError(
+                    f"the g4ndl emitter writes the 0 K pointwise cross section, and this "
+                    f"source states a resonance region ({span}) where MF3 is only a "
+                    f"background. Use resonanceRegion='reconstructed'")
             note = (f"resonanceRegion='evaluated' on a tape with a resonance "
                     f"region ({span}): MF3 there is only the background the "
                     f"resonances are added to, so this realisation barely "
@@ -3674,6 +3795,8 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         description = describeRequest(entries, grouping=grouping)
         info["groups"] = len(blocks)
         info["description"] = description
+    if "g4ndl" in formats:
+        _refuseNonElasticForG4ndl(index)
 
     # A request may name reactions this evaluation does not state. Naming some
     # that exist and some that do not is the case that used to pass in silence:
@@ -3779,6 +3902,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         originalSourcePath=originalSourcePath, pendfPath=pendfPath, resonanceTape=resonanceTape,
         angularPositivity=angularPositivity,
         hdf5=hdf5 if "hdf5" in formats else None,
+        g4ndl=g4ndl if "g4ndl" in formats else None,
         hdf5Pieces=hdf5Pieces, acePieces=acePieces)
 
     parallel = nWorkers > 1 and nSamples > 1 and emitTapes

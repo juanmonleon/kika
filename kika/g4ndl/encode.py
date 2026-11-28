@@ -47,7 +47,9 @@ because writing it would make Geant4 read something else than the model says:
   ``recon`` form is written: G4NDL means σ at 0 K, pointwise, and an ENDF MF3
   ``eval`` is that only when the evaluation has no resonance region. Passing
   ``crossSectionLabel='eval'`` is the caller saying it is, and a suite whose
-  ``resonances`` has a resolved or unresolved region is refused even then. For
+  ``resonances`` has a resolved or unresolved region is refused even then,
+  unless it was read from an ENDF tape with LRP=2 (MF3 complete, MF2 for
+  information), as the tapes :mod:`kika.sampling.resonance_region` builds. For
   an ENDF tape, :func:`kika.endf.model_adapter.pendf.readReconstructed` adds
   the ``recon`` form from NJOY RECONR;
 * a Legendre expansion whose ``a_0`` is not 1 (the file stores ``a_1 … a_NL``
@@ -223,7 +225,8 @@ def _crossSectionArrays(suite, reaction, label: Optional[str]) -> Tuple[np.ndarr
     form = container[wanted]
     resonances = getattr(suite, "resonances", None)
     if (wanted != RECONSTRUCTED_LABEL and resonances is not None
-            and (resonances.resolved or resonances.unresolved is not None)):
+            and (resonances.resolved or resonances.unresolved is not None)
+            and not _mf3IsComplete(suite)):
         lo, hi = resonances.domain or (None, None)
         raise G4NDLUnsupportedError(
             f"MT{ELASTIC_MT} cross section {wanted!r}: the suite has a resonance region "
@@ -249,6 +252,13 @@ def _crossSectionArrays(suite, reaction, label: Optional[str]) -> Tuple[np.ndarr
             f"nodes. Linearise it first")
     _checkUnits(axes, {"energy_in": "eV", "crossSection": "b"}, "cross section")
     return np.array(x, dtype=np.float64), np.array(y, dtype=np.float64)
+
+
+def _mf3IsComplete(suite) -> bool:
+    """An ENDF tape with LRP=2: MF2 is for information and MF3 is the whole σ."""
+    provenance = getattr(suite, "provenance", None)
+    return (getattr(provenance, "sourceFormat", None) == "endf"
+            and (getattr(provenance, "headerFields", None) or {}).get("lrp") == 2)
 
 
 def _checkUnits(axes, expected, what: str) -> None:

@@ -36,6 +36,14 @@ def test_the_background_is_never_written_as_the_cross_section():
         encodeElastic(suite, crossSectionLabel="eval")
 
 
+def test_an_lrp2_tape_states_its_cross_section_in_mf3():
+    suite = _micro()
+    suite.provenance.headerFields["lrp"] = 2
+    cs, _fs, _report = encodeElastic(suite, crossSectionLabel="eval")
+    x, y, _ = suite.reactions[2].crossSection["eval"].toEndfRegions()
+    assert np.array_equal(cs.energy, x) and np.array_equal(cs.sigma, y)
+
+
 def test_an_endf_suite_with_its_reconstruction_is_written(tmp_path):
     """The micro-tape stands in for its own PENDF (see test_pendf.py)."""
     suite = _micro()
