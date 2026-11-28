@@ -372,3 +372,29 @@ def test_the_angular_defect_keeps_f_normalised_and_is_its_projection():
     assert np.max(np.abs(np.einsum("m,njm->nj", w, df))) < 1e-12
     da = np.einsum("m,njm,ml->nlj", w, df, lv[:, 1:]).reshape(-1, 6)
     assert np.allclose(np.cov(da.T), c, rtol=0.05, atol=0.03 * np.max(np.abs(c)))
+
+
+def test_the_floor_defect_is_scaled_to_the_minimum_of_f_on_the_low_orders_only():
+    a0 = np.array([[0.3, 0.1, 0.02, 0.01, 0.005], [0.35, 0.12, 0.03, 0.01, 0.004],
+                   [0.6, 0.5, 0.45, 0.4, 0.38]])
+    nodes = np.array([2.0e6, 2.5e6, 3.0e6])
+    d = ea.ModelDefect(legendre_floor=0.3, legendre_length=4e5)
+    c = ea._floor_defect(a0, nodes, d)
+    j, lmax = a0.shape
+    mu = np.linspace(-1, 1, 801)
+    f0 = 0.5 + (a0 * (2 * np.arange(1, lmax + 1) + 1) / 2.0) @ np.polynomial.legendre.legvander(mu, lmax)[:, 1:].T
+    s = 0.3 * np.clip(f0.min(1), 0, None) / np.sqrt(1.5 + 2.5 + 3.5 + 4.5)
+    assert f0.min(1)[2] < 0 and s[2] == 0
+    block = ea._sq_exp(nodes, 4e5) * np.outer(s, s)
+    for l in range(lmax):
+        for m in range(lmax):
+            want = block if l == m < 4 else 0.0
+            assert np.allclose(c[l * j:(l + 1) * j, m * j:(m + 1) * j], want, rtol=1e-12, atol=0)
+    assert not ea._floor_defect(a0, nodes, ea.ModelDefect(legendre_floor=0.0)).any()
+
+
+def test_refitting_the_defect_keeps_the_stated_angular_parameters():
+    d = ea.ModelDefect(0.01, 0.03, 0.2, 4e5, 0.1, legendre_floor=0.7)
+    e = d.with_log(d.as_log() + np.array([0.5, -0.5, 0, 0, 0]))
+    assert e.legendre_floor == 0.7 and np.isclose(e.legendre_amplitude, 0.2)
+    assert np.isclose(e.sigma_amplitude, 0.01 * np.exp(0.5))
