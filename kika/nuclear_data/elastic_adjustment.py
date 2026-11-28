@@ -715,8 +715,9 @@ def _floor_defect(a0: np.ndarray, legendre_nodes, defect: ModelDefect) -> np.nda
     :math:`s(E) = \kappa \min_\mu f_0(\mu, E) / \sqrt{\sum_l (2l+1)/2}`
     (:math:`\kappa` = ``legendre_floor``), so :math:`\int \mathrm{Var}\,\delta f\,d\mu
     = (\kappa \min_\mu f_0)^2`; pointwise, with all four orders, the standard deviation
-    runs from about 0.5 (μ ≈ ±0.3) to 1.85 (μ = ±1) times :math:`\kappa \min_\mu f_0`.  :math:`f_0` is the
-    series up to ``max_order``: truncating the evaluation changes its minimum.
+    runs from about 0.5 (μ ≈ ±0.3) to 1.85 (μ = ±1) times :math:`\kappa \min_\mu f_0`.
+    :math:`f_0` is the series up to ``max_order``: truncating the evaluation changes
+    its minimum.
     """
     if defect.legendre_floor < 0:
         raise ValueError(f"legendre_floor must be >= 0, got {defect.legendre_floor}")
