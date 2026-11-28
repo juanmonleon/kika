@@ -317,3 +317,27 @@ def test_the_adjusted_tape_mf34_keeps_the_orders_it_did_not_correct(suite, tmp_p
                                edges[np.flatnonzero(inside)[0]:np.flatnonzero(inside)[-1] + 2])
     post = np.diag(gc["legendre_relative"]).reshape(int(inside.sum()), MAX_ORDER).T
     assert np.allclose(d[:MAX_ORDER, inside], post, rtol=1e-4, atol=1e-12)
+
+
+def test_the_extended_low_node_stays_positive():
+    ext = ea._extended(np.array([0.5e6, 1.2e6, 2.0e6]))
+    assert ext[0] == pytest.approx(0.25e6)
+    assert np.allclose(ea._hats(np.array([0.5e6, 1.2e6, 2.0e6]), np.array([0.25e6, 0.2e6])), 0)
+
+
+def test_the_angular_defect_keeps_f_normalised_and_is_its_projection():
+    """Draws of the defect in f integrate to zero and project to the stated covariance."""
+    a0 = np.array([[0.3, 0.1, 0.02], [0.35, 0.12, 0.03]])
+    nodes = np.array([2.0e6, 2.5e6])
+    d = ea.ModelDefect(legendre_amplitude=0.3, legendre_length=4e5, legendre_mu_length=0.2)
+    c = ea._legendre_defect(a0, nodes, d)
+    mu, w = np.polynomial.legendre.leggauss(64)
+    lv = np.polynomial.legendre.legvander(mu, 3)
+    f0 = 0.5 + (a0 * (2 * np.arange(1, 4) + 1) / 2.0) @ lv[:, 1:].T
+    k = np.kron(ea._sq_exp(nodes, d.legendre_length), ea._sq_exp(mu, d.legendre_mu_length))
+    eps = np.random.default_rng(9).multivariate_normal(np.zeros(k.shape[0]), 0.09 * k, 20000,
+                                                       method="eigh").reshape(-1, 2, mu.size)
+    df = f0[None] * (eps - np.einsum("m,jm,njm->nj", w, f0, eps)[:, :, None])
+    assert np.max(np.abs(np.einsum("m,njm->nj", w, df))) < 1e-12
+    da = np.einsum("m,njm,ml->nlj", w, df, lv[:, 1:]).reshape(-1, 6)
+    assert np.allclose(np.cov(da.T), c, rtol=0.05, atol=0.03 * np.max(np.abs(c)))

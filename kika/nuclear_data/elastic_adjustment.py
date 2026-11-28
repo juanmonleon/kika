@@ -281,10 +281,14 @@ def elastic_prior(covariances, suite, *, orders: Optional[Sequence[int]] = None)
 # =============================================================================
 
 def _extended(nodes: np.ndarray) -> np.ndarray:
-    """The nodes with one zero node a spacing past each end."""
+    """The nodes with one zero node a spacing past each end (the low one kept above
+    zero: half the first node when a full spacing would reach it)."""
     if nodes.size == 1:
         raise ValueError("a node grid needs at least two nodes")
-    return np.concatenate(([2 * nodes[0] - nodes[1]], nodes, [2 * nodes[-1] - nodes[-2]]))
+    low = 2 * nodes[0] - nodes[1]
+    if low <= 0:
+        low = 0.5 * nodes[0]
+    return np.concatenate(([low], nodes, [2 * nodes[-1] - nodes[-2]]))
 
 
 def _hat_terms(nodes: np.ndarray, energies: np.ndarray):
@@ -354,7 +358,7 @@ class ModelDefect:
 
     sigma_amplitude: float = 0.02
     sigma_length: float = 0.02
-    legendre_amplitude: float = 0.2
+    legendre_amplitude: float = 0.3
     legendre_length: float = 5.0e5
     legendre_mu_length: float = 0.15
 
@@ -658,15 +662,17 @@ def _sigma_defect(sigma_nodes, defect: ModelDefect) -> np.ndarray:
 def _legendre_defect(a0: np.ndarray, legendre_nodes, defect: ModelDefect) -> np.ndarray:
     r"""Covariance of :math:`\delta a_l(E_j)` from a defect in :math:`f`, order-major.
 
-    :math:`\delta f(\mu, E) = f_0(\mu, E)\,\epsilon(\mu, E)` with :math:`\epsilon` a
-    Gaussian process of standard deviation ``legendre_amplitude``, squared-exponential
-    in the cosine and in energy; :math:`\delta a_l = \int P_l\,\delta f\,d\mu`.
+    :math:`\delta f = f_0 (\epsilon - \int f_0 \epsilon\,d\mu)` keeps f normalised,
+    with :math:`\epsilon` a Gaussian process of standard deviation
+    ``legendre_amplitude``, squared-exponential in the cosine and in energy; so
+    :math:`\delta a_l = \int f_0\,\epsilon\,(P_l - a_{l,0})\,d\mu`.
     """
     j, lmax = a0.shape
     mu, w = np.polynomial.legendre.leggauss(64)
     lv = np.polynomial.legendre.legvander(mu, lmax)
     f0 = 0.5 + (a0 * (2 * np.arange(1, lmax + 1) + 1) / 2.0) @ lv[:, 1:].T     # (J, M)
-    a = (w * f0)[:, None, :] * lv[:, 1:].T[None, :, :]                     # (J, L, M)
+    p_minus = lv[:, 1:].T[None, :, :] - a0[:, :, None]                       # (J, L, M)
+    a = (w * f0)[:, None, :] * p_minus
     km = _sq_exp(mu, defect.legendre_mu_length)
     ke = _sq_exp(np.asarray(legendre_nodes, float), defect.legendre_length)
     inner = np.einsum("jlm,mn,kpn->jlkp", a, km, a)
@@ -1052,9 +1058,10 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
 
 
 def _merged_edges(prior_edges, inside_edges, lo, hi):
-    """The prior's group edges outside ``[lo, hi]``, *inside_edges* within it."""
+    """The prior's group edges, with *inside_edges* added within ``[lo, hi]``: no group
+    straddles a prior edge, so the prior lifts onto the merged groups exactly."""
     pe = np.asarray(prior_edges, float)
-    ie = np.asarray(inside_edges, float)
+    ie = np.concatenate([np.asarray(inside_edges, float), pe])
     tol = 1e-9 * hi
     ie = ie[(ie > lo + tol) & (ie < hi - tol)]
     return np.unique(np.concatenate([pe[pe < lo - tol], [lo], ie, [hi], pe[pe > hi + tol]]))
@@ -1195,16 +1202,16 @@ def write_adjusted_tape(adjustment: ElasticAdjustment, suite, source, pendf, out
         nlp = len(prior.legendre_orders)
         rel = prior.legendre_relative.reshape(nlp, npg, nlp, npg)
         g = _group_index(prior.legendre_edges, 0.5 * (le[:-1] + le[1:]))
-        ok = np.flatnonzero((g >= 0) & ~l_in)
-        # orders the update does not correct keep the evaluation's covariance inside too
-        kept = np.flatnonzero((g >= 0) & l_in)
+        ok = np.flatnonzero(g >= 0)
         for il, l in enumerate(prior.legendre_orders):
             for jl, l1 in enumerate(prior.legendre_orders):
                 block = rel[il, :, jl, :]
                 leg[ok[:, None], l - 1, ok[None, :], l1 - 1] = block[np.ix_(g[ok], g[ok])]
-                if l > adjustment.max_order and l1 > adjustment.max_order:
-                    leg[kept[:, None], l - 1, kept[None, :], l1 - 1] = \
-                        block[np.ix_(g[kept], g[kept])]
+    # a corrected order inside the range has the posterior and nothing else
+    corrected = np.zeros((ng, lmax), bool)
+    corrected[np.ix_(l_in, np.arange(adjustment.max_order))] = True
+    leg[corrected, :, :] = 0.0
+    leg[:, :, corrected] = 0.0
     lp = adjustment.max_order
     post_rel = gc["legendre_relative"].reshape(li.size, lp, li.size, lp)
     leg[np.ix_(li, np.arange(lp), li, np.arange(lp))] = post_rel
