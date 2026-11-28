@@ -21,6 +21,9 @@ Perturbing from the model
 .. autoclass:: kika.sampling.model_perturbation.HDF5Options
    :members:
 
+.. autoclass:: kika.sampling.model_perturbation.G4NDLOptions
+   :members:
+
 .. autoclass:: kika.sampling.run_log.RunLog
    :members:
 

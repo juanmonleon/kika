@@ -30,7 +30,9 @@ sections a realisation touched and patches them into the tape that was read, so
 everything else survives verbatim (the MF1/MT451 directory is rebuilt). ``endf-tape`` and ``gnds`` write the whole
 model, which can hold less than the tape: whatever the decoder kept only as
 declared bytes (MF1/460, MF8-10) and the covariance a realisation does not
-restate.
+restate. ``g4ndl`` writes the elastic channel alone (a request that moves any
+other reaction is refused), from the 0 K reconstructed cross section, into a
+copy of a base G4NDL library.
 """
 from __future__ import annotations
 
@@ -106,9 +108,9 @@ __all__ = ["perturbFromModel", "RunResult", "EMITTERS", "TAPE_EMITTERS", "AceOpt
 #:     also when the request moves no cross section; with
 #:     ``resonanceRegion="evaluated"`` such a tape is refused. The angular
 #:     distribution is the realisation's MF4 Legendre series. Only the elastic
-#:     is written: a request that perturbs another reaction is refused (MT1,
-#:     the total, has no G4NDL file and does not count). Needs a
-#:     :class:`G4NDLOptions`.
+#:     is written: a request whose draw moves another reaction is refused
+#:     (the total re-derived from MT2 is not drawn, and has no G4NDL file).
+#:     Needs a :class:`G4NDLOptions`.
 EMITTERS = ("endf-delta", "endf-tape", "gnds", "ace", "hdf5", "g4ndl")
 
 #: The emitters that need nothing beyond the run itself -- every one but
@@ -2870,7 +2872,7 @@ def _emitG4ndl(suite, pset, sampleDir: Path, ctx) -> Dict[str, Any]:
 def _refuseNonElasticForG4ndl(index) -> None:
     """``"g4ndl"`` writes MT2 alone: refuse a draw that moves anything else."""
     others = sorted({(int(c.mf), int(c.mt)) for meta in index.values()
-                     for c in meta["components"] if int(c.mt) not in (1, 2)})
+                     for c in meta["components"] if int(c.mt) != 2})
     if others:
         raise ValueError(
             "the g4ndl emitter writes the elastic channel only, and this request also "
@@ -3520,8 +3522,8 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     ValueError
         If *formats* names an unknown emitter, or lacks the *ace*, *hdf5* or
         *g4ndl* options it needs, or those options fail their ``validate``;
-        ``"g4ndl"`` is asked for a request that perturbs a reaction other than
-        MT2 (and MT1), or with ``resonanceRegion="evaluated"`` on a tape that
+        ``"g4ndl"`` is asked for a request whose draw moves a reaction other
+        than MT2, or with ``resonanceRegion="evaluated"`` on a tape that
         states a resonance region; *nWorkers* is
         below 1; *space*, *onMissing*, *resonanceRegion*, *reconstructionEngine*,
         *sumBlocks*, *angularPositivity*, *decompositionMethod*, *samplingMethod*
