@@ -54,6 +54,8 @@
 
 ### Changed
 
+- A heatmap's uncertainty strips take the page and ink of its style: in a dark style they were
+  light grey with black labels. Light styles draw as before.
 - MCNP and Serpent cards are written with every number in its shortest exact form and read back
   before they are returned; a card that does not read back raises.
 - The material readers refuse what they used to skip: a nuclide listed twice for the same data

@@ -943,6 +943,17 @@ class HeatmapBuilder(PlotBuilder):
         blended = tuple(b + (i - b) * 0.08 for b, i in zip(background, ink))
         return mpl.colors.to_hex(blended)
 
+    def _strip_colors(self) -> Tuple[str, str, str]:
+        """Background, rule and label colours of the uncertainty strips, from the style's page and ink."""
+        style = self.heatmap_style()
+        background = mpl.colors.to_rgb(style.rc_value('axes.facecolor', 'white'))
+        ink = mpl.colors.to_rgb(style.rc_value('text.color', 'black'))
+
+        def towards_ink(fraction: float) -> str:
+            return mpl.colors.to_hex(tuple(b + (i - b) * fraction for b, i in zip(background, ink)))
+
+        return towards_ink(0.04), towards_ink(0.56), mpl.colors.to_hex(ink)
+
     def _heatmap_rc(self) -> Dict[str, Any]:
         """rcParams for a heatmap: fixed sizes on the style's page, in the style's type."""
         style = self.heatmap_style()
@@ -2172,8 +2183,7 @@ class HeatmapBuilder(PlotBuilder):
         if not uncertainty_data:
             return
 
-        background_color = "#F5F5F5"
-        tick_grey = "#707070"
+        background_color, tick_grey, label_color = self._strip_colors()
 
         def _nice_ylim_and_step(max_val: float) -> tuple:
             if not np.isfinite(max_val) or max_val <= 0:
@@ -2313,7 +2323,7 @@ class HeatmapBuilder(PlotBuilder):
                         _draw_xgrid_inside(ax_u, raw_grid, heatmap_data.scale, (0.0, xs_local[-1]))
 
                     if i == 0:
-                        ax_u.set_ylabel('Unc. (%)', fontsize=10, color='black')
+                        ax_u.set_ylabel('Unc. (%)', fontsize=10, color=label_color)
 
                     for side in ('left', 'right', 'top', 'bottom'):
                         ax_u.spines[side].set_visible(False)
@@ -2434,7 +2444,7 @@ class HeatmapBuilder(PlotBuilder):
                         _draw_xgrid_inside(ax_unc, energy_grid, heatmap_data.scale, (xs_edges[0], xs_edges[-1]))
 
                 if i == 0:
-                    ax_unc.set_ylabel('Unc. (%)', fontsize=10, color='black')
+                    ax_unc.set_ylabel('Unc. (%)', fontsize=10, color=label_color)
 
                 for side in ('left', 'right', 'top', 'bottom'):
                     ax_unc.spines[side].set_visible(False)
@@ -2460,8 +2470,7 @@ class HeatmapBuilder(PlotBuilder):
         if not uncertainty_data or cropped_energy_grid is None:
             return
 
-        background_color = "#F5F5F5"
-        tick_grey = "#707070"
+        background_color, tick_grey, label_color = self._strip_colors()
 
         def _nice_ylim_and_step(max_val: float) -> tuple:
             if not np.isfinite(max_val) or max_val <= 0:
@@ -2646,7 +2655,7 @@ class HeatmapBuilder(PlotBuilder):
                 if first_grid is not None:
                     _draw_xgrid_inside(ax_u, first_grid, scale, (x_min_global, x_max_global))
 
-            ax_u.set_ylabel('Unc. (%)', fontsize=10, color='black')
+            ax_u.set_ylabel('Unc. (%)', fontsize=10, color=label_color)
 
             for side in ('left', 'right', 'top', 'bottom'):
                 ax_u.spines[side].set_visible(False)
@@ -2723,7 +2732,7 @@ class HeatmapBuilder(PlotBuilder):
                     _draw_xgrid_inside(ax_u, block_energy_grid, scale, (xs_local[0], xs_local[-1]))
 
                 if i == 0:
-                    ax_u.set_ylabel('Unc. (%)', fontsize=10, color='black')
+                    ax_u.set_ylabel('Unc. (%)', fontsize=10, color=label_color)
 
                 for side in ('left', 'right', 'top', 'bottom'):
                     ax_u.spines[side].set_visible(False)
