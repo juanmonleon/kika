@@ -317,3 +317,4 @@ def test_uncertainty_strips_take_the_page_and_ink_of_the_style():
     assert sum(mpl.colors.to_rgb(background)) < 0.5 and mpl.colors.to_rgb(background) != page
     assert label == '#edf8fd'
     assert sum(mpl.colors.to_rgb(background)) < sum(mpl.colors.to_rgb(rule)) < sum(mpl.colors.to_rgb(label))
+    assert HeatmapBuilder(style='classic', background='#000000')._strip_colors()[0] == '#000000'

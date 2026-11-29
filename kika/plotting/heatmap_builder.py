@@ -999,7 +999,7 @@ class HeatmapBuilder(PlotBuilder):
     def _strip_colors(self) -> Tuple[str, str, str]:
         """Background, rule and label colours of the uncertainty strips, from the style's page and ink."""
         style = self.heatmap_style()
-        background = mpl.colors.to_rgb(style.rc_value('axes.facecolor', 'white'))
+        background = mpl.colors.to_rgb(self._background or style.rc_value('axes.facecolor', 'white'))
         ink = mpl.colors.to_rgb(style.rc_value('text.color', 'black'))
 
         def towards_ink(fraction: float) -> str:

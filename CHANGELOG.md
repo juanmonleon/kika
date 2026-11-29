@@ -4,6 +4,10 @@
 
 ### Added
 
+- `HeatmapBuilder(background=...)`: the page colour of a heatmap, its empty cells and its
+  uncertainty strips, so it can sit on the surface it is shown on. A matrix above 20 000 cells
+  is painted as one image: O-16 MF33 with four MTs builds in 2 s instead of 20 s, and Fe-56
+  MF33 as SVG is 253 KB instead of 691 MB.
 - `kika.endf.writers.assemble.energyCovarianceTape(suite, covarianceSuite)`: the MF35 sections
   and the MF5 sections they are relative to, built in memory as `writeEndfTape` writes them, so
   `MF35MT` (bands, `relative_uncertainty`) works on a suite read from GNDS without a tape.
