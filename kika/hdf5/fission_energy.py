@@ -2,7 +2,7 @@
 
 The model holds MF1/458 as the evaluation states it
 (``kika.nuclear_data.model.FissionEnergyRelease``). OpenMC adds two
-processing steps (``fission_energy.py:194-330``), reproduced here:
+processing steps (``fission_energy.py:194-330``), translated here (see ``NOTICE``):
 
 1. **Sher-Beck.** A component given as one constant (``NPLY = 0``) gets the
    energy dependence ENDF-102 §1.5.2.1 recommends: ``-0.075 E`` for the delayed

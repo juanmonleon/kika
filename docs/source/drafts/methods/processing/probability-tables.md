@@ -516,6 +516,9 @@ times as long as with AVX2 (71.6 s against 28.7 s, measured 2026-10-17).
 
 ## Implementation
 
+- Translated from NJOY2016: PURR's band boundaries (`bandBounds`), its energy grid
+  (`EGRIDU` and the gap filling of `purrGrid`) and util's `sigfig`. The ladders, the
+  sampling and the jackknife are kika's own code. The licence page lists them with their notices ({doc}`/license`).
 - `kika.processing.resonances.probability_tables`: the grid (`purrGrid`), the
   backgrounds and competition (`purrInputs`, {py:func}`kika.processing.resonances.probability_tables.competitionFlags`),
   the band boundaries ({py:func}`kika.processing.resonances.probability_tables.bandBounds`),

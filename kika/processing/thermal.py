@@ -1,6 +1,6 @@
 """Thermal incoherent inelastic scattering tables from S(alpha, beta).
 
-kika's own THERMR + ACER for the ``incoherent_inelastic`` group of an OpenMC
+NJOY THERMR + ACER's method for the ``incoherent_inelastic`` group of an OpenMC
 thermal file: from the model's ``IncoherentInelastic``
 law at one temperature, the inelastic cross section on THERMR's fixed incident
 grid and, at each incident energy, the outgoing-energy table with its pdf and

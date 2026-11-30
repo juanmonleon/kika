@@ -18,10 +18,10 @@ serialises, without editing the one it was given:
    the evaluation does not give them, as ``from_ace`` does for depletion -- and
    18 when the fission chances are given; gas production 203-207 as
    Σ multiplicity × σ over the reactions that emit p, d, t, ³He, α (what
-   GASPR computes); KERMA 301/901 and damage 444 by kika's HEATR
+   GASPR computes); KERMA 301/901 and damage 444 by HEATR's method
    (:mod:`kika.processing.heating`) and the URR probability tables by
-   kika's PURR (:mod:`kika.processing.resonances.probability_tables`). No
-   NJOY: every piece of a neutron file is kika's. MT4 is written only when the
+   PURR's method (:mod:`kika.processing.resonances.probability_tables`). NJOY
+   is not run: kika computes every piece of a neutron file. MT4 is written only when the
    URR tables name it (summed from the levels) or for photons stated on it.
 4. **Distributions and yields** tabulated with their CDF
    (:mod:`kika.processing.tabulation`); neutrons and photons only, the
@@ -1108,7 +1108,7 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
     # --- fission ------------------------------------------------------------
     _fission(work, out, report)
 
-    # --- unresolved-resonance probability tables (kika's PURR, H8) --------
+    # --- unresolved-resonance probability tables (PURR's method) -----------
     if "urr" in omit or not _hasURR(work):
         urrTables = {}
     elif urrTables is not None:
@@ -1134,7 +1134,7 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
     if urrTables:
         _attachURR(out, urrTables)
 
-    # --- KERMA and damage (kika's HEATR, H8) ---------------------------------
+    # --- KERMA and damage (HEATR's method) -----------------------------------
     wanted = [p for p in ("kerma", "damage") if p not in omit]
     if wanted:
         _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, ed, report,
@@ -1226,7 +1226,7 @@ def _urrContext(suite, context):
 
 
 def urrTablesOf(suite, temperatures, *, context=None, workers=None, report=None, options=None, transportXS=None):
-    """``{kelvin: ProbabilityTables}`` from the URR parameters by kika's PURR.
+    """``{kelvin: ProbabilityTables}`` from the URR parameters by PURR's method.
 
     The tables :func:`processSuite` writes. ``context`` is the target's
     NeutronContext (default: the model's mass and spin); ``options`` a

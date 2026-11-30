@@ -2,7 +2,7 @@
 
 The structure is described in the MCTAL section of the MCNP manuals and follows
 the reader in LANL's ``mcnptools`` (BSD-3-Clause, Copyright 2022 Triad National
-Security, LLC). Two properties of the format make the parse simple and strict:
+Security, LLC; see ``NOTICE``). Two properties of the format make the parse simple and strict:
 
 * keyword lines (``tally``, ``f``, ``d`` ... ``vals``, ``tfc``, ``kcode``)
   start in column 1, and every data line under them starts with a blank;

@@ -1223,7 +1223,7 @@ def _target_awr(suite,context):
 
 
 def _raise_thresholds(curves,entries,graph,awr,suite=None):
-    """RECONR's threshold rule (``reconr.f90`` lunion), applied to exclusive leaves.
+    """RECONR's threshold rule (``reconr.f90`` lunion, translated; see ``NOTICE``), on exclusive leaves.
 
     A reaction with ``thrx = -Q (A+1)/A > 0`` whose table starts below
     ``sigfig(thrx, 7, +1)`` has its first energy raised to that value, and any

@@ -290,6 +290,10 @@ evaluation gives at 153 energies, which the official file writes isotropic.
 
 ## Implementation
 
+- Translated or copied from OpenMC 0.16.0: the name tables of `kika.hdf5.names` and
+  `kika.hdf5.thermal_names`, the thermal ACE reader `kika.hdf5.ace_thermal`
+  (`ThermalScattering.from_ace`) and the fission energy release steps of
+  `kika.hdf5.fission_energy`. The licence page lists them with their notices ({doc}`/license`).
 - `kika.hdf5.records`: the HDF5 tree as plain records; `kika.hdf5.api`: the doors and the
   dispatch on `filetype`.
 - `kika.hdf5.neutron_decode`, `neutron_encode`: neutron files ↔ model;

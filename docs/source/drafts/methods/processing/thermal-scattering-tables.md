@@ -475,6 +475,10 @@ thermal treatment.
 
 ## Implementation
 
+- Translated from NJOY2016: `kika.processing._thermal_native` (THERMR's `calcem`, `sigl`,
+  `sig`, `terpq`, util's `sigfig` and ACER's `acesix`), THERMR's incident and free-gas
+  grids in `kika.processing.thermal`, and THERMR's incoherent elastic cosines in
+  `kika.tsl.ace_writer`. The licence page lists them with their notices ({doc}`/license`).
 - `kika.processing.thermal`: the inputs from the model law (`thermalInputs`,
   `freeGasInputs`), the incident grid and its refinement, the free-gas table, the threads
   over incident energies, and the model forms.

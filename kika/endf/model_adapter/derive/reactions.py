@@ -318,7 +318,8 @@ def _backgroundJoins(reaction, context: DerivationContext) -> dict:
 
 def _regionsAsFudgeWrites(form) -> list:
     """A regions1d's (NBT, INT) over ``toEndfRegions``' points, as FUDGE's Regions1d.toENDF6Data
-    writes them: a jump between two regions of one law is one region."""
+    writes them: a jump between two regions of one law is one region. Translated from
+    FUDGE (see ``NOTICE``)."""
     pairs, count, lastY, lastLaw = [], 0, None, None
     for region in form.function1ds:
         law, n = region.endfInterpolationCode, len(region)

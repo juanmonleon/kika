@@ -3,9 +3,9 @@
 ENDF-6 §6.2.3.2 (Kalbach, Phys. Rev. C 37, 2350, 1988): when an evaluator gives
 only the pre-compound fraction ``r`` (``NA = 1``, every Kalbach-Mann record of
 ENDF/B-VIII.1), the slope is computed from the reaction's masses and energies.
-This is ``openmc.data.kalbach_slope`` (``kalbach_mann.py:155-247``), ported
+This is ``openmc.data.kalbach_slope`` (``kalbach_mann.py:155-247``; see ``NOTICE``), ported
 with its two approximations kept so the tables agree with OpenMC's: channel
-energies use mass numbers rather than masses, and natural carbon is C-12.
+energies use mass numbers, not masses, and natural carbon is C-12.
 
 **An incident photon** (``zaProjectile = 0``) takes Chadwick, Young and Chiba's
 extension (ENDF-6 §6.2.3.2, Eq. 6.5): the neutron's slope with the photon's

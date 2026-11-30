@@ -1,4 +1,4 @@
-"""KERMA and damage energy from a processed suite (replaces NJOY HEATR).
+"""KERMA and damage energy from a processed suite, by NJOY HEATR's method.
 
 What OpenMC's files carry as MT301 (heating, photons transported), MT901
 (heating with the photons deposited locally) and MT444 (damage energy), minus
@@ -57,6 +57,9 @@ distributions of an MF6 section for the damage, kika -- whose processed suite
 keeps only neutrons and photons, as OpenMC's files do -- uses HEATR's own
 fallback for a section without them (the residual's recoil from the neutrons,
 ``capdam`` for absorption), and says so.
+
+:func:`displacementEnergy`, the Lindhard partition and :func:`_absorptionDamage`
+are translated from NJOY2016 (``heatr.f90`` ``df``, ``capdam``; see ``NOTICE``).
 """
 from __future__ import annotations
 

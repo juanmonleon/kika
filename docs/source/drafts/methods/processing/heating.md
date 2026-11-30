@@ -522,6 +522,9 @@ heating 0.984, the official file's photon deficit above.
 
 ## Implementation
 
+- Translated from NJOY2016: HEATR's Lindhard partition (`df`), its default displacement
+  energies and its charged-particle absorption damage (`capdam`). The rest of
+  `kika.processing.heating` is kika's own code following HEATR's method. The licence page lists them with their notices ({doc}`/license`).
 - `kika.processing.heating`: the energy balance, the capture recoil, the mean energies
   of every Monte Carlo form, the damage paths, the Lindhard partition
   ({py:func}`kika.processing.heating.lindhard`) and HEATR's thresholds

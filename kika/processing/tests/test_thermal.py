@@ -35,7 +35,7 @@ def _reference_tpend(x, y, xsi):
 
 
 def _reference_acer(x, y, nang):
-    """ACER's ``acesix`` with ``iwt = 2`` on one incident energy: ``(E', pdf, cdf, cosines)``.
+    """ACER's ``acesix`` (``iwt = 2``, translated; see ``NOTICE``) on one incident energy: ``(E', pdf, cdf, cosines)``.
 
     ``y`` is what THERMR's ``tpend`` leaves on the tape (:func:`_reference_tpend`).
     """

@@ -1,6 +1,6 @@
 """Unresolved-resonance probability tables from the model's URR parameters.
 
-kika's own PURR. At each energy of the unresolved grid the average parameters
+NJOY PURR's method on kika's model. At each energy of the unresolved grid the average parameters
 are frozen and resonance ladders are drawn from them -- spacings from Wigner's
 distribution, widths from chi-square distributions of the stated degrees of
 freedom -- the cross sections are evaluated at random energies inside each
@@ -42,6 +42,10 @@ energy until every error it checks is at most 5e-3 (at most 4096).
 
 The random numbers are kika's (NumPy, seeded), so the tables agree with PURR's
 statistically, band by band, not bit for bit.
+
+:func:`bandBounds`, :data:`EGRIDU` with the grid filling of :func:`purrGrid`, and
+:func:`sigfig` are translated from NJOY2016 (``purr.f90``, ``reconr.f90``,
+``util.f90``; see ``NOTICE``).
 
 Every table carries its statistical error (``ProbabilityTableStatistics``):
 the ladder is the statistical unit -- the samples of one ladder share its

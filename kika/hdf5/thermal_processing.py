@@ -3,7 +3,7 @@
 As OpenMC's ``ThermalScattering.from_njoy`` builds its official files
 (``thermal.py:966-1038``, ``njoy.py:595-760``), without NJOY:
 
-- the **inelastic** part by kika's THERMR + ACER
+- the **inelastic** part by THERMR + ACER's method
   (:func:`kika.processing.thermal.inelasticTables`): continuous outgoing
   energies with 16 equiprobable cosines (ACER ``iwt=2``), on THERMR's incident
   grid, at each temperature the evaluation tabulates;

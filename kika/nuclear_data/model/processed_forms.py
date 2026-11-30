@@ -131,7 +131,7 @@ PROBABILITY_TABLE_ROWS = ("cdf", "total", "elastic", "fission", "capture", "heat
 
 @dataclass
 class ProbabilityTableStatistics:
-    """The statistical error of a :class:`ProbabilityTables` (kika's PURR).
+    """The statistical error of a :class:`ProbabilityTables` (PURR's method).
 
     Over the N energies and M bands: the ``ladders`` drawn at each energy,
     and delete-one-ladder jackknife standard errors -- the ladder is the

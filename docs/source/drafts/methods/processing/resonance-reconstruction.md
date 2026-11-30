@@ -1022,6 +1022,9 @@ collects the largest solve residual and flux error of each formalism.
 
 ## Implementation
 
+- Translated from NJOY2016: RECONR's threshold rule (`lunion`) in
+  `kika.processing.resonances.suite`. The formalisms and the tabulation are kika's own
+  code. The licence page lists them with their notices ({doc}`/license`).
 - `kika.endf.reconstruction`: `reconstruct_endf` (read MF 1, 2, 3; decode; context;
   reconstruct), `EndfReconstruction` (`tables_by_mt`, `write_pendf`, `report_document`).
 - `kika.endf.reconstruction_report`: the report document and its checks.

@@ -58,6 +58,11 @@
 
 ### Changed
 
+- `NOTICE` names every file translated or copied from NJOY2016, FUDGE, OpenMC and mcnptools,
+  with the routines it comes from and the notice each licence requires; each of those files
+  says so in its header, and the licence page reproduces `NOTICE`. Versions up to 0.5.2
+  shipped code derived from NJOY2016, FUDGE, OpenMC and mcnptools without these notices.
+  No change to results.
 - A heatmap's uncertainty strips take the page and ink of its style: in a dark style they were
   light grey with black labels. Light styles draw as before.
 - MCNP and Serpent cards are written with every number in its shortest exact form and read back
