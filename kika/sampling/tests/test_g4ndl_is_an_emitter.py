@@ -23,6 +23,7 @@ from kika.endf.model_adapter.multiplicity import nubarNode
 from kika.nuclear_data.model import Legendre, Regions2d, XYs2d
 from kika.sampling.cross_section_sums import Remainder
 from kika.sampling.joint_blocks import ComponentKey
+from kika.sampling.mf4_positivity import legendre_minimum
 from kika.sampling.model_perturbation import (G4NDLOptions, _g4ndlScope, _sumStatements,
                                               _zeroVarianceNotes, perturbFromModel)
 from kika.sampling.run_log import RunLog
@@ -225,7 +226,8 @@ def test_pb208_jeff40_three_realisations(tmp_path, pb208_jeff40_tape, g4ndl_jeff
     """Pb-208 of JEFF-4.0 into the JEFF-4.0 G4NDL library, by hard links.
 
     Its MF34 states relative covariances far below -1 at the high orders, so the
-    angular distribution is drawn in linear space.
+    angular distribution is drawn in linear space, and some series go negative in
+    mu: what is read back is non-negative everywhere.
     """
     elastic = ("Elastic/CrossSection/82_208_Lead", "Elastic/FS/82_208_Lead")
     base = Path(g4ndl_jeff40_library)
@@ -248,6 +250,7 @@ def test_pb208_jeff40_three_realisations(tmp_path, pb208_jeff40_tape, g4ndl_jeff
         assert [e for e, _ in written] == [e for e, _ in model]
         for (_, a), (_, b) in zip(written, model):
             np.testing.assert_allclose(a, b, rtol=1e-6, atol=1e-12)
+        assert min(legendre_minimum(a)[0] for _, a in written) >= 0.0
         assert os.path.samefile(library / "Elastic/CrossSection/26_56_Iron.z",
                                 base / "Elastic/CrossSection/26_56_Iron.z")
     for rel, stat in baseFiles.items():

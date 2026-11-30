@@ -185,13 +185,13 @@ polynomial does not integrate to zero. The difference shrinks with the node spac
 - **No renormalisation.** The change of $\int f'\,d\mu$ is reported (see *Diagnostics*),
   never corrected: rescaling the table would move every order, including those the
   covariance does not name.
-- **Positivity is reported, not enforced, by default,** as on the Legendre path. With lin-lin or
-  histogram panels, $f' \ge 0$ at every node is $f' \ge 0$ everywhere, so the count of
-  negative nodes is exact. `perturbFromModel(angularPositivity="repair")` instead replaces
-  the shifts $\Delta_\ell$ by the nearest ones (least squares on the vector of shifts) that
-  make every node non-negative. Only the perturbed orders move, in the covariance's frame when it is the
-  other one. `"report"` is the default because whether a sample may carry a negative
-  probability is a decision about the sample, not about the arithmetic.
+- **Positivity is enforced,** as on the Legendre path. With lin-lin or histogram panels,
+  $f' \ge 0$ at every node is $f' \ge 0$ everywhere, so the count of negative nodes is
+  exact. `perturbFromModel` replaces the shifts $\Delta_\ell$ of a negative table by the
+  nearest ones (least squares on the vector of shifts) that keep every node at least
+  $5\times10^{-7}$ (half the Legendre floor, since $f$ is 1/2 where isotropic), or at
+  least the evaluated value where that is lower.
+  Only the perturbed orders move, in the covariance's frame when it is the other one.
 - **In LTT=3, both halves get the same factors.** The Legendre half is perturbed by the
   Legendre path and the tabulated half by this one, so a bin that spans the transition
   energy is applied on both sides of it.

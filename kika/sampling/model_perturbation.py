@@ -778,8 +778,8 @@ def _tabulatedAngularNote(applied) -> Optional[str]:
     """What perturbing a tabulated f(mu) did that the tape does not show.
 
     Two things, both measured per realisation by ``applyTabulatedFactors``:
-    nodes where the perturbed table went negative (counted and left as
-    computed, as the Legendre path leaves a negative series), and how far the
+    nodes where the perturbed table went negative (repaired by moving the
+    perturbed orders), and how far the
     lin-lin integral of the table moved -- the correction integrates to zero
     in the continuum but not between nodes, and a coarse cosine grid is where
     that stops being small.
@@ -807,6 +807,56 @@ def _tabulatedAngularNote(applied) -> Optional[str]:
         note += (f". Some realisations of MT{negative} go negative at some "
                  f"node and are left as computed")
     return note
+
+
+def _positivityCounts(applied) -> Dict[str, Dict[str, Any]]:
+    """Per MF4 reaction, what the positivity repair did to this realisation (for the run log)."""
+    counts: Dict[str, Dict[str, Any]] = {}
+    for component, info in applied.items():
+        if component.mf != 34 or f"MT{component.mt}" in counts:
+            continue
+        legendre, tables = info.get("legendre"), info.get("tables")
+        entry = {}
+        if legendre and legendre["n_negative_series"]:
+            entry["legendre"] = {key: legendre[key] for key in (
+                "n_series", "n_repaired", "n_unrepaired", "min_sum",
+                "max_coefficient_change", "energy_range")}
+        if tables and tables.get("n_negative_nodes"):
+            entry["tables"] = {"n_negative_nodes": tables["n_negative_nodes"],
+                               "n_repaired": tables["n_repaired"]}
+        if entry:
+            counts[f"MT{component.mt}"] = entry
+    return counts
+
+
+def _legendreMts(applied, key: str) -> List[int]:
+    return sorted({c.mt for c, info in applied.items()
+                   if c.mf == 34 and (info.get("legendre") or {}).get(key)})
+
+
+def _legendrePositivityNote(applied) -> Optional[str]:
+    """Said when a realisation's Legendre series went negative somewhere in mu and was projected back.
+
+    The text is the same for every sample, so the run records it once; the
+    numbers are per realisation, in its diagnostics under ``legendre`` and in
+    the ``applied`` event under ``positivity``.
+    """
+    repaired = _legendreMts(applied, "n_repaired")
+    if not repaired:
+        return None
+    return (f"MF4/{_mtRanges(repaired)}: some realisations went negative in mu at some "
+            f"incident energies and were projected to the nearest non-negative series, "
+            f"moving only the perturbed orders (per-realisation numbers under 'legendre')")
+
+
+def _legendreNegativeNote(applied) -> Optional[str]:
+    """Said when a negative Legendre series could not be projected back."""
+    unrepaired = _legendreMts(applied, "n_unrepaired")
+    if not unrepaired:
+        return None
+    return (f"MF4/{_mtRanges(unrepaired)}: some series stay negative: the projection "
+            f"found no non-negative series moving only the perturbed orders "
+            f"(per-realisation numbers under 'legendre')")
 
 
 def _spectrumNote(applied) -> Optional[str]:
@@ -2822,7 +2872,6 @@ class _SampleContext:
     pendfPath: Optional[Path] = None
     #: The ENDF tape the resonance region was reconstructed from (for a GNDS source, the one written from it).
     resonanceTape: Optional[Path] = None
-    angularPositivity: str = "report"
     #: ``"hdf5"`` only: the options, and the NJOY pieces computed once.
     hdf5: Optional[HDF5Options] = None
     hdf5Pieces: Optional[Any] = None
@@ -2972,9 +3021,11 @@ def _processSample(number: int, drawn: Mapping[Hashable, np.ndarray],
                                     crossSectionSums=ctx.crossSectionSums,
                                     sumBlocks=ctx.sumBlocks,
                                     lumped=ctx.lumped,
-                                    remainders=ctx.remainders,
-                                    angularPositivity=ctx.angularPositivity)
+                                    remainders=ctx.remainders)
         info["components"] = [c.describe() for c in applied]
+        positivity = _positivityCounts(applied)
+        if positivity:
+            info["positivity"] = positivity
         # MF34 stated in another frame than MF4: what the conversion did, per
         # reaction, including the nodes at threshold it had to leave alone.
         frames = {f"MT{c.mt}": d["frame"] for c, d in applied.items()
@@ -3053,7 +3104,9 @@ def _processSample(number: int, drawn: Mapping[Hashable, np.ndarray],
         ("spectrum_coverage", _spectrumNote(applied)),
         ("dropped_steps", _droppedStepsNote(applied)),
         ("point_band", _pointBandNote(applied)),
-        ("tabulated_angular", _tabulatedAngularNote(applied)))
+        ("tabulated_angular", _tabulatedAngularNote(applied)),
+        ("legendre_positivity", _legendrePositivityNote(applied)),
+        ("legendre_negative", _legendreNegativeNote(applied)))
         if note is not None]
     _forget(suite, pset, applied)
     return {"sample": number, "label": label, "set": pset, "files": files,
@@ -3199,7 +3252,6 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                      reconstructionTolerance: float = 0.001,
                      reconstructionEngine: str = "kika",
                      njoyExe=None,
-                     angularPositivity: str = "report",
                      runLog=None, logger=None) -> RunResult:
     """Draw *nSamples* realisations of *request* and write each one out.
 
@@ -3242,14 +3294,18 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     *reconstructionEngine* are checked first: a bad one raises before the log
     starts, and leaves no log. Every other failure is after the ``started`` event
     (*sumBlocks*, *grouping*, *decompositionMethod*, *samplingMethod*,
-    *psdMethod* and *conditioningPlan* are checked there, and *angularPositivity*
-    at the first sample): it is recorded as an error event, ``run.log.jsonl`` and
+    *psdMethod* and *conditioningPlan* are checked there): it is recorded as an error event, ``run.log.jsonl`` and
     ``report.html`` are written to *outputDir* (the metadata is not), and the
     exception is raised again.
     These are recorded and do not raise: a quantity skipped under
     ``onMissing="skip"``, an ACE run that fails (an error event, and the run goes
     on to the next sample and temperature; see :meth:`RunResult.aceFailures`), a
     fall back from NJOY to kika, and every fact in ``RunResult.notes``.
+    A perturbed angular distribution with f(mu) < 0 anywhere in [-1, 1] is
+    moved to the nearest non-negative one through its perturbed orders
+    (:func:`~kika.sampling.mf4_positivity.project_mf4_to_positive`, or
+    :func:`~kika.sampling.mf4_positivity.repair_tabulated_positivity` for a
+    table), and the run says so in a warning.
 
     Parameters
     ----------
@@ -3531,16 +3587,6 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         ``reconstructionEngine="njoy"``. ``None``: ``AceOptions.njoyExe`` when
         *ace* is given, else the lookup in *resonanceRegion*. It does not choose
         the executable of the ACE runs, which is ``AceOptions.njoyExe``.
-    angularPositivity
-        What to do where a perturbed angular distribution has f(mu) < 0: a
-        Legendre series negative somewhere in mu, or a table negative at a
-        node. ``"report"`` (the default) counts it and leaves it. ``"repair"``
-        moves the perturbed orders by the least amount that makes it
-        non-negative (a table by
-        :func:`~kika.sampling.mf4_positivity.repair_tabulated_positivity`). On a
-        strongly forward-peaked distribution a small factor on ``a_1`` can make
-        f(mu) negative, so the choice matters there. Any other string is refused,
-        but only when an angular distribution is perturbed, at the first sample.
     runLog, logger
         A ``RunLog`` to record into, or ``None`` to make one. *logger* is a
         ``logging.Logger`` (or anything with ``info``, ``warning`` and ``error``)
@@ -3565,7 +3611,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         ``"g4ndl"`` is asked for a request whose draw does not reach MT2, or with ``resonanceRegion="evaluated"`` on a tape that
         states a resonance region; *nWorkers* is
         below 1; *space*, *onMissing*, *resonanceRegion*, *reconstructionEngine*,
-        *sumBlocks*, *angularPositivity*, *decompositionMethod*, *samplingMethod*
+        *sumBlocks*, *decompositionMethod*, *samplingMethod*
         or *psdMethod* is not one of its allowed values; the request names a
         quantity twice, has a key that is neither an MF number nor a quantity, or
         matches nothing the evaluation states; the source is neither an ENDF
@@ -3645,7 +3691,6 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
               resonanceRegion=resonanceRegion,
               reconstructionTolerance=reconstructionTolerance,
               reconstructionEngine=reconstructionEngine,
-              angularPositivity=angularPositivity,
               source=str(source) if isinstance(source, (str, Path)) else "<parsed>",
               covarianceSource=(str(covarianceSource)
                                 if covarianceSource is not None else None),
@@ -3947,7 +3992,6 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         crossSectionSums=crossSectionSums, sumBlocks=sumBlocks,
         lumped=lumped, remainders=remainders,
         originalSourcePath=originalSourcePath, pendfPath=pendfPath, resonanceTape=resonanceTape,
-        angularPositivity=angularPositivity,
         hdf5=hdf5 if "hdf5" in formats else None,
         g4ndl=g4ndl if "g4ndl" in formats else None,
         hdf5Pieces=hdf5Pieces, acePieces=acePieces)

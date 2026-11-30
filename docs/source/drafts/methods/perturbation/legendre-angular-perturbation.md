@@ -192,35 +192,44 @@ directly ({doc}`./tabulated-angular-perturbation`, Derivation).
   unless told otherwise; for a coefficient whose uncertainty straddles zero,
   `space={34: "linear"}` is the choice that can represent it (see
   {doc}`../sampling/perturbation-pipeline`).
-- **No renormalisation; positivity is the caller's decision.** $a_0$ is kept (in the
+- **No renormalisation; positivity is the sampler's.** $a_0$ is kept (in the
   other frame to rounding, since row 0 of $T$ is $(1, 0, \dots)$), so $\int f'\,d\mu = 1$
-  holds. A large enough factor can make
-  {eq}`eq-legendre-angular-perturbation-series` negative at some $\mu$; the applier itself
-  leaves it as computed, because whether a sample may carry a negative probability is a
-  decision about the sample. `perturbFromModel` checks every perturbed vector and, by
-  default (`angularPositivity="report"`), counts the negative ones and leaves them;
-  `angularPositivity="repair"` projects them as below. The file-level sampler projects
-  them under `enforce_positivity=True`.
+  holds. A factor can make {eq}`eq-legendre-angular-perturbation-series` negative at some
+  $\mu$, and on a strongly peaked distribution with deep minima (Pb-208 elastic) a small one
+  does. The applier leaves it as computed; `perturbFromModel` projects every negative
+  vector as below, and the file-level sampler does under `enforce_positivity=True`.
 
 ### Positivity
 
 `perturbFromModel` and `perturb_ENDF_files(enforce_positivity=True)` apply the same rule.
-Every perturbed vector is checked on $n = 101$ equally spaced cosines
-(`positivity_check_points`), using `kika.sampling.mf4_positivity.check_mf4_positivity`. A
-vector negative at any of them is, under a repair, replaced by
+Every perturbed vector is checked over the whole of $[-1, 1]$
+(`kika.sampling.mf4_positivity.check_mf4_positivity`): the minimum is taken over the ends
+and the stationary points, the real roots of the derivative of
+{eq}`eq-legendre-angular-perturbation-series` (the eigenvalues of its Legendre companion
+matrix, kept raw and after one Newton step), with a Chebyshev-Lobatto guard grid of
+$8L + 1$ cosines. No grid decides it: a series of order 30 with a peak of 80 times the isotropic
+value can dip below zero between two of 101 equally spaced cosines and pass a check
+there. A negative vector is replaced by
 `kika.sampling.mf4_positivity.project_mf4_to_positive`,
 
 $$
 a^\star = \arg\min_{x} \tfrac12 \|x - a'\|_2^2
 \quad\text{subject to}\quad
-\sum_\ell (2\ell+1)\, x_\ell P_\ell(\mu_j) \ge 0 \;\; (j = 1..n),\qquad
+\sum_\ell (2\ell+1)\, x_\ell P_\ell(\mu_j) \ge \epsilon \;\; (\mu_j \in M),\qquad
 x_0 = 1,\quad x_\ell = a'_\ell \;\; (\ell > \ell_{\max}),
 $$ (eq-legendre-angular-perturbation-projection)
 
-with $\ell_{\max}$ the highest perturbed order, solved by SLSQP (tolerance $10^{-12}$,
-500 iterations at most). The constraint holds at the check points only, so a projected
-vector can still dip slightly below zero between them; orders at or below $\ell_{\max}$
-that the covariance does not name can move. The file-level sampler logs each projection
+with $\ell_{\max}$ the highest perturbed order and $\epsilon = 10^{-6}$ at first (the
+isotropic value is 1; above what ENDF's seven significant figures can take off a series,
+and raised when SLSQP stops short of it), solved by SLSQP over the free
+orders (tolerance $10^{-12}$, 500 iterations at
+most). $M$ starts as a Chebyshev-Lobatto grid of $4L + 1$ cosines and the input's local
+minima below 0.1 on a grid of $64L + 1$. After each solve the result's local minima below
+0.1 join $M$ (from that grid while it shows a negative value, then from the candidates of
+the exact check) and the problem is solved again, until the exact check passes, in 50
+rounds at most. A vector whose pinned orders alone are negative somewhere has no solution:
+it is left as computed and counted. Orders at or below $\ell_{\max}$ that the covariance
+does not name can move. The file-level sampler logs each projection
 as a positivity event (MT, energy, the minimum before, the largest change); a run of
 `perturbFromModel` reports the counts under `legendre` (see *Diagnostics*).
 
@@ -370,8 +379,9 @@ with the shape is lost.
   and the note (`resolveMagnitudeOrder`).
 - `kika.sampling.mf34_cross`: reading the L=0 cross blocks of MF 34 on their own grids,
   with their consistency checks, for the joint MF 33/MF 34 file-level sampler.
-- `kika.sampling.mf4_positivity`: the check and the projection of a Legendre vector
-  (`check_mf4_positivity`, `project_mf4_to_positive`), used by the file-level sampler.
+- `kika.sampling.mf4_positivity`: the minimum of a Legendre series over $[-1, 1]$
+  (`legendre_minimum`, `legendre_minima` for many at once), the check and the projection
+  (`check_mf4_positivity`, `project_mf4_to_positive`), used by both samplers.
 
 ## References
 

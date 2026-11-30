@@ -61,6 +61,8 @@ TITLES = {
     "dropped_steps": "Some spectrum factors were not written",
     "point_band": "A fission-spectrum band stated at one energy",
     "tabulated_angular": "Tabulated angular distributions",
+    "legendre_positivity": "Angular distributions projected back to f(mu) >= 0",
+    "legendre_negative": "Angular distributions left with f(mu) < 0",
     "factor_not_positive": "Some factors are zero or negative",
     "covariance_from_another_file": "The covariance comes from another file",
     "mat_from_table": "The MAT number was taken from kika's table",

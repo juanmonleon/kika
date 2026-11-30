@@ -24,6 +24,18 @@
 
 ### Changed results
 
+- Angular positivity of a perturbed Legendre series is checked over the whole of [-1, 1]
+  (`kika.sampling.mf4_positivity.legendre_minimum`: the ends and the roots of the
+  derivative), not on 101 cosines, and the projection adds the low minima to its
+  constraints until none is negative. A projected series keeps a floor of 1e-6 (1 is
+  isotropic), so it stays non-negative once written with ENDF's seven figures. On Pb-208 (order 24 to 30, peaks of 80 times the
+  isotropic value) the 101-cosine check missed dips and the projection left most repaired
+  series negative between its cosines.
+- `perturbFromModel` always repairs a negative angular distribution (Legendre or table) and
+  says so in a run warning (`legendre_positivity`), with the counts per realisation in the
+  `applied` event under `positivity`. A series whose unmoved orders alone are negative is
+  left and counted as `n_unrepaired`.
+
 - The joint MF31/MF33 check (`joint_not_positive_semidefinite`) runs on the long-range part of
   each block, LB=8/9 left out. A self block that paired LB=5 with LB=8 and had no sigma(E) was
   dropped from the joint, and with sigma(E) the short-range variance hid cross blocks that
@@ -69,6 +81,12 @@
 - Materials, nuclides and collections print as one line.
 
 ### Removed
+
+- `perturbFromModel(angularPositivity=...)` and `PerturbationSet.applyToSuite(angularPositivity=...)`:
+  a realisation with f(mu) < 0 is not a distribution, so there is no report-only mode.
+- `positivity_check_points` of `perturb_ENDF_files`, `perturb_joint_mf33_mf34` and
+  `perturb_ENDF_PENDF_combined` (`positivity_check_points_mf34`), and `n_points` of
+  `check_mf4_positivity` and `project_mf4_to_positive`: the check no longer uses a grid.
 
 - `kika.mcnp.material` and `kika.mcnp.parse_materials`: import from `kika.materials`.
 - `Nuclide.convert_natural_element`, which printed: use `Material.expand_natural_elements`.

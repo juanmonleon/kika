@@ -148,15 +148,23 @@ def test_the_angular_distribution_carries_its_own_factors(run):
     baseE, baseA = coefficients(TAPE)
     newE, newA = coefficients(str(sample["files"]["endf-delta"]))
     assert newE.size > baseE.size
+    repaired = np.array([energy for component, info in sample["applied"].items()
+                         if component.mf == 34
+                         for energy in info["legendre"]["repaired_energies"]])
 
+    checked = 0
     for at in range(len(factors)):
         probe = 0.5 * (edges[at] + edges[at + 1])
         if probe < baseE[0] or probe > baseE[-1]:
+            continue
+        if np.any((repaired >= edges[at]) & (repaired <= edges[at + 1])):
             continue
         expected = np.interp(probe, baseE, [a[1] for a in baseA]) * factors[at]
         got = np.interp(probe, newE, [a[1] for a in newA])
         assert got == pytest.approx(expected, rel=1e-3), (
             f"a_1 at {probe:.3e} eV is not the drawn factor times the baseline")
+        checked += 1
+    assert checked >= len(factors) // 2
 
     assert all(vector[0] == 1.0 for vector in newA)
 

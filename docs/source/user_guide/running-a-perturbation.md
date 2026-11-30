@@ -548,8 +548,6 @@ on Windows needs the usual `if __name__ == "__main__":` guard.
 - `samplingMethod` (`"sobol"`, `"lhs"`, `"random"`), `decompositionMethod` (`"svd"`,
   `"eigen"`), `nullTol`, `seed`: passed to the draw.
 - `crossSectionSums`, `sumBlocks`: how stated sums are kept consistent.
-- `angularPositivity`: `"report"` (default) or `"repair"` for negative angular
-  distributions.
 - `maxOutgoingPoints`: a cap on the size of a perturbed fission-spectrum table.
 - `labelPrefix`: the label of each realisation (`realization-0000`, ...).
 - `mat`: the MAT number of a tape written from a GNDS source.

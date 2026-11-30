@@ -38,9 +38,8 @@ an ensemble drawn one way is not reproduced the other way:
   does not rebuild the sums from their partials. `perturbFromModel` reproduces that only
   with `crossSectionSums=False`.
 - **Angular positivity.** `perturb_ENDF_files` projects a perturbed Legendre series that
-  goes negative onto the nearest non-negative one by default (`enforce_positivity=True`,
-  checked on 101 cosines, skipped in a dry run); `perturbFromModel` reports it by default
-  (`angularPositivity="report"`).
+  goes negative anywhere in $[-1, 1]$ onto the nearest non-negative one by default
+  (`enforce_positivity=True`, skipped in a dry run); `perturbFromModel` always does.
 - **Negative eigenvalues.** A direction the matrix being decomposed states with a negative
   eigenvalue is drawn by `perturbFromModel` with zero variance. The file-level samplers
   draw it with the magnitude the SVD returns, $|\lambda|$
