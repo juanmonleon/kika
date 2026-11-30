@@ -49,6 +49,7 @@ import shutil
 import stat
 import sys
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
@@ -116,9 +117,39 @@ def _inside(a: Path, b: Path) -> bool:
         return False
 
 
+def _walk(root: Path):
+    """Every folder (relative POSIX path, root first) and every file with its size, by ``os.scandir``."""
+    folders, files = [""], {}
+    stack = [(str(root), "")]
+    while stack:
+        folder, prefix = stack.pop()
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                rel = prefix + entry.name
+                if entry.is_dir(follow_symlinks=False):
+                    folders.append(rel)
+                    stack.append((entry.path, rel + "/"))
+                elif entry.is_file():
+                    files[rel] = entry.stat().st_size
+    return folders, files
+
+
 def _fileSet(root: Path) -> Dict[str, int]:
-    return {p.relative_to(root).as_posix(): p.stat().st_size
-            for p in root.rglob("*") if p.is_file()}
+    return _walk(root)[1]
+
+
+def _linkTree(base: Path, target: Path, skip) -> Dict[str, int]:
+    """Hard-link every file of *base* not in *skip* into *target*; returns the base's files and sizes.
+
+    One link per file is one system call, so they are made from several threads.
+    """
+    folders, files = _walk(base)
+    for rel in folders:
+        (target / rel).mkdir(parents=True, exist_ok=True)
+    pairs = [(os.path.join(base, rel), os.path.join(target, rel)) for rel in files if rel not in skip]
+    with ThreadPoolExecutor(max_workers=min(32, 4 * (os.cpu_count() or 1))) as pool:
+        list(pool.map(lambda pair: os.link(*pair), pairs))
+    return files
 
 
 def _removeTree(root: Path, base: Path) -> None:
@@ -429,8 +460,11 @@ def patch_isotope(base_library, suite, output_library, *,
     tmp = output.parent / f".{output.name}.kika-tmp-{uuid.uuid4().hex[:8]}"
     output.parent.mkdir(parents=True, exist_ok=True)
     try:
-        shutil.copytree(base, tmp, ignore=ignore,
-                        copy_function=os.link if share == "hardlink" else shutil.copy2)
+        if share == "hardlink":
+            baseFiles = _linkTree(base, tmp, skip)
+        else:
+            shutil.copytree(base, tmp, ignore=ignore, copy_function=shutil.copy2)
+            baseFiles = _fileSet(base)
         report = writeSuite(suite, tmp, processes=wanted, compressed=compressed,
                             crossSectionLabel=crossSectionLabel, angularLabel=angularLabel,
                             targetMass=targetMass, header=header, elementName=elementName)
@@ -439,7 +473,6 @@ def patch_isotope(base_library, suite, output_library, *,
             (tmp / rel).write_text(formatGammas(g), encoding="ascii")
 
         # The copy must be the base minus the isotope's files plus the written ones.
-        baseFiles = _fileSet(base)
         after = _fileSet(tmp)
         removed = sorted(p for p in skip if p in baseFiles and p not in written)
         expected = (set(baseFiles) - skip) | set(written)

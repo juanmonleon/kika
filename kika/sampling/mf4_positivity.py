@@ -245,46 +245,99 @@ def project_mf4_to_positive(
     n = len(a)
     if check_mf4_positivity(a)[0]:
         return a
-    weights = _legendre_weights(n)
-
     pins: Dict[int, float] = {0: 1.0}
     if frozen_indices:
         pins.update(frozen_indices)
     for idx, val in pins.items():
         if 0 <= idx < n:
             a[idx] = val
-    free = np.array([i for i in range(n) if i not in pins], dtype=int)
-    pinned = np.array([i for i in range(n) if i in pins], dtype=int)
-    if free.size == 0:
+    if all(i in pins for i in range(n)):
         raise RuntimeError("the Legendre series is negative and every order is pinned")
+    projected, _before, low = project_mf4_rows(a[np.newaxis], [i for i in pins if 0 <= i < n])
+    if low[0] < 0.0:
+        raise RuntimeError(
+            f"the Legendre series has no non-negative projection within "
+            f"{PROJECTION_ROUNDS} rounds (minimum {low[0]:.3g} of sum (2l+1) a_l P_l); "
+            f"pinned orders: {sorted(i for i in pins if 0 <= i < n)}")
+    return projected[0]
+
+
+def project_mf4_rows(a_endf: np.ndarray, pinned) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """:func:`project_mf4_to_positive` of many series of one length at once.
+
+    The rounds go in step: SLSQP solves each row, and the candidates of every
+    row still negative are evaluated together. Rows that are already
+    non-negative come back unchanged.
+
+    Parameters
+    ----------
+    a_endf : np.ndarray
+        Shape (n_series, L+1), a_0 included.
+    pinned : iterable of int
+        Orders held at each row's own value; a_0 is held at 1 whatever it is.
+
+    Returns
+    -------
+    projected : np.ndarray
+        Same shape as *a_endf*.
+    before : np.ndarray
+        Shape (n_series,): the exact minimum of each input.
+    minimum : np.ndarray
+        Shape (n_series,): the exact minimum of each result
+        (:func:`legendre_minima`). Negative where the projection failed
+        (every order pinned, or no non-negative series within
+        PROJECTION_ROUNDS rounds); that row is returned as given.
+    """
+    A = np.array(np.atleast_2d(a_endf), dtype=float)
+    rows, n = A.shape
+    A[:, 0] = 1.0
+    pinned = np.array(sorted(set(int(i) for i in pinned) | {0}), dtype=int)
+    free = np.setdiff1d(np.arange(n), pinned)
+    weights = _legendre_weights(n)
+    before, _mu = legendre_minima(A)
+    minimum = before.copy()
+    active = minimum < 0.0
+    X = A.copy()
+    if free.size == 0 or not active.any():
+        return X, before, minimum
 
     order = max(n - 1, 1)
     fineMu, fineP = _fine_grid(order)
-    mu = np.union1d(np.cos(np.pi * np.arange(4 * order + 1) / (4 * order)),
-                    _low_minima(fineMu, fineP @ (weights * a)))
-    x = a.copy()
-    low = None
-    floor = PROJECTION_FLOOR
+    start = np.cos(np.pi * np.arange(4 * order + 1) / (4 * order))
+    fine = (A * weights) @ fineP.T
+    mus = {r: np.union1d(start, _low_minima(fineMu, fine[r])) for r in np.flatnonzero(active)}
+    floors = np.full(rows, PROJECTION_FLOOR)
     for _ in range(PROJECTION_ROUNDS):
-        C = legvander(mu, n - 1) * weights[np.newaxis, :]
-        offset = C[:, pinned] @ a[pinned] - floor
-        x[free] = _nearest_satisfying(a[free], C[:, free], offset, x0=x[free])
-        b = weights * x
-        cosines, values = fineMu, fineP @ b
-        if values.min() >= 0.0:
-            cosines, values = _candidates(b[np.newaxis])
-            cosines, values = cosines[0], values[0]
-        low = float(values.min())
-        if low >= 0.0:
-            return x
-        if np.isin(cosines[values < 0.0], mu).all():
-            # SLSQP stopped a few 1e-9 short of a constraint it already had.
-            floor = 10.0 * floor - 2.0 * low
-        mu = np.union1d(mu, _low_minima(cosines, values))
-    raise RuntimeError(
-        f"the Legendre series has no non-negative projection within "
-        f"{PROJECTION_ROUNDS} rounds (minimum {low:.3g} of sum (2l+1) a_l P_l); "
-        f"pinned orders: {pinned.tolist()}")
+        rowsLeft = np.flatnonzero(active)
+        if rowsLeft.size == 0:
+            break
+        for r in rowsLeft:
+            C = legvander(mus[r], n - 1) * weights[np.newaxis, :]
+            offset = C[:, pinned] @ A[r, pinned] - floors[r]
+            X[r, free] = _nearest_satisfying(A[r, free], C[:, free], offset, x0=X[r, free])
+        B = X[rowsLeft] * weights
+        fine = B @ fineP.T
+        clean = fine.min(axis=1) >= 0.0
+        if clean.any():
+            exactMu, exactValues = _candidates(B[clean])
+        exactAt = np.cumsum(clean) - 1
+        for k, r in enumerate(rowsLeft):
+            if clean[k]:
+                cosines, values = exactMu[exactAt[k]], exactValues[exactAt[k]]
+            else:
+                cosines, values = fineMu, fine[k]
+            low = float(values.min())
+            minimum[r] = low
+            if low >= 0.0:
+                active[r] = False
+                continue
+            if np.isin(cosines[values < 0.0], mus[r]).all():
+                # SLSQP stopped a few 1e-9 short of a constraint it already had.
+                floors[r] = 10.0 * floors[r] - 2.0 * low
+            mus[r] = np.union1d(mus[r], _low_minima(cosines, values))
+    X[active] = A[active]
+    minimum[active] = before[active]
+    return X, before, minimum
 
 
 def _nearest_satisfying(target: np.ndarray, C: np.ndarray, offset: np.ndarray,

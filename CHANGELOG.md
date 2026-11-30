@@ -4,6 +4,9 @@
 
 ### Added
 
+- `kika.sampling.mf4_positivity.project_mf4_rows`: the positivity projection of many Legendre
+  series of one length at once; the model route projects every negative series of a
+  realisation through it.
 - `kika.endf.writers.assemble.energyCovarianceTape(suite, covarianceSuite)`: the MF35 sections
   and the MF5 sections they are relative to, built in memory as `writeEndfTape` writes them, so
   `MF35MT` (bands, `relative_uncertainty`) works on a suite read from GNDS without a tape.
@@ -66,6 +69,9 @@
 
 ### Changed
 
+- `kika.g4ndl.patch_isotope(share="hardlink")` links the base's files from several threads and
+  takes the inventories with `os.scandir`: about 14 s instead of 37 s per library on the
+  17 096 files of JEFF-4.0.
 - MCNP and Serpent cards are written with every number in its shortest exact form and read back
   before they are returned; a card that does not read back raises.
 - The material readers refuse what they used to skip: a nuclide listed twice for the same data

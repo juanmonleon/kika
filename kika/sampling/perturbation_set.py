@@ -94,14 +94,15 @@ _READABLE_VERSIONS = (2, 3)
 def _legendrePositivity(angular, maxPerturbedOrder: int) -> dict:
     """Find the perturbed Legendre series with f(mu) < 0 and project each to the nearest non-negative one.
 
-    The minimum over mu is exact (:func:`~kika.sampling.mf4_positivity.legendre_minima`).
+    The minimum over mu is exact, and the series of one length are projected
+    together (:func:`~kika.sampling.mf4_positivity.project_mf4_rows`).
     The projection moves only the orders up to the highest perturbed one: a_0 and
     the orders above it stay pinned, as on the format route. A series it cannot
     make non-negative (the pinned orders alone already negative) is left and
     counted under ``n_unrepaired``.
     """
     from kika.nuclear_data.model.perturbation import _legendreRegions
-    from kika.sampling.mf4_positivity import legendre_minima, project_mf4_to_positive
+    from kika.sampling.mf4_positivity import project_mf4_rows
 
     series = [function for _container, _position, region in _legendreRegions(angular)
               for function in region.function1ds
@@ -109,26 +110,24 @@ def _legendrePositivity(angular, maxPerturbedOrder: int) -> dict:
     byLength: Dict[int, list] = {}
     for function in series:
         byLength.setdefault(len(function.coefficients), []).append(function)
-    negative = []
-    for group in byLength.values():
-        minima, _mu = legendre_minima(np.array([f.coefficients for f in group], dtype=float))
-        negative += [(f, float(m)) for f, m in zip(group, minima) if m < 0.0]
-
-    repaired, change, energies = 0, 0.0, []
-    for function, _low in negative:
-        a = np.asarray(function.coefficients, dtype=float)
-        frozen = {i: float(a[i]) for i in range(maxPerturbedOrder + 1, a.size)}
-        try:
-            fixed = project_mf4_to_positive(a, frozen_indices=frozen)
-        except RuntimeError:
-            continue
-        change = max(change, float(np.max(np.abs(fixed - a))))
-        function.coefficients = fixed
-        repaired += 1
-        energies.append(float(function.outerDomainValue))
-    return {"n_series": len(series), "n_negative_series": len(negative),
-            "n_repaired": repaired, "n_unrepaired": len(negative) - repaired,
-            "min_sum": min((low for _f, low in negative), default=None),
+    negative, lows, repaired, change, energies = 0, [], 0, 0.0, []
+    for length, group in byLength.items():
+        A = np.array([f.coefficients for f in group], dtype=float)
+        fixed, before, after = project_mf4_rows(A, range(maxPerturbedOrder + 1, length))
+        for function, given, row, low, high in zip(group, A, fixed, before, after):
+            if low >= 0.0:
+                continue
+            negative += 1
+            lows.append(float(low))
+            if high < 0.0:
+                continue
+            change = max(change, float(np.max(np.abs(row - given))))
+            function.coefficients = row
+            repaired += 1
+            energies.append(float(function.outerDomainValue))
+    return {"n_series": len(series), "n_negative_series": negative,
+            "n_repaired": repaired, "n_unrepaired": negative - repaired,
+            "min_sum": min(lows, default=None),
             "max_coefficient_change": change,
             "energy_range": [min(energies), max(energies)] if energies else None,
             "repaired_energies": energies}

@@ -64,6 +64,8 @@ Positivity of angular distributions
 
 .. autofunction:: kika.sampling.mf4_positivity.project_mf4_to_positive
 
+.. autofunction:: kika.sampling.mf4_positivity.project_mf4_rows
+
 .. autofunction:: kika.sampling.mf4_positivity.repair_tabulated_positivity
 
 File-level ENDF sampler
