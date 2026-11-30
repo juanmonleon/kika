@@ -674,7 +674,7 @@ def _choices(run, rd, outputs):
                                + (" and arc-dpa" if any("arc-dpa" in v for v in (run.displacements or {}).values())
                                   else "") + ".",
                         why="The transport code deposits the photons where they end; the damage model is the "
-                            "one HEATR uses, with arc-dpa added where its constants exist (Fe, Ni, Cu, Pd, Pt, W)."))
+                            "one NJOY's HEATR uses, with arc-dpa added where its constants exist (Fe, Ni, Cu, Pd, Pt, W)."))
     if any(o["format"] == "ace" and o["written"] for o in outputs):
         out.append(dict(topic="ACE tables",
                         choice="Named ZAID plus the suffix of the temperature (.02c at 293.6 K), legacy "

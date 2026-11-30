@@ -63,6 +63,10 @@
   says so in its header, and the licence page reproduces `NOTICE`. Versions up to 0.5.2
   shipped code derived from NJOY2016, FUDGE, OpenMC and mcnptools without these notices.
   No change to results.
+- NJOY's module names (PURR, HEATR, THERMR, ACER…) name NJOY only: kika's own steps are named
+  by what they compute, and reports say "as NJOY's HEATR" where they cite it.
+  `probability_tables.purrGrid` is now `unresolvedGrid` and `purrInputs` is
+  `probabilityTableInputs`.
 - A heatmap's uncertainty strips take the page and ink of its style: in a dark style they were
   light grey with black labels. Light styles draw as before.
 - MCNP and Serpent cards are written with every number in its shortest exact form and read back

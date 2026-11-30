@@ -29,6 +29,8 @@ changes. They are not the version of NJOY2016 available from LANL.
   grid (thermr.f90).
 - kika/tsl/ace_writer.py: THERMR's equiprobable cosines for incoherent elastic
   scattering (the iel branch of thermr.f90).
+- kika/hdf5/thermal_processing.py: ACER's selection of the Bragg edges it keeps
+  (aceth.f90).
 - kika/processing/resonances/probability_tables.py: PURR's probability-band
   boundaries (unrest in purr.f90), its unresolved-range energy grid (egridu, as
   rdf2un fills it) and sigfig (util.f90).
