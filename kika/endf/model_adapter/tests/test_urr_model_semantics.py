@@ -194,7 +194,7 @@ def test_the_urr_policy_survives_gnds_as_fudge_writes_it():
     written = ConversionReport()
     writeResonances(root, model, written, ("1e-5", "2e7"))
     node = root.find("resonances/unresolved/tabulatedWidths")
-    assert node.attrib["calculateChannelRadius"] == "true"
+    assert "calculateChannelRadius" not in node.attrib
     assert node.find("hardSphereRadius/XYs1d") is not None
     assert node.find("scatteringRadius/constant1d") is not None
     read = ConversionReport()
@@ -212,7 +212,7 @@ def test_a_urr_without_the_flag_is_read_as_naps_zero():
         model, _, _ = decodeMF2MT151(au197_like(nro=nro))
         root = ET.Element("reactionSuite")
         writeResonances(root, model, ConversionReport(), ("1e-5", "2e7"))
-        del root.find("resonances/unresolved/tabulatedWidths").attrib["calculateChannelRadius"]
+        assert "calculateChannelRadius" not in root.find("resonances/unresolved/tabulatedWidths").attrib
         read = ConversionReport()
         reread = readResonances(root.find("resonances"), "/reactionSuite", None, read, lambda e: None)
         policy = reread.unresolved.tabulatedWidths.radiusPolicy
