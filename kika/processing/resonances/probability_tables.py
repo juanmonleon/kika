@@ -1,6 +1,6 @@
 """Unresolved-resonance probability tables from the model's URR parameters.
 
-kika's own PURR. At each energy of the unresolved grid the average parameters
+Ladder sampling on kika's model. At each energy of the unresolved grid the average parameters
 are frozen and resonance ladders are drawn from them -- spacings from Wigner's
 distribution, widths from chi-square distributions of the stated degrees of
 freedom -- the cross sections are evaluated at random energies inside each
@@ -43,6 +43,10 @@ energy until every error it checks is at most 5e-3 (at most 4096).
 The random numbers are kika's (NumPy, seeded), so the tables agree with PURR's
 statistically, band by band, not bit for bit.
 
+:func:`bandBounds`, :data:`EGRIDU` with the grid filling of :func:`unresolvedGrid`, and
+:func:`sigfig` are translated from NJOY2016 (``purr.f90``, ``reconr.f90``,
+``util.f90``; see ``NOTICE``).
+
 Every table carries its statistical error (``ProbabilityTableStatistics``):
 the ladder is the statistical unit -- the samples of one ladder share its
 resonances and are not independent -- so the errors are delete-one-ladder
@@ -51,7 +55,7 @@ FRENDY's ``check_statistical_error``, which uses the CLT on each band's
 ``p · σ``). ``errorTarget`` stops drawing ladders once they are small enough,
 with ``ladders`` as the cap.
 
-``background`` adds the smooth cross section PURR takes from MF3 (``purrInputs``):
+``background`` adds the smooth cross section PURR takes from MF3 (``probabilityTableInputs``):
 for LSSF=0 the file's MF3 values; for LSSF=1, where MF3 already holds the dilute
 average, no elastic, fission or capture background, and only the competition kept in
 the total.
@@ -545,7 +549,7 @@ def probabilityTables(region, context, energies, temperatures, *,
 
     ``region`` is the model's ``UnresolvedRegion``, ``context`` the
     :class:`~kika.processing.resonances.NeutronContext`. ``background`` gives a
-    smooth cross section per MT (1, 2, 18, 102) at each energy (``purrInputs``);
+    smooth cross section per MT (1, 2, 18, 102) at each energy (``probabilityTableInputs``);
     ``competing`` the MTs whose smooth cross sections compete in the URR, for
     the flags; ``competitiveThreshold`` (``competitionThreshold``) where a
     competitive width that rises from zero opens.
@@ -728,8 +732,8 @@ def sigfig(x: float, digits: int = 7, shade: int = 0) -> float:
     return (ii + shade) * 10.0 ** (-power) * 1.0000000000001
 
 
-def purrGrid(region) -> np.ndarray:
-    """The energies PURR tabulates at (``rdf2un``): the range's ends, shaded
+def unresolvedGrid(region) -> np.ndarray:
+    """The unresolved-range energy grid, as NJOY's PURR builds it (``rdf2un``): the range's ends, shaded
     inward, the parameters' interior nodes, and the standard grid in the gaps."""
     source = region.tabulatedWidths
     lo, hi = float(region.domainMin), float(region.domainMax)
@@ -756,7 +760,7 @@ def purrGrid(region) -> np.ndarray:
 
 
 #: The MF3 sections PURR reads (``rdf3un``): their thresholds decide the competition.
-def _purrReads(mt: int) -> bool:
+def _readsMf3(mt: int) -> bool:
     return (mt < 6 or 10 < mt < 12 or 15 < mt < 43 or 43 < mt < 46 or 49 < mt < 92
             or 100 < mt < 110 or 110 < mt < 118 or 150 < mt <= 200 or mt >= 600) and mt <= 891
 
@@ -782,13 +786,13 @@ def _threshold(form) -> float:
     return float(np.asarray(x, dtype=float)[max(int(nonzero[0]) - 1, 0)])
 
 
-def _purrSections(suite, form):
+def _mf3Sections(suite, form):
     """``{MT: cross-section function}`` of the reactions PURR reads."""
     sections = {}
     for container in (suite.reactions, suite.sums, suite.fissionComponents):
         for reaction in container:
             mt = reaction.ENDF_MT
-            if mt is None or mt in sections or not _purrReads(mt):
+            if mt is None or mt in sections or not _readsMf3(mt):
                 continue
             f = form(reaction.crossSection)
             if f is not None:
@@ -799,7 +803,7 @@ def _purrSections(suite, form):
 def competitionThreshold(suite, form=None):
     """Where the competition opens: the lowest threshold of a competing reaction (eV).
 
-    The reactions are :func:`purrInputs`' (MT > 4 but fission and capture),
+    The reactions are :func:`probabilityTableInputs`' (MT > 4 but fission and capture),
     each starting as :func:`_threshold` reads it; ``inf`` with none.
     """
     if form is None:
@@ -808,13 +812,13 @@ def competitionThreshold(suite, form=None):
             if not forms:
                 return None
             return forms.get("eval") or next(iter(forms.values()))
-    starts = [_threshold(f) for mt, f in _purrSections(suite, form).items()
+    starts = [_threshold(f) for mt, f in _mf3Sections(suite, form).items()
               if mt > 4 and mt not in (18, 19, 102)]
     return min(starts, default=np.inf)
 
 
-def purrInputs(suite, energies, form=None):
-    """``(background, competing)`` for :func:`probabilityTables`, by PURR's rules.
+def probabilityTableInputs(suite, energies, form=None):
+    """``(background, competing)`` for :func:`probabilityTables`, by NJOY PURR's rules.
 
     ``form(component)`` returns the evaluated cross-section function of a
     reaction (default: the ``eval`` form, else the first). The competition
@@ -832,7 +836,7 @@ def purrInputs(suite, energies, form=None):
             if not forms:
                 return None
             return forms.get("eval") or next(iter(forms.values()))
-    sections = _purrSections(suite, form)
+    sections = _mf3Sections(suite, form)
     at = energies.copy()
     at[0] *= 1.0 + 1e-6
     at[-1] *= 1.0 - 1e-6

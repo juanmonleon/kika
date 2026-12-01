@@ -229,7 +229,7 @@ def _build() -> Dict[str, CheckDescription]:
             "An MF32 block with more rows than its eigenvalue "
             "limit; its positive semi-definiteness was not computed."),
         "joint_not_positive_semidefinite": D(
-            "Joint matrix not positive semi-definite", (31, 33, 34),
+            "Joint matrix not positive semi-definite", (31, 33, 34, 40),
             {DEFECT: f"the cross blocks push lambda_min of the joint more than {c.PSD_DEFECT:g} "
                      f"x lambda_max below the smallest of its self blocks, or a warning whose "
                      f"clipping changes some sigma by {_pct(c.PSD_IMPACT_DEFECT)} or more",
@@ -237,12 +237,16 @@ def _build() -> Dict[str, CheckDescription]:
              NOTE: "explained by the rounding of quantised correlations, or clipping changes "
                    f"no sigma by {_pct(c.PSD_IMPACT_NOTE)} or more"},
             "Every self block PSD and every |rho| <= 1 do not make the matrix of all reactions "
-            "(MF31/33) or of all Legendre orders (MF34) PSD: the cross blocks can make "
-            "combinations of quantities with negative variance. Only what the cross blocks add "
-            "is graded: how far lambda_min of the joint falls below the smallest eigenvalue "
-            "of its self blocks. The evidence names the cross blocks that do it on their own."),
+            "(MF31/33), of all states (MF40) or of all Legendre orders (MF34) PSD: the cross "
+            "blocks can make combinations of quantities with negative variance. Only what the "
+            "cross blocks add is graded: how far lambda_min of the joint falls below the "
+            "smallest eigenvalue of its self blocks. In MF31/33/40 the short-range variances "
+            "(LB=8/9) are not included: they are diagonal, their size depends on the processing "
+            "group, and on a fine grid they hide cross blocks that disagree with their self "
+            "blocks (a threshold placed at different energies in LB=5 and LB=6). The evidence "
+            "names the cross blocks that do it on their own."),
         "joint_node_left_out": D(
-            "Reaction left out of the joint check", (31, 33, 34),
+            "Reaction left out of the joint check", (31, 33, 34, 40),
             {NOTE: "always"},
             "A cross block is relative while its self blocks are absolute, or the reverse. "
             "One matrix cannot hold both, and leaving out only the cross block could make "

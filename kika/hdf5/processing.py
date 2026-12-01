@@ -18,10 +18,10 @@ serialises, without editing the one it was given:
    the evaluation does not give them, as ``from_ace`` does for depletion -- and
    18 when the fission chances are given; gas production 203-207 as
    Σ multiplicity × σ over the reactions that emit p, d, t, ³He, α (what
-   GASPR computes); KERMA 301/901 and damage 444 by kika's HEATR
-   (:mod:`kika.processing.heating`) and the URR probability tables by
-   kika's PURR (:mod:`kika.processing.resonances.probability_tables`). No
-   NJOY: every piece of a neutron file is kika's. MT4 is written only when the
+   GASPR computes); KERMA 301/901 and damage 444 from the energy balance and the Lindhard
+   partition (:mod:`kika.processing.heating`) and the URR probability tables by
+   ladder sampling (:mod:`kika.processing.resonances.probability_tables`). NJOY
+   is not run: kika computes every piece of a neutron file. MT4 is written only when the
    URR tables name it (summed from the levels) or for photons stated on it.
 4. **Distributions and yields** tabulated with their CDF
    (:mod:`kika.processing.tabulation`); neutrons and photons only, the
@@ -1109,7 +1109,7 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
     # --- fission ------------------------------------------------------------
     _fission(work, out, report)
 
-    # --- unresolved-resonance probability tables (kika's PURR, H8) --------
+    # --- unresolved-resonance probability tables (ladder sampling) ----------
     if "urr" in omit or not _hasURR(work):
         urrTables = {}
     elif urrTables is not None:
@@ -1135,7 +1135,7 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
     if urrTables:
         _attachURR(out, urrTables)
 
-    # --- KERMA and damage (kika's HEATR, H8) ---------------------------------
+    # --- KERMA and damage -----------------------------------------------------
     wanted = [p for p in ("kerma", "damage") if p not in omit]
     if wanted:
         _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, ed, report,
@@ -1227,7 +1227,7 @@ def _urrContext(suite, context):
 
 
 def urrTablesOf(suite, temperatures, *, context=None, workers=None, report=None, options=None, transportXS=None):
-    """``{kelvin: ProbabilityTables}`` from the URR parameters by kika's PURR.
+    """``{kelvin: ProbabilityTables}`` from the URR parameters by ladder sampling.
 
     The tables :func:`processSuite` writes. ``context`` is the target's
     NeutronContext (default: the model's mass and spin); ``options`` a
@@ -1236,13 +1236,13 @@ def urrTablesOf(suite, temperatures, *, context=None, workers=None, report=None,
     """
     from kika.processing.resonances.probability_tables import (ProbabilityTableOptions,
                                                                competitionThreshold,
-                                                               probabilityTables, purrGrid,
-                                                               purrInputs)
+                                                               probabilityTables, unresolvedGrid,
+                                                               probabilityTableInputs)
 
     temperatures = [float(t) for t in temperatures]
     region = suite.resonances.unresolved
-    energies = purrGrid(region)
-    background, competing = purrInputs(suite, energies, form=_evaluated)
+    energies = unresolvedGrid(region)
+    background, competing = probabilityTableInputs(suite, energies, form=_evaluated)
     if not region.tabulatedWidths.selfShieldingOnly and _mf3HoldsTheResonances(suite):
         # LSSF=0 adds MF3 to the ladders as a background. An MF3 that holds the
         # 0 K reconstruction (LRP=2, a perturbation run's base tape) already
@@ -1268,7 +1268,7 @@ def urrTablesOf(suite, temperatures, *, context=None, workers=None, report=None,
     if report is not None:
         ladders = (f"{options.ladders}" if options.errorTarget is None else
                    f"{options.minimumLadders} to {options.ladders} (error target {options.errorTarget:g})")
-        report.warn(f"URR probability tables computed by kika (PURR's method: {ladders} "
+        report.warn(f"URR probability tables computed by kika (ladder sampling: {ladders} "
                     f"ladders of {options.samples} samples, {options.bins} bands, on "
                     f"{len(energies)} energies); statistically, not bitwise, equal to NJOY PURR's")
         for T, table in tables.items():
@@ -2182,10 +2182,10 @@ def urrTransportXS(work, broadened, temperatures) -> Dict[float, np.ndarray]:
     ``process_endf`` and :func:`urrTablesFor` all take them from here, so their tables
     are the same.
     """
-    from kika.processing.resonances.probability_tables import competitionFlags, purrGrid, purrInputs
+    from kika.processing.resonances.probability_tables import competitionFlags, unresolvedGrid, probabilityTableInputs
 
-    energies = purrGrid(work.resonances.unresolved)
-    _, competing = purrInputs(work, energies, form=_evaluated)
+    energies = unresolvedGrid(work.resonances.unresolved)
+    _, competing = probabilityTableInputs(work, energies, form=_evaluated)
     inelastic, _ = competitionFlags(competing)
     leaves = _leafReactions(work)
     out = {}

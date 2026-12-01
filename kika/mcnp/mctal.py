@@ -15,7 +15,8 @@ The labelled views drop the totals and the unbinned axes:
 
 The layout follows the MCTAL description in the MCNP manuals and the reader in
 LANL's ``mcnptools`` (BSD-3-Clause, Copyright 2022 Triad National Security,
-LLC), which this module and :mod:`kika.mcnp.parse_mctal` port to Python.
+LLC), which this module and :mod:`kika.mcnp.parse_mctal` port to Python
+(see ``NOTICE``).
 """
 
 from __future__ import annotations

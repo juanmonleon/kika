@@ -4,6 +4,10 @@
 
 ### Added
 
+- `HeatmapBuilder(background=...)`: the page colour of a heatmap, its empty cells and its
+  uncertainty strips, so it can sit on the surface it is shown on. A matrix above 20 000 cells
+  is painted as one image: O-16 MF33 with four MTs builds in 2 s instead of 20 s, and Fe-56
+  MF33 as SVG is 253 KB instead of 691 MB.
 - `kika.endf.writers.assemble.energyCovarianceTape(suite, covarianceSuite)`: the MF35 sections
   and the MF5 sections they are relative to, built in memory as `writeEndfTape` writes them, so
   `MF35MT` (bands, `relative_uncertainty`) works on a suite read from GNDS without a tape.
@@ -24,6 +28,12 @@
 
 ### Changed results
 
+- The joint MF31/MF33 check (`joint_not_positive_semidefinite`) runs on the long-range part of
+  each block, LB=8/9 left out. A self block that paired LB=5 with LB=8 and had no sigma(E) was
+  dropped from the joint, and with sigma(E) the short-range variance hid cross blocks that
+  disagree with their self blocks. TENDL files written by TEFAL (LB=5 and LB=6 with the threshold
+  at different energies) now get a defect: TENDL-2026 Ne-20, Ru-100, Sn-116 and Th-227, and
+  ENDF/B-VIII.1 V-51. ENDF/B-VIII.1 F-19 gets a second one. MF40 has the same joint check.
 - MF32 LCOMP=2 (LRF=1-3): the matrix covers ER, GN, GG and, on a fissile nuclide, the fission
   widths, as ENDF-6 §32.2.3.1-2 states, zero uncertainties included. kika counted only the widths
   with a non-zero uncertainty, so sections that follow the format (JEFF-4.0 Tc-98, Re-186m, Pt-191,
@@ -48,6 +58,17 @@
 
 ### Changed
 
+- `NOTICE` names every file translated or copied from NJOY2016, FUDGE, OpenMC and mcnptools,
+  with the routines it comes from and the notice each licence requires; each of those files
+  says so in its header, and the licence page reproduces `NOTICE`. Versions up to 0.5.2
+  shipped code derived from NJOY2016, FUDGE, OpenMC and mcnptools without these notices.
+  No change to results.
+- NJOY's module names (PURR, HEATR, THERMR, ACER…) name NJOY only: kika's own steps are named
+  by what they compute, and reports say "as NJOY's HEATR" where they cite it.
+  `probability_tables.purrGrid` is now `unresolvedGrid` and `purrInputs` is
+  `probabilityTableInputs`.
+- A heatmap's uncertainty strips take the page and ink of its style: in a dark style they were
+  light grey with black labels. Light styles draw as before.
 - MCNP and Serpent cards are written with every number in its shortest exact form and read back
   before they are returned; a card that does not read back raises.
 - The material readers refuse what they used to skip: a nuclide listed twice for the same data

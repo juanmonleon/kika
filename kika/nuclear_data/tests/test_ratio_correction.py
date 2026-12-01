@@ -83,6 +83,66 @@ def test_a_flat_ratio_ramps_back_to_one_outside():
     assert fit(np.array([10.0 - fit.hold(10.0)]))[0] == pytest.approx(1.2)
 
 
+@pytest.mark.parametrize("n_measured", [1, 30])
+def test_the_weights_are_the_smoothed_ratio(n_measured):
+    rng = np.random.default_rng(5)
+    e = np.linspace(10.0, 20.0, n_measured) if n_measured > 1 else np.array([15.0])
+    width = lambda x: np.full(np.size(x), 0.3)                        # noqa: E731
+    values = rng.normal(0.0, 0.05, size=(e.size, 3))
+    errors = np.abs(rng.normal(0.02, 0.005, size=(e.size, 3)))
+    identity = np.array([0.1, -0.2, 0.3])
+    fit = rc.fit_smooth_ratio(e, values, errors, width, identity=identity)
+    lo, hi = fit.support
+    q = np.r_[np.linspace(lo - 1.0, hi + 1.0, 400), e[0], e[-1],
+              e[0] - fit.hold(e[0]), e[-1] + fit.hold(e[-1])]
+    w = fit.weights(q)
+    expected = w @ fit.values + (1.0 - w.sum(1))[:, None] * identity
+    assert np.allclose(fit(q), expected, rtol=0, atol=1e-12)
+
+
+def _mahalanobis_mean(draws, cov):
+    x = draws - draws.mean(0)
+    return float(np.mean(np.einsum("ri,ij,rj->r", x, np.linalg.inv(cov), x)))
+
+
+@pytest.mark.slow
+def test_the_ratio_covariance_is_the_spread_of_noisy_corrections(suite):
+    """Correcting many noisy copies of the same data: the spread of the applied
+    ratio at a few separated energies is the propagated covariance."""
+    v0 = ElasticView.from_suite(suite)
+    sig = forward_sigma(v0, E, SETUP, BINS)
+    err = 0.01 * sig
+    _, rep = rc.correct_cross_section(suite, E, sig, err, SETUP, bins_ev=BINS)
+    q = np.array([2.1e6, 2.5e6, 2.9e6])
+    cov = rep.ratio_covariance(q)
+    rng = np.random.default_rng(11)
+    draws = np.array([
+        rc.correct_cross_section(suite, E, sig + err * rng.normal(size=E.size), err, SETUP,
+                                 bins_ev=BINS, factors=[rep.first.factor])[1].ratio(q)
+        for _ in range(150)])
+    assert np.allclose(draws.std(0, ddof=1) / np.sqrt(np.diag(cov)), 1.0, atol=0.2)
+    assert _mahalanobis_mean(draws, cov) == pytest.approx(q.size, rel=0.25)
+
+
+@pytest.mark.slow
+def test_the_delta_covariance_is_the_spread_of_noisy_corrections(suite):
+    v0 = ElasticView.from_suite(suite)
+    dcs = forward_dcs(v0, E, MU, SETUP, BINS)["dcs"]
+    err = 0.02 * dcs
+    # above the micro-tape's own negative record at 2.414 MeV, which noise can deepen
+    kw = dict(bins_ev=BINS, degree=2, emin_ev=2.45e6)
+    _, rep = rc.correct_angular(suite, E, MU, dcs, err, SETUP, **kw)
+    q = np.array([2.6e6, 2.9e6])
+    cov = rep.delta_covariance(q).reshape(2 * q.size, 2 * q.size)
+    rng = np.random.default_rng(13)
+    draws = np.array([
+        rc.correct_angular(suite, E, MU, dcs + err * rng.normal(size=dcs.shape), err, SETUP,
+                           factors=[rep.iterations[0].factor], **kw)[1].delta(q).ravel()
+        for _ in range(60)])
+    assert np.allclose(draws.std(0, ddof=1) / np.sqrt(np.diag(cov)), 1.0, atol=0.3)
+    assert _mahalanobis_mean(draws, cov) == pytest.approx(cov.shape[0], rel=0.3)
+
+
 def test_the_legendre_sum_is_exact_and_stays_normalised():
     a = np.array([1.0, 0.3])
     delta = np.array([0.05, -0.02, 0.01])

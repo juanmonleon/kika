@@ -105,7 +105,7 @@ PROCESSING_REJECTION_CATEGORIES = {
     "urr-failed": "The probability tables stopped with an internal error.",
     # heating (skipped / rejected)
     "heating-unsupported":
-        "The evaluation lacks data HEATR's method needs for the heating (a fission without MF1/458).",
+        "The evaluation lacks data the heating needs (a fission without MF1/458).",
     "heating-failed": "The heating (KERMA and damage) stopped with an internal error.",
     # write (ProcessingOutputError)
     "hdf5-needs-temperature":

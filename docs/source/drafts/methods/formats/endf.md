@@ -423,6 +423,10 @@ All tests below passed on 2026-10-11 unless marked otherwise.
 
 ## Implementation
 
+- Translated from FUDGE: the MF 32 writer for a covariance read from GNDS
+  (`kika.endf.model_adapter.mf32_from_gnds`, from `toENDF6` and `writeLCOMP2`), the
+  decay-path rules of `kika.endf.model_adapter.decay_sublibrary` (`addDecayMode`) and the
+  interpolation-region rule of `kika.endf.model_adapter.derive.reactions`. The licence page lists them with their notices ({doc}`/license`).
 - `kika/_records.py`: the 11-column field grammar, number parsing and formatting.
 - `kika/endf/read_endf.py`, `kika/endf/parsers/`, `kika/endf/classes/`: the parse layer
   (`parse_mf9_10.py` and `classes/mf9` for MF 9 and MF 10).

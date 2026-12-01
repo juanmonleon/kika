@@ -42,9 +42,10 @@ near-low-rank matrix) and lambda_min of the correlation matrix is inside what
 that rounding can do. A defect also says which LB=5 record is already
 indefinite on its own.
 
-**The joint matrix** -- every reaction of MF31/MF33, and every Legendre
-order of MF34, joined by its cross blocks: self blocks PSD and |rho| <= 1
-everywhere do not make the joint PSD. Only what the cross blocks add is graded.
+**The joint matrix** -- every reaction of MF31/MF33, every state of MF40 and
+every Legendre order of MF34, joined by its cross blocks: self blocks PSD and
+|rho| <= 1 everywhere do not make the joint PSD. Only what the cross blocks add
+is graded, on the long-range part (LB=8/9 left out).
 C9 also brought in what FUDGE's converter checks and kika did not (a non-zero
 last F, MF32 widths and J against MF2, covariances of quantities the tape does
 not give) and the procedures of ENDF-6 §33.3.3 and §34 (LB=8/9 only in self
@@ -1833,59 +1834,74 @@ def _left_out_finding(node: str, block: str, rel_block: bool, rel_row: bool,
         loc, {"node": node, "relative": [rel_block, rel_row, rel_col]}))
 
 
+#: Left out of the joint: diagonal, sized by the group width when processed, and on a
+#: fine union grid large enough to hide inconsistent cross blocks.
+SHORT_RANGE_LB = frozenset({8, 9})
+
+
+def _long_range(good) -> list:
+    return [r for _, r in good if int(r.lb) not in SHORT_RANGE_LB]
+
+
 def _joint33(ctx, mf_number: int, sections, usable, out) -> None:
     """MF31/MF33: every MT of the file joined by its cross blocks."""
-    rel: Dict[int, bool] = {}
-    grids: Dict[int, set] = {}
-    pairs: Dict[Tuple[int, int], Tuple[int, int]] = {}
-    for (mt, mat1, mt1), good in usable.items():
-        if mat1 != 0:
+    blocks = {(mt, mt1): good for (mt, mat1, mt1), good in usable.items()
+              if mat1 == 0 and mt in sections}
+    mat = next(iter(sections.values()))._mat
+    _joint_ni(blocks, lambda m: sections[m], lambda m: m, ctx.xs, lambda m: f"MT{m}",
+              lambda a, b: CovarianceLocation(mat=mat, mf=mf_number, mt=a, mt1=b),
+              CovarianceLocation(mat=mat, mf=mf_number), out)
+
+
+def _joint_ni(blocks, section, mt_of, xs, name, where, joint_loc, out) -> None:
+    """The joint matrix of NI blocks (MF31, MF33, MF40) on their long-range part."""
+    rel: Dict[object, bool] = {}
+    grids: Dict[object, set] = {}
+    pairs: Dict[Tuple[object, object], Tuple[object, object]] = {}
+    for (a, b), good in blocks.items():
+        energies = {e for r in _long_range(good) for g in _grids(r) for e in g}
+        grids.setdefault(a, set()).update(energies)
+        grids.setdefault(b, set()).update(energies)
+        if a != b:
+            key = (min(a, b), max(a, b))
+            if key not in pairs or a < b:
+                pairs[key] = (a, b)
+    selfs: Dict[object, np.ndarray] = {}
+    for n in sorted(grids):
+        if (n, n) not in blocks:
             continue
-        energies = {e for _, r in good for g in _grids(r) for e in g}
-        grids.setdefault(mt, set()).update(energies)
-        grids.setdefault(mt1, set()).update(energies)
-        if mt1 != mt:
-            key = (min(mt, mt1), max(mt, mt1))
-            if key not in pairs or mt < mt1:
-                pairs[key] = (mt, mt1)
-    nodes = sorted(m for m in grids if (m, 0, m) in usable and m in sections)
-    selfs: Dict[int, np.ndarray] = {}
-    for m in nodes:
-        res = _assemble33(sections[m], [r for _, r in usable[(m, 0, m)]], m, m, ctx.xs,
-                          sorted(grids[m]))
+        recs = _long_range(blocks[(n, n)])
+        res = _assemble33(section(n), recs, mt_of(n), mt_of(n), xs, sorted(grids[n])) \
+            if recs else None
         if res is None or res[3]:
             continue
-        selfs[m], rel[m] = res[0], res[2]
-    grid_of = {m: sorted(grids[m]) for m in selfs}
-    cross: Dict[Tuple[int, int], np.ndarray] = {}
+        selfs[n], rel[n] = res[0], res[2]
+    grid_of = {n: sorted(grids[n]) for n in selfs}
+    cross: Dict[Tuple[object, object], np.ndarray] = {}
     dropped = set()
-    for (a, b), (mt, mt1) in sorted(pairs.items()):
+    for (a, b), (r, c) in sorted(pairs.items()):
         if a not in selfs or b not in selfs:
             continue
         union = sorted(set(grid_of[a]) | set(grid_of[b]))
-        res = _assemble33(sections[mt], [r for _, r in usable[(mt, 0, mt1)]], mt, mt1,
-                          ctx.xs, union)
+        recs = _long_range(blocks[(r, c)])
+        res = _assemble33(section(r), recs, mt_of(r), mt_of(c), xs, union) if recs else None
         if res is None or res[3] or res[2] != rel[a] or rel[a] != rel[b]:
             # Leaving a cross block out could make the joint look indefinite; leaving
             # out a whole reaction (a principal submatrix) cannot.
             if res is not None and not res[3] and b not in dropped:
-                mat = sections[mt]._mat
-                _left_out_finding(f"MT{b}", f"MT{mt}xMT{mt1}", res[2], rel[mt], rel[mt1],
-                                  CovarianceLocation(mat=mat, mf=mf_number, mt=mt, mt1=mt1),
-                                  out)
+                _left_out_finding(name(b), f"{name(r)}x{name(c)}", res[2], rel[r], rel[c],
+                                  where(r, c), out)
             dropped.add(b)
             continue
-        block = res[0] if mt == a else res[0].T
+        block = res[0] if r == a else res[0].T
         cross[(a, b)] = _pick(block, union, grid_of[a], grid_of[b])
-    for m in dropped:
-        selfs.pop(m, None)
+    for n in dropped:
+        selfs.pop(n, None)
     cross = {k: v for k, v in cross.items() if k[0] in selfs and k[1] in selfs}
     if not cross:
         return
-    mat = next(iter(sections.values()))._mat
     _joint_psd(sorted(selfs), grid_of, selfs, cross,
-               lambda ms: ", ".join(f"MT{m}" for m in ms),
-               lambda ms: CovarianceLocation(mat=mat, mf=mf_number), out)
+               lambda ns: ", ".join(name(n) for n in ns), lambda ns: joint_loc, out)
 
 
 def _joint34(ctx, sections, usable, out) -> None:

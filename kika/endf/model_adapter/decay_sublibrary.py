@@ -11,6 +11,8 @@ as a ``PoPs`` file whose nuclide's ``nucleus`` carries ``halflife``, ``spin``,
 ``parity`` and ``decayData``; that is what FUDGE's ``ENDF_ITYPE_4`` produces
 and what this module produces too, with FUDGE's names and its decay-path rules
 (``addDecayMode``), so the two files describe the same nuclide the same way.
+The decay-mode tables and ``_decayPath`` are translated from that FUDGE module
+(see ``NOTICE``).
 
 **What GNDS cannot hold, and where it goes.** MT457 states a few numbers no §12
 node carries: each spectrum's normalisation (FD, FC and their uncertainties),

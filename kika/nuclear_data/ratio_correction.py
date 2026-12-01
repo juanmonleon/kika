@@ -132,6 +132,20 @@ def _local_linear(x_eval, h_eval, x, y, w, chunk: int = 4096):
     return out[:, 0] if y.ndim == 1 else out
 
 
+def _local_linear_weights(x_eval, h_eval, x, w) -> np.ndarray:
+    """``(n_eval, n)``: the linear map from ``y`` to :func:`_local_linear`'s result."""
+    x_eval = np.atleast_1d(np.asarray(x_eval, float))
+    h_eval = np.broadcast_to(np.asarray(h_eval, float), x_eval.shape)
+    d = x[None, :] - x_eval[:, None]
+    k = w[None, :] * np.exp(-0.5 * (d / h_eval[:, None]) ** 2)
+    s0, s1, s2 = k.sum(1), (k * d).sum(1), (k * d * d).sum(1)
+    det = s0 * s2 - s1 * s1
+    ok = det > 1e-300 * np.maximum(s0 * s2, 1e-300)
+    linear = k * (s2[:, None] - s1[:, None] * d) / np.where(ok, det, 1.0)[:, None]
+    flat = k / np.maximum(s0, 1e-300)[:, None]
+    return np.where(ok[:, None], linear, flat)
+
+
 def _loo_score(x, y, w, h) -> float:
     """Weighted leave-one-out residual of the local-linear fit at its own nodes."""
     d = x[None, :] - x[:, None]
@@ -150,8 +164,10 @@ class SmoothRatio:
 
     ``energies``/``values``/``errors`` are the raw ratios, ``factor`` the chosen
     kernel width in units of the reading width, ``factors``/``scores`` the
-    cross-validation curve.  Calling it gives the smoothed ratio at any energy,
-    ramped to ``identity`` outside the measured range.
+    cross-validation curve, ``covariances`` the ``(n, k, k)`` covariance of each
+    energy's ``k`` values (``None``: independent, ``errors`` squared).  Calling it
+    gives the smoothed ratio at any energy, ramped to ``identity`` outside the
+    measured range; :meth:`covariance` gives its covariance.
     """
 
     energies: np.ndarray
@@ -162,6 +178,7 @@ class SmoothRatio:
     factors: np.ndarray = field(default_factory=lambda: np.zeros(0))
     scores: np.ndarray = field(default_factory=lambda: np.zeros(0))
     identity: np.ndarray = field(default_factory=lambda: np.ones(1))
+    covariances: Optional[np.ndarray] = None
 
     @property
     def support(self) -> Tuple[float, float]:
@@ -220,6 +237,72 @@ class SmoothRatio:
             out[sel] = (1.0 - t) * val + t * ident
         return out[:, 0] if self.values.ndim == 1 else out
 
+    def weights(self, energies) -> np.ndarray:
+        """The linear map from the raw values to the smoothed ratio.
+
+        Parameters
+        ----------
+        energies : array_like
+            Where the ratio is wanted, in the units of :attr:`energies`.
+
+        Returns
+        -------
+        numpy.ndarray
+            ``(n_eval, n)``: calling the ratio at *energies* gives
+            ``W @ values + (1 - W.sum(1)) * identity`` for every one of its series.
+        """
+        e = np.atleast_1d(np.asarray(energies, float))
+        n = self.energies.size
+        out = np.zeros((e.size, n))
+        lo, hi = float(self.energies[0]), float(self.energies[-1])
+        inside = (e >= lo) & (e <= hi)
+        if n == 1:
+            edge_lo = edge_hi = np.ones(1)
+            out[e == lo] = 1.0
+        else:
+            w = 1.0 / self.errors.reshape(n, -1).mean(1) ** 2
+            if np.any(inside):
+                out[inside] = _local_linear_weights(e[inside], self.kernel_width(e[inside]),
+                                                    self.energies, w)
+            edge_lo, edge_hi = _local_linear_weights(np.array([lo, hi]),
+                                                     self.kernel_width([lo, hi]),
+                                                     self.energies, w)
+        for edge, row, sign in ((lo, edge_lo, -1.0), (hi, edge_hi, 1.0)):
+            hold, ramp = self.hold(edge), self.ramp(edge)
+            past = sign * (e - edge)
+            out[(past > 0) & (past <= hold)] = row
+            sel = (past > hold) & (past < hold + ramp)
+            out[sel] = (1.0 - (past[sel] - hold) / ramp)[:, None] * row
+        return out
+
+    def covariance(self, energies) -> np.ndarray:
+        """Covariance of the smoothed ratio, propagated from the raw values.
+
+        Statistical only, for the kernel width that was chosen: the width is held
+        fixed, the raw values are independent between energies (``covariances``
+        couples the series of one energy), and the smoothing bias is not in it.
+
+        Parameters
+        ----------
+        energies : array_like
+            Where the covariance is wanted, in the units of :attr:`energies`.
+
+        Returns
+        -------
+        numpy.ndarray
+            ``(n_eval, n_eval)`` for one series; ``(n_eval, k, n_eval, k)`` for
+            ``k`` series, indexed ``[energy, series, energy, series]``.
+        """
+        w = self.weights(energies)
+        n = self.energies.size
+        if self.covariances is not None:
+            c = np.asarray(self.covariances, float)
+        else:
+            err = self.errors.reshape(n, -1)
+            c = err[:, :, None] ** 2 * np.eye(err.shape[1])[None]
+        cov = np.einsum("ai,ijm,bi->ajbm", w, c, w)
+        return cov[:, 0, :, 0] if self.values.ndim == 1 else cov
+
 
 def _kernel_width(factor: float, reading_width: Callable, measured: np.ndarray, energies):
     """``factor`` reading widths, but never narrower than the spacing of the measured
@@ -233,22 +316,24 @@ def _kernel_width(factor: float, reading_width: Callable, measured: np.ndarray, 
 
 def fit_smooth_ratio(energies, values, errors, reading_width: Callable, *,
                      min_width: float = 1.0, factors: Optional[Sequence[float]] = None,
-                     identity=None) -> SmoothRatio:
+                     identity=None, covariances=None) -> SmoothRatio:
     """Smooth ``values(energies)`` with the width chosen by leave-one-out CV.
 
     ``reading_width(E)`` is the one-sigma width of a reading at ``E`` (bin through
     resolution); the kernel is never narrower than ``min_width`` FWHM of it, nor
     than the spacing of the measured energies.
     ``values`` may be ``(n, k)``: k series share one kernel, chosen on their sum
-    of scores.
+    of scores.  ``covariances`` (``(n, k, k)``) couples the series of one energy
+    in :meth:`SmoothRatio.covariance`; it does not change the fit.
     """
     e = np.asarray(energies, float)
     order = np.argsort(e)
     e, v, err = e[order], np.asarray(values, float)[order], np.asarray(errors, float)[order]
+    cov = None if covariances is None else np.asarray(covariances, float)[order]
     ident = np.ones(1) if identity is None else np.asarray(identity, float)
     if e.size == 1:
         return SmoothRatio(e, v, err, reading_width, float(min_width * FWHM_PER_SIGMA),
-                           identity=ident)
+                           identity=ident, covariances=cov)
     floor = min_width * FWHM_PER_SIGMA
     cand = (np.geomspace(floor, 30.0 * floor, 25) if factors is None
             else np.array([f for f in factors if f >= floor], float))
@@ -260,7 +345,8 @@ def fit_smooth_ratio(energies, values, errors, reading_width: Callable, *,
                                       _kernel_width(f, reading_width, e, e))
                            for j in range(v2.shape[1])) for f in cand])
     best = float(cand[int(np.argmin(scores))])
-    return SmoothRatio(e, v, err, reading_width, best, cand, scores, identity=ident)
+    return SmoothRatio(e, v, err, reading_width, best, cand, scores, identity=ident,
+                       covariances=cov)
 
 
 def _reading_width(view: ElasticView, setup: ForwardSetup, energies, bins):
@@ -485,6 +571,28 @@ class CrossSectionCorrection:
             return np.ones(np.size(energies))
         return np.atleast_1d(self.iterations[-1](energies))
 
+    def ratio_covariance(self, energies) -> np.ndarray:
+        """Covariance of the applied ratio from the measurement's uncertainties.
+
+        To first order the fixed point depends on the data only through the last
+        fit, so this is that fit's :meth:`SmoothRatio.covariance`: statistical,
+        for the chosen kernel width, without the smoothing bias.
+
+        Parameters
+        ----------
+        energies : array_like
+            Incident energies [eV].
+
+        Returns
+        -------
+        numpy.ndarray
+            ``(n, n)``, dimensionless (the ratio is relative); zero where nothing
+            was applied.
+        """
+        if not self.iterations:
+            return np.zeros((np.size(energies), np.size(energies)))
+        return self.iterations[-1].covariance(energies)
+
 
 @dataclass
 class AngularCorrection:
@@ -519,6 +627,30 @@ class AngularCorrection:
         if not self.iterations:
             return np.zeros((np.size(energies), self.degree))
         return np.atleast_2d(self.iterations[-1](energies))[:, 1:]
+
+    def delta_covariance(self, energies) -> np.ndarray:
+        """Covariance of the applied ``δa_1..δa_L`` from the measurement's uncertainties.
+
+        The per-energy least-squares covariance (level included, then
+        marginalised) carried through the energy smoothing of the last fit:
+        statistical, for the chosen kernel width, without the smoothing bias.
+
+        Parameters
+        ----------
+        energies : array_like
+            Incident energies [eV].
+
+        Returns
+        -------
+        numpy.ndarray
+            ``(n, L, n, L)``, indexed ``[energy, order - 1, energy, order - 1]``,
+            in the units of the distribution's Legendre coefficients; zero where
+            nothing was applied.
+        """
+        n = np.size(energies)
+        if not self.iterations:
+            return np.zeros((n, self.degree, n, self.degree))
+        return self.iterations[-1].covariance(energies)[:, 1:, :, 1:]
 
     def level_factor(self, energies) -> np.ndarray:
         """``1 + λ`` at ``energies`` (applied to σ only with ``from_dcs``)."""
@@ -621,7 +753,7 @@ def _shape_basis(view: ElasticView, mu_lab, setup: ForwardSetup, sigma_avg, degr
 
 def _fit_delta(resid, dy, model, basis):
     """Weighted least squares of ``resid = λ·model + basis @ δa`` at one energy:
-    ``([λ, δa_1…], their errors)``."""
+    ``([λ, δa_1…], their errors, their covariance)``."""
     m = np.isfinite(resid) & np.isfinite(dy) & (dy > 0)
     k = basis.shape[1] + 1
     if m.sum() <= k:
@@ -630,7 +762,7 @@ def _fit_delta(resid, dy, model, basis):
     a = np.column_stack([model[m], basis[m]]) / dy[m, None]
     p, *_ = np.linalg.lstsq(a, resid[m] / dy[m], rcond=None)
     cov = np.linalg.pinv(a.T @ a)
-    return p, np.sqrt(np.diag(cov))
+    return p, np.sqrt(np.diag(cov)), cov
 
 
 def correct_angular(suite, energies_ev, mu_lab, values, errors, setup: ForwardSetup, *,
@@ -692,17 +824,22 @@ def correct_angular(suite, energies_ev, mu_lab, values, errors, setup: ForwardSe
         fits = [_fit_delta(y[i] - model[i], dy[i], model[i], basis[i]) for i in range(e.size)]
         p = np.array([f[0] for f in fits])
         dp = np.array([f[1] for f in fits])
+        cp = np.array([f[2] for f in fits])
         # the whole correction to the original f: the current one plus what the
         # residual still asks for (λ compounds only where it is applied)
         p[:, 1:] += current[:, 1:]
         if level == "from_dcs":
             p[:, 0] = (1.0 + current[:, 0]) * (1.0 + p[:, 0]) - 1.0
+            scale = np.ones((e.size, degree + 1))
+            scale[:, 0] = 1.0 + current[:, 0]
+            cp = cp * scale[:, :, None] * scale[:, None, :]
         if factor is None:
             fit = fit_smooth_ratio(e, p, dp, width, min_width=min_width,
-                                   factors=factors, identity=identity)
+                                   factors=factors, identity=identity, covariances=cp)
             factor = fit.factor
         else:
-            fit = SmoothRatio(*_sorted(e, p, dp), width, factor, identity=identity)
+            es, ps, dps, cps = _sorted(e, p, dp, cp)
+            fit = SmoothRatio(es, ps, dps, width, factor, identity=identity, covariances=cps)
         s = np.atleast_2d(fit(e))
         change = np.einsum("ijl,il->ij", basis0, s[:, 1:] - current[:, 1:])
         if level == "from_dcs":

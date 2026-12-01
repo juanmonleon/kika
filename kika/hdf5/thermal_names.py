@@ -4,6 +4,7 @@
 ``make_ace_thermal`` hands ACER for each table -- the ACE name, the ZAIDs the
 table applies to (ACER's ``iza`` list) and ``nmix``, the number of atom types
 mixed in it. The writer uses it to build the same NJOY deck OpenMC builds.
+OpenMC is MIT-licensed; its notice is in ``NOTICE``.
 """
 from __future__ import annotations
 

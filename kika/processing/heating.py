@@ -1,9 +1,9 @@
-"""KERMA and damage energy from a processed suite (replaces NJOY HEATR).
+"""KERMA and damage energy from a processed suite: energy balance and Lindhard partition.
 
 What OpenMC's files carry as MT301 (heating, photons transported), MT901
 (heating with the photons deposited locally) and MT444 (damage energy), minus
 fission, which the writer adds from MF1/458 as ``from_njoy`` does. The method
-is HEATR's (``heatr.f90``):
+is NJOY HEATR's (``heatr.f90``):
 
 - **energy balance** (MT301): a reaction deposits ``E + Q_M − Σ_n y_n Ē_n −
   Σ_γ y_γ Ē_γ`` -- everything but the neutrons and photons it emits (HEATR's
@@ -57,6 +57,9 @@ distributions of an MF6 section for the damage, kika -- whose processed suite
 keeps only neutrons and photons, as OpenMC's files do -- uses HEATR's own
 fallback for a section without them (the residual's recoil from the neutrons,
 ``capdam`` for absorption), and says so.
+
+:func:`displacementEnergy`, the Lindhard partition and :func:`_absorptionDamage`
+are translated from NJOY2016 (``heatr.f90`` ``df``, ``capdam``; see ``NOTICE``).
 """
 from __future__ import annotations
 
@@ -84,7 +87,7 @@ FISSION_MTS = (18, 19, 20, 21, 38)
 
 HEATR_APPROXIMATIONS = (
     "damage of fission: one isotropic emission from the prompt spectrum in the lab, the "
-    "target's Z and A for the recoil, the fragments not followed (HEATR's tabdam)",
+    "target's Z and A for the recoil, the fragments not followed (NJOY HEATR's tabdam)",
     "damage of particle emission stated by MF3 alone: capdam's single particle at "
     "min(Q + AE/(A+1), Coulomb barrier)",
 )
@@ -2529,8 +2532,8 @@ def _heavyProducts(reaction, evaluation, grid, A, Z, zaTarget, ed, notes, damage
                 notes.append(f"MT{reaction.ENDF_MT}: " + (
                     "two-body residual (LAW=4): its recoil from the particle's angular law" if twoBody
                     else "two-body level: the residual's recoil from the particle's angular law "
-                         "(HEATR's disbar)" if level is not None
-                    else "residual not given; HEATR's one-particle recoil"))
+                         "(NJOY HEATR's disbar)" if level is not None
+                    else "residual not given; NJOY HEATR's one-particle recoil"))
     return (deposit, damage) if found else None
 
 
@@ -2639,12 +2642,12 @@ def _neutronResidualDamage(mt, neutrons, grid, A, Z, ed, notes=None):
     else:
         form, _, y = particles[0]
         particles = [(form, 1.0, np.where(y > 0, 1.0, 0.0))]
-        how, ar = "neutron yield not whole; HEATR's one-particle recoil (mass A)", A
+        how, ar = "neutron yield not whole; NJOY HEATR's one-particle recoil (mass A)", A
     try:
         damage = _independentRecoilDamage(particles, grid, A, Z, Z, ar, ed)
     except NotImplementedError as exc:
         if notes is not None:
-            notes.append(f"MT{mt}: no residual recoil ({exc}); HEATR's tabdam instead")
+            notes.append(f"MT{mt}: no residual recoil ({exc}); NJOY HEATR's tabdam instead")
         return _emissionDamage(neutrons[0][1], grid, A, Z, ed)
     if notes is not None:
         notes.append(f"MT{mt}: {how}")
@@ -3571,9 +3574,9 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     #: (mt, sigma, live, damage function, shared key) of every damage term.
     passes: List[tuple] = []
     notes: List[str] = [f"heating by kika (energy balance on the Monte Carlo tables; "
-                        f"damage with ed = {ed:g} eV)"] + [f"as HEATR: {a}" for a in HEATR_APPROXIMATIONS]
+                        f"damage with ed = {ed:g} eV)"] + [f"as NJOY HEATR: {a}" for a in HEATR_APPROXIMATIONS]
     for mt in sorted(auxiliaryFissions):
-        notes.append(f"MT{mt}: auxiliary fission Q accepted; MF1/458 retains authority for released energy, as HEATR")
+        notes.append(f"MT{mt}: auxiliary fission Q accepted; MF1/458 retains authority for released energy, as NJOY HEATR")
     if evaluation is not None:
         _prefetchHeavy(_heavyJobs(suite, evaluation, set(sigma), A, zaTarget or 1000 * Z), _energyThreads.get())
     for reaction in suite.reactions:
@@ -3590,7 +3593,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             if mt <= 100 or _statedInMF6(evaluation, mt):
                 Qbal = float(qa[mt])
             else:
-                notes.append(f"MT{mt}: scalar qa does not change this absorption balance, as HEATR")
+                notes.append(f"MT{mt}: scalar qa does not change this absorption balance, as NJOY HEATR")
         if mt in qa or mt in qbar:
             notes.append(f"MT{mt}: user auxiliary Q ({'qbar' if mt in qbar else 'qa'})")
         # HEATR disbar initialises its threshold from evaluated Q before
@@ -3628,7 +3631,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             # it deposits what the charged particles and recoils carry.
             if heavy is None:
                 notes.append("MT5: no charged particles or recoils with distributions; "
-                             "its deposit is left at zero, as HEATR leaves it")
+                             "its deposit is left at zero, as NJOY HEATR leaves it")
             # ``deposit`` is with the photons in, as everywhere else.
             deposit = (heavy[0] if heavy is not None else np.zeros(len(grid))) + gammas
         twoBodyCapture = None
@@ -3657,12 +3660,12 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                 # 22.4 keV: KERMA 16 % below NJOY's, which went through gheat).
                 carried = carried + grid / (A + 1.0)
                 notes.append("MT102: compound recoil E/(A+1) added to the MF6 photon kicks; "
-                             "HEATR's tabsq6 leaves it out")
+                             "NJOY HEATR's tabsq6 leaves it out")
             twoBodyCapture = _twoBodyCapture(photons, evaluation, grid, A)
             if twoBodyCapture is not None:
                 carried = twoBodyCapture
                 notes.append("MT102: explicit two-body primary photon; compound recoil "
-                             "plus fixed photon kick as HEATR hgam102")
+                             "plus fixed photon kick as NJOY HEATR hgam102")
         else:
             carried = deposit - gammas
         live = s > 0
@@ -3717,7 +3720,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             if upper is None and mf6 and len(neutrons)==1:
                 upper = _generatedMF6Recoil(evaluation,mt,neutrons[0][1],grid,k)
                 if upper is not None:
-                    notes.append(f"MT{mt}: MT443 uses HEATR's generated one-particle MF6 recoil approximation")
+                    notes.append(f"MT{mt}: MT443 uses NJOY HEATR's generated one-particle MF6 recoil approximation")
             if upper is not None:
                 kinematicUpper[mt] = upper
     # Fission's damage: HEATR's conbar gives a fission the recoil of one

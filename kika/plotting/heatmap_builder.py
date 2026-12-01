@@ -21,6 +21,50 @@ from .plot_data import (
 )
 from ._backend_utils import _configure_figure_interactivity
 
+#: Up to this many cells a heatmap is drawn cell by cell, so SVG and PDF keep
+#: them as vectors; above it, as one image (a mesh of millions of cells takes
+#: minutes and gigabytes to draw, and hundreds of MB as SVG).
+_VECTOR_CELLS_MAX = 20_000
+
+
+def _paint_values(M):
+    """``M`` as float32 when that changes no colour: half the memory to paint."""
+    data = np.ma.getdata(M)
+    finite = np.abs(data[np.isfinite(data)])
+    nonzero = finite[finite > 0]
+    if nonzero.size and (nonzero.max() > 1e37 or nonzero.min() < 1e-30):
+        return M
+    return np.ma.asarray(M).astype(np.float32)
+
+
+def _labels_that_fit(labels: Dict[float, str], decades: Dict[float, Tuple[int, float]],
+                     min_gap: float) -> Dict[float, str]:
+    """``labels`` thinned so no two are closer than ``min_gap`` (data units).
+
+    In a block whose decades are too close for every label, every k-th decade
+    keeps its label (k the same for the whole block, so 1e-04, 1e+00, 1e+04
+    and not a ragged pick); then, across blocks, a label too close to the one
+    before it is dropped, as where one block's 1e+08 meets the next one's 1e-05.
+    """
+    kept: Dict[float, str] = {}
+    last = None
+    for pos in sorted(labels):
+        if pos in decades:
+            decade, per_decade = decades[pos]
+            stride = max(1, int(np.ceil(min_gap / per_decade))) if per_decade > 0 else 1
+            if decade % stride:
+                continue
+        if last is not None and pos - last < min_gap:
+            continue
+        kept[pos] = labels[pos]
+        last = pos
+    return kept
+
+
+def _lay_out(fig) -> None:
+    """Settle the layout without painting: the matrix is painted once, on save."""
+    fig.get_figure(root=True).draw_without_rendering()
+
 
 class HeatmapBuilder(PlotBuilder):
     """
@@ -73,6 +117,7 @@ class HeatmapBuilder(PlotBuilder):
         font_family: Optional[str] = None,
         notebook_mode: Optional[bool] = None,
         interactive: Optional[bool] = None,
+        background: Optional[str] = None,
     ):
         """
         Initialize the HeatmapBuilder.
@@ -98,6 +143,9 @@ class HeatmapBuilder(PlotBuilder):
             Force notebook mode (auto-detected if None)
         interactive : bool, optional
             Force interactive mode (auto-detected if None)
+        background : str, optional
+            Page colour in place of the style's, for a heatmap shown on a
+            surface of that colour; cells with no data are drawn just off it.
         """
         super().__init__(
             style=style,
@@ -119,6 +167,7 @@ class HeatmapBuilder(PlotBuilder):
         self._heatmap_block_label_fontsize: Optional[float] = None
         self._heatmap_colorbar_fontsize: Optional[float] = None
         self._heatmap_colorbar_tick_fontsize: Optional[float] = None
+        self._background: Optional[str] = background
 
     def _is_multi_block(self, heatmap_data: 'HeatmapPlotData') -> bool:
         """
@@ -929,6 +978,10 @@ class HeatmapBuilder(PlotBuilder):
         """
         return self.style_spec
 
+    def _page_color(self, key: str) -> Any:
+        """The style's ``key`` face colour, or the requested background."""
+        return self._background or self.heatmap_style().rc_value(key)
+
     def _masked_cell_color(self) -> str:
         """The colour of a cell with no data: just off the page, never a hole in it.
 
@@ -938,10 +991,21 @@ class HeatmapBuilder(PlotBuilder):
         not part of the colour map — in either direction.
         """
         style = self.heatmap_style()
-        background = mpl.colors.to_rgb(style.rc_value('axes.facecolor', 'white'))
+        background = mpl.colors.to_rgb(self._background or style.rc_value('axes.facecolor', 'white'))
         ink = mpl.colors.to_rgb(style.rc_value('text.color', 'black'))
         blended = tuple(b + (i - b) * 0.08 for b, i in zip(background, ink))
         return mpl.colors.to_hex(blended)
+
+    def _strip_colors(self) -> Tuple[str, str, str]:
+        """Background, rule and label colours of the uncertainty strips, from the style's page and ink."""
+        style = self.heatmap_style()
+        background = mpl.colors.to_rgb(self._background or style.rc_value('axes.facecolor', 'white'))
+        ink = mpl.colors.to_rgb(style.rc_value('text.color', 'black'))
+
+        def towards_ink(fraction: float) -> str:
+            return mpl.colors.to_hex(tuple(b + (i - b) * fraction for b, i in zip(background, ink)))
+
+        return towards_ink(0.04), towards_ink(0.56), mpl.colors.to_hex(ink)
 
     def _heatmap_rc(self) -> Dict[str, Any]:
         """rcParams for a heatmap: fixed sizes on the style's page, in the style's type."""
@@ -966,9 +1030,9 @@ class HeatmapBuilder(PlotBuilder):
             'lines.linewidth': 2.2,
             'lines.markersize': 7,
             'axes.grid': False,
-            'axes.facecolor': style.rc_value('axes.facecolor'),
-            'figure.facecolor': style.rc_value('figure.facecolor'),
-            'savefig.facecolor': style.rc_value('figure.facecolor'),
+            'axes.facecolor': self._page_color('axes.facecolor'),
+            'figure.facecolor': self._page_color('figure.facecolor'),
+            'savefig.facecolor': self._page_color('figure.facecolor'),
             'axes.edgecolor': style.rc_value('axes.edgecolor'),
             'axes.labelcolor': style.rc_value('axes.labelcolor'),
             'text.color': style.rc_value('text.color'),
@@ -1162,8 +1226,12 @@ class HeatmapBuilder(PlotBuilder):
         plot_y_edges = cropped_y_edges if use_cropped_data and cropped_y_edges is not None else getattr(heatmap_data, "y_edges", None)
 
         if plot_x_edges is not None and plot_y_edges is not None:
-            X, Y = np.meshgrid(plot_x_edges, plot_y_edges)
-            im = ax_heatmap.pcolormesh(X, Y, M, cmap=cmap, norm=norm, shading="flat")
+            if np.size(M) <= _VECTOR_CELLS_MAX:
+                X, Y = np.meshgrid(plot_x_edges, plot_y_edges)
+                im = ax_heatmap.pcolormesh(X, Y, M, cmap=cmap, norm=norm, shading="flat")
+            else:
+                im = ax_heatmap.pcolorfast(np.asarray(plot_x_edges), np.asarray(plot_y_edges),
+                                           _paint_values(M), cmap=cmap, norm=norm)
 
             # Always use full extent of (cropped) data
             x_limits = (plot_x_edges[0], plot_x_edges[-1])
@@ -1296,7 +1364,7 @@ class HeatmapBuilder(PlotBuilder):
 
         # Draw pending block labels NOW (after layout is finalized)
         if pending_block_labels is not None and self._heatmap_show_block_labels:
-            fig.canvas.draw()  # Ensure layout is updated
+            _lay_out(fig)
             self._add_block_labels_figure_fixed(
                 fig, ax_heatmap,
                 pending_block_labels.get('centers'),
@@ -1313,7 +1381,7 @@ class HeatmapBuilder(PlotBuilder):
 
         # Add colorbar if enabled
         if self._heatmap_show_colorbar:
-            fig.canvas.draw()
+            _lay_out(fig)
             heatmap_pos = ax_heatmap.get_position()
             cbar_ax = fig.add_axes([
                 heatmap_pos.x1 + 0.10,
@@ -1708,6 +1776,8 @@ class HeatmapBuilder(PlotBuilder):
         all_minor_y_positions = []
         tick_labels_x = {}
         tick_labels_y = {}
+        decades_x: Dict[float, Tuple[int, float]] = {}
+        decades_y: Dict[float, Tuple[int, float]] = {}
 
         sorted_keys = sorted(block_ranges.keys())
 
@@ -1769,11 +1839,13 @@ class HeatmapBuilder(PlotBuilder):
                         if is_visible_x and coord_start_x <= pos <= coord_end_x and e_x_lo <= e <= e_x_hi:
                             all_major_x_positions.append(pos)
                             tick_labels_x[pos] = f'1e{decade:+03d}'
-                        
+                            decades_x[pos] = (decade, coord_span_full / log_span)
+
                         # Add to y-axis if in visible coord range AND within energy limits
                         if is_visible_y and coord_start_y <= pos <= coord_end_y and e_y_lo <= e <= e_y_hi:
                             all_major_y_positions.append(pos)
                             tick_labels_y[pos] = f'1e{decade:+03d}'
+                            decades_y[pos] = (decade, coord_span_full / log_span)
 
                 for decade in range(decade_min, decade_max + 1):
                     for mult in [2, 3, 4, 5, 6, 7, 8, 9]:
@@ -1824,6 +1896,17 @@ class HeatmapBuilder(PlotBuilder):
                     if is_visible_y and coord_start_y <= pos <= coord_end_y and e_y_lo <= e <= e_y_hi:
                         all_major_y_positions.append(pos)
                         tick_labels_y[pos] = label
+
+        # Labels that would overlap are left blank; their tick marks stay.
+        points_per_inch = 72.0 / ax.get_figure(root=True).dpi
+        width_pt = max(ax.bbox.width * points_per_inch, 1.0)
+        height_pt = max(ax.bbox.height * points_per_inch, 1.0)
+        # The top labels are turned 30 degrees: neighbours clear each other at
+        # twice the text height apart.
+        tick_labels_x = _labels_that_fit(
+            tick_labels_x, decades_x, 2.6 * tick_fontsize * abs(xlim[1] - xlim[0]) / width_pt)
+        tick_labels_y = _labels_that_fit(
+            tick_labels_y, decades_y, 1.4 * tick_fontsize * abs(ylim[1] - ylim[0]) / height_pt)
 
         # Set up top axis
         ax_top.set_xlim(xlim)
@@ -2172,8 +2255,7 @@ class HeatmapBuilder(PlotBuilder):
         if not uncertainty_data:
             return
 
-        background_color = "#F5F5F5"
-        tick_grey = "#707070"
+        background_color, tick_grey, label_color = self._strip_colors()
 
         def _nice_ylim_and_step(max_val: float) -> tuple:
             if not np.isfinite(max_val) or max_val <= 0:
@@ -2313,7 +2395,7 @@ class HeatmapBuilder(PlotBuilder):
                         _draw_xgrid_inside(ax_u, raw_grid, heatmap_data.scale, (0.0, xs_local[-1]))
 
                     if i == 0:
-                        ax_u.set_ylabel('Unc. (%)', fontsize=10, color='black')
+                        ax_u.set_ylabel('Unc. (%)', fontsize=10, color=label_color)
 
                     for side in ('left', 'right', 'top', 'bottom'):
                         ax_u.spines[side].set_visible(False)
@@ -2434,7 +2516,7 @@ class HeatmapBuilder(PlotBuilder):
                         _draw_xgrid_inside(ax_unc, energy_grid, heatmap_data.scale, (xs_edges[0], xs_edges[-1]))
 
                 if i == 0:
-                    ax_unc.set_ylabel('Unc. (%)', fontsize=10, color='black')
+                    ax_unc.set_ylabel('Unc. (%)', fontsize=10, color=label_color)
 
                 for side in ('left', 'right', 'top', 'bottom'):
                     ax_unc.spines[side].set_visible(False)
@@ -2460,8 +2542,7 @@ class HeatmapBuilder(PlotBuilder):
         if not uncertainty_data or cropped_energy_grid is None:
             return
 
-        background_color = "#F5F5F5"
-        tick_grey = "#707070"
+        background_color, tick_grey, label_color = self._strip_colors()
 
         def _nice_ylim_and_step(max_val: float) -> tuple:
             if not np.isfinite(max_val) or max_val <= 0:
@@ -2646,7 +2727,7 @@ class HeatmapBuilder(PlotBuilder):
                 if first_grid is not None:
                     _draw_xgrid_inside(ax_u, first_grid, scale, (x_min_global, x_max_global))
 
-            ax_u.set_ylabel('Unc. (%)', fontsize=10, color='black')
+            ax_u.set_ylabel('Unc. (%)', fontsize=10, color=label_color)
 
             for side in ('left', 'right', 'top', 'bottom'):
                 ax_u.spines[side].set_visible(False)
@@ -2723,7 +2804,7 @@ class HeatmapBuilder(PlotBuilder):
                     _draw_xgrid_inside(ax_u, block_energy_grid, scale, (xs_local[0], xs_local[-1]))
 
                 if i == 0:
-                    ax_u.set_ylabel('Unc. (%)', fontsize=10, color='black')
+                    ax_u.set_ylabel('Unc. (%)', fontsize=10, color=label_color)
 
                 for side in ('left', 'right', 'top', 'bottom'):
                     ax_u.spines[side].set_visible(False)

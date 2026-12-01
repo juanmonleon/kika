@@ -146,6 +146,7 @@ names it.
 | `gnds` | `NNNN/<stem>_NNNN.gnds.xml`: the evaluated form and the realisation, each under its label | |
 | `ace` | `NNNN/ace/`, one ACE file per temperature, with its xsdir line; through NJOY, NJOY's files under `NNNN/njoy/` | `ace=AceOptions(...)`, and NJOY unless `engine="kika"` |
 | `hdf5` | `NNNN/hdf5/<nuclide>.h5`, every temperature in one file, with its `cross_sections.xml` | `hdf5=HDF5Options(...)` |
+| `g4ndl` | `NNNN/g4ndl/`, a whole G4NDL library: the base library with the nuclide's elastic files (0 K σ and MF4 Legendre series) replaced by the realisation's | `g4ndl=G4NDLOptions(baseLibrary=...)`, and a request that moves MT2 only |
 
 ```python
 run = perturbFromModel("Fe56.endf", {33: None}, 2, seed=1, outputDir="run3",
