@@ -4,6 +4,13 @@
 
 ### Added
 
+- `kika.g4ndl.write_overlay`, `prepare_workspace`, `apply_overlay`, `reset_workspace` and
+  `applied_overlay`: an isotope's files for a base G4NDL library, kept as a set with a manifest of
+  hashes, and a working copy of the base (one per concurrent Geant4 job) switched between such
+  sets. Applying depends only on the copy and the set: it first puts back what earlier sets
+  replaced, so an apply cut short by a killed process does no harm, and it refuses a copy whose
+  files are not the set's base. Plain files and `os.replace` only: the same on Windows, Linux
+  and macOS.
 - `kika.sampling.mf4_positivity.project_mf4_rows`: the positivity projection of many Legendre
   series of one length at once; the model route projects every negative series of a
   realisation through it.
@@ -27,6 +34,11 @@
 
 ### Changed results
 
+- The `g4ndl` emitter of `perturbFromModel` writes each sample as the nuclide's elastic files
+  for the base (`kika.g4ndl.write_overlay`) and no longer a whole library: about 2 s per sample
+  instead of 15-30 s, no hard links (NTFS allows 1024 per file) and no same-volume requirement.
+  `RunResult.paths("g4ndl")` gives the overlays, and `samples[i]["files"]["g4ndl"]` holds
+  `"overlay"` instead of `"library"`. `G4NDLOptions.share` is removed.
 - Angular positivity of a perturbed Legendre series is checked over the whole of [-1, 1]
   (`kika.sampling.mf4_positivity.legendre_minimum`: the ends and the roots of the
   derivative), not on 101 cosines, and the projection adds the low minima to its

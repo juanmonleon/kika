@@ -26,6 +26,21 @@ Replacing an isotope
 
 .. autoclass:: PatchResult
 
+Many realisations of one isotope
+--------------------------------
+
+.. autofunction:: write_overlay
+
+.. autoclass:: OverlayResult
+
+.. autofunction:: prepare_workspace
+
+.. autofunction:: apply_overlay
+
+.. autofunction:: reset_workspace
+
+.. autofunction:: applied_overlay
+
 Summaries of a suite
 --------------------
 

@@ -262,6 +262,114 @@ def _subdirsOf(processes) -> List[str]:
     return out
 
 
+def _encode(suite, wanted, *, crossSectionLabel, angularLabel, targetMass, header) -> dict:
+    """``{subdirectory: record}`` of every file the chosen processes write for the isotope."""
+    from kika.g4ndl.capture import CaptureMF6Record, encodeCapture
+    from kika.g4ndl.encode import encodeElastic
+    from kika.g4ndl.fission_model import encodeFission
+    from kika.g4ndl.inelastic_encode import encodeInelastic
+
+    encoded = {}
+    if "elastic" in wanted:
+        cs, fs, _ = encodeElastic(suite, crossSectionLabel=crossSectionLabel,
+                                  angularLabel=angularLabel, targetMass=targetMass,
+                                  header=header)
+        encoded["Elastic/CrossSection"] = cs
+        encoded["Elastic/FS"] = fs
+    if "inelastic" in wanted:
+        total, files, _ = encodeInelastic(suite, header=header, targetMass=targetMass)
+        if total is not None:
+            encoded["Inelastic/CrossSection"] = total
+        for ch, record in files.items():
+            encoded[f"Inelastic/{ch}"] = record
+    if "capture" in wanted:
+        cs, fs, _ = encodeCapture(suite, header=header, targetMass=targetMass)
+        encoded["Capture/CrossSection"] = cs
+        if fs is not None:
+            encoded["Capture/FSMF6" if isinstance(fs, CaptureMF6Record)
+                    else "Capture/FS"] = fs
+    if "fission" in wanted:
+        cs, fs, chances, ff, _ = encodeFission(suite, header=header, targetMass=targetMass)
+        encoded["Fission/CrossSection"] = cs
+        if fs is not None:
+            encoded["Fission/FS"] = fs
+        for chance, record in chances.items():
+            encoded[f"Fission/{chance}"] = record
+        if ff is not None:
+            encoded["Fission/FF"] = ff
+    return encoded
+
+
+def _plan(baseLib, base: Path, suite, wanted, encoded, compressed):
+    """Where the isotope's files are in the base and what replaces them.
+
+    Returns the key, ``{subdirectory: base file or None}``, the variant to
+    write, the element name of the base's file names, the base files that
+    are not copied (both variants of the isotope's file in each subdirectory)
+    and ``{written path: base path it replaces or None}``.
+    """
+    from kika.g4ndl.encode import targetKey
+    from kika.g4ndl.names import file_name
+
+    key = targetKey(suite)
+    located = {}
+    for sub in _subdirsOf(wanted):
+        try:
+            located[sub] = baseLib.locate(key, sub)
+        except IsotopeNotFoundError:
+            located[sub] = None
+    found = [f for f in located.values() if f is not None]
+    if compressed is None:
+        compressed = found[0].compressed if found else True
+    elementName = found[0].elementName if found else None
+    stem = file_name(key)
+    if elementName is not None:
+        stem = stem.rsplit("_", 1)[0] + "_" + elementName
+
+    # The isotope's files (both variants) are neither copied nor linked: they are
+    # written fresh. Overwriting a copy would fail on a read-only base file, and
+    # making a hard link writable would make the base writable with it.
+    skip = {f"{sub}/{stem}{suffix}" for sub in located for suffix in ("", ".z")}
+    skip |= {f"{sub}/{f.path.name}" for sub, f in located.items() if f is not None}
+    written = {f"{sub}/{stem}{'.z' if compressed else ''}":
+               (located[sub].path.relative_to(base).as_posix() if located[sub] else None)
+               for sub in encoded}
+    return key, located, compressed, elementName, skip, written
+
+
+def _readBack(check, key, encoded) -> list:
+    """The differences between each encoded record and what *check* reads for the isotope."""
+    from kika.g4ndl.capture import finalStateDifferences
+    from kika.g4ndl.encode import recordDifferences
+    from kika.g4ndl.fission import fissionDifferences
+    from kika.g4ndl.inelastic_format import inelasticDifferences
+
+    diffs = []
+    for sub, record in encoded.items():
+        if sub == "Elastic/CrossSection":
+            diffs += recordDifferences(record, check.crossSection(key))
+        elif sub == "Elastic/FS":
+            diffs += recordDifferences(record, check.elasticFinalState(key))
+        elif sub == "Inelastic/CrossSection":
+            diffs += recordDifferences(record, check.inelasticCrossSection(key))
+        elif sub == "Capture/CrossSection":
+            diffs += recordDifferences(record, check.captureCrossSection(key))
+        elif sub.startswith("Capture/"):
+            diffs += finalStateDifferences(record, check.captureFinalState(key))
+        elif sub == "Fission/CrossSection":
+            diffs += recordDifferences(record, check.fissionCrossSection(key))
+        elif sub == "Fission/FS":
+            diffs += fissionDifferences(record, check.fissionFinalState(key))
+        elif sub == "Fission/FF":
+            diffs += fissionDifferences(record, check.fragmentYields(key))
+        elif sub.startswith("Fission/"):
+            diffs += fissionDifferences(record, check.chanceFission(key, sub.split("/")[1]))
+        else:
+            diffs += inelasticDifferences(record, check.inelasticFinalState(
+                key, sub.split("/")[1]))
+    return diffs
+
+
 def patch_isotope(base_library, suite, output_library, *,
                   processes: Optional[Sequence[str]] = None, gammas=(),
                   compressed: Optional[bool] = None, share: str = "copy",
@@ -365,14 +473,8 @@ def patch_isotope(base_library, suite, output_library, *,
         interpolation, or a cross-section axis that declares a unit other than
         eV or b).
     """
-    from kika.g4ndl.encode import (encodeElastic, recordDifferences, suiteProcesses,
-                                   targetKey, writeSuite)
-    from kika.g4ndl.capture import CaptureMF6Record, encodeCapture, finalStateDifferences
-    from kika.g4ndl.fission import fissionDifferences
-    from kika.g4ndl.fission_model import encodeFission
-    from kika.g4ndl.inelastic_encode import encodeInelastic
+    from kika.g4ndl.encode import suiteProcesses, writeSuite
     from kika.g4ndl.inelastic_format import formatGammas, inelasticDifferences
-    from kika.g4ndl.names import file_name
 
     if share not in _SHARE_MODES:
         raise ValueError(f"share must be one of {_SHARE_MODES}, got {share!r}")
@@ -395,57 +497,10 @@ def patch_isotope(base_library, suite, output_library, *,
                                   f"only replaces a library it wrote itself")
 
     # Encode and check before copying a gigabyte: a refusal costs nothing.
-    encoded = {}
-    if "elastic" in wanted:
-        cs, fs, _ = encodeElastic(suite, crossSectionLabel=crossSectionLabel,
-                                  angularLabel=angularLabel, targetMass=targetMass,
-                                  header=header)
-        encoded["Elastic/CrossSection"] = cs
-        encoded["Elastic/FS"] = fs
-    if "inelastic" in wanted:
-        total, files, _ = encodeInelastic(suite, header=header, targetMass=targetMass)
-        if total is not None:
-            encoded["Inelastic/CrossSection"] = total
-        for ch, record in files.items():
-            encoded[f"Inelastic/{ch}"] = record
-    if "capture" in wanted:
-        cs, fs, _ = encodeCapture(suite, header=header, targetMass=targetMass)
-        encoded["Capture/CrossSection"] = cs
-        if fs is not None:
-            encoded["Capture/FSMF6" if isinstance(fs, CaptureMF6Record)
-                    else "Capture/FS"] = fs
-    if "fission" in wanted:
-        cs, fs, chances, ff, _ = encodeFission(suite, header=header, targetMass=targetMass)
-        encoded["Fission/CrossSection"] = cs
-        if fs is not None:
-            encoded["Fission/FS"] = fs
-        for chance, record in chances.items():
-            encoded[f"Fission/{chance}"] = record
-        if ff is not None:
-            encoded["Fission/FF"] = ff
-    key = targetKey(suite)
-    located = {}
-    for sub in _subdirsOf(wanted):
-        try:
-            located[sub] = baseLib.locate(key, sub)
-        except IsotopeNotFoundError:
-            located[sub] = None
-    found = [f for f in located.values() if f is not None]
-    if compressed is None:
-        compressed = found[0].compressed if found else True
-    elementName = found[0].elementName if found else None
-    stem = file_name(key)
-    if elementName is not None:
-        stem = stem.rsplit("_", 1)[0] + "_" + elementName
-
-    # The isotope's files (both variants) are neither copied nor linked: they are
-    # written fresh. Overwriting a copy would fail on a read-only base file, and
-    # making a hard link writable would make the base writable with it.
-    skip = {f"{sub}/{stem}{suffix}" for sub in located for suffix in ("", ".z")}
-    skip |= {f"{sub}/{f.path.name}" for sub, f in located.items() if f is not None}
-    written = {f"{sub}/{stem}{'.z' if compressed else ''}":
-               (located[sub].path.relative_to(base).as_posix() if located[sub] else None)
-               for sub in encoded}
+    encoded = _encode(suite, wanted, crossSectionLabel=crossSectionLabel,
+                      angularLabel=angularLabel, targetMass=targetMass, header=header)
+    key, located, compressed, elementName, skip, written = _plan(
+        baseLib, base, suite, wanted, encoded, compressed)
     gammaFiles = {}
     for g in gammas or ():
         rel = f"{GAMMAS_DIR}/z{int(g.Z)}.a{int(g.A)}"
@@ -483,29 +538,7 @@ def patch_isotope(base_library, suite, output_library, *,
 
         # The written isotope must read back to what was encoded.
         check = G4NDLLibrary(tmp)
-        diffs = []
-        for sub, record in encoded.items():
-            if sub == "Elastic/CrossSection":
-                diffs += recordDifferences(record, check.crossSection(key))
-            elif sub == "Elastic/FS":
-                diffs += recordDifferences(record, check.elasticFinalState(key))
-            elif sub == "Inelastic/CrossSection":
-                diffs += recordDifferences(record, check.inelasticCrossSection(key))
-            elif sub == "Capture/CrossSection":
-                diffs += recordDifferences(record, check.captureCrossSection(key))
-            elif sub.startswith("Capture/"):
-                diffs += finalStateDifferences(record, check.captureFinalState(key))
-            elif sub == "Fission/CrossSection":
-                diffs += recordDifferences(record, check.fissionCrossSection(key))
-            elif sub == "Fission/FS":
-                diffs += fissionDifferences(record, check.fissionFinalState(key))
-            elif sub == "Fission/FF":
-                diffs += fissionDifferences(record, check.fragmentYields(key))
-            elif sub.startswith("Fission/"):
-                diffs += fissionDifferences(record, check.chanceFission(key, sub.split("/")[1]))
-            else:
-                diffs += inelasticDifferences(record, check.inelasticFinalState(
-                    key, sub.split("/")[1]))
+        diffs = _readBack(check, key, encoded)
         for rel, g in gammaFiles.items():
             diffs += inelasticDifferences(g, check.gammas(g.Z, g.A))
         if diffs:

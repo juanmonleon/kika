@@ -31,8 +31,8 @@ everything else survives verbatim (the MF1/MT451 directory is rebuilt). ``endf-t
 model, which can hold less than the tape: whatever the decoder kept only as
 declared bytes (MF1/460, MF8-10) and the covariance a realisation does not
 restate. ``g4ndl`` writes the elastic channel alone, from the 0 K reconstructed
-cross section, into a copy of a base G4NDL library; what the draw moves in
-other reactions stays on the model, with a warning.
+cross section, as the nuclide's files for a base G4NDL library; what the draw
+moves in other reactions stays on the model, with a warning.
 """
 from __future__ import annotations
 
@@ -98,11 +98,13 @@ __all__ = ["perturbFromModel", "RunResult", "EMITTERS", "TAPE_EMITTERS", "AceOpt
 #:     cross sections scaled by it in processSuite, LSSF=0). Needs an
 #:     :class:`HDF5Options`.
 #: ``"g4ndl"``
-#:     A whole G4NDL library per sample under ``NNNN/g4ndl/``, for Geant4's
-#:     ``G4NEUTRONHPDATA``: a copy of a base library (hard links by default)
-#:     whose elastic files of the nuclide (``Elastic/CrossSection`` and
-#:     ``Elastic/FS``) are the realisation's, written by
-#:     :func:`kika.g4ndl.patch_isotope`, with its ``kika_manifest.json``. The
+#:     The nuclide's elastic files of the realisation (``Elastic/CrossSection``
+#:     and ``Elastic/FS``) under ``NNNN/g4ndl/``, laid out as in a library, with
+#:     a ``kika_manifest.json`` that names the base G4NDL library and the hashes
+#:     of the base files they replace (:func:`kika.g4ndl.write_overlay`).
+#:     Geant4 reads them from a working copy of the base, made once per
+#:     concurrent job (:func:`kika.g4ndl.prepare_workspace`) and switched to a
+#:     sample by :func:`kika.g4ndl.apply_overlay`. The
 #:     cross section is the 0 K pointwise one (Geant4 broadens it itself), so a
 #:     tape with a resonance region is always reconstructed for this emitter,
 #:     also when the request moves no cross section; with
@@ -191,12 +193,8 @@ class G4NDLOptions:
     Attributes
     ----------
     baseLibrary : str
-        The G4NDL root every sample is a copy of (what ``G4NEUTRONHPDATA`` points
-        at). Read only: kika never writes into it.
-    share : str
-        ``"hardlink"`` (default) links every file the sample does not change to
-        the base, so a sample costs two files and not a whole library; both trees
-        must then be on one volume. ``"copy"`` copies them.
+        The G4NDL root the samples are for (what ``G4NEUTRONHPDATA`` points at).
+        Read only: kika never writes into it.
     compressed : bool or None
         ``True`` writes ``.z``, ``False`` plain text, ``None`` the variant the base
         uses for the nuclide (``.z`` when the base does not have it).
@@ -207,7 +205,6 @@ class G4NDLOptions:
     """
 
     baseLibrary: str
-    share: str = "hardlink"
     compressed: Optional[bool] = None
     header: Optional[str] = "keep"
 
@@ -217,13 +214,10 @@ class G4NDLOptions:
         Raises
         ------
         ValueError
-            If ``baseLibrary`` is not a directory or ``share`` is neither
-            ``"hardlink"`` nor ``"copy"``.
+            If ``baseLibrary`` is not a directory.
         """
         if not Path(self.baseLibrary).is_dir():
             raise ValueError(f"G4NDLOptions.baseLibrary {self.baseLibrary} is not a directory")
-        if self.share not in ("hardlink", "copy"):
-            raise ValueError(f"G4NDLOptions.share must be 'hardlink' or 'copy', got {self.share!r}")
 
 
 @dataclass(frozen=True)
@@ -407,8 +401,8 @@ class RunResult:
         temperature that failed has no path, and the key is absent when all
         failed); a dict with ``"h5"`` (path), ``"cross_sections"`` (path, present
         only with a ``baseLibrary``) and ``"report"`` (the summary string of the
-        conversion report) for ``"hdf5"``; a dict with ``"library"`` (the
-        sample's G4NDL root), ``"manifest"`` (its ``kika_manifest.json``) and
+        conversion report) for ``"hdf5"``; a dict with ``"overlay"`` (the
+        sample's nuclide files), ``"manifest"`` (its ``kika_manifest.json``) and
         ``"report"`` (the summary string of the conversion report) for
         ``"g4ndl"``; and a path for ``"perturbation-set"``
         when ``writeSets`` was on. An ``"ace"`` run
@@ -555,7 +549,7 @@ class RunResult:
         not aligned with ``samples`` (see :meth:`aceFailures`). For ``"hdf5"`` it is
         each sample's ``.h5`` file; the overlay ``cross_sections.xml`` and the
         report summary stay on ``samples[i]["files"]["hdf5"]``. For ``"g4ndl"`` it
-        is each sample's library root.
+        is each sample's overlay directory (:func:`kika.g4ndl.apply_overlay`).
 
         Parameters
         ----------
@@ -578,7 +572,7 @@ class RunResult:
             if value is None:
                 continue
             if isinstance(value, dict):
-                value = value["h5"] if "h5" in value else value["library"]
+                value = value["h5"] if "h5" in value else value["overlay"]
             out.extend(value if isinstance(value, list) else [value])
         return out
 
@@ -2901,9 +2895,9 @@ def _emitHdf5(suite, pset, sampleDir: Path, ctx, log, number: int) -> Dict[str, 
 
 
 def _emitG4ndl(suite, pset, sampleDir: Path, ctx) -> Dict[str, Any]:
-    """One sample as a whole G4NDL library. See :data:`EMITTERS`."""
+    """One sample as the nuclide's elastic files for the base library. See :data:`EMITTERS`."""
     from kika.g4ndl.decode import ELASTIC_MT
-    from kika.g4ndl.patch import patch_isotope
+    from kika.g4ndl.overlay import write_overlay
     from kika.nuclear_data.model import EVAL_LABEL
 
     options = ctx.g4ndl
@@ -2911,12 +2905,11 @@ def _emitG4ndl(suite, pset, sampleDir: Path, ctx) -> Dict[str, Any]:
     neutron = elastic.outputChannel.products.byPid("n")[0]
     crossSection = pset.label if pset.label in elastic.crossSection.keys() else EVAL_LABEL
     angular = pset.label if pset.label in neutron.distribution.keys() else EVAL_LABEL
-    result = patch_isotope(options.baseLibrary, suite, sampleDir / "g4ndl",
+    result = write_overlay(options.baseLibrary, suite, sampleDir / "g4ndl",
                            processes=("elastic",), compressed=options.compressed,
-                           share=options.share, overwrite=True,
-                           crossSectionLabel=crossSection, angularLabel=angular,
-                           header=options.header)
-    return {"library": result.output, "manifest": result.manifest,
+                           overwrite=True, crossSectionLabel=crossSection,
+                           angularLabel=angular, header=options.header)
+    return {"overlay": result.output, "manifest": result.manifest,
             "report": result.report.summary()}
 
 
@@ -3092,7 +3085,7 @@ def _processSample(number: int, drawn: Mapping[Hashable, np.ndarray],
         if "g4ndl" in ctx.formats:
             with log.timed("emitted", "g4ndl", subject="g4ndl", sample=number) as info:
                 files["g4ndl"] = _emitG4ndl(suite, pset, sampleDir, ctx)
-                info["path"] = str(files["g4ndl"]["library"])
+                info["path"] = str(files["g4ndl"]["overlay"])
         if ctx.writeSets:
             files["perturbation-set"] = pset.write(
                 sampleDir / "perturbation.json")
@@ -3277,7 +3270,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                                                    reconstruction (its inputs)
         <outputDir>/NNNN/hdf5/<nuclide>.h5         hdf5
         <outputDir>/NNNN/cross_sections.xml        hdf5 with a base library
-        <outputDir>/NNNN/g4ndl/                    g4ndl (a whole library)
+        <outputDir>/NNNN/g4ndl/                    g4ndl (the nuclide's files)
         <outputDir>/NNNN/perturbation.json         with writeSets
         <outputDir>/factors.parquet                with writeFactors
         <outputDir>/conditioning_plan.json         unless conditioningPlan=False

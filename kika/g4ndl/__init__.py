@@ -25,8 +25,10 @@ and the fission (the level schemes below excepted).
   ``kika.g4ndl.fission_model``).
 
 The entry points are ``kika.read(root, format="g4ndl", target=...)``,
-``kika.write(suite, root, format="g4ndl")``, and :func:`patch_isotope` (or
-:func:`patch_elastic`) to replace one isotope in a copy of a whole library. A
+``kika.write(suite, root, format="g4ndl")``, :func:`patch_isotope` (or
+:func:`patch_elastic`) to replace one isotope in a copy of a whole library, and
+:func:`write_overlay` with :func:`apply_overlay` to keep many realisations of one
+isotope as its files only and switch a working copy between them. A
 library that also holds ``ThermalScattering`` is read *partially*, and the
 conversion report says so.
 
@@ -39,12 +41,15 @@ from kika.g4ndl.exceptions import (
 )
 from kika.g4ndl.library import G4NDLLibrary, open
 from kika.g4ndl.names import IsotopeKey
+from kika.g4ndl.overlay import (OverlayResult, applied_overlay, apply_overlay,
+                                prepare_workspace, reset_workspace, write_overlay)
 from kika.g4ndl.patch import PatchResult, patch_elastic, patch_isotope
 from kika.g4ndl.tables import (
     angularBulk, angularMTs, crossSections, fissionSummary, inelasticTotal, isotopeSummary,
 )
 
 __all__ = ["G4NDLError", "G4NDLFormatError", "G4NDLLibrary", "G4NDLUnsupportedError",
-           "IsotopeKey", "IsotopeNotFoundError", "PatchResult", "angularBulk", "angularMTs",
-           "crossSections", "fissionSummary", "inelasticTotal",
-           "isotopeSummary", "open", "patch_elastic", "patch_isotope"]
+           "IsotopeKey", "IsotopeNotFoundError", "OverlayResult", "PatchResult", "angularBulk",
+           "angularMTs", "applied_overlay", "apply_overlay", "crossSections", "fissionSummary",
+           "inelasticTotal", "isotopeSummary", "open", "patch_elastic", "patch_isotope",
+           "prepare_workspace", "reset_workspace", "write_overlay"]
