@@ -906,7 +906,7 @@ def _fit_defect(r, fixed_part, gsig, sigma_nodes, start: ModelDefect, bounds):
 
 def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSetup, *,
                    prior: ElasticPrior, bins_ev: Optional[Sequence[Tuple[float, float]]] = None,
-                   systematics: Sequence[np.ndarray] = (),
+                   systematics: Sequence[np.ndarray] = (), data_covariance=None,
                    sigma_nodes_ev=None, legendre_nodes_ev=None,
                    legendre_emin_ev: Optional[float] = None, legendre_emax_ev: Optional[float] = None,
                    legendre_spacing_ev: float = 1.0e5, max_order: Optional[int] = None,
@@ -937,6 +937,10 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
     systematics : sequence of array_like
         Fully correlated components, each ``(n_E, n_mu)`` [b/sr]: the data
         covariance gains ``u u^T`` for each.
+    data_covariance : array_like, optional
+        ``(n_E * n_mu, n_E * n_mu)`` covariance [b²/sr²] added to the data's, rows and
+        columns ordered energy-major like ``values.ravel()``: what the model cannot
+        follow and is marginalised, such as structure finer than the coefficient nodes.
     sigma_nodes_ev, legendre_nodes_ev : array_like, optional
         Node grids [eV].  By default the cross section has a node at every row
         energy, and the coefficients one every *legendre_spacing_ev* from
@@ -999,6 +1003,11 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
     for u in systematics:
         u = np.asarray(u, float).reshape(e.size, mus.size).ravel()[mask]
         v_full = v_full + np.outer(u, u)
+    if data_covariance is not None:
+        extra = np.asarray(data_covariance, float)
+        if extra.shape != (y.size, y.size):
+            raise ValueError(f"data_covariance has shape {extra.shape}, expected {(y.size, y.size)}")
+        v_full = v_full + extra[np.ix_(mask, mask)]
 
     base = copy.deepcopy(suite)
     label = _rc._cross_section_label(base, cross_section_label)
