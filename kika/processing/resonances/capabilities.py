@@ -11,7 +11,6 @@ REJECTION_CATEGORIES = (
     "already-reconstructed",      # LRP=2: MF3 already holds resonance contributions
     "conversion-not-clean",       # the conversion to the model lost cross-section data
     "context-missing",            # no target mass or spin declared for the resonances
-    "inconsistent-target-spin",   # the resonance regions state different target spins
     "missing-resonance-regions",  # backgrounds or LRP=1 without usable resonance regions
     "incomplete-reactions",
     "domain-not-covered",         # modeled cross sections do not span the evaluated domain
