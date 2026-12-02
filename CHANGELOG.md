@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.3 (2026-12-01)
 
 ### Added
 
@@ -60,7 +60,7 @@
 
 - `NOTICE` names every file translated or copied from NJOY2016, FUDGE, OpenMC and mcnptools,
   with the routines it comes from and the notice each licence requires; each of those files
-  says so in its header, and the licence page reproduces `NOTICE`. Versions up to 0.5.2
+  says so in its header, and the licence page reproduces `NOTICE`. Versions up to 0.5.1
   shipped code derived from NJOY2016, FUDGE, OpenMC and mcnptools without these notices.
   No change to results.
 - NJOY's module names (PURR, HEATR, THERMR, ACER…) name NJOY only: kika's own steps are named

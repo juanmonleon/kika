@@ -14,6 +14,7 @@ import pytest
 
 import kika
 from kika.endf.dcs import TofResolution
+from kika.endf.writers import elastic_adjustment as eat
 from kika.nuclear_data import elastic_adjustment as ea
 from kika.nuclear_data.forward import ElasticView, ForwardSetup, forward_dcs
 
@@ -265,7 +266,7 @@ def test_the_adjusted_tape_carries_the_posterior(suite, tmp_path):
     new, rep = _small_adjustment(suite)
     sig_edges = np.linspace(2.0e6, 3.0e6, 6)
     leg_edges = np.linspace(2.5e6, 3.0e6, 3)
-    out = ea.write_adjusted_tape(rep, suite, FE56, FE56, tmp_path / "post.endf", prior=_prior(),
+    out = eat.write_adjusted_tape(rep, suite, FE56, FE56, tmp_path / "post.endf", prior=_prior(),
                                  sigma_edges=sig_edges, legendre_edges=leg_edges)
     s, _ = decodeReactionSuite(read_endf(str(out)))
     x, y, _ = s.reactions[2].crossSection["eval"].toEndfRegions()
@@ -311,7 +312,7 @@ def test_the_adjusted_tape_mf34_keeps_the_orders_it_did_not_correct(suite, tmp_p
     # every order and group correlated (0.5), so a lost cross term shows
     p.legendre_relative = 0.1 ** 2 * (0.5 + 0.5 * np.eye(12))
     leg_edges = np.linspace(2.5e6, 3.0e6, 3)
-    out = ea.write_adjusted_tape(rep, suite, FE56, FE56, tmp_path / "post.endf", prior=p,
+    out = eat.write_adjusted_tape(rep, suite, FE56, FE56, tmp_path / "post.endf", prior=p,
                                  sigma_edges=np.linspace(2.0e6, 3.0e6, 6),
                                  legendre_edges=leg_edges)
     cov, _ = decodeCovarianceSuite(read_endf(str(out)))
@@ -351,7 +352,7 @@ def test_the_extended_low_node_stays_positive():
 
 
 def test_the_merged_grid_has_no_edges_endf_would_write_as_one():
-    e = ea._merged_edges([1.0e6, 2.6e6, 4.0e6], [2.2e6, 2.6e6 * (1 + 1e-10), 2.0e6 * (1 + 1e-7),
+    e = eat._merged_edges([1.0e6, 2.6e6, 4.0e6], [2.2e6, 2.6e6 * (1 + 1e-10), 2.0e6 * (1 + 1e-7),
                                                   2.8e6], 2.0e6, 3.0e6)
     assert np.array_equal(e, [1.0e6, 2.0e6, 2.2e6, 2.6e6, 2.8e6, 3.0e6, 4.0e6])
 
