@@ -200,24 +200,24 @@ def _small_adjustment(suite):
                              fit_model_defect=False)
 
 
-def test_a_data_covariance_enters_like_the_systematic_it_equals(suite):
-    truth = _truth(suite, _x_true())
-    dcs_t = forward_dcs(ElasticView.from_suite(truth), E, MU, SETUP, BINS)["dcs"]
-    err = 0.02 * dcs_t
-    data = dcs_t + err * np.random.default_rng(5).standard_normal(dcs_t.shape)
-    u = 0.03 * dcs_t * (MU[None, :] > 0)
-    kw = dict(prior=_prior(), bins_ev=BINS, sigma_nodes_ev=SIGMA_NODES, legendre_nodes_ev=LEG_NODES,
-              max_order=MAX_ORDER, model_defect=ea.ModelDefect(0.03, 0.1, 0.2, 3e5, 0.15),
-              fit_model_defect=False)
-    _, a = ea.adjust_elastic(suite, E, MU, data, err, SETUP, systematics=[u], **kw)
-    _, b = ea.adjust_elastic(suite, E, MU, data, err, SETUP,
-                             data_covariance=np.outer(u.ravel(), u.ravel()), **kw)
-    assert np.array_equal(a.mean, b.mean)
-    assert np.array_equal(a.covariance, b.covariance)
-    with pytest.raises(ValueError, match="data_covariance"):
-        ea.adjust_elastic(suite, E, MU, data, err, SETUP, data_covariance=np.eye(3), **kw)
-
-
+def test_a_data_covariance_enters_like_the_systematic_it_equals(suite):
+    truth = _truth(suite, _x_true())
+    dcs_t = forward_dcs(ElasticView.from_suite(truth), E, MU, SETUP, BINS)["dcs"]
+    err = 0.02 * dcs_t
+    data = dcs_t + err * np.random.default_rng(5).standard_normal(dcs_t.shape)
+    u = 0.03 * dcs_t * (MU[None, :] > 0)
+    kw = dict(prior=_prior(), bins_ev=BINS, sigma_nodes_ev=SIGMA_NODES, legendre_nodes_ev=LEG_NODES,
+              max_order=MAX_ORDER, model_defect=ea.ModelDefect(0.03, 0.1, 0.2, 3e5, 0.15),
+              fit_model_defect=False)
+    _, a = ea.adjust_elastic(suite, E, MU, data, err, SETUP, systematics=[u], **kw)
+    _, b = ea.adjust_elastic(suite, E, MU, data, err, SETUP,
+                             data_covariance=np.outer(u.ravel(), u.ravel()), **kw)
+    assert np.array_equal(a.mean, b.mean)
+    assert np.array_equal(a.covariance, b.covariance)
+    with pytest.raises(ValueError, match="data_covariance"):
+        ea.adjust_elastic(suite, E, MU, data, err, SETUP, data_covariance=np.eye(3), **kw)
+
+
 def test_apply_reproduces_the_corrected_suite_and_any_draw(suite):
     new, rep = _small_adjustment(suite)
     again = rep.apply(suite)
