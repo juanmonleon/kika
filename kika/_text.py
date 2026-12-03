@@ -53,7 +53,11 @@ def sniff_csv(text: str, max_rows: int = 20) -> tuple[str, int] | None:
     if len(rows) < 2 or rows[0].lstrip().startswith(("{", "[")):
         return None
     for delimiter in CSV_DELIMITERS:
-        widths = {len(r) for r in csv.reader(io.StringIO("\n".join(rows)), delimiter=delimiter)}
+        try:
+            widths = {len(r) for r in csv.reader(io.StringIO("\n".join(rows)), delimiter=delimiter)}
+        except csv.Error:
+            # A field over csv's 128 KiB limit: this delimiter leaves a wide row unsplit.
+            continue
         if len(widths) == 1 and widths.pop() >= 2:
             return delimiter, comments
     return None

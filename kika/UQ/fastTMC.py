@@ -239,7 +239,6 @@ def _single_tally_analysis(
         y, sig, n_bootstrap, random_seed, verbose
     )
     
-    # Print summary (always show warning if unreliable, other details only if verbose)
     _print_summary(mean_tally, pct_obs, pct_stat, pct_nuc, is_reliable, 
                   stat_to_obs_ratio, reliability_threshold, verbose)
     
@@ -432,7 +431,8 @@ def _print_summary(mean_tally: float, pct_obs: float, pct_stat: float, pct_nuc: 
                   is_reliable: bool, stat_to_obs_ratio: float, 
                   reliability_threshold: float, verbose: bool):
     """Print formatted summary of FTMC results."""
-    # ALWAYS show the result - user-friendly and concise
+    if not verbose:
+        return
     if is_reliable:
         print(f"OK - Use Nuclear Data uncertainty ({pct_nuc:.2f}%)")
     else:
@@ -440,14 +440,12 @@ def _print_summary(mean_tally: float, pct_obs: float, pct_stat: float, pct_nuc: 
         print(f"           Statistical uncertainty is {stat_to_obs_ratio*100:.0f}% of observed (threshold: <{reliability_threshold*100:.0f}%)")
         print(f"           -> Reduce statistical uncertainty from your results or use observed uncertainty")
     
-    # Detailed breakdown only if verbose
-    if verbose:
-        print(f"\n  Details:")
-        print(f"    Mean tally value         : {mean_tally:.5e}")
-        print(f"    Observed uncertainty     : {pct_obs:.2f}%")
-        print(f"    Statistical component    : {pct_stat:.2f}%")
-        print(f"    Nuclear-data component   : {pct_nuc:.2f}%")
-        print(f"    Statistical/Observed ratio: {stat_to_obs_ratio*100:.1f}%")
+    print(f"\n  Details:")
+    print(f"    Mean tally value         : {mean_tally:.5e}")
+    print(f"    Observed uncertainty     : {pct_obs:.2f}%")
+    print(f"    Statistical component    : {pct_stat:.2f}%")
+    print(f"    Nuclear-data component   : {pct_nuc:.2f}%")
+    print(f"    Statistical/Observed ratio: {stat_to_obs_ratio*100:.1f}%")
 
 
 # Cap on the number of (replicate x sample) floats held in memory at once by
