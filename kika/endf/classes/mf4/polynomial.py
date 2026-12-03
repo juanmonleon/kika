@@ -8,6 +8,30 @@ from ....endf.utils import (
 )
 
 
+def legendre_row_at(energies, rows, interpolation, energy: float) -> List[float]:
+    """``[a_1, ..., a_NL]`` at ``energy`` by the section's (NBT, INT) laws; ``[]`` outside its grid.
+
+    A grid energy returns its own row. Between two grid energies the row is as
+    long as the longer of the two, the missing orders of the shorter being zero.
+    """
+    grid = np.asarray(energies, dtype=float)
+    energy = float(energy)
+    if grid.size == 0 or not grid[0] <= energy <= grid[-1]:
+        return []
+    exact = np.flatnonzero(grid == energy)
+    if exact.size:
+        return list(rows[int(exact[-1])])
+    hi = int(np.searchsorted(grid, energy))
+    order = max(len(rows[hi - 1]), len(rows[hi]))
+    table = np.zeros((grid.size, order))
+    for i, row in enumerate(rows):
+        n = min(len(row), order)
+        table[i, :n] = row[:n]
+    laws = interpolation or [(grid.size, 2)]
+    return [float(interpolate_1d_endf(grid, table[:, l], laws, np.array([energy]))[0])
+            for l in range(order)]
+
+
 @dataclass
 class MF4MTLegendre(MF4MT):
     """
@@ -60,21 +84,8 @@ class MF4MTLegendre(MF4MT):
         return self._legendre_coeffs
     
     def get_coefficients_at_energy(self, energy: float) -> List[float]:
-        """
-        Get Legendre coefficients at a specific energy.
-        
-        Args:
-            energy: Energy point to retrieve coefficients for
-            
-        Returns:
-            List of Legendre coefficients at that energy
-        """
-        # Find the index of this energy in the grid
-        try:
-            index = self._energies.index(energy)
-            return self._legendre_coeffs[index]
-        except (ValueError, IndexError):
-            return []
+        """``[a_1, ..., a_NL]`` at ``energy``, interpolated by the section's laws; ``[]`` outside its grid."""
+        return legendre_row_at(self._energies, self._legendre_coeffs, self._interpolation, energy)
     
     def get_coefficients_dict(self) -> Dict[float, List[float]]:
         """
