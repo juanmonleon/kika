@@ -92,8 +92,10 @@ def mtr_repr(self) -> str:
                     if mt_count <= 8:
                         mt_values = [str(int(mt)) for mt in mt_list]
                         mt_str += f" (MT: {', '.join(mt_values)})"
+                    names = self.particle_names
+                    particle = names[i] if i < len(names) else f"particle type {i+1}"
                     info_table += "{:<{width1}} {:<{width2}}\n".format(
-                        f"  Particle Type {i+1}", mt_str, width1=property_col_width, width2=value_col_width)
+                        f"  {particle}", mt_str, width1=property_col_width, width2=value_col_width)
     else:
         info_table += "{:<{width1}} {:<{width2}}\n".format(
             "Particle Production (MTRH)", "Not available", width1=property_col_width, width2=value_col_width)

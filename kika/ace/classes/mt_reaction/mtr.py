@@ -10,7 +10,8 @@ class ReactionMTData:
     photon_production: np.ndarray = field(default_factory=lambda: np.empty(0))  # MTRP Block - photon production MT numbers
     particle_production: List[np.ndarray] = field(default_factory=list)  # MTRH Block - particle production MT numbers
     secondary_neutron_mt: np.ndarray = field(default_factory=lambda: np.empty(0))  # MT numbers for reactions with secondary neutrons
-    
+    particle_names: List[str] = field(default_factory=list)  # aligned with particle_production, from the PTYPE block
+
     @property
     def has_neutron_mt_data(self) -> bool:
         """Check if neutron reaction MT numbers are available."""
