@@ -61,6 +61,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -1070,6 +1071,100 @@ PATHS: Dict[str, Dict[str, Optional[str]]] = {
         "parquet":    "/share_snc/snc/JuanMonleon/chi2/chi2_data_predictive_bspline_v6_y5s_perorder_m2_c3_lvdp_lh_re_exact_corr.parquet",
         "report_dir": "/share_snc/snc/JuanMonleon/CHI_Figures/chi2_predictive",
         "title":      "χ² — cinta B-spline v6 y5s _re, plegado exacto y modos referidos al modelo, EXFOR CORREGIDA (C15)",
+        "systematic_block_col": None,
+    },
+    # ── 14-oct: B16/C16 — la cinta _re con la parte estadistica H^-1 (no el sandwich); marco de B15/C15 ──
+    "predictive_bspline_v6_y5s_perorder_hinv_m2_c3_lvdp_lh_re_exact": {
+        "parquet":    "/share_snc/snc/JuanMonleon/chi2/chi2_data_predictive_bspline_v6_y5s_perorder_hinv_m2_c3_lvdp_lh_re_exact.parquet",
+        "report_dir": "/share_snc/snc/JuanMonleon/CHI_Figures/chi2_predictive",
+        "title":      "χ² — cinta B-spline v6 y5s _re con la estadística H⁻¹, plegado exacto y modos referidos al modelo (B16)",
+        "systematic_block_col": None,
+    },
+    # ── 15-oct: B16X — la cinta de B16 con el precompute de Sigma_eval por congruencia A J A^T
+    # (eval_covariance.build_eval_cov_congruence) y BLAS a 8 hilos. Puerta: chi^2 por experimento
+    # igual a B16 a ~1e-8 (no bit a bit: otro orden de suma, ~1e-16 antes del float32).
+    "predictive_bspline_v6_y5s_perorder_hinv_m2_c3_lvdp_lh_re_exact_x": {
+        "parquet":    "/share_snc/snc/JuanMonleon/chi2/chi2_data_predictive_bspline_v6_y5s_perorder_hinv_m2_c3_lvdp_lh_re_exact_x.parquet",
+        "report_dir": "/share_snc/snc/JuanMonleon/CHI_Figures/chi2_predictive",
+        "title":      "χ² — B16 con Σ_eval por congruencia A J Aᵀ (puerta de equivalencia, B16X)",
+        "systematic_block_col": None,
+    },
+    "predictive_bspline_v6_y5s_perorder_hinv_m2_c3_lvdp_lh_re_exact_corr": {
+        "parquet":    "/share_snc/snc/JuanMonleon/chi2/chi2_data_predictive_bspline_v6_y5s_perorder_hinv_m2_c3_lvdp_lh_re_exact_corr.parquet",
+        "report_dir": "/share_snc/snc/JuanMonleon/CHI_Figures/chi2_predictive",
+        "title":      "χ² — cinta B-spline v6 y5s _re con la estadística H⁻¹, plegado exacto, EXFOR CORREGIDA (C16)",
+        "systematic_block_col": None,
+    },
+    # ── 15-oct: C16X — el gemelo corregido de B16X (congruencia, BLAS a 8 hilos): el mapa de celdas y
+    # la comprobación de la banda sobre la base CORREGIDA, que es la que se lee para la covarianza.
+    "predictive_bspline_v6_y5s_perorder_hinv_m2_c3_lvdp_lh_re_exact_corr_x": {
+        "parquet":    "/share_snc/snc/JuanMonleon/chi2/chi2_data_predictive_bspline_v6_y5s_perorder_hinv_m2_c3_lvdp_lh_re_exact_corr_x.parquet",
+        "report_dir": "/share_snc/snc/JuanMonleon/CHI_Figures/chi2_predictive",
+        "title":      "χ² — C16 con Σ_eval por congruencia A J Aᵀ, EXFOR CORREGIDA (C16X)",
+        "systematic_block_col": None,
+    },
+    # ── 15-oct: C17H / C17Z — la cinta de C16X con el 1σ de variant_kinney y cierjacks_additive_vs_mult
+    # ×0,5 y ×0 (W16_TERM_SCALE; MF4 idéntica). Se leen contra C16X: la comprobación de la banda dice
+    # que la de C16X sobre-declara ×3-6 en todas las celdas.
+    # ── 16-oct: D18U — la cinta _hinv con las mallas ALINEADAS y el margen de banda por grupo
+    # (W16_COMMON_MESH=1, W16_BAND_MARGIN=per_group; run_p44_umesh.sh): banda de la cinta / exacta x1,15 de
+    # mediana contra x1,92, 0,0 % de celdas sub-declaradas contra 2,6 %. EXFOR corregida con la duda de las
+    # correcciones como modos del dato (KIKA_DATA_MODES). Se lee contra D16X.
+    # ── 16-oct: E19H / E19U — las dos candidatas FINALES con la DCS central >= 0 (positividad como
+    # restriccion del ajuste penalizado, w16_write_tape.positivity_constrained): E19H = mallas por orden
+    # (la de hoy), E19U = mallas alineadas + margen por grupo. EXFOR corregida + modos del dato x1.
+    # ── 16-oct (noche): F20 — la evaluacion FINAL: manifiesto de Cierjacks corregido (cola 3,06-3,0635 MeV con su
+    # 7,13 %), cadena de pasadas rehecha (_e5s), covarianza exacta en la malla de 5 keV (sin colapso, suelo 1e-6),
+    # DCS >= 0. EXFOR corregida + modos del dato x1 (w18c_v6_e5s). Se lee contra E19U.
+    # ── 16-oct (noche): F21 — F20 con el margen LOCAL por bin de 5 keV (W16_UNI_MARGIN=1): ningun nodo sub-declara.
+    # ── 16-oct (noche): F22 — F21 con la penalizacion x1000 por encima de 3,07 MeV (W_HI_PEN, cadena _e5h,
+    # revision_metrica §18.1): sin sorteos con DCS < 0 y banda por nodo 3-10 % alli. Se lee contra F21.
+    "predictive_bspline_final_hi_corr_x": {
+        "parquet":    "/share_snc/snc/JuanMonleon/chi2/chi2_data_predictive_bspline_final_hi_corr_x.parquet",
+        "report_dir": "/share_snc/snc/JuanMonleon/CHI_Figures/chi2_predictive",
+        "title":      "χ² — evaluacion final con penalizacion x1000 por encima de 3,07 MeV, EXFOR CORREGIDA con modos del dato (F22)",
+        "systematic_block_col": None,
+    },
+    "predictive_bspline_final_lm_corr_x": {
+        "parquet":    "/share_snc/snc/JuanMonleon/chi2/chi2_data_predictive_bspline_final_lm_corr_x.parquet",
+        "report_dir": "/share_snc/snc/JuanMonleon/CHI_Figures/chi2_predictive",
+        "title":      "χ² — evaluacion final con margen local por bin, EXFOR CORREGIDA con modos del dato (F21)",
+        "systematic_block_col": None,
+    },
+    "predictive_bspline_final_2026_10_16_corr_x": {
+        "parquet":    "/share_snc/snc/JuanMonleon/chi2/chi2_data_predictive_bspline_final_2026_10_16_corr_x.parquet",
+        "report_dir": "/share_snc/snc/JuanMonleon/CHI_Figures/chi2_predictive",
+        "title":      "χ² — evaluacion B-spline FINAL (16-oct): covarianza exacta en 5 keV, DCS >= 0, manifiesto corregido; EXFOR CORREGIDA con modos del dato (F20)",
+        "systematic_block_col": None,
+    },
+    "predictive_bspline_v6_y5s_hinv_pos_corr_x": {
+        "parquet":    "/share_snc/snc/JuanMonleon/chi2/chi2_data_predictive_bspline_v6_y5s_hinv_pos_corr_x.parquet",
+        "report_dir": "/share_snc/snc/JuanMonleon/CHI_Figures/chi2_predictive",
+        "title":      "χ² — candidata final, mallas por orden, DCS >= 0, EXFOR CORREGIDA con modos del dato (E19H)",
+        "systematic_block_col": None,
+    },
+    "predictive_bspline_v6_y5s_umesh_pos_corr_x": {
+        "parquet":    "/share_snc/snc/JuanMonleon/chi2/chi2_data_predictive_bspline_v6_y5s_umesh_pos_corr_x.parquet",
+        "report_dir": "/share_snc/snc/JuanMonleon/CHI_Figures/chi2_predictive",
+        "title":      "χ² — candidata final, mallas alineadas + margen por grupo, DCS >= 0, EXFOR CORREGIDA con modos del dato (E19U)",
+        "systematic_block_col": None,
+    },
+    "predictive_bspline_v6_y5s_perorder_hinv_umesh_bmg_corr_x": {
+        "parquet":    "/share_snc/snc/JuanMonleon/chi2/chi2_data_predictive_bspline_v6_y5s_perorder_hinv_umesh_bmg_corr_x.parquet",
+        "report_dir": "/share_snc/snc/JuanMonleon/CHI_Figures/chi2_predictive",
+        "title":      "χ² — cinta _hinv con mallas alineadas y margen por grupo, EXFOR CORREGIDA con modos del dato (D18U)",
+        "systematic_block_col": None,
+    },
+    "predictive_bspline_v6_y5s_perorder_hinv_m2_c3_lvdp_lh_re_ts05_corr": {
+        "parquet":    "/share_snc/snc/JuanMonleon/chi2/chi2_data_predictive_bspline_v6_y5s_perorder_hinv_m2_c3_lvdp_lh_re_ts05_corr.parquet",
+        "report_dir": "/share_snc/snc/JuanMonleon/CHI_Figures/chi2_predictive",
+        "title":      "χ² — C16X con variant_kinney y cierjacks_additive_vs_mult a 0,5σ, EXFOR CORREGIDA (C17H)",
+        "systematic_block_col": None,
+    },
+    "predictive_bspline_v6_y5s_perorder_hinv_m2_c3_lvdp_lh_re_ts0_corr": {
+        "parquet":    "/share_snc/snc/JuanMonleon/chi2/chi2_data_predictive_bspline_v6_y5s_perorder_hinv_m2_c3_lvdp_lh_re_ts0_corr.parquet",
+        "report_dir": "/share_snc/snc/JuanMonleon/CHI_Figures/chi2_predictive",
+        "title":      "χ² — C16X sin variant_kinney ni cierjacks_additive_vs_mult, EXFOR CORREGIDA (C17Z)",
         "systematic_block_col": None,
     },
     # ── RUN 97: una malla por orden Legendre (roadmap §10.8) ────────────────
@@ -2292,19 +2387,187 @@ def run_subset_primary_detail(
     return summary
 
 
+# ── Conditional chi^2 map per (energy band x angle band) cell (15-oct) ──────
+#
+# Where the evaluation disagrees with the data, not just how much. For each (library,
+# experiment) the cell score is the chi^2 of the cell's residuals CONDITIONED on the rest of
+# the experiment, under the V4 covariance, with the experiment's normalisation profiled out
+# (flat prior) -- chi2_metrics.conditional_cell_scores. Cells of different experiments add
+# exactly (Sigma is block-diagonal across experiments), so a subset's map is a sum over the
+# long table. It LOCATES disagreement; the cells condition on overlapping rests, so they do
+# not add up to the chi^2. KIKA_CHI2_CELL_MAP=0 turns it off (it costs one dpotri per block).
+CELL_MAP = os.environ.get("KIKA_CHI2_CELL_MAP", "1") != "0"
+# 16-oct: KIKA_DATA_MODES = spec CSV of fully correlated DATA systematics (the doubt about the
+# corrections of the corrected arms; scripts/exfor_data_modes.py). Unset = no modes, bit-identical.
+DATA_MODES = os.environ.get("KIKA_DATA_MODES", "").strip()
+CELL_E_EDGES = np.array([float(x) for x in os.environ.get(
+    "KIKA_CHI2_CELL_E_EDGES",
+    "0.85,1.0,1.25,1.5,1.75,2.0,2.25,2.5,2.75,3.0,3.25,3.5,3.75,4.0").split(",")])
+CELL_A_EDGES = np.array([float(x) for x in os.environ.get(
+    "KIKA_CHI2_CELL_A_EDGES", "0,30,60,90,120,150,180").split(",")])
+
+
+def aggregate_cell_map(cells: pd.DataFrame, exp_ids, libraries: List[str]) -> pd.DataFrame:
+    """Sum the long (library, experiment, cell) table over ``exp_ids`` into one map per library."""
+    t = cells[cells["experiment_id"].isin(exp_ids) & cells["library"].isin(libraries)]
+    g = t.groupby(["library", "cell"], observed=True).agg(
+        n=("n", "sum"), chi2=("chi2", "sum"), dof=("dof", "sum"), w_num=("w_num", "sum"),
+        w_den2=("w_den2", "sum"), rel_resid_sum=("rel_resid_sum", "sum"),
+        cond_rel_sum=("cond_rel_sum", "sum"),
+        n_z1=("n_z1", "sum"), n_z2=("n_z2", "sum"), n_exp=("experiment_id", "nunique"),
+    ).reset_index()
+    n_a = len(CELL_A_EDGES) - 1
+    g["e_lo"] = CELL_E_EDGES[g["cell"] // n_a]; g["e_hi"] = CELL_E_EDGES[g["cell"] // n_a + 1]
+    g["a_lo"] = CELL_A_EDGES[g["cell"] % n_a]; g["a_hi"] = CELL_A_EDGES[g["cell"] % n_a + 1]
+    g["chi2_per_dof"] = np.where(g["dof"] > 0, g["chi2"] / g["dof"].clip(lower=1), np.nan)
+    g["w"] = np.where(g["w_den2"] > 0, g["w_num"] / np.sqrt(g["w_den2"].clip(lower=1e-300)), np.nan)
+    g["mean_rel_resid"] = g["rel_resid_sum"] / g["n"]
+    g["cond_rel"] = g["cond_rel_sum"] / g["n"]
+    g["frac_z1"] = g["n_z1"] / g["n"]; g["frac_z2"] = g["n_z2"] / g["n"]
+    cols = ["library", "e_lo", "e_hi", "a_lo", "a_hi", "n", "n_exp", "chi2", "dof", "chi2_per_dof",
+            "w", "cond_rel", "mean_rel_resid", "frac_z1", "frac_z2"]
+    return g[cols].sort_values(["library", "e_lo", "a_lo"]).reset_index(drop=True)
+
+
+def cell_map_figure(cmap_df: pd.DataFrame, libraries: List[str], subset_key: str,
+                    subset_label: str, figures_dir: Path, report: List[str],
+                    fig_log: List[str]) -> None:
+    """Two rows of heatmaps (chi^2/dof, signed w) x one column per library, shared scales."""
+    from matplotlib.colors import LogNorm, TwoSlopeNorm
+    n_e, n_a = len(CELL_E_EDGES) - 1, len(CELL_A_EDGES) - 1
+    fig, axes = plt.subplots(2, len(libraries), figsize=(4.2 * len(libraries), 7.2),
+                             squeeze=False, sharex=True, sharey=True, constrained_layout=True)
+    grids = {}
+    for lib in libraries:
+        t = cmap_df[cmap_df["library"] == lib]
+        G = np.full((2, n_e, n_a), np.nan)
+        ie = np.searchsorted(CELL_E_EDGES, t["e_lo"].to_numpy()); ia = np.searchsorted(CELL_A_EDGES, t["a_lo"].to_numpy())
+        G[0, ie, ia] = t["chi2_per_dof"].to_numpy(); G[1, ie, ia] = 100.0 * t["cond_rel"].to_numpy()
+        grids[lib] = G
+    vmax = max(4.0, float(np.nanmax([np.nanmax(G[0]) for G in grids.values()] + [1.0])))
+    norm_c = LogNorm(vmin=1.0 / vmax, vmax=vmax)              # chi^2/dof = 1 sits at the neutral centre
+    # 15-oct: the second row is the SIGNED size of the disagreement, mean(e_c / y_eval) in %, with
+    # e_c the cell's residual conditioned on the rest of its experiment (normalisation profiled).
+    # The standardised w saturates at a few hundred points per cell -- any bias is > 5 sigma -- so
+    # it stays in the CSV and the figure shows how much and which way.
+    wmax = 10.0
+    norm_w = TwoSlopeNorm(vcenter=0.0, vmin=-wmax, vmax=wmax)
+    for j, lib in enumerate(libraries):
+        G = grids[lib]
+        im0 = axes[0, j].pcolormesh(CELL_A_EDGES, CELL_E_EDGES, G[0], cmap="RdBu_r", norm=norm_c,
+                                    edgecolors="white", linewidth=0.5)
+        im1 = axes[1, j].pcolormesh(CELL_A_EDGES, CELL_E_EDGES, np.clip(G[1], -wmax, wmax), cmap="PuOr_r",
+                                    norm=norm_w, edgecolors="white", linewidth=0.5)
+        axes[0, j].set_title(LIB_LABELS[lib], fontsize=13)
+        axes[1, j].set_xlabel("θ_lab [deg]")
+        for i in range(2):
+            axes[i, j].grid(False)
+            axes[i, j].set_xticks(CELL_A_EDGES[::2])
+    for i in range(2):
+        axes[i, 0].set_ylabel("E [MeV]")
+    fig.colorbar(im0, ax=axes[0, :], shrink=0.9).set_label("χ²/dof", fontsize=13)
+    fig.colorbar(im1, ax=axes[1, :], shrink=0.9).set_label("(data − eval)/eval [%], conditional", fontsize=12)
+    fig.suptitle(f"Conditional χ² map (V4, normalisation profiled) — {subset_label}", fontsize=12)
+    name = f"cell_map_{subset_key}"
+    save_and_close(fig, figures_dir, name, fig_log)
+    report.append(
+        f"\n**Where the disagreement is** (conditional χ²/dof per energy × angle cell, V4 covariance, "
+        f"each experiment's normalisation profiled; bottom row: conditional (data − eval)/eval in %, "
+        f"> 0 means data above the evaluation). "
+        f"Cells condition on the rest of their experiment, so they localise the disagreement and "
+        f"do not add up to the χ². Table: `cell_map/cell_map_{subset_key}.csv`.\n\n"
+        f"![{name}](figures/{name}.{FIGURE_FORMAT})\n"
+    )
+    worst = cmap_df[(cmap_df["library"] == "This_work") & (cmap_df["dof"] >= 5)].nlargest(8, "chi2_per_dof") \
+        if "This_work" in libraries else pd.DataFrame()
+    if len(worst):
+        report.append("\nThis work — the eight cells with the largest conditional χ²/dof (dof ≥ 5):\n\n")
+        report.append(_df_to_md(worst[["e_lo", "e_hi", "a_lo", "a_hi", "n", "n_exp", "chi2_per_dof", "w",
+                                       "cond_rel", "mean_rel_resid", "frac_z1"]], float_format="%.3f") + "\n")
+
+
+def band_check_cells(offsets: pd.DataFrame, exp_ids, libraries: List[str]) -> pd.DataFrame:
+    """`chi2_metrics.cell_meta_analysis` over ``exp_ids``, with the cell's band edges."""
+    t = offsets[offsets["experiment_id"].isin(exp_ids) & offsets["library"].isin(libraries)]
+    g = chi2_metrics.cell_meta_analysis(t)
+    if g.empty:
+        return g
+    n_a = len(CELL_A_EDGES) - 1
+    g["e_lo"] = CELL_E_EDGES[g["cell"] // n_a]; g["e_hi"] = CELL_E_EDGES[g["cell"] // n_a + 1]
+    g["a_lo"] = CELL_A_EDGES[g["cell"] % n_a]; g["a_hi"] = CELL_A_EDGES[g["cell"] % n_a + 1]
+    cols = ["library", "e_lo", "e_hi", "a_lo", "a_hi", "n_exp", "n", "delta", "se", "tau",
+            "sigma_eval", "z", "f", "frac_pos", "top_exp_share", "Q"]
+    return g[cols].sort_values(["library", "e_lo", "a_lo"]).reset_index(drop=True)
+
+
+def band_check_figure(band_df: pd.DataFrame, libraries: List[str], subset_key: str,
+                      subset_label: str, figures_dir: Path, report: List[str],
+                      fig_log: List[str]) -> None:
+    """Top row: z = delta / sqrt(se^2 + sigma_eval^2) per cell; bottom row: delta in %."""
+    from matplotlib.colors import TwoSlopeNorm
+    if band_df.empty:
+        return
+    n_e, n_a = len(CELL_E_EDGES) - 1, len(CELL_A_EDGES) - 1
+    fig, axes = plt.subplots(2, len(libraries), figsize=(4.2 * len(libraries), 7.2),
+                             squeeze=False, sharex=True, sharey=True, constrained_layout=True)
+    zmax, dmax = 4.0, 10.0
+    norm_z = TwoSlopeNorm(vcenter=0.0, vmin=-zmax, vmax=zmax)
+    norm_d = TwoSlopeNorm(vcenter=0.0, vmin=-dmax, vmax=dmax)
+    for j, lib in enumerate(libraries):
+        t = band_df[(band_df["library"] == lib) & (band_df["n_exp"] >= 2)]
+        G = np.full((2, n_e, n_a), np.nan)
+        ie = np.searchsorted(CELL_E_EDGES, t["e_lo"].to_numpy()); ia = np.searchsorted(CELL_A_EDGES, t["a_lo"].to_numpy())
+        G[0, ie, ia] = t["z"].to_numpy(); G[1, ie, ia] = 100.0 * t["delta"].to_numpy()
+        im0 = axes[0, j].pcolormesh(CELL_A_EDGES, CELL_E_EDGES, np.clip(G[0], -zmax, zmax), cmap="RdBu_r",
+                                    norm=norm_z, edgecolors="white", linewidth=0.5)
+        im1 = axes[1, j].pcolormesh(CELL_A_EDGES, CELL_E_EDGES, np.clip(G[1], -dmax, dmax), cmap="PuOr_r",
+                                    norm=norm_d, edgecolors="white", linewidth=0.5)
+        axes[0, j].set_title(LIB_LABELS[lib], fontsize=13)
+        axes[1, j].set_xlabel("θ_lab [deg]")
+        for i in range(2):
+            axes[i, j].grid(False)
+            axes[i, j].set_xticks(CELL_A_EDGES[::2])
+    for i in range(2):
+        axes[i, 0].set_ylabel("E [MeV]")
+    fig.colorbar(im0, ax=axes[0, :], shrink=0.9).set_label("z = δ / √(se² + σ_eval²)", fontsize=12)
+    fig.colorbar(im1, ax=axes[1, :], shrink=0.9).set_label("δ = coherent (data − eval)/eval [%]", fontsize=12)
+    fig.suptitle(f"Does the declared band cover the data? (≥ 2 experiments per cell) — {subset_label}",
+                 fontsize=12)
+    name = f"cell_band_{subset_key}"
+    save_and_close(fig, figures_dir, name, fig_log)
+    report.append(
+        f"\n**Does the declared covariance cover the data?** Per cell, each experiment's offset δ_e "
+        f"(cell against the rest of the experiment, normalisation profiled, the experiment's own "
+        f"covariance only) is pooled over experiments with a random-effects model (between-experiment "
+        f"scatter τ). σ_eval is what the library's declared covariance gives the same estimator; it is "
+        f"common to the experiments, so it does not average down. |z| > 2 where several experiments "
+        f"agree marks a cell where the band under-declares; f = offset in units of σ_eval. In sample "
+        f"the evaluation was fitted to these data, so z is biased toward 0. "
+        f"Table: `cell_map/cell_band_{subset_key}.csv`.\n\n![{name}](figures/{name}.{FIGURE_FORMAT})\n"
+    )
+    worst = band_df[(band_df["library"] == "This_work") & (band_df["n_exp"] >= 3)]
+    worst = worst.reindex(worst["z"].abs().sort_values(ascending=False).index).head(10) \
+        if "This_work" in libraries else pd.DataFrame()
+    if len(worst):
+        report.append("\nThis work — the ten cells with the largest |z| (≥ 3 experiments):\n\n")
+        report.append(_df_to_md(worst[["e_lo", "e_hi", "a_lo", "a_hi", "n_exp", "n", "delta", "se", "tau",
+                                       "sigma_eval", "z", "f", "frac_pos", "top_exp_share"]],
+                                float_format="%.3f") + "\n")
+
+
 # ── Per-subentry breakdown (all variants) ───────────────────────────────────
 
 
 def per_subentry_table_all_variants(
-    df_in: pd.DataFrame, eval_cov: Optional[Dict],
+    df_in: pd.DataFrame, per_exp_full: pd.DataFrame,
     libraries: List[str], report: List[str],
-    systematic_block_col: Optional[str] = None,
 ) -> pd.DataFrame:
     """χ²/N per (subentry × variant), all four variants in one table.
 
     Rows are (Kinney_1976, Smith_1980, OTHER, BOTH/ALL) × (V1, V2, V3, V4);
-    columns are libraries. Each slice goes through chi2_per_experiment_variants
-    once with the full eval_cov, so V1/V2/V3/V4 are consistent within a row.
+    columns are libraries. 15-oct: each slice is a row filter of the one-pass
+    per-experiment table (a subentry is a set of whole experiments), so V1/V2/V3/V4
+    are consistent within a row and nothing is refactorised.
     """
     subentry_labels = ("Kinney_1976", "Smith_1980", "OTHER", "BOTH/ALL")
     rows = []
@@ -2312,9 +2575,8 @@ def per_subentry_table_all_variants(
         sub_df = df_in if ks_label == "BOTH/ALL" else df_in[df_in["ks_subentry"] == ks_label]
         if len(sub_df) == 0:
             continue
-        per_exp = chi2_metrics.chi2_per_experiment_variants(
-            sub_df, eval_cov, systematic_block_col=systematic_block_col,
-        )
+        per_exp = per_exp_full[per_exp_full["experiment_id"].isin(
+            sub_df["experiment_id"].unique())].reset_index(drop=True)
         n_first = int(per_exp[per_exp["library"] == libraries[0]]["N"].sum()) if libraries else 0
         for variant in VARIANTS:
             v_lo = _v_low(variant)
@@ -2485,6 +2747,12 @@ def run_methodology(methodology: str, paths: RunPaths) -> Dict:
     df["sigma_eval_diag"] = df["sigma_eval_diag"].fillna(0.0)
     df["is_KS"] = df["experiment_id"].isin(KINNEY_SMITH_IDS)
     df["is_Cierjacks"] = df["experiment_id"].isin(CIERJACKS_IDS)
+    if DATA_MODES:
+        # 16-oct: the doubt about the detector corrections, as data covariance (exfor_data_modes)
+        import exfor_data_modes
+        exfor_data_modes.add_mode_columns(df, DATA_MODES)
+        print(f"  data modes from {DATA_MODES}:")
+        print(exfor_data_modes.summary(df).round(4).to_string(index=False))
 
     libs_in_data = sorted(df["library"].unique())
     libraries = [lib for lib in libs_in_data if lib in LIB_LABELS]
@@ -2507,6 +2775,62 @@ def run_methodology(methodology: str, paths: RunPaths) -> Dict:
             f"SUBSETS contains keys with no builder: {missing}. "
             f"Available builders: {sorted(subsets_df)}"
         )
+
+    # 15-oct: ONE pass over every (library, experiment) -- chi^2 V1-V4 and the primary variant's
+    # whitened residuals from the same factorisation -- and every subset / subentry table is a row
+    # filter of it. Before, each subset recomputed both (and the subentry table four more slices):
+    # Cierjacks' 28 631-point block was factorised 8 times per library, ~31 of 69 min. Valid because
+    # a subset is a union of WHOLE experiments (asserted below), and per group the numbers are the
+    # ones the per-subset calls returned, bit for bit (chi2_metrics.chi2_variants_and_z).
+    t_pass = time.time()
+    cell_rows: List[pd.DataFrame] = []
+    offset_rows: List[pd.DataFrame] = []
+    on_group = None
+    if CELL_MAP:
+        _D, _u, _v, _r = chi2_metrics._components(df)
+        _bids = chi2_metrics._resolve_block_codes(df, paths.systematic_block_col)
+        _codes = chi2_metrics.cell_codes(df["energy_mev"].to_numpy(dtype=float),
+                                         df["angle_deg"].to_numpy(dtype=float),
+                                         CELL_E_EDGES, CELL_A_EDGES)
+        _yev = df["y_eval"].to_numpy(dtype=float)
+        _M = chi2_metrics._data_modes(df)
+
+        def on_group(key, ord_pos, factor, r, eval_block):
+            bids_g = None if _bids is None else _bids[ord_pos]
+            U = chi2_metrics.profiled_mode_matrix(_u[ord_pos], bids_g)
+            # 15-oct: the coherent offset per cell against the DECLARED band (for the covariance);
+            # it does not use the factor, so it runs before conditional_cell_scores overwrites it.
+            o = chi2_metrics.coherent_cell_offsets(_D[ord_pos], _v[ord_pos], U, bids_g, r,
+                                                   _yev[ord_pos], _codes[ord_pos], eval_block,
+                                                   chi2_metrics._group_modes(_M, ord_pos))
+            o.insert(0, "experiment_id", key[1]); o.insert(0, "library", key[0])
+            offset_rows.append(o)
+            t = chi2_metrics.conditional_cell_scores(factor, r, U, _codes[ord_pos], _yev[ord_pos])
+            t.insert(0, "experiment_id", key[1]); t.insert(0, "library", key[0])
+            cell_rows.append(t)
+
+    per_exp_full, z_full = chi2_metrics.chi2_variants_and_z(
+        df, eval_cov, systematic_block_col=paths.systematic_block_col,
+        z_variant=PRIMARY_VARIANT, on_group=on_group,
+    )
+    cells_long = pd.concat(cell_rows, ignore_index=True) if cell_rows else None
+    if cells_long is not None:
+        (paths.run_dir / "cell_map").mkdir(parents=True, exist_ok=True)
+        cells_long.to_csv(paths.run_dir / "cell_map" / "cell_map_long.csv", index=False)
+    offsets_long = pd.concat(offset_rows, ignore_index=True) if offset_rows else None
+    if offsets_long is not None:
+        offsets_long.to_csv(paths.run_dir / "cell_map" / "cell_offsets_long.csv", index=False)
+    print(f"  [T] one pass over {len(per_exp_full)} (library, experiment) blocks: "
+          f"{time.time() - t_pass:.0f} s", flush=True)
+    _group_sizes = df.groupby(["library", "experiment_id"], observed=True).size()
+    for _k, _sd in subsets_df.items():
+        _sz = _sd.groupby(["library", "experiment_id"], observed=True).size()
+        if not _sz.equals(_group_sizes.loc[_sz.index]):
+            raise SystemExit(f"subset {_k!r} cuts rows inside an experiment: the one-pass "
+                             f"tables do not apply to it")
+
+    def _rows_of(ids) -> pd.DataFrame:
+        return per_exp_full[per_exp_full["experiment_id"].isin(ids)].reset_index(drop=True)
 
     report: List[str] = []
     fig_log: List[str] = []
@@ -2566,9 +2890,7 @@ def run_methodology(methodology: str, paths: RunPaths) -> Dict:
             report.append("\n_(subset is empty — skipped)_\n")
             continue
 
-        per_exp_av = chi2_metrics.chi2_per_experiment_variants(
-            df_subset, eval_cov, systematic_block_col=paths.systematic_block_col,
-        )
+        per_exp_av = _rows_of(df_subset["experiment_id"].unique())
         decision_summary = aggregate_all_variants_by_library(per_exp_av, libraries)
         all_variants_summaries[subset_key] = decision_summary
         write_decision_table(decision_summary, subset_key, subset_label, report)
@@ -2585,10 +2907,7 @@ def run_methodology(methodology: str, paths: RunPaths) -> Dict:
             per_exp_av, libraries, subset_key, report,
         )
 
-        z_primary = chi2_metrics.whitened_residuals_per_experiment_variant(
-            df_subset, eval_cov, variant=PRIMARY_VARIANT,
-            systematic_block_col=paths.systematic_block_col,
-        )
+        z_primary = z_full.loc[df_subset.index]
         primary_summaries[subset_key] = run_subset_primary_detail(
             df_s=df_subset,
             per_exp_av=per_exp_av,
@@ -2608,6 +2927,17 @@ def run_methodology(methodology: str, paths: RunPaths) -> Dict:
             subset_key, subset_label,
             paths.figures_dir, report, fig_log,
         )
+
+        if cells_long is not None:
+            cmap_df = aggregate_cell_map(cells_long, df_subset["experiment_id"].unique(), libraries)
+            cmap_df.to_csv(paths.run_dir / "cell_map" / f"cell_map_{subset_key}.csv", index=False)
+            cell_map_figure(cmap_df, libraries, subset_key, subset_label,
+                            paths.figures_dir, report, fig_log)
+        if offsets_long is not None:
+            band_df = band_check_cells(offsets_long, df_subset["experiment_id"].unique(), libraries)
+            band_df.to_csv(paths.run_dir / "cell_map" / f"cell_band_{subset_key}.csv", index=False)
+            band_check_figure(band_df, libraries, subset_key, subset_label,
+                              paths.figures_dir, report, fig_log)
 
     # ── Build & splice in the headline summary ───────────────────────────────
     headline: List[str] = []
@@ -2693,8 +3023,7 @@ def run_methodology(methodology: str, paths: RunPaths) -> Dict:
         "\n## Per-subentry breakdown (Kinney 1976 / Smith 1980 / OTHER) — all variants\n"
     )
     per_subentry_table_all_variants(
-        df, eval_cov, libraries, report,
-        systematic_block_col=paths.systematic_block_col,
+        df, per_exp_full, libraries, report,
     )
 
     # Combined comparison: every (subset × variant) cell per library.
