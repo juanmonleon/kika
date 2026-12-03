@@ -36,6 +36,8 @@ much that took away.
 **Data.**  A table of laboratory differential cross sections (energies × angles),
 independent statistical uncertainties, and optional fully correlated systematic
 components (a normalisation, the efficiency of one detector across energies).
+Optionally, bin averages of the cross section measured apart from the table
+(:class:`SigmaData`), such as a total cross section less the other channels.
 
 **Solution.**  :func:`kika.algebra.linear_update`, iterated as Gauss-Newton,
 because :math:`\sigma f` is bilinear in the two corrections; a step that would make
@@ -72,6 +74,7 @@ __all__ = [
     "ElasticPrior",
     "ModelDefect",
     "ElasticAdjustment",
+    "SigmaData",
     "elastic_prior",
     "adjust_elastic",
     "NegativeCorrection",
@@ -114,6 +117,31 @@ class ElasticPrior:
     legendre_edges: np.ndarray = field(default_factory=lambda: np.zeros(0))
     legendre_relative: np.ndarray = field(default_factory=lambda: np.zeros((0, 0)))
     notes: List[str] = field(default_factory=list)
+
+
+@dataclass
+class SigmaData:
+    """Bin averages of the elastic cross section measured apart from the angular table.
+
+    Their errors must be independent of the table's and of the prior's.
+
+    Attributes
+    ----------
+    bins_ev : numpy.ndarray
+        ``(n, 2)`` edges ``(lo, hi)`` of each bin [eV].
+    values : numpy.ndarray
+        ``(n,)`` measured average of the cross section over each bin [b].
+    covariance : numpy.ndarray
+        ``(n, n)`` covariance of *values* [b²].
+    setup : ForwardSetup
+        How each bin is read from the evaluation; the default is a plain average
+        over the bin.
+    """
+
+    bins_ev: np.ndarray
+    values: np.ndarray
+    covariance: np.ndarray
+    setup: ForwardSetup = field(default_factory=ForwardSetup)
 
 
 def _section_mt(link) -> Optional[int]:
@@ -854,6 +882,19 @@ class _Model:
         g = np.concatenate([gs.reshape(n_e * n_mu, k), ga.reshape(n_e * n_mu, lmax * j)], axis=1)
         return dcs, g, b, q
 
+    def read_sigma(self, suite, data: SigmaData):
+        """``(sigma (n,), G (n, n_parameters))``: *data*'s bins read at *suite*."""
+        view = ElasticView.from_suite(suite, cross_section_label=self.label)
+        bins = [tuple(b) for b in np.asarray(data.bins_ev, float)]
+        centres = np.array([0.5 * (lo + hi) for lo, hi in bins])
+        nodes, w, starts = _all_nodes(view, data.setup, centres, bins)
+        reading = np.repeat(np.arange(centres.size), np.diff(np.r_[starts, nodes.size]))
+        sigma = np.add.reduceat(w * view.sigma(nodes), starts)
+        g = np.zeros((centres.size, self.sn.size + self.lmax * self.ln.size))
+        rs, cs, vs = _hat_terms(self.sn, nodes)
+        np.add.at(g, (reading[rs], cs), (w * self.view0.sigma(nodes))[rs] * vs)
+        return sigma, g
+
 
 def _chi2(r, v) -> float:
     return float(r @ np.linalg.solve(v, r))
@@ -907,6 +948,7 @@ def _fit_defect(r, fixed_part, gsig, sigma_nodes, start: ModelDefect, bounds):
 def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSetup, *,
                    prior: ElasticPrior, bins_ev: Optional[Sequence[Tuple[float, float]]] = None,
                    systematics: Sequence[np.ndarray] = (), data_covariance=None,
+                   sigma_data: Optional[SigmaData] = None,
                    sigma_nodes_ev=None, legendre_nodes_ev=None,
                    legendre_emin_ev: Optional[float] = None, legendre_emax_ev: Optional[float] = None,
                    legendre_spacing_ev: float = 1.0e5, max_order: Optional[int] = None,
@@ -941,6 +983,10 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
         ``(n_E * n_mu, n_E * n_mu)`` covariance [b²/sr²] added to the data's, rows and
         columns ordered energy-major like ``values.ravel()``: what the model cannot
         follow and is marginalised, such as structure finer than the coefficient nodes.
+    sigma_data : SigmaData, optional
+        Bin averages of the cross section measured apart from the table, fitted
+        together with it.  Their bins should lie inside the cross-section nodes:
+        outside them the correction is zero.
     sigma_nodes_ev, legendre_nodes_ev : array_like, optional
         Node grids [eV].  By default the cross section has a node at every row
         energy, and the coefficients one every *legendre_spacing_ev* from
@@ -989,7 +1035,7 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
         If even a step halved six times makes the cross section or the angular
         distribution negative (a :class:`ValueError`).
     ValueError
-        If the inputs do not match in shape.
+        If the inputs, or the parts of *sigma_data*, do not match in shape.
     """
     from kika.algebra import linear_update
 
@@ -1008,6 +1054,13 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
         if extra.shape != (y.size, y.size):
             raise ValueError(f"data_covariance has shape {extra.shape}, expected {(y.size, y.size)}")
         v_full = v_full + extra[np.ix_(mask, mask)]
+    if sigma_data is not None:
+        s_bins = np.asarray(sigma_data.bins_ev, float)
+        s_val = np.atleast_1d(np.asarray(sigma_data.values, float))
+        s_cov = np.atleast_2d(np.asarray(sigma_data.covariance, float))
+        if s_bins.shape != (s_val.size, 2) or s_cov.shape != (s_val.size, s_val.size):
+            raise ValueError(f"sigma_data: bins {s_bins.shape}, values {s_val.shape} and "
+                             f"covariance {s_cov.shape} do not match")
 
     base = copy.deepcopy(suite)
     label = _rc._cross_section_label(base, cross_section_label)
@@ -1032,12 +1085,27 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
     t = _shape_free_rows(e, mus, mask2, ln[0] if shape_emin_ev is None else float(shape_emin_ev))
     d = t @ y.ravel()[mask]
     v = t @ v_full @ t.T
-
-    def reduced(dcs_now, g_now):
-        return t @ dcs_now.ravel()[mask], t @ g_now[mask]
+    if sigma_data is not None:
+        d = np.concatenate([d, s_val])
+        v = np.block([[v, np.zeros((v.shape[0], s_val.size))],
+                      [np.zeros((s_val.size, v.shape[0])), s_cov]])
 
     model = _Model(base, label, e, mus, bins_ev, setup, sn, ln, max_order,
                    table_tolerance, grid_tolerance, positivity_points)
+
+    def read(suite_now):
+        """The model's reading at *suite_now*: the table's, then *sigma_data*'s."""
+        dcs_now, g_now, _b, _q = model.read(suite_now)
+        if sigma_data is None:
+            return dcs_now, g_now, None, None
+        return (dcs_now, g_now) + model.read_sigma(suite_now, sigma_data)
+
+    def reduced(reading):
+        dcs_now, g_now, s_now, gs_now = reading
+        mod, gm = t @ dcs_now.ravel()[mask], t @ g_now[mask]
+        if s_now is None:
+            return mod, gm
+        return np.concatenate([mod, s_now]), np.vstack([gm, gs_now])
     repair: Dict[str, Dict[str, float]] = {}
     stated = _prior_covariance(prior, sn, ln, a0, max_order, repair)
     defect = model_defect or ModelDefect()
@@ -1045,7 +1113,9 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
     k = sn.size
     notes = list(prior.notes)
     notes.append(f"{d.size} data: {int(np.sum(t.sum(1) == 1))} angle by angle and "
-                 f"{int(np.sum(t.sum(1) != 1))} integrated over angle")
+                 f"{int(np.sum(t.sum(1) != 1))} integrated over angle"
+                 + (f", and {s_val.size} cross-section bin averages" if sigma_data is not None
+                    else ""))
 
     bounds = np.log(np.array([
         [1e-5, 0.5],
@@ -1056,15 +1126,15 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
     ]))
     ca = _legendre_defect(a0, ln, defect) + _floor_defect(a0, ln, defect)
 
-    def evidence_fit(dcs_now, g_now, b_now, q_now, x_now, start):
-        mod, gm = reduced(dcs_now, g_now)
+    def evidence_fit(reading, x_now, start):
+        mod, gm = reduced(reading)
         r = d - mod + gm @ x_now
         fixed_part = gm @ stated @ gm.T + gm[:, k:] @ ca @ gm[:, k:].T + v
         return _fit_defect(r, fixed_part, gm[:, :k], sn, start, bounds)
 
     x = np.zeros(n)
-    dcs0, g0, b0, q0 = model.read(base)
-    chi2_prior = _chi2(d - reduced(dcs0, g0)[0], v)
+    reading0 = read(base)
+    chi2_prior = _chi2(d - reduced(reading0)[0], v)
     names = ("sigma_amplitude", "sigma_length", "legendre_amplitude", "legendre_length", "legendre_mu_length")
     zero = sn[np.diag(stated)[:k] == 0]
     if zero.size:
@@ -1072,17 +1142,16 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
                      f"{k} nodes ({zero.min():.6g}-{zero.max():.6g} eV): only the model "
                      "defect is uncertain there")
     if fit_model_defect:
-        defect, logev, at_bound = evidence_fit(dcs0, g0, b0, q0, x, defect)
+        defect, logev, at_bound = evidence_fit(reading0, x, defect)
         notes.append(f"model defect fitted at the prior mean: log evidence {logev:.6g}"
                      + (f"; {', '.join(names[i] for i in at_bound)} at the bound of "
                         "its range" if at_bound else ""))
 
-    def gauss_newton(x, defect, dcs_now, g_now):
+    def gauss_newton(x, defect, reading):
         c = _assemble(stated, _sigma_defect(sn, defect), ca)
         converged, it = False, 0
-        b_now = q_now = None
         for it in range(1, max_iterations + 1):
-            mod, gm = reduced(dcs_now, g_now)
+            mod, gm = reduced(reading)
             upd = linear_update(np.zeros(n), c, gm, d - mod + gm @ x, v, check=False)
             full_step = upd.mean - x
             for halving in range(7):
@@ -1097,29 +1166,29 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
                 notes.append(f"Gauss-Newton step {it} halved {halving} times to keep f >= 0")
             step = gm @ (trial - x)
             x = trial
-            dcs_now, g_now, b_now, q_now = model.read(cur)
+            reading = read(cur)
             if halving == 0 and np.max(np.abs(step) / np.sqrt(np.diag(v))) < tolerance:
                 converged = True
                 break
-        return x, c, converged, it, dcs_now, g_now, b_now, q_now
+        return x, c, converged, it, reading
 
-    x, c, converged, iters, dcs1, g1, b1, q1 = gauss_newton(x, defect, dcs0, g0)
+    x, c, converged, iters, reading1 = gauss_newton(x, defect, reading0)
     if fit_model_defect:
-        defect2, logev2, at_bound = evidence_fit(dcs1, g1, b1, q1, x, defect)
+        defect2, logev2, at_bound = evidence_fit(reading1, x, defect)
         notes.append(f"model defect refitted at the result: log evidence {logev2:.6g}"
                      + (f"; {', '.join(names[i] for i in at_bound)} at the bound of "
                         "its range" if at_bound else ""))
         if not np.allclose(defect2.as_log(), defect.as_log(), atol=0.05):
             defect = defect2
-            x, c, converged, more, dcs1, g1, b1, q1 = gauss_newton(x, defect, dcs1, g1)
+            x, c, converged, more, reading1 = gauss_newton(x, defect, reading1)
             iters += more
-    mod, gm = reduced(dcs1, g1)
+    mod, gm = reduced(reading1)
     final = linear_update(np.zeros(n), c, gm, d - mod + gm @ x, v, check=True)
     corrected, inherited = model.apply(x)
     if inherited:
         notes.append(f"{len(inherited)} records the evaluation already had negative were "
                      "not deepened")
-    chi2_post = _chi2(d - reduced(*model.read(corrected)[:2])[0], v)
+    chi2_post = _chi2(d - reduced(read(corrected))[0], v)
     return corrected, ElasticAdjustment(
         sigma_nodes=sn, legendre_nodes=ln, max_order=max_order, mean=x,
         covariance=final.covariance, prior_covariance=c, model_defect=defect,

@@ -218,6 +218,51 @@ def test_a_data_covariance_enters_like_the_systematic_it_equals(suite):
         ea.adjust_elastic(suite, E, MU, data, err, SETUP, data_covariance=np.eye(3), **kw)
 
 
+SIGMA_BINS = np.array([[2.1e6, 2.35e6], [2.35e6, 2.6e6], [2.6e6, 2.9e6]])
+
+
+def test_a_bin_average_reads_like_forward_sigma_and_its_sensitivities_are_derivatives(suite):
+    from kika.nuclear_data.forward import forward_sigma
+
+    m = _model(suite, grid_tolerance=1e-8)
+    data = ea.SigmaData(SIGMA_BINS, np.zeros(3), np.eye(3))
+    s0, g = m.read_sigma(suite, data)
+    ref = forward_sigma(ElasticView.from_suite(suite), SIGMA_BINS.mean(1), ForwardSetup(),
+                        [tuple(b) for b in SIGMA_BINS])
+    assert np.allclose(s0, ref, rtol=1e-12)
+    k = SIGMA_NODES.size
+    assert not np.any(g[:, k:])
+    x = 0.01 * np.random.default_rng(6).standard_normal(k + MAX_ORDER * LEG_NODES.size)
+    for col in (2, 6, 13):
+        up, dn = x.copy(), x.copy()
+        up[col] += 1e-3
+        dn[col] -= 1e-3
+        fd = (m.read_sigma(m.apply(up)[0], data)[0] - m.read_sigma(m.apply(dn)[0], data)[0]) / 2e-3
+        assert np.max(np.abs(g[:, col] - fd)) / (np.max(np.abs(fd)) + 1e-30) < 2e-4, col
+
+
+def test_bin_averages_alone_give_the_linear_update(suite):
+    from kika.algebra import linear_update
+
+    m = _model(suite)
+    s0, g = m.read_sigma(suite, ea.SigmaData(SIGMA_BINS, np.zeros(3), np.eye(3)))
+    cov = np.diag((0.01 * s0) ** 2)
+    data = ea.SigmaData(SIGMA_BINS, s0 * np.array([1.03, 0.98, 1.01]), cov)
+    nothing = np.full((E.size, MU.size), np.nan)
+    _, rep = ea.adjust_elastic(suite, E, MU, nothing, nothing, SETUP, prior=_prior(), bins_ev=BINS,
+                               sigma_data=data, sigma_nodes_ev=SIGMA_NODES,
+                               legendre_nodes_ev=LEG_NODES, max_order=MAX_ORDER,
+                               model_defect=ea.ModelDefect(0.03, 0.05, 1e-6, 1e6, legendre_floor=0.0),
+                               fit_model_defect=False, max_iterations=1)
+    lu = linear_update(np.zeros(g.shape[1]), rep.prior_covariance, g, data.values - s0, cov,
+                       check=False)
+    assert rep.n_data == 3
+    assert np.allclose(rep.mean, lu.mean, rtol=1e-6, atol=1e-9)
+    with pytest.raises(ValueError, match="sigma_data"):
+        ea.adjust_elastic(suite, E, MU, nothing, nothing, SETUP, prior=_prior(), bins_ev=BINS,
+                          sigma_data=ea.SigmaData(SIGMA_BINS, s0, np.eye(2)))
+
+
 def test_apply_reproduces_the_corrected_suite_and_any_draw(suite):
     new, rep = _small_adjustment(suite)
     again = rep.apply(suite)
