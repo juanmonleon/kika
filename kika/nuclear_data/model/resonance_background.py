@@ -16,6 +16,13 @@ MERGE = "mergeWithNextRegion"
 DELETE = "deletePoint"
 
 
+def mf3IsComplete(suite) -> bool:
+    """An ENDF tape with LRP=2: MF2 is for information and MF3 is the whole σ."""
+    provenance = getattr(suite, "provenance", None)
+    return (getattr(provenance, "sourceFormat", None) == "endf"
+            and (getattr(provenance, "headerFields", None) or {}).get("lrp") == 2)
+
+
 @dataclass(frozen=True)
 class Plan:
     mts: FrozenSet[int]
@@ -32,8 +39,7 @@ def plan(suite) -> Optional[Plan]:
     provenance = getattr(suite, "provenance", None)
     if resonances is None or getattr(provenance, "sourceFormat", None) != "endf":
         return None
-    # LRP=2: the resonances are for self-shielding only and MF3 is the whole σ.
-    if (getattr(provenance, "headerFields", None) or {}).get("lrp") == 2:
+    if mf3IsComplete(suite):
         return None
     resolved = [r for r in resonances.resolved if r.formalism is not None]
     unresolved = resonances.unresolved

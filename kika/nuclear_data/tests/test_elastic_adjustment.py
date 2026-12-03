@@ -310,7 +310,7 @@ def test_the_adjusted_tape_carries_the_posterior(suite, tmp_path):
     v0, v1 = ElasticView.from_suite(suite), ElasticView.from_suite(new)
     shift = np.interp(q, tot1[0], tot1[1]) - np.interp(q, tot0[0], tot0[1])
     assert np.allclose(shift, v1.sigma(q) - v0.sigma(q), rtol=1e-5, atol=1e-6)
-    s.resonances = None                     # LRP=2: MF3 is complete, the parameters are for reference
+    assert s.resonances is not None and s.provenance.headerFields["lrp"] == 2
     vt = ElasticView.from_suite(s, cross_section_label="eval")
     assert np.allclose(ea.legendre_coefficients(vt, q, MAX_ORDER),
                        ea.legendre_coefficients(v1, q, MAX_ORDER), atol=1e-5)

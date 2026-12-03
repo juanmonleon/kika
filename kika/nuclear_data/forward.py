@@ -160,9 +160,9 @@ class ElasticView:
             The label of the MT 2 cross section to read. None selects ``'recon'``
             (the pointwise 0 K reconstruction written by
             ``kika.endf.model_adapter.pendf.readReconstructed``) when the suite has
-            it, else ``'eval'``. ``'eval'`` is accepted only when the suite has no
-            resonance region, where it is the whole cross section and not just the
-            background.
+            it, else ``'eval'``. ``'eval'`` is accepted only where it is the whole
+            cross section and not just the background: a suite with no resonance
+            region, or an ENDF tape with LRP=2.
         angular_label : str
             The label of the neutron's angular distribution form on MT 2.
 
@@ -179,14 +179,15 @@ class ElasticView:
             If the suite has no MT 2 reaction, or its cross section has no
             *cross_section_label*.
         ValueError
-            If ``'eval'`` is read from a suite that has a resonance region, or no
-            target mass is found.
+            If ``'eval'`` is read from a suite whose MF3 is only the background
+            of a resonance region, or no target mass is found.
         NotImplementedError
             If the cross section is not lin-lin throughout, or the distribution is
             neither an ``AngularTwoBody`` nor an isotropic one.
         """
         from kika.nuclear_data.model.distributions import AngularTwoBody, Isotropic2d
         from kika.nuclear_data.model.enums import Frame
+        from kika.nuclear_data.model.resonance_background import mf3IsComplete
 
         reaction = suite.reactions[ELASTIC_MT]
         container = reaction.crossSection
@@ -195,7 +196,8 @@ class ElasticView:
         if label not in labels:
             raise KeyError(f"MT2 has no cross section {label!r} (it has {labels})")
         res = getattr(suite, "resonances", None)
-        if label == "eval" and res is not None and (res.resolved or res.unresolved is not None):
+        if (label == "eval" and res is not None and (res.resolved or res.unresolved is not None)
+                and not mf3IsComplete(suite)):
             raise ValueError(
                 "the suite has a resonance region, so its 'eval' MF3 is only the background; "
                 "reconstruct it first (kika.endf.model_adapter.pendf.readReconstructed)")

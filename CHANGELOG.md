@@ -54,6 +54,9 @@
   Geant4 integrates over.
 - The ACE summary lists a block with no data as "Not available" (an empty URR block was listed
   as available), and the MT summary names each produced particle instead of "Particle Type N".
+- `ElasticView.from_suite` reads `'eval'` from an ENDF tape with LRP=2, whose MF3 is the whole
+  cross section, as the G4NDL writer already did; it refused it whenever MF2 held resonances,
+  so the tape `write_adjusted_tape` writes could not be read back.
 
 ### Removed
 

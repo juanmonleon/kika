@@ -81,6 +81,7 @@ from kika.nuclear_data.model import (
     AngularTwoBody, ConversionReport, Frame, G4NDLProvenance, Isotropic2d,
     Legendre, Regions1d, Regions2d, XYs1d, XYs2d,
 )
+from kika.nuclear_data.model.resonance_background import mf3IsComplete
 
 __all__ = ["encodeElastic", "formatCrossSection", "formatElasticFS",
            "recordDifferences", "suiteProcesses", "targetKey", "writeElastic",
@@ -226,7 +227,7 @@ def _crossSectionArrays(suite, reaction, label: Optional[str]) -> Tuple[np.ndarr
     resonances = getattr(suite, "resonances", None)
     if (wanted != RECONSTRUCTED_LABEL and resonances is not None
             and (resonances.resolved or resonances.unresolved is not None)
-            and not _mf3IsComplete(suite)):
+            and not mf3IsComplete(suite)):
         lo, hi = resonances.domain or (None, None)
         raise G4NDLUnsupportedError(
             f"MT{ELASTIC_MT} cross section {wanted!r}: the suite has a resonance region "
@@ -252,13 +253,6 @@ def _crossSectionArrays(suite, reaction, label: Optional[str]) -> Tuple[np.ndarr
             f"nodes. Linearise it first")
     _checkUnits(axes, {"energy_in": "eV", "crossSection": "b"}, "cross section")
     return np.array(x, dtype=np.float64), np.array(y, dtype=np.float64)
-
-
-def _mf3IsComplete(suite) -> bool:
-    """An ENDF tape with LRP=2: MF2 is for information and MF3 is the whole σ."""
-    provenance = getattr(suite, "provenance", None)
-    return (getattr(provenance, "sourceFormat", None) == "endf"
-            and (getattr(provenance, "headerFields", None) or {}).get("lrp") == 2)
 
 
 def _checkUnits(axes, expected, what: str) -> None:

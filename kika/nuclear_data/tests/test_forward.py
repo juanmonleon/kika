@@ -139,6 +139,14 @@ def test_the_background_is_refused(suite):
         ElasticView.from_suite(suite, cross_section_label="eval")
 
 
+def test_an_lrp2_tape_is_read_from_its_mf3():
+    lrp2 = kika.read(str(FE56), format="endf")
+    lrp2.provenance.headerFields["lrp"] = 2
+    view = ElasticView.from_suite(lrp2, cross_section_label="eval")
+    x, y, _ = lrp2.reactions[2].crossSection["eval"].toEndfRegions()
+    assert np.array_equal(view.xs_energies, x) and np.array_equal(view.xs_values, y)
+
+
 def test_the_pdf_is_the_flat_class_one(suite):
     """Against the flat class read from the tape itself, Legendre and table halves both.
 
