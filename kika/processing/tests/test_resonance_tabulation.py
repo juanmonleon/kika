@@ -327,3 +327,13 @@ def test_a_gt_without_competition_that_disagrees_is_reported_and_the_partials_us
     a,b=reference.evaluate(e),p.evaluate(e)
     for k in a:np.testing.assert_array_equal(a[k],b[k])
     assert any('LRX=0' in note and 'partial widths are used' in note for note in p.preparation_notes)
+
+
+def test_the_2200_m_per_s_energy_is_a_node_wherever_the_domain_holds_it():
+    m=model()
+    for r in m.resolved:r.domainMin,r.domainMax=1e-5,300.
+    result=tabulate_resonances(prepare_resonances(m,NeutronContext(56.,0.)))
+    for form in result.forms.values():
+        children=form.function1ds if isinstance(form,Regions1d) else [form]
+        xs=np.concatenate([c.xs for c in children]);ys=np.concatenate([c.ys for c in children])
+        assert .0253 in xs or np.all(ys==ys[0])

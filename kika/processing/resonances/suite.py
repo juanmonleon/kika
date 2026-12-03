@@ -23,7 +23,7 @@ from .context import NeutronContext
 from .grid import ReconstructionOptions, ReconstructionConvergenceError, linearize_steps, linearize_group_steps, error_ratio, verification_batches
 from kika.processing.tolerances import thermalFactor
 from .prepare import PreparedResonances, prepare_resonances, UnsupportedResonanceError
-from .tabulate import _Segment, _seeds
+from .tabulate import THERMAL_POINT, _Segment, _seeds
 
 
 CONTAINERS=('reactions','sums','fissionComponents','productions','orphanProducts','incompleteReactions')
@@ -1633,6 +1633,7 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
             # unnecessary near-threshold points amplifies ENDF x-rounding.
             seeds={s.low,s.high}|set(knots_of(leaf_knots,position,True).tolist())
             if ends_jump[position]:seeds.add(float(np.nextafter(s.high,s.low)))
+            if s.low<THERMAL_POINT<s.high:seeds.add(THERMAL_POINT)
             seeds=sorted(seeds)
         # The leaves constant here (a missing curve is the constant zero),
         # in the order of the segment's curves, then the sums of constants.

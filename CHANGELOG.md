@@ -26,6 +26,10 @@
 
 ### Changed results
 
+- 0.0253 eV is a node of the reconstruction grid wherever the domain holds it, as in RECONR,
+  so the value quoted most is not read off a chord. Evaluations that already have it as a
+  knot (ENDF/B-VII.1 Mn-55 and ENDF/B-VIII.1 Fe-56, Fe-57, Cl-35 and W-183 were checked)
+  are unchanged.
 - R-Matrix Limited no longer adds hard-sphere scattering for elastic (J, L, s) sectors the
   file does not declare: ENDF-102 includes only the terms the evaluator specified. A note
   lists such sectors and what they would add. Of ENDF/B-VIII.1 and JEFF-4.0 only Fe-57 has

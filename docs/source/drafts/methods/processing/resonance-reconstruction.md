@@ -598,7 +598,9 @@ several isotopes in MF 2 (NIS > 1) is refused for the same reason.
    four fixed-point iterations of {eq}`eq-resonance-reconstruction-widths`; for R-Matrix
    Limited eight of $E_\lambda - \sum_c\gamma_{\lambda c}^2\operatorname{Re}L_c$), and
    $E_\lambda \pm m\,\Gamma_\lambda$ for 35 values of $m$ equally spaced in $\ln m$ from
-   $1/64$ to $128$. Outside resonance regions, the knots of the evaluated tables.
+   $1/64$ to $128$. Outside resonance regions, the knots of the evaluated tables. In
+   both, 0.0253 eV when the segment holds it (as RECONR does), so the value quoted
+   most is a node, not a point of a chord.
 6. **Refinement.** All reactions of a segment are refined on one shared grid
    (`kika.algebra.refine`). Each panel is probed at the fractions 0.25, 0.5, 0.75; a
    panel that passes is also probed at 0.1127, 0.2764, 0.7236, 0.8873. A panel fails when

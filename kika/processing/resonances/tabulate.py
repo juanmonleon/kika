@@ -212,6 +212,9 @@ def _segments(prepared,backgrounds):
 #: final panel passes its probes.
 GEOMETRIC_SEEDS=65
 
+#: eV, the 2200 m/s energy: a node wherever the domain holds it, so the most quoted value is not interpolated.
+THERMAL_POINT=0.0253
+
 
 def _level_energies(group,cache):
     """A group's level energies, once per reconstruction when *cache* is given."""
@@ -306,7 +309,7 @@ def _seeds(segment,context,cache=None,knots=None):
     if lo>0 and hi>lo:
         count=int(min(GEOMETRIC_SEEDS,max(2,1+math.ceil((GEOMETRIC_SEEDS-1)*math.log10(hi/lo)))))
     # (Two geometric seeds are the ends themselves: geomspace sets both.)
-    seeds=[lo,hi];parts=[np.geomspace(lo,hi,count)] if count>2 else []
+    seeds=[lo,hi]+([THERMAL_POINT] if lo<THERMAL_POINT<hi else []);parts=[np.geomspace(lo,hi,count)] if count>2 else []
     if segment.region.unresolved is not None:
         seeds.extend(x for x in segment.region.unresolved.grid if lo<=x<=hi)
     if knots is not None:

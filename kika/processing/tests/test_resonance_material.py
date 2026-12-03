@@ -256,3 +256,15 @@ def test_nonresonant_full_suite_gnds_publication_and_selected_style(tmp_path):
         x,y,pairs=reconstructed.toEndfRegions();average=group_averages(x,y,interval_laws(len(x),pairs),[1.,100.],weight)
         ex,ey,ep=evaluated.toEndfRegions();old=group_averages(ex,ey,interval_laws(len(ex),ep),[1.,100.],weight)
         np.testing.assert_allclose(old,10*average)
+
+
+def test_the_2200_m_per_s_energy_is_a_node_of_the_common_grid():
+    suite=nonresonant_suite()
+    suite.styles['eval'].projectileEnergyDomain=RangeQuantity(1e-5,100.,'eV')
+    for r in suite.reactions:
+        r.crossSection['eval']=XYs1d([1e-5,100.],list(r.crossSection['eval'].ys),axes=AXES,label='eval')
+    suite.sums[1].crossSection['eval']=XYs1d([1e-5,100.],[3.,6.],axes=AXES,label='eval')
+    result=reconstruct_suite(suite)
+    assert .0253 in result.forms_by_mt[1].xs
+    # A lin-lin table kept on its own knots is the source itself, exact at any energy.
+    assert len(result.forms_by_mt[2].xs)==2
