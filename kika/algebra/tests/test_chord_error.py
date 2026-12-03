@@ -54,14 +54,12 @@ def test_lin_log_with_an_end_at_zero_is_exact(rho, ends):
 
 
 @pytest.mark.parametrize("trial", range(100))
-def test_lin_log_bound_holds_and_is_tight_when_y_changes_little(trial):
+def test_lin_log_matches_dense_sampling(trial):
     rho = 1.0 + 10 ** RNG.uniform(-3, 1)
     y1 = RNG.choice([-1.0, 1.0]) * 10 ** RNG.uniform(-2, 2)
-    y2 = y1 * (1.0 + RNG.uniform(-0.9, 5.0))
+    y2 = y1 * (1.0 + RNG.uniform(-0.999, 50.0))
     sampled, _ = sampled_linlog(rho, y1, y2)
-    bound = chord_error(1.0, y1, rho, y2, 3)
-    assert bound >= sampled * (1 - 1e-9)
-    assert bound <= sampled * max(abs(y1), abs(y2)) / min(abs(y1), abs(y2)) * (1 + 1e-9)
+    assert chord_error(1.0, y1, rho, y2, 3) == pytest.approx(sampled, rel=1e-6)
 
 
 @pytest.mark.parametrize("L", [1e-2, 1e-4, 1e-6])

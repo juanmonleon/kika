@@ -94,11 +94,10 @@ def panel_value(x1, y1, x2, y2, law, q) -> np.ndarray:
 def chord_error(x1, y1, x2, y2, law) -> np.ndarray:
     """The largest relative deviation of the lin-lin chord from the law on each panel, in closed form.
 
-    The deviation is ``|chord - law| / |law|`` over the open panel. It is exact
-    for laws 1, 2, 4 and 5, and for law 3 with an end at zero. Elsewhere law 3
-    gets an upper bound: the largest absolute deviation over the smaller
-    ``|y|`` of the two ends, which is close to the true value once the panel's
-    ``y`` changes little across it.
+    The deviation is ``|chord - law| / |law|`` over the open panel, in closed
+    form for laws 1, 2, 4 and 5 and for law 3 with an end at zero. Elsewhere
+    law 3's ratio has a single maximum in ``ln x`` and a golden-section search
+    finds it to rounding.
 
     Parameters
     ----------
@@ -129,11 +128,11 @@ def chord_error(x1, y1, x2, y2, law) -> np.ndarray:
       ``s* - 1 = (b - C) / (C (1 - b))`` with ``C = (rho**b - 1) / (rho - 1)``;
     * law 4 is ``exp(w t)`` on ``t`` in [0, 1] with ``w = ln(y2/y1)``; with
       ``C = (exp(w) - 1) / w`` the deviation is ``C exp(1/C - 1) - 1``;
-    * law 3 is ``y1 + beta ln s``; its largest absolute deviation from the
-      chord is ``|beta| (ln s* - ln(rho) (s* - 1)/(rho - 1))`` at
-      ``s* = (rho - 1) / ln(rho)``. With ``y1 = 0`` the relative deviation is
-      largest at that end, ``1 - ln(rho)/(rho - 1)``; with ``y2 = 0``,
-      ``rho ln(rho)/(rho - 1) - 1``.
+    * law 3 is ``y1 + beta u`` with ``u = ln s``; the chord's deviation
+      ``|beta| (u - ln(rho) (e**u - 1)/(rho - 1))`` is concave in ``u``, so
+      its ratio to the affine ``|y1 + beta u|`` has one maximum. With
+      ``y1 = 0`` the ratio is largest at that end, ``1 - ln(rho)/(rho - 1)``;
+      with ``y2 = 0``, ``rho ln(rho)/(rho - 1) - 1``.
     """
     x1, y1, x2, y2 = np.broadcast_arrays(*(np.asarray(a, dtype=float) for a in (x1, y1, x2, y2)))
     law = np.broadcast_to(np.asarray(law, dtype=np.int64), x1.shape)
@@ -175,9 +174,24 @@ def _loglin_error(y1, y2):
 def _linlog_error(rho, y1, y2):
     L = np.log(rho)
     d = rho - 1.0
-    s = d / L
-    absolute = np.abs(y2 - y1) / L * (np.log(s) - L * (s - 1.0) / d)
-    e = absolute / np.minimum(np.abs(y1), np.abs(y2))
+    beta = (y2 - y1) / L
+
+    def ratio(u):
+        return np.abs(beta * (u - L * np.expm1(u) / d)) / np.abs(y1 + beta * u)
+
+    # Concave over affine in u = ln s, so one maximum: golden-section search.
+    g = (np.sqrt(5.0) - 1.0) / 2.0
+    a, b = np.zeros_like(L), L.copy()
+    c, f = b - g * (b - a), a + g * (b - a)
+    rc, rf = ratio(c), ratio(f)
+    for _ in range(60):
+        left = rc > rf
+        a, b = np.where(left, a, c), np.where(left, f, b)
+        c, f, rc, rf = (np.where(left, b - g * (b - a), f), np.where(left, c, a + g * (b - a)),
+                        np.where(left, np.nan, rf), np.where(left, rc, np.nan))
+        rc = np.where(np.isnan(rc), ratio(c), rc)
+        rf = np.where(np.isnan(rf), ratio(f), rf)
+    e = np.maximum(rc, rf)
     e = np.where(y1 * y2 < 0, np.inf, e)
     e = np.where((y1 == 0) & (y2 != 0), 1.0 - L / d, e)
     e = np.where((y2 == 0) & (y1 != 0), rho * L / d - 1.0, e)
