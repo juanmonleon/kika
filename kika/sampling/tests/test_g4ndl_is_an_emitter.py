@@ -124,6 +124,16 @@ def test_only_the_elastic_files_differ_from_the_base(run, base):
             assert os.path.samefile(library / rel, base / rel)
 
 
+def test_a_hard_linked_sample_counts_only_the_files_it_wrote(run):
+    for sample, library in zip(run.samples, run.paths("g4ndl")):
+        written = sum((library / rel).stat().st_size
+                      for rel in (*ELASTIC, "kika_manifest.json"))
+        assert sample["files"]["g4ndl"]["bytes"] == written
+    sizes = [e.payload["bytes"] for e in run.log.events
+             if e.kind == "emitted" and e.subject == "g4ndl"]
+    assert sizes == [s["files"]["g4ndl"]["bytes"] for s in run.samples]
+
+
 def test_the_base_library_is_untouched(run, base, before):
     assert _state(base) == before
 

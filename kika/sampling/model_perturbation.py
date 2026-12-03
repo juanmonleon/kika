@@ -2866,7 +2866,18 @@ def _emitG4ndl(suite, pset, sampleDir: Path, ctx) -> Dict[str, Any]:
                            crossSectionLabel=crossSection, angularLabel=angular,
                            header=options.header)
     return {"library": result.output, "manifest": result.manifest,
-            "report": result.report.summary()}
+            "report": result.report.summary(),
+            "bytes": _g4ndlSampleBytes(result, options.share)}
+
+
+def _g4ndlSampleBytes(result, share: str) -> int:
+    """Disk a sample's library takes: hard-linked files cost nothing, copied ones do."""
+    if share == "copy":
+        return sum(p.stat().st_size for p in result.output.rglob("*") if p.is_file())
+    written = [result.output / rel for rel in result.replaced]
+    if result.manifest is not None:
+        written.append(result.manifest)
+    return sum(p.stat().st_size for p in written if p.is_file())
 
 
 def _refuseNonElasticForG4ndl(index) -> None:
@@ -3002,6 +3013,7 @@ def _processSample(number: int, drawn: Mapping[Hashable, np.ndarray],
             with log.timed("emitted", "g4ndl", subject="g4ndl", sample=number) as info:
                 files["g4ndl"] = _emitG4ndl(suite, pset, sampleDir, ctx)
                 info["path"] = str(files["g4ndl"]["library"])
+                info["bytes"] = files["g4ndl"]["bytes"]
         if ctx.writeSets:
             files["perturbation-set"] = pset.write(
                 sampleDir / "perturbation.json")
