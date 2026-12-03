@@ -325,7 +325,8 @@ def build(rec) -> dict:
         notes=notes,
         timings_s={k: float(v) for k, v in (rec.timings or {}).items()},
         fingerprints=dict(source_model_sha256=report.get("source_sha256"),
-                          normalized_sha256=report.get("normalized_sha256"))))
+                          normalized_sha256=report.get("normalized_sha256"),
+                          output_sha256=report.get("output_sha256"))))
     data["checks"] = evaluate_checks(data)
     data["summary"]["status"] = _overall(data["checks"])
     return data

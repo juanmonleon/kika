@@ -137,6 +137,19 @@ def test_complete_domains_sums_and_nonresonant_data():
     assert set(result.forms_by_mt)=={1,2,16,102}
 
 
+def test_output_sha256_is_recomputable_from_the_forms():
+    import hashlib
+    result=run()
+    h=hashlib.sha256()
+    for key,form in result.forms.items():
+        h.update(f'{key.container}/{key.label}'.encode()+bytes(1))
+        for child in (form.function1ds if isinstance(form,Regions1d) else [form]):
+            h.update(len(child.xs).to_bytes(8,'little'))
+            h.update(np.asarray(child.xs,dtype='<f8').tobytes()+np.asarray(child.ys,dtype='<f8').tobytes())
+    assert result.report['output_sha256']==h.hexdigest()
+    assert run().report['output_sha256']==h.hexdigest()
+
+
 def test_attach_keeps_eval_adds_style_and_stores_independent_forms():
     suite=suite_model();evaluated=suite.reactions['elastic'].crossSection['eval']
     result=run(suite)

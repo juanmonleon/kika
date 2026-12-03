@@ -46,13 +46,13 @@ The rules every function in the package keeps:
   vectorised passes over every panel still being refined.
 
 Submodules: ``laws`` (law codes and their ENDF ``(NBT, INT)`` spelling),
-``evaluate`` (values and one-sided limits), ``grid`` (unions of grids,
-discontinuities, regions), ``integrate`` (closed-form integrals, group
-integrals, 1/x weight, group integrals of a product of two tables), ``refine`` (the adaptive refinement engine and
+``evaluate`` (values, one-sided limits and the lin-lin chord), ``grid`` (unions of grids,
+discontinuities, regions, flat runs and continuing pieces), ``integrate`` (closed-form integrals, group
+integrals, 1/x weight, group integrals of a product of two tables, the three-point Gauss rule), ``refine`` (the adaptive refinement engine and
 :func:`to_linlin`), ``arithmetic`` (sums, and tables read on one common
 grid to compare them), ``fold`` (Gaussian folds), ``compare``
-(differences of two tables, and of a table against its own window or group
-averages), ``thin`` (dropping points of tables on one grid to a stated
+(differences of two tables, of a table against its own window or group
+averages, and the mixed relative and absolute error ratio), ``thin`` (dropping points of tables on one grid to a stated
 error), ``gaussian_update`` (the posterior of a Gaussian prior given linear
 data).
 """

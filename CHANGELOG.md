@@ -17,6 +17,12 @@
 - `kika.tsl.write_g4ndl_thermal`: writes a thermal scattering material as G4NDL
   `ThermalScattering` files. All 58 materials of G4NDL 4.7.1 are written back and read by
   Geant4's rules as the originals.
+- The resonance reconstruction report has `output_sha256`, a SHA-256 of the output tables that
+  two runs can be compared by (the input already had `source_sha256`). The reconstruction
+  report document lists it with the other fingerprints.
+- `kika.algebra` gains the pieces the reconstruction grid used privately: `chord`,
+  `mixed_error_ratio`, `GAUSS3_FRACTIONS` and `GAUSS3_WEIGHTS`, `compress_and_join_flat` and
+  `join_continuous_pieces`.
 
 ### Changed results
 

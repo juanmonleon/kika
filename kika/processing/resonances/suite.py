@@ -40,6 +40,19 @@ class ReactionKey(NamedTuple):
     label: str
 
 
+def _output_sha256(forms):
+    """SHA-256 of the tables of *forms*, in its order: what ``report['output_sha256']`` holds."""
+    from kika.nuclear_data.model import Regions1d
+    h=hashlib.sha256()
+    for key,form in forms.items():
+        h.update(f'{key.container}/{key.label}'.encode()+b'\0')
+        for child in (form.function1ds if isinstance(form,Regions1d) else [form]):
+            h.update(np.array(len(child.xs),dtype='<i8').tobytes())
+            h.update(np.ascontiguousarray(child.xs,dtype='<f8').tobytes())
+            h.update(np.ascontiguousarray(child.ys,dtype='<f8').tobytes())
+    return h.hexdigest()
+
+
 def _entries(suite):
     # A radionuclide production (MF8-10) shares its reaction's MT, so it cannot
     # be projected by MT; it is published on its own (kika.processing.productions).
@@ -462,7 +475,10 @@ class SuiteReconstructionResult:
         far the source's own sums were from the sum of their parts),
         ``raised_thresholds`` and ``clipped_zero_tails`` (per reaction label, the
         ``(old, new)`` first energy or end energy changed in the source),
-        ``source_sha256`` and ``normalized_sha256`` (fingerprints),
+        ``source_sha256`` and ``normalized_sha256`` (fingerprints of the input),
+        ``output_sha256`` (SHA-256 of the tables, in the order of *forms*: per
+        reaction its ``container/label`` and a NUL byte, then per table its node
+        count as little-endian int64 and its energies and values as little-endian float64),
         ``source_conversion_report``, ``preparation_notes``, ``options`` and
         ``context``. ``empirical_verification`` is True and ``global_error_bound``
         is False: the checks are finite probes, not a proof for all energies.
@@ -1924,7 +1940,7 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
         resonance_partial_owners=MappingProxyType(physical_owners),
         source_style=source_style,source_style_labels=tuple(suite.styles.labels),
         label=label,options=options,context=context,preparation_notes=prepared.preparation_notes,
-        empirical_verification=True,global_error_bound=False)
+        empirical_verification=True,global_error_bound=False,output_sha256=_output_sha256(output))
     return SuiteReconstructionResult(MappingProxyType(output),MappingProxyType(report),source_style,label,options,prepared,
         tuple(segments),MappingProxyType(graph),order,MappingProxyType(mt_keys),source_hash,MappingProxyType(physical_owners),
         tuple(np.frombuffer(np.ascontiguousarray(x).tobytes(),dtype=x.dtype) for x in tables))
