@@ -27,6 +27,9 @@
   interpolation law over a panel: in closed form for laws 1, 2, 4 and 5 and for a law-3 panel
   with an end at zero, and by a golden-section search over its single maximum for other law-3
   panels.
+- `kika.algebra.evaluate.panel_value` evaluates ENDF's charged-particle law (INT=6) given the
+  reaction's threshold. Tables still refuse INT=6, since they do not carry the threshold; no
+  File 3 or File 10 section of ENDF/B-VIII.1, JEFF-4.0 or JENDL-5 uses it.
 
 ### Changed results
 

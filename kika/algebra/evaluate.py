@@ -23,7 +23,7 @@ from typing import Union
 import numpy as np
 from numpy.typing import ArrayLike
 
-from .laws import HISTOGRAM, LINLIN, LINLOG, LOGLIN, LOGLOG, validate, vanishing_panels
+from .laws import CHARGED_PARTICLE, HISTOGRAM, LINLIN, LINLOG, LOGLIN, LOGLOG, validate, vanishing_panels
 
 __all__ = ["evaluate", "left_limit", "right_limit", "sample_on_union",
            "panel_value", "interpolate_between", "chord", "chord_error", "OUTSIDE"]
@@ -54,16 +54,21 @@ def chord(y1, y2, fraction):
     return y1+(y2-y1)*fraction
 
 
-def panel_value(x1, y1, x2, y2, law, q) -> np.ndarray:
+def panel_value(x1, y1, x2, y2, law, q, *, threshold=0.0) -> np.ndarray:
     """The law of each panel ``(x1, y1)-(x2, y2)`` evaluated at *q*.
 
     Arrays broadcast together; *law* may be one code or one per element.
     Panels must have positive width, and *q* is taken to lie inside them.
     The endpoints are not special-cased here -- the callers do that, so the
     tabulated value comes back untouched.
+
+    Law 6 is ENDF's charged-particle law, ``y = (A/x) exp(-B / sqrt(x - T))``
+    through both ends, with T the *threshold* (0 for a reaction with Q > 0,
+    ENDF-102 0.5.2.1); it is 0 on a panel with an end at 0. Tables do not
+    carry T, so :func:`~kika.algebra.validate` still refuses the code.
     """
-    x1, y1, x2, y2, q = np.broadcast_arrays(*(np.asarray(a, dtype=float)
-                                              for a in (x1, y1, x2, y2, q)))
+    x1, y1, x2, y2, q, threshold = np.broadcast_arrays(*(np.asarray(a, dtype=float)
+                                                         for a in (x1, y1, x2, y2, q, threshold)))
     law = np.asarray(law, dtype=np.int64)
     codes = (np.unique(law) if law.ndim else [int(law)])
     law = np.broadcast_to(law, q.shape)
@@ -71,7 +76,7 @@ def panel_value(x1, y1, x2, y2, law, q) -> np.ndarray:
     with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
         for code in codes:
             m = slice(None) if len(codes) == 1 else law == code
-            a1, b1, a2, b2, t = x1[m], y1[m], x2[m], y2[m], q[m]
+            a1, b1, a2, b2, t, T = x1[m], y1[m], x2[m], y2[m], q[m], threshold[m]
             if code == HISTOGRAM:
                 out[m] = b1
             elif code == LINLIN:
@@ -86,8 +91,13 @@ def panel_value(x1, y1, x2, y2, law, q) -> np.ndarray:
             elif code == LOGLOG:
                 v = b1 * np.exp(np.log(t / a1) / np.log(a2 / a1) * np.log(b2 / b1))
                 out[m] = np.where(vanishing_panels(b1, b2), 0.0, v)
-            else:  # pragma: no cover - validate() refuses it first
-                raise ValueError(f"interpolation law {code} is not 1-5")
+            elif code == CHARGED_PARTICLE:
+                w1, w2, w = (1.0 / np.sqrt(v - T) for v in (a1, a2, t))
+                xi = (w - w1) / (w2 - w1)
+                v = np.exp(xi * np.log(b2 * a2) + (1.0 - xi) * np.log(b1 * a1)) / t
+                out[m] = np.where((b1 == 0) | (b2 == 0), 0.0, v)
+            else:
+                raise ValueError(f"interpolation law {code} is not 1-6")
     return out
 
 

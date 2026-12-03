@@ -17,8 +17,10 @@ Inside this package a table carries its laws per interval: ``laws[i]`` joins
 points ``i`` and ``i + 1``. That is easier to compute with than ENDF's
 cumulative NBT, and :func:`interval_laws` / :func:`pairs_from_laws` translate.
 
-Anything else is refused. INT=6 (the charged-particle Coulomb law) has no
-implementation here, and 11-15/21-25 are *two-dimensional* codes -- the law
+Anything else is refused. INT=6 (the charged-particle Coulomb law) needs the
+reaction's threshold, which a table does not carry: only
+:func:`~kika.algebra.panel_value` evaluates it, given that threshold. 11-15/21-25
+are *two-dimensional* codes -- the law
 between incident energies of a TAB2, with a unit-base or corresponding-point
 flag in the tens digit. Reading one as the 1-d law of its units digit drops
 that flag; it was done silently before this package existed, and it is the
@@ -30,12 +32,13 @@ from typing import Sequence, Tuple
 
 import numpy as np
 
-__all__ = ["HISTOGRAM", "LINLIN", "LINLOG", "LOGLIN", "LOGLOG", "LAWS",
+__all__ = ["HISTOGRAM", "LINLIN", "LINLOG", "LOGLIN", "LOGLOG", "LAWS", "CHARGED_PARTICLE",
            "interval_laws", "pairs_from_laws", "laws_on_refinement", "validate",
            "vanishing_panels", "LOG_X", "LOG_Y", "METHODS", "method_laws"]
 
 HISTOGRAM, LINLIN, LINLOG, LOGLIN, LOGLOG = 1, 2, 3, 4, 5
 LAWS = (HISTOGRAM, LINLIN, LINLOG, LOGLIN, LOGLOG)
+CHARGED_PARTICLE = 6
 
 #: Laws that interpolate in ln x, and in ln y.
 LOG_X = (LINLOG, LOGLOG)
