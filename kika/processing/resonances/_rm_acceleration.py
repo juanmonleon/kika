@@ -232,7 +232,8 @@ def solve(energies,levels,radiative_widths,amplitudes,diagnostics=None,*,entranc
     if np.any(~np.isfinite(w)) or np.any(~np.isfinite(capture)) or np.any(capture<0):
         return None
     flux=1-abs(1+2j*w[:,entrance])**2-4*(np.sum(abs(w)**2,axis=1)-abs(w[:,entrance])**2)
-    if np.any(abs(flux-capture)>1e-9):return None
+    from .reich_moore import flux_balance_fails
+    if flux_balance_fails(abs(flux-capture),capture):return None
     if diagnostics is not None:
         diagnostics['rm_native_energies']=diagnostics.get('rm_native_energies',0)+len(e)
         target_diagnostics.update(diagnostics)

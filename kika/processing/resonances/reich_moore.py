@@ -11,6 +11,14 @@ from .channel_functions import neutral_channel_functions
 from .breit_wigner import Level, Group
 from .grid import check_dense_workspace
 
+#: An absolute 1e-9 alone passes a small capture computed wrong. Worst flux gap over
+#: ENDF/B-VIII.1 and JEFF-4.0: 6.2e-6 of the capture (JEFF-4.0 O-16, 5.07 MeV).
+FLUX_ATOL, FLUX_RTOL, FLUX_FLOOR = 1e-9, 1e-4, 1e-13
+
+
+def flux_balance_fails(gap, capture):
+    return bool(np.any(gap > np.minimum(FLUX_ATOL, FLUX_RTOL*capture)+FLUX_FLOOR))
+
 
 def level_matrix(reciprocal,reduced):
     """Exact symmetric channel sum using real BLAS for real amplitudes.
@@ -286,8 +294,9 @@ def evaluate_rm(energies,groups,context,diagnostics=None,*,work_bytes=64*1024**2
         capture+=beta*g*absorption
         fission+=beta*g*4*np.sum(np.abs(w[:,1:])**2,axis=1)
         flux=1-np.abs(1+2j*w[:,0])**2-4*np.sum(np.abs(w[:,1:])**2,axis=1)
-        flux_error=float(np.max(abs(flux-absorption)))
-        if flux_error>1e-9:raise FloatingPointError('RM collision matrix fails flux balance')
+        gap=abs(flux-absorption)
+        flux_error=float(np.max(gap))
+        if flux_balance_fails(gap,absorption):raise FloatingPointError('RM collision matrix fails flux balance')
         if diagnostics is not None:
             diagnostics['rm_max_absolute_flux_error']=max(diagnostics.get('rm_max_absolute_flux_error',0.),flux_error)
     result={2:elastic,102:capture,18:fission,1:elastic+capture+fission}

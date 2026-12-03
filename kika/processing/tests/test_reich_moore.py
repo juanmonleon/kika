@@ -72,6 +72,21 @@ def test_capture_is_positive_and_accurate_even_below_flux_subtraction(capture):
     assert diag['rm_max_absolute_flux_error']<2e-14
 
 
+def test_a_small_capture_computed_wrong_fails_the_flux_balance(monkeypatch):
+    """A 10 % error on a capture of 1e-10 is 1e-11 of the flux: under an absolute 1e-9, caught relative to it."""
+    from kika.processing.resonances import reich_moore
+    ctx=NeutronContext(56.,0.);prepared=prepare_resonances(rm_model(widths=((.1,1e-10,.3,-.2),)),ctx)
+    diag={};prepared.evaluate(np.array([100.]),diagnostics=diag)
+    assert diag['rm_max_absolute_flux_error']<1e-14
+    solve=reich_moore.solve_collision
+    def wrong(*args,**kwargs):
+        w,absorption=solve(*args,**kwargs)
+        return w,absorption*1.1
+    monkeypatch.setattr(reich_moore,'solve_collision',wrong)
+    with pytest.raises(FloatingPointError,match='flux balance'):
+        prepared.evaluate(np.array([100.]))
+
+
 def test_common_kernel_matches_independent_dense_level_space():
     e=np.array([99.7,100.,100.1,100.4]);er=np.array([100.,100.2]);gamma=np.array([.02,.3])
     amplitudes=np.broadcast_to(np.array([[.3,.4,-.2],[.2,-.1,.5]]),(len(e),2,3)).copy()

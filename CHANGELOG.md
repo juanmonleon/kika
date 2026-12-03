@@ -91,6 +91,12 @@
 
 ### Changed
 
+- The Reich-Moore and R-Matrix Limited flux balance must hold to 1e-4 of the capture (never
+  looser than the absolute 1e-9 it was, plus a 1e-13 floor), so a small capture computed wrong
+  no longer passes. Over every Reich-Moore and R-Matrix Limited material of ENDF/B-VIII.1 and
+  JEFF-4.0 (2000 energies per region and every level peak, plus the full reconstruction grids
+  of Fe-57, Cl-35 and O-16), the worst gap is 6.2e-6 of the capture (JEFF-4.0 O-16 at
+  5.07 MeV); no evaluation is refused.
 - The reconstruction report states the tolerance it delivered and where the absolute part
   takes over (below `atol`/`rtol`, 1e-5 b with the defaults).
 - A reaction table that opens below its kinematic threshold by more than 1e-5 of it, or with

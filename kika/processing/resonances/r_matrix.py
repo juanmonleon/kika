@@ -11,7 +11,7 @@ from .breit_wigner import Group
 from .channel_functions import neutral_channel_functions
 from scipy.special import gammaln, logsumexp
 from .grid import check_dense_workspace
-from .reich_moore import level_matrix,level_excitation
+from .reich_moore import flux_balance_fails, level_matrix, level_excitation
 
 
 def closed_neutral_shift(l, kappa):
@@ -569,7 +569,9 @@ def _evaluate_group_rows(result,rows,group,e,p,log,phase,log_p,limited,attenuati
                 log_absorption=np.logaddexp(logsumexp(level_weights+2*log_x,axis=1),
                     logsumexp(external_weights+2*log_y,axis=1))
             absorption[underflow]=np.exp(log_absorption[underflow])
-        error_core = float(np.max(abs(1-np.sum(abs(core_collision)**2, axis=1)-absorption)))
+        gap = abs(1-np.sum(abs(core_collision)**2, axis=1)-absorption)
+        error_core = float(np.max(gap))
+        core_fails = flux_balance_fails(gap, absorption)
         absorption *= attenuation[:,entrance]
         capture_sigma=beta*absorption
         if np.any(underflow):capture_sigma[underflow]=np.exp((np.log(beta)+log_absorption+2*phase[:,entrance].imag)[underflow])
@@ -590,9 +592,9 @@ def _evaluate_group_rows(result,rows,group,e,p,log,phase,log_p,limited,attenuati
             elif np.any(loss != 0):
                 raise ValueError('absorptive phase requires declared reaction ownership')
             absorption += loss
-        error = float(np.max(abs(1-np.sum(abs(collision)**2, axis=1)-absorption)))
-        error = max(error,error_core)
-        if error > 1e-9:
+        gap = abs(1-np.sum(abs(collision)**2, axis=1)-absorption)
+        error = max(float(np.max(gap)),error_core)
+        if core_fails or flux_balance_fails(gap, absorption):
             raise FloatingPointError('RML collision matrix fails flux balance')
         if diagnostics is not None:
             diagnostics['rml_max_absolute_flux_error'] = max(diagnostics.get('rml_max_absolute_flux_error', 0.), error)
