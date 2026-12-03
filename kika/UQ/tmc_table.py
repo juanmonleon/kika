@@ -184,9 +184,9 @@ def read_tmc_table(
         ``"relative"`` (fractions, MCNP's convention), ``"percent"`` or ``"absolute"`` (same
         units as the value). Converted to relative fractions.
     pairs
-        Value column -> uncertainty column. In a single table holding both, ``"auto"`` pairs
-        ``x`` with ``x_unc``, ``x_sigma``, ``x_err``, ``x_std``, ``unc_x``… when ``x`` exists.
-        With ``sigmas``, columns pair by name and a mapping adds pairs whose names differ.
+        Value column -> uncertainty column, added to the pairs the names give. With ``sigmas``
+        columns of the same name pair; in a single table ``x`` pairs with ``x_unc``,
+        ``x_sigma``, ``x_err``, ``x_std``, ``unc_x``… when ``x`` exists. None: no uncertainties.
     bins
         Optional table describing each response, with a ``column`` column naming it, an
         optional ``tally`` column and one column per bin coordinate (``r``, ``theta_deg``,
@@ -238,7 +238,11 @@ def read_tmc_table(
         unused = [c for c in sigmas_num.columns if c not in values_num.columns and c not in used]
         sigma_source = sigmas_num
     else:
-        pair_map = dict(suggest_pairs(values_num.columns)) if pairs == "auto" else dict(pairs or {})
+        pair_map = {} if pairs is None else dict(suggest_pairs(values_num.columns))
+        if isinstance(pairs, Mapping):
+            claimed = set(pairs.values())
+            pair_map = {v: s for v, s in pair_map.items() if v not in claimed and s not in claimed}
+            pair_map.update(pairs)
         missing = [c for c in [*pair_map, *pair_map.values()] if c not in values_num.columns]
         if missing:
             raise ValueError(f"Columns named in pairs are not numeric columns of the table: {_preview(missing)}")

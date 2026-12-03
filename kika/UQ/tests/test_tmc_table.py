@@ -135,3 +135,9 @@ def test_two_tables_pair_differing_names_when_told():
     table = read_tmc_table(values, sigmas, pairs={"114_Flux_Neutron": "114_FluxN_DEG"})
     assert table.series("114_Flux_Neutron")[1].tolist() == [0.01, 0.02, 0.03]
     assert table.report.unpaired_values == [] and table.report.unused_sigmas == []
+
+
+def test_explicit_pairs_add_to_those_the_names_give_in_one_table():
+    text = "run,keff,keff_unc,dose,mc_err\n1,1.0,0.001,5.0,0.01\n2,1.1,0.001,5.1,0.01\n"
+    table = read_tmc_table(io.StringIO(text), pairs={"dose": "mc_err"})
+    assert {c.name: c.sigma for c in table.columns} == {"keff": "keff_unc", "dose": "mc_err"}
