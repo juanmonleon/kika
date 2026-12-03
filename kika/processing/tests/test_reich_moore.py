@@ -340,3 +340,24 @@ def test_negative_lrf3_neutron_width_goes_to_the_amplitude_sign():
     assert any('GN < 0' in note for note in tabled.preparation_notes)
     with pytest.raises(ValueError,match='negative radiative width'):
         prepare_resonances(rm_model(widths=((.1,-.2,0.,0.),),spins=(.5,)),ctx)
+
+
+@pytest.mark.parametrize('native',[False,True])
+@pytest.mark.parametrize('capture_width',[1e-3,1e-7,1e-10])
+def test_w_near_a_pole_against_the_level_matrix(native,capture_width):
+    # Just outside the 1e-6 pole window the channel solve divides by a small d: the declared 2e-10.
+    p=1e-3;er=np.array([-20.,30.,30.5,80.])
+    gn=np.array([.4,1.,.6,2.]);gf1=np.array([.1,.5,-.2,.3]);gf2=np.array([-.05,.3,.4,-.1])
+    reduced=np.column_stack((np.sqrt(gn/(2*p)),np.copysign(np.sqrt(abs(gf1)/2),gf1),np.copysign(np.sqrt(abs(gf2)/2),gf2)))
+    factors=np.array([np.sqrt(p),1.,1.]);gg=np.array([.03,capture_width,.04,.05])
+    g=(reduced*factors).T
+    worst={}
+    for de in (0.,5e-7,8.9e-7,9.1e-7,1e-6,2e-6,1e-4,1e-2):
+        e=np.array([30.+de])
+        w,_=solve_collision(e,er,gg,None,{},reduced=reduced,channel_factors=factors[None,:].copy(),
+                            return_absorption=True,absorption_rtol=0.,native=native)
+        level=np.diag(er-e[0]-.5j*gg)-1j*(g.T@g)
+        reference=g@np.linalg.solve(level,g.T[:,0])
+        worst[de]=np.max(abs(w[0]-reference)/abs(reference))
+    assert max(worst.values())<=2e-10
+    if capture_width<=1e-7:assert max(worst[de] for de in (0.,5e-7,8.9e-7))<=1e-15
