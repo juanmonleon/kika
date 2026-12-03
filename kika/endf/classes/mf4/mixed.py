@@ -4,6 +4,7 @@ import numpy as np
 from scipy import special  # retained in case you need elsewhere
 
 from .base import MF4MT
+from .polynomial import legendre_row_at
 from ....endf.utils import (
     get_interpolation_scheme_name, project_tabulated_to_legendre,
     interpolate_1d_endf, auto_trim_legendre_tail, evaluate_tabulated_pdf,
@@ -100,12 +101,8 @@ class MF4MTMixed(MF4MT):
 
     # CONVENIENCE METHODS - Data Access
     def get_legendre_coefficients(self, energy: float) -> List[float]:
-        """Get Legendre coefficients at a specific energy."""
-        try:
-            index = self._energies.index(energy)
-            return self._legendre_coeffs[index]
-        except (ValueError, IndexError):
-            return []
+        """``[a_1, ..., a_NL]`` of the Legendre branch at ``energy``, interpolated; ``[]`` outside it."""
+        return legendre_row_at(self._energies, self._legendre_coeffs, self._interpolation, energy)
     
     def get_tabulated_distribution(self, energy: float) -> Tuple[List[float], List[float]]:
         """Get tabulated angular distribution at a specific energy."""

@@ -108,15 +108,15 @@ def test_sigfig_is_njoys():
     assert sigfig(1.0, 7, 0) == pytest.approx(1.0, rel=1e-12)
 
 
-def test_purr_grid_shades_the_ends_and_fills_wide_gaps():
+def test_unresolved_grid_shades_the_ends_and_fills_wide_gaps():
     from types import SimpleNamespace
 
-    from kika.processing.resonances.probability_tables import purrGrid
+    from kika.processing.resonances.probability_tables import unresolvedGrid
 
     group = SimpleNamespace(levelSpacingEnergies=np.array([2250.0, 3000.0, 10000.0, 25000.0]))
     region = SimpleNamespace(domainMin=2250.0, domainMax=25000.0,
                              tabulatedWidths=SimpleNamespace(spinGroups=[group], energyGrid=None))
-    grid = purrGrid(region)
+    grid = unresolvedGrid(region)
     assert grid[0] == pytest.approx(2250.001) and grid[-1] == pytest.approx(24999.99)
     # 3000 -> 10000 is wider than x1.26: the standard grid fills it.
     assert {3500.0, 4000.0, 5000.0, 6000.0, 7200.0, 8500.0} <= set(grid)

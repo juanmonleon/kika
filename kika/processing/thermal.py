@@ -1,6 +1,6 @@
 """Thermal incoherent inelastic scattering tables from S(alpha, beta).
 
-kika's own THERMR + ACER for the ``incoherent_inelastic`` group of an OpenMC
+The tables of the ``incoherent_inelastic`` group of an OpenMC
 thermal file: from the model's ``IncoherentInelastic``
 law at one temperature, the inelastic cross section on THERMR's fixed incident
 grid and, at each incident energy, the outgoing-energy table with its pdf and
@@ -625,7 +625,7 @@ def _tables(inputs: _Inputs, temperature, nmix, options, report, elastic):
     if report is not None:
         kind = "free gas" if inputs.iinc == 1 else "incoherent inelastic"
         method=("singularity-free angular integration and consistent PDF/CDF" if inputs.iinc==1 else
-                "THERMR calcem and ACER iwt=2 on THERMR's incident grid refined until sigma reads "
+                "NJOY THERMR's calcem and ACER's iwt=2 (translated) on THERMR's incident grid refined until sigma reads "
                 f"lin-lin to {SIGMA_TOL:g}")
         report.warn(f"{kind} at {temperature:g} K by kika ({method}, {len(energies)} incident energies)")
     return m.XYs1d(xs=np.asarray(stored), ys=np.asarray(xs)), form, float(stored[-1])

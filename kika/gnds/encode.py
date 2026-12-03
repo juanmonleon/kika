@@ -431,13 +431,15 @@ def _recoilNode(distribution: ET.Element, label: str, href: str) -> None:
 
 def _residualPid(suite, mt: int, ejectile) -> Optional[str]:
     """The residual of two-body MT *mt*: the target for MT2, else the series' level."""
-    from kika.nuclear_data.model.endf_conversion import levelSeries
+    from kika.nuclear_data.model.endf_conversion import isomerLevel, levelSeries
     from kika.nuclear_data.model.pops import pidFromZA, zaFromPid
 
     target = getattr(suite, "target", None)
     if mt == 2:
-        return target if ejectile.pid == (getattr(suite, "projectile", None) or "n") else None
-    series = levelSeries(mt)
+        particle = suite.PoPs.get(target) if suite.PoPs is not None else None
+        return (getattr(particle, "id", target)
+                if ejectile.pid == (getattr(suite, "projectile", None) or "n") else None)
+    series = levelSeries(mt, isomerLevel(suite))
     try:
         targetZA = zaFromPid(target)
         projectileZA = zaFromPid(getattr(suite, "projectile", None) or "n")
@@ -609,6 +611,10 @@ _SPECTRUM_PARAMETERS = {
     Evaporation: ("theta",), GeneralEvaporation: ("theta", "g"),
     SimpleMaxwellianFission: ("theta",), Watt: ("a", "b"), MadlandNix: ("T_M",),
 }
+
+#: The parameters whose wrapper is still ``XYs1dWrapperType``, one ``XYs1d``;
+#: ``theta`` and ``g`` take a ``regions1d`` too (``OneDFunctionWrapperType``).
+_ONE_XYS1D_PARAMETERS = frozenset({"a", "b", "T_M"})
 
 
 def _functionUncertainty(element: ET.Element, form, report: ConversionReport,
@@ -795,7 +801,7 @@ class _SuiteWriter:
                  checksum=entry.checksum, algorithm=entry.algorithm)
 
     def styles(self, root: ET.Element) -> None:
-        writeStyles(root, self.suite.styles, _number, documentation=True)
+        writeStyles(root, self.suite.styles, _number)
 
     def pops(self, root: ET.Element) -> None:
         from .encode_pops import writePoPs
@@ -819,8 +825,10 @@ class _SuiteWriter:
         writeDoubleDifferentialCrossSection(
             element, getattr(reaction, "doubleDifferentialCrossSection", None),
             self.report, f"{reaction.label!r}")
+        # An orphan's own σ is MF13's σγ, to which the resonances add nothing.
         self.crossSection(element, reaction.crossSection,
                           f"{reaction.label!r}", reaction.ENDF_MT,
+                          None if parent.tag == "orphanProducts" else
                           f"/reactionSuite/{parent.tag}/{tag}[@label='{reaction.label}']")
         self.outputChannel(element, reaction.outputChannel,
                            f"{reaction.label!r}", reaction.ENDF_MT,
@@ -1085,8 +1093,8 @@ class _SuiteWriter:
           reaction's own photon product instead. ``unspecified`` is then the
           accurate word for its multiplicity too.
 
-        Anything else stays an empty ``<multiplicity/>`` and is reported, the
-        doctrine of :meth:`multiplicity`.
+        Anything else is written ``unspecified`` and reported, the doctrine of
+        :meth:`multiplicity`.
         """
         count = _impliedCount(mt, product.pid)
         if count is not None and domain is None:
@@ -1115,7 +1123,7 @@ class _SuiteWriter:
     @writes("multiplicityForm", "constant1d", "reference", "branching1d",
             "unspecified")
     def multiplicity(self, parent: ET.Element, multiplicity, where: str) -> None:
-        """§17.3, and **one form or an empty node**.
+        """§17.3: every form, or ``unspecified`` when kika has none.
 
         The four functionals go out through :func:`_function` — ``constant1d``
         included. It used to have a branch of its own that rebuilt the node from
@@ -1129,22 +1137,23 @@ class _SuiteWriter:
         and the node came out empty — invalid, in 17 749 places across the
         distribution, for a reason that was never a decision.
 
-        An empty ``<multiplicity/>`` still does not validate — ``gnds.xsd:1626``
-        requires a child — and that is the same judgement the empty
-        ``<distribution/>`` gets: the file announces its own incompleteness
-        rather than asserting a 1 on the evaluator's behalf. What is left in
-        that state is a multiplicity kika genuinely could not read.
+        A multiplicity kika could not read is written ``unspecified``: an empty
+        ``<multiplicity/>`` does not validate (``MultiplicityType``,
+        ``gnds.xsd:1626``, requires a child), and ``unspecified`` states no number
+        on the evaluator's behalf either.
         """
         element = ET.SubElement(parent, "multiplicity")
         if multiplicity is None:
-            self.report.lost(f"{where}: no multiplicity, so <multiplicity> is empty")
+            self.report.lost(f"{where}: no multiplicity, so <multiplicity> is unspecified")
+            _set(ET.SubElement(element, "unspecified"), label="eval")
             return
         forms = list(multiplicity.items())
         if not forms:
             self.report.lost(
                 f"{where}: the multiplicity held no form kika could read, so "
-                f"<multiplicity> is empty rather than filled with a 1"
+                f"<multiplicity> is unspecified rather than filled with a 1"
             )
+            _set(ET.SubElement(element, "unspecified"), label="eval")
             return
         # Every form with its own label, the way `distribution` and
         # `crossSection` are written. §17.3's choice is maxOccurs="unbounded",
@@ -1461,31 +1470,20 @@ class _SuiteWriter:
 
         Each is an ``xs:sequence``: the ``U`` (or ``EFL``/``EFH``) as a
         ``PhysicalQuantity``, then each parameter wrapped in its own element
-        around one primary ``XYs1d`` (``XYs1dWrapperType``) -- the wrapper the
-        model drops, put back. A parameter held as a ``regions1d`` of several
-        regions has no place in the wrapper and is reported; FUDGE's reader
-        refuses those outright.
+        around one function -- the wrapper the model drops, put back. Watt's
+        ``a``/``b`` and Madland-Nix's ``T_M`` hold one ``XYs1d``, so one held as
+        a ``regions1d`` of several regions is written and reported.
         """
         tag = _SPECTRUM_TAGS[type(form)]
         element = ET.SubElement(parent, tag)
         here = f"{where} {tag}"
         if isinstance(form, WeightedFunctionals):
-            # `weighted` is (XYs1d weight, functional). FUDGE 6.10's schema
-            # admits only `evaporation` as the functional (gnds.xsd:1761);
-            # what ENDF writes there -- LF=9 on every NK>1 of ENDF/B-VIII.1 --
-            # fits it. Another law is written and reported, not dropped.
             for index, term in enumerate(form.weighted):
                 weighted = ET.SubElement(element, "weighted")
                 _set(weighted, index=str(index))
                 if term.weight is not None:
                     _function(weighted, term.weight, self.report, here)
                 functional = term.functional
-                if not isinstance(functional, Evaporation):
-                    self.report.unsupportedNode(
-                        f"{here}: weighted[{index}] is a "
-                        f"{type(functional).__name__}; gnds.xsd admits only "
-                        f"evaporation there, so this file does not validate"
-                    )
                 if isinstance(functional, tuple(_SPECTRUM_TAGS)):
                     self._analyticSpectrum(weighted, functional, here)
                 elif functional is not None:
@@ -1506,7 +1504,8 @@ class _SuiteWriter:
             if table is None:
                 self.report.lost(f"{here}: no {name}, so <{name}> is empty")
                 continue
-            if isinstance(table, Regions1d) and len(table.function1ds) > 1:
+            if (name in _ONE_XYS1D_PARAMETERS and isinstance(table, Regions1d)
+                    and len(table.function1ds) > 1):
                 self.report.unsupportedNode(
                     f"{here}: {name} has {len(table.function1ds)} interpolation "
                     f"regions and XYs1dWrapperType holds one XYs1d; written as a "
@@ -1605,6 +1604,11 @@ class _SuiteWriter:
             mt = getattr(reaction, "ENDF_MT", None)
             if mt is not None and mt not in hrefs:
                 hrefs[mt] = f"/reactionSuite/reactions/reaction[@label='{reaction.label}']"
+        # MT18 is a sum when the fission chances are tabulated, and the URR's fission width is its
+        for entry in self.suite.sums:
+            mt = getattr(entry, "ENDF_MT", None)
+            if mt is not None and mt not in hrefs and hasattr(entry, "crossSection"):
+                hrefs[mt] = f"/reactionSuite/sums/crossSectionSums/crossSectionSum[@label='{entry.label}']"
         writeResonances(root, self.suite.resonances, self.report, self.domain, hrefs)
 
     # -- the declaration ---------------------------------------------------
@@ -1652,7 +1656,17 @@ def writeReactionSuite(suite, format: Optional[str] = None,
         suite,saved=extract(suite)
     from . import processed
 
-    lowered = processed.lower(suite)
+    from . import fission_chances, fission_production, gas_production
+    fission = fission_chances.lower(suite)
+    gas = gas_production.lower(suite)
+    fissionProduction = fission_production.lower(suite)
+    try:
+        lowered = processed.lower(suite)
+    except BaseException:
+        fission_production.restore(fissionProduction, suite)
+        gas_production.restore(gas, suite)
+        fission_chances.restore(fission, suite)
+        raise
     from .encode_resonances import AWRI_KEPT, KINEMATICS_KEPT
     KINEMATICS_KEPT[id(report)] = _keptKinematics(suite, tape)
     AWRI_KEPT[id(report)] = _keptAwri(tape)
@@ -1663,6 +1677,9 @@ def writeReactionSuite(suite, format: Optional[str] = None,
         root = writer.write(chooseFormat(suite, format))
     finally:
         processed.restore(lowered, suite)
+        fission_production.restore(fissionProduction, suite)
+        gas_production.restore(gas, suite)
+        fission_chances.restore(fission, suite)
         KINEMATICS_KEPT.pop(id(report), None)
         AWRI_KEPT.pop(id(report), None)
     processed.write(root, lowered, report, _function)
@@ -1740,8 +1757,7 @@ def writeCovarianceSuite(covarianceSuite, format: str,
     # one is synthesised from the evaluation name rather than the element being
     # omitted, and the report says which happened.
     if covarianceSuite.styles is not None and len(covarianceSuite.styles):
-        writeStyles(root, covarianceSuite.styles, _number,
-                    documentation=False, report=report)
+        writeStyles(root, covarianceSuite.styles, _number, targetInfo=False)
     else:
         from kika.nuclear_data.model import (Evaluated, PhysicalQuantity,
                                              RangeQuantity, Styles)
@@ -1753,7 +1769,7 @@ def writeCovarianceSuite(covarianceSuite, format: str,
             temperature=PhysicalQuantity(value=0.0, unit="K"),
             projectileEnergyDomain=RangeQuantity(min=1e-5, max=2e7, unit="eV"),
         ))
-        writeStyles(root, synthetic, _number, documentation=False)
+        writeStyles(root, synthetic, _number, targetInfo=False)
         report.approximated(
             "the covarianceSuite carried no styles and §25.1.1 requires one, so "
             "an `evaluated` style was synthesised: label 'eval', temperature "
@@ -1943,17 +1959,20 @@ def _covarianceMatrix(parent: ET.Element, tag: str, form, report,
          type="relative" if form.isRelative else "absolute")
     gridded = ET.SubElement(element, "gridded2d")
     axes = ET.SubElement(gridded, "axes")
-    # §25.2.2's axis order: 2 is the row grid, 1 the column grid, 0 the matrix.
-    _set(ET.SubElement(axes, "axis"), index="0", label="matrix_elements", unit="")
-    for index, values, label in ((1, form.columnGrid, "column_energy_bounds"),
-                                 (2, form.rowGrid, "row_energy_bounds")):
+    # §25.2.2: 2 is the row grid, 1 the column grid, 0 the matrix. Every
+    # `grid` precedes every `axis` (xData.xsd GridAxesType), as NNDC writes them.
+    bare = []
+    for index, values, label in ((2, form.rowGrid, "row_energy_bounds"),
+                                 (1, form.columnGrid, "column_energy_bounds")):
         if values is None:
-            _set(ET.SubElement(axes, "axis"), index=str(index), label=label,
-                 unit="eV")
+            bare.append((index, label))
             continue
         grid = ET.SubElement(axes, "grid")
         _set(grid, index=str(index), label=label, unit="eV", style="boundaries")
         _values(grid, values)
+    for index, label in bare:
+        _set(ET.SubElement(axes, "axis"), index=str(index), label=label, unit="eV")
+    _set(ET.SubElement(axes, "axis"), index="0", label="matrix_elements", unit="")
 
     _array(gridded, form.matrix)
     return element

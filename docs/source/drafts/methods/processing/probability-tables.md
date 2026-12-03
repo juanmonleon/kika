@@ -405,7 +405,7 @@ on that date.
   at the lowest competing threshold (`::test_the_competition_opens_at_the_lowest_competing_threshold`);
   NJOY's seven-figure rounding
   (`::test_sigfig_is_njoys`); the grid's shaded ends and filled gaps
-  (`::test_purr_grid_shades_the_ends_and_fills_wide_gaps`).
+  (`::test_unresolved_grid_shades_the_ends_and_fills_wide_gaps`).
 - **Statistical error.** With equal band counts the probabilities have no error, below
   $10^{-12}$ (`::test_jackknife_of_a_mean_is_the_clt_error`); out of sample, over 12
   independent replicas of 16 ladders, the spread of the elastic $f(1\ \text{b})$ over its
@@ -516,8 +516,11 @@ times as long as with AVX2 (71.6 s against 28.7 s, measured 2026-10-17).
 
 ## Implementation
 
-- `kika.processing.resonances.probability_tables`: the grid (`purrGrid`), the
-  backgrounds and competition (`purrInputs`, {py:func}`kika.processing.resonances.probability_tables.competitionFlags`),
+- Translated from NJOY2016: PURR's band boundaries (`bandBounds`), its energy grid
+  (`EGRIDU` and the gap filling of `unresolvedGrid`) and util's `sigfig`. The ladders, the
+  sampling and the jackknife are kika's own code. The licence page lists them with their notices ({doc}`/license`).
+- `kika.processing.resonances.probability_tables`: the grid (`unresolvedGrid`), the
+  backgrounds and competition (`probabilityTableInputs`, {py:func}`kika.processing.resonances.probability_tables.competitionFlags`),
   the band boundaries ({py:func}`kika.processing.resonances.probability_tables.bandBounds`),
   the ladders, the sample cross-sections, the factors and the jackknife
   ({py:func}`kika.processing.resonances.probability_tables.probabilityTables`), energies in

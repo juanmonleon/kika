@@ -63,8 +63,9 @@ def _cascade(reaction, context, report) -> Optional[dict]:
     from kika.nuclear_data.model.pops import zaFromPid
 
     from ..residuals import levelSeries
+    from kika.nuclear_data.model.endf_conversion import isomerLevel
 
-    series = levelSeries(int(reaction.ENDF_MT))
+    series = levelSeries(int(reaction.ENDF_MT), isomerLevel(context.suite))
     if series is None:
         return None
     for product in reaction.outputChannel.products:

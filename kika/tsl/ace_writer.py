@@ -333,6 +333,7 @@ def incoherent_elastic_table(energies, bound_xs: float, debye_waller: float, *, 
                              nmix: int = 1):
     """THERMR's incoherent elastic (``iel``) as ACER writes it: σ(E)/nmix and the
     mean cosine of each of ``bins`` equiprobable bins, on ``energies`` (eV).
+    Translated from NJOY2016 (``thermr.f90``; see ``NOTICE``).
 
     σ = σ_b/2 (1 − e^(−2c))/c and p(μ) ∝ e^(−c(1−μ)), with c = 2EW'.
     """

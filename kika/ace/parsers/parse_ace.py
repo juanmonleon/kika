@@ -188,6 +188,9 @@ def parse_blocks(ace, debug=False):
     ace.photon_production_data = block("GPD", read_gpd_block)
     # PTYPE first: the other secondary-particle blocks depend on it
     ace.secondary_particle_types = block("PTYPE", parse_ptype_block)
+    if ace.reaction_mt_data is not None and ace.secondary_particle_types is not None:
+        types = ace.secondary_particle_types
+        ace.reaction_mt_data.particle_names = [types.get_particle_name(i) for i in types.particle_ids]
     photon_xs, particle_xs = block("SIGP", read_production_xs_blocks) or (None, None)
     ace.photon_production_xs = photon_xs
     ace.particle_production_xs = particle_xs

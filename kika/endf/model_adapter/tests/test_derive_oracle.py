@@ -47,7 +47,13 @@ PENDING = {
         "and the LAW=4 recoil of it, a particle the evaluation gives two masses "
         "(alpha AWP beside the He-4 target's AWR; C-12's MT5 residual) where "
         "PoPs holds one, ND>0 (Be-9 MT701's discrete photon point), and "
-        "U-235's MT18 at JP=11 with its P(nu) subsections (no model node). "
+        "U-235's MT18 at JP=11 with its P(nu) subsections (no model node), "
+        "and H-2 MT16's LCT=1, which no frame states because phase space is "
+        "centre of mass whatever LCT says (kika's GNDS keeps it as tape data), "
+        "and LCT=3 where every product lies on one side of A<=4 (Fe-55 and "
+        "Ne-22 MT5: heavy products only; Tl-205 MT16: light only), which "
+        "states the same frames as LCT=1 or 2, so the model cannot tell them "
+        "apart (kika's GNDS keeps it as tape data). "
         "A photon spectrum split into lines derives back as FUDGE's "
         "gammasToENDF6_MF6 regroups it: every number ENDF writes is the file's "
         "on Pt-190 MT102; what differs is the record's bookkeeping (the node "
@@ -82,16 +88,16 @@ PENDING = {
         "the micro-tapes cut MF2 out and keep the header's LRP; on a whole "
         "tape LRP follows MF2, which is not derived here",
     ("ReactionSuite", "headerFields.lfi"):
-        "Cm-243's cut keeps MT51-53 only, and Am-241's activation cut MT102, so "
-        "nothing in either says fissionable",
+        "Cm-243's and Am-242m1's cuts keep MT51-53 only, and Am-241's activation cut MT102, so "
+        "nothing in any of them says fissionable",
     ("Product", "headerFields.ltt"):
         "Cf-252's cut keeps MF5/MT18 and not its MF4: the decoder gives the "
         "neutron an isotropic angular half, which derives an MF4 the cut lacks",
     ("Product", "headerFields.li"): "see ltt",
-    ("Resonances", "headerFields.regions"):
-        "F-19's cut keeps MF3 from 8.4 MeV and MF2's radius-only range from "
-        "1e-5 eV; the derived range takes the cut's evaluation domain",
     ("Product", "headerFields.lct"): "see ltt",
+    ("Reaction", "headerFields.mf14"):
+        "Cd-115m1's cut keeps MF12 for MT52 and MT55 and drops their MF14: the "
+        "derived isotropic MF14 (LI=1) is the one the whole tape states",
     ("ReactionSuite", "headerFields.awi"):
         "alpha on He-4, d on H-2: projectile and target share one id, and one "
         "PoPs entry carries one mass (AWR's, not AWI's)",
@@ -113,18 +119,20 @@ ONLY_ON = {
     ("Product", "headerFields.ltt"): {"micro_cf252_pfns"},
     ("Product", "headerFields.li"): {"micro_cf252_pfns"},
     ("Product", "headerFields.lct"): {"micro_cf252_pfns"},
-    ("Resonances", "headerFields.regions"): {"micro_f19_mixed_mf33"},
+    ("Reaction", "headerFields.mf14"): {"micro_cd115m1_isomer_cascade"},
     # U-238 cut to MT2 keeps the fissile LFI=1 with no fission reaction left.
     ("ReactionSuite", "headerFields.lfi"): {"micro_cm243_photons", "micro_am241_activation",
+                                            "micro_am242m1_isomer_levels",
                                             "micro_u238_ltt2_mf34",
                                             "micro_u238_mf34_l0"},
     ("ReactionSuite", "headerFields.awi"): {"micro_a_he4_mf6", "micro_d_h2_mf6"},
     ("Reaction", "headerFields.mf6"): {"micro_a_he4_mf6", "micro_be9_mf6",
-                                       "micro_c12_mf6", "micro_d_h2_mf6",
+                                       "micro_c12_mf6", "micro_d_h2_mf6", "micro_h2_mf6",
+                                       "micro_fe55_mf8_lmf6_isomer", "micro_ne22_mf8_lmf6",
                                        "micro_h3_he4_mf6", "micro_p_he3_mf6",
                                        "micro_t_li7_mf6", "micro_u235_mf6",
                                        "micro_u235_photons", "micro_b11_photons",
-                                       "micro_pt190_photons"},
+                                       "micro_pt190_photons", "micro_tl205_mf6"},
     ("FissionEnergyRelease", "headerFields.replaced"): {"micro_u235_fission_energy"},
     ("refused", "no mass for the target 'Fe'"): {"micro_fe_photoatomic", "micro_fe_electrons"},
 }

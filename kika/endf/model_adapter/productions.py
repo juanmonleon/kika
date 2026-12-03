@@ -42,7 +42,10 @@ holding a cross section and an output channel with the one product made.
 
 What stays unmodelled, and is said per occurrence: ``LMF=6`` states (the
 multiplicity lives in MF6) and MF9/MF10 states whose ``IZAP`` is not a nuclide
-(JENDL-5's sub-actinide fission, ``ZAP=-1``); both travel as the file's text.
+(beside other states); both travel as the file's text. An MF10/MT18 whose one
+state is ``IZAP=-1`` (B-VIII.1 Os-191, Po-210: fission, no products) is a production
+with no product, :func:`isFissionProduction`; GNDS states it as an ``incompleteReactions``
+fission, as FUDGE writes it (``kika.gnds.fission_production``).
 A GNDS production whose cross section and multiplicity are both references
 (FUDGE's ``m(E)*X`` for an MT5 product) is written back as its ``LMF=6`` state.
 """
@@ -290,6 +293,10 @@ def attachProductions(suite, endf, report: Optional[ConversionReport] = None) ->
             section = files.get(mf, {}).get(mt)
             if section is None:
                 continue
+            if _isIncompleteFission(section, mf, mt):
+                suite.productions.append(_fissionProduction(section))
+                modelled.add((int(section.states[0].izap), int(section.states[0].lfs)))
+                continue
             why = _whyNotModelled(suite, section, mf, mt)
             if why is not None:
                 _keep(suite, ACTIVATION_VERBATIM_KEY, f"{mf}/{mt}", _sectionLines(section))
@@ -366,6 +373,67 @@ def _reportLevelDisagreements(suite, stated, report) -> None:
             unaffectedScopes=("cross-sections",))
 
 
+#: The ``IZAP`` of an MF10 state that is no nuclide but fission as a whole.
+IZAP_FISSION = -1
+
+
+def isFissionProduction(reaction) -> bool:
+    """The production an MF10/MT18 ``IZAP=-1`` state is: fission, with no product."""
+    return (getattr(reaction, "ENDF_MT", None) == 18
+            and getattr(reaction.outputChannel, "genre", None) == "production"
+            and not [p for p in reaction.outputChannel.products if p.pid != "photon"])
+
+
+def _isIncompleteFission(section, mf: int, mt: int) -> bool:
+    """MF10/MT18 with its one state ``IZAP=-1``: a fission cross section with no products."""
+    return (mf == 10 and mt == 18 and len(section.states) == 1
+            and int(section.states[0].izap) == IZAP_FISSION)
+
+
+def _fissionProduction(section) -> Reaction:
+    """MF10/MT18 ``IZAP=-1`` as a production with no product.
+
+    The Q is the state's QM, the fission Q (B-VIII.1 Os-191: QM = 2e8, QI = 0);
+    QI, LFS and the section's head fields stay in the provenance.
+    """
+    state = section.states[0]
+    table = _function1d(state.interp, state.x, state.y, axes=crossSectionAxes())
+    table.label = EVAL_LABEL
+    if hasattr(table, "index"):
+        table.index = None
+    domain = _domainOf(table)
+    reaction = Reaction(
+        id=ReactionId(label="MT18", ENDF_MT=18, fissionGenre="total"),
+        outputChannel=OutputChannel(genre="production",
+                                    Q=Q(value=float(state.qm), unit="eV",
+                                        domainMin=domain[0], domainMax=domain[1])),
+        provenance=EndfProvenance(
+            mat=section._mat, awr=section._awr, za=section.zaid, qm=float(state.qm),
+            interpolationRegions=list(state.interp),
+            headerFields={"mf10": {"order": 0, "lis": section._lis, "l2": section._l2,
+                                   "n2": section._n2, "pad": _pad(section),
+                                   "qi": float(state.qi), "lfs": int(state.lfs)}}))
+    reaction.crossSection[EVAL_LABEL] = table
+    return reaction
+
+
+def _fissionState(reaction) -> Optional[_State]:
+    """The MF10/MT18 ``IZAP=-1`` state of a fission production."""
+    form = reaction.crossSection.get(EVAL_LABEL) if hasattr(reaction.crossSection, "get") else None
+    if reaction.ENDF_MT != 18 or form is None or isinstance(form, Reference):
+        return None
+    provenance = getattr(reaction, "provenance", None)
+    fields = (getattr(provenance, "headerFields", None) or {}).get("mf10") or {}
+    q = getattr(reaction.outputChannel.Q, "value", None)
+    q = float(q) if q is not None else 0.0
+    qm = getattr(provenance, "qm", None) if fields else None
+    kept = getattr(provenance, "interpolationRegions", None) if fields else None
+    return _State(production=reaction, mt=18, lmf=LMF_MF10, izap=IZAP_FISSION,
+                  lfs=int(fields.get("lfs", 0)), qi=float(fields.get("qi", q)),
+                  qm=float(qm) if qm is not None else q, order=(0, 0, IZAP_FISSION * 1000),
+                  table=_tableWithKeptRegions(form, kept), fields=fields)
+
+
 def _whyNotModelled(suite, section, mf, mt) -> Optional[str]:
     bad = [int(s.izap) for s in section.states if int(s.izap) < 1000]
     if bad:
@@ -376,6 +444,67 @@ def _whyNotModelled(suite, section, mf, mt) -> Optional[str]:
             return ("a multiplicity with no MF3 cross section to multiply, so the "
                     "production has no cross section to refer to")
     return None
+
+
+def _renameIsomers(suite, index: _Mf8Section, reaction, zap: int, levels) -> None:
+    """MF6's products of *zap* named by MF8's levels: LIP counts isomers, LFS levels.
+
+    The k-th excited state of a nuclide in MF8 (by LFS) is MF6's product with LIP = k
+    (Fe-55 MT5: Fe52 LIP=1 is LFS=10), renamed to the level as FUDGE names it.
+    """
+    from .residuals import _nameAsLevel
+
+    excited = sorted((s for s in index.states if s.zap == zap and s.lfs > 0), key=lambda s: s.lfs)
+    byLip = {lip: [p for p in reaction.outputChannel.products.products if p.pid == pidFromZA(zap, lip)]
+             for lip in range(1, len(excited) + 1)}
+    pairs = [(found[0], state) for lip, state in enumerate(excited, start=1)
+             for found in [byLip[lip]] if len(found) == 1]
+    # highest LIP first: LFS >= LIP, so each new name is free when it is taken
+    for product, state in reversed(pairs):
+        pid, old = pidFromZA(zap, state.lfs), product.pid
+        if pid == old:
+            continue
+        _nameAsLevel(suite, product, pid, reaction)
+        stillUsed = any(p.pid == old for r in suite.reactions for p in r.outputChannel.products)
+        particle = suite.PoPs.particles.pop(old, None) if not stillUsed else None
+        if particle is not None and pid not in suite.PoPs.particles:
+            particle.id, particle.nuclearLevel = pid, int(state.lfs)
+            suite.PoPs.add(particle)
+    for _, state in pairs:
+        _addNuclide(suite, pidFromZA(zap, state.lfs), zap, state.lfs, state.elfs)
+        levels.setdefault(zap, {})[state.lfs] = pidFromZA(zap, state.lfs)
+
+
+def _fromMf6(suite, index: _Mf8Section, mt: int, state, levels) -> bool:
+    """An ``LMF=6`` state as a production whose σ and multiplicity refer to the reaction's.
+
+    The reaction must carry exactly one product of the state's id; False leaves the
+    state undecoded.
+    """
+    host = _host(suite, mt)
+    reference = _reference(host) if host is not None else None
+    if reference is None:
+        return False
+    reaction, path = host
+    renamed = getattr(index, "isomersRenamed", set())
+    if state.zap >= 1000 and (mt, state.zap) not in renamed:
+        _renameIsomers(suite, index, reaction, state.zap, levels)
+        index.isomersRenamed = renamed | {(mt, state.zap)}
+    pid = pidFromZA(state.zap, state.lfs)
+    matches = [p for p in reaction.outputChannel.products.products if p.pid == pid]
+    if len(matches) != 1 or matches[0].multiplicity is None:
+        return False
+    multiplicity = Multiplicity(form=Reference(
+        href=(f"/reactionSuite/{path}[@label='{reaction.label}']/outputChannel/products/"
+              f"product[@label='{matches[0].label}']/multiplicity"), label=EVAL_LABEL))
+    form = reaction.crossSection[EVAL_LABEL]
+    domain = (float(form.domainMin), float(form.domainMax))
+    qi = getattr(reaction.outputChannel.Q, "value", None)
+    provenance = EndfProvenance(mat=getattr(suite.provenance, "mat", None),
+                                awr=index.awr, za=int(round(index.za)), headerFields={"mf8": {}})
+    suite.productions.append(_production(suite, mt, pid, reference, multiplicity,
+                                         qi if qi is not None else 0.0, domain, provenance))
+    return True
 
 
 def _fromMf8(suite, index: _Mf8Section, mt: int, modelled, levels, report) -> None:
@@ -391,6 +520,9 @@ def _fromMf8(suite, index: _Mf8Section, mt: int, modelled, levels, report) -> No
             report.lost(f"MF8/MT{mt}: state ZAP={state.zap} LFS={state.lfs} points at "
                         f"MF{state.lmf}, which does not model it; MF8 is kept as read",
                         unaffectedScopes=("cross-sections",))
+            continue
+        if state.lmf == LMF_MF6 and _fromMf6(suite, index, mt, state, levels):
+            modelled.add(key)
             continue
         if state.lmf != LMF_MF3 or state.zap < 1000:
             report.unsupportedNode(
@@ -483,6 +615,8 @@ def _tableWithKeptRegions(function, kept) -> Tuple[List[Tuple[int, int]], List[f
 
 
 def _classify(suite, production, report) -> Optional[_State]:
+    if isFissionProduction(production):
+        return _fissionState(production)
     mt = production.ENDF_MT
     products = [p for p in production.outputChannel.products if p.pid != "photon"]
     if mt is None or len(products) != 1:
@@ -616,7 +750,10 @@ def _mf8For(suite, mt: int, states: List[_State], kept: Optional[List[str]], opa
         if old is not None and old.lmf == state.lmf:
             blocks.append(old.lines)
             continue
-        _, energy = _levelOf(suite, pidFromZA(state.izap, state.lfs))
+        if state.izap == IZAP_FISSION:
+            energy = state.qm - state.qi
+        else:
+            _, energy = _levelOf(suite, pidFromZA(state.izap, state.lfs))
         line, _ = emit_cont(float(state.izap), energy, state.lmf, state.lfs, 0, 0, mat, 8, mt, 0)
         blocks.append([line])
     if index is not None:

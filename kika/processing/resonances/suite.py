@@ -1223,7 +1223,7 @@ def _target_awr(suite,context):
 
 
 def _raise_thresholds(curves,entries,graph,awr,suite=None):
-    """RECONR's threshold rule (``reconr.f90`` lunion), applied to exclusive leaves.
+    """RECONR's threshold rule (``reconr.f90`` lunion, translated; see ``NOTICE``), on exclusive leaves.
 
     A reaction with ``thrx = -Q (A+1)/A > 0`` whose table starts below
     ``sigfig(thrx, 7, +1)`` has its first energy raised to that value, and any
@@ -1311,6 +1311,19 @@ def _resonance_mass(resonances,target_id):
         particle=particles.get(target_id) or (next(iter(particles.values())) if len(particles)==1 else None)
         if particle is not None and particle.mass is not None:return particle.mass
     return None
+
+
+def _region_spins(resonances):
+    """The target spins the regions' own PoPs state (B-VIII.1 Sm-153: 5/2 resolved, 3/2 unresolved)."""
+    sources=[r.formalism for r in resonances.resolved or []]
+    if resonances.unresolved is not None:sources.append(resonances.unresolved.tabulatedWidths)
+    spins=set()
+    for source in sources:
+        local=getattr(source,'PoPs',None)
+        particles=list(local.particles.values()) if local is not None else []
+        if len(particles)==1 and particles[0].spin is not None:
+            spins.add(float(particles[0].spin.convertedTo('hbar').value))
+    return spins
 
 
 def reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',options=None,progress=None,workers=None):
@@ -1438,10 +1451,13 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
     if context is None and has_resonances:
         try:target=suite.PoPs[suite.target];neutron=suite.PoPs[suite.projectile]
         except KeyError as exc:raise ValueError('supply explicit NeutronContext when model particles are incomplete') from exc
+        if target.spin is None and len(_region_spins(suite.resonances))>1:
+            raise UnsupportedResonanceError('the resonance regions state different target spins; one context spin cannot serve them',category='unsupported-physics')
         if target.mass is None or neutron.mass is None or target.spin is None:
             raise ValueError('supply explicit NeutronContext when model mass/spin are incomplete')
-        mass=_resonance_mass(suite.resonances,suite.target) or target.mass
-        context=NeutronContext(mass.convertedTo('amu').value/neutron.mass.convertedTo('amu').value,
+        mass=_resonance_mass(suite.resonances,target.id) or target.mass
+        from .context import awri_from_mass
+        context=NeutronContext(awri_from_mass(mass.convertedTo('amu').value,neutron.mass.convertedTo('amu').value),
                                target.spin.convertedTo('hbar').value)
     from .prepare_r_matrix import normalize_suite_pairs
     from .unresolved import normalize_unresolved_links
@@ -1463,7 +1479,13 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
     raised=_raise_thresholds(curves,entries,graph,_target_awr(suite,context),suite)
     mt_keys={}
     for key,r in entries.items():
-        if r.ENDF_MT is not None:
+        if r.ENDF_MT is not None and key.container!='orphanProducts':
+            if r.ENDF_MT in mt_keys:raise UnsupportedResonanceError('ambiguous MT projection for model reactions')
+            mt_keys[r.ENDF_MT]=key
+    # an MF13 orphan shares the MT of the sum its photons belong to (MT3, MT18); the sum owns the MT
+    owned=set(mt_keys)
+    for key,r in entries.items():
+        if r.ENDF_MT is not None and key.container=='orphanProducts' and r.ENDF_MT not in owned:
             if r.ENDF_MT in mt_keys:raise UnsupportedResonanceError('ambiguous MT projection for model reactions')
             mt_keys[r.ENDF_MT]=key
     physical_owners=dict(mt_keys)

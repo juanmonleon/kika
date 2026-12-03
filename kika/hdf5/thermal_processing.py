@@ -3,7 +3,7 @@
 As OpenMC's ``ThermalScattering.from_njoy`` builds its official files
 (``thermal.py:966-1038``, ``njoy.py:595-760``), without NJOY:
 
-- the **inelastic** part by kika's THERMR + ACER
+- the **inelastic** part from the scattering law
   (:func:`kika.processing.thermal.inelasticTables`): continuous outgoing
   energies with 16 equiprobable cosines (ACER ``iwt=2``), on THERMR's incident
   grid, at each temperature the evaluation tabulates;
@@ -197,7 +197,7 @@ def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
         # The ACE header's AWR, written with six decimals (ACER's f12.6).
         "atomic_weight_ratio": round(float(headerAwr), 6), "energy_max": float(energyMax),
         "nuclides": nuclidesFromPairs([(z, 0.0) for z in entry.zaids])})
-    report.warn("thermal inelastic by kika (THERMR's calcem and ACER's iwt=2); "
+    report.warn("thermal inelastic by kika (NJOY THERMR's calcem and ACER's iwt=2, translated); "
                 "elastic from the evaluation (use_endf_data)")
     suite.report = report
     return suite
@@ -295,7 +295,7 @@ def inelasticEmax(tsl) -> float:
 
 
 def _acerBraggEdges(edges, cumulative, emax, nmix=1):
-    """The Bragg edges ACER keeps (``aceth.f90:192-214``): walking up the edges, one
+    """The Bragg edges NJOY's ACER keeps (``aceth.f90:192-214``, translated; see ``NOTICE``): walking up the edges, one
     is written when the cumulative E·σ grows by more than ``(c_last + 1)/1e6``
     (eV·b), and the walk stops at ``emax``. An edge of zero weight never passes;
     graphite's edges above ~1.1 eV add less than the threshold and are dropped."""

@@ -308,3 +308,13 @@ def test_a_per_axis_flag_overrides_the_shorthand():
     (x, y) = _subdivision(show_minor=True, show_minor_x=False)
     assert x == (0, 0)
     assert y[1] > 0
+
+
+def test_uncertainty_strips_take_the_page_and_ink_of_the_style():
+    assert HeatmapBuilder(style='classic')._strip_colors() == ('#f5f5f5', '#707070', '#000000')
+    background, rule, label = HeatmapBuilder(style='signature-dark')._strip_colors()
+    page = mpl.colors.to_rgb(get_style('signature-dark').rc_value('axes.facecolor'))
+    assert sum(mpl.colors.to_rgb(background)) < 0.5 and mpl.colors.to_rgb(background) != page
+    assert label == '#edf8fd'
+    assert sum(mpl.colors.to_rgb(background)) < sum(mpl.colors.to_rgb(rule)) < sum(mpl.colors.to_rgb(label))
+    assert HeatmapBuilder(style='classic', background='#000000')._strip_colors()[0] == '#000000'

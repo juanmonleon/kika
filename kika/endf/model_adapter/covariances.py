@@ -89,6 +89,11 @@ def productionHref(mt: int, pid: str) -> str:
     return f"/reactionSuite/productions/production[@label='{productionLabel(mt, pid)}']/crossSection"
 
 
+def fissionProductionHref() -> str:
+    """xPath to the cross section of the fission production an MF10/MT18 ``IZAP=-1`` state is."""
+    return "/reactionSuite/productions/production[@label='MT18']/crossSection"
+
+
 def angularDistributionHref(mt: int) -> str:
     """xPath to the angular distribution an MF34 covariance is about.
 
@@ -1135,6 +1140,8 @@ def decodeMF40MT(mf40mt, report: Optional[ConversionReport] = None,
     from kika.endf.classes.mf33.mf33 import MF33MT
     from kika.nuclear_data.model.pops import pidFromZA
 
+    from .productions import IZAP_FISSION, _isIncompleteFission
+
     report = report if report is not None else ConversionReport()
     mt = int(mf40mt.number)
     mat = int(getattr(mf40mt, "_mat", None) or 0)
@@ -1144,11 +1151,13 @@ def decodeMF40MT(mf40mt, report: Optional[ConversionReport] = None,
     sections = []
     for state in mf40mt.states:
         lfs = int(state.lfs)
-        if int(state.izap) <= 0:
+        fission = mf10mt is not None and _isIncompleteFission(mf10mt, 10, mt)
+        if int(state.izap) <= 0 and not (fission and int(state.izap) == IZAP_FISSION):
             report.lost(f"MF40/MT{mt} LFS={lfs}: IZAP={int(state.izap)} is not a nuclide, so the "
                         f"state has no production in the model to be the covariance of; not read")
             continue
-        rowPid = pidFromZA(int(state.izap), lfs)
+        rowHref = (fissionProductionHref() if int(state.izap) == IZAP_FISSION
+                   else productionHref(mt, pidFromZA(int(state.izap), lfs)))
         if mf10mt is not None and mf10mt.get_state(int(state.izap), lfs) is None:
             report.warn(f"MF40/MT{mt} LFS={lfs}: MF10/MT{mt} has no state IZAP={int(state.izap)} "
                         f"LFS={lfs} (it states LFS {sorted(int(s.lfs) for s in mf10mt.states)}), so this "
@@ -1192,9 +1201,11 @@ def decodeMF40MT(mf40mt, report: Optional[ConversionReport] = None,
                       "lis": int(getattr(mf40mt, "_lis", None) or 0)}
             sections.append(CovarianceSection(
                 label=f"MF40-MT{mt}-LFS{lfs}" + ("" if same else f"-MT{mt1}-LFS{lfs1}"),
-                rowData=DataLink(href=productionHref(mt, rowPid), ENDF_MFMT=f"40/{mt}"),
+                rowData=DataLink(href=rowHref, ENDF_MFMT=f"40/{mt}"),
                 columnData=(None if same else DataLink(
-                    href=productionHref(mt1, pidFromZA(columnIzap, lfs1)), ENDF_MFMT=f"40/{mt1}")),
+                    href=(fissionProductionHref() if columnIzap == IZAP_FISSION
+                          else productionHref(mt1, pidFromZA(columnIzap, lfs1))),
+                    ENDF_MFMT=f"40/{mt1}")),
                 form=_storedAs(_matrixForm(covmat.matrices[0], grid, covmat.is_relative[0]),
                                sub.ni_records),
                 provenance=EndfProvenance(mat=mat, awr=mf40mt._awr, za=mf40mt._za,
@@ -1215,21 +1226,67 @@ def _storedAs(form, ni_records):
     return form
 
 
+def _derivedMF40Header(suite, section, mt: int) -> Optional[dict]:
+    """An MF40 state and subsection header from the production a section links (a suite read
+    from GNDS): QM, QI, IZAP and LFS as the MF10 state is written, XMF1 = 10."""
+    import re
+
+    from .productions import _classify
+
+    def state(link):
+        match = re.search(r"/reactionSuite/productions/production\[@label='([^']+)'\]",
+                          getattr(link, "href", "") or "")
+        if match is None:
+            return None
+        node = next((r for r in suite.productions if r.label == match.group(1)), None)
+        return None if node is None else _classify(suite, node, ConversionReport())
+
+    row = state(section.rowData)
+    column = row if section.columnData is None else state(section.columnData)
+    if row is None or column is None:
+        return None
+    lis = int((getattr(suite.provenance, "headerFields", None) or {}).get("lis") or 0)
+    return {"qm": row.qm, "qi": row.qi, "izap": row.izap, "lfs": row.lfs,
+            "xmf1": 10.0, "xlfs1": float(column.lfs), "lis": int(row.fields.get("lis", lis))}
+
+
+def _withDerivedHeaders(sections, suite, mt: int):
+    """*sections*, those without an MF40 header copied with one derived from *suite*."""
+    import copy
+
+    out = []
+    for section in sections:
+        if (getattr(section.provenance, "headerFields", None) or {}).get(MF40_KEY) is None:
+            header = _derivedMF40Header(suite, section, mt)
+            if header is not None:
+                suiteProvenance = suite.provenance
+                section = copy.copy(section)
+                section.provenance = EndfProvenance(
+                    mat=getattr(suiteProvenance, "mat", None),
+                    awr=getattr(suiteProvenance, "awr", None),
+                    za=getattr(suiteProvenance, "za", None), headerFields={MF40_KEY: header})
+        out.append(section)
+    return out
+
+
 def encodeMF40MT(source, mt: int, mat: Optional[int] = None,
-                 report: Optional[ConversionReport] = None):
+                 report: Optional[ConversionReport] = None, suite=None):
     """A :class:`CovarianceSuite` → an ``MF40MT`` for one MT, or ``None`` when the header is not known.
 
     One state per final state the sections name, in the order they come; one
     subsection per section, its record built by the MF33 rule for an NI
     sub-subsection. The state and subsection headers come from the provenance
-    :func:`decodeMF40MT` keeps; a section without it (read from GNDS) is not
-    written, and the report says so.
+    :func:`decodeMF40MT` keeps; for a section without it (read from GNDS), from the
+    production it links in *suite*. A section with neither is not written, and the
+    report says so.
     """
     from kika.endf.classes.mf33.mf33 import Subsection
     from kika.endf.classes.mf40.mf40 import MF40MT, MF40State
 
     report = report if report is not None else ConversionReport()
     sections = _covarianceSections(source, 40, mt)
+    if suite is not None:
+        sections = _withDerivedHeaders(sections, suite, mt)
     headers = [getattr(s.provenance, "headerFields", {}).get(MF40_KEY) for s in sections]
     if any(h is None for h in headers) or any(not isinstance(s.form, CovarianceMatrix) for s in sections):
         report.unsupportedNode(

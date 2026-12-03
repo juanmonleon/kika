@@ -1,24 +1,52 @@
 Third-party notices for kika-nd
 ===============================
 
-kika is distributed under the BSD 3-Clause License (see LICENSE). Parts of it are
-derived from the third-party software listed below, whose notices are reproduced
-here as their licences require.
+kika is distributed under the BSD 3-Clause License (see LICENSE). Some of its code
+is derived from the software listed below: translated from it, or following one of
+its routines closely enough that it is not independent work. Each entry names the
+files, the routines they come from, and reproduces the notice its licence requires.
+Each derived file also says so in its own header.
 
+kika also implements methods that these codes implement (Doppler broadening,
+resonance reconstruction, probability tables, KERMA, the ENDF-6 and GNDS
+conversions) and reproduces their output conventions, so that its files can be
+compared with theirs. Where that code is kika's own, the module cites the method
+and the routine it follows, and is not listed here.
 
 NJOY2016
 --------
 
-Source: https://github.com/njoy/NJOY2016 (version 2016.80)
+Source: https://github.com/njoy/NJOY2016 (versions 2016.78 to 2016.80)
 
-kika/processing/_thermal_native.c is derived from NJOY2016: THERMR (calcem, sigl,
-sig, terpq in thermr.f90), sigfig (util.f90) and ACER's thermal table thinning
-(acesix in aceth.f90). It is modified software: it is a C translation, it adds a
-closed-form free-gas integration that is not NJOY's, and it continues where THERMR
-stops with an error. It is not the version of NJOY2016 available from LANL.
+The files below are modified software: translations into C or Python, with
+changes. They are not the version of NJOY2016 available from LANL.
 
-Other modules of kika.processing reimplement methods of NJOY2016 modules (HEATR,
-PURR, ACER) and cite the routines they follow. This notice covers them as well.
+- kika/processing/_thermal_native.c: THERMR (calcem, sigl, sig and terpq in
+  thermr.f90), sigfig (util.f90) and ACER's thermal-table thinning (acesix in
+  aceth.f90), translated into C. It adds a closed-form free-gas integration that
+  is not NJOY's, and it continues where THERMR stops with an error.
+- kika/processing/thermal.py: THERMR's incident-energy grid and free-gas beta
+  grid (thermr.f90).
+- kika/tsl/ace_writer.py: THERMR's equiprobable cosines for incoherent elastic
+  scattering (the iel branch of thermr.f90).
+- kika/hdf5/thermal_processing.py: ACER's selection of the Bragg edges it keeps
+  (aceth.f90).
+- kika/processing/resonances/probability_tables.py: PURR's probability-band
+  boundaries (unrest in purr.f90), its unresolved-range energy grid (egridu, as
+  rdf2un fills it) and sigfig (util.f90).
+- kika/processing/resonances/suite.py: RECONR's threshold rule (lunion in
+  reconr.f90).
+- kika/processing/heating.py: HEATR's damage energy for charged-particle
+  absorption (capdam), its Lindhard partition (df) and its default displacement
+  energies (heatr.f90).
+- kika/energy_grids/grids.py: group structures transcribed from GROUPR's
+  built-in tables (groupr.f90). The structures themselves are published standards.
+- kika/processing/tests/test_thermal.py: a Python reproduction of acesix
+  (aceth.f90), used as the reference for the C kernel.
+
+The other modules of kika.processing and kika.ace follow the methods of NJOY2016
+modules (BROADR, UNRESR, PURR, HEATR, ACER) in code of their own, and cite the
+routine they follow at each step.
 
 Copyright (c) 2016, Los Alamos National Security, LLC
 All rights reserved.
@@ -30,3 +58,166 @@ Additionally, redistribution and use in source and binary forms, with or without
 3.      Neither the name of Los Alamos National Security, LLC, Los Alamos National Laboratory, LANL, the U.S. Government, nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 
 THIS SOFTWARE IS PROVIDED BY LOS ALAMOS NATIONAL SECURITY, LLC AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL LOS ALAMOS NATIONAL SECURITY, LLC OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+FUDGE
+-----
+
+Source: https://github.com/LLNL/fudge (versions 6.10 to 6.14)
+
+- kika/gnds/parameter_layout.py: the MF32 resonance-parameter covariance read
+  of brownies/legacy/endfFileToGNDS/ENDF_ITYPE_0_Misc.py (readMF32,
+  read_LCOMP2_correlation, swap_rows, rearrange_rows), translated.
+- kika/endf/model_adapter/mf32_from_gnds.py: the MF32 writer of
+  brownies/legacy/toENDF6/covariances/modelParameters.py (toENDF6,
+  writeLCOMP2), translated for LRF 1, 2, 3 and 7. The unresolved range is
+  kika's own.
+- kika/endf/model_adapter/decay_sublibrary.py: the decay-mode and decay-path
+  rules of brownies/legacy/endfFileToGNDS/ENDF_ITYPE_4.py (decayType,
+  decayParticles, addDecayMode).
+- kika/endf/model_adapter/derive/reactions.py: the interpolation-region rule of
+  brownies/legacy/toENDF6/reactionData/crossSection.py (Regions1d.toENDF6Data).
+
+The rest of kika's ENDF-6 and GNDS code is kika's own. Where it reproduces a
+conversion convention of FUDGE, so that the two produce the same file, the module
+says so and cites the FUDGE file.
+
+Copyright 2022, Lawrence Livermore National Security, LLC.
+SPDX-License-Identifier: BSD-3-Clause
+
+OUR NOTICE AND TERMS AND CONDITIONS OF THE MODIFIED BSD LICENSE
+
+                                        Our Preamble Notice
+
+A. This notice is required to be provided under our contract with the U.S. Department of Energy (DOE). This work was
+produced at the Lawrence Livermore National Laboratory under Contract No. DE-AC52-07NA27344 with the DOE.
+
+B. Neither the United States Government nor Lawrence Livermore National Security, LLC nor any of their employees, makes
+any warranty, express or implied, or assumes any liability or responsibility for the accuracy, completeness, or
+usefulness of any information, apparatus, product, or process disclosed, or represents that its use would not infringe
+privately-owned rights.
+
+C. Also, reference herein to any specific commercial products, process, or services by trade name, trademark,
+manufacturer or otherwise does not necessarily constitute or imply its endorsement, recommendation, or favoring by the
+United States Government or Lawrence Livermore National Security, LLC. The views and opinions of authors expressed
+herein do not necessarily state or reflect those of the United States Government or Lawrence Livermore National
+Security, LLC, and shall not be used for advertising or product endorsement purposes.
+
+
+The precise terms and conditions for copying, distribution and modification follows.
+
+                         Terms and Conditions for Copying, Distribution, and Modification
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+    * Neither the name of Lawrence Livermore National Security, LLC. nor the
+      names of its contributors may be used to endorse or promote products
+      derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL LAWRENCE LIVERMORE NATIONAL SECURITY BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+END OF TERMS AND CONDITIONS
+
+
+Users wishing to cite this application for their own work are encouraged to use the following reference:
+  C.M. Mattoon, B.R. Beck, N.R. Patel, N.C. Summers, G.W. Hedstrom, D.A. Brown, "Generalized Nuclear Data: A New Structure (with Supporting Infrastructure) for Handling Nuclear Data", Nuclear Data Sheets, Volume 113, Issue 12, December 2012, Pages 3145-3171, ISSN 0090-3752, http://dx.doi.org/10. 1016/j.nds.2012.11.008
+
+
+OpenMC
+------
+
+Source: https://github.com/openmc-dev/openmc (version 0.16.0)
+
+- kika/hdf5/thermal_names.py: the thermal-scattering registry of
+  openmc/data/njoy.py (_THERMAL_DATA), copied.
+- kika/hdf5/names.py: the name tables of openmc/data/reaction.py, neutron.py,
+  photon.py and __init__.py, copied.
+- kika/hdf5/ace_thermal.py: the thermal ACE reader of openmc/data/thermal.py
+  (ThermalScattering.from_ace), translated.
+- kika/hdf5/fission_energy.py: the fission energy release processing of
+  openmc/data/fission_energy.py (from_endf) and openmc/data/function.py
+  (sum_functions), translated.
+- kika/processing/tabulation/kalbach.py: openmc/data/kalbach_mann.py
+  (kalbach_slope), translated.
+
+Copyright (c) 2011-2026 Massachusetts Institute of Technology, UChicago Argonne
+LLC, and OpenMC contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+mcnptools
+---------
+
+Source: https://github.com/lanl/mcnptools
+
+- kika/mcnp/mctal.py and kika/mcnp/parse_mctal.py: the MCTAL reader of
+  mcnptools, rewritten in Python.
+
+Copyright 2022.  Triad National Security, LLC.  All rights reserved.
+
+This program was produced under U.S. Government contract 89233218CNA000001 for
+Los Alamos National Laboratory (LANL), which is operated by Triad National
+Security, LLC for the U.S. Department of Energy/National Nuclear Security
+Administration.  All rights in the program are reserved by Triad National
+Security, LLC, and the U.S.  Department of Energy/National Nuclear Security
+Administration.  The Government is granted for itself and others acting on its
+behalf a nonexclusive, paid-up, irrevocable worldwide license in this material
+to reproduce, prepare derivative works, distribute copies to the public, perform
+publicly and display publicly, and to permit others to do so.
+
+This program is open source under the BSD-3 License.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

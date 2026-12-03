@@ -1,5 +1,8 @@
 """
-Nuclear data processing — kika's "homemade NJOY".
+Nuclear data processing: the steps NJOY performs, on kika's model.
+
+Each module cites the NJOY routine it follows; code translated from NJOY2016 is
+listed in ``NOTICE``.
 
 Format-independent processing. Most steps take the canonical types from
 ``kika.nuclear_data`` (and the model); some take plain arrays or file paths.  Each submodule implements one processing step:

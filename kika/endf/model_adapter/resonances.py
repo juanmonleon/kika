@@ -360,6 +360,10 @@ def _decodeRange(energyRange, resonances: Resonances, report: ConversionReport,
         # A scattering-radius-only range carries no resonances; the radius above
         # is the whole of its content. It still has to be recorded, or the file
         # cannot be written back with the same number of ranges.
+        radius = resonances.scatteringRadius
+        if radius is not None and not radius.isEnergyDependent and radius.domainMin is None:
+            # FUDGE's constant1d keeps EL-EH too (Li-7: 1e-5 to 1e5 eV, not the evaluation's 2e7)
+            radius.domainMin, radius.domainMax = float(energyRange.el), float(energyRange.eh)
         keep("radiusOnly")
         return
 

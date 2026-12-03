@@ -105,6 +105,14 @@ EXPECTED: List[Expected] = [
              "outputChannel/@process is FUDGE's descriptive tag; kika does not write it"),
     Expected("field", r".*products\[[^\]]+\]: only in NNDC, distribution Unspecified",
              "FUDGE adds the residual ENDF does not tabulate, with an unspecified distribution"),
+    Expected("field", r".*\.distribution\.forms\['eval'\]: unspecified on both sides, the frame "
+                      r"<Frame\.lab: 'lab'> != <Frame\.centerOfMass: 'centerOfMass'>",
+             "a residual with no MF4/MF6 (B-10 MT601): an unspecified form carries no data; kika "
+             "gives it the model's default frame, FUDGE the centre of mass"),
+    Expected("field", r"Reactions MT\d+ \| \w+: MF4 LCT=2 with MF5 on the tape, centre of mass in kika, "
+                      r"lab in NNDC",
+             "kika follows the tape: the angular distribution's frame is MF4's LCT (O-18 MT16); "
+             "FUDGE puts the product in the lab, the frame of MF5's spectra"),
     Expected("field", r"Sums MT\d+ \| summands: MT \[.*\] != \[.*\]",
              "kika sums over partial sums (MT3, MT4…), FUDGE over the leaves; the xs test compares the values"),
     Expected("field", r"OrphanProducts MT\d+ \| outputChannel\.products\[photon#\d+\]\.multiplicity"
@@ -119,6 +127,32 @@ EXPECTED: List[Expected] = [
                       r"\['eval'\]\.function1ds\[i\]\.interpolation: <Interpolation\.linlin: 'lin-lin'> != "
                       r"<Interpolation\.flat: 'flat'>", tapes="n-011_Na_023",
              reason="the tape's histogram region has sigma_g = 0; a zero multiplicity is the same in any law"),
+    Expected("xs", r"\w+ MT\d+: values at a resonance-region edge \(NNDC's nine digits\)",
+             "a point both codes add where the background splits at a region edge (Ru-104 MT2 at "
+             "11120 eV), interpolated in the tape's table: kika keeps the double, FUDGE nine digits"),
+    Expected("xs", r"OrphanProducts MT\d+: only in kika, on an MT with no cross section",
+             "NNDC wrong: MF13 photons on an MT with no MF3 (N-14 MT28 and MT32); kika keeps them with "
+             "the section's own sigma_g, as NJOY does, FUDGE drops them"),
+    *(Expected(check, r"OrphanProducts MT\d+: MF13 with no MF3, the tape's sigma_g in kika, m times an "
+                      r"MT\d+ sum in NNDC",
+               "MF13 on an MT with no MF3 (Mo-92 MT3): kika's orphan states the tape's sigma_g with the "
+               "lines' sigma_k/sigma_g, FUDGE builds the MT sum the tape does not state and divides by it; "
+               "proven per line on the tape (mf13WithoutMf3)") for check in ("xs", "field")),
+    Expected("xs", r"\w+ MT\d+: energies \(NNDC's nine digits\)",
+             "NNDC wrong: the tape states energies to ten digits (Li-7 MT102: 0.1090507741 eV); kika "
+             "keeps them, FUDGE writes nine"),
+    Expected("field", r".*\.forms: none in kika, unspecified in NNDC",
+             "a quantity the tape does not state (MF1/455 without MF5/455: the families' yields and "
+             "spectra): kika writes no form, FUDGE an unspecified one"),
+    Expected("field", r"Reactions MT(19|20|21|38) \| outputChannel\.products\[n#0\]\.multiplicity\.forms: "
+                      r"none in kika, a link to MT18's nu-bar in NNDC",
+             "a fission chance's neutrons: the tape gives nu-bar for MT18 only and kika states none per "
+             "chance; FUDGE links each chance to MT18's"),
+    Expected("field", r"OrphanProducts MT18 \| outputChannel\.Q\.value: MF3's QI in kika, MT18's Q in NNDC",
+             "MT18's photons on an orphan: kika's keeps the tape's MF3 QI; NNDC's file has no QI for "
+             "MT18, so the orphan made on reading it takes MT18's Q"),
+    Expected("field", r".*\.href: the same reaction's, labelled by each code its own way",
+             "a link into a reaction: kika labels it MT<n>, FUDGE by its process; both name one MT"),
     Expected("field", r".*: only the last value of a histogram, which no interval uses",
              "kika keeps the tape's trailing value of a flat table, FUDGE writes 0"),
     Expected("field", r".*: NNDC moved a step or end point by at most 0\.001 eV",
@@ -127,7 +161,7 @@ EXPECTED: List[Expected] = [
              "a step in outgoing energy: kika keeps it as two regions, FUDGE moves the point by 1e-6 eV"),
     Expected("field", r"Reactions MT\d+ \| outputChannel\.(products\[[^\]]+\]\.outputChannel\.)?"
                       r"products\[photon#\d+\]\.(multiplicity\.forms\['eval'\]\.ys|distribution\.forms"
-                      r"\['eval'\]\.energy\.function1ds\[i\]\.ys): arrays differ", bound=5e-15,
+                      r"\['eval'\]\.energy(\.function1ds\[i\])+\.ys): arrays differ", bound=5e-15,
              reason="photon yields and normalised spectra are computed doubles; FUDGE writes them at 15 "
                     "significant digits, at most 5e-15 off (Pb-207 MT16: kika's equal the tape's decode)"),
     Expected("field", r".*delayedNeutrons\[i\]\.label: '#' != '#'",
@@ -149,9 +183,11 @@ EXPECTED: List[Expected] = [
     Expected("field", r"Reactions MT\d+ \| outputChannel\.products\[[^\]]+\]\.distribution\.forms\['eval'\]"
                       r"\.energy\.mass\.value: # != #", bound=2.1e-10,
              reason="phase-space mass APSX * m_n: kika's m_n is CODATA's 1.00866491595 u, FUDGE's differs"),
-    Expected("field", r"Productions MT\d+ \| outputChannel\.products\[[^\]]+\]\.multiplicity\.forms\['eval'\]"
-                      r"\.domain(Min|Max)_: # != #", bound=3e12, tapes="n-025_Mn_055|n-040_Zr_090|n-092_U_235",
-             reason="kika states the MF10 table's domain (Mn-55 MT30: 29.4-60 MeV); FUDGE the reaction's, or 1e-5-20 MeV"),
+    Expected("field", r"Productions MT\d+ \| outputChannel\.(products\[[^\]]+\]\.multiplicity\.forms\['eval'\]"
+                      r"\.domain(Min|Max)_|Q\.domain(Min|Max)): the production's own domain in kika, its reaction's or the "
+                      r"projectile's in NNDC",
+             "a constant yield and the Q: kika states them on the production's table (Mn-55 MT30: 29.4-60 MeV), FUDGE "
+             "on the reaction's domain or the projectile's"),
     Expected("field", r"Reactions MT\d+ \| outputChannel\.products\[n#0\]\.distribution\.forms\['eval'\]"
                       r"\.energy\.weighted\[i\]\.weight\.label: None != 'weight'",
              "a form label FUDGE writes and kika omits"),
@@ -171,8 +207,9 @@ EXPECTED: List[Expected] = [
              "FUDGE replaces it by a box"),
     Expected("xs", r"Sums MT852: npts 830 != 7910", bound=8.93e-4, tapes="n-092_U_235",
              reason="NNDC wrong: FUDGE's lumped sum is 8.9e-4 off the tape's log-log summands, kika's 7.9e-5"),
-    Expected("res", r"unresolved\.tabulatedWidths\.scatteringRadius: # != #", bound=2e-16,
-             reason="AP * 10 to fm in binary; FUDGE writes the decimal"),
+    Expected("res", r"unresolved\.tabulatedWidths\.(scatteringRadius|radiusPolicy\.phaseRadius\.values): "
+                    r"NNDC's is kika's double written in decimal",
+             "AP * 10 to fm: kika keeps the double, FUDGE writes it in decimal"),
     Expected("res", r"unresolved\.tabulatedWidths\.PoPs\.particles\['[^']+'\]\.mass\.value: one AWRI "
                     r"times each code's neutron mass",
              "the URR target mass is the tape's AWRI times the neutron mass: kika's is CODATA 2018's "
@@ -181,10 +218,38 @@ EXPECTED: List[Expected] = [
              "kika's URR PoPs carries the target's mass and spin only"),
     Expected("res", r"unresolved\.spinGroups\[i\]\.levelSpacingFunction\.label: 'eval' != None",
              "a form label kika writes and FUDGE omits"),
+    Expected("res", r"unresolved\.tabulatedWidths\.(scatteringRadius: # != None|radiusUnit: 'fm' != None)",
+             tapes="n-079_Au_197",
+             reason="URR NRO=1, NAPS=0: the tape states AP = 0 beside AP(E); kika keeps the constant, "
+                    "which ENDF writes back, FUDGE only AP(E)"),
+    Expected("res", r"unresolved\.tabulatedWidths\.radiusPolicy\.channelMode: 'phase' != 'mass'",
+             tapes="n-075_Re_185",
+             reason="NNDC wrong: the tape's URR is NAPS=1, which GNDS 2.0 cannot state on tabulatedWidths, "
+                    "and FUDGE reads the absent flag as NAPS=0"),
+    Expected("res", r"unresolved\.(tabulatedWidths\.energyGrid|spinGroups\[i\]\.(levelSpacing|"
+                    r"channel\[MT\w+\]\.widths)): shape \(#,\) != \(#,\)", tapes="n-090_Th_229",
+             reason="the tape states 10 eV twice with equal values; kika keeps the node, which ENDF "
+                    "writes back, FUDGE drops it"),
+    Expected("res", r"unresolved\.spinGroups\[i\]\.(levelSpacingFunction|channel\[MT\w+\]\.averageFunction"
+                    r"(\.function1ds\[i\])?)\.(xs|ys): shape \(#,\) != \(#,\)", tapes="n-090_Th_229",
+             reason="the same repeated node in the curves; bound 0: the same function"),
+    Expected("res", r"resolved\[\d+\]: the same resonances, kika with more all-zero widths",
+             "an R-matrix spin group's fission column that is zero throughout: kika keeps the tape's "
+             "column, which LRF=3 writes back; FUDGE drops it (U-238 J=3/2 GFB)"),
     Expected("res", r"unresolved\.tabulatedWidths\.PoPs: PoPs != NoneType",
              "kika writes the URR's own PoPs (target spin and mass); FUDGE reads them from the suite's"),
+    Expected("res", r"unresolved\.tabulatedWidths\.PoPs\.particles: keys \['(\w+)_e\d+'\] != "
+                    r"\['\1', '\1_e\d+'\]",
+             "an isomeric target (Cd-115m1): kika's URR PoPs holds the target's level, FUDGE's the "
+             "level and its ground state, which the resonances do not involve"),
     Expected("field", r".*products\[[^\]]+\]\.label: '[^']*' != '[^']*'",
              "a product label is a name; the photons of a channel are matched by line, not by label"),
+    Expected("cov", r"section .*: (relative|absolute) matrix, NNDC's is kika's to 15 digits",
+             "a computed covariance (LB=2's f_k f_l): kika keeps the double, FUDGE writes 15 digits"),
+    Expected("cov", r"section \(\(0, 34, 51, \(0\.0,\)\), \(0, 34, (2|51), \(1\.0,\)\)\): only in (NNDC|kika)",
+             tapes="n-092_U_238",
+             reason="NNDC wrong: its L0-L1 block of MT51 links MT51's distribution and labels the column "
+                    "ENDF_MFMT 34,2"),
     Expected("cov", r"parameterCovariance\[\d+\]: matrix", bound=1e-15,
              reason="FUDGE writes the parameter covariance with 15 significant figures, kika every digit"),
     Expected("recon", r"MT8(5[1-9]|6\d|7[01]): values", bound=1e-15,
@@ -325,6 +390,22 @@ def _byMT(suite):
     return out
 
 
+def _productPid(production):
+    products = production.outputChannel.products.products if production.outputChannel else []
+    return next((q.pid for q in products if q.pid != "photon"), None)
+
+
+def _paired(key, mine, theirs):
+    """``(pairs, kika's unpaired, NNDC's unpaired)``: productions by their product, the rest in order."""
+    if key[0] != "Productions":
+        n = min(len(mine), len(theirs))
+        return list(zip(mine, theirs)), mine[n:], theirs[n:]
+    byPid = {_productPid(t): t for t in theirs}
+    pairs = [(m, byPid[_productPid(m)]) for m in mine if _productPid(m) in byPid]
+    paired = {id(t) for _, t in pairs} | {id(m) for m, _ in pairs}
+    return pairs, [m for m in mine if id(m) not in paired], [t for t in theirs if id(t) not in paired]
+
+
 def _pointwise(form):
     if isinstance(form, ResonancesWithBackground):
         pieces = [_pointwise(region) for region in form.background.regions.values()
@@ -362,6 +443,9 @@ def _comparePointwise(check, name, mine, theirs):
         return []
     if check == "xs" and np.array_equal(mx, tx) and np.array_equal(_nineDigits(my), ty):
         return [Difference(check, f"{name}: values (NNDC's nine digits)")]
+    if (check == "xs" and np.array_equal(_nineDigits(mx), tx)
+            and (np.array_equal(my, ty) or np.array_equal(_nineDigits(my), ty))):
+        return [Difference(check, f"{name}: energies (NNDC's nine digits)")]
     return [Difference(check, f"{name}: values", max(_relative(mx, tx), _relative(my, ty)))]
 
 
@@ -374,13 +458,21 @@ def crossSectionDifferences(mine, theirs):
     out = []
     M, T = _byMT(mine), _byMT(theirs)
     for key in sorted(set(M) ^ set(T)):
-        out.append(Difference("xs", f"{key[0]} MT{key[1]}: only in {'kika' if key in M else 'NNDC'}"))
+        hostless = (key in M and key[0] == "OrphanProducts"
+                    and not any(k[1] == key[1] for k in M if k != key)
+                    and not any(isinstance(r.crossSection.forms.get("eval"), Reference) for r in M[key]))
+        out.append(Difference("xs", f"{key[0]} MT{key[1]}: only in "
+                                    f"{'kika' if key in M else 'NNDC'}"
+                                    f"{', on an MT with no cross section' if hostless else ''}"))
     for key in sorted(set(M) & set(T)):
         name = f"{key[0]} MT{key[1]}"
-        if len(M[key]) != len(T[key]):
-            out.append(Difference("xs", f"{name}: {len(M[key])} != {len(T[key])} reactions"))
-            continue
-        for mr, tr in zip(M[key], T[key]):
+        pairs, onlyM, onlyT = _paired(key, M[key], T[key])
+        for extra, side in ((onlyM, "kika"), (onlyT, "NNDC")):
+            for reaction in extra:
+                out.append(Difference("xs", f"{name} {_productPid(reaction) or ''}: only in {side}"
+                                      if key[0] == "Productions" else
+                                      f"{name}: {len(M[key])} != {len(T[key])} reactions"))
+        for mr, tr in pairs:
             mf = mr.crossSection.forms if mr.crossSection else {}
             tf = tr.crossSection.forms if tr.crossSection else {}
             if set(mf) != set(tf):
@@ -397,12 +489,144 @@ def crossSectionDifferences(mine, theirs):
                 out.append(Difference("xs", f"{name}: not compared, {type(a).__name__} "
                                             f"against {type(b).__name__}"))
                 continue
-            out += _comparePointwise("xs", name, pa, pb)
+            out += [_atRegionEdges(d, a, pa, pb) for d in _comparePointwise("xs", name, pa, pb)]
     return out
 
 
-def test_cross_sections_are_nndcs(tape, suites):
-    _assertExplained(tape, crossSectionDifferences(*suites))
+def _atRegionEdges(difference, form, mine, theirs):
+    """Nine-digit differences only where the background splits at a resonance-region edge.
+
+    There both codes add a point the tape does not state, interpolated in the
+    tape's table: kika keeps the double, FUDGE writes nine digits.
+    """
+    if not (difference.key.endswith("values (NNDC's nine digits)")
+            and isinstance(form, ResonancesWithBackground)):
+        return difference
+    (mx, my), (_, ty) = (_collapseRepeatedPoints(*mine), _collapseRepeatedPoints(*theirs))
+    edges = {float(e) for r in form.background.regions.values() if r is not None
+             for e in (r.domainMin, r.domainMax)}
+    if all(float(x) in edges for x in mx[my != ty]):
+        return Difference("xs", difference.key.replace(
+            "values", "values at a resonance-region edge"))
+    return difference
+
+
+def test_cross_sections_are_nndcs(tape, paths, suites):
+    _assertExplained(tape, mf13WithoutMf3(paths[0], *suites, crossSectionDifferences(*suites)))
+
+
+#: How closely NNDC's multiplicity times the MT3 sum FUDGE builds gives back the tape's sigma_g.
+MF13_SUM_BOUND = 6e-3
+
+
+def _photonEnergy(product):
+    return float(getattr(product.distribution.forms["eval"].energy, "value", 0.0) or 0.0)
+
+
+def _at(form, energies):
+    x, y = _pointwise(form)
+    return np.interp(energies, x, y)
+
+
+def _formByHref(suite, href):
+    label = re.search(r"\[@label='([^']*)'\]", href).group(1)
+    return next((r.crossSection.forms.get("eval") for container in (suite.sums, suite.reactions)
+                 for r in container if r.label == label), None)
+
+
+def _mf13WithoutMf3Proven(endf, mine, theirs):
+    """The MTs whose MF13 has no MF3 where both files give the tape's sigma_g back per line.
+
+    kika's orphan has the tape's sigma_g as its cross section, so m*sigma is MF13's table
+    exactly; NNDC's refers to a sum over the MT FUDGE builds, and m times that sum is MF13's
+    table within MF13_SUM_BOUND. Lines are paired by energy; steps are not compared.
+    """
+    from kika.endf.read_endf import read_endf
+
+    tape = read_endf(str(endf))
+    if 13 not in tape.mf:
+        return set()
+    proven = set()
+    for mt, section in tape.mf[13].mt.items():
+        if 3 in tape.mf and mt in tape.mf[3].mt:
+            continue
+        a = [o for o in mine.orphanProducts if o.ENDF_MT == mt]
+        b = [o for o in theirs.orphanProducts if o.ENDF_MT == mt]
+        if len(a) != 1 or len(b) != 1:
+            continue
+        sigmaA, reference = a[0].crossSection.forms.get("eval"), b[0].crossSection.forms.get("eval")
+        if isinstance(sigmaA, Reference) or not isinstance(reference, Reference):
+            continue
+        sigmaB = _formByHref(theirs, reference.href)
+        lines = sorted(section.photons, key=lambda line: line.eg)
+        sides = [sorted((p for p in o.outputChannel.products if p.pid == "photon"), key=_photonEnergy)
+                 for o in (a[0], b[0])]
+        if (sigmaB is None or _pointwise(sigmaA) is None or _pointwise(sigmaB) is None
+                or any(len(side) != len(lines) for side in sides)):
+            continue
+        ok = True
+        for k, line in enumerate(lines):
+            e, y = np.asarray(line.x, float), np.asarray(line.y, float)
+            single = np.r_[e[1:] != e[:-1], True] & np.r_[True, e[1:] != e[:-1]]
+            for sigma, products, bound in ((sigmaA, sides[0], 1e-12), (sigmaB, sides[1], MF13_SUM_BOUND)):
+                multiplicity = _pointwise(products[k].multiplicity.forms["eval"])
+                if multiplicity is None or _photonEnergy(products[k]) != line.eg:
+                    ok = False
+                    break
+                inside = single & (e >= multiplicity[0][0]) & (e <= multiplicity[0][-1])
+                product = np.interp(e[inside], *multiplicity) * _at(sigma, e[inside])
+                ok = ok and np.all(np.abs(product - y[inside]) <= bound * np.abs(y[inside]) + 1e-300)
+            if not ok:
+                break
+        if ok:
+            proven.add(mt)
+    return proven
+
+
+def mf13WithoutMf3(endf, mine, theirs, differences):
+    """*differences* with those of a proven MF13-without-MF3 MT as one entry each; distributions are not proven."""
+    proven = _mf13WithoutMf3Proven(endf, mine, theirs)
+    out = []
+    for difference in differences:
+        mt = next((m for m in proven if re.match(rf"(OrphanProducts MT{m}( \||:)|Sums MT{m}: only in NNDC)",
+                                                difference.key)
+                   and ".distribution." not in difference.key), None)
+        if mt is None:
+            out.append(difference)
+            continue
+        replaced = Difference(difference.check, f"OrphanProducts MT{mt}: MF13 with no MF3, the tape's "
+                                                f"sigma_g in kika, m times an MT{mt} sum in NNDC")
+        if replaced not in out:
+            out.append(replaced)
+    return out
+
+
+_MF4_FRAME = re.compile(r"Reactions MT(\d+) \| outputChannel\.products\[(\w+)#0\]\.distribution\.forms"
+                        r"\['eval'\](\.angular)?\.productFrame: <Frame\.centerOfMass: 'centerOfMass'> != "
+                        r"<Frame\.lab: 'lab'>")
+
+
+def mf4FrameWithMf5(endf, differences):
+    """*differences* with kika's CM against NNDC's lab as one entry per MT whose MF4 is LCT=2 beside an MF5."""
+    from kika.endf.read_endf import read_endf
+
+    matched = [(d, _MF4_FRAME.fullmatch(d.key)) for d in differences]
+    if not any(m for _, m in matched):
+        return differences
+    tape = read_endf(str(endf), mf_numbers=[4, 5])
+    mf4 = tape.mf[4].mt if 4 in tape.mf else {}
+    mf5 = tape.mf[5].mt if 5 in tape.mf else {}
+    out = []
+    for difference, match in matched:
+        mt = int(match.group(1)) if match else None
+        if mt is None or mt not in mf4 or mt not in mf5 or int(mf4[mt]._lct) != 2:
+            out.append(difference)
+            continue
+        replaced = Difference("field", f"Reactions MT{mt} | {match.group(2)}: MF4 LCT=2 with MF5 on "
+                                       f"the tape, centre of mass in kika, lab in NNDC")
+        if replaced not in out:
+            out.append(replaced)
+    return out
 
 
 def _resonanceRows(form):
@@ -418,6 +642,15 @@ def _resonanceRows(form):
             rows.append((float(r.energy), abs(float(r.spin)), float(group.L), r.totalWidth,
                          r.neutronWidth, r.captureWidth, r.fissionWidth))
     return sorted(rows)
+
+
+def _nonzero(rows):
+    """R-matrix rows without their zero widths: a channel of zero width adds nothing."""
+    return sorted(row[:2] + tuple(w for w in row[2:] if w != 0) for row in rows)
+
+
+def _zeros(rows):
+    return sum(w == 0 for row in rows for w in row[2:])
 
 
 def resonanceDifferences(mine, theirs):
@@ -441,6 +674,10 @@ def resonanceDifferences(mine, theirs):
         A, B = _resonanceRows(ra.formalism), _resonanceRows(rb.formalism)
         if not A and not B:
             out.append(Difference("res", f"{name}: no resonance rows on either side"))
+        elif A != B and getattr(ra.formalism, "spinGroups", None) and _nonzero(A) == _nonzero(B):
+            out.append(Difference("res", f"{name}: the same resonances, kika with more all-zero "
+                                         f"widths" if _zeros(A) > _zeros(B) else
+                                         f"{name}: the same resonances, NNDC with more all-zero widths"))
         elif A != B:
             out.append(Difference("res", f"{name}: resonances differ ({len(A)} != {len(B)} rows, "
                                          f"{sum(x != y for x, y in zip(A, B))} rows unequal)"))
@@ -476,6 +713,16 @@ def _sameAwri(mine, theirs, neutrons):
     return any(float(f"{other:.{digits}g}") == theirs for digits in range(9, 18))
 
 
+def _isDecimalOf(mine, theirs):
+    """*theirs* is *mine* rounded to some count of significant digits, value by value."""
+    try:
+        pairs = list(zip(np.atleast_1d(np.asarray(mine, float)), np.atleast_1d(np.asarray(theirs, float))))
+    except (TypeError, ValueError):
+        return False
+    return bool(pairs) and np.size(mine) == np.size(theirs) and all(
+        any(float(f"{x:.{digits}g}") == y for digits in range(7, 17)) for x, y in pairs)
+
+
 def _unresolvedDifferences(ua, ub, labelsA, labelsB, neutrons=(None, None)):
     # resonanceReactions only name the channels' reactions; the channels are paired through them
     ignore = IGNORED_FIELDS + ("spinGroups", "resonanceReactions")
@@ -486,6 +733,10 @@ def _unresolvedDifferences(ua, ub, labelsA, labelsB, neutrons=(None, None)):
                 and _sameAwri(_resolve(ua, path[1:]), _resolve(ub, path[1:]), neutrons)):
             out.append(Difference("res", f"unresolved.{_normalisedPath(path)}: one AWRI times "
                                          f"each code's neutron mass"))
+        elif (re.fullmatch(r"@\.tabulatedWidths\.(scatteringRadius|radiusPolicy\.phaseRadius\.values)", path)
+                and _isDecimalOf(_resolve(ua, path[1:]), _resolve(ub, path[1:]))):
+            out.append(Difference("res", f"unresolved.{_normalisedPath(path)}: NNDC's is kika's "
+                                         f"double written in decimal"))
         else:
             out.append(_sized("res", "unresolved.", d, ua, ub))
     ta, tb = ua.tabulatedWidths, ub.tabulatedWidths
@@ -578,10 +829,57 @@ def _regionsAreNudgedTable(regions, table):
                for f, g in zip(mine, theirs))
 
 
+#: ``(kika's, NNDC's)`` reaction label -> MT while :func:`fieldDifferences` runs.
+_FIELD_LABELS = ({}, {})
+
+
+#: ``[kika's reaction, NNDC's reaction, NNDC's suite]`` being compared by :func:`fieldDifferences`.
+_FIELD_REACTIONS: list = [None, None, None]
+
+
+def _productionDomain(path, x, y):
+    """kika: the production's own table (MF10's sigma, else MF9's yield); NNDC: its reaction's, the projectile's or FUDGE's default."""
+    mine, theirs, suite = _FIELD_REACTIONS
+    end = "Min" if re.search(r"Min_?$", path) else "Max"
+    table = mine.crossSection.get("eval")
+    if isinstance(table, Reference):
+        table = mine.outputChannel.products.products[0].multiplicity.form
+    own = getattr(table, f"domain{end}", None)
+    host = suite.reactionByENDF_MT(theirs.ENDF_MT) if theirs.ENDF_MT is not None else None
+    stated = [getattr(host.crossSection.get("eval"), f"domain{end}", None)] if host else []
+    domain = getattr(suite.styles.evaluatedFor("eval"), "projectileEnergyDomain", None)
+    stated += [getattr(domain, end.lower(), None), {"Min": 1e-5, "Max": 2e7}[end]]
+    return x == own and y in stated
+
+
+def _hrefByMT(href, labels):
+    return re.sub(r"(reaction|crossSectionSum|fissionComponent)\[@label='([^']*)'\]",
+                  lambda m: f"{m.group(1)}[MT{labels.get(m.group(2), m.group(2))}]", href)
+
+
 def _sized(check, where, message, a, b):
     """One ``modelDifferences`` message as a Difference, with its relative size where it has one."""
     path, _, rest = message.partition(": ")
     relative = path[1:]
+    if check == "field" and relative.endswith(".productFrame"):
+        form = path[:-len(".productFrame")]
+        if all(type(_resolve(o, form[1:])).__name__.startswith("Unspecified") for o in (a, b)):
+            return Difference(check, f"{where}{_normalisedPath(form)}: unspecified on both sides, "
+                                     f"the frame {rest}")
+    if (check == "field" and relative.endswith(".forms") and rest == "keys [] != ['eval']"
+            and type(_resolve(b, relative).get("eval")).__name__.startswith("Unspecified")):
+        return Difference(check, f"{where}{_normalisedPath(path)}: none in kika, unspecified in NNDC")
+    if (check == "field" and relative.endswith("multiplicity.forms") and rest == "keys [] != ['eval']"
+            and re.fullmatch(r"reactions/reaction\[MT18\]/outputChannel/products/product\[@label='n'\]/multiplicity",
+                             _hrefByMT(getattr(_resolve(b, relative).get("eval"), "href", ""),
+                                       _FIELD_LABELS[1]).rsplit("/reactionSuite/", 1)[-1])):
+        return Difference(check, f"{where}{_normalisedPath(path)}: none in kika, a link to MT18's "
+                                 f"nu-bar in NNDC")
+    if check == "field" and relative.endswith(".href"):
+        x, y = _resolve(a, relative), _resolve(b, relative)
+        if _hrefByMT(x, _FIELD_LABELS[0]) == _hrefByMT(y, _FIELD_LABELS[1]):
+            return Difference(check, f"{where}{_normalisedPath(path)}: the same reaction's, "
+                                     f"labelled by each code its own way")
     if rest == "arrays differ":
         x, y = (np.asarray(_resolve(o, relative), float) for o in (a, b))
         if relative.endswith((".xs", ".ys")) and _zeroAgainstBox(_resolve(a, relative[:-3]),
@@ -618,6 +916,13 @@ def _sized(check, where, message, a, b):
         if np.all(np.asarray(table.ys, float) == float(constant.constant)):
             return Difference(check, f"{where}{_normalisedPath(path)}: a constant XYs1d against "
                                      f"Constant1d, same value")
+    if (check == "field" and where.startswith("Productions MT")
+            and re.search(r"(multiplicity\.forms\['eval'\]\.domain(Min|Max)_|^\.Q\.domain(Min|Max))$",
+                          relative)):
+        x, y = _resolve(a, relative), _resolve(b, relative)
+        if _productionDomain(relative, x, y):
+            return Difference(check, f"{where}{_normalisedPath(path)}: the production's own domain in "
+                                     f"kika, its reaction's or the projectile's in NNDC")
     numbers = re.fullmatch(r"(\S+) != (\S+)", rest)
     if numbers and all(re.fullmatch(r"[-+]?[\d.]+(e[-+]?\d+)?", v) for v in numbers.groups()):
         x, y = (float(v) for v in numbers.groups())
@@ -684,9 +989,12 @@ def fieldDifferences(mine, theirs):
     out = []
     M, T = _byMT(mine), _byMT(theirs)
     labelsM, labelsT = _labelsToMT(mine), _labelsToMT(theirs)
+    _FIELD_LABELS[0].clear(), _FIELD_LABELS[1].clear()
+    _FIELD_LABELS[0].update(labelsM), _FIELD_LABELS[1].update(labelsT)
     for key in sorted(set(M) & set(T)):
         where = f"{key[0]} MT{key[1]} | "
-        for mr, tr in zip(M[key], T[key]):
+        for mr, tr in _paired(key, M[key], T[key])[0]:
+            _FIELD_REACTIONS[:] = [mr, tr, theirs]
             out += [_sized("field", where, d, mr, tr)
                     for d in modelDifferences(mr, tr, path="@", ignore=IGNORED_FIELDS
                                               + ("outputChannel", "id", "summands"))]
@@ -699,11 +1007,26 @@ def fieldDifferences(mine, theirs):
             elif mr.outputChannel is not None:
                 out += _channelDifferences(mr.outputChannel, tr.outputChannel,
                                            f"{where}outputChannel.")
-    return out
+    return [_fissionOrphanQ(d, M, T) for d in out]
 
 
-def test_other_fields_are_nndcs(tape, suites):
-    _assertExplained(tape, fieldDifferences(*suites))
+def _fissionOrphanQ(difference, M, T):
+    """MT18's photon orphan: kika's has MF3's QI, NNDC's (made on read) MT18's Q, which kika's sum has too."""
+    if not difference.key.startswith("OrphanProducts MT18 | outputChannel.Q.value"):
+        return difference
+    q = lambda r: getattr(r.outputChannel.Q, "value", None)  # noqa: E731
+    sums = M.get(("Sums", 18)), T.get(("Sums", 18))
+    orphans = M[("OrphanProducts", 18)], T[("OrphanProducts", 18)]
+    if (all(sums) and len(orphans[1]) == 1 and q(orphans[1][0]) == q(sums[1][0]) == q(sums[0][0])
+            and q(orphans[0][0]) != q(sums[0][0])):
+        return Difference("field", "OrphanProducts MT18 | outputChannel.Q.value: MF3's QI in kika, "
+                                   "MT18's Q in NNDC")
+    return difference
+
+
+def test_other_fields_are_nndcs(tape, paths, suites):
+    _assertExplained(tape, mf4FrameWithMf5(paths[0], mf13WithoutMf3(paths[0], *suites,
+                                                                     fieldDifferences(*suites))))
 
 
 def _components(form):
@@ -741,6 +1064,14 @@ def _sectionKey(section):
     return row, end(section.columnData) if section.columnData is not None else row
 
 
+def _fifteenDigits(mine, theirs):
+    """*theirs* is *mine* written with 15 significant digits."""
+    if np.abs(mine - theirs).max() > 1e-14 * (np.abs(theirs).max() or 1.0):
+        return False
+    differ = mine != theirs
+    return all(float(f"{x:.15g}") == y for x, y in zip(mine[differ], theirs[differ]))
+
+
 def _formDifferences(name, a, b, targetsA, targetsB):
     out = []
     ca, cb = _components(a), _components(b)
@@ -754,7 +1085,10 @@ def _formDifferences(name, a, b, targetsA, targetsB):
         grids = [g for c in ga + gb for g in (c.rowGrid, c.columnGrid) if g is not None]
         grid = np.unique(np.concatenate([np.asarray(g, float) for g in grids]))
         da, db = _dense(ga, grid), _dense(gb, grid)
-        if not np.array_equal(da, db):
+        if not np.array_equal(da, db) and _fifteenDigits(da, db):
+            out.append(Difference("cov", f"{name}: {'relative' if relative else 'absolute'} "
+                                         f"matrix, NNDC's is kika's to 15 digits"))
+        elif not np.array_equal(da, db):
             scale = np.abs(db).max() or 1.0
             out.append(Difference("cov", f"{name}: {'relative' if relative else 'absolute'} "
                                          f"matrix", float(np.abs(da - db).max() / scale)))

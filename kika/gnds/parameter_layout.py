@@ -9,6 +9,10 @@ MF32 text the decoder kept, with FUDGE's arithmetic, against the tables kika's
 GNDS writer writes, and the ``ENDFconversionFlags`` FUDGE leaves for the way
 back (``LRF3``, ``LCOMP=``, ``NDIGIT=``, ``sortByL``). An unresolved range
 becomes FUDGE's averageParameterCovariances, its MF32 averages kept as flags.
+
+The MF32 unpacking and the LCOMP=2 correlation read are translated from FUDGE
+(``readMF32``, ``read_LCOMP2_correlation``, ``swap_rows``, ``rearrange_rows``;
+see ``NOTICE``).
 """
 from __future__ import annotations
 

@@ -306,6 +306,20 @@ def _lineRecord(group, reaction, context, index, mt, report) -> Optional[dict]:
             "law_fields": fields}
 
 
+def lctOf(frames) -> Optional[int]:
+    """The LCT that ``(light, frame)`` pairs state; 2 for none, ``None`` for a mix no LCT states."""
+    from kika.nuclear_data.model import Frame
+
+    lab = {f == Frame.lab for _, f in frames}
+    if lab == {True}:
+        return 1
+    if lab <= {False}:
+        return 2
+    if all((f == Frame.centerOfMass) == light for light, f in frames):
+        return 3
+    return None
+
+
 def mf6Fields(reaction, context, report) -> Optional[dict]:
     """The ``"mf6"`` block for *reaction*, or ``None`` with the reason reported."""
     from kika.nuclear_data.model import Frame
@@ -353,6 +367,11 @@ def mf6Fields(reaction, context, report) -> Optional[dict]:
                         f"MF6/MT{mt} is not written")
             return None
         za, lip = _zap(product.pid)
+        # MF6's LIP counts isomers: a level a metastable alias names (Fe52_e10 as Fe52_m1) is LIP=1
+        alias = next((a for a in getattr(context.suite.PoPs, "aliases", {}).values()
+                      if a.pid == product.pid), None)
+        if alias is not None:
+            lip = int(alias.metaStableIndex)
         # FUDGE's rule (gndsToENDF6.toENDF6_MF6): a level reaction's MT already
         # says which level the residual is left in, so LIP is 0 there.
         if 50 <= mt <= 91 or 600 <= mt <= 850:
@@ -382,20 +401,15 @@ def mf6Fields(reaction, context, report) -> Optional[dict]:
             "law_fields": fields,
         })
         frame = getattr(form, "productFrame", None)
-        if frame is not None:
+        # Phase space is centre of mass whatever LCT says, so it states nothing about LCT.
+        if frame is not None and lawNumber != 6:
             # ENDF-6's LCT=3 split is on the mass number, A <= 4, a photon
             # included (``energy_angle.frameForProduct``).
             frames.append((int(za) % 1000 <= 4, frame))
     if not records:
         return None
-    lab = {f == Frame.lab for _, f in frames}
-    if lab == {True}:
-        lct = 1
-    elif lab <= {False}:
-        lct = 2
-    elif all((f == Frame.centerOfMass) == light for light, f in frames):
-        lct = 3
-    else:
+    lct = lctOf(frames)
+    if lct is None:
         report.lost(f"MF6/MT{mt}: its products' frames are mixed in a way no LCT "
                     f"states; MF6/MT{mt} is not written")
         return None

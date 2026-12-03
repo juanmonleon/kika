@@ -2910,7 +2910,8 @@ def _emitG4ndl(suite, pset, sampleDir: Path, ctx) -> Dict[str, Any]:
                            overwrite=True, crossSectionLabel=crossSection,
                            angularLabel=angular, header=options.header)
     return {"overlay": result.output, "manifest": result.manifest,
-            "report": result.report.summary()}
+            "report": result.report.summary(),
+            "bytes": sum(p.stat().st_size for p in result.output.rglob("*") if p.is_file())}
 
 
 def _g4ndlScope(index, remainders) -> Optional[str]:
@@ -3086,6 +3087,7 @@ def _processSample(number: int, drawn: Mapping[Hashable, np.ndarray],
             with log.timed("emitted", "g4ndl", subject="g4ndl", sample=number) as info:
                 files["g4ndl"] = _emitG4ndl(suite, pset, sampleDir, ctx)
                 info["path"] = str(files["g4ndl"]["overlay"])
+                info["bytes"] = files["g4ndl"]["bytes"]
         if ctx.writeSets:
             files["perturbation-set"] = pset.write(
                 sampleDir / "perturbation.json")

@@ -111,7 +111,7 @@ def _awr(pops, pid: str, za: int, neutronAmu: float, what: str, report,
     """
     from kika._constants import ATOMIC_MASS
 
-    particle = pops.particles.get(pid) if pops is not None else None
+    particle = pops.get(pid) if pops is not None else None
     amu = _massAmu(particle)
     if amu is None:
         amu = ATOMIC_MASS.get(za)
@@ -175,10 +175,10 @@ def _level(suite, target: str, report) -> Tuple[int, float, int, int]:
     # evaluator's flag, not a decay fact. U-235 and U-238 are unstable and every
     # library writes STA=0 for them, so a numeric half-life must not set it. The
     # ENDF decoder writes the literal "unstable" for STA=1, as FUDGE does, which
-    # is what makes this field go round.
+    # is what makes this field go round. Not LIS either: Cd-115m1 states STA=0.
     halflife = getattr(particle, "halflife", None)
     marked = isinstance(halflife, str) and halflife.lower() == "unstable"
-    sta = 1 if marked or lis else 0
+    sta = 1 if marked else 0
 
     elis = 0.0
     liso = 0
@@ -191,11 +191,15 @@ def _level(suite, target: str, report) -> Tuple[int, float, int, int]:
                 f"MF1/451: the target {target} is level {lis}, but PoPs gives no "
                 f"level energy, so ELIS is written as 0"
             )
-        liso = 1
-        report.approximated(
-            f"MF1/451: the target {target} is an excited level and kika does "
-            f"not read PoPs' metastable aliases, so LISO is written as 1"
-        )
+        alias = getattr(suite.PoPs, "aliases", {}).get(target)
+        if alias is not None:
+            liso = int(alias.metaStableIndex)
+        else:
+            liso = 1
+            report.approximated(
+                f"MF1/451: the target {target} is an excited level that no metastable "
+                f"alias names, so LISO is written as 1"
+            )
     return lis, elis, sta, liso
 
 

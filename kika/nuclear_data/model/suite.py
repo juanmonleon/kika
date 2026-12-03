@@ -519,6 +519,9 @@ class ReactionSuite:
                              f"production makes exactly one, with a multiplicity")
         stated = products[0].multiplicity
         multiplicity = stated[form] if form in stated else stated.form
+        if type(multiplicity).__name__ == "Reference":
+            stated = self._referredMultiplicity(multiplicity)
+            multiplicity = stated[form] if form in stated else stated.form
         grid = [x]
         if isinstance(multiplicity, (XYs1d, Regions1d)):
             grid.append(_pointwise(multiplicity)[0])
@@ -529,6 +532,23 @@ class ReactionSuite:
         values = (np.asarray(chosen.evaluate(energies), dtype=float)
                   * np.asarray(multiplicity.evaluate(energies), dtype=float))
         return energies, values
+
+    def _referredMultiplicity(self, reference):
+        """The ``multiplicity`` of the reaction product a reference names (ENDF MF8 ``LMF=6``)."""
+        import re
+
+        match = re.search(r"\[@label='([^']*)'\]/outputChannel/products/product\[@label='([^']*)'\]"
+                          r"/multiplicity$", getattr(reference, "href", "") or "")
+        if match is None:
+            raise ValueError(f"cannot resolve {reference!r}: not a product's multiplicity")
+        owner, product = match.groups()
+        for container in (self.reactions, self.sums, self.fissionComponents, self.orphanProducts):
+            for reaction in container:
+                if reaction.label == owner:
+                    for candidate in reaction.outputChannel.products:
+                        if candidate.label == product:
+                            return candidate.multiplicity
+        raise KeyError(f"no product {product!r} of a reaction labelled {owner!r} for {reference!r}")
 
     def _refuseBackgroundOnly(self, production, form: str, resolved) -> None:
         """Raise when *resolved*, the reaction form a reference reached, may lack MF2's part."""

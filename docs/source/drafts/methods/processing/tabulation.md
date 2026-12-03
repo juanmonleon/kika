@@ -416,6 +416,8 @@ tabulated, has no distribution, or has a multiplicity that is not a function is 
 
 ## Implementation
 
+- Translated from OpenMC: Kalbach's slope systematics in
+  `kika.processing.tabulation.kalbach` (`kalbach_slope`). The licence page lists them with their notices ({doc}`/license`).
 - `kika.processing.tabulation.tables`: the options, the refinement, normalisation and
   cumulative, the negative-density rule.
 - `kika.processing.tabulation.angular`: Legendre and tabulated $P(\mu|E)$, the moment

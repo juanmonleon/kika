@@ -1,0 +1,489 @@
+ ENDF/B-VIII.1                                                         0  0
+ 3.007000+3 6.955732+0          0          0          0          0 328 1451
+ 0.000000+0 0.000000+0          0          0          0          6 328 1451
+ 1.000000+0 2.000000+7          1          0         10          8 328 1451
+ 0.000000+0 0.000000+0          0          0        308        142 328 1451
+  3-Li-  7 LANL       EVAL-AUG88 P.G.Young                         328 1451
+ NDS 148, 1 (2018)    DIST-AUG24 REV1-JUL23            20240830    328 1451
+---- ENDF/B-VIII.1    MATERIAL  328         REVISION 1             328 1451
+----- INCIDENT-NEUTRON DATA                                        328 1451
+------ ENDF-6                                                      328 1451
+ FILE INFORMATION                                                  328 1451
+                                                                   328 1451
+ ****************************************************************  328 1451
+                                                                   328 1451
+ ENDF/B-VII Evaluation, June 2015, B. W. Sleaford (LLNL)           328 1451
+           R. F. Firestone (LBNL)                                  328 1451
+                                                                   328 1451
+The prompt gamma-ray spectrum for thermal radiative capture        328 1451
+(MF 12, MT 102) has been updated with new experimental data.[Fi]   328 1451
+                                                                   328 1451
+ ****************************************************************  328 1451
+                                                                   328 1451
+ ENDF/B-VII  converted from ENDF/B-VI by NNDC OCT 2004             328 1451
+                                                                   328 1451
+ ****************************************************************  328 1451
+                                                                   328 1451
+               PRELIMINARY EVALUATION FOR ENDF/B-VI                328 1451
+                                                                   328 1451
+ BASED ON AN UPDATE OF THE VARIANCE-COVARIANCE ANALYSIS PERFORMED  328 1451
+ FOR ENDF/B-V.2 (YO81). INCLUDES NEW (N,NT) DATA THROUGH 1/1/88    328 1451
+ (LI83, MA83, SM84, MA86, TA84, GO85, CH85, SW85, QA86), AS WELL   328 1451
+ AS NEW ELASTIC AND INELASTIC DATA (CH85, SH84, AL82, DR86,        328 1451
+ SC87, DE87).  SIMILAR TECHNIQUES TO YO82 WERE USED EXCEPT         328 1451
+ CROSS CORRELATIONS AMONG (N,NT) MEASUREMENTS WERE INCLUDED.       328 1451
+ IN ADDITION, A SEPARATE COVARIANCE ANALYSIS WAS PERFORMED FOR     328 1451
+ THE (N,N2) DISCRETE INELASTIC CROSS SECTION TO THE 4.63-MEV       328 1451
+ STATE OF LI7.  PRIMARY REFERENCE IS YO88.                         328 1451
+ THE THERMAL NEUTRON DATA WERE UPDATED USING THE MU81 COMPILATION. 328 1451
+                                                                   328 1451
+ *********** GENERAL DESCRIPTION ********************************* 328 1451
+                                                                   328 1451
+   INDEPENDENT V-C ANALYSIS FOR THE FOLLOWING FOUR REACTIONS       328 1451
+ WAS PERFORMED USING THE GLUCS CODE SYSTEM (HE80).                 328 1451
+     (1) TOTAL X/S (MT1)                                           328 1451
+     (2) ELASTIC + (N,NPRIME) X/S TO 1ST LEVEL (MT2+MT51)          328 1451
+     (3) (N,NT) X/S (SUM OF MT52 THRU MT82)                        328 1451
+     (4) (N,2N)+(N,2ND)+(N,3NP)+(N,D)  (MT16+MT24+MT25+MT104)      328 1451
+ VARIANCES AND COVARIANCES FROM THE GLUCS ANALYSIS WERE THEN AD-   328 1451
+ JUSTED WITH THE ALVIN CODE (HA75) UNDER THE CONSTRAINT THAT       328 1451
+ REACTIONS (2)-(4) SUM TO REACTION (1). MOST CROSS SECTIONS        328 1451
+ AND COVARIANCES IN MF=3 AND 33 ARE BASED ON THESE RESULTS.        328 1451
+   A SEPARATE GLUCS ANALYSIS WAS PERFORMED OF MT51 X/S DATA AND    328 1451
+ THEN SUBTRACTED FROM REACTION (2) TO OBTAIN MT2. TO SEPARATE      328 1451
+ COMPONENT MTS FROM REACTION (4), MT104 FROM ENDF/B-V.1 WAS        328 1451
+ ADOPTED, AND AD HOC CURVES WERE DRAWN FOR MT16+MT24 AND MT25      328 1451
+ USING THE MEAGER EXP DATA. MT16 AND MT24 WERE THEN SEPARATED      328 1451
+ USING STATISTICAL THEORY CALCULATIONS.                            328 1451
+   COVARIANCE MATRICES WERE DEVELOPED FOR EACH EXPERIMENT. IN      328 1451
+ MOST CASES STANDARD DEVIATIONS WERE AVAILABLE BUT IT WAS USUALLY  328 1451
+ NECESSARY TO MAKE GENERIC ASSUMPTIONS FOR THE ERROR CORRELATIONS  328 1451
+ ACCORDING TO THE TYPE OF MEASUREMENT. EXPERIMENTAL DATA INCLUDED  328 1451
+ IN THE ANALYSIS ARE REFERENCED BELOW.  CROSS CORRELATIONS         328 1451
+ BETWEEN DIFFERENT TRITIUM-PROD.EXPERIMENTS DUE TO STANDARDS       328 1451
+ AND TRITIUM HALF LIFE WERE INCLUDED IN V-C ANALYSIS.              328 1451
+                                                                   328 1451
+ *********** MF=2 RESONANCE PARAMETERS *************************** 328 1451
+                                                                   328 1451
+ MT=151  SCATTERING RADIUS ONLY.                                   328 1451
+                                                                   328 1451
+ *********** MF=3 SMOOTH NEUTRON CROSS SECTIONS ****************** 328 1451
+                                                                   328 1451
+ MT=  1  TOTAL CROSS SECTION. ENDF/B-V.1 ADOPTED BELOW 0.1 MEV     328 1451
+         EXCEPT THE THERMAL DATA OF MU81 WAS USED AND THE ELAST.   328 1451
+         DATA OF AL82 WAS MATCHED.  V-C ANALYSIS ABOVE 0.1         328 1451
+         MEV BASED ON ME70, GO71, HA78, FO71, KA57, BR58, PE60,    328 1451
+         CO52, LA79, AND HI68. ERRORS DOUBLED NEAR 260-KEV         328 1451
+         RESONANCE FOR HI68, ME70 DATA.                            328 1451
+ MT=  2  ELASTIC CROSS SECTION. V-C ANALYSIS USED DATA OF TH56,    328 1451
+         WI56, KN68, BA63A, HO68, LI80, CO67, WO62, RE66, AR64,    328 1451
+         HY68, LA61, KN81, KN79, HO79, LA64, CH85, SH84, AND       328 1451
+         DR86.  THE ERRORS IN THE V-C ANALYSIS WERE TRIPLED NEAR   328 1451
+         260-KEV RESONANCE FOR LA61, LA64 DATA. OPTICAL MODEL      328 1451
+         ANALYSIS OF HO79 DATA USED TO CALCULATE X/S ABOVE         328 1451
+         14 MEV FOR V-C ANALYSIS. THERMAL CROSS SECTION OF MU81    328 1451
+         USED, AND EVALUATION MATCHED TO AL82 DATA BELOW 0.1 MEV.  328 1451
+ MT=  4  (N,NPRIME)GAMMA + (N,NPRIME)ALPHA-T.  SUM OF MT=51-82.    328 1451
+ MT= 16  (N,2N) CROSS SECTION.  V-C ANALYSIS OF MT16+MT24 USED     328 1451
+         DATA OF CH85, AS58, MC61, MA69. SEPARATION OF MT16 AND    328 1451
+         MT24 FOLLOWS THE RATIO OF THE ENDF/B-V.1 DATA.            328 1451
+ MT= 24  (N,2N)ALPHA-D CROSS SECTION.  SEE COMMENT FOR MT16.       328 1451
+ MT= 25  (N,3N)ALPHA-P CROSS SECTION.  SMOOTH CURVE DRAWN ABOVE 14 328 1451
+         MEV SO AS TO APPROXIMATELY AGREE WITH MA69, KO71 DATA.    328 1451
+ MT= 51  (N,NPRIME)GAMMA CROSS SECTION.  SEPARATE V-C ANALYSIS     328 1451
+         USED DATA OF PR72, OL80, SM76, DI74, MO78, FR55, KN81,    328 1451
+         BE60, BA53, CH61, KN68, GL63, HO68, BA63A. ERRORS         328 1451
+         DOUBLED ON FR55, BE60, AND TRIPLED ON CH61.               328 1451
+ MT= 56  (N,NPRIME)ALPHA-T CROSS SECTION.  SEPARATE V-C ANALYSIS   328 1451
+         PERFORMED USING DATA OF CH85, DR87, SC87, DE87, RE66,     328 1451
+         AR64, HY68, WO62, CO67, BI77, HO79, BA79, BA63, LI80,     328 1451
+         HO68, RO62 AND YO65.                                      328 1451
+ MT=52-82 (N,NPRIME)ALPHA-T CROSS SECTION.  EXCEPT FOR MT56,       328 1451
+         EXCITATION ENERGY BINS WERE CONSTRUCTED SUCH THAT CALCU-  328 1451
+         LATED NEUTRON EMISSION SPECTRA AGREE WITH THE MEASURE-    328 1451
+         MENTS BY LI80 AT 5.96, 9.83, AND 14.1 MEV INCIDENT ENER-  328 1451
+         GY. INTERPOLATION OF CROSS SECTIONS BETWEEN ENERGIES      328 1451
+         BASED ON LINEAR INTERPOLATION OF COMPUTED CM EMISSION     328 1451
+         SPECTRA, SUITABLY CONTRACTED OR EXPANDED TO CONSERVE      328 1451
+         ENERGY.  ABOVE 14.1 MEV, THE EXP EMISSION SHAPE WAS USED  328 1451
+         TO INFER THE X/S, WITH THE SHAPES AGAIN SUITABLY EX-      328 1451
+         PANDED TO CONSERVE ENERGY.                                328 1451
+         AT ALL INCIDENT ENERGIES, THE SUM OF MT=52-82 WAS         328 1451
+         CONSTRAINED TO EQUAL THE (N,NT) CROSS SECTION FROM THE    328 1451
+         VARIANCE-COVARIANCE ANALYSIS.                             328 1451
+ MT=102  (N,GAMMA) CROSS SECTION.  SHAPE FROM ENDF/B-V.1 EXCEPT    328 1451
+         DATA RAISED ABOVE 10 EV TO AGREE WITH EXP.DATA (IM59).    328 1451
+         THERMAL CROSS SECTION OF MU81 USED.                       328 1451
+ MT=104  (N,D) CROSS SECTION.  ADOPTED FROM ENDF/B-V.1. DATA       328 1451
+         AGREE APPROXIMATELY WITH EXPS OF BA53, BA63B, LI73,       328 1451
+         AND DISAGREE WITH MI61.                                   328 1451
+                                                                   328 1451
+ *********** MF=4 NEUTRON ANGULAR DISTRIBUTIONS ****************** 328 1451
+                                                                   328 1451
+ MT=  2  LEGENDRE COEFFICIENTS OBTAINED BY DRAWING SMOOTH CURVE    328 1451
+         THROUGH FITTED COEFFICIENTS FROM MEASUREMENTS LISTED      328 1451
+         UNDER MF3/MT2. DATA OF LA61, KN68, KN79, KN81, HO79,      328 1451
+         EMPHASIZED. OPTICAL MODEL CALCULATIONS USED ABOVE 14 MEV. 328 1451
+ MT= 16  TABULATED DISTRIBUTION OBTAINED BY INTEGRATING THREE-     328 1451
+         BODY PHASE SPACE CALCULATION OVER SECONDARY ENERGY.       328 1451
+ MT= 24  TABULATED DISTRIBUTION OBTAINED BY INTEGRATING FOUR-      328 1451
+         BODY PHASE SPACE CALCULATION OVER SECONDARY ENERGY.       328 1451
+ MT= 25  TABULATED DISTRIBUTION OBTAINED BY INTEGRATING FIVE-      328 1451
+         BODY PHASE SPACE CALCULATION OVER SECONDARY ENERGY.       328 1451
+ MT= 51  LEGENDRE COEFFICIENTS OBTAINED FROM R-MATRIX ANALYSIS     328 1451
+         OF KN81 BELOW 6 MEV, JOINED SMOOTHLY TO DWBA CALCULATION  328 1451
+         ABOVE 8 MEV USING DWUCK CODE AND OPTICAL PARAMETERS FROM  328 1451
+         MT=2 ANALYSIS. SOME USE ALSO MADE OF LI7(P,PPRIME) DATA.  328 1451
+ MT=52-71  LEGENDRE COEFFICIENTS OBTAINED FROM ANALYSIS OF LI80    328 1451
+         EXPERIMENT DESCRIBED IN MF3 ABOVE (EXCEPT MT56). COEF-    328 1451
+         FICIENTS FOR MT=56 OBTAINED BY DRAWING SMOOTH CURVES      328 1451
+         THROUGH FITTED VALUES FROM EXPERIMENTS LISTED ABOVE       328 1451
+         UNDER MF3/MT56, ESPECIALLY HO68 AND HO79.                 328 1451
+ MT=72,82  ISOTROPY ASSUMED.                                       328 1451
+                                                                   328 1451
+ *********** MF=5 NEUTRON ENERGY DISTRIBUTIONS ******************* 328 1451
+                                                                   328 1451
+ MT= 16  TABULATED DISTRIBUTION OBTAINED BY INTEGRATING THREE-     328 1451
+         BODY PHASE SPACE CALCULATION OVER SECONDARY ANGLE.        328 1451
+ MT= 24  TABULATED DISTRIBUTION OBTAINED BY INTEGRATING FOUR-      328 1451
+         BODY PHASE SPACE CALCULATION OVER SECONDARY ANGLE.        328 1451
+ MT= 25  TABULATED DISTRIBUTION OBTAINED BY INTEGRATING FIVE-      328 1451
+         BODY PHASE SPACE CALCULATION OVER SECONDARY ANGLE.        328 1451
+                                                                   328 1451
+ *********** MF=12 PHOTON MULTIPLICITIES ************************* 328 1451
+                                                                   328 1451
+ MT= 51  MULTIPLICITY IS 1.0 EVERYWHERE SINCE FIRST LEVEL IN       328 1451
+         LI7 IS ONLY KNOWN PHOTON EMITTER.                         328 1451
+ MT=102  ADOPTED DIRECTLY FROM ENDF/B-V.1. DUE TO THE ABSENCE      328 1451
+         OF DATA, THE TRANSITIONS ARE SIMPLY REASONABLE GUESSES.   328 1451
+                                                                   328 1451
+ *********** MF=14 PHOTON ANGULAR DISTRIBUTIONS ****************** 328 1451
+                                                                   328 1451
+ MT= 51  ISOTROPY ASSUMED AT ALL ENERGIES.                         328 1451
+ MT=102  ISOTROPY ASSUMED FOR ALL GAMMAS AT ALL ENERGIES.          328 1451
+                                                                   328 1451
+ *********** MF=33 NEUTRON CROSS SECTION COVARIANCES ************* 328 1451
+                                                                   328 1451
+ MT=  1  BELOW 100 KEV, DERIVED FROM MT2 + MT102.  ABOVE 100       328 1451
+         KEV, TAKEN DIRECTLY FROM GLUCS-ALVIN ANALYSIS.            328 1451
+ MT=  2  BELOW 100 KEV, 5PC CORRELATED ERROR ASSUMED.  ABOVE 100   328 1451
+         KEV, DERIVED FROM MT1-MT4-MT851(MT16+MT24 LUMP), WHICH    328 1451
+         IS THE GLUCS-ALVIN ANALYSIS RESULT.                       328 1451
+ MT=  4  FROM GLUCS-ALVIN ANALYSIS (MT51 MATRIX SUBTRACTED FROM    328 1451
+         REACTION 3 (ABOVE) COVARIANCE MATRIX.                     328 1451
+ MT= 16  LUMP INDICATOR ONLY.                                      328 1451
+ MT= 24  LUMP INDICATOR ONLY.                                      328 1451
+ MT= 25  AD HOC ESTIMATE.                                          328 1451
+ MT=51-82 LUMP INDICATORS ONLY.                                    328 1451
+ MT=102  AD HOC ESTIMATE BASED ON EXPERIMENTAL SPREAD AND ERROR    328 1451
+         BELOW 1 MEV.                                              328 1451
+ MT=104  AD HOC ESTIMATE BASED ON EXPERIMENTAL ERRORS.             328 1451
+ MT=851  LUMP OF MT16 + MT24 ERRORS, AS DETERMINED IN GLUCS-ALVIN  328 1451
+         ANALYSIS.                                                 328 1451
+ MT=852  SINGLE LUMP OF MT=51 ERROR.  DETERMINED IN INDEPENDENT    328 1451
+         GLUCS ANALYSIS OF MT51 EXPERIMENTAL DATA (SEE ABOVE).     328 1451
+ MT=853  LUMP OF MT=52-55 ERRORS.  DETERMINED IN SIMULTANEOUS      328 1451
+         ANALYSIS USING ALVIN TO CONSTRAIN (ADJUST) THE PARTIAL    328 1451
+         REACTION COVARIANCES FOR MT=853-859 TO BE CONSISTENT      328 1451
+         WITH THE TOTAL (N,NT) COVARIANCE (REACTION 3 ABOVE) FROM  328 1451
+         THE GLUCS-ALVIN ANALYSIS.  INPUT COVARIANCES PRIOR TO     328 1451
+         THE ADJUSTMENT WERE ESTIMATED FROM EXPERIMENTAL DATA      328 1451
+         DESCRIBED UNDER MF=3 ABOVE. COMBINED VARIANCES FOR        328 1451
+         MT852-859 CONSTRAINED TO EQUAL MT4 VARIANCES, I.E.,       328 1451
+         CONSISTENT WITH THOSE FROM THE (N,NT) V-C ANALYSIS.       328 1451
+ MT=854  SINGLE LUMP OF MT=56 DETERMINED FROM SCATTER AND ERRORS   328 1451
+         OF EXPERIMENTAL DATA (SEE MF=3 DESCRIPTION).              328 1451
+ MT=855  LUMP OF MT=57-61 DETERMINED AS DESCRIBED UNDER MT-853.    328 1451
+ MT=856  LUMP OF MT=62-66 DETERMINED AS DESCRIBED UNDER MT-853.    328 1451
+ MT=857  LUMP OF MT=67-71 DETERMINED AS DESCRIBED UNDER MT-853.    328 1451
+ MT=858  LUMP OF MT=72-76 DETERMINED AS DESCRIBED UNDER MT-853.    328 1451
+ MT=859  LUMP OF MT=77-82 DETERMINED AS DESCRIBED UNDER MT-853.    328 1451
+ ***NOTE. THE PROCEDURE USED TO DETERMINE MT=852-859 HAS THE       328 1451
+ ***RESULT THAT THESE MATRICES SUM ONLY APPROXIMATELY TO MT=4.     328 1451
+ ***THEREFORE, IT IS RECOMMENDED THAT MT=852-859 BE USED ONLY FOR  328 1451
+ ***CALCULATING NEUTRON EMISSION SPECTRUM UNCERTAINTIES AND THAT   328 1451
+ ***MT=1,2,4,25,102,104,851 BE USED FOR CALCULATING CROSS SECTION  328 1451
+ ***UNCERTAINTIES.                                                 328 1451
+                                                                   328 1451
+ *********** REFERENCES ****************************************** 328 1451
+                                                                   328 1451
+  AL82  V.ALFIMENKOV ET AL., JADERNAJA FIZIKA 35,542(1982).        328 1451
+  AR64  A.H.ARMSTRONG ET AL, NUCL.PHYS.52, 505(1964)               328 1451
+  AS58  V.J.ASHBY ET AL, UCRL-5239 (1958)                          328 1451
+  BA53  M.E.BATTAT, F.L.RIBE, PHYS.REV.89, 80(1953)                328 1451
+  BA63A R.BATCHELOR, J.H.TOWLE, NUCL.PHYS.47, 385(1963)            328 1451
+  BA63B J.F.BARRY, J.NUCL.ENER.A/B17, 273(1963)                    328 1451
+  BA79  M.BABA ET AL., CONF.NEUT.CROSS SECT.TECH., KNOXVILLE,1979  328 1451
+  BE60  J.BENVENISTE ET AL, UCRL-6074 (1960)                       328 1451
+  BI77  N.S.BIRJUKOV ET AL., A.E. 43, 176(1977).                   328 1451
+  BR58  A.BRATENAHL ET AL, PHYS.REV. 110,927 (1958)                328 1451
+  BR63  F.BROWN ET AL, J.NUCL.ENER.A/B17, 137(1963)                328 1451
+  CH61  D.M.CHITTENDEN, A-ARK-61, 1(1961)                          328 1451
+  CH85  S.CHIBA ET AL., J.NUC.SCI.& TECH. 22,771(1985).            328 1451
+  CO52  J.H.COON ET AL, PHYS.REV. 88,562 (1952)                    328 1451
+  CO67  J.A.COOKSON ET AL, NUCL.PHYS.A91, 273(1967)                328 1451
+  DE87  E.DEKEMPENEER ET AL., NSE 97,353(1987).                    328 1451
+  DI74  J.K.DICKENS ET AL, ORNL-TM-4538 (1974)                     328 1451
+  DR86  M.DROSG ET AL., RAD.EFFECTS 92,145(1986).                  328 1451
+  FI07  Data derived from the Evaluated Gamma-ray Activation File  328 1451
+        (EGAF) as described in "Database of Prompt Gamma Rays from 328 1451
+        Slow Neutron Capture for Elemental Analysis", R.B.         328 1451
+        Firestone, H.D. Choi, R.M. Lindstrom, G.L. Molnar, S.F.    328 1451
+        Mughabghab, R. Paviotti-Corcuera, Zs. Revay, V. Zerkin,    328 1451
+        and C.M. Zhou, IAEA Technical Report Series,               328 1451
+        STI/PUB/1263(2007)                                         328 1451
+  FO71  D.G.FOSTER,JR., D.W.GLASGOW, PHYS.REV. C3,576 (1971)       328 1451
+  FR55  J.M.FREEMAN ET AL, PHIL.MAG.46, 17(1955)                   328 1451
+  GL63  N.P.GLAZKOV, ATOMNAYA ENERGIYA 15, 416(1963)               328 1451
+  GO71  C.A.GOULDING ET AL, COO-3058-1 (1971)                      328 1451
+  GO85  E.GOLDBERG ET AL., NSE 91,173(1985).                       328 1451
+  HA75  D.R.HARRIS ET AL, LA-5987 (1975)                           328 1451
+  HE80  D.M.HETRICK, C.Y.FU, ORNL/TM-7341 (1980)                   328 1451
+  HI68  C.T.HIBDON, F.P.MOORING, CONF.NEUT.X/S.TECH,WASH(1968)P159 328 1451
+  HA78  J.A.HARVEY ET AL, DOE/NDC-12/U (1978)P229                  328 1451
+  HO68  J.C.HOPKINS ET AL, NUCL.PHYS.107, 139(1968)                328 1451
+  HO79  H.H.HOGUE ET AL, NUCL.SCI.ENG.69, 22(1979)                 328 1451
+  HY68  M.HYAKUTAKE ET AL, EANDC(J)-10 (1968)P22                   328 1451
+  IM59  W.IMHOF ET AL., PHYS.REV.114,1037(1959).                   328 1451
+  KA57  L.N.KATSAUROV ET AL, ATOM.ENER.SUPPL.5, 90(1957)           328 1451
+  KN68  H.-H.KNITTER, M.COPPOLA, CONF.NEUT.X/S.TECH,WASH(1968)P827 328 1451
+  KN79  H.D.KNOX ET AL, NUCL.SCI.ENG.69, 223(1979)                 328 1451
+  KN81  H.D.KNOX, R.O.LANE, NUCL.PHYS.A359, 131(1981)              328 1451
+  KO71  K.F.KORAL ET AL, NUCL.PHYS.A175, 156(1971)                 328 1451
+  LA61  R.O.LANE ET AL, ANN.PHYSICS 12, 135(1961)                  328 1451
+  LA64  R.O.LANE ET AL, PHYS.REV.136, B1710(1964)                  328 1451
+  LA79  G.P.LAMAZE ET AL, BULL.AM.PHYS.SOC.24, 862(1979)           328 1451
+  LI73  R.H.LINDSAY ET AL, NUCL.PHYS.A199, 513(1973)               328 1451
+  LI80  P.W.LISOWSKI ET AL, LA-8342 (1980)                         328 1451
+  LI81  H.LISKIEN, A.PAULSEN, ANNALS NUCL.ENER.8, 423(1981)        328 1451
+  MA69  D.S.MATHER, L.F.PAIN, AWRE-O-47/69 (1969)                  328 1451
+  MA83  H.MAEKAWA ET AL., JAERI-M-83-196 (1983).                   328 1451
+  MA86  H.MAEKAWA ET AL., PERSONAL COMMUNICATION (1986).           328 1451
+  MC61  M.H.MCTAGGART, H.GOODFELLOW (AWRE), PERSONAL COMM.TO ,     328 1451
+             R.J.HOWERTON (1961)                                   328 1451
+  ME70  J.W.MEADOWS, J.F.WHALEN, NUCL.SCI.ENG. 41,351 (1970)       328 1451
+  MI61  M.MIKHAILINA ET AL, SOV.PROG.NEUT.PHYS. (1961)P185         328 1451
+  MO78  G.L.MORGAN, ORNL/TM-6247 (1978)                            328 1451
+  MU81  S.F.MUGHABGHAB ET AL., NEUTRON RES.PARAMETERS AND          328 1451
+             THERMAL CROSS SECT., ACADEMIC PRESS (1981) V1.        328 1451
+  OL80  D.K.OLSEN ET AL, NUCL.SCI.ENG.74, 219(1980)                328 1451
+  OS61  A.R.OSBORN, H.W.WILSON, AWRE-NR/C-1/61 (1961)              328 1451
+  PE60  J.M.PETERSON ET AL, PHYS.REV. 120,521 (1960)               328 1451
+  PR72  G.PRESSER, R.BASS, NUCL.PHYS.A182, 321(1972)               328 1451
+  QA86  S.M.QAIM, R.WOLFLE, NSE 96,52(1986).                       328 1451
+  RE66  V.REGIS ET AL, J.PHYSIQUE SUPPL.C1-84 (1966)               328 1451
+  RO62  L.ROSEN, L.STEWART, PHYS.REV.126, 1150(1962)               328 1451
+  SC87  D.SCHMIDT ET AL., NSE 96,159(1987).                        328 1451
+  SH84  G.SHEN ET AL.,NSE 86,184(1984).                            328 1451
+  SM76  D.L.SMITH, NUCL.SCI.ENG.61, 540(1976)                      328 1451
+  SM81  D.L.SMITH ET AL, NUCL.SCI.ENG.78, 359(1981)                328 1451
+  SM84  D.L.SMITH ET AL., ANL/NDM-87 (1984).                       328 1451
+  SW79  M.T.SWINHOE, C.A.UTTLEY, NBS SPEC.PUB.594, 246(1980)       328 1451
+  SW85  M.T.SWINHOE, C.A.UTTLEY, NSE 89,261(1985).                 328 1451
+  TA84  A.TAKAHASHI ET AL., SYMP.FUSION TECH.,VARESE,ITALY (1984)  328 1451
+             P.1325.                                               328 1451
+  TH56  R.G.THOMAS ET AL, PHYS.REV.101, 759(1956)                  328 1451
+  WI56  H.B.WILLARD ET AL, PHYS.REV.101, 765(1956)                 328 1451
+  WO62  C.WONG ET AL, NUCL.PHYS.33, 680(1962)                      328 1451
+  WY58  M.E.WYMAN, M.M.THORPE, LA-2235 (1958)                      328 1451
+  YO65  A.YOSHIMURA ET AL (KYUSHU U.), PERSONAL COMM. NNDC (1965)  328 1451
+  YO81  P.G.YOUNG, TRANS.AM.NUCL.SOC.39, 272(1981)                 328 1451
+  YO88  P.G.YOUNG, INT.CONF.NUCL.DATA SCI.& TECH., MITO (1988).    328 1451
+                                                                   328 1451
+ **************** Program DICTIN (VERSION 2012-1) **************** 328 1451
+ **************** Program DICTIN (VERSION 2015-2) **************** 328 1451
+ ***************** Program LINEAR (VERSION 2017-1) *************** 328 1451
+ For All Data Greater than 1.0000E-10 barns in Absolute Value      328 1451
+ Data Linearized to Within an Accuracy of .100000000 per-cent      328 1451
+ ***************** Program FIXUP (Version 2017-1) **************** 328 1451
+ Corrected ZA/AWR in All Sections-----------------------------Yes  328 1451
+ Corrected Thresholds-----------------------------------------No   328 1451
+ Extended Cross Sections to 20 MeV----------------------------No   328 1451
+ Allow Cross Section Deletion---------------------------------No   328 1451
+ Allow Cross Section Reconstruction---------------------------Yes  328 1451
+ Make All Cross Sections Non-Negative-------------------------Yes  328 1451
+ Delete Energies Not in Ascending Order-----------------------Yes  328 1451
+ Deleted Duplicate Points-------------------------------------Yes  328 1451
+ Check for Ascending MAT/MF/MT Order--------------------------Yes  328 1451
+ Check for Legal MF/MT Numbers--------------------------------Yes  328 1451
+ Allow Creation of Missing Sections---------------------------No   328 1451
+ Allow Insertion of Energy Points-----------------------------No   328 1451
+ Uniform Energy Grid for ALL MT-------------------------------No   328 1451
+ Delete Section if Cross Section =0 at All Energies-----------Yes  328 1451
+ **************** Program DICTIN (VERSION 2018-1) **************** 328 1451
+                                1        451        454          0 328 1451
+                                2        151          4          0 328 1451
+                                3          1        182          0 328 1451
+                                3          2         63          0 328 1451
+                                3          4         48          0 328 1451
+                                3         16         13          0 328 1451
+                                3         24         11          0 328 1451
+                                3         25          9          0 328 1451
+                                3         51         48          0 328 1451
+                                3         52         35          0 328 1451
+                                3         53         33          0 328 1451
+                                3         54         31          0 328 1451
+                                3         55         28          0 328 1451
+                                3         56         28          0 328 1451
+                                3         57         26          0 328 1451
+                                3         58         24          0 328 1451
+                                3         59         23          0 328 1451
+                                3         60         22          0 328 1451
+                                3         61         21          0 328 1451
+                                3         62         19          0 328 1451
+                                3         63         18          0 328 1451
+                                3         64         17          0 328 1451
+                                3         65         16          0 328 1451
+                                3         66         15          0 328 1451
+                                3         67         15          0 328 1451
+                                3         68         14          0 328 1451
+                                3         69         13          0 328 1451
+                                3         70         13          0 328 1451
+                                3         71         12          0 328 1451
+                                3         72         11          0 328 1451
+                                3         73         10          0 328 1451
+                                3         74         10          0 328 1451
+                                3         75          9          0 328 1451
+                                3         76          8          0 328 1451
+                                3         77          8          0 328 1451
+                                3         78          7          0 328 1451
+                                3         79          6          0 328 1451
+                                3         80          5          0 328 1451
+                                3         81          5          0 328 1451
+                                3         82          4          0 328 1451
+                                3        102        124          0 328 1451
+                                3        104         19          0 328 1451
+                                3        203          9          1 328 1451
+                                3        204         19          1 328 1451
+                                3        205         36          1 328 1451
+                                3        207        234          1 328 1451
+                                4          2        173          0 328 1451
+                                4         16         64          0 328 1451
+                                4         24         52          0 328 1451
+                                4         25         40          0 328 1451
+                                4         51         96          0 328 1451
+                                4         52         14          0 328 1451
+                                4         53         14          0 328 1451
+                                4         54         14          0 328 1451
+                                4         55         14          0 328 1451
+                                4         56         36          0 328 1451
+                                4         57         14          0 328 1451
+                                4         58         12          0 328 1451
+                                4         59         12          0 328 1451
+                                4         60         12          0 328 1451
+                                4         61         12          0 328 1451
+                                4         62         12          0 328 1451
+                                4         63         12          0 328 1451
+                                4         64         12          0 328 1451
+                                4         65         10          0 328 1451
+                                4         66         10          0 328 1451
+                                4         67         10          0 328 1451
+                                4         68         10          0 328 1451
+                                4         69         10          0 328 1451
+                                4         70         10          0 328 1451
+                                4         71         10          0 328 1451
+                                4         72          2          0 328 1451
+                                4         73          2          0 328 1451
+                                4         74          2          0 328 1451
+                                4         75          2          0 328 1451
+                                4         76          2          0 328 1451
+                                4         77          2          0 328 1451
+                                4         78          2          0 328 1451
+                                4         79          2          0 328 1451
+                                4         80          2          0 328 1451
+                                4         81          2          0 328 1451
+                                4         82          2          0 328 1451
+                                5         16        120          0 328 1451
+                                5         24         93          0 328 1451
+                                5         25         68          0 328 1451
+                               12         51          4          0 328 1451
+                               12        102         13          0 328 1451
+                               14         51          1          0 328 1451
+                               14        102          1          0 328 1451
+                               33          1       1452          0 328 1451
+                               33          2          7          0 328 1451
+                               33          4        298          0 328 1451
+                               33         16          1          0 328 1451
+                               33         24          1          0 328 1451
+                               33         25          5          0 328 1451
+                               33         51          1          0 328 1451
+                               33         52          1          0 328 1451
+                               33         53          1          0 328 1451
+                               33         54          1          0 328 1451
+                               33         55          1          0 328 1451
+                               33         56          1          0 328 1451
+                               33         57          1          0 328 1451
+                               33         58          1          0 328 1451
+                               33         59          1          0 328 1451
+                               33         60          1          0 328 1451
+                               33         61          1          0 328 1451
+                               33         62          1          0 328 1451
+                               33         63          1          0 328 1451
+                               33         64          1          0 328 1451
+                               33         65          1          0 328 1451
+                               33         66          1          0 328 1451
+                               33         67          1          0 328 1451
+                               33         68          1          0 328 1451
+                               33         69          1          0 328 1451
+                               33         70          1          0 328 1451
+                               33         71          1          0 328 1451
+                               33         72          1          0 328 1451
+                               33         73          1          0 328 1451
+                               33         74          1          0 328 1451
+                               33         75          1          0 328 1451
+                               33         76          1          0 328 1451
+                               33         77          1          0 328 1451
+                               33         78          1          0 328 1451
+                               33         79          1          0 328 1451
+                               33         80          1          0 328 1451
+                               33         81          1          0 328 1451
+                               33         82          1          0 328 1451
+                               33        102         10          0 328 1451
+                               33        104          6          0 328 1451
+                               33        203          5          1 328 1451
+                               33        204         16          1 328 1451
+                               33        205         11          1 328 1451
+                               33        207         11          1 328 1451
+                               33        851         26          0 328 1451
+                               33        852        147          0 328 1451
+                               33        853        186          0 328 1451
+                               33        854        141          0 328 1451
+                               33        855        116          0 328 1451
+                               33        856         56          0 328 1451
+                               33        857         23          0 328 1451
+                               33        858         12          0 328 1451
+                               33        859          5          0 328 1451
+                                                                   328 1  0
+                                                                   328 0  0
+ 3007.00000 6.95573200          0          0          1          0 328 2151
+ 3.007000+3 1.000000+0          0          0          1          0 328 2151
+ 1.000000-5 1.000000+5          0          0          0          0 328 2151
+ 1.500000+0 2.778311-1          0          0          0          0 328 2151
+                                                                   328 2  0
+                                                                   328 0  0
+                                                                   328 3  0
+ 3.007000+3 6.955732+0          0          0          0          0 328 3203
+-1.094860+7-1.094860+7          0          0          1         16 328 3203
+         16          2                                             328 3203
+ 1.252260+7 0.00000+00 1.300000+7 1.300000-8 1.350000+7 1.175300-5 328 3203
+ 1.400000+7 3.900000-5 1.450000+7 1.718200-4 1.500000+7 4.380000-4 328 3203
+ 1.550000+7 8.089300-4 1.600000+7 1.320000-3 1.650000+7 1.961300-3 328 3203
+ 1.700000+7 2.710000-3 1.750000+7 3.546400-3 1.800000+7 4.500000-3 328 3203
+ 1.850000+7 5.593400-3 1.900000+7 6.800000-3 1.950000+7 8.088900-3 328 3203
+ 2.000000+7 9.460000-3                                             328 3203
+                                                                   328 3  0
+                                                                   328 0  0
+                                                                   328 0  0
+                                                                   328 0  0
+                                                                   328 0  0
+                                                                   328 0  0
+                                                                   32833  0
+ 3.007000+3 6.955732+0          0          0          0          1 32833203
+ 0.00000+00 0.00000+00          0        203          0          1 32833203
+ 0.00000+00 0.00000+00          1          5         10          4 32833203
+ 1.252260+7 1.500000+7 1.700000+7 2.000000+7 6.250000-2 0.00000+00 32833203
+ 0.00000+00 6.250000-2 0.00000+00 6.250000-2                       32833203
+                                                                   32833  0
+                                                                   328 0  0
+                                                                     0 0  0
+                                                                    -1 0  0

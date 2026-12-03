@@ -125,6 +125,7 @@ _TAPES: Dict[str, Sequence[str]] = {
                  "endfb81/neutrons/n-092_U_235.endf", "endfb8.1/n/92235.endf"),
     "u238_b81": ("endfb81/n-092_U_238.endf", "endfb81/neutrons/n-092_U_238.endf",
                  "endfb8.1/n/92238.endf"),
+    "sr85_b81": ("endfb81/n-038_Sr_085.endf", "endfb81/neutrons/n-038_Sr_085.endf"),
     "zr90_b81": ("endfb81/n-040_Zr_090.endf", "endfb81/neutrons/n-040_Zr_090.endf",
                  "endfb8.1/n/40090.endf"),
     "cf252_b81": ("endfb81/n-098_Cf_252.endf", "n-098_Cf_252.endf",
@@ -308,6 +309,7 @@ _TAPES: Dict[str, Sequence[str]] = {
     # ``docs/library/mf6_notes.md`` in kika-workspace for the census.
     "be9_b81": ("endfb81/n-004_Be_009.endf", "n-004_Be_009.endf"),
     "li6_b81": ("endfb81/n-003_Li_006.endf", "n-003_Li_006.endf"),
+    "h2_b81": ("endfb81/n-001_H_002.endf", "n-001_H_002.endf"),
     "c12_b81": ("endfb81/n-006_C_012.endf", "n-006_C_012.endf"),
     # The fourth carrier, and it is the model adapter's rather than the
     # parser's. Ti-50's MT17 is the smallest section in the library that states
@@ -659,6 +661,7 @@ u238_b80_tape = _tape_fixture("u238_b80")
 u235_b81_tape = _tape_fixture("u235_b81")
 u238_b81_tape = _tape_fixture("u238_b81")
 zr90_b81_tape = _tape_fixture("zr90_b81")
+sr85_b81_tape = _tape_fixture("sr85_b81")
 cf252_b81_tape = _tape_fixture("cf252_b81")
 pu239_b81_tape = _tape_fixture("pu239_b81")
 u233_b81_tape = _tape_fixture("u233_b81")
@@ -700,6 +703,7 @@ fe56_pendf_tape = _tape_fixture("fe56_pendf")
 #: block above; the census that picked them is in ``docs/library/mf6_notes.md``.
 be9_b81_tape = _tape_fixture("be9_b81")
 li6_b81_tape = _tape_fixture("li6_b81")
+h2_b81_tape = _tape_fixture("h2_b81")
 c12_b81_tape = _tape_fixture("c12_b81")
 ti50_b81_tape = _tape_fixture("ti50_b81")
 
@@ -915,6 +919,7 @@ MICRO_MF6 = {
     "be9": "LAW=7 (both in the library), LAW=1/2/3/4, LCT=1",
     "c12": "LCT=3 throughout; LANG=1 NA=0 x17 and LANG=2 Kalbach-Mann x4",
     "li6": "LAW=6 phase space (MT41) and LAW=2 LANG=0 (MT52, MT103)",
+    "h2": "LAW=6 phase space under LCT=1 (MT16), the library's only one",
     "ti50": "LANG=1 with NA>0 -- the only energyAngular witness offline",
     "u235": "LAW=0, and the 54 negative-LAW subsections of MT18; JP=11",
 }

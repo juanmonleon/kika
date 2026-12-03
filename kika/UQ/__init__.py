@@ -23,6 +23,7 @@ from .similarity import (
 )
 from .convergence import convergence_analysis
 from .normality import normality_tests, histogram_data, qq_plot_data
+from .tmc_table import TMCColumn, TMCReport, TMCTable, read_tmc_table, suggest_pairs
 
 __all__ = [
     'fastTMC',
@@ -40,4 +41,5 @@ __all__ = [
     'normality_tests',
     'histogram_data',
     'qq_plot_data',
+    'TMCColumn', 'TMCReport', 'TMCTable', 'read_tmc_table', 'suggest_pairs',
 ]

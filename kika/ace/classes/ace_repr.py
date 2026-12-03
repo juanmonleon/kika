@@ -114,11 +114,11 @@ def ace_repr(self):
                 status = f"Available: ace.{attr_name} ({particle_count} particle types)"
             else:
                 status = "Not available"
-        elif attr_value is not None:
+        elif attr_value is not None and getattr(attr_value, "has_data", True):
             status = f"Available: ace.{attr_name}"
         else:
             status = "Not available"
-            
+
         summary += "{:<{width1}} {:<{width2}}\n".format(
             name, status, width1=method_col_width, width2=desc_col_width)
     

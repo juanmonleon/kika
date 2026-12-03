@@ -200,6 +200,12 @@ PERMANENT_IMPORTERS = {
     # `kika.nuclear_data.model` are already in kika-api.spec's hiddenimports
     # (lines 198-200), and the desktop app does not call this module at all.
     "kika/sampling/model_perturbation.py",
+    # The elastic adjustment's tape: it patches MF3/MT1-2 and MF4/MT2 of the
+    # adjusted model into the source tape, as `_emitEndfDelta` above does, so it
+    # decodes the tape and encodes those sections with the adapter. Frozen build:
+    # the app does not call it, and `kika.endf.model_adapter` is in
+    # kika-api.spec's hiddenimports.
+    "kika/endf/writers/elastic_adjustment.py",
     "kika/sampling/joint_mf33_mf34.py",
     "kika/endf/writers/assemble.py",
     # The ENDF door for a decay or fission-yield evaluation, which

@@ -76,7 +76,7 @@ MF33 = DATA / "micro_fe56_mf33.endf"
 
 #: MF6 fixtures, keyed by the tape they are cut from. Each carries a law the
 #: rest of the library barely has -- see ``KEEP_MF6`` for what and why.
-MF6_FIXTURES = {"be9": "be9_b81", "li6": "li6_b81", "c12": "c12_b81",
+MF6_FIXTURES = {"be9": "be9_b81", "li6": "li6_b81", "h2": "h2_b81", "c12": "c12_b81",
                 "ti50": "ti50_b81", "u235": "u235_b81"}
 
 #: The charged-particle MF6 fixtures, copied **whole** rather than cut. Each is
@@ -434,6 +434,8 @@ KEEP_MF6 = {
             6: {16, 600, 650, 700, 701, 800}},
     # LAW=6, and LAW=1/LAW=2 sections small enough to be free.
     "li6": {1: {451}, 3: {41, 52, 103}, 6: {41, 52, 103}},
+    # The only LAW=6 under LCT=1: phase space is centre of mass, the LCT has to survive.
+    "h2": {1: {451}, 3: {16}, 6: {16}},
     # LCT=3 throughout, and LANG=2 Kalbach-Mann.
     "c12": {1: {451}, 3: {5}, 6: {5}},
     # The only LANG=1 NA>0 section small enough to commit: 27 lines, two
@@ -858,7 +860,7 @@ def test_fission_energy_micro_tapes_stay_small():
 
 
 @pytest.mark.skipif(not REGEN, reason="set REGEN_MICRO_TAPES=1 to rebuild the fixtures")
-def test_regenerate_mf6_micro_tapes(be9_b81_tape, li6_b81_tape, c12_b81_tape,
+def test_regenerate_mf6_micro_tapes(be9_b81_tape, li6_b81_tape, h2_b81_tape, c12_b81_tape,
                                     ti50_b81_tape, u235_b81_tape, request):
     """Rebuild just the MF6 fixtures.
 

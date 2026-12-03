@@ -569,7 +569,10 @@ def _covarianceSections(suite, mat, report):
                 f"so it is absent from the written tape"
             )
             continue
-        section, report = encode(covarianceSuite, mt, mat, report)
+        if mf == 40:
+            section, report = encode(covarianceSuite, mt, mat, report, suite=suite)
+        else:
+            section, report = encode(covarianceSuite, mt, mat, report)
         if section is not None:
             sections.append((mf, mt, section))
 

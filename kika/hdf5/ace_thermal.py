@@ -2,8 +2,8 @@
 
 kika's ACE reader covers continuous-energy neutron and photo-atomic tables; the
 thermal tables THERMR + ACER write (ITIE/ITCE/ITXE/ITCA blocks) are read here,
-the way ``openmc.data.ThermalScattering.from_ace`` reads them
-(``thermal.py:751-965``), into the forms
+translated from ``openmc.data.ThermalScattering.from_ace``
+(``thermal.py:751-965``; see ``NOTICE``), into the forms
 :mod:`kika.hdf5.thermal_decode` produces from an OpenMC file -- so the writer
 handles both alike:
 

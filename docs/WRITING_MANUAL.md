@@ -417,6 +417,12 @@ web and the PDF for the LaTeX build, which cannot include an SVG.
   formalism kika did not invent is cited where it is stated.
 - Do not invent a reference. If a statement needs one that is not at hand, leave a
   visible `TODO(ref)` and say so when handing the page over.
+- **Code derived from another program is named.** When a module translates or copies code
+  from another program (NJOY, FUDGE, OpenMC, …), the *Implementation* section says which
+  module comes from which routine, and the licence page (`license.rst`, from the
+  repository's `NOTICE`) lists it with the notice its licence requires. Following a
+  published method or a format specification is not derivation: it is cited where it is
+  stated, like any other method.
 - **No implementation code.** The method is stated in words and equations; the
   *Implementation* section names the module that does each step, and a reader who wants
   the code opens it. A code block appears only when it is the subject: a line of a

@@ -11,6 +11,9 @@ zeros dropped. The unresolved range's averageParameterCovariances become one LRU
 body, its averages read back from the flags FUDGE leaves on each matrix. An
 L-dependent scattering-radius uncertainty is read from the channel radii it
 links. Several resolved ranges are not written, and say so.
+
+The resolved-range writer is translated from FUDGE (``toENDF6``,
+``writeLCOMP2``; see ``NOTICE``); the unresolved range is kika's own.
 """
 from __future__ import annotations
 
@@ -505,7 +508,7 @@ def encodeMF32FromGnds(suite, mat: Optional[int], report: ConversionReport):
         if kept and lfw is None:
             lfw = _urrFission(resonances.unresolved.tabulatedWidths)
         header = _Records()
-        header.head(za, awr, 0, 0, 1, 0)
+        header.head(za, stated.get("awr", awr), 0, 0, 1, 0)
         header.head(za, 1.0, 0, lfw, int(bool(resolvedOnes)) + int(bool(averages or kept)), 0)
     except (ValueError, KeyError, IndexError, AttributeError) as why:
         report.lost(f"MF32 from the GNDS parameter covariance is not written: {why}")

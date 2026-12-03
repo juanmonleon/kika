@@ -12,7 +12,7 @@ from typing import Dict, List, Optional, Tuple
 from kika.nuclear_data.model.endf_conversion import EndfTapeData
 from kika.nuclear_data.model.provenance import EndfProvenance
 
-from kika.gnds.tape_data import pieces, tables
+from kika.gnds.tape_data import functionTables, pieces, tables
 
 from .derive import DERIVED, provenanceNodes
 
@@ -57,10 +57,23 @@ def collect(suite) -> Optional[EndfTapeData]:
     nodes = dict(provenanceNodes(suite))
     for path, awps in _mf6Awps(suite, nodes).items():
         data.nodes.setdefault(path, {})["mf6Awp"] = awps
+    for path, lct in _mf6Lcts(nodes).items():
+        data.nodes.setdefault(path, {})["mf6Lct"] = lct
     for path, kind, _ in tapeOnlyNodes(suite):
         fields = nodes[path].provenance.headerFields
         kept = data.nodes.setdefault(path, {}).setdefault("headerFields", {})
         kept.update({key: fields[key] for key in KEYS[kind] if key in fields})
+    from .productions import isFissionProduction
+
+    for path, node in nodes.items():
+        if any(node is r for r in suite.productions) and isFissionProduction(node):
+            provenance = node.provenance
+            fields = (getattr(provenance, "headerFields", None) or {}).get("mf10")
+            if fields and isinstance(provenance, EndfProvenance):
+                entry = data.nodes.setdefault(path, {})
+                entry.setdefault("headerFields", {})["mf10"] = fields
+                entry["qm"] = provenance.qm
+                entry["interpolationRegions"] = [list(p) for p in provenance.interpolationRegions or ()]
     data.mf32 = _mf32(suite)
     data.kinematics = _kinematics(suite)
     data.background = _background(suite)
@@ -89,7 +102,8 @@ def _background(suite) -> Dict[str, object]:
 
     ``repeats``: a point a table states several times over, ``[x, y, times]``, which a
     GNDS table holds once. ``absent``: the background regions whose upper edge the
-    GNDS writer adds a point at, where the tape has none."""
+    GNDS writer adds a point at, where the tape has none. ``points``: by :func:`functionTables`
+    path, the repeats and the step edges (:func:`_edges`) of every other table."""
     from kika.nuclear_data.model import resonance_background
     from kika.nuclear_data.model import EVAL_LABEL
 
@@ -108,7 +122,31 @@ def _background(suite) -> Dict[str, object]:
                        if resonance_background.DELETE in flag]
             if regions:
                 absent[path] = regions
-    return {key: value for key, value in (("repeats", repeats), ("absent", absent)) if value}
+    points = {}
+    for path, form in functionTables(suite):
+        entry = {key: value for key, value in (("repeats", _repeats(form)), ("edges", _edges(form)))
+                 if value}
+        if entry:
+            points[path] = entry
+    return {key: value for key, value in (("repeats", repeats), ("absent", absent),
+                                          ("points", points)) if value}
+
+
+def _edges(form) -> list:
+    """``[where, x, y]`` of the point beyond a step at the table's first or last x, which
+    the GNDS writer drops (``encode._stepPieces``)."""
+    from kika.gnds.encode import _stepPieces
+
+    runs = pieces(form)
+    out = []
+    for where, piece in (("first", runs[0]), ("last", runs[-1])) if runs else ():
+        kept = _stepPieces(piece)
+        end = 0 if where == "first" else -1
+        point = [float(piece.xs[end]), float(piece.ys[end])]
+        written = kept[end][:2] if where == "first" else kept[end][-2:]
+        if [float(v) for v in written] != point:
+            out.append([where, *point])
+    return out
 
 
 def _kinematics(suite) -> Dict[str, object]:
@@ -143,12 +181,33 @@ def _mf6Awps(suite, nodes) -> Dict[str, Dict[int, float]]:
     return out
 
 
+def _mf6Lcts(nodes) -> Dict[str, int]:
+    """MF6's LCT by reaction path, where its products' frames state another (LCT=3 on one side of A<=4, LAW=6)."""
+    from .derive.energy_angle import lctOf
+    from .energy_angle import frameForProduct
+
+    out = {}
+    for path, node in nodes.items():
+        provenance = node.provenance
+        fields = (provenance.headerFields or {}) if isinstance(provenance, EndfProvenance) else {}
+        mf6 = fields.get("mf6")
+        if not isinstance(mf6, dict) or "lct" not in mf6:
+            continue
+        products = mf6.get("products", ())
+        lct = int(mf6["lct"])
+        frames = [(int(p["zap"]) % 1000 <= 4, frameForProduct(lct, int(p["zap"])))
+                  for p in products if int(p.get("law", 0)) != 6]
+        if lctOf(frames) != lct:
+            out[path] = lct
+    return out
+
+
 def _mf32(suite) -> Dict[str, object]:
     """MF32's head fields GNDS's parameter covariance has no place for, by range kind.
 
     NAPS of each range, NLS of an LCOMP=1 or 2 head, L2 of an LRF=7 particle-pair LIST, the
-    AWRI of each unresolved L block, and where they differ from MF2's the resolved range's
-    EL/EH and a Breit-Wigner resonance's GT."""
+    AWRI of each unresolved L block, the HEAD's AWR where it is not MF1's, and where they
+    differ from MF2's the resolved range's EL/EH and a Breit-Wigner resonance's GT."""
     from kika.endf.classes.mf32.mf32mt151 import (LCOMP1Body, LCOMP2Body, LCOMP2RMLBody,
                                                   UnresolvedBody)
     from kika.endf.parsers.parse_mf32 import parse_mf32_mt151
@@ -166,6 +225,9 @@ def _mf32(suite) -> Dict[str, object]:
     if len(section.isotopes) != 1:
         return {}
     out: Dict[str, object] = {}
+    mf1 = getattr(getattr(suite, "provenance", None), "awr", None)
+    if section._awr is not None and mf1 is not None and float(section._awr) != float(mf1):
+        out["awr"] = float(section._awr)
     ranges = section.isotopes[0].energy_ranges
     resolved = [r for r in ranges if r.lru == 1]
     for kind, found in (("resolved", resolved), ("unresolved", [r for r in ranges if r.lru == 2])):
@@ -258,6 +320,9 @@ def apply(suite, report) -> None:
         for name, value in fields.items():
             if name == "headerFields":
                 provenance.headerFields.update(value)
+            elif name == "mf6Lct":
+                if isinstance(provenance.headerFields.get("mf6"), dict):
+                    provenance.headerFields["mf6"]["lct"] = int(value)
             elif name == "mf6Awp":
                 for product in (provenance.headerFields.get("mf6") or {}).get("products", ()):
                     product["awp"] = value.get(int(product["index"]), product["awp"])

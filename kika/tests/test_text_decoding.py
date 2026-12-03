@@ -27,6 +27,12 @@ def test_delimited_tables_are_csv(tmp_path, text, delimiter):
     assert sniff_csv(path.read_text()) == (delimiter, 1)
 
 
+def test_a_table_wider_than_the_csv_field_limit_is_still_sniffed():
+    header = ",".join(f"104_Neutron_Flux_r{i}.25_th-37.5_e0.1" for i in range(4000))
+    row = ",".join("5.1e-11" for _ in range(4000))
+    assert sniff_csv(f"{header}\n{row}\n{row}\n") == (",", 0)
+
+
 def test_a_coverx_text_file_with_an_accented_title_reads_as_text(tmp_path):
     from kika.cov.parse_covmat import _detect_coverx_format
 

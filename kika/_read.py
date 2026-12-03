@@ -480,6 +480,10 @@ def _attachGndsCovariances(document, suite, report,
             and (resolved.parent / other.path).resolve() == document.path.resolve()
         }
         suite.covarianceSuite, _ = readCovarianceSuite(sibling, back, report)
+        from kika.gnds import fission_chances, fission_production, gas_production
+        fission_chances.raiseCovarianceLinks(suite)
+        gas_production.raiseCovarianceLinks(suite)
+        fission_production.raiseCovarianceLinks(suite)
         return
 
 

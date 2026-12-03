@@ -38,7 +38,7 @@ HEATR computes the KERMA by energy balance where the evaluation states the photo
 available energy $E + Q$ less the energy of every emitted neutron and photon. Capture is
 the exception: there the energy balance is replaced by the recoil from momentum
 conservation. kika follows
-HEATR's method, with its option `local = 0` (photons carried away) for MT 301 and MT 444.
+the method of NJOY's HEATR, with its option `local = 0` (photons carried away) for MT 301 and MT 444.
 
 ## What it computes
 
@@ -522,6 +522,9 @@ heating 0.984, the official file's photon deficit above.
 
 ## Implementation
 
+- Translated from NJOY2016: HEATR's Lindhard partition (`df`), its default displacement
+  energies and its charged-particle absorption damage (`capdam`). The rest of
+  `kika.processing.heating` is kika's own code following the method of NJOY's HEATR. The licence page lists them with their notices ({doc}`/license`).
 - `kika.processing.heating`: the energy balance, the capture recoil, the mean energies
   of every Monte Carlo form, the damage paths, the Lindhard partition
   ({py:func}`kika.processing.heating.lindhard`) and HEATR's thresholds

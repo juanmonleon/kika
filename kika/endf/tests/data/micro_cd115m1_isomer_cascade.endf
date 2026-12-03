@@ -1,0 +1,479 @@
+ ENDF/B-VIII.1                                                         0  0
+ 4.811500+4 1.139180+2          1          0          0          14853 1451
+ 1.810000+5 0.000000+0          1          1          0          64853 1451
+ 1.000000+0 2.000000+7          1          0         10          84853 1451
+ 0.000000+0 0.000000+0          0          0        227        1604853 1451
+ 48-Cd-115MBNL        EVAL-MAR06 Herman,Oblozinsky,Mughabghab     4853 1451
+ NDS 148, 1 (2018)    DIST-AUG24 REV1-NOV19            20240830   4853 1451
+---- ENDF/B-VIII.1    MATERIAL 4853         REVISION 1            4853 1451
+----- INCIDENT-NEUTRON DATA                                       4853 1451
+------ ENDF-6                                                     4853 1451
+ ==============================================================   4853 1451
+ ENDF/B-VII evaluation accepted by WPEC Subgroup 23             &&4853 1451
+ - WPEC: NEA Working Party on Evaluation Cooperation              4853 1451
+ - SG23: International library of fission product evaluations     4853 1451
+                                                                  4853 1451
+ ==============================================================   4853 1451
+                                                                  4853 1451
+ THERMAL,RESOLVED, AND UNRESOLVED REGIONS                       &&4853 1451
+ Evaluation  by S.F.Mughabghab   March,2006 (BNL)               &&4853 1451
+                                                                  4853 1451
+  RESOLVED RESONANCES in MLBW                                     4853 1451
+   Resonance parameters and thermal cross sections of Cd-115m     4853 1451
+   (44.6d half-life) not reported[Mu06].An educated guess of a    4853 1451
+   thermal capture cross section of 5 barns is deduced.           4853 1451
+   An average level spacing for s-wave resonances, 92 eV, is      4853 1451
+   computed with the aid of the Gilbert-Cameron formula and the   4853 1451
+   associated parameters reported in [Mu06].An average capture    4853 1451
+   widths of 82 meV and 134 meV for s- and p-wave resonances      4853 1451
+   are deduced respectively  with the  aid of the                 4853 1451
+   Mughabghab-Dunford model [Mu00]and systematics.                4853 1451
+   Pickett-fence s- and p- wave resonances with average spacings  4853 1451
+   of 115 eV and 58 eV  obeying  Porter-Thomas distributions      4853 1451
+   with respective neutron strength functions of 0.4 and 3.0 in   4853 1451
+   units of 10**-4 are postulated.                                4853 1451
+   One bound level is invoked to represent an assumed capture     4853 1451
+   capture cross section of 5.0 b.                                4853 1451
+                                                                  4853 1451
+   An effective scattering radius of 6.20 fm is adoptted [Mu06]   4853 1451
+                                                                  4853 1451
+                                                                  4853 1451
+  Calculated thermal cross sections & resonance integrals*:     &&4853 1451
+      ---------------------------------------------             &&4853 1451
+      Reaction       Cross section    Res. integral             &&4853 1451
+                        (barn)           (barn)                 &&4853 1451
+      Total           9.92000E+00           -                   &&4853 1451
+      Elastic         4.92000E+00           -                   &&4853 1451
+      Capture         5.00000E+00      8.90E+00                 &&4853 1451
+      ---------------------------------------------             &&4853 1451
+       * Values are to be considered with caution.                4853 1451
+                                                                  4853 1451
+  UNRESOLVED RESONANCES in 'energy-dependent parameters'          4853 1451
+     (LRF=2) format.                                              4853 1451
+   <D0>, <D1>, and ,<D2> are  calculated as described above.      4853 1451
+                                                                  4853 1451
+   S0, S1, S2 from the systematicsas reported in [Mu06].          4853 1451
+   <Gg0>, <Gg1> <Gg2>  from the systematics described in [Mu06].  4853 1451
+                                                                  4853 1451
+   An effective scattering radius of 6.40 fm is adoptted [Mu06]   4853 1451
+                                                                  4853 1451
+   Energy- and J-dependence of level spacing were calculated      4853 1451
+     according to the Gilbert-Cameron's level density formula with4853 1451
+     associated parameters from Mughabghab [Mu06].                4853 1451
+                                                                  4853 1451
+  Average parameters:                                             4853 1451
+                S (10**4)     <D> (eV)*   <Gg> (meV)              4853 1451
+    s-wave      0.40            91.9         82                   4853 1451
+    p-wave      3.00            37.3        134                   4853 1451
+    d-wave      1.50            20.0        105                   4853 1451
+   * Level spacing at energy of 1.0 keV.                          4853 1451
+                                                                  4853 1451
+ REFERENCES                                                       4853 1451
+                                                                  4853 1451
+ [Mu06] S. F. Mughabghab, Atlas of Neutron Resonances, Elsevier   4853 1451
+        2006.                                                     4853 1451
+ [Mu00] S. F. Mughabghab and C. L. Dunford, Phys. Letters B487,   4853 1451
+        155,2000.                                                 4853 1451
+                                                                  4853 1451
+ ***************************************************              4853 1451
+                                                                  4853 1451
+ FAST ENERGY REGION                                             &&4853 1451
+ Evaluation: M.Herman, P.Oblozinsky, B.Sarer, March 2006, (BNL) &&4853 1451
+                                                                &&4853 1451
+ EVALUATION PROCEDURE                                             4853 1451
+                                                                  4853 1451
+ Adopted procedure is based on careful theoretical                4853 1451
+ analysis utilizing available experimental data and               4853 1451
+ nuclear reaction model calculations.                             4853 1451
+                                                                  4853 1451
+ Available experimental data were interpreted  using              4853 1451
+ nuclear reaction model code EMPIRE-2.19b33 by                    4853 1451
+ M. Herman et al [He01, He02]. This code integrates               4853 1451
+ into a single system a number of important modules               4853 1451
+ and features:                                                    4853 1451
+                                                                  4853 1451
+ - Spherical and deformed Optical Model including                 4853 1451
+   coupled-channels (ECIS03 by J. Raynal)                         4853 1451
+ - Hauser-Feshbach statistical model including                    4853 1451
+   HRTW width fluctuation correction                              4853 1451
+ - Quantum-mechanical MSD TUL model (codes ORION &                4853 1451
+   TRISTAN by H. Lenske), and MSC NVWY model                      4853 1451
+ - Exciton model with angular momentum coupling                   4853 1451
+   (code DEGAS by E. Betak and P. Oblozinsky) that                4853 1451
+   represents a good approximation to the DSD model               4853 1451
+ - Exciton model with Iwamoto-Harada cluster                      4853 1451
+   emission and Kalbach systematic angular distr.                 4853 1451
+   (code PCROSS by R.Capote et al)                                4853 1451
+ - Complete gamma-ray cascade after emission of                   4853 1451
+   each particle, including realistic treatment of                4853 1451
+   discrete transitions                                           4853 1451
+ - Access to OM segment of the RIPL-2 library [Ri03]              4853 1451
+ - Built-in input parameter files, such as masses,                4853 1451
+   level density, discrete levels, fission barriers               4853 1451
+   and gamma strength functions  based on the RIPL-2              4853 1451
+   library [Ri03]                                                 4853 1451
+ - Automatic retrieval of experimental data from the              4853 1451
+   EXFOR/CSISRS library                                           4853 1451
+ - ENDF-6 formatting (code EMPEND by A. Trkov)                    4853 1451
+   coupled to graphical presentation capabilities                 4853 1451
+   (code ZVView by V. Zerkin) through the chain of                4853 1451
+   PrePro codes by R. Cullen                                      4853 1451
+ - Checking codes (CHECKR, FIZCON, PSYCHE)                        4853 1451
+ - Support for NJOY                                               4853 1451
+                                                                  4853 1451
+ PARAMETERIZATIONS                                                4853 1451
+                                                                  4853 1451
+ Following models and parameters were used in the                 4853 1451
+ current evaluation:                                              4853 1451
+                                                                  4853 1451
+ Discrete levels were taken from the RIPL-2 level                 4853 1451
+ file, based on the 1998 version of ENSDF.                        4853 1451
+ EMPIRE-specific level densities                                  4853 1451
+ MSD calculations with ORION+TRISTAN                              4853 1451
+ Heidelberg MSC calculations                                      4853 1451
+ Exciton model calculations with code DEGAS                       4853 1451
+ Exciton model calculations with code PCROSS                      4853 1451
+ Cluster emission in terms of the Iwamoto-Harada model with       4853 1451
+ Kalbach systematics angular distributions (see RIPL-1)           4853 1451
+ Mean free path parameter in PCROSS set to  1.0 (Recommended ~1.5)4853 1451
+ Target excited to the level #2                                   4853 1451
+ E1 strength function set to MLO1                                 4853 1451
+ GDR parameters from RIPL-2/Exp.data+Plujko systematics           4853 1451
+                                                                  4853 1451
+                       Use of preequilibrium models               4853 1451
+                       ----------------------------               4853 1451
+                                                                  4853 1451
+ Exit channel      ECIS    MSD    MSC   DEGAS   HMS   PCROSS      4853 1451
+                                                                  4853 1451
+ n to levels         0      1      0      0      0      0         4853 1451
+ n to continuum      0      1      1      0      0      0         4853 1451
+ p to levels         0      0      0      0      0      0         4853 1451
+ p to continuum      0      0      0      0      0      1         4853 1451
+ g                   0      0      0      1      0      0         4853 1451
+ a                   0      0      0      0      0      1         4853 1451
+                                                                  4853 1451
+                                                                  4853 1451
+ Neutron   o. m. parameters: RIPL catalog number         2405     4853 1451
+ Proton    o. m. parameters: RIPL catalog number         5405     4853 1451
+ Alpha     o. m. parameters: RIPL catalog number         9600     4853 1451
+                                                                  4853 1451
+          B i n d i n g    e n e r g i e s                        4853 1451
+                                                                  4853 1451
+    Nucleus          1n        1p        4He                      4853 1451
+                                                                  4853 1451
+  48-Cd-116         8.700    11.022     4.808                     4853 1451
+  48-Cd-115         6.141    10.435     4.487                     4853 1451
+  48-Cd-114         9.042    10.277     4.096                     4853 1451
+  48-Cd-113         6.540     9.714     3.871                     4853 1451
+  47-Ag-115         8.113     8.782     5.124                     4853 1451
+  47-Ag-114         5.983     8.541     4.420                     4853 1451
+  47-Ag-113         8.479     7.985     4.446                     4853 1451
+  47-Ag-112         6.479     7.885     4.033                     4853 1451
+  46-Pd-112         8.379    11.338     5.107                     4853 1451
+  46-Pd-111         5.750    10.368     4.533                     4853 1451
+  46-Pd-110         8.817    10.627     4.451                     4853 1451
+  46-Pd-109         6.153     9.876     4.099                     4853 1451
+  45-Rh-111         7.409     9.437     5.612                     4853 1451
+  45-Rh-110         6.009     9.387     5.598                     4853 1451
+  45-Rh-109         8.066     8.646     5.147                     4853 1451
+  45-Rh-108         6.227     8.385     4.953                     4853 1451
+                                                                  4853 1451
+ RESULTS                                                          4853 1451
+                                                                  4853 1451
+ MF=3 Neutron cross sections                                      4853 1451
+      EMPIRE calculations were adopted for:                       4853 1451
+    MT=1 Total                                                    4853 1451
+    MT=2 Elastic scattering                                       4853 1451
+    MT=4, 51-91 Inelastic scattering                              4853 1451
+    MT=102 Capture                                                4853 1451
+    MT=16   (n,2n)                                                4853 1451
+    MT=17   (n,3n)                                                4853 1451
+    MT=22   (n,na)                                                4853 1451
+    MT=24   (n,2na)                                               4853 1451
+    MT=28   (n,np)                                                4853 1451
+    MT=41   (n,2np)                                               4853 1451
+    MT=103, 600-649 (n,p)                                         4853 1451
+    MT=107, 800-849 (n,a)                                         4853 1451
+                                                                  4853 1451
+ MF=4 Angular distributions of secondary neutrons                 4853 1451
+      EMPIRE calculations were adopted                            4853 1451
+                                                                  4853 1451
+ MF=6 Energy-angle distributions of reaction                      4853 1451
+      products; EMPIRE calculations were adopted                  4853 1451
+                                                                  4853 1451
+ MF=12 Transition probability arrays for photon                   4853 1451
+       production; taken from the RIPL-2                          4853 1451
+                                                                  4853 1451
+ MF=14 Photon angular distributions                               4853 1451
+       isotropic distributions were assumed                       4853 1451
+                                                                  4853 1451
+ REFERENCES                                                       4853 1451
+                                                                  4853 1451
+ [He01] M. Herman  EMPIRE-II Statistical Model                    4853 1451
+    Code for Nuclear Reaction Calculations, in                    4853 1451
+    Nuclear Reaction Data and Nuclear Reactors,                   4853 1451
+    eds. N.Paver, M. Herman and A.Gandini, ICTP                   4853 1451
+    Lecture Notes 5 (ICTP Trieste, 2001) pp.137.                  4853 1451
+                                                                  4853 1451
+ [He02] M. Herman, R. Capote, P. Oblozinsky,                      4853 1451
+        M. Sin, A. Trkov, A. Ventura, V. Zerkin                   4853 1451
+    Recent Development of the Nuclear                             4853 1451
+    Reaction Model Code EMPIRE,  International                    4853 1451
+    Conference on Nuclear Data for Science &                      4853 1451
+    Technology - ND2004 September 26 - October 1,                 4853 1451
+    2004, Santa Fe, New Mexico.                                   4853 1451
+                                                                  4853 1451
+ [Ri03]                                                           4853 1451
+    Handbook for calculations of nuclear reaction                 4853 1451
+    data: Reference Input Parameter Library II.                   4853 1451
+    IAEA, Vienna 2005. Available online at                        4853 1451
+    http://www-nds.iaea.org/RIPL-2/                               4853 1451
+                                                                  4853 1451
+ ************************************************                 4853 1451
+                                1        451        391          14853 1451
+                                2        151        228          14853 1451
+                                3          1         13          14853 1451
+                                3          2         35          14853 1451
+                                3          4         27          14853 1451
+                                3         16          8          14853 1451
+                                3         17          5          14853 1451
+                                3         22          8          14853 1451
+                                3         24          6          14853 1451
+                                3         28          7          14853 1451
+                                3         41          5          14853 1451
+                                3         51         22          14853 1451
+                                3         52         20          14853 1451
+                                3         53         19          14853 1451
+                                3         54         19          14853 1451
+                                3         55         19          14853 1451
+                                3         56         19          14853 1451
+                                3         57         19          14853 1451
+                                3         58         19          14853 1451
+                                3         59         19          14853 1451
+                                3         60         19          14853 1451
+                                3         61         19          14853 1451
+                                3         62         20          14853 1451
+                                3         91         19          14853 1451
+                                3        102         21          14853 1451
+                                3        103         13          14853 1451
+                                3        107         22          14853 1451
+                                3        600         10          14853 1451
+                                3        601         10          14853 1451
+                                3        602         10          14853 1451
+                                3        603         10          14853 1451
+                                3        604         10          14853 1451
+                                3        605         10          14853 1451
+                                3        606          9          14853 1451
+                                3        607          9          14853 1451
+                                3        608          9          14853 1451
+                                3        609          9          14853 1451
+                                3        610          9          14853 1451
+                                3        649          9          14853 1451
+                                3        800         21          14853 1451
+                                3        801         21          14853 1451
+                                3        802         18          14853 1451
+                                3        803         17          14853 1451
+                                3        804         16          14853 1451
+                                3        805         17          14853 1451
+                                3        806         16          14853 1451
+                                3        807         15          14853 1451
+                                3        808         15          14853 1451
+                                3        809         13          14853 1451
+                                3        810         13          14853 1451
+                                3        849         12          14853 1451
+                                4          2        163          14853 1451
+                                4         51        132          14853 1451
+                                4         52        168          14853 1451
+                                4         53        189          14853 1451
+                                4         54        140          14853 1451
+                                4         55        142          14853 1451
+                                4         56        114          14853 1451
+                                4         57        198          14853 1451
+                                4         58        114          14853 1451
+                                4         59        201          14853 1451
+                                4         60        114          14853 1451
+                                4         61        161          14853 1451
+                                4         62        205          14853 1451
+                                4        600         42          14853 1451
+                                4        601         42          14853 1451
+                                4        602         42          14853 1451
+                                4        603         42          14853 1451
+                                4        604         42          14853 1451
+                                4        605         42          14853 1451
+                                4        606         42          14853 1451
+                                4        607         42          14853 1451
+                                4        608         42          14853 1451
+                                4        609         42          14853 1451
+                                4        610         42          14853 1451
+                                4        800        116          14853 1451
+                                4        801        116          14853 1451
+                                4        802        116          14853 1451
+                                4        803        116          14853 1451
+                                4        804        116          14853 1451
+                                4        805        116          14853 1451
+                                4        806        116          14853 1451
+                                4        807        116          14853 1451
+                                4        808        116          14853 1451
+                                4        809        116          14853 1451
+                                4        810        116          14853 1451
+                                6         16       2407          14853 1451
+                                6         17        155          14853 1451
+                                6         22       1567          14853 1451
+                                6         24        240          14853 1451
+                                6         28        548          14853 1451
+                                6         41         88          14853 1451
+                                6         91       9096          14853 1451
+                                6        102       1536          14853 1451
+                                6        649        947          14853 1451
+                                6        849       1136          14853 1451
+                               12         51          3          14853 1451
+                               12         52          3          14853 1451
+                               12         53          3          14853 1451
+                               12         54          3          14853 1451
+                               12         55          3          14853 1451
+                               12         56          3          14853 1451
+                               12         57          3          14853 1451
+                               12         58          3          14853 1451
+                               12         59          3          14853 1451
+                               12         60          3          14853 1451
+                               12         61          3          14853 1451
+                               12         62          3          14853 1451
+                               12        601          3          14853 1451
+                               12        602          3          14853 1451
+                               12        603          3          14853 1451
+                               12        604          3          14853 1451
+                               12        605          3          14853 1451
+                               12        606          3          14853 1451
+                               12        607          4          14853 1451
+                               12        608          3          14853 1451
+                               12        609          4          14853 1451
+                               12        610          3          14853 1451
+                               12        801          3          14853 1451
+                               12        802          3          14853 1451
+                               12        803          3          14853 1451
+                               12        804          3          14853 1451
+                               12        805          3          14853 1451
+                               12        806          3          14853 1451
+                               12        807          3          14853 1451
+                               12        808          3          14853 1451
+                               12        809          3          14853 1451
+                               12        810          3          14853 1451
+                               14         51          1          14853 1451
+                               14         52          1          14853 1451
+                               14         53          1          14853 1451
+                               14         54          1          14853 1451
+                               14         55          1          14853 1451
+                               14         56          1          14853 1451
+                               14         57          1          14853 1451
+                               14         58          1          14853 1451
+                               14         59          1          14853 1451
+                               14         60          1          14853 1451
+                               14         61          1          14853 1451
+                               14         62          1          14853 1451
+                               14        601          1          14853 1451
+                               14        602          1          14853 1451
+                               14        603          1          14853 1451
+                               14        604          1          14853 1451
+                               14        605          1          14853 1451
+                               14        606          1          14853 1451
+                               14        607          1          14853 1451
+                               14        608          1          14853 1451
+                               14        609          1          14853 1451
+                               14        610          1          14853 1451
+                               14        801          1          14853 1451
+                               14        802          1          14853 1451
+                               14        803          1          14853 1451
+                               14        804          1          14853 1451
+                               14        805          1          14853 1451
+                               14        806          1          14853 1451
+                               14        807          1          14853 1451
+                               14        808          1          14853 1451
+                               14        809          1          14853 1451
+                               14        810          1          14853 1451
+ 0.000000+0 0.000000+0          0          0          0          04853 1  0
+ 0.000000+0 0.000000+0          0          0          0          04853 0  0
+ 0.000000+0 0.000000+0          0          0          0          04853 0  0
+ 0.000000+0 0.000000+0          0          0          0          04853 3  0
+ 4.811500+4 1.139180+2          0          0          0          04853 3 51
+ 1.810000+5 1.810000+5          0          0          1         564853 3 51
+         56          2                                            4853 3 51
+ 1.000000-5 0.000000+0 1.000000+3 0.000000+0 1.000000+3 4.356200-64853 3 51
+ 2.000000+3 3.946560-6 5.000000+3 4.002440-6 7.000000+3 4.209110-64853 3 51
+ 1.000000+4 4.602470-6 2.000000+4 1.806290-5 5.000000+4 2.013580-44853 3 51
+ 7.000000+4 2.251920-4 1.000000+5 3.639920-4 7.000000+5 1.653550-34853 3 51
+ 1.000000+6 2.189200-3 1.020000+6 2.254950-3 1.080000+6 2.233800-34853 3 51
+ 1.100000+6 2.287000-3 1.160000+6 2.241750-3 1.200000+6 2.322090-34853 3 51
+ 1.300000+6 2.303150-3 1.500000+6 2.148680-3 1.550000+6 2.036390-34853 3 51
+ 1.600000+6 2.033280-3 1.630000+6 1.926230-3 1.700000+6 1.904750-34853 3 51
+ 1.750000+6 1.796730-3 1.800000+6 1.769790-3 1.850000+6 1.667480-34853 3 51
+ 1.900000+6 1.633980-3 1.950000+6 1.539300-3 2.010000+6 1.493350-34853 3 51
+ 2.020000+6 1.347030-3 2.100000+6 1.286230-3 2.500000+6 8.855880-44853 3 51
+ 2.600000+6 8.049750-4 2.700000+6 7.425700-4 2.800000+6 6.737180-44853 3 51
+ 2.900000+6 6.111170-4 3.000000+6 5.545310-4 3.500000+6 3.425180-44853 3 51
+ 4.000000+6 2.036010-4 5.000000+6 6.392280-5 6.000000+6 1.780980-54853 3 51
+ 7.000000+6 4.521140-6 8.000000+6 1.279570-6 9.000000+6 4.042660-74853 3 51
+ 1.000000+7 1.384430-7 1.100000+7 5.037480-8 1.200000+7 1.925580-84853 3 51
+ 1.300000+7 7.704840-9 1.400000+7 3.216270-9 1.500000+7 1.397690-94853 3 51
+ 1.600000+7 6.31114-10 1.700000+7 2.95396-10 1.800000+7 1.42956-104853 3 51
+ 1.900000+7 7.11862-11 2.000000+7 3.62562-11                      4853 3 51
+ 0.000000+0 0.000000+0          0          0          0          04853 3  0
+ 4.811500+4 1.139180+2          0          0          0          04853 3 52
+ 1.810000+5-4.810000+4          0          0          1         514853 3 52
+         51          2                                            4853 3 52
+ 4.852220+4 0.000000+0 5.000000+4 1.069970-4 7.000000+4 7.061000-44853 3 52
+ 1.000000+5 1.318990-3 7.000000+5 8.294850-3 1.000000+6 8.536150-34853 3 52
+ 1.020000+6 8.694230-3 1.080000+6 8.291440-3 1.100000+6 8.397070-34853 3 52
+ 1.160000+6 7.971600-3 1.200000+6 8.107160-3 1.300000+6 7.700910-34853 3 52
+ 1.500000+6 6.689790-3 1.550000+6 6.241650-3 1.600000+6 6.143790-34853 3 52
+ 1.630000+6 5.772890-3 1.700000+6 5.600640-3 1.750000+6 5.219060-34853 3 52
+ 1.800000+6 5.076870-3 1.850000+6 4.729980-3 1.900000+6 4.579490-34853 3 52
+ 1.950000+6 4.267470-3 2.010000+6 4.085340-3 2.020000+6 7.850260-34853 3 52
+ 2.060000+6 7.787490-3 2.080000+6 8.446720-3 2.100000+6 8.414890-34853 3 52
+ 2.500000+6 6.148170-3 2.600000+6 6.018270-3 2.700000+6 6.673070-34853 3 52
+ 2.800000+6 6.563190-3 2.900000+6 5.761750-3 3.000000+6 5.701950-34853 3 52
+ 3.500000+6 5.591680-3 4.000000+6 4.082880-3 5.000000+6 5.495000-34853 3 52
+ 6.000000+6 5.204490-3 7.000000+6 4.585210-3 8.000000+6 3.797540-34853 3 52
+ 9.000000+6 3.855180-3 1.000000+7 3.064560-3 1.100000+7 3.102400-34853 3 52
+ 1.200000+7 3.088190-3 1.300000+7 3.038490-3 1.400000+7 2.400300-34853 3 52
+ 1.500000+7 1.755170-3 1.600000+7 2.374860-3 1.700000+7 1.830340-34853 3 52
+ 1.800000+7 1.874990-3 1.900000+7 1.923630-3 2.000000+7 1.967970-34853 3 52
+ 0.000000+0 0.000000+0          0          0          0          04853 3  0
+ 4.811500+4 1.139180+2          0          0          0          04853 3 55
+ 1.810000+5-2.129000+5          0          0          1         474853 3 55
+         47          2                                            4853 3 55
+ 2.147689+5 0.000000+0 7.000000+5 1.552300-1 1.000000+6 9.744050-24853 3 55
+ 1.020000+6 9.659650-2 1.080000+6 8.520750-2 1.100000+6 8.429900-24853 3 55
+ 1.160000+6 7.456550-2 1.200000+6 7.273370-2 1.300000+6 6.262570-24853 3 55
+ 1.500000+6 4.619720-2 1.550000+6 4.157390-2 1.600000+6 3.959580-24853 3 55
+ 1.630000+6 3.646780-2 1.700000+6 3.390390-2 1.750000+6 3.066530-24853 3 55
+ 1.800000+6 2.900730-2 1.850000+6 2.629940-2 1.900000+6 2.480910-24853 3 55
+ 1.950000+6 2.254480-2 2.010000+6 2.095760-2 2.020000+6 1.887060-24853 3 55
+ 2.060000+6 1.795730-2 2.100000+6 1.709540-2 2.500000+6 9.265730-34853 3 55
+ 2.600000+6 7.993980-3 2.700000+6 7.020040-3 2.800000+6 6.077080-34853 3 55
+ 2.900000+6 5.261550-3 3.000000+6 4.581510-3 3.500000+6 2.425140-34853 3 55
+ 4.000000+6 1.328900-3 5.000000+6 4.837990-4 6.000000+6 2.072320-44853 3 55
+ 7.000000+6 1.189180-4 8.000000+6 8.573610-5 9.000000+6 8.289140-54853 3 55
+ 1.000000+7 6.510230-5 1.100000+7 6.554710-5 1.200000+7 6.512870-54853 3 55
+ 1.300000+7 6.403900-5 1.400000+7 5.057820-5 1.500000+7 3.698090-54853 3 55
+ 1.600000+7 5.003300-5 1.700000+7 3.856070-5 1.800000+7 3.950070-54853 3 55
+ 1.900000+7 4.052510-5 2.000000+7 4.145920-5                      4853 3 55
+ 0.000000+0 0.000000+0          0          0          0          04853 3  0
+ 0.000000+0 0.000000+0          0          0          0          04853 0  0
+ 0.000000+0 0.000000+0          0          0          0          04853 0  0
+ 0.000000+0 0.000000+0          0          0          0          04853 0  0
+ 4.811500+4 1.139180+2          2          1          2          0485312 51
+ 1.810000+5 0.000000+0          0          0          2          1485312 51
+ 0.000000+0 1.000000+0                                            485312 51
+ 0.000000+0 0.000000+0          0          0          0          0485312  0
+ 4.811500+4 1.139180+2          2          1          3          0485312 52
+ 2.291000+5 0.000000+0          0          0          2          1485312 52
+ 0.000000+0 1.000000+0                                            485312 52
+ 0.000000+0 0.000000+0          0          0          0          0485312  0
+ 4.811500+4 1.139180+2          2          1          6          0485312 55
+ 3.939000+5 0.000000+0          0          0          2          1485312 55
+ 1.810000+5 1.000000+0                                            485312 55
+ 0.000000+0 0.000000+0          0          0          0          0485312  0
+ 0.000000+0 0.000000+0          0          0          0          04853 0  0
+ 0.000000+0 0.000000+0          0          0          0          04853 0  0
+ 0.000000+0 0.000000+0          0          0          0          0   0 0  0
+ 0.000000+0 0.000000+0          0          0          0          0  -1 0  0

@@ -189,6 +189,10 @@ All tests below passed on 2026-10-11 unless marked.
 
 ## Implementation
 
+- Translated from FUDGE: the MF 32 resonance-parameter covariance layout of
+  `kika.gnds.parameter_layout` (`readMF32`, `read_LCOMP2_correlation`). Elsewhere the
+  GNDS reader and writer are kika's own code; where they reproduce a FUDGE convention
+  they cite it. The licence page lists them with their notices ({doc}`/license`).
 - `kika/gnds/version.py`: the version gate; `xpath.py`: links and checksums.
 - `kika/gnds/decode.py` (`readReactionSuite`), `distributions.py`, `resonances.py`,
   `covariances.py` (`readCovarianceSuite`), `decay.py`, `fission_yields.py`,
