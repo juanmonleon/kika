@@ -239,7 +239,6 @@ def perturb_joint_mf33_mf34(
     joint_cache: Optional[str] = None,
     # --- MF4 application --------------------------------------------------
     enforce_positivity: bool = True,
-    positivity_check_points: int = 101,
     energy_ranges: Optional[List[Tuple[float, float]]] = None,
     # --- PENDF / NJOY -----------------------------------------------------
     generate_ace: bool = True,
@@ -323,7 +322,7 @@ def perturb_joint_mf33_mf34(
         Path of an ``.npz`` cache of the assembled matrix, keyed on the SHA-256 of
         *covariance_endf*; used when it matches and rewritten otherwise. None
         assembles the matrix at each call.
-    enforce_positivity, positivity_check_points
+    enforce_positivity
         As in ``perturb_ENDF_files``, for the MF4 half.
     energy_ranges : list of tuple of float, optional
         ``(emin, emax)`` windows in eV, as in ``perturb_ENDF_files`` for MF4 and
@@ -495,7 +494,6 @@ def perturb_joint_mf33_mf34(
             decomposition_method=decomposition_method,
             psd_method=psd_method, sampling_method=sampling_method,
             enforce_positivity=enforce_positivity,
-            positivity_check_points=positivity_check_points,
             output_dir=output_dir, seed=seed, nprocs=nprocs, dry_run=dry_run,
             verbose=verbose_diagnostics > 0, generate_ace=False,
             energy_ranges=energy_ranges, log_file=log_file,

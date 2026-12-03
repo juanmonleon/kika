@@ -1,5 +1,68 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `kika.g4ndl.write_overlay`, `prepare_workspace`, `apply_overlay`, `reset_workspace` and
+  `applied_overlay`: an isotope's files for a base G4NDL library, kept as a set with a manifest of
+  hashes, and a working copy of the base (one per concurrent Geant4 job) switched between such
+  sets. Applying depends only on the copy and the set: it first puts back what earlier sets
+  replaced, so an apply cut short by a killed process does no harm, and it refuses a copy whose
+  files are not the set's base. Plain files and `os.replace` only: the same on Windows, Linux
+  and macOS.
+- `kika.sampling.mf4_positivity.project_mf4_rows`: the positivity projection of many Legendre
+  series of one length at once; the model route projects every negative series of a
+  realisation through it.
+- `kika.tsl.write_g4ndl_thermal`: writes a thermal scattering material as G4NDL
+  `ThermalScattering` files. All 58 materials of G4NDL 4.7.1 are written back and read by
+  Geant4's rules as the originals.
+
+### Changed results
+
+- The `g4ndl` emitter of `perturbFromModel` writes each sample as the nuclide's elastic files
+  for the base (`kika.g4ndl.write_overlay`) and no longer a whole library: about 2 s per sample
+  instead of 15-30 s, no hard links (NTFS allows 1024 per file) and no same-volume requirement.
+  `RunResult.paths("g4ndl")` gives the overlays, and `samples[i]["files"]["g4ndl"]` holds
+  `"overlay"` instead of `"library"`, with `"bytes"`, the size of the overlay on disk.
+  `G4NDLOptions.share` is removed.
+- Angular positivity of a perturbed Legendre series is checked over the whole of [-1, 1]
+  (`kika.sampling.mf4_positivity.legendre_minimum`: the ends and the roots of the
+  derivative), not on 101 cosines, and the projection adds the low minima to its
+  constraints until none is negative. A projected series keeps a floor of 1e-6 (1 is
+  isotropic), so it stays non-negative once written with ENDF's seven figures. On Pb-208 (order 24 to 30, peaks of 80 times the
+  isotropic value) the 101-cosine check missed dips and the projection left most repaired
+  series negative between its cosines.
+- `perturbFromModel` always repairs a negative angular distribution (Legendre or table) and
+  says so in a run warning (`legendre_positivity`), with the counts per realisation in the
+  `applied` event under `positivity`. A series whose unmoved orders alone are negative is
+  left and counted as `n_unrepaired`.
+- `MF4MTLegendre.get_coefficients_at_energy` and `MF4MTMixed.get_legendre_coefficients`
+  interpolate between grid energies with the section's (NBT, INT) laws; they returned `[]`
+  for any energy that was not exactly a grid point.
+
+### Changed
+
+- `process_endf` and `process_gnds` raise a `RuntimeError` when a worker process of the
+  broadening, URR or heating stage dies (usually a script without the
+  `if __name__ == "__main__":` guard on Windows or macOS). The stage used to be recorded as
+  `rejected`, and the run returned with no broadened temperature.
+- `kika.g4ndl.patch_isotope(share="hardlink")` links the base's files from several threads and
+  takes the inventories with `os.scandir`: about 14 s instead of 37 s per library on the
+  17 096 files of JEFF-4.0.
+- The G4NDL thermal reader keeps the zero-density rows of the inelastic outgoing tables, which
+  Geant4 integrates over.
+- The ACE summary lists a block with no data as "Not available" (an empty URR block was listed
+  as available), and the MT summary names each produced particle instead of "Particle Type N".
+
+### Removed
+
+- `perturbFromModel(angularPositivity=...)` and `PerturbationSet.applyToSuite(angularPositivity=...)`:
+  a realisation with f(mu) < 0 is not a distribution, so there is no report-only mode.
+- `positivity_check_points` of `perturb_ENDF_files`, `perturb_joint_mf33_mf34` and
+  `perturb_ENDF_PENDF_combined` (`positivity_check_points_mf34`), and `n_points` of
+  `check_mf4_positivity` and `project_mf4_to_positive`: the check no longer uses a grid.
+
 ## 0.5.3 (2026-12-01)
 
 ### Added

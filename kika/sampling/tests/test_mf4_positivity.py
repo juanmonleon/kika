@@ -32,26 +32,17 @@ def test_forward_peaked_violates_positivity_at_backscatter():
     assert not is_pos
     assert sigma_min < 0.0
 
-    projected = project_mf4_to_positive(a, n_points=101)
+    projected = project_mf4_to_positive(a)
 
     # a_0 must remain pinned to 1.0.
     assert projected[0] == pytest.approx(1.0, abs=1e-10)
 
-    # Projected vector satisfies positivity on the constraint grid exactly,
-    # and on a denser grid up to small between-grid leakage.
-    sigma_grid = _sigma_un_normalized(projected, n=101)
-    assert sigma_grid.min() >= -1e-7
-    sigma_dense = _sigma_un_normalized(projected, n=1001)
-    # Allow tiny between-grid negativity (numerical artefact of a
-    # finite-grid SLSQP constraint), bounded relative to sigma_max.
-    assert sigma_dense.min() >= -1e-3 * sigma_dense.max()
+    assert _sigma_un_normalized(projected, n=200001).min() >= 0.0
 
 
 def test_frozen_indices_are_pinned():
     a = np.array([1.0, 0.9, 0.2, 0.05, 0.01])
-    projected = project_mf4_to_positive(
-        a, n_points=101, frozen_indices={4: 0.123}
-    )
+    projected = project_mf4_to_positive(a, frozen_indices={4: 0.123})
     assert projected[0] == pytest.approx(1.0, abs=1e-10)
     assert projected[4] == pytest.approx(0.123, abs=1e-10)
 
@@ -68,7 +59,7 @@ def test_endf_form_matches_raw_c_form():
     is_pos, _ = check_mf4_positivity(a)
     assert not is_pos
 
-    a_star = project_mf4_to_positive(a, n_points=101)
+    a_star = project_mf4_to_positive(a)
 
     # Build equivalent raw c-form (b_l = (2l+1) * a_l) and project there.
     # The eval pipeline's project_to_positive_distribution is the reference.
@@ -84,10 +75,8 @@ def test_endf_form_matches_raw_c_form():
     sigma_a = legval(mu, weights * a_star)
     sigma_b = legval(mu, b_star)
 
-    # Both must be non-negative (within between-grid SLSQP leakage,
-    # bounded relative to sigma_max — the projector is exact on its
-    # own 101-point constraint grid but the comparison grid here is denser).
-    assert sigma_a.min() >= -1e-3 * sigma_a.max()
+    # The reference projects on its own 101-point grid only.
+    assert sigma_a.min() >= 0.0
     assert sigma_b.min() >= -1e-3 * sigma_b.max()
 
     # Compare shapes — the a-space projection (weighted L²) and c-space
@@ -108,9 +97,8 @@ def test_projection_preserves_low_order_when_possible():
     a = np.array([1.0, 0.0, 0.0, 0.5])
     is_pos, _ = check_mf4_positivity(a)
     assert not is_pos
-    projected = project_mf4_to_positive(a, n_points=101)
-    sigma = _sigma_un_normalized(projected, n=1001)
-    assert sigma.min() >= -1e-3 * sigma.max()
+    projected = project_mf4_to_positive(a)
+    assert _sigma_un_normalized(projected, n=200001).min() >= 0.0
     assert projected[0] == pytest.approx(1.0, abs=1e-10)
 
 

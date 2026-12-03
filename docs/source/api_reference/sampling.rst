@@ -56,6 +56,16 @@ Positivity of angular distributions
 
 .. py:module:: kika.sampling.mf4_positivity
 
+.. autofunction:: kika.sampling.mf4_positivity.legendre_minimum
+
+.. autofunction:: kika.sampling.mf4_positivity.legendre_minima
+
+.. autofunction:: kika.sampling.mf4_positivity.check_mf4_positivity
+
+.. autofunction:: kika.sampling.mf4_positivity.project_mf4_to_positive
+
+.. autofunction:: kika.sampling.mf4_positivity.project_mf4_rows
+
 .. autofunction:: kika.sampling.mf4_positivity.repair_tabulated_positivity
 
 File-level ENDF sampler

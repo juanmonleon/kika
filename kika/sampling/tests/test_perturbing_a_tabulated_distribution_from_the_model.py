@@ -97,6 +97,12 @@ def test_outside_the_covariance_the_written_table_is_the_evaluation(run, base):
         assert out.cosines[at] == mu and out.probabilities[at] == p, energy
 
 
+def _repairedEnergies(sample):
+    """Where a table went negative and was moved off the drawn factors to f(mu) >= 0."""
+    return {energy for info in sample["applied"].values()
+            for energy in info["tables"]["repaired_energies"]}
+
+
 def _binOf(energy):
     return int(np.searchsorted(GRID, energy, side="right") - 1)
 
@@ -113,8 +119,11 @@ def test_the_drawn_factors_come_back_out_of_the_written_tables(run, base):
     worstPerturbed, worstOther = 0.0, 0.0
     for sample in run.samples:
         factors = {c.index: np.asarray(v) for c, v in sample["set"].factors.items()}
+        repaired = _repairedEnergies(sample)
         out = _section(sample["files"]["endf-delta"])
         for energy, mu, p in zip(base.energies, base.cosines, base.probabilities):
+            if energy in repaired:
+                continue
             k = _binOf(energy)
             if not (0 <= k < len(GRID) - 1) or energy in GRID or len(mu) < 3:
                 continue
@@ -138,15 +147,13 @@ def test_the_realisation_records_what_the_tables_did(run):
             tables = info["tables"]
             assert set(tables) >= {"min_p", "n_negative_nodes",
                                    "max_integral_change", "n_repaired"}
-            assert tables["n_repaired"] == 0
+            assert tables["n_repaired"] == 0 or tables["n_negative_nodes"]
             assert tables["max_integral_change"] < 1e-3
 
 
-def test_repair_leaves_no_negative_node(covariance):
-    """On the default ``report`` a negative node stays; ``repair`` removes it."""
+def test_no_negative_node_is_left(covariance):
     run = perturbFromModel(TAPE, {34: [2]}, 4, seed=5, dryRun=True,
-                           covarianceSource=covariance,
-                           angularPositivity="repair")
+                           covarianceSource=covariance)
     for sample in run.samples:
         for info in sample["applied"].values():
             assert info["tables"]["min_p"] > -1e-10 or info["tables"]["n_repaired"]
@@ -173,9 +180,11 @@ def test_a_real_covariance_from_another_library_comes_back_out_of_the_tables(rea
         blocks = {c.index: (np.asarray(v), np.asarray(sample["set"].binEdges[c]))
                   for c, v in sample["set"].factors.items()}
         out = _section(sample["files"]["endf-delta"])
+        repaired = _repairedEnergies(sample)
         for energy, mu, p in zip(base.energies, base.cosines, base.probabilities):
             grid = blocks[1][1]
-            if len(mu) < 3 or energy in grid or not grid[0] <= energy < grid[-1]:
+            if (len(mu) < 3 or energy in grid or not grid[0] <= energy < grid[-1]
+                    or energy in repaired):
                 continue
             at = out.energies.index(energy)
             lab = (twoBodyGamma(energy, awr), direction)

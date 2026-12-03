@@ -296,9 +296,9 @@ could not carry; the absolute MF 31 and MF 33 sections made relative, named in a
 with the number of bins the inert floor set to zero; absolute MF 34 sections, which are
 not drawn (converting them would divide by $\bar a_\ell$, which can be zero or negative),
 named in a note; a perturbed angular distribution with $f(\mu) < 0$, a
-Legendre series checked at 101 cosines or a table at its nodes, counted and left as
-computed unless `angularPositivity="repair"` moves the perturbed orders to the nearest
-non-negative distribution (orders above the highest perturbed one and $a_0$ are kept; see
+Legendre series checked over the whole of $[-1, 1]$ or a table at its nodes, moved to the
+nearest non-negative distribution by the perturbed orders (orders above the highest
+perturbed one and $a_0$ are kept; see
 {doc}`../perturbation/legendre-angular-perturbation` and
 {doc}`../perturbation/tabulated-angular-perturbation`).
 

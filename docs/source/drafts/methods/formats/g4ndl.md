@@ -5,14 +5,15 @@
 **Reads:** G4NDL libraries, the neutron data of Geant4's high-precision (ParticleHP)
 models: elastic, inelastic, capture and fission, per isotope.
 
-**Writes:** the same files from the model, and a copy of a whole library with one isotope
-replaced.
+**Writes:** the same files from the model, a copy of a whole library with one isotope
+replaced, and one isotope's files as a set to apply to a working copy of a library.
 
 **Into:** a {py:class}`~kika.nuclear_data.model.suite.ReactionSuite` per isotope (see
 {doc}`../../architecture/canonical-model`).
 
 **Entry points:** {py:func}`kika.read` (`format="g4ndl"`, `target=`), {py:func}`kika.write`,
-`kika.g4ndl.open`, `kika.g4ndl.patch_isotope`, `kika.g4ndl.patch_elastic`.
+`kika.g4ndl.open`, `kika.g4ndl.patch_isotope`, `kika.g4ndl.patch_elastic`,
+`kika.g4ndl.write_overlay`, `kika.g4ndl.prepare_workspace`, `kika.g4ndl.apply_overlay`.
 
 **Status:** experimental — not yet in a release (after 0.4.0).
 ```
@@ -109,6 +110,29 @@ misalign the rest of the stream without an error).
 files with those written from a suite, leaving every other file as it was, and returns a
 `PatchResult` naming what was written.
 
+For many versions of one isotope (the realisations of a sampling run), a whole library
+each costs a copy, or one hard link per file (17 096 for JEFF-4.0, and NTFS allows 1024
+links per file). Geant4 reads every file under the one `G4NEUTRONHPDATA` root, with no
+per-isotope path, so the versions are kept as sets instead. `write_overlay` writes the
+same files `patch_isotope` would, laid out as in a library, with a manifest that holds
+the SHA-256 of each file written, of each base file it replaces and of each base file it
+removes. `prepare_workspace` copies the base once per concurrent Geant4 job, and
+`apply_overlay` switches that copy to a set:
+
+1. Every file an earlier set touched is put back as the copy had it. The copy's own
+   version was kept under `.kika/pristine` the first time the file was touched. So the
+   result depends on the copy and the set only, also after an apply that a killed
+   process left unfinished.
+2. Each file the set touches is checked against the hash the manifest gives for its
+   base. A copy of another base, or an edited one, is refused.
+3. The set's files are written through a temporary file and `os.replace`, and the base
+   files it removes (the other variant, `.z` or plain) are deleted.
+
+A lock on `.kika/lock`, released by the operating system if the process dies, keeps two
+applies on one copy apart. Geant4 still needs one copy per concurrent job: a copy
+switched while a job reads it gives that job a mixture. Only plain files are written,
+so the procedure is the same on Windows, Linux and macOS.
+
 ## What the round trip keeps and loses
 
 Read and write gives the same records, array for array; tokens with no model slot come
@@ -146,7 +170,8 @@ name as `target`).
   grammar; `inelastic_*.py`, `capture.py`, `fission.py`, `fission_model.py`: the other
   processes.
 - `kika/g4ndl/decode.py`, `encode.py`: model in and out; `library.py`: `open` and
-  `G4NDLLibrary`; `patch.py`: `patch_isotope`, `patch_elastic`.
+  `G4NDLLibrary`; `patch.py`: `patch_isotope`, `patch_elastic`; `overlay.py`:
+  `write_overlay`, `prepare_workspace`, `apply_overlay`, `reset_workspace`.
 - `kika/g4ndl/physics.py`: `checkElastic` (normalisation, positivity found from the roots
   of a Legendre sum's derivative, moments) and the evaluation of $p(\mu \mid E)$ and
   $d\sigma/d\Omega$; `tables.py`: summary tables.

@@ -91,42 +91,46 @@ _FORMAT_VERSION = 3
 _READABLE_VERSIONS = (2, 3)
 
 
-#: mu points the Legendre positivity check evaluates f(mu) on, as the format
-#: route does (``positivity_check_points``).
-LEGENDRE_POSITIVITY_POINTS = 101
+def _legendrePositivity(angular, maxPerturbedOrder: int) -> dict:
+    """Find the perturbed Legendre series with f(mu) < 0 and project each to the nearest non-negative one.
 
-
-def _legendrePositivity(angular, maxPerturbedOrder: int, *, repair: bool) -> dict:
-    """Count -- and under *repair* project -- the perturbed Legendre series with f(mu) < 0.
-
-    The rule is the format route's (``endf_perturbation``): orders above the
-    highest perturbed one are pinned at their values, and a_0 at 1, so the
-    projection only redistributes within the perturbed band. The nodes are the
-    applier's fresh output, so replacing their coefficients touches nothing the
-    evaluation holds.
+    The minimum over mu is exact, and the series of one length are projected
+    together (:func:`~kika.sampling.mf4_positivity.project_mf4_rows`).
+    The projection moves only the orders up to the highest perturbed one: a_0 and
+    the orders above it stay pinned, as on the format route. A series it cannot
+    make non-negative (the pinned orders alone already negative) is left and
+    counted under ``n_unrepaired``.
     """
     from kika.nuclear_data.model.perturbation import _legendreRegions
-    from kika.sampling.mf4_positivity import (check_mf4_positivity,
-                                              project_mf4_to_positive)
+    from kika.sampling.mf4_positivity import project_mf4_rows
 
-    negative, repaired, minimum = 0, 0, None
-    for _container, _position, region in _legendreRegions(angular):
-        for function in region.function1ds:
-            a = np.asarray(function.coefficients, dtype=float)
-            if a.size < 2:
-                continue
-            positive, low = check_mf4_positivity(a, n_points=LEGENDRE_POSITIVITY_POINTS)
-            if positive:
+    series = [function for _container, _position, region in _legendreRegions(angular)
+              for function in region.function1ds
+              if np.asarray(function.coefficients).size >= 2]
+    byLength: Dict[int, list] = {}
+    for function in series:
+        byLength.setdefault(len(function.coefficients), []).append(function)
+    negative, lows, repaired, change, energies = 0, [], 0, 0.0, []
+    for length, group in byLength.items():
+        A = np.array([f.coefficients for f in group], dtype=float)
+        fixed, before, after = project_mf4_rows(A, range(maxPerturbedOrder + 1, length))
+        for function, given, row, low, high in zip(group, A, fixed, before, after):
+            if low >= 0.0:
                 continue
             negative += 1
-            minimum = low if minimum is None else min(minimum, low)
-            if repair:
-                frozen = {i: float(a[i]) for i in range(maxPerturbedOrder + 1, a.size)}
-                function.coefficients = project_mf4_to_positive(
-                    a, n_points=LEGENDRE_POSITIVITY_POINTS, frozen_indices=frozen)
-                repaired += 1
-    return {"n_negative_series": negative, "n_repaired": repaired,
-            "min_sum": minimum}
+            lows.append(float(low))
+            if high < 0.0:
+                continue
+            change = max(change, float(np.max(np.abs(row - given))))
+            function.coefficients = row
+            repaired += 1
+            energies.append(float(function.outerDomainValue))
+    return {"n_series": len(series), "n_negative_series": negative,
+            "n_repaired": repaired, "n_unrepaired": negative - repaired,
+            "min_sum": min(lows, default=None),
+            "max_coefficient_change": change,
+            "energy_range": [min(energies), max(energies)] if energies else None,
+            "repaired_energies": energies}
 
 
 @dataclass(frozen=True)
@@ -719,8 +723,7 @@ class PerturbationSet:
                      maxOutgoingPoints: Optional[int] = None,
                      crossSectionSums: bool = True,
                      sumBlocks: str = "undecomposed",
-                     lumped=None, remainders=None,
-                     angularPositivity: str = "report"
+                     lumped=None, remainders=None
                      ) -> Dict[ComponentKey, Dict[str, Any]]:
         """Put a perturbed form under :attr:`label` on every node this set covers.
 
@@ -775,10 +778,6 @@ class PerturbationSet:
             lump's block) and ``{partial: statements}`` for a partial stated as a
             total minus the others (it takes the difference). ``None`` for none.
             ``perturbFromModel`` reads them off the tape.
-        angularPositivity
-            ``"report"`` (default) counts the angular distributions that go
-            negative and leaves them; ``"repair"`` moves the perturbed orders by
-            the least amount that makes them non-negative.
 
         Returns
         -------
@@ -793,9 +792,7 @@ class PerturbationSet:
         ValueError
             If a cross-section reaction is claimed by both MF33 and MF34's L=0;
             a block under the sum rules is not multiplicative; the set holds MF31
-            components and *multiplicityResolver* is ``None``; or
-            *angularPositivity* is not one of the two above (when an angular
-            distribution is perturbed).
+            components and *multiplicityResolver* is ``None``.
         """
         from kika.nuclear_data.model import EVAL_LABEL
 
@@ -834,8 +831,7 @@ class PerturbationSet:
             product, angular = self._angularOf(reaction, mt)
             conversion = self._frameConversion(suite, reaction, product, mt,
                                                orders)
-            perturbed, info = self._applyAngular(angular, orders, conversion,
-                                                 positivity=angularPositivity)
+            perturbed, info = self._applyAngular(angular, orders, conversion)
             self._putRealisation(product, perturbed)
             for order, component in orders.items():
                 diagnostics[component] = {
@@ -1131,7 +1127,7 @@ class PerturbationSet:
 
 
     def _applyAngular(self, angular, orders: Mapping[int, ComponentKey],
-                      frameConversion=None, *, positivity: str = "report"):
+                      frameConversion=None):
         """Perturb every region of one reaction's angular distribution.
 
         A Legendre region gets its coefficients scaled
@@ -1146,18 +1142,14 @@ class PerturbationSet:
         padded solve, the tabulated one in closed form. Each half
         reports its own conversion, under ``frame`` and ``tables["frame"]``.
 
-        Positivity of f(mu) is checked on both halves. Under the default
-        ``positivity="report"`` a negative series or table node is counted and
-        left as computed; ``"repair"`` moves it to the nearest non-negative
-        one -- a Legendre vector by
-        :func:`~kika.sampling.mf4_positivity.project_mf4_to_positive`, with the
-        orders above the highest perturbed one pinned, a table by
-        :func:`~kika.sampling.mf4_positivity.repair_tabulated_positivity`. The
-        counts are in the diagnostics under ``legendre`` and ``tables``.
+        A realisation must be a distribution, so f(mu) < 0 is repaired on both
+        halves: a negative Legendre series is moved to the nearest non-negative
+        one over the whole of [-1, 1]
+        (:func:`~kika.sampling.mf4_positivity.project_mf4_to_positive`, the
+        orders above the highest perturbed one pinned), a table negative at a
+        node by :func:`~kika.sampling.mf4_positivity.repair_tabulated_positivity`.
+        The counts are in the diagnostics under ``legendre`` and ``tables``.
         """
-        if positivity not in ("report", "repair"):
-            raise ValueError(f"positivity must be 'report' or 'repair', got "
-                             f"{positivity!r}")
         from kika.nuclear_data.model.perturbation import (_legendreRegions,
                                                           _tabulatedRegions,
                                                           applyLegendreFactors,
@@ -1181,14 +1173,13 @@ class PerturbationSet:
                     "n_inserted": legendre["n_inserted"]}
             if "frame" in legendre:
                 info["frame"] = legendre["frame"]
-            info["legendre"] = _legendrePositivity(
-                angular, max(orders), repair=positivity == "repair")
+            info["legendre"] = _legendrePositivity(angular, max(orders))
         if hasTables:
             from kika.sampling.mf4_positivity import repair_tabulated_positivity
 
             angular, tables = applyTabulatedFactors(
                 angular, factors, edges,
-                repair=repair_tabulated_positivity if positivity == "repair" else None,
+                repair=repair_tabulated_positivity,
                 frameConversion=frameConversion)
             info["n_inserted"] += tables["n_inserted"]
             for order, stats in tables["per_order"].items():
@@ -1200,6 +1191,8 @@ class PerturbationSet:
             info["tables"] = {key: tables[key] for key in
                               ("min_p", "n_negative_nodes", "max_integral_change")}
             info["tables"]["n_repaired"] = len(tables["positivity_events"])
+            info["tables"]["repaired_energies"] = [event["energy"]
+                                                   for event in tables["positivity_events"]]
             if "frame" in tables:
                 info["tables"]["frame"] = tables["frame"]
         return angular, info

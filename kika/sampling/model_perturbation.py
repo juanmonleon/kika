@@ -30,9 +30,9 @@ sections a realisation touched and patches them into the tape that was read, so
 everything else survives verbatim (the MF1/MT451 directory is rebuilt). ``endf-tape`` and ``gnds`` write the whole
 model, which can hold less than the tape: whatever the decoder kept only as
 declared bytes (MF1/460, MF8-10) and the covariance a realisation does not
-restate. ``g4ndl`` writes the elastic channel alone (a request that moves any
-other reaction is refused), from the 0 K reconstructed cross section, into a
-copy of a base G4NDL library.
+restate. ``g4ndl`` writes the elastic channel alone, from the 0 K reconstructed
+cross section, as the nuclide's files for a base G4NDL library; what the draw
+moves in other reactions stays on the model, with a warning.
 """
 from __future__ import annotations
 
@@ -98,19 +98,23 @@ __all__ = ["perturbFromModel", "RunResult", "EMITTERS", "TAPE_EMITTERS", "AceOpt
 #:     cross sections scaled by it in processSuite, LSSF=0). Needs an
 #:     :class:`HDF5Options`.
 #: ``"g4ndl"``
-#:     A whole G4NDL library per sample under ``NNNN/g4ndl/``, for Geant4's
-#:     ``G4NEUTRONHPDATA``: a copy of a base library (hard links by default)
-#:     whose elastic files of the nuclide (``Elastic/CrossSection`` and
-#:     ``Elastic/FS``) are the realisation's, written by
-#:     :func:`kika.g4ndl.patch_isotope`, with its ``kika_manifest.json``. The
+#:     The nuclide's elastic files of the realisation (``Elastic/CrossSection``
+#:     and ``Elastic/FS``) under ``NNNN/g4ndl/``, laid out as in a library, with
+#:     a ``kika_manifest.json`` that names the base G4NDL library and the hashes
+#:     of the base files they replace (:func:`kika.g4ndl.write_overlay`).
+#:     Geant4 reads them from a working copy of the base, made once per
+#:     concurrent job (:func:`kika.g4ndl.prepare_workspace`) and switched to a
+#:     sample by :func:`kika.g4ndl.apply_overlay`. The
 #:     cross section is the 0 K pointwise one (Geant4 broadens it itself), so a
 #:     tape with a resonance region is always reconstructed for this emitter,
 #:     also when the request moves no cross section; with
 #:     ``resonanceRegion="evaluated"`` such a tape is refused. The angular
 #:     distribution is the realisation's MF4 Legendre series. Only the elastic
-#:     is written: a request whose draw moves another reaction is refused
-#:     (the total re-derived from MT2 is not drawn, and has no G4NDL file).
-#:     Needs a :class:`G4NDLOptions`.
+#:     is written. A draw that also moves other reactions is accepted with a
+#:     warning: when MF33 states MT2 only as a total minus its other partials
+#:     (ENDF/B-VIII.1 Pb-208 above 1.5 MeV), drawing them is how MT2 moves.
+#:     A draw that reaches MT2 neither directly nor as such a remainder is
+#:     refused. Needs a :class:`G4NDLOptions`.
 EMITTERS = ("endf-delta", "endf-tape", "gnds", "ace", "hdf5", "g4ndl")
 
 #: The emitters that need nothing beyond the run itself -- every one but
@@ -189,12 +193,8 @@ class G4NDLOptions:
     Attributes
     ----------
     baseLibrary : str
-        The G4NDL root every sample is a copy of (what ``G4NEUTRONHPDATA`` points
-        at). Read only: kika never writes into it.
-    share : str
-        ``"hardlink"`` (default) links every file the sample does not change to
-        the base, so a sample costs two files and not a whole library; both trees
-        must then be on one volume. ``"copy"`` copies them.
+        The G4NDL root the samples are for (what ``G4NEUTRONHPDATA`` points at).
+        Read only: kika never writes into it.
     compressed : bool or None
         ``True`` writes ``.z``, ``False`` plain text, ``None`` the variant the base
         uses for the nuclide (``.z`` when the base does not have it).
@@ -205,7 +205,6 @@ class G4NDLOptions:
     """
 
     baseLibrary: str
-    share: str = "hardlink"
     compressed: Optional[bool] = None
     header: Optional[str] = "keep"
 
@@ -215,13 +214,10 @@ class G4NDLOptions:
         Raises
         ------
         ValueError
-            If ``baseLibrary`` is not a directory or ``share`` is neither
-            ``"hardlink"`` nor ``"copy"``.
+            If ``baseLibrary`` is not a directory.
         """
         if not Path(self.baseLibrary).is_dir():
             raise ValueError(f"G4NDLOptions.baseLibrary {self.baseLibrary} is not a directory")
-        if self.share not in ("hardlink", "copy"):
-            raise ValueError(f"G4NDLOptions.share must be 'hardlink' or 'copy', got {self.share!r}")
 
 
 @dataclass(frozen=True)
@@ -405,8 +401,8 @@ class RunResult:
         temperature that failed has no path, and the key is absent when all
         failed); a dict with ``"h5"`` (path), ``"cross_sections"`` (path, present
         only with a ``baseLibrary``) and ``"report"`` (the summary string of the
-        conversion report) for ``"hdf5"``; a dict with ``"library"`` (the
-        sample's G4NDL root), ``"manifest"`` (its ``kika_manifest.json``) and
+        conversion report) for ``"hdf5"``; a dict with ``"overlay"`` (the
+        sample's nuclide files), ``"manifest"`` (its ``kika_manifest.json``) and
         ``"report"`` (the summary string of the conversion report) for
         ``"g4ndl"``; and a path for ``"perturbation-set"``
         when ``writeSets`` was on. An ``"ace"`` run
@@ -553,7 +549,7 @@ class RunResult:
         not aligned with ``samples`` (see :meth:`aceFailures`). For ``"hdf5"`` it is
         each sample's ``.h5`` file; the overlay ``cross_sections.xml`` and the
         report summary stay on ``samples[i]["files"]["hdf5"]``. For ``"g4ndl"`` it
-        is each sample's library root.
+        is each sample's overlay directory (:func:`kika.g4ndl.apply_overlay`).
 
         Parameters
         ----------
@@ -576,7 +572,7 @@ class RunResult:
             if value is None:
                 continue
             if isinstance(value, dict):
-                value = value["h5"] if "h5" in value else value["library"]
+                value = value["h5"] if "h5" in value else value["overlay"]
             out.extend(value if isinstance(value, list) else [value])
         return out
 
@@ -776,8 +772,8 @@ def _tabulatedAngularNote(applied) -> Optional[str]:
     """What perturbing a tabulated f(mu) did that the tape does not show.
 
     Two things, both measured per realisation by ``applyTabulatedFactors``:
-    nodes where the perturbed table went negative (counted and left as
-    computed, as the Legendre path leaves a negative series), and how far the
+    nodes where the perturbed table went negative (repaired by moving the
+    perturbed orders), and how far the
     lin-lin integral of the table moved -- the correction integrates to zero
     in the continuum but not between nodes, and a coarse cosine grid is where
     that stops being small.
@@ -805,6 +801,56 @@ def _tabulatedAngularNote(applied) -> Optional[str]:
         note += (f". Some realisations of MT{negative} go negative at some "
                  f"node and are left as computed")
     return note
+
+
+def _positivityCounts(applied) -> Dict[str, Dict[str, Any]]:
+    """Per MF4 reaction, what the positivity repair did to this realisation (for the run log)."""
+    counts: Dict[str, Dict[str, Any]] = {}
+    for component, info in applied.items():
+        if component.mf != 34 or f"MT{component.mt}" in counts:
+            continue
+        legendre, tables = info.get("legendre"), info.get("tables")
+        entry = {}
+        if legendre and legendre["n_negative_series"]:
+            entry["legendre"] = {key: legendre[key] for key in (
+                "n_series", "n_repaired", "n_unrepaired", "min_sum",
+                "max_coefficient_change", "energy_range")}
+        if tables and tables.get("n_negative_nodes"):
+            entry["tables"] = {"n_negative_nodes": tables["n_negative_nodes"],
+                               "n_repaired": tables["n_repaired"]}
+        if entry:
+            counts[f"MT{component.mt}"] = entry
+    return counts
+
+
+def _legendreMts(applied, key: str) -> List[int]:
+    return sorted({c.mt for c, info in applied.items()
+                   if c.mf == 34 and (info.get("legendre") or {}).get(key)})
+
+
+def _legendrePositivityNote(applied) -> Optional[str]:
+    """Said when a realisation's Legendre series went negative somewhere in mu and was projected back.
+
+    The text is the same for every sample, so the run records it once; the
+    numbers are per realisation, in its diagnostics under ``legendre`` and in
+    the ``applied`` event under ``positivity``.
+    """
+    repaired = _legendreMts(applied, "n_repaired")
+    if not repaired:
+        return None
+    return (f"MF4/{_mtRanges(repaired)}: some realisations went negative in mu at some "
+            f"incident energies and were projected to the nearest non-negative series, "
+            f"moving only the perturbed orders (per-realisation numbers under 'legendre')")
+
+
+def _legendreNegativeNote(applied) -> Optional[str]:
+    """Said when a negative Legendre series could not be projected back."""
+    unrepaired = _legendreMts(applied, "n_unrepaired")
+    if not unrepaired:
+        return None
+    return (f"MF4/{_mtRanges(unrepaired)}: some series stay negative: the projection "
+            f"found no non-negative series moving only the perturbed orders "
+            f"(per-realisation numbers under 'legendre')")
 
 
 def _spectrumNote(applied) -> Optional[str]:
@@ -2820,7 +2866,6 @@ class _SampleContext:
     pendfPath: Optional[Path] = None
     #: The ENDF tape the resonance region was reconstructed from (for a GNDS source, the one written from it).
     resonanceTape: Optional[Path] = None
-    angularPositivity: str = "report"
     #: ``"hdf5"`` only: the options, and the NJOY pieces computed once.
     hdf5: Optional[HDF5Options] = None
     hdf5Pieces: Optional[Any] = None
@@ -2850,9 +2895,9 @@ def _emitHdf5(suite, pset, sampleDir: Path, ctx, log, number: int) -> Dict[str, 
 
 
 def _emitG4ndl(suite, pset, sampleDir: Path, ctx) -> Dict[str, Any]:
-    """One sample as a whole G4NDL library. See :data:`EMITTERS`."""
+    """One sample as the nuclide's elastic files for the base library. See :data:`EMITTERS`."""
     from kika.g4ndl.decode import ELASTIC_MT
-    from kika.g4ndl.patch import patch_isotope
+    from kika.g4ndl.overlay import write_overlay
     from kika.nuclear_data.model import EVAL_LABEL
 
     options = ctx.g4ndl
@@ -2860,35 +2905,62 @@ def _emitG4ndl(suite, pset, sampleDir: Path, ctx) -> Dict[str, Any]:
     neutron = elastic.outputChannel.products.byPid("n")[0]
     crossSection = pset.label if pset.label in elastic.crossSection.keys() else EVAL_LABEL
     angular = pset.label if pset.label in neutron.distribution.keys() else EVAL_LABEL
-    result = patch_isotope(options.baseLibrary, suite, sampleDir / "g4ndl",
+    result = write_overlay(options.baseLibrary, suite, sampleDir / "g4ndl",
                            processes=("elastic",), compressed=options.compressed,
-                           share=options.share, overwrite=True,
-                           crossSectionLabel=crossSection, angularLabel=angular,
-                           header=options.header)
-    return {"library": result.output, "manifest": result.manifest,
+                           overwrite=True, crossSectionLabel=crossSection,
+                           angularLabel=angular, header=options.header)
+    return {"overlay": result.output, "manifest": result.manifest,
             "report": result.report.summary(),
-            "bytes": _g4ndlSampleBytes(result, options.share)}
+            "bytes": sum(p.stat().st_size for p in result.output.rglob("*") if p.is_file())}
 
 
-def _g4ndlSampleBytes(result, share: str) -> int:
-    """Disk a sample's library takes: hard-linked files cost nothing, copied ones do."""
-    if share == "copy":
-        return sum(p.stat().st_size for p in result.output.rglob("*") if p.is_file())
-    written = [result.output / rel for rel in result.replaced]
-    if result.manifest is not None:
-        written.append(result.manifest)
-    return sum(p.stat().st_size for p in written if p.is_file())
+def _g4ndlScope(index, remainders) -> Optional[str]:
+    """What ``"g4ndl"`` will not write, as a note; raises when nothing reaches MT2.
 
-
-def _refuseNonElasticForG4ndl(index) -> None:
-    """``"g4ndl"`` writes MT2 alone: refuse a draw that moves anything else."""
-    others = sorted({(int(c.mf), int(c.mt)) for meta in index.values()
-                     for c in meta["components"] if int(c.mt) != 2})
-    if others:
+    MT2 moves when it is drawn, or when MF33 states it as a remainder of a total
+    that is drawn (the applier then takes the difference).
+    """
+    drawn = {(int(c.mf), int(c.mt)) for meta in index.values() for c in meta["components"]}
+    totals = {(33, statement.total) for statement in remainders.get(2, ())}
+    if not any(mt == 2 for _mf, mt in drawn) and not (totals & drawn):
         raise ValueError(
-            "the g4ndl emitter writes the elastic channel only, and this request also "
-            "perturbs " + ", ".join(f"MF{mf}/MT{mt}" for mf, mt in others)
-            + ": those would not reach the library. Ask for MT2 alone, or drop 'g4ndl'")
+            "the g4ndl emitter writes the elastic channel only, and nothing this request "
+            "draws reaches it: ask for MF33 or MF34 of MT2, or drop 'g4ndl'")
+    others = sorted(key for key in drawn if key[1] != 2)
+    if not others:
+        return None
+    return ("the g4ndl emitter writes the elastic channel only: "
+            + ", ".join(f"MF{mf}/MT{mt}" for mf, mt in others)
+            + " are drawn and moved on the model (MT2 may be their remainder), "
+              "and their own changes do not reach the library")
+
+
+def _zeroVarianceNotes(blocks, index, remainders) -> List[str]:
+    """A note per requested component whose stated variance is zero in every bin."""
+    drawn = {(int(c.mf), int(c.mt)) for meta in index.values() for c in meta["components"]}
+    notes = []
+    for key, matrix in blocks:
+        meta = index[key]
+        diagonal = np.diag(np.asarray(matrix, dtype=float))
+        stride = meta["stride"]
+        for i, component in enumerate(meta["components"]):
+            if np.any(diagonal[i * stride:(i + 1) * stride] != 0):
+                continue
+            statements = remainders.get(int(component.mt), ()) if component.mf == 33 else ()
+            if statements and all((33, s.total) in drawn for s in statements):
+                continue
+            note = f"{component.describe()} has zero variance in every bin: "
+            if statements:
+                note += "MF33 states it only as " + "; ".join(
+                    f"MT{s.total} minus {_mtRanges(s.minus)} over [{s.lo:.4g}, {s.hi:.4g}] eV"
+                    for s in statements) + (
+                    ", so it moves only when that total is drawn too. Add "
+                    + ", ".join(f"MT{t}" for t in sorted({s.total for s in statements}))
+                    + " and the reactions it is the sum of to the request")
+            else:
+                note += "the evaluation states no uncertainty for it, and it stays as evaluated"
+            notes.append(note)
+    return notes
 
 
 def _hdf5Pieces(options, suite, tape, log, computed=None):
@@ -2943,9 +3015,11 @@ def _processSample(number: int, drawn: Mapping[Hashable, np.ndarray],
                                     crossSectionSums=ctx.crossSectionSums,
                                     sumBlocks=ctx.sumBlocks,
                                     lumped=ctx.lumped,
-                                    remainders=ctx.remainders,
-                                    angularPositivity=ctx.angularPositivity)
+                                    remainders=ctx.remainders)
         info["components"] = [c.describe() for c in applied]
+        positivity = _positivityCounts(applied)
+        if positivity:
+            info["positivity"] = positivity
         # MF34 stated in another frame than MF4: what the conversion did, per
         # reaction, including the nodes at threshold it had to leave alone.
         frames = {f"MT{c.mt}": d["frame"] for c, d in applied.items()
@@ -3012,7 +3086,7 @@ def _processSample(number: int, drawn: Mapping[Hashable, np.ndarray],
         if "g4ndl" in ctx.formats:
             with log.timed("emitted", "g4ndl", subject="g4ndl", sample=number) as info:
                 files["g4ndl"] = _emitG4ndl(suite, pset, sampleDir, ctx)
-                info["path"] = str(files["g4ndl"]["library"])
+                info["path"] = str(files["g4ndl"]["overlay"])
                 info["bytes"] = files["g4ndl"]["bytes"]
         if ctx.writeSets:
             files["perturbation-set"] = pset.write(
@@ -3025,7 +3099,9 @@ def _processSample(number: int, drawn: Mapping[Hashable, np.ndarray],
         ("spectrum_coverage", _spectrumNote(applied)),
         ("dropped_steps", _droppedStepsNote(applied)),
         ("point_band", _pointBandNote(applied)),
-        ("tabulated_angular", _tabulatedAngularNote(applied)))
+        ("tabulated_angular", _tabulatedAngularNote(applied)),
+        ("legendre_positivity", _legendrePositivityNote(applied)),
+        ("legendre_negative", _legendreNegativeNote(applied)))
         if note is not None]
     _forget(suite, pset, applied)
     return {"sample": number, "label": label, "set": pset, "files": files,
@@ -3171,7 +3247,6 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                      reconstructionTolerance: float = 0.001,
                      reconstructionEngine: str = "kika",
                      njoyExe=None,
-                     angularPositivity: str = "report",
                      runLog=None, logger=None) -> RunResult:
     """Draw *nSamples* realisations of *request* and write each one out.
 
@@ -3197,7 +3272,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                                                    reconstruction (its inputs)
         <outputDir>/NNNN/hdf5/<nuclide>.h5         hdf5
         <outputDir>/NNNN/cross_sections.xml        hdf5 with a base library
-        <outputDir>/NNNN/g4ndl/                    g4ndl (a whole library)
+        <outputDir>/NNNN/g4ndl/                    g4ndl (the nuclide's files)
         <outputDir>/NNNN/perturbation.json         with writeSets
         <outputDir>/factors.parquet                with writeFactors
         <outputDir>/conditioning_plan.json         unless conditioningPlan=False
@@ -3214,14 +3289,18 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     *reconstructionEngine* are checked first: a bad one raises before the log
     starts, and leaves no log. Every other failure is after the ``started`` event
     (*sumBlocks*, *grouping*, *decompositionMethod*, *samplingMethod*,
-    *psdMethod* and *conditioningPlan* are checked there, and *angularPositivity*
-    at the first sample): it is recorded as an error event, ``run.log.jsonl`` and
+    *psdMethod* and *conditioningPlan* are checked there): it is recorded as an error event, ``run.log.jsonl`` and
     ``report.html`` are written to *outputDir* (the metadata is not), and the
     exception is raised again.
     These are recorded and do not raise: a quantity skipped under
     ``onMissing="skip"``, an ACE run that fails (an error event, and the run goes
     on to the next sample and temperature; see :meth:`RunResult.aceFailures`), a
     fall back from NJOY to kika, and every fact in ``RunResult.notes``.
+    A perturbed angular distribution with f(mu) < 0 anywhere in [-1, 1] is
+    moved to the nearest non-negative one through its perturbed orders
+    (:func:`~kika.sampling.mf4_positivity.project_mf4_to_positive`, or
+    :func:`~kika.sampling.mf4_positivity.repair_tabulated_positivity` for a
+    table), and the run says so in a warning.
 
     Parameters
     ----------
@@ -3503,16 +3582,6 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         ``reconstructionEngine="njoy"``. ``None``: ``AceOptions.njoyExe`` when
         *ace* is given, else the lookup in *resonanceRegion*. It does not choose
         the executable of the ACE runs, which is ``AceOptions.njoyExe``.
-    angularPositivity
-        What to do where a perturbed angular distribution has f(mu) < 0: a
-        Legendre series negative somewhere in mu, or a table negative at a
-        node. ``"report"`` (the default) counts it and leaves it. ``"repair"``
-        moves the perturbed orders by the least amount that makes it
-        non-negative (a table by
-        :func:`~kika.sampling.mf4_positivity.repair_tabulated_positivity`). On a
-        strongly forward-peaked distribution a small factor on ``a_1`` can make
-        f(mu) negative, so the choice matters there. Any other string is refused,
-        but only when an angular distribution is perturbed, at the first sample.
     runLog, logger
         A ``RunLog`` to record into, or ``None`` to make one. *logger* is a
         ``logging.Logger`` (or anything with ``info``, ``warning`` and ``error``)
@@ -3534,11 +3603,10 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     ValueError
         If *formats* names an unknown emitter, or lacks the *ace*, *hdf5* or
         *g4ndl* options it needs, or those options fail their ``validate``;
-        ``"g4ndl"`` is asked for a request whose draw moves a reaction other
-        than MT2, or with ``resonanceRegion="evaluated"`` on a tape that
+        ``"g4ndl"`` is asked for a request whose draw does not reach MT2, or with ``resonanceRegion="evaluated"`` on a tape that
         states a resonance region; *nWorkers* is
         below 1; *space*, *onMissing*, *resonanceRegion*, *reconstructionEngine*,
-        *sumBlocks*, *angularPositivity*, *decompositionMethod*, *samplingMethod*
+        *sumBlocks*, *decompositionMethod*, *samplingMethod*
         or *psdMethod* is not one of its allowed values; the request names a
         quantity twice, has a key that is neither an MF number nor a quantity, or
         matches nothing the evaluation states; the source is neither an ENDF
@@ -3618,7 +3686,6 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
               resonanceRegion=resonanceRegion,
               reconstructionTolerance=reconstructionTolerance,
               reconstructionEngine=reconstructionEngine,
-              angularPositivity=angularPositivity,
               source=str(source) if isinstance(source, (str, Path)) else "<parsed>",
               covarianceSource=(str(covarianceSource)
                                 if covarianceSource is not None else None),
@@ -3809,8 +3876,14 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         description = describeRequest(entries, grouping=grouping)
         info["groups"] = len(blocks)
         info["description"] = description
+    for note in _zeroVarianceNotes(blocks, index, remainders):
+        skipped.append(note)
+        log.warning(note, subject="covariance", code="zero_variance")
     if "g4ndl" in formats:
-        _refuseNonElasticForG4ndl(index)
+        note = _g4ndlScope(index, remainders)
+        if note is not None:
+            skipped.append(note)
+            log.warning(note, subject="g4ndl", code="g4ndl_elastic_only")
 
     # A request may name reactions this evaluation does not state. Naming some
     # that exist and some that do not is the case that used to pass in silence:
@@ -3914,7 +3987,6 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         crossSectionSums=crossSectionSums, sumBlocks=sumBlocks,
         lumped=lumped, remainders=remainders,
         originalSourcePath=originalSourcePath, pendfPath=pendfPath, resonanceTape=resonanceTape,
-        angularPositivity=angularPositivity,
         hdf5=hdf5 if "hdf5" in formats else None,
         g4ndl=g4ndl if "g4ndl" in formats else None,
         hdf5Pieces=hdf5Pieces, acePieces=acePieces)

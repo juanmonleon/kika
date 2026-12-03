@@ -68,7 +68,6 @@ def _process_sample(
     njoy_version: str = "NJOY 2016.78",
     xsdir_file: Optional[str] = None,
     enforce_positivity: bool = False,
-    positivity_check_points: int = 101,
     frames: Optional[Dict[int, str]] = None,
 ):
     """
@@ -158,7 +157,6 @@ def _process_sample(
         perturbed_params, positivity_events = apply_perturbation_factors_to_endf(
             endf, sample, sample_index, energy_grids, param_mapping, verbose=False,
             enforce_positivity=enforce_positivity,
-            positivity_check_points=positivity_check_points,
             frames=frames,
         )
         os.makedirs(sample_dir, exist_ok=True)
@@ -747,7 +745,6 @@ def perturb_ENDF_files(
     psd_method: str = "none",
     higham_projection: bool = False,
     enforce_positivity: bool = True,
-    positivity_check_points: int = 101,
     sampling_method: str = "sobol",
     output_dir: str = '.',
     seed: Optional[int] = None,
@@ -841,13 +838,11 @@ def perturb_ENDF_files(
         left at ``"none"``.
     enforce_positivity : bool
         After a sample is applied, each MF4 node whose angular distribution
-        ``f(μ) = (1/2) Σ (2l+1) a_l P_l(μ)`` is negative on *positivity_check_points*
-        cosines is replaced by the nearest non-negative coefficient set (L²
+        ``f(μ) = (1/2) Σ (2l+1) a_l P_l(μ)`` is negative anywhere in [-1, 1]
+        is replaced by the nearest non-negative coefficient set (L²
         distance, SLSQP), with the orders above the highest perturbed order held
         at their values. **Not done in a dry run**, which applies no factor. The
         events are summarised in the log.
-    positivity_check_points : int
-        Number of μ points used for the positivity check and the projection.
     sampling_method : {"sobol", "lhs", "random"}
         How the standard normals are drawn (see
         :func:`kika.sampling.core.draw_samples`).
@@ -1402,7 +1397,7 @@ def perturb_ENDF_files(
                                 endf_file, factors[sample_idx], sample_idx, energy_grids,
                                 param_mapping, output_dir, dry_run, generate_ace, njoy_exe,
                                 temperatures, extensions, library_name, njoy_version, xsdir_file,
-                                enforce_positivity, positivity_check_points, frames,
+                                enforce_positivity, frames,
                             )
                             future = pool.apply_async(_process_sample, args=args)
                             futures.append(future)
@@ -1442,7 +1437,6 @@ def perturb_ENDF_files(
                                 njoy_version=njoy_version,
                                 xsdir_file=xsdir_file,
                                 enforce_positivity=enforce_positivity,
-                                positivity_check_points=positivity_check_points,
                                 frames=frames,
                             )
                             _absorb_result(sample_idx, result)
@@ -1469,7 +1463,6 @@ def perturb_ENDF_files(
                             njoy_version=njoy_version,
                             xsdir_file=xsdir_file,
                             enforce_positivity=enforce_positivity,
-                            positivity_check_points=positivity_check_points,
                             frames=frames,
                         )
                         _absorb_result(sample_idx, result)
@@ -1655,7 +1648,6 @@ def apply_perturbation_factors_to_endf(
     param_mapping: List[Tuple[int, int, int, int]],
     verbose: bool = True,
     enforce_positivity: bool = False,
-    positivity_check_points: int = 101,
     frames: Optional[Dict[int, str]] = None,
 ):
     """
@@ -1720,7 +1712,6 @@ def apply_perturbation_factors_to_endf(
             events = _apply_factors_to_mf4_legendre(
                 mt_data, sample, param_mapping, energy_grids, verbose,
                 enforce_positivity=enforce_positivity,
-                positivity_check_points=positivity_check_points,
                 frame_conversion=conversion,
             )
             positivity_events.extend(events)
@@ -1794,7 +1785,6 @@ def _apply_factors_to_mf4_legendre(
     energy_grids: Dict[Tuple[int, int, int], List[float]],
     verbose: bool = True,
     enforce_positivity: bool = False,
-    positivity_check_points: int = 101,
     mf3_magnitude_sink: Optional[Dict[Tuple[int, int, int], float]] = None,
     frame_conversion=None,
 ) -> List[Tuple[int, float, float, float]]:
@@ -2059,9 +2049,7 @@ def _apply_factors_to_mf4_legendre(
             if a_endf_tail.size == 0:
                 continue
             a_full = np.concatenate(([1.0], a_endf_tail))
-            is_pos, sigma_min = check_mf4_positivity(
-                a_full, n_points=positivity_check_points
-            )
+            is_pos, sigma_min = check_mf4_positivity(a_full)
             if is_pos:
                 continue
 
@@ -2070,11 +2058,14 @@ def _apply_factors_to_mf4_legendre(
                 idx: float(a_full[idx])
                 for idx in range(max_perturbed_l + 1, len(a_full))
             }
-            a_projected = project_mf4_to_positive(
-                a_full,
-                n_points=positivity_check_points,
-                frozen_indices=frozen,
-            )
+            try:
+                a_projected = project_mf4_to_positive(a_full, frozen_indices=frozen)
+            except RuntimeError as error:
+                if _get_logger():
+                    _get_logger().warning(
+                        f"  [WARN] [ENDF] MT{mt_data.number} at {energy:.6g} eV: "
+                        f"left negative ({error})")
+                continue
             delta = np.abs(a_projected - a_full)
             max_delta = float(delta.max()) if delta.size else 0.0
             positivity_events.append(

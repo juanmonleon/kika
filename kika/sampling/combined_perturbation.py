@@ -97,7 +97,6 @@ SAMPLING_METHOD_MF34: str = "sobol"
 PSD_METHOD_MF34: str = "none"                # do nothing to the matrix by default
 HIGHAM_PROJECTION_MF34: bool = False         # opt-in Higham repair shorthand
 ENFORCE_POSITIVITY_MF34: bool = True         # project unphysical samples to f(μ)≥0
-POSITIVITY_CHECK_POINTS_MF34: int = 101      # μ-grid resolution for check/projection
 
 # --- NJOY post-pair (Stage B) -------------------------------------------
 ACE_TEMPERATURES: List[float] = [293.6]
@@ -144,7 +143,6 @@ def perturb_ENDF_PENDF_combined(
     psd_method_mf34: str = PSD_METHOD_MF34,
     higham_projection_mf34: bool = HIGHAM_PROJECTION_MF34,
     enforce_positivity_mf34: bool = ENFORCE_POSITIVITY_MF34,
-    positivity_check_points_mf34: int = POSITIVITY_CHECK_POINTS_MF34,
     energy_ranges: Optional[List[Tuple[float, float]]] = None,
     njoy_exe: Optional[str] = None,
     ace_temperatures: Optional[Sequence[float]] = None,
@@ -220,9 +218,8 @@ def perturb_ENDF_PENDF_combined(
         ``psd_method`` of the MF34 stage. ``space_mf34`` other than linear and a
         decomposition other than ``"svd"`` or ``"eigen"`` raise inside that stage
         and end the run with ``mf34_error``.
-    higham_projection_mf34, enforce_positivity_mf34, positivity_check_points_mf34
-        ``higham_projection``, ``enforce_positivity`` and
-        ``positivity_check_points`` of the MF34 stage.
+    higham_projection_mf34, enforce_positivity_mf34
+        ``higham_projection`` and ``enforce_positivity`` of the MF34 stage.
     energy_ranges : list of tuple of float, optional
         ``(emin, emax)`` windows in eV, given to both stages.
     njoy_exe : str, optional
@@ -403,7 +400,6 @@ def perturb_ENDF_PENDF_combined(
             psd_method=psd_method_mf34,
             higham_projection=higham_projection_mf34,
             enforce_positivity=enforce_positivity_mf34,
-            positivity_check_points=positivity_check_points_mf34,
             sampling_method=sampling_method_mf34,
             output_dir=output_dir,
             seed=seed_mf34,
