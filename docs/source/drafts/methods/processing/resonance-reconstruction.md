@@ -265,12 +265,11 @@ zero for $\ell = 0$).
   $\sigma_x^\text{res}$ is set to zero, and the MF 3 background is the cross-section.
 
 **Limits and failure modes.** Refused (`UnsupportedResonanceError`): $\ell > 64$; two
-blocks with the same $\ell$; negative widths; a level at exactly $E_\lambda = 0$; a $J$
-not reachable from $\ell$ and $I$; an LRX=1 block with a competitive width beyond rounding
-and no exit $\ell_x$, which ENDF does not state and the caller must supply in the model; an
-LRX=1 level without GT; GT − GN − GG − GF negative beyond rounding (within rounding it is
-set to zero and noted); a competitive reference exactly
-at threshold; an underflowing reference penetrability.
+blocks with the same $\ell$; a negative capture or fission width; a level at exactly
+$E_\lambda = 0$; a $J$ not reachable from $\ell$ and $I$; an LRX=1 level without GT; a
+competitive reference exactly at threshold; an underflowing reference penetrability. A
+negative neutron width, and GT − GN − GG − GF negative beyond rounding, are evaluated as
+stated and counted in a note (within rounding a negative GX is set to zero and noted).
 
 ### Reich-Moore (LRF=3)
 
@@ -353,8 +352,7 @@ must hold at every energy; otherwise the evaluation raises.
   augmented system gives the limit, and a degenerate pole is accepted only through a
   least-squares solution whose residual passes the same check.
 
-**Limits and failure modes.** Refused: a negative capture width; a negative neutron
-width in an LRF=3 record; a zero-energy level with a neutron width; a boundary condition
+**Limits and failure modes.** Refused: a negative capture width; a zero-energy level with a neutron width; a boundary condition
 other than the eliminated shift; relativistic kinematics; additional phases or external
 R-matrices on a Reich-Moore range (they belong to LRF=7); two groups that state
 different radii or masses for the same $\ell$; a duplicate $(\ell, J, s)$ sector; a $J$

@@ -95,7 +95,7 @@ def prepare_rm(region,resonances,context,notes):
         old=radii_by_l.get(l)
         if old is not None and old!=(phase,radius,ctx):raise UnsupportedResonanceError('inconsistent neutron radii/AWRI within one L')
         radii_by_l[l]=(phase,radius,ctx)
-        buckets={}
+        buckets={};negative_gn=0
         for i,(energy,widths) in enumerate(zip(sg.energies,sg.widths)):
             if len(widths)!=len(kinds) or not all(math.isfinite(v) for v in [energy,*widths]):raise ValueError('nonfinite or malformed RM row')
             signed=sg.spins[i] if sg.spins else sg.spin
@@ -121,7 +121,7 @@ def prepare_rm(region,resonances,context,notes):
             if s not in (low,high) or not allowed(l,s,j):
                 raise UnsupportedResonanceError('RM J/L/channel-spin coupling is invalid',category='invalid-J')
             if widths[gi]<0 and not f.reducedWidthAmplitudes:raise ValueError('negative radiative width')
-            if not f.reducedWidthAmplitudes and widths[ni]<0 and sg.spins:raise ValueError('negative LRF3 neutron width')
+            if not f.reducedWidthAmplitudes and widths[ni]<0:negative_gn+=1
             if energy==0 and widths[ni]!=0 and not f.reducedWidthAmplitudes:raise UnsupportedResonanceError('zero-energy RM neutron width reference')
             pr=1. if f.reducedWidthAmplitudes or widths[ni]==0 else float(neutral_channel_functions(l,np.sqrt(ctx.k_squared_per_ev*abs(energy))*radius.evaluate(abs(energy)))[0])
             if pr<=0:raise UnsupportedResonanceError('RM reference penetrability underflows')
@@ -131,6 +131,7 @@ def prepare_rm(region,resonances,context,notes):
             gn=2*pr*an**2 if not f.reducedWidthAmplitudes else (2*float(neutral_channel_functions(l,np.sqrt(ctx.k_squared_per_ev*abs(energy))*radius.evaluate(abs(energy)))[0])*an**2 if energy else 0.)
             level=RMLevel(energy,j,gn,capture,2*sum(a*a for a in af),fission_amplitudes=af,neutron_amplitude=an)
             buckets.setdefault((j,s),[]).append(level)
+        if negative_gn:notes.append(f'RM L={l}: {negative_gn} level(s) with GN < 0; the sign goes to the amplitude')
         # An empty block still declares L coverage and its hard-sphere radius.
         for (j,s),levels in buckets.items():
             key=(l,j,s)

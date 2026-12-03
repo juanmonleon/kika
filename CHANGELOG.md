@@ -26,6 +26,10 @@
 
 ### Changed results
 
+- Negative neutron widths (Breit-Wigner, and Reich-Moore LRF=3 records) and a Breit-Wigner
+  GT - GN - GG - GF negative beyond rounding are evaluated as stated, with a note counting
+  them; they were refused. A negative capture or fission width is still refused. No
+  evaluation of ENDF/B-VIII.1 or JEFF-4.0 has any of them.
 - A Breit-Wigner competitive width (LRX=1) whose exit orbital momentum is not stated takes the
   elastic one, as ENDF-102 (D.3.1, D.123) gives the competitive penetrability; the
   preparation used to reject it. A `competitiveChannels` supplement still states it. No

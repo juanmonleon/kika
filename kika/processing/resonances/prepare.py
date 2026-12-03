@@ -319,6 +319,7 @@ def prepare_resonances(resonances, context, *, conversion_report=None, allow_emp
             levels = []
             # LRX=0 with GT != GN+GG+GF: (count, largest relative difference).
             inconsistent = [0, 0.0]
+            negative_gn = negative_gx = 0
             for res in group.resonances:
                 data = (res.energy, res.spin, res.totalWidth, res.neutronWidth,
                         res.captureWidth, res.fissionWidth)
@@ -326,8 +327,9 @@ def prepare_resonances(resonances, context, *, conversion_report=None, allow_emp
                     raise ValueError("nonfinite resonance parameter")
                 if res.energy == 0:
                     raise UnsupportedResonanceError("zero-energy width reference is undefined")
-                if any(v < 0 for v in data[2:]):
-                    raise UnsupportedResonanceError("negative BW widths are invalid")
+                if res.captureWidth < 0 or res.fissionWidth < 0:
+                    raise UnsupportedResonanceError("negative BW capture or fission width is invalid")
+                negative_gn += res.neutronWidth < 0
                 spin = abs(res.spin)  # ENDF-102: AJ sign carries no BW channel-spin information.
                 # Allowed neutron coupling: s = |I-1/2| or I+1/2, J in |L-s|..L+s.
                 allowed = set()
@@ -348,9 +350,10 @@ def prepare_resonances(resonances, context, *, conversion_report=None, allow_emp
                     gx = res.totalWidth - partial_sum
                     if gx < 0:
                         if not agrees:
-                            raise ValueError("negative competitive width GT-GN-GG-GF")
-                        notes.append(f"E={res.energy:g}, L={group.L}: rounded negative GX={gx:g} to zero")
-                        gx = 0.0
+                            negative_gx += 1
+                        else:
+                            notes.append(f"E={res.energy:g}, L={group.L}: rounded negative GX={gx:g} to zero")
+                            gx = 0.0
                 elif res.totalWidth and not math.isclose(res.totalWidth, partial_sum,
                                                        rel_tol=5e-6, abs_tol=1e-12):
                     # No competitive reaction (LRX=0): ENDF-6 makes GT = GN+GG+GF, and
@@ -383,6 +386,9 @@ def prepare_resonances(resonances, context, *, conversion_report=None, allow_emp
                 notes.append(f"L={group.L}: {inconsistent[0]} resonance(s) state GT != GN+GG+GF with no "
                              f"competitive reaction (LRX=0), largest relative difference "
                              f"{inconsistent[1]:.3g}; the partial widths are used, as RECONR and FUDGE do")
+            if negative_gn or negative_gx:
+                notes.append(f"L={group.L}: {negative_gn} level(s) with GN < 0 and {negative_gx} with "
+                             f"GT-GN-GG-GF < 0 beyond rounding, evaluated as stated")
             groups.append(Group(group.L, channel_radius, phase_radius, tuple(levels), context=ctx,
                 competitive_mt=None if comp is None else comp.reactionMT,
                 competitive_l=None if comp is None else comp.L,

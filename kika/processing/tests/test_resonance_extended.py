@@ -159,3 +159,22 @@ def test_local_tables_on_adjacent_regions_have_independent_ownership():
     right.resolved=[second]
     for mt,v in prepare_resonances(right,ctx).evaluate([200.,201.]).items():
         np.testing.assert_array_equal(v,full[mt][1:])
+
+
+def test_negative_neutron_and_competitive_widths_are_evaluated_with_a_note():
+    from kika.nuclear_data.model.resonances import Resonance
+    ctx = NeutronContext(56.,0.)
+    m = model(levels=[Resonance(100., .5, .1, -.1, .2, 0.)])
+    p = prepare_resonances(m,ctx)
+    assert all(np.all(np.isfinite(v)) for v in p.evaluate([99.,100.,101.]).values())
+    assert any('1 level(s) with GN < 0' in note for note in p.preparation_notes)
+    g = m.resolved[0].formalism.resonanceParameters.spinGroups[0]
+    g.resonances = [Resonance(100., .5, .27, .1, .2, 0.)]
+    g.competitiveChannel = CompetitiveChannel(Q=-20., L=0)
+    p = prepare_resonances(m,ctx)
+    assert p.regions[0].groups[0].levels[0].competitive == pytest.approx(-.03)
+    assert any('1 with GT-GN-GG-GF < 0' in note for note in p.preparation_notes)
+    g.competitiveChannel = None
+    g.resonances = [Resonance(100., .5, .1, .3, -.2, 0.)]
+    with pytest.raises(UnsupportedResonanceError, match='capture or fission'):
+        prepare_resonances(m,ctx)

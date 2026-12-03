@@ -315,3 +315,13 @@ def test_a_j_no_coupling_reaches_is_invalid_j():
     with pytest.raises(UnsupportedResonanceError,match='coupling') as raised:
         prepare_resonances(rm_model(l=0,spin=1.5,channel_spin=.5),NeutronContext(56.,0.))
     assert raised.value.category=='invalid-J'
+
+
+def test_negative_lrf3_neutron_width_goes_to_the_amplitude_sign():
+    ctx=NeutronContext(56.,0.);e=np.array([25.,99.9,100.,100.1,400.])
+    tabled=prepare_resonances(rm_model(widths=((-.1,.2,0.,0.),),spins=(.5,)),ctx)
+    plain=prepare_resonances(rm_model(widths=((-.1,.2,0.,0.),)),ctx).evaluate(e)
+    for mt,v in tabled.evaluate(e).items():np.testing.assert_array_equal(v,plain[mt])
+    assert any('GN < 0' in note for note in tabled.preparation_notes)
+    with pytest.raises(ValueError,match='negative radiative width'):
+        prepare_resonances(rm_model(widths=((.1,-.2,0.,0.),),spins=(.5,)),ctx)
