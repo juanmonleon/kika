@@ -127,3 +127,11 @@ def test_fast_tmc_is_quiet_unless_verbose(capsys):
     rng = np.random.default_rng(1)
     fastTMC(y_val=1 + 0.01 * rng.standard_normal(20), y_sigma=np.full(20, 0.5), n_bootstrap=20, verbose=False)
     assert capsys.readouterr().out == ""
+
+
+def test_two_tables_pair_differing_names_when_told():
+    values = pd.DataFrame({"id": [1, 2, 3], "114_Flux_Neutron": [1.0, 1.1, 0.9]})
+    sigmas = pd.DataFrame({"id": [1, 2, 3], "114_FluxN_DEG": [0.01, 0.02, 0.03]})
+    table = read_tmc_table(values, sigmas, pairs={"114_Flux_Neutron": "114_FluxN_DEG"})
+    assert table.series("114_Flux_Neutron")[1].tolist() == [0.01, 0.02, 0.03]
+    assert table.report.unpaired_values == [] and table.report.unused_sigmas == []

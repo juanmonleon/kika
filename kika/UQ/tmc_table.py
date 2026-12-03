@@ -184,9 +184,9 @@ def read_tmc_table(
         ``"relative"`` (fractions, MCNP's convention), ``"percent"`` or ``"absolute"`` (same
         units as the value). Converted to relative fractions.
     pairs
-        Value column -> uncertainty column, for a single table holding both. ``"auto"`` pairs
+        Value column -> uncertainty column. In a single table holding both, ``"auto"`` pairs
         ``x`` with ``x_unc``, ``x_sigma``, ``x_err``, ``x_std``, ``unc_x``… when ``x`` exists.
-        Ignored when ``sigmas`` is given (columns pair by name).
+        With ``sigmas``, columns pair by name and a mapping adds pairs whose names differ.
     bins
         Optional table describing each response, with a ``column`` column naming it, an
         optional ``tally`` column and one column per bin coordinate (``r``, ``theta_deg``,
@@ -228,7 +228,14 @@ def read_tmc_table(
             sigmas_num.index = values_num.index
         value_names = list(values_num.columns)
         pair_map = {name: name for name in value_names if name in sigmas_num.columns}
-        unused = [c for c in sigmas_num.columns if c not in values_num.columns]
+        if isinstance(pairs, Mapping):
+            missing = [v for v in pairs if v not in values_num.columns]
+            missing += [s for s in pairs.values() if s not in sigmas_num.columns]
+            if missing:
+                raise ValueError(f"Columns named in pairs are not numeric columns of the tables: {_preview(missing)}")
+            pair_map.update(pairs)
+        used = set(pair_map.values())
+        unused = [c for c in sigmas_num.columns if c not in values_num.columns and c not in used]
         sigma_source = sigmas_num
     else:
         pair_map = dict(suggest_pairs(values_num.columns)) if pairs == "auto" else dict(pairs or {})
