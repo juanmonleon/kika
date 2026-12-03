@@ -117,6 +117,26 @@ def test_uncomputed_shift_ignores_boundary_constant():
     assert any('S - B = 0' in n for n in prepared.preparation_notes)
 
 
+def test_undeclared_elastic_sector_adds_nothing_and_its_size_is_noted():
+    model,ctx = rml_model()
+    f = model.resolved[0].formalism
+    for ch in f.spinGroups[0].channels:
+        if ch.resonanceReaction == 'elastic':ch.hardSphereRadius = 5.
+    undeclared = prepare_resonances(model,ctx)
+    note = next(n for n in undeclared.preparation_notes if 'not declared' in n)
+    assert '(0.0, 0, 0.0)' in note
+    declared = deepcopy(model)
+    declared.resolved[0].formalism.spinGroups.append(RMatrixSpinGroup('J0',spin=0.,parity=1,channels=[
+        Channel('n0s0','elastic',L=0,channelSpin=0.,columnIndex=1,scatteringRadius=5.,hardSphereRadius=5.,
+                radiusUnit='fm',boundaryConditionValue=.2),
+        Channel('g','capture',L=0,channelSpin=0.,columnIndex=2)],energies=[],widths=[]))
+    full = prepare_resonances(declared,ctx)
+    assert not any('not declared' in n for n in full.preparation_notes)
+    e = np.array([300.])
+    gap = full.evaluate(e)[2][0]-undeclared.evaluate(e)[2][0]
+    assert gap > 0 and float(note.split('would be ')[1].split(' b')[0]) == pytest.approx(gap,rel=1e-2)
+
+
 def effective_fission_model():
     model,ctx=rml_model(shift='zero')
     f=model.resolved[0].formalism;sg=f.spinGroups[0]

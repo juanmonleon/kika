@@ -264,12 +264,7 @@ def prepare_rml(region, resonances, context, notes):
             channel = RMLChannel(mt,l,s,q,cm,k2,radius,phase,mode,shift,boundary,effective,
                                  prepare_external(ch,region.domainMin,region.domainMax),strength,phase_function,kinematics,rr.label,phase_absorption_mt)
             channels.append(channel); indexes.append(index)
-            if mt == 2:
-                previous = coverage.get(l)
-                signature = (radius, phase)
-                if previous is not None and previous != signature:
-                    raise UnsupportedResonanceError('missing-sector completion requires consistent entrance radii per L')
-                coverage[l] = signature
+            if mt == 2:coverage.setdefault(l,channel)
         if not entrances or len(capture) != int(eliminated_capture):
             raise UnsupportedResonanceError('RML requires elastic entrance and the capture channels of its formalism')
         if len(sg.energies) != len(sg.widths):raise ValueError('RML table lengths disagree')
@@ -362,25 +357,34 @@ def prepare_rml(region, resonances, context, notes):
             spin=sector[0],parity=sector[1],channels=tuple(columns),reduced=tuple(rows),radiation=tuple(radiation),
             entrances=tuple(i for i,c in enumerate(columns) if c.mt==2)))
     prepared=merged
-    represented = {(g.spin,c.l,c.spin) for g in prepared for c in g.channels if c.mt==2}
-    for l,(radius,phase) in coverage.items():
-        for s in {abs(context.target_spin-.5),context.target_spin+.5}:
-            first = abs(l-s)
-            for index in range(round(l+s-first)+1):
-                j = first+index
-                if (j,l,s) in represented:continue
-                if any(c.phase_function is not None for g in prepared for c in g.channels if c.mt==2 and c.l==l):
-                    raise UnsupportedResonanceError('external entrance phases require explicitly complete potential sectors')
-                k2 = context.k_squared_per_ev/cm
-                kin = next(c.kinematics for g in prepared for c in g.channels if c.mt==2)
-                c = RMLChannel(2,l,s,0.,cm,k2,radius,phase,'calculate','zero',0.,kinematics=kin)
-                prepared.append(RMLGroup(l,radius,phase,(),context=context,spin=j,channels=(c,),entrances=(0,)))
+    _note_undeclared_sectors(prepared,coverage,context,region.domainMax,notes)
     if f.boundaryCondition == 'Brune':
         from .brune import prepare_brune
         prepared = [prepare_brune(g) for g in prepared]
         notes.append('Brune alternative parameters; generalized level metric retained, including eliminated absorption')
     notes.append('RML KRM3/KRM4, neutral incidence and repulsive charged exits; closed-channel shift retained')
     return tuple(prepared)
+
+
+def _note_undeclared_sectors(prepared,coverage,context,energy,notes):
+    """ENDF-102 2.4.19: RML counts only the channels the evaluator declared, so an
+    undeclared elastic (J, L, s) adds nothing; the note gives its hard-sphere size."""
+    represented={(g.spin,c.l,c.spin) for g in prepared for c in g.channels if c.mt==2}
+    missing=[];sigma=0.
+    for l,channel in sorted(coverage.items()):
+        for s in sorted({abs(context.target_spin-.5),context.target_spin+.5}):
+            first=abs(l-s)
+            for index in range(round(l+s-first)+1):
+                j=first+index
+                if (j,l,s) in represented:continue
+                missing.append((j,l,s))
+                if channel.phase_function is None:
+                    phase=float(np.real(channel.functions(np.array([energy]))[2][0]))
+                    g=(2*j+1)/(2*(2*context.target_spin+1))
+                    sigma+=float(np.pi*.01/channel.k_squared(channel.channel_energy(energy))*g*4*np.sin(phase)**2)
+    if missing:
+        notes.append(f'RML: elastic sectors (J, L, s) {missing} are not declared and add nothing; their '
+                     f'hard-sphere scattering would be {sigma:.3g} b at {energy:g} eV')
 
 
 def normalize_suite_pairs(suite, context):

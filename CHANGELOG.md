@@ -26,6 +26,11 @@
 
 ### Changed results
 
+- R-Matrix Limited no longer adds hard-sphere scattering for elastic (J, L, s) sectors the
+  file does not declare: ENDF-102 includes only the terms the evaluator specified. A note
+  lists such sectors and what they would add. Of ENDF/B-VIII.1 and JEFF-4.0 only Fe-57 has
+  them; its elastic changes by up to 3.7 % (at an interference minimum near 183 keV), its
+  total by up to 3.3 %.
 - Negative neutron widths (Breit-Wigner, and Reich-Moore LRF=3 records) and a Breit-Wigner
   GT - GN - GG - GF negative beyond rounding are evaluated as stated, with a note counting
   them; they were refused. A negative capture or fission width is still refused. No

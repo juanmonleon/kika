@@ -474,8 +474,14 @@ The options of the format that change the result:
 - **Split sectors.** ENDF may write one $(J, \pi)$ as several spin groups (one per
   channel spin); kika merges them into one sector over the union of their channels, so
   that shared channels interfere and hard-sphere scattering is counted once.
-- **Missing sectors.** As for Reich-Moore, every $(\ell, J, s)$ allowed by an $\ell$ of
-  the elastic channels and absent from the file adds its hard-sphere term.
+- **Undeclared sectors add nothing.** ENDF-102 (2.4.19) says that in R-Matrix Limited
+  "all terms and only those terms specified by the evaluator" enter a calculation, so an
+  $(\ell, J, s)$ allowed by an elastic $\ell$ but absent from the file contributes no
+  hard-sphere scattering (Reich-Moore, which has no such statement, keeps them). A note
+  lists them with the hard-sphere cross-section they would add at the top of the range.
+  FUDGE also leaves them out; FRENDY completes $(\ell, s)$ within the $J^\pi$ the file
+  lists. On ENDF/B-VIII.1 and JEFF-4.0 only Fe-57 has such sectors (four, 0.036 b at
+  190 keV); its elastic moves by up to 3.7 % at an interference minimum near 183 keV.
 
 The Coulomb functions of an open channel ($\eta > 0$) are computed in double precision
 from Steed's continued fraction for $\rho H_\ell^{+\prime}/H_\ell^+$ (DLMF §33.8,
