@@ -69,34 +69,34 @@ class TMCReport:
         out: List[str] = []
         if self.samples_only_in_values:
             out.append(
-                f"{len(self.samples_only_in_values)} samples have values but no uncertainties "
-                f"and are left out ({_preview(self.samples_only_in_values)})."
+                f"{_count(self.samples_only_in_values, 'sample has', 'samples have')} values but no uncertainties "
+                f"and {_verb(self.samples_only_in_values, 'is', 'are')} left out ({_preview(self.samples_only_in_values)})."
             )
         if self.samples_only_in_sigmas:
             out.append(
-                f"{len(self.samples_only_in_sigmas)} samples have uncertainties but no values "
-                f"and are left out ({_preview(self.samples_only_in_sigmas)})."
+                f"{_count(self.samples_only_in_sigmas, 'sample has', 'samples have')} uncertainties but no values "
+                f"and {_verb(self.samples_only_in_sigmas, 'is', 'are')} left out ({_preview(self.samples_only_in_sigmas)})."
             )
         if self.unpaired_values:
             out.append(
-                f"{len(self.unpaired_values)} value columns have no uncertainty column; they are "
-                f"analysed without a statistical component ({_preview(self.unpaired_values)})."
+                f"{_count(self.unpaired_values, 'value column has', 'value columns have')} no uncertainty column; "
+                f"{_verb(self.unpaired_values, 'it is', 'they are')} analysed without a statistical component ({_preview(self.unpaired_values)})."
             )
         if self.unused_sigmas:
             out.append(
-                f"{len(self.unused_sigmas)} uncertainty columns match no value column "
+                f"{_count(self.unused_sigmas, 'uncertainty column matches', 'uncertainty columns match')} no value column "
                 f"({_preview(self.unused_sigmas)})."
             )
         if self.non_numeric:
-            out.append(f"{len(self.non_numeric)} non-numeric columns are ignored ({_preview(self.non_numeric)}).")
+            out.append(f"{_count(self.non_numeric, 'non-numeric column is', 'non-numeric columns are')} ignored ({_preview(self.non_numeric)}).")
         if self.empty_cells:
             worst = sorted(self.empty_cells.items(), key=lambda kv: -kv[1])
             out.append(
-                f"{len(self.empty_cells)} columns have empty or non-numeric cells; those samples are left "
+                f"{_count(self.empty_cells, 'column has', 'columns have')} empty or non-numeric cells; those samples are left "
                 f"out of that column only (most: {worst[0][0]}, {worst[0][1]} of {self.n_samples})."
             )
         if self.bins_missing:
-            out.append(f"{len(self.bins_missing)} columns are not in the bins table ({_preview(self.bins_missing)}).")
+            out.append(f"{_count(self.bins_missing, 'column is', 'columns are')} not in the bins table ({_preview(self.bins_missing)}).")
         if self.sigma_median is not None and self.sigma_median > 1.0:
             out.append(
                 f"The median relative uncertainty is {self.sigma_median:.3g}, above 1: "
@@ -450,6 +450,14 @@ def _coordinate(value) -> Union[float, str, None]:
         return None if np.isnan(value) else float(value)
     text = str(value).strip()
     return text or None
+
+
+def _count(items, singular: str, plural: str) -> str:
+    return f"{len(items)} {singular if len(items) == 1 else plural}"
+
+
+def _verb(items, singular: str, plural: str) -> str:
+    return singular if len(items) == 1 else plural
 
 
 def _preview(items: Sequence, n: int = 3) -> str:
