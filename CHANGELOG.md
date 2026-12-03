@@ -26,6 +26,10 @@
 
 ### Changed results
 
+- R-Matrix Limited channels without a computed shift (ENDF SHF=0) take S - B = 0, as ENDF-102
+  says BND is needed only with SHF=1; a declared BND was used before as L = -B + iP. No
+  evaluation of ENDF/B-VIII.1 or JEFF-4.0 has such a channel. The preparation notes the
+  ignored constant.
 - The `g4ndl` emitter of `perturbFromModel` writes each sample as the nuclide's elastic files
   for the base (`kika.g4ndl.write_overlay`) and no longer a whole library: about 2 s per sample
   instead of 15-30 s, no hard links (NTFS allows 1024 per file) and no same-volume requirement.

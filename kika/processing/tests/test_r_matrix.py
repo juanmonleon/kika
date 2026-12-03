@@ -106,6 +106,17 @@ def test_closed_channel_virtual_shift_is_not_discarded():
     assert abs(shifted[0]-removed[0])/shifted[0] > 1e-5
 
 
+def test_uncomputed_shift_ignores_boundary_constant():
+    declared,ctx = rml_model(shift='zero',boundary=.2)
+    zero,_ = rml_model(shift='zero',boundary=0.)
+    prepared = prepare_resonances(declared,ctx)
+    e = np.array([30.,99.9,100.,100.2,180.])
+    expected = prepare_resonances(zero,ctx).evaluate(e)
+    for mt,v in prepared.evaluate(e).items():np.testing.assert_array_equal(v,expected[mt])
+    assert all(c.boundary == 0. for c in prepared.regions[0].groups[0].channels)
+    assert any('S - B = 0' in n for n in prepared.preparation_notes)
+
+
 def effective_fission_model():
     model,ctx=rml_model(shift='zero')
     f=model.resolved[0].formalism;sg=f.spinGroups[0]

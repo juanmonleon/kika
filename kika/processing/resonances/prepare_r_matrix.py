@@ -248,6 +248,10 @@ def prepare_rml(region, resonances, context, notes):
                     if f.boundaryCondition == 'Given':raise ValueError('Given boundary requires a declared channel/global value')
                     boundary = 0.
             if not math.isfinite(boundary):raise ValueError('nonfinite boundary constant')
+            if shift == 'zero' and boundary != 0.:
+                # ENDF-102 2.2.1.6: BND is needed only with SHF=1; an uncomputed shift is S - B = 0.
+                notes.append(f'RML group {sg.label} channel {ch.label}: shift not computed, so S - B = 0; boundary {boundary:g} not used')
+                boundary = 0.
             identity = (ch.resonanceReaction,l,signed)
             # Effective fission/radiative exits are orthogonal channels whose
             # quantum numbers need not identify their deformation/radiative
