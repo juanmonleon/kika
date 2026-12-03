@@ -36,8 +36,9 @@ The rules every function in the package keeps:
   error, never a silent lin-lin. A log-y panel with an end at exactly 0 (and
   none below) is read as the limit of its own law, not refused: 0 inside the
   panel, with the jump at the non-zero end (``kika.algebra.laws.vanishing_panels``).
-  It is what NJOY's ``terp1`` gives, and JEFF-4.0 writes it (MT102 from 0 to 0
-  under the resolved range, and from 3.7e-4 b to 0 between 30 and 200 MeV).
+  NJOY's ``terp1`` gives the same except for log-lin with the first value 0.
+  JEFF-4.0 writes such panels (MT102 from 0 to 0 under the resolved range,
+  and from 3.7e-4 b to 0 between 30 and 200 MeV).
 * **A discontinuity is a repeated abscissa.** ``(x, y_left), (x, y_right)`` is
   a step, kept as such by every operation; nothing turns it into a ramp.
 * **Zero outside the domain**, unless the caller asks otherwise.
