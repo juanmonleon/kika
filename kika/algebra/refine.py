@@ -27,8 +27,8 @@ from typing import Callable, Optional
 
 import numpy as np
 
-from .evaluate import chord as chord_at, panel_value
-from .laws import HISTOGRAM, LINLIN, LOGLIN, LOGLOG, LOG_X, validate, vanishing_panels
+from .evaluate import chord as chord_at, chord_error, panel_value
+from .laws import HISTOGRAM, LINLIN, LINLOG, LOGLIN, LOGLOG, LOG_X, validate, vanishing_panels
 
 __all__ = ["RefinementError", "RefineResult", "refine", "refine_steps", "drive", "to_linlin",
            "LINEARIZATION_TOLERANCE", "PANEL_TEST_FRACTIONS"]
@@ -466,6 +466,105 @@ def refine_steps(x, y, exceeds: Callable, *,
     return result
 
 
+#: Most steps :func:`to_linlin` cuts one panel into.
+MAX_STEPS = 2 ** 22
+
+
+def _steps_estimate(x1, y1, x2, y2, law, tol):
+    """Leading-order step count of each panel, where a step's deviation is its width squared over 8."""
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        L = np.log(x2 / x1)
+        w = np.log(y2 / y1)
+        b = w / L
+        n = np.where(law == LOGLOG, L * np.sqrt(np.abs(b * (b - 1.0)) / (8.0 * tol)), 0.0)
+        n = np.where(law == LOGLIN, np.abs(w) / np.sqrt(8.0 * tol), n)
+        beta = np.abs(y2 - y1) / L
+        n = np.where(law == LINLOG, 2.0 * np.abs(np.sqrt(np.abs(y2)) - np.sqrt(np.abs(y1)))
+                     / np.sqrt(8.0 * tol * beta), n)
+    n = np.where(y1 == y2, 1.0, np.where(np.isfinite(n), np.ceil(n), MAX_STEPS))
+    return np.clip(n, 1, MAX_STEPS).astype(np.int64)
+
+
+def _step_positions(x1, y1, x2, y2, law, f):
+    """The abscissae at fractions *f* of each panel's own variable: ln x, x, or sqrt|y|."""
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        q = x1 + f * (x2 - x1)
+        q = np.where(law == LOGLOG, x1 * np.exp(f * np.log(x2 / x1)), q)
+        r1, r2 = np.sqrt(np.abs(y1)), np.sqrt(np.abs(y2))
+        sign = np.where(y1 != 0, np.sign(y1), np.sign(y2))
+        target = sign * (r1 + f * (r2 - r1)) ** 2
+        beta = (y2 - y1) / np.log(x2 / x1)
+        q = np.where(law == LINLOG, x1 * np.exp((target - y1) / beta), q)
+    return q
+
+
+def _subdivide(x1, y1, x2, y2, law, tol, snap):
+    """Added nodes of each panel: the fewest equal steps whose chords all pass chord_error at *tol*.
+
+    Returns the abscissae, their values and the panel of each, sorted by panel then abscissa.
+    """
+    m = x1.size
+
+    def nodes(idx, n):
+        reps = n - 1
+        owner = np.repeat(idx, reps)
+        k = np.arange(reps.sum()) - np.repeat(np.cumsum(reps) - reps, reps) + 1
+        q = _step_positions(x1[owner], y1[owner], x2[owner], y2[owner], law[owner],
+                            k / np.repeat(n, reps))
+        if snap is not None and q.size:
+            q = np.asarray(snap(q), dtype=float)
+        inside = (q > x1[owner]) & (q < x2[owner])
+        q, owner = q[inside], owner[inside]
+        order = np.lexsort((q, owner))
+        q, owner = q[order], owner[order]
+        new = np.ones(q.size, dtype=bool)
+        new[1:] = (q[1:] != q[:-1]) | (owner[1:] != owner[:-1])
+        q, owner = q[new], owner[new]
+        return q, panel_value(x1[owner], y1[owner], x2[owner], y2[owner], law[owner], q), owner
+
+    def worst(idx, n):
+        q, v, owner = nodes(idx, n)
+        count = np.bincount(owner, minlength=m)[idx]
+        size = count + 2
+        start = np.cumsum(size) - size
+        X, Y = np.empty(size.sum()), np.empty(size.sum())
+        X[start], Y[start] = x1[idx], y1[idx]
+        X[start + size - 1], Y[start + size - 1] = x2[idx], y2[idx]
+        at = np.repeat(start + 1, count) + np.arange(q.size) - np.repeat(np.cumsum(count) - count, count)
+        X[at], Y[at] = q, v
+        error = chord_error(X[:-1], Y[:-1], X[1:], Y[1:], np.repeat(law[idx], size)[:-1])
+        error[(start + size - 1)[:-1]] = 0.0
+        return np.maximum.reduceat(error, start), count
+
+    every = np.arange(m)
+    hi = _steps_estimate(x1, y1, x2, y2, law, tol)
+    lo = np.zeros(m, dtype=np.int64)
+    error, count = worst(every, hi)
+    failing = np.flatnonzero(error > tol)
+    while failing.size:
+        doubled = 2 * hi[failing]
+        if doubled.max() > MAX_STEPS:
+            raise RefinementError(f"a panel needs more than {MAX_STEPS} steps", "points")
+        e2, c2 = worst(failing, doubled)
+        stuck = c2 == count[failing]
+        grow = failing[~stuck]
+        lo[grow], hi[grow], count[grow] = hi[grow], doubled[~stuck], c2[~stuck]
+        lo[failing[stuck]] = hi[failing[stuck]] - 1
+        failing = grow[e2[~stuck] > tol]
+    # hi passes (or is stuck) and lo fails: the fewest passing count lies in (lo, hi].
+    # The estimate is usually the answer, so its neighbour is tried before bisecting.
+    open_ = np.flatnonzero(hi - lo > 1)
+    first = np.ones(m, dtype=bool)
+    while open_.size:
+        mid = np.where(first[open_] & (lo[open_] == 0), hi[open_] - 1, (lo[open_] + hi[open_]) // 2)
+        first[open_] = False
+        ok = worst(open_, mid)[0] <= tol
+        hi[open_[ok]] = mid[ok]
+        lo[open_[~ok]] = mid[~ok]
+        open_ = open_[hi[open_] - lo[open_] > 1]
+    return nodes(every, hi)
+
+
 def to_linlin(x, y, laws, tol: float = LINEARIZATION_TOLERANCE, *,
               snap: Optional[Callable] = None, max_passes: int = 40):
     """``(x, y)`` that, read lin-lin, reproduce the table's own laws to *tol*.
@@ -479,15 +578,22 @@ def to_linlin(x, y, laws, tol: float = LINEARIZATION_TOLERANCE, *,
     * **log-lin, log-log** panels with an end at 0 are 0 inside, with the jump
       at the other end (``kika.algebra.laws.vanishing_panels``): written as
       that step, exactly, by repeating the non-zero end's abscissa at 0.
-    * **lin-log, log-lin, log-log** panels are refined until the chord agrees
-      with the law to a relative *tol* at a quarter, a half and three quarters
-      of every panel, in ``ln x`` for the log-x laws. Each added point is valued
-      by the law of the panel it falls in, from that panel's original ends.
+    * **lin-log, log-lin, log-log** panels are cut into the fewest equal steps
+      (in ``ln x`` for log-log, in ``x`` for log-lin, in ``sqrt|y|`` for
+      lin-log) whose chords all pass :func:`~kika.algebra.chord_error` at
+      *tol*: the largest deviation from the law, relative to the law, in
+      closed form. For log-log and log-lin no placement needs fewer points.
+    * **lin-log** panels that change sign have no relative bound (the law and
+      the chord cross zero at different points). They are refined until the
+      chord agrees with the law to *tol*, relative to the larger of the two, at
+      a quarter, a half and three quarters of every panel in ``ln x``.
 
-    A panel stops splitting at a width of ten ulps; with *snap* (see
-    :func:`refine`) it also stops when every candidate snaps onto its own ends.
-    Both are limits of the representation, not of the method, and are
-    accepted.
+    Each added point is valued by the law of the panel it falls in, from that
+    panel's original ends, so the delivered deviation is *tol* plus one
+    rounding of those values. A panel that still fails when doubling its steps
+    adds no new abscissa (ten ulps for a sign-changing lin-log panel), or when
+    *snap* (see :func:`refine`) puts none inside it, is accepted: those are
+    limits of the representation, not of the method.
 
     Parameters
     ----------
@@ -499,7 +605,8 @@ def to_linlin(x, y, laws, tol: float = LINEARIZATION_TOLERANCE, *,
     snap : callable, optional
         As in :func:`refine`.
     max_passes : int
-        Pass budget of the refinement.
+        Pass budget of the refinement of the lin-log panels that change sign;
+        the other panels are cut in one go and use no passes.
 
     Returns
     -------
@@ -512,7 +619,8 @@ def to_linlin(x, y, laws, tol: float = LINEARIZATION_TOLERANCE, *,
     ValueError
         If the table is not valid (:func:`~kika.algebra.validate`).
     RefinementError
-        If the refinement needs more than *max_passes* passes.
+        If the refinement needs more than *max_passes* passes, or a panel more
+        than ``MAX_STEPS`` steps.
     """
     x, y, laws = validate(x, y, laws)
     if x.size < 2:
@@ -542,6 +650,20 @@ def to_linlin(x, y, laws, tol: float = LINEARIZATION_TOLERANCE, *,
     curved = (laws > LINLIN) & (np.diff(x) > 0)
     if not curved.any():
         return x.copy(), y.copy()
+    crossing = curved & (laws == LINLOG) & (y[:-1] * y[1:] < 0)
+    cut = np.flatnonzero(curved & ~crossing)
+    if cut.size:
+        added_x, added_y, owner = _subdivide(x[cut], y[cut], x[cut + 1], y[cut + 1], laws[cut], tol, snap)
+        owner = cut[owner]
+        rank = np.concatenate([2 * np.arange(x.size), 2 * owner + 1])
+        order = np.lexsort((np.concatenate([x, added_x]), rank))
+        laws = np.repeat(np.where(np.isin(np.arange(laws.size), cut), LINLIN, laws),
+                         np.bincount(owner, minlength=laws.size) + 1)
+        x = np.concatenate([x, added_x])[order]
+        y = np.concatenate([y, added_y])[order]
+    if not crossing.any():
+        return x.copy(), y.copy()
+    crossing = (laws == LINLOG) & (np.diff(x) > 0)
 
     def law_of(q, owner):
         return panel_value(x[owner], y[owner], x[owner + 1], y[owner + 1],
@@ -551,7 +673,7 @@ def to_linlin(x, y, laws, tol: float = LINEARIZATION_TOLERANCE, *,
         scale = np.maximum(np.maximum(np.abs(actual), np.abs(chord)), 1e-300)
         return np.abs(actual - chord) / scale / tol
 
-    res = refine(x, y, law_of, relative, active=curved, log_x=np.isin(laws, LOG_X),
+    res = refine(x, y, law_of, relative, active=crossing, log_x=np.isin(laws, LOG_X),
                  snap=snap, insert="worst", max_passes=max_passes,
                  min_width_ulps=10.0, unresolvable="accept")
     return res.x, res.y

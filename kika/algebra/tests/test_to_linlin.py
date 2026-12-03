@@ -131,6 +131,39 @@ def test_a_log_law_on_a_zero_is_its_limit_and_on_a_negative_is_refused():
         linearize_table([1.0, 10.0], [-1.0, 3.0], [(2, 5)])
 
 
+@pytest.mark.parametrize("tol", [1e-4, 1e-3])
+@pytest.mark.parametrize("ends", [(0.0, 4.0), (4.0, 0.0)])
+def test_a_lin_log_panel_ending_on_zero_meets_the_tolerance_next_to_the_zero(tol, ends):
+    """The deviation is largest at the zero itself, so it is sampled down to 1e-9 of a step."""
+    xs, ys = linearize_table([1.0, 1e4], list(ends), [(2, 3)], tol=tol)
+    t = np.r_[1e-9, 1e-6, np.linspace(0, 1, 101)[1:-1], 1 - 1e-6, 1 - 1e-9]
+    q = (xs[:-1, None] + np.diff(xs)[:, None] * t).ravel()
+    exact = (-ends[0] * np.log1p((q - 1e4) / 1e4) + ends[1] * np.log1p(q - 1.0)) / np.log(1e4)
+    assert np.max(np.abs(np.interp(q, xs, ys) - exact) / np.abs(exact)) <= tol
+
+
+@pytest.mark.parametrize("law, x, y", [(5, [1e-5, 2e7], [1e3, 3e-3]), (4, [0.0, 10.0], [1.0, 150.0]),
+                                       (3, [1.0, 1e4], [1.0, 5.0])])
+def test_the_step_count_is_the_fewest_that_passes(law, x, y):
+    from kika.algebra import chord_error
+    xs, ys = linearize_table(x, y, [(2, law)], tol=1e-4)
+    assert chord_error(xs[:-1], ys[:-1], xs[1:], ys[1:], law).max() <= 1e-4
+    if law != 3:
+        n = xs.size - 2
+        f = np.arange(n + 1) / n
+        fewer = x[0] * (x[1] / x[0]) ** f if law == 5 else x[0] + (x[1] - x[0]) * f
+        v = interpolate_1d(x, y, [(2, law)], fewer)
+        assert chord_error(fewer[:-1], v[:-1], fewer[1:], v[1:], law).max() > 1e-4
+
+
+def test_a_lin_log_panel_that_changes_sign_is_refined_through_its_zero():
+    xs, ys = linearize_table([1.0, 100.0], [-1.0, 3.0], [(2, 3)], tol=1e-3)
+    q = np.geomspace(1.0, 100.0, 20001)
+    exact = interpolate_1d([1.0, 100.0], [-1.0, 3.0], [(2, 3)], q)
+    error = np.abs(np.interp(q, xs, ys) - exact)
+    assert error.max() < 1e-2 and xs.size > 10
+
+
 def test_balanced_refinement_resolves_a_narrow_endpoint_feature_without_relaxing_budget():
     from kika.algebra import refine,RefinementError
     fractions=np.array([.1127016653792583,.5,.8872983346207417])

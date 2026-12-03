@@ -30,6 +30,14 @@
 
 ### Changed results
 
+- `kika.algebra.to_linlin` cuts each lin-log, log-lin and log-log panel into the fewest equal
+  steps (in ln x, x and sqrt|y|) whose chords pass `chord_error` at the tolerance, where it
+  refined on probes at a quarter, a half and three quarters of each panel. A lin-log panel
+  ending on a zero, as at a threshold, now meets the tolerance next to the zero: it reached
+  1.12 times it there, and 1.27 times on ENDF/B-VIII.1 data near a threshold. Fewer points are
+  added: 1/v at a relative 1e-4 takes 70.6 points per decade (97.6 before), and the lin-log,
+  log-lin and log-log sections of five ENDF/B-VIII.1 materials 26 % fewer. A lin-log panel that
+  changes sign keeps the probe refinement.
 - 0.0253 eV is a node of the reconstruction grid wherever the domain holds it, as in RECONR,
   so the value quoted most is not read off a chord. Evaluations that already have it as a
   knot (ENDF/B-VII.1 Mn-55 and ENDF/B-VIII.1 Fe-56, Fe-57, Cl-35 and W-183 were checked)
