@@ -1194,6 +1194,8 @@ def _raise_thresholds(curves,entries,graph,awr,suite=None):
     sometimes round it down, which leaves the reaction open a few ppm below
     the kinematic limit; ACER flags that as a threshold error. Values are kept,
     only abscissae move. Sums are rebuilt from their leaves, so they follow.
+    A move of more than 1e-5 of the threshold, or a nonzero value below it, is
+    more than rounding and is warned about.
     The moved energies are the seven-figure numbers RECONR writes, without
     ``sigfig``'s 1e-13 bias, so a written tape reloads onto the same segment
     boundaries. Returns ``{key: (old, new)}`` for the report.
@@ -1215,7 +1217,14 @@ def _raise_thresholds(curves,entries,graph,awr,suite=None):
         threshold=figures(-qi*(awr+1)/awr,+1)
         first=cs[0];x=list(first.x)
         if x[0]>=threshold:continue
-        old=x[0];x[0]=threshold;i=0
+        old=x[0]
+        below=[y for e,y in zip(first.x,first.y) if e<threshold]
+        if (threshold-old)/threshold>1e-5 or any(y!=0 for y in below):
+            import warnings
+            warnings.warn(f'{key.label} opens at {old:.9g} eV, below its kinematic threshold {threshold:.9g} eV '
+                          f'(by {(threshold-old)/threshold:.2g} relative, nonzero below it: {any(y!=0 for y in below)}); '
+                          'the first energy is raised to the threshold',RuntimeWarning,stacklevel=3)
+        x[0]=threshold;i=0
         while i+1<len(x) and x[i+1]<=x[i]:
             if i>=10:raise ValueError(f'ill-behaved threshold for {key.label}')
             x[i+1]=figures(x[i],+1);i+=1

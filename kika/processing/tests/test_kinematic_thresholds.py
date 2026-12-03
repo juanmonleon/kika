@@ -5,7 +5,10 @@ Evaluations round ``-Q (A+1)/A`` to seven figures and sometimes round it down
 moves the first energy to ``sigfig(thrx, 7, +1)`` and pushes up any point the
 move overtakes; ACER flags a table it did not fix as a threshold error.
 """
+import warnings
+
 import numpy as np
+import pytest
 from kika.nuclear_data.model import Reaction, ReactionId, CrossSection, OutputChannel, Q, XYs1d, Regions1d
 from kika.processing.resonances import NeutronContext, reconstruct_suite
 from kika.processing.resonances.probability_tables import sigfig as _sigfig
@@ -36,7 +39,9 @@ def _table(result, label):
 
 
 def test_a_table_below_the_kinematic_threshold_is_raised_to_reconr_s_value():
-    result = reconstruct_suite(_with("inelastic", 51, [500.0, 1000.0], [0.0, 1.0], THRESHOLD), NeutronContext(AWR, 0.0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        result = reconstruct_suite(_with("inelastic", 51, [500.0, 1000.0], [0.0, 1.0], THRESHOLD), NeutronContext(AWR, 0.0))
     raised = sigfig(THRESHOLD, 7, +1)
     assert result.report["raised_thresholds"] == {"inelastic": (500.0, raised)}
     x, y = _table(result, "inelastic")
@@ -47,7 +52,8 @@ def test_a_table_below_the_kinematic_threshold_is_raised_to_reconr_s_value():
 
 def test_points_the_move_overtakes_are_pushed_up_one_place_each():
     suite = _with("inelastic", 51, [499.9, 500.0001, 1000.0], [0.0, 0.25, 1.0], THRESHOLD)
-    result = reconstruct_suite(suite, NeutronContext(AWR, 0.0))
+    with pytest.warns(RuntimeWarning, match="below its kinematic threshold .* nonzero below it: True"):
+        result = reconstruct_suite(suite, NeutronContext(AWR, 0.0))
     first = sigfig(THRESHOLD, 7, +1)
     second = sigfig(first, 7, +1)
     assert result.report["raised_thresholds"]["inelastic"] == (499.9, first)

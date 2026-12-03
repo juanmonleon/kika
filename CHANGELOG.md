@@ -61,6 +61,9 @@
 
 ### Changed
 
+- A reaction table that opens below its kinematic threshold by more than 1e-5 of it, or with
+  a nonzero value below it, is warned about (`RuntimeWarning`) when the reconstruction raises
+  its first energy; the seven-figure rounding the rule exists for stays silent.
 - The resonance reconstruction warns (`RuntimeWarning`) when a sum the evaluation states differs
   from the sum of its parts by more than 1 % and 1e-3 b, the threshold at which the
   reconstruction report already flags it; the output still uses the sum of the parts.
