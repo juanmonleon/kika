@@ -164,8 +164,7 @@ def test_lrx_without_exit_l_needs_a_width_beyond_rounding():
     np.testing.assert_allclose(p.evaluate(e)[1],reference.evaluate(e)[1],rtol=1e-14)
     assert any('LRX=1' in note for note in p.preparation_notes)
     group.resonances[0].totalWidth*=1.01
-    with pytest.raises(UnsupportedResonanceError,match='exit L'):
-        prepared(m)
+    assert any('exit L not stated' in note for note in prepared(m).preparation_notes)
 
 
 @pytest.mark.parametrize('graph,message',[

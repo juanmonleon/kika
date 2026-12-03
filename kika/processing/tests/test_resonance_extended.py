@@ -68,7 +68,7 @@ def test_competition_against_complex_swave(approximation):
     assert result[51][1] == 0.
 
 
-def test_missing_exit_l_rejects_and_signed_bw_is_invariant():
+def test_missing_exit_l_takes_the_elastic_l_and_signed_bw_is_invariant():
     m = model()
     g = m.resolved[0].formalism.resonanceParameters.spinGroups[0]
     ctx = NeutronContext(56.,0.)
@@ -78,11 +78,14 @@ def test_missing_exit_l_rejects_and_signed_bw_is_invariant():
     for mt in baseline:
         np.testing.assert_array_equal(baseline[mt], signed[mt])
     g.competitiveChannel = CompetitiveChannel(Q=-20.)
-    # A real competitive width (GT above GN+GG+GF) needs the exit L ENDF does not give.
     r = g.resonances[0]
     r.totalWidth = 1.5 * (r.neutronWidth + r.captureWidth + r.fissionWidth)
-    with pytest.raises(UnsupportedResonanceError, match='exit L'):
-        prepare_resonances(m,ctx)
+    taken = prepare_resonances(m,ctx)
+    assert any('exit L not stated' in note for note in taken.preparation_notes)
+    g.competitiveChannel = CompetitiveChannel(Q=-20., L=g.L)
+    stated = prepare_resonances(m,ctx).evaluate([99.,100.,101.])
+    for mt, v in taken.evaluate([99.,100.,101.]).items():
+        np.testing.assert_array_equal(v, stated[mt])
 
 
 @pytest.mark.parametrize('l', [4,8,16,32,64])

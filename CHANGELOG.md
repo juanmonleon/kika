@@ -26,6 +26,10 @@
 
 ### Changed results
 
+- A Breit-Wigner competitive width (LRX=1) whose exit orbital momentum is not stated takes the
+  elastic one, as ENDF-102 (D.3.1, D.123) gives the competitive penetrability; the
+  preparation used to reject it. A `competitiveChannels` supplement still states it. No
+  evaluation of ENDF/B-VIII.1 or JEFF-4.0 has such a width beyond rounding.
 - R-Matrix Limited channels without a computed shift (ENDF SHF=0) take S - B = 0, as ENDF-102
   says BND is needed only with SHF=1; a declared BND was used before as L = -B + iP. No
   evaluation of ENDF/B-VIII.1 or JEFF-4.0 has such a channel. The preparation notes the

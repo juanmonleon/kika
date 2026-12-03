@@ -162,8 +162,8 @@ def prepare_resonances(resonances, context, *, conversion_report=None, allow_emp
         silently wrong: a dirty *conversion_report*; a mixture of isotopes;
         a formalism other than Breit-Wigner (single- or multi-level),
         Reich-Moore or neutral R-matrix; regions that overlap; energy or radius
-        units that are not eV and fm; competitive-channel data without a usable
-        exit L or region ownership; a resonance J incompatible with L and the
+        units that are not eV and fm; competitive-channel data with an unsupported
+        exit L or without region ownership; a resonance J incompatible with L and the
         target spin; a negative width; and the other cases its message names.
         (It is a ``ValueError``.)
     ValueError
@@ -295,13 +295,17 @@ def prepare_resonances(resonances, context, *, conversion_report=None, allow_emp
                 # LRX=1 whose GT-GN-GG-GF is rounding on every level (JEFF-4.0 Ni-59, QX=-1e-9,
                 # GX <= 3.3e-7 GT): the competitive reaction carries no width, so its exit L,
                 # which ENDF does not state, is not needed. Compare RECONR, which zeroes
-                # GX < 1e-5 GT level by level. A real competitive width still needs the exit L.
+                # GX < 1e-5 GT level by level.
                 notes.append(f"L={group.L}: LRX=1 but GT-GN-GG-GF is within rounding on all "
                              f"{len(group.resonances)} levels; no competitive width")
                 comp = None
             if comp is not None:
-                if (comp.L is None or not isinstance(comp.L, (int, np.integer)) or not 0 <= comp.L <= 64):
-                    raise UnsupportedResonanceError("competitive exit L is missing or unsupported")
+                if comp.L is None:
+                    # ENDF-102 D.3.1 and (D.123): the competitive penetrability is the elastic one, at its L.
+                    notes.append(f"L={group.L}: competitive exit L not stated; the elastic L={group.L} taken")
+                    comp = replace(comp, L=group.L)
+                if not isinstance(comp.L, (int, np.integer)) or not 0 <= comp.L <= 64:
+                    raise UnsupportedResonanceError("competitive exit L is unsupported")
                 if not math.isfinite(comp.Q):
                     raise ValueError("competitive Q must be finite [eV]")
                 if (not isinstance(comp.reactionMT, int) or not 3 <= comp.reactionMT <= 999

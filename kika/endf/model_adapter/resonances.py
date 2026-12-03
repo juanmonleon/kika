@@ -511,8 +511,8 @@ def _decodeBreitWigner(parameters, lrf: int, report: ConversionReport,
             report.warn(
                 f"MF2/151 LRF={lrf} L={block.l}: QX={block.apl_or_qx} LRX="
                 f"{block.lrx} describe a competitive neutron channel; Q and MT51 "
-                f"are modeled but ENDF supplies no exit L; processing requires "
-                f"an explicit competitiveChannels supplement"
+                f"are modeled but ENDF supplies no exit L; processing takes the "
+                f"elastic L unless a competitiveChannels supplement states it"
             )
 
     if fields is not None:

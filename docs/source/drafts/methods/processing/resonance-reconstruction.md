@@ -255,6 +255,10 @@ zero for $\ell = 0$).
   zeroes widths below $10^{-5}$ GT); a note says so. QX alone, without LRX=1, carries no
   competitive width: ENDF-6 gives it a meaning only with LRX=1, and NJOY reads it only
   then.
+- **The exit orbital momentum is the elastic one.** ENDF-6 does not state $\ell_x$, and
+  ENDF-102 (D.3.1 and (D.123)) gives the competitive penetrability as the elastic one, so
+  $\ell_x = \ell$ unless the model states it; a note says so. RECONR and FRENDY swap
+  $\ell = 0$ and 2 instead, a parity rule for U-238 that the format does not give.
 - **Competition already in MF 3 is not added twice.** ENDF puts the competitive
   cross-section of LRF=1, 2 in the MF 3 of its reaction (the ENDF reader assigns it to
   MT 51); the competitive width then enters $\Gamma_\lambda$ but its
