@@ -4,7 +4,7 @@ The inverse of refinement: given rows ``y[k, :]`` tabulated on one
 non-decreasing grid ``x`` and read lin-lin, drop grid points while every row,
 interpolated between the points kept, still reproduces **every** point it
 loses to ``|y_interp - y| <= rtol*|y| + atol``. ``rtol`` may be one value per
-point, the tolerance of a chord that starts there (NJOY tightens it below
+point, the tolerance of a chord that starts there (the processing chain tightens it below
 0.4999 eV by the left node: :mod:`kika.processing.tolerances`). The values at the points kept
 are never changed, so the thinned table is a subset of the original one.
 

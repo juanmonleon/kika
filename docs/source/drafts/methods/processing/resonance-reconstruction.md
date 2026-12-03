@@ -631,13 +631,16 @@ several isotopes in MF 2 (NIS > 1) is refused for the same reason.
   zeros of interference minima; `atol` (default $10^{-8}$ b) bounds the work there. Half
   of the budget is spent on tabulation so that rounding the energies to ENDF fields
   cannot, by itself, push a correct table out of tolerance. NJOY RECONR tests the
-  partials in turn against `err` (with `errmax` and a local criterion `errint` in b);
+  partials in turn against `err`, and accepts an interval up to `errmax` (by default
+  $10\,$`err`) when its contribution to the resonance integral is below `errint` (by
+  default `err`/20000 b), so its tolerance is not pointwise;
   FUDGE tests each node against the chord to its neighbours and inserts midpoints. Both
   spend the whole tolerance on the grid, so the ENDF rounding of the written file comes on
   top of it.
-- **Five times tighter below 0.4999 eV, as NJOY.** RECONR and BROADR divide their
-  tolerance by five below 0.4999 eV (`trange`), judged by the left node of each interval,
-  and kika does the same ({eq}`eq-resonance-reconstruction-thermal`) in the reconstruction,
+- **Five times tighter below 0.4999 eV, adapted from NJOY.** RECONR and BROADR divide their
+  tolerance by five below 0.4999 eV (`trange`), judged by the upper node of each interval.
+  kika judges by the lower node, which is stricter on the one interval that straddles
+  0.4999 eV, and applies the rule ({eq}`eq-resonance-reconstruction-thermal`) in the reconstruction,
   the Doppler table ({doc}`doppler-broadening`) and the thinning of the processing chain.
   The reason is the reaction rates: the thermal cross-sections of a $1/v$ absorber are
   convex in energy, so a chord at the full tolerance lies above the curve over the whole

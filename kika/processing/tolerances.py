@@ -1,9 +1,11 @@
 """The tolerances of the processing chain: NJOY's thermal rule, and how a heated
 table's error is shared between the stages that make it.
 
-**Thermal rule.** NJOY tightens RECONR's and BROADR's tolerances fivefold below
-0.4999 eV (``trange``; ``reconr.f90`` l. 2150 and 2390-2392, ``broadr.f90``
-l. 1408-1411), testing the left node of each interval. kika does the same in
+**Thermal rule** (adapted from NJOY2016; see ``NOTICE``). NJOY tightens RECONR's
+and BROADR's tolerances fivefold below 0.4999 eV (``trange``; ``reconr.f90``
+l. 2150 and 2390-2392, ``broadr.f90`` l. 1408-1411), testing the upper node of
+each interval. kika tests the lower node, which is stricter on the one interval
+that straddles 0.4999 eV, and applies the rule in
 every adaptive engine a cross section is tabulated or thinned with: the
 resonance reconstruction (:func:`kika.algebra.refine_steps`' ``scale``), the
 Doppler table (:mod:`kika.processing.doppler.table`) and the thinning

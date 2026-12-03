@@ -233,8 +233,9 @@ def vanishing_panels(y1, y2) -> np.ndarray:
     sends ``p`` to minus infinity, and with ``y1 -> 0`` to plus infinity: the
     law's limit is 0 everywhere inside the panel, with the jump at the end that
     is not 0 (both ends 0: the zero function). That is what every operation in
-    this package reads, exactly and in closed form -- and what NJOY's ``terp1``
-    returns -- rather than refusing the table or reading it lin-lin.
+    this package reads, exactly and in closed form, rather than refusing the
+    table or reading it lin-lin. (NJOY's ``terp1`` returns the same except for
+    log-lin with ``y1 = 0``, where it computes ``0 * inf``.)
     """
     y1, y2 = np.asarray(y1), np.asarray(y2)
     return (y1 >= 0) & (y2 >= 0) & ((y1 == 0) | (y2 == 0))

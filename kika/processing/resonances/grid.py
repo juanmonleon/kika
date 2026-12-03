@@ -506,7 +506,7 @@ def _group_tables(result,xs,bounds,panels,keys,spans,union,index,evaluations,opt
             value=constant[:,where[mt]][span_of_panel][on][:,None]
             samples[on,:,j]=value;nodes[on,:,j]=value
     linear=nodes[:,0,None,:]+(nodes[:,1]-nodes[:,0])[:,None,:]*fractions[:,:,None]
-    # NJOY's thermal rule, by each panel's left node, as the refinement applied it
+    # The thermal rule (kika.processing.tolerances), by each panel's left node, as the refinement applied it
     ratio=error_ratio(samples,linear,options)*thermalFactor(result.x[pos])[:,None,None]
     for j,mt in enumerate(late):
         r=ratio[:,:,len(union)+j]

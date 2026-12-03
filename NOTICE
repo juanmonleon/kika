@@ -35,7 +35,13 @@ changes. They are not the version of NJOY2016 available from LANL.
   boundaries (unrest in purr.f90), its unresolved-range energy grid (egridu, as
   rdf2un fills it) and sigfig (util.f90).
 - kika/processing/resonances/suite.py: RECONR's threshold rule (lunion in
-  reconr.f90).
+  reconr.f90), translated. kika applies it to the leaf reactions only and
+  rebuilds the sums from them.
+- kika/processing/tolerances.py: RECONR's and BROADR's thermal tightening
+  (trange = 0.4999 eV and the factor of five; lunion and resxs in reconr.f90,
+  broadr.f90), adapted: kika tests the lower node of each interval, where NJOY
+  tests the upper one. The reconstruction, the Doppler table and the thinning
+  take the rule from there.
 - kika/processing/heating.py: HEATR's damage energy for charged-particle
   absorption (capdam), its Lindhard partition (df) and its default displacement
   energies (heatr.f90).

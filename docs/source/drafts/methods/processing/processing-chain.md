@@ -213,8 +213,9 @@ over the destination; an existing file is never left half-written.
   shares add up to no more than $\varepsilon(E)$ is checked on a processed table (see
   *Validation*).
 - **NJOY's thermal rule, in every adaptive step.** NJOY divides the tolerances of RECONR
-  and BROADR by five below 0.4999 eV, judged at the left node of each interval
-  ({eq}`eq-processing-chain-thermal`). kika applies the same factor in the reconstruction,
+  and BROADR by five below 0.4999 eV, judged at the upper node of each interval. kika
+  judges at the lower node ({eq}`eq-processing-chain-thermal`), which is stricter on the
+  interval that straddles 0.4999 eV, and applies the same factor in the reconstruction,
   the Doppler table and the thinning: a $1/v$ cross-section is convex, so a lin-lin table
   of it lies above it everywhere between its points, and without the factor every thermal
   absorption rate would be biased high by up to the full tolerance.

@@ -237,7 +237,7 @@ def _adaptive(evaluate, seeds, options, budget, keys):
                 eta = np.maximum(np.abs(np.asarray(nodes_eta(nodes, grid, keys.index(k)))), 0.)
                 reference = np.minimum(np.abs(y[:-1]), np.abs(y[1:]))
                 available = options.table_share*(options.atol + options.rtol*np.maximum(reference-eta[:-1], 0.))
-                # NJOY's thermal rule (BROADR's errthn/5 below 0.4999 eV), by the left node
+                # The thermal rule (kika.processing.tolerances: BROADR's errthn/5 below 0.4999 eV), by the left node
                 ratio = predicted/available*thermalFactor(grid[:-1])
                 insert.append(ratio)
             ratio = np.max(np.vstack(insert), axis=0)

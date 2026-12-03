@@ -338,8 +338,9 @@ aggregate addition retains compensated `math.fsum` scaling.
   {eq}`eq-doppler-operator`: no gain in accuracy of the kernel over BROADR's is
   claimed, only that its error is stated.
 - **Five times tighter below 0.4999 eV.** BROADR divides `errthn` by five below
-  0.4999 eV, judged by the left node of each interval (`broadr.f90` l. 1408-1411), and
-  kika's table does the same; the reconstruction and the thinning of the processing
+  0.4999 eV, judged by the upper node of each interval (`broadr.f90` l. 1408-1411).
+  kika's table judges by the lower node, which is stricter on the interval that
+  straddles 0.4999 eV; the reconstruction and the thinning of the processing
   chain apply the same rule ({doc}`resonance-reconstruction`). A chord of a convex
   $1/v$ cross-section lies above the curve, so the full tolerance there biases thermal
   reaction rates upward by up to that tolerance; the factor is kept off the kernel
