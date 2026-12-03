@@ -33,6 +33,12 @@
 
 ### Changed results
 
+- The resonance reconstruction re-expresses a File 10 production table lin-lin as it tabulates
+  File 3: to half its relative tolerance, five times tighter below 0.4999 eV, where it took the
+  whole tolerance everywhere. A File 10 table no longer comes out looser than its reaction. Of
+  ENDF/B-VIII.1 only Ta-180m1 has such a table (log-log, above the thermal range: 467 points,
+  473 before); of JENDL-5, 70 isomer productions (Sc-44m1: 875 points, 528 before).
+  `kika.algebra.to_linlin` takes the same `scale` as `refine_steps` for that.
 - `kika.algebra.to_linlin` cuts each lin-log, log-lin and log-log panel into the fewest equal
   steps (in ln x, x and sqrt|y|) whose chords pass `chord_error` at the tolerance, where it
   refined on probes at a quarter, a half and three quarters of each panel. A lin-log panel

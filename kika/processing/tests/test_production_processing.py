@@ -123,8 +123,12 @@ def test_an_mf10_table_is_linearised_as_reconr_does(reconstructed):
     assert all(r.interpolation == Interpolation.linlin for r in regions)
     # A table needs no resonances, so it is read at eval as the file states it.
     reconstructed.production_cross_section(production)
-    probe = np.geomspace(2.0e-5, 1.0e7, 400)
-    np.testing.assert_allclose(processed.evaluate(probe), evaluated.evaluate(probe), rtol=1.1e-3)
+    # As File 3 is tabulated: half the rtol (1e-3), five times tighter below 0.4999 eV.
+    probe = np.geomspace(2.0e-5, 1.0e7, 20000)
+    exact = evaluated.evaluate(probe)
+    error = np.abs(processed.evaluate(probe) - exact) / exact
+    assert error[probe < 0.4999].max() <= 1e-4
+    assert error.max() <= 5e-4
 
 
 def test_process_endf_reconstructs_a_tape_with_productions(spliced):

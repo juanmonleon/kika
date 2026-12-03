@@ -498,7 +498,7 @@ def _step_positions(x1, y1, x2, y2, law, f):
     return q
 
 
-def _subdivide(x1, y1, x2, y2, law, tol, snap):
+def _subdivide(x1, y1, x2, y2, law, tol, snap, scale=None):
     """Added nodes of each panel: the fewest equal steps whose chords all pass chord_error at *tol*.
 
     Returns the abscissae, their values and the panel of each, sorted by panel then abscissa.
@@ -533,11 +533,14 @@ def _subdivide(x1, y1, x2, y2, law, tol, snap):
         at = np.repeat(start + 1, count) + np.arange(q.size) - np.repeat(np.cumsum(count) - count, count)
         X[at], Y[at] = q, v
         error = chord_error(X[:-1], Y[:-1], X[1:], Y[1:], np.repeat(law[idx], size)[:-1])
+        if scale is not None:
+            error = error * np.asarray(scale(X[:-1]), dtype=float)
         error[(start + size - 1)[:-1]] = 0.0
         return np.maximum.reduceat(error, start), count
 
     every = np.arange(m)
-    hi = _steps_estimate(x1, y1, x2, y2, law, tol)
+    hi = _steps_estimate(x1, y1, x2, y2, law,
+                         tol if scale is None else tol / np.asarray(scale(x1), dtype=float))
     lo = np.zeros(m, dtype=np.int64)
     error, count = worst(every, hi)
     failing = np.flatnonzero(error > tol)
@@ -566,7 +569,8 @@ def _subdivide(x1, y1, x2, y2, law, tol, snap):
 
 
 def to_linlin(x, y, laws, tol: float = LINEARIZATION_TOLERANCE, *,
-              snap: Optional[Callable] = None, max_passes: int = 40):
+              snap: Optional[Callable] = None, max_passes: int = 40,
+              scale: Optional[Callable] = None):
     """``(x, y)`` that, read lin-lin, reproduce the table's own laws to *tol*.
 
     Every original point is kept with its value untouched; points are only
@@ -604,6 +608,10 @@ def to_linlin(x, y, laws, tol: float = LINEARIZATION_TOLERANCE, *,
         Relative tolerance of the chord against the law.
     snap : callable, optional
         As in :func:`refine`.
+    scale : callable, optional
+        ``scale(x1)`` multiplies the deviation of each step by a factor of its
+        left abscissa, as in :func:`refine_steps`: *tol* divided by it is the
+        tolerance there.
     max_passes : int
         Pass budget of the refinement of the lin-log panels that change sign;
         the other panels are cut in one go and use no passes.
@@ -653,7 +661,7 @@ def to_linlin(x, y, laws, tol: float = LINEARIZATION_TOLERANCE, *,
     crossing = curved & (laws == LINLOG) & (y[:-1] * y[1:] < 0)
     cut = np.flatnonzero(curved & ~crossing)
     if cut.size:
-        added_x, added_y, owner = _subdivide(x[cut], y[cut], x[cut + 1], y[cut + 1], laws[cut], tol, snap)
+        added_x, added_y, owner = _subdivide(x[cut], y[cut], x[cut + 1], y[cut + 1], laws[cut], tol, snap, scale)
         owner = cut[owner]
         rank = np.concatenate([2 * np.arange(x.size), 2 * owner + 1])
         order = np.lexsort((np.concatenate([x, added_x]), rank))
@@ -673,7 +681,8 @@ def to_linlin(x, y, laws, tol: float = LINEARIZATION_TOLERANCE, *,
         scale = np.maximum(np.maximum(np.abs(actual), np.abs(chord)), 1e-300)
         return np.abs(actual - chord) / scale / tol
 
-    res = refine(x, y, law_of, relative, active=crossing, log_x=np.isin(laws, LOG_X),
-                 snap=snap, insert="worst", max_passes=max_passes,
-                 min_width_ulps=10.0, unresolvable="accept")
+    res = drive(refine_steps(x, y, relative, active=crossing, log_x=np.isin(laws, LOG_X),
+                             snap=snap, insert="worst", max_passes=max_passes,
+                             min_width_ulps=10.0, unresolvable="accept", scale=scale),
+                lambda request: law_of(*request))
     return res.x, res.y

@@ -13,7 +13,8 @@ the new label instead, after the reactions have theirs:
 * a table (MF10) is its own curve, to which MF2 adds nothing. RECONR processes
   MF10 by linearising it (``reconr.f90``: "process mf3, mf10, mf12, mf13 and
   mf23 only") and BROADR leaves it as it is, so the reconstruction re-expresses
-  it lin-lin to the reconstruction's tolerance and Doppler broadening copies it.
+  it lin-lin as it tabulates File 3 (half its relative tolerance, five times
+  tighter below 0.4999 eV) and Doppler broadening copies it.
 """
 from __future__ import annotations
 
@@ -26,9 +27,11 @@ __all__ = ["production_forms", "publish_production_forms"]
 
 
 def _linlin(form, label: str, tolerance: float):
-    """*form* read lin-lin to *tolerance*: copied when it already is, refined when not."""
+    """*form* read lin-lin to half *tolerance* with the thermal rule: copied when it already is, refined when not."""
     from kika.algebra import LINLIN, interval_laws, split_at_discontinuities, to_linlin
     from kika.nuclear_data.model import Interpolation, Regions1d, XYs1d, crossSectionAxes
+
+    from .tolerances import thermalFactor
 
     regions = form.function1ds if isinstance(form, Regions1d) else [form]
     if all(r.interpolation == Interpolation.linlin for r in regions):
@@ -36,7 +39,7 @@ def _linlin(form, label: str, tolerance: float):
     else:
         whole = form if isinstance(form, Regions1d) else Regions1d(function1ds=[form])
         x, y, pairs = whole.toEndfRegions()
-        lx, ly = to_linlin(x, y, interval_laws(len(x), pairs), tol=tolerance)
+        lx, ly = to_linlin(x, y, interval_laws(len(x), pairs), tol=0.5 * tolerance, scale=thermalFactor)
         pieces = split_at_discontinuities(np.asarray(lx, float), np.asarray(ly, float),
                                           np.full(max(len(lx) - 1, 0), LINLIN))
         curves = [XYs1d(xs=px, ys=py) for px, py, _ in pieces]
@@ -55,8 +58,9 @@ def production_forms(suite, source_label: str, label: str, new_forms: Mapping,
 
     *new_forms* maps the reconstruction's or broadening's ``ReactionKey`` to the
     form it made, which is what a reference now points at. *linearise_to* is the
-    relative tolerance a non-lin-lin MF10 table is re-expressed to; ``None``
-    copies it. Raises, naming the production, before anything is published.
+    processing's relative tolerance; a non-lin-lin MF10 table is re-expressed
+    lin-lin to half of it, five times tighter below 0.4999 eV, as the
+    reconstruction tabulates File 3. ``None`` copies it. Raises, naming the production, before anything is published.
     """
     from kika.nuclear_data.model import isRadionuclideProduction
     from kika.nuclear_data.model.cross_section_forms import Reference, crossSectionFormTag
