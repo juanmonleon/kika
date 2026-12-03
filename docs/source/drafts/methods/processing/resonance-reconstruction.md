@@ -631,7 +631,11 @@ several isotopes in MF 2 (NIS > 1) is refused for the same reason.
 ## Conventions and choices
 
 - **The tolerance is mixed, and split in two.** A relative tolerance alone fails at the
-  zeros of interference minima; `atol` (default $10^{-8}$ b) bounds the work there. Half
+  zeros of interference minima; `atol` (default $10^{-8}$ b) bounds the work there. Below
+  `atol`/`rtol` ($10^{-5}$ b with the defaults) the absolute part dominates, so a
+  cross-section of $7\cdot10^{-8}$ b may be 5 % off and still pass. The defaults are
+  kika's fixed configuration; `rtol` and `atol` stay options so that a run can be compared
+  with another code at its tolerance, and the report states the tolerance delivered. Half
   of the budget is spent on tabulation so that rounding the energies to ENDF fields
   cannot, by itself, push a correct table out of tolerance. NJOY RECONR tests the
   partials in turn against `err`, and accepts an interval up to `errmax` (by default

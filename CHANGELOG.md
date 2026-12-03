@@ -61,6 +61,8 @@
 
 ### Changed
 
+- The reconstruction report states the tolerance it delivered and where the absolute part
+  takes over (below `atol`/`rtol`, 1e-5 b with the defaults).
 - A reaction table that opens below its kinematic threshold by more than 1e-5 of it, or with
   a nonzero value below it, is warned about (`RuntimeWarning`) when the reconstruction raises
   its first energy; the seven-figure rounding the rule exists for stays silent.

@@ -676,6 +676,10 @@ def _steps(d):
         steps.append("No resonance parameters: the evaluation's tables are used as they are.")
     steps.append(f"Built one energy grid of {_count(d['points']['tabulated'])} points shared by every reaction, "
                  "refined until linear interpolation reproduces every cross section within half the tolerance.")
+    tol = _tolerance(d)
+    steps.append(f"The tolerance is {_tolerance_text(d)}: below {_g(tol['atol'] / tol['rtol'])} b the absolute part "
+                 f"dominates, so a cross section that small is reproduced to {_g(tol['atol'])} b, not to "
+                 f"{_rel(tol['rtol'])} of its value.")
     if d["sums"]["graph"]:
         steps.append("Rebuilt every total from its parts (" + "; ".join(
             f"{g['name']} = {g['parts_text']}" for g in d["sums"]["graph"][:2])
