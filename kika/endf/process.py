@@ -21,7 +21,8 @@ Failure contract. ``read``, ``decode`` and ``reconstruct`` raise exactly as
 ``reconstruct_endf`` does (``UnsupportedResonanceError`` /
 ``ReconstructionConvergenceError``, ``category`` in
 ``kika.processing.REJECTION_CATEGORIES``): without the 0 K cross sections there
-is nothing to show. The later stages never raise: a stage the material does
+is nothing to show. The later stages raise only when a worker process dies
+(a fault of the run, not of the material): a stage the material does
 not admit is ``rejected`` with a category of
 :data:`PROCESSING_REJECTION_CATEGORIES`, one that does not apply is
 ``skipped``, and every earlier result is kept.
@@ -320,8 +321,8 @@ def _engine_category(error):
     return "doppler-failed", engine
 
 
-def _describe(error) -> str:
-    """The error for a stage's summary; a dead worker pool says the likely cause.
+def _raise_run_fault(error):
+    """Raise a dead worker pool: a fault of the caller's run, never a rejection of the material.
 
     Where processes are spawned (Windows, macOS) every worker imports the
     caller's main script again. A script that starts the run at module level,
@@ -330,11 +331,11 @@ def _describe(error) -> str:
     """
     from concurrent.futures.process import BrokenProcessPool
     if isinstance(error, BrokenProcessPool):
-        return (f"{error} A worker process stopped before doing any work. Where processes are "
-                f"spawned (Windows, macOS) this is what happens when the calling script starts "
-                f"the run without an `if __name__ == \"__main__\":` guard; add the guard, or "
-                f"run in one process with ProcessingPlan(workers=1)")
-    return str(error)
+        raise RuntimeError(
+            f"{error} A worker process stopped before doing any work. Where processes are "
+            f"spawned (Windows, macOS) this is what happens when the calling script starts "
+            f"the run without an `if __name__ == \"__main__\":` guard; add the guard, or "
+            f"run in one process with ProcessingPlan(workers=1)") from error
 
 
 def _ranges(evaluation):
@@ -1676,7 +1677,7 @@ def _negative_heating(grid, kerma, sigma, result, gap=1.5, causes=2):
 
 
 def _heating(run, plan, report):
-    """``(StageReport, {T: {301: (E, h), 444: (E, d)}})``; never raises.
+    """``(StageReport, {T: {301: (E, h), 444: (E, d)}})``; raises only a dead worker pool.
 
     The product distributions come from the OpenMC processing
     (:func:`kika.hdf5.processing.processSuite`, the slow part), reusing this
@@ -1723,12 +1724,13 @@ def _heating(run, plan, report):
             notes = result.notes
             report("heating", 0.5 + 0.5 * (i + 1) / len(temps))
     except Exception as error:
+        _raise_run_fault(error)
         category = getattr(error, "category", None)
         if category not in PROCESSING_REJECTION_CATEGORIES or not str(category).startswith("heating"):
             category = "heating-unsupported" if isinstance(error, UnsupportedResonanceError) else "heating-failed"
         details["error"] = "".join(traceback.format_exception_only(type(error), error)).strip()
         return StageReport("heating", "rejected", time.perf_counter() - t0, category,
-                           f"{PROCESSING_REJECTION_CATEGORIES[category]} ({_describe(error)})", details), {}
+                           f"{PROCESSING_REJECTION_CATEGORIES[category]} ({error})", details), {}
     details["notes"] = list(notes)
     details["n_points"] = {T: int(len(t[301][0])) for T, t in tables.items()}
     if negative:
@@ -1770,7 +1772,7 @@ def _working_suite(rec, suite=None):
 
 
 def _broaden(rec, plan, report):
-    """``(StageReport, {T: tables}, thnmax, work, raw)``; never raises. ``work`` is
+    """``(StageReport, {T: tables}, thnmax, work, raw)``; raises only a dead worker pool. ``work`` is
     the suite with its 0 K forms and ``raw`` the broadened forms
     (``{T: (forms, ceiling)}``), both ``None`` on a rejection."""
     from kika.hdf5 import processing as hp
@@ -1798,9 +1800,10 @@ def _broaden(rec, plan, report):
             heated[T] = _heated_tables(work, label, forms, hi, plan.thinning)
         thnmax = float(broadened[temps[0]][1])
     except Exception as error:
+        _raise_run_fault(error)
         category, engine = _engine_category(error)
         return StageReport("broaden", "rejected", time.perf_counter() - t0, category,
-                           f"{PROCESSING_REJECTION_CATEGORIES[category]} ({_describe(error)})",
+                           f"{PROCESSING_REJECTION_CATEGORIES[category]} ({error})",
                            dict(temperatures=list(temps), thnmax_eV=thnmax, engine_category=engine,
                                 error="".join(traceback.format_exception_only(type(error), error)).strip())), \
             {}, thnmax, None, None
@@ -1822,7 +1825,7 @@ def _broaden(rec, plan, report):
 
 
 def _urr(rec, plan, unresolved, report, work=None, broadened=None):
-    """``(StageReport, {T: ProbabilityTables})``; never raises. ``work`` and ``broadened``
+    """``(StageReport, {T: ProbabilityTables})``; raises only a dead worker pool. ``work`` and ``broadened``
     are the broadening stage's, ``None`` when it did not run."""
     if not plan.urr:
         return StageReport("urr", "skipped", summary="not requested"), {}
@@ -1847,10 +1850,11 @@ def _urr(rec, plan, unresolved, report, work=None, broadened=None):
                              options=options,
                              transportXS=urrTransportXS(work, broadened, plan.temperatures))
     except Exception as error:
+        _raise_run_fault(error)
         category = "urr-unsupported" if isinstance(error, UnsupportedResonanceError) else "urr-failed"
         details["error"] = "".join(traceback.format_exception_only(type(error), error)).strip()
         return StageReport("urr", "rejected", time.perf_counter() - t0, category,
-                           f"{PROCESSING_REJECTION_CATEGORIES[category]} ({_describe(error)})", details), {}
+                           f"{PROCESSING_REJECTION_CATEGORIES[category]} ({error})", details), {}
     report("urr", 1.0)
     ne = len(next(iter(tables.values())).energies)
     details["n_energies"] = ne
@@ -2099,7 +2103,8 @@ def process_endf(path, plan: ProcessingPlan | None = None, progress: Progress | 
     the ``write_*`` methods of the result.
 
     ``read``, ``decode`` and ``reconstruct`` raise: without the 0 K cross
-    sections there is nothing to show. The later stages never raise. A stage
+    sections there is nothing to show. The later stages raise only when one of
+    their worker processes dies, a fault of the run. A stage
     the material does not admit is recorded as ``rejected``, with a category of
     ``PROCESSING_REJECTION_CATEGORIES`` in ``kika.endf.process``; a stage
     that does not apply, or that the plan did not ask for, is ``skipped``; and
@@ -2140,7 +2145,8 @@ def process_endf(path, plan: ProcessingPlan | None = None, progress: Progress | 
         If the reconstruction exhausts its point or iteration budget or fails
         its verification; same ``category`` convention.
     RuntimeError
-        If called while a worker process is importing the caller's main script
+        If a worker process of the broadening, URR or heating stage dies, or if
+        called while a worker process is importing the caller's main script
         (start the run under ``if __name__ == "__main__":``, or use
         ``ProcessingPlan(workers=1)``).
     """
@@ -2158,7 +2164,7 @@ def _start(plan, progress):
         # A spawned worker is importing the caller's main script, and the
         # script starts a run at module level. Running it here would redo the
         # whole processing in every worker; stop at once, so the parent's pool
-        # breaks and its stage says why (_describe).
+        # breaks and the parent raises saying why (_raise_run_fault).
         raise RuntimeError(
             "process_endf/process_gnds was called while a worker process was importing the "
             "main script: start the run under `if __name__ == \"__main__\":`, or use "
