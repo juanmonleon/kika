@@ -5,8 +5,8 @@
  * that fraction at rho and ln(P) from the Wronskian with F's power series;
  * where that is not well conditioned, the fraction at turning+8 and the
  * scaled Riccati transport to rho, with the DOP853 tableau, error norm, step
- * control and initial step of scipy.integrate.solve_ivp (the coefficients
- * are passed in). The regular continued fraction at rho gives the phase.
+ * control and initial step of scipy.integrate.solve_ivp, translated (see
+ * NOTICE; the coefficients are passed in). The regular continued fraction at rho gives the phase.
  * Below rho=0.25 with eta*rho>2, the fraction and the Wronskian while the
  * fraction converges within SMALL_RADIUS_FRACTION_ITERATIONS; nearer the
  * threshold, the Laplace integral of coulomb._outgoing_laplace by the same
@@ -70,7 +70,7 @@ static cx cx_div(cx a,cx b){
     return cx_make(NAN,NAN);
 }
 
-/* coulomb._outgoing: rho*H'/H of the outgoing wave, modified Lentz. */
+/* coulomb._outgoing: H'/H of the outgoing wave, modified Lentz. */
 static int outgoing(int l,double eta,double rho,int limit,cx *out){
     cx a=cx_make(l+1,eta),b=cx_make(-l,eta);
     cx f=cx_make(0.,1.-eta/rho);
@@ -101,7 +101,7 @@ static int outgoing(int l,double eta,double rho,int limit,cx *out){
     return 0;
 }
 
-/* coulomb._regular: rho*F'/F, the same fraction in real arithmetic. */
+/* coulomb._regular: F'/F, the same fraction in real arithmetic. */
 static int regular(int l,double eta,double rho,double *out){
     int first=l+1;
     double f=first/rho+eta/first;

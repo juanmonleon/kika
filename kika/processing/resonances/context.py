@@ -67,5 +67,5 @@ class NeutronContext:
 
     @property
     def mass_channel_radius_fm(self):
-        """ENDF-102 D.0, using target mass in atomic mass units."""
+        """ENDF-102 (D.14) with its note 1: the target mass in atomic mass units, not AWRI."""
         return 1.23 * (self.neutron_mass_amu * self.atomic_weight_ratio)**(1/3) + 0.8

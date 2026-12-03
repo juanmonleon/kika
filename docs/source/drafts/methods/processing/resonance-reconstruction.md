@@ -500,7 +500,8 @@ where $\rho$ lies:
 - **Where it is not**, the fraction is evaluated at $\max(\rho, \rho_\text{turn} + 8)$,
   with $\rho_\text{turn} = \eta + \sqrt{\eta^2 + \ell(\ell+1)}$, and the Riccati
   equations of $S$ and $\ln P$ are integrated inward to $\rho$ in $\ln\rho$ (an
-  eighth-order Dormand-Prince scheme, relative tolerance $2\cdot10^{-12}$),
+  eighth-order Dormand-Prince scheme with the step control of SciPy's `solve_ivp`,
+  relative tolerance $2\cdot10^{-12}$),
 
   $$
   \frac{dS}{d\ln\rho} = S - \rho^2 + 2\eta\rho + \ell(\ell+1) - S^2 + P^2,\qquad

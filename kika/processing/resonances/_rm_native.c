@@ -488,7 +488,8 @@ static double urr_integrand(double s,void *context) {
  * Humlicek's W4 needs all three in every call: they were most of a URR
  * ladder. kexp is _doppler_native.c's (Cody-Waite + degree-13 Taylor,
  * <= 0.7 ulp); ksincos reduces by pi/2 with fdlibm's two-term split and uses
- * fdlibm's __kernel_sin/__kernel_cos polynomials (<= 1 ulp on |r| <= pi/4).
+ * fdlibm's __kernel_sin/__kernel_cos polynomials (<= 1 ulp on |r| <= pi/4;
+ * see NOTICE).
  * Both are checked in tests/test_probability_tables.py; W4 itself is good to
  * ~1e-4, so they change nothing it states. */
 static double kexp(double x) {

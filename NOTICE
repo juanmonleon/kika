@@ -227,3 +227,67 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
 ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+SciPy
+-----
+
+Source: https://github.com/scipy/scipy (version 1.15.2)
+
+- kika/processing/resonances/_coulomb_native.c: the step control of
+  scipy.integrate.solve_ivp's DOP853 method (select_initial_step in
+  _ivp/common.py; rk_step, RungeKutta._step_impl and DOP853._estimate_error_norm
+  in _ivp/rk.py), translated into C for two components, without dense output or
+  events. The Butcher tableau is read from SciPy at run time.
+
+Copyright (c) 2001-2002 Enthought, Inc. 2003-2024, SciPy Developers.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above
+   copyright notice, this list of conditions and the following
+   disclaimer in the documentation and/or other materials provided
+   with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived
+   from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+fdlibm
+------
+
+Source: https://www.netlib.org/fdlibm/ (Sun Microsystems)
+
+- kika/processing/resonances/_rm_native.c (ksincos): the argument reduction
+  by pi/2 (invpio2 and the two-term split pio2_1, pio2_1t of e_rem_pio2.c) and
+  the polynomial coefficients of __kernel_sin and __kernel_cos (k_sin.c,
+  k_cos.c), adapted: no reduction for |x| >= 1e5 and no correction term of
+  __kernel_cos.
+- kika/processing/doppler/_doppler_native.c and
+  kika/processing/resonances/_rm_native.c (kexp): the two-term split of ln 2
+  (ln2_hi, ln2_lo of e_exp.c) in a Cody-Waite reduction; the polynomial is
+  kika's.
+
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunPro, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.

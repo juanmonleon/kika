@@ -33,7 +33,7 @@ class ExternalFunction:
             return (t['constantExternalR']+t['linearExternalR']*e+t['quadraticExternalR']*e**2
                     -t['linearLogarithmicCoefficient']*(up-down)
                     -(t['constantLogarithmicCoefficient']+t['linearLogarithmicCoefficient']*e)*np.log((up-e)/(e-down)))
-        # ENDF D.1.7.5-3 uses inverse hyperbolic tangent, not ordinary arctangent.
+        # ENDF-102 (D.78) uses the inverse hyperbolic tangent, not the arctangent.
         u = (2*e-up-down)/(up-down)
         return (t['constantExternalR']+2*t['poleStrength']*np.arctanh(u)
                 +1j*t['averageRadiationWidth']/(up-down)/(1-u*u))

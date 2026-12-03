@@ -294,8 +294,8 @@ def prepare_resonances(resonances, context, *, conversion_report=None, allow_emp
                                  rel_tol=5e-6, abs_tol=1e-12) for r in group.resonances):
                 # LRX=1 whose GT-GN-GG-GF is rounding on every level (JEFF-4.0 Ni-59, QX=-1e-9,
                 # GX <= 3.3e-7 GT): the competitive reaction carries no width, so its exit L,
-                # which ENDF does not state, is not needed. RECONR zeroes the same widths
-                # (gxmin = 1e-5 GT). A real competitive width still needs the exit L.
+                # which ENDF does not state, is not needed. Compare RECONR, which zeroes
+                # GX < 1e-5 GT level by level. A real competitive width still needs the exit L.
                 notes.append(f"L={group.L}: LRX=1 but GT-GN-GG-GF is within rounding on all "
                              f"{len(group.resonances)} levels; no competitive width")
                 comp = None
