@@ -273,7 +273,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 fdlibm
 ------
 
-Source: https://www.netlib.org/fdlibm/ (Sun Microsystems)
+Source: https://netlib.org/fdlibm/ (k_sin.c 1.3, k_cos.c 1.3, e_rem_pio2.c 1.4,
+e_exp.c 1.6)
 
 - kika/processing/resonances/_rm_native.c (ksincos): the argument reduction
   by pi/2 (invpio2 and the two-term split pio2_1, pio2_1t of e_rem_pio2.c) and
@@ -285,9 +286,19 @@ Source: https://www.netlib.org/fdlibm/ (Sun Microsystems)
   (ln2_hi, ln2_lo of e_exp.c) in a Cody-Waite reduction; the polynomial is
   kika's.
 
+k_sin.c, k_cos.c and e_rem_pio2.c:
+
 Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
 
-Developed at SunPro, a Sun Microsystems, Inc. business.
+Developed at SunSoft, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+
+e_exp.c:
+
+Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.
+
 Permission to use, copy, modify, and distribute this
 software is freely granted, provided that this notice
 is preserved.
