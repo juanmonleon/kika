@@ -23,6 +23,9 @@
 - `kika.algebra` gains the pieces the reconstruction grid used privately: `chord`,
   `mixed_error_ratio`, `GAUSS3_FRACTIONS` and `GAUSS3_WEIGHTS`, `compress_and_join_flat` and
   `join_continuous_pieces`.
+- `kika.algebra.chord_error`: the largest relative deviation of the lin-lin chord from each
+  interpolation law over a panel, in closed form (exact for laws 1, 2, 4 and 5 and for a law-3
+  panel with an end at zero; an upper bound for other law-3 panels).
 
 ### Changed results
 

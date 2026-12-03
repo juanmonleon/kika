@@ -59,7 +59,7 @@ data).
 from .laws import (HISTOGRAM, LINLIN, LINLOG, LOGLIN, LOGLOG, LAWS, METHODS,
                    interval_laws, laws_on_refinement, method_laws,
                    pairs_from_laws, validate)
-from .evaluate import (chord, evaluate, interpolate_between, left_limit, right_limit,
+from .evaluate import (chord, chord_error, evaluate, interpolate_between, left_limit, right_limit,
                        sample_on_union)
 from .grid import (compress_and_join_flat, compress_flat, compress_flat_pieces, discontinuities,
                    join_continuous_pieces, join_pieces, split_at_discontinuities, union)
@@ -79,7 +79,7 @@ from .gaussian_update import LinearUpdate, linear_update
 __all__ = [
     "HISTOGRAM", "LINLIN", "LINLOG", "LOGLIN", "LOGLOG", "LAWS", "METHODS",
     "interval_laws", "laws_on_refinement", "method_laws", "pairs_from_laws", "validate",
-    "chord", "evaluate", "interpolate_between", "left_limit", "right_limit", "sample_on_union",
+    "chord", "chord_error", "evaluate", "interpolate_between", "left_limit", "right_limit", "sample_on_union",
     "compress_and_join_flat", "compress_flat", "compress_flat_pieces", "discontinuities",
     "join_continuous_pieces", "join_pieces", "split_at_discontinuities", "union",
     "GAUSS3_FRACTIONS", "GAUSS3_WEIGHTS", "cumulative_integral", "group_averages", "group_integrals", "integral",

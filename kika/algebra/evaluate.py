@@ -26,7 +26,7 @@ from numpy.typing import ArrayLike
 from .laws import HISTOGRAM, LINLIN, LINLOG, LOGLIN, LOGLOG, validate, vanishing_panels
 
 __all__ = ["evaluate", "left_limit", "right_limit", "sample_on_union",
-           "panel_value", "interpolate_between", "chord", "OUTSIDE"]
+           "panel_value", "interpolate_between", "chord", "chord_error", "OUTSIDE"]
 
 #: What a table is outside its own domain.
 OUTSIDE = ("zero", "hold", "raise")
@@ -89,6 +89,100 @@ def panel_value(x1, y1, x2, y2, law, q) -> np.ndarray:
             else:  # pragma: no cover - validate() refuses it first
                 raise ValueError(f"interpolation law {code} is not 1-5")
     return out
+
+
+def chord_error(x1, y1, x2, y2, law) -> np.ndarray:
+    """The largest relative deviation of the lin-lin chord from the law on each panel, in closed form.
+
+    The deviation is ``|chord - law| / |law|`` over the open panel. It is exact
+    for laws 1, 2, 4 and 5, and for law 3 with an end at zero. Elsewhere law 3
+    gets an upper bound: the largest absolute deviation over the smaller
+    ``|y|`` of the two ends, which is close to the true value once the panel's
+    ``y`` changes little across it.
+
+    Parameters
+    ----------
+    x1, y1, x2, y2 : array_like
+        The ends of each panel, ``0 < x1 < x2`` for the ln x laws; arrays
+        broadcast together.
+    law : int or array_like
+        The interpolation law of each panel, 1-5.
+
+    Returns
+    -------
+    numpy.ndarray
+        The deviation of each panel, of the broadcast shape. It is 0 where the
+        chord is the law, and ``inf`` where the law vanishes inside the panel
+        and the chord does not (a log-y law with one end at 0), where a law-3
+        panel changes sign, or where the closed form overflows.
+
+    Raises
+    ------
+    ValueError
+        If a code is not 1-5.
+
+    Notes
+    -----
+    With ``rho = x2/x1`` and ``s = x/x1``:
+
+    * law 5 is ``s**b``; the chord's deviation has one stationary point,
+      ``s* - 1 = (b - C) / (C (1 - b))`` with ``C = (rho**b - 1) / (rho - 1)``;
+    * law 4 is ``exp(w t)`` on ``t`` in [0, 1] with ``w = ln(y2/y1)``; with
+      ``C = (exp(w) - 1) / w`` the deviation is ``C exp(1/C - 1) - 1``;
+    * law 3 is ``y1 + beta ln s``; its largest absolute deviation from the
+      chord is ``|beta| (ln s* - ln(rho) (s* - 1)/(rho - 1))`` at
+      ``s* = (rho - 1) / ln(rho)``. With ``y1 = 0`` the relative deviation is
+      largest at that end, ``1 - ln(rho)/(rho - 1)``; with ``y2 = 0``,
+      ``rho ln(rho)/(rho - 1) - 1``.
+    """
+    x1, y1, x2, y2 = np.broadcast_arrays(*(np.asarray(a, dtype=float) for a in (x1, y1, x2, y2)))
+    law = np.broadcast_to(np.asarray(law, dtype=np.int64), x1.shape)
+    if np.any((law < HISTOGRAM) | (law > LOGLOG)):
+        raise ValueError("chord_error needs interpolation laws 1-5")
+    out = np.zeros(x1.shape, dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        m = law == HISTOGRAM
+        jump = np.abs(y2[m] - y1[m])
+        out[m] = np.where(jump == 0, 0.0, jump / np.abs(y1[m]))
+        m = law == LOGLOG
+        out[m] = _loglog_error(np.log(x2[m] / x1[m]), y1[m], y2[m])
+        m = law == LOGLIN
+        out[m] = _loglin_error(y1[m], y2[m])
+        m = law == LINLOG
+        out[m] = _linlog_error(x2[m] / x1[m], y1[m], y2[m])
+    return out
+
+
+def _loglog_error(L, y1, y2):
+    b = np.log(y2 / y1) / L
+    C = np.expm1(b * L) / np.expm1(L)
+    ds = (b - C) / (C * (1.0 - b))
+    e = np.abs(np.expm1(np.log1p(C * ds) - b * np.log1p(ds)))
+    e = np.where((b == 0) | (b == 1) | (y1 == y2), 0.0, e)
+    e = np.where((y1 == 0) & (y2 == 0), 0.0, np.where((y1 == 0) | (y2 == 0), np.inf, e))
+    return np.where(np.isfinite(e), e, np.inf)
+
+
+def _loglin_error(y1, y2):
+    w = np.log(y2 / y1)
+    C = np.expm1(w) / w
+    e = np.abs(np.expm1(np.log(C) + 1.0 / C - 1.0))
+    e = np.where(w == 0, 0.0, e)
+    e = np.where((y1 == 0) & (y2 == 0), 0.0, np.where((y1 == 0) | (y2 == 0), np.inf, e))
+    return np.where(np.isfinite(e), e, np.inf)
+
+
+def _linlog_error(rho, y1, y2):
+    L = np.log(rho)
+    d = rho - 1.0
+    s = d / L
+    absolute = np.abs(y2 - y1) / L * (np.log(s) - L * (s - 1.0) / d)
+    e = absolute / np.minimum(np.abs(y1), np.abs(y2))
+    e = np.where(y1 * y2 < 0, np.inf, e)
+    e = np.where((y1 == 0) & (y2 != 0), 1.0 - L / d, e)
+    e = np.where((y2 == 0) & (y1 != 0), rho * L / d - 1.0, e)
+    e = np.where(y1 == y2, 0.0, e)
+    return np.where(np.isfinite(e), e, np.inf)
 
 
 def _outside_value(y: np.ndarray, outside: str, at_low: np.ndarray) -> np.ndarray:
