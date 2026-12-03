@@ -113,3 +113,11 @@ def test_log_window_average_clips_to_the_bounds():
     # Window [5, 20] clipped to [10, 20]: the flat mean of y = x there is 15.
     got = A.log_window_averages(x, y, 2, [10.0], 2 * np.log(2.0), None, bounds=(10.0, 50.0))
     assert got == pytest.approx([15.0])
+
+
+def test_mixed_error_ratio_is_relative_above_and_absolute_below():
+    from kika.algebra import mixed_error_ratio
+    actual=np.array([100.,0.,1e-9]);approx=np.array([101.,1e-6,0.])
+    r=mixed_error_ratio(actual,approx,1e-2,1e-6)
+    np.testing.assert_allclose(r,[1./(1e-6+1.01),1e-6/(1e-6+1e-8),1e-9/(1e-6+1e-11)])
+    assert mixed_error_ratio(3.,2.,.1,0.)==1./(0.+.1*3.)

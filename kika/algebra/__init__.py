@@ -58,10 +58,11 @@ data).
 from .laws import (HISTOGRAM, LINLIN, LINLOG, LOGLIN, LOGLOG, LAWS, METHODS,
                    interval_laws, laws_on_refinement, method_laws,
                    pairs_from_laws, validate)
-from .evaluate import (evaluate, interpolate_between, left_limit, right_limit,
+from .evaluate import (chord, evaluate, interpolate_between, left_limit, right_limit,
                        sample_on_union)
-from .grid import compress_flat, compress_flat_pieces, discontinuities, join_pieces, split_at_discontinuities, union
-from .integrate import (cumulative_integral, group_averages, group_integrals,
+from .grid import (compress_and_join_flat, compress_flat, compress_flat_pieces, discontinuities,
+                   join_continuous_pieces, join_pieces, split_at_discontinuities, union)
+from .integrate import (GAUSS3_FRACTIONS, GAUSS3_WEIGHTS, cumulative_integral, group_averages, group_integrals,
                         integral, interval_averages, interval_integrals,
                         log_window_averages, legendre_coefficients, legendre_moments, panel_integrals,
                         product_group_integrals)
@@ -70,22 +71,23 @@ from .refine import RefinementError, RefineResult, drive, refine, refine_steps, 
 from .arithmetic import add, on_common_grid
 from .prepared import prepare_evaluator
 from .thin import thin_common_grid
-from .compare import (difference, interpolate_to_grid, read_pair,
+from .compare import (difference, interpolate_to_grid, mixed_error_ratio, read_pair,
                       steps_difference, window_difference)
 from .gaussian_update import LinearUpdate, linear_update
 
 __all__ = [
     "HISTOGRAM", "LINLIN", "LINLOG", "LOGLIN", "LOGLOG", "LAWS", "METHODS",
     "interval_laws", "laws_on_refinement", "method_laws", "pairs_from_laws", "validate",
-    "evaluate", "interpolate_between", "left_limit", "right_limit", "sample_on_union",
-    "compress_flat", "compress_flat_pieces", "discontinuities", "join_pieces", "split_at_discontinuities", "union",
-    "cumulative_integral", "group_averages", "group_integrals", "integral",
+    "chord", "evaluate", "interpolate_between", "left_limit", "right_limit", "sample_on_union",
+    "compress_and_join_flat", "compress_flat", "compress_flat_pieces", "discontinuities",
+    "join_continuous_pieces", "join_pieces", "split_at_discontinuities", "union",
+    "GAUSS3_FRACTIONS", "GAUSS3_WEIGHTS", "cumulative_integral", "group_averages", "group_integrals", "integral",
     "interval_averages", "interval_integrals", "log_window_averages",
     "legendre_coefficients", "legendre_moments", "panel_integrals", "product_group_integrals",
     "box_gaussian_fold_nodes", "fold_tabulated", "gaussian_fold_nodes",
     "RefinementError", "RefineResult", "drive", "refine", "refine_steps", "to_linlin",
     "add", "on_common_grid", "prepare_evaluator",
-    "difference", "interpolate_to_grid", "read_pair", "steps_difference", "window_difference",
+    "difference", "interpolate_to_grid", "mixed_error_ratio", "read_pair", "steps_difference", "window_difference",
     "thin_common_grid",
     "LinearUpdate", "linear_update",
 ]

@@ -48,10 +48,18 @@ from .refine import LINEARIZATION_TOLERANCE, to_linlin
 
 __all__ = ["panel_integrals", "cumulative_integral", "integral", "group_integrals",
            "group_averages", "product_group_integrals","interval_integrals", "interval_averages",
-           "log_window_averages", "legendre_moments", "legendre_coefficients", "WEIGHTS"]
+           "log_window_averages", "legendre_moments", "legendre_coefficients", "WEIGHTS",
+           "GAUSS3_FRACTIONS", "GAUSS3_WEIGHTS"]
 
 #: The weights :func:`panel_integrals` knows: none, and ``1/x``.
 WEIGHTS = (None, "1/x")
+
+#: Three-point Gauss-Legendre rule on a panel, as fractions of its width and
+#: weights that sum to 1: exact for polynomials up to degree 5.
+GAUSS3_FRACTIONS = np.array([.1127016653792583, .5, .8872983346207417])
+GAUSS3_WEIGHTS = np.array([5/18, 4/9, 5/18])
+GAUSS3_FRACTIONS.setflags(write=False)
+GAUSS3_WEIGHTS.setflags(write=False)
 
 
 def _expm1_over(s: np.ndarray) -> np.ndarray:

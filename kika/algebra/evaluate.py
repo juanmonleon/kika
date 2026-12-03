@@ -26,10 +26,32 @@ from numpy.typing import ArrayLike
 from .laws import HISTOGRAM, LINLIN, LINLOG, LOGLIN, LOGLOG, validate, vanishing_panels
 
 __all__ = ["evaluate", "left_limit", "right_limit", "sample_on_union",
-           "panel_value", "interpolate_between", "OUTSIDE"]
+           "panel_value", "interpolate_between", "chord", "OUTSIDE"]
 
 #: What a table is outside its own domain.
 OUTSIDE = ("zero", "hold", "raise")
+
+
+def chord(y1, y2, fraction):
+    """The straight line from *y1* to *y2* at *fraction* of the way, ``y1 + (y2 - y1) * fraction``.
+
+    This is the lin-lin chord read by fraction of the panel, as adaptive
+    refinement places its probes; :func:`panel_value` reads it by abscissa,
+    which rounds differently. Arrays broadcast together.
+
+    Parameters
+    ----------
+    y1, y2 : array_like
+        The values at the two ends of each panel.
+    fraction : array_like
+        Where to read, as a fraction of the panel width (0 at *y1*, 1 at *y2*).
+
+    Returns
+    -------
+    numpy.ndarray
+        The chord's values, of the broadcast shape.
+    """
+    return y1+(y2-y1)*fraction
 
 
 def panel_value(x1, y1, x2, y2, law, q) -> np.ndarray:

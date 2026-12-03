@@ -35,7 +35,7 @@ from .grid import occurrences, union
 from .laws import LOG_X, METHODS, method_laws
 
 __all__ = ["interpolate_to_grid", "read_pair", "difference",
-           "window_difference", "steps_difference"]
+           "window_difference", "steps_difference", "mixed_error_ratio"]
 
 Mode = Literal["relative", "absolute"]
 Side = Literal["reference", "comparison"]
@@ -355,3 +355,38 @@ def steps_difference(edges, averages, x, y, method: str = 'lin-lin', *,
     group[np.isin(u, inner) & (occurrences(u) == 0)] -= 1
     steps = averages[np.clip(group, 0, averages.size - 1)]
     return u, difference(*_ordered(steps, pointwise, average_is), mode, percent)
+
+
+def mixed_error_ratio(actual, approximation, rtol, atol):
+    """``|actual - approximation| / (atol + rtol * max(|actual|, |approximation|))``, elementwise.
+
+    A ratio of 1 is the tolerance: relative *rtol* where the values are large,
+    absolute *atol* where they are near zero. Scaling by the larger of the two
+    keeps the measure symmetric and finite where one of them is zero.
+
+    Parameters
+    ----------
+    actual, approximation : array_like
+        The values compared; they broadcast together.
+    rtol, atol : float
+        The relative and absolute tolerances. Both non-negative, not both zero.
+
+    Returns
+    -------
+    numpy.ndarray
+        The ratios. For float64 arrays of one shape, the array is the
+        difference's own workspace, reused to save two temporaries.
+    """
+    difference=np.abs(actual-approximation)
+    scale=np.maximum(np.abs(actual),np.abs(approximation))
+    # Reuse owned float64 temporaries on the hot path, keeping the
+    # expression's arithmetic order. Other dtypes retain ordinary promotion.
+    if (isinstance(difference,np.ndarray) and isinstance(scale,np.ndarray)
+            and difference.dtype==np.float64 and scale.dtype==np.float64
+            and difference.shape==scale.shape
+            and np.result_type(scale,rtol,atol)==np.float64):
+        np.multiply(rtol,scale,out=scale)
+        np.add(atol,scale,out=scale)
+        np.divide(difference,scale,out=difference)
+        return difference
+    return difference/(atol+rtol*scale)

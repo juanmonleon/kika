@@ -5,6 +5,9 @@ import functools
 import math
 import numpy as np
 
+from kika.algebra.compare import mixed_error_ratio
+from kika.algebra.evaluate import chord
+from kika.algebra.integrate import GAUSS3_WEIGHTS
 from kika.processing.tolerances import thermalFactor
 
 
@@ -141,19 +144,8 @@ VERIFICATION_FRACTIONS=np.array([.1127016653792583,.276393202250021,
 
 
 def error_ratio(actual, linear, options):
-    difference=np.abs(actual-linear)
-    scale=np.maximum(np.abs(actual),np.abs(linear))
-    # Reuse owned float64 temporaries on the production path, keeping the
-    # expression's arithmetic order. Other dtypes retain ordinary promotion.
-    if (isinstance(difference,np.ndarray) and isinstance(scale,np.ndarray)
-            and difference.dtype==np.float64 and scale.dtype==np.float64
-            and difference.shape==scale.shape
-            and np.result_type(scale,options.rtol,options.atol)==np.float64):
-        np.multiply(options.rtol,scale,out=scale)
-        np.add(options.atol,scale,out=scale)
-        np.divide(difference,scale,out=difference)
-        return difference
-    return difference/(options.atol+options.rtol*scale)
+    """:func:`kika.algebra.compare.mixed_error_ratio` at the tolerances of *options*."""
+    return mixed_error_ratio(actual,linear,options.rtol,options.atol)
 
 
 def check_dense_workspace(size,work_bytes):
@@ -422,8 +414,8 @@ def _group_tables(result,xs,bounds,panels,keys,spans,union,index,evaluations,opt
     span_of_panel=np.repeat(np.arange(len(xs)),np.diff(panels))
     x1,x2=result.x[pos],result.x[pos+1]
     fractions=(probes-x1[:,None])/(x2-x1)[:,None]
-    weights=np.array([5/18,4/9,5/18]);gauss=[3,1,6]
-    factor=(x2-x1)[:,None]*weights
+    gauss=[3,1,6]
+    factor=(x2-x1)[:,None]*GAUSS3_WEIGHTS
     factors=(('dE',factor),('dE_over_E',factor*(1/probes[:,gauss])))
     # Columns no span refines: deferred in some spans, constant in the rest.
     deferred_any=set().union(*(d for _,_,d in spans))
@@ -505,7 +497,7 @@ def _group_tables(result,xs,bounds,panels,keys,spans,union,index,evaluations,opt
         if np.any(on):
             value=constant[:,where[mt]][span_of_panel][on][:,None]
             samples[on,:,j]=value;nodes[on,:,j]=value
-    linear=nodes[:,0,None,:]+(nodes[:,1]-nodes[:,0])[:,None,:]*fractions[:,:,None]
+    linear=chord(nodes[:,0,None,:],nodes[:,1,None,:],fractions[:,:,None])
     # The thermal rule (kika.processing.tolerances), by each panel's left node, as the refinement applied it
     ratio=error_ratio(samples,linear,options)*thermalFactor(result.x[pos])[:,None,None]
     for j,mt in enumerate(late):
@@ -554,10 +546,9 @@ def _chunk_tables(x, y, probes, actual, first, constants, deferred, options, ite
     # On very narrow panels a nominal fraction may round onto an endpoint.
     # Compare the line at the *representable* queried abscissa.
     actual_fractions=(probes-x[:-1,None])/np.diff(x)[:,None]
-    weights=np.array([5/18,4/9,5/18])
     gauss_indices=[3,1,6]
     energy=probes[:,gauss_indices]
-    factor=np.diff(x)[:,None]*weights
+    factor=np.diff(x)[:,None]*GAUSS3_WEIGHTS
     factors=(('dE',factor),('dE_over_E',factor*(1/energy)))
     keys=tuple(first)
     # The checked columns -- refined and deferred -- in one stacked array; a
@@ -571,7 +562,7 @@ def _chunk_tables(x, y, probes, actual, first, constants, deferred, options, ite
         extra=np.stack([np.asarray(deferred[mt](probes.ravel()),dtype=float).reshape(probes.shape) for mt in late],axis=-1)
         samples=np.concatenate([actual,extra],axis=-1)
     tables=np.stack([y[mt] for mt in checked],axis=-1)
-    linear=tables[:-1,None,:]+(tables[1:]-tables[:-1])[:,None,:]*actual_fractions[:,:,None]
+    linear=chord(tables[:-1,None,:],tables[1:,None,:],actual_fractions[:,:,None])
     ratio=error_ratio(samples,linear,options)*thermalFactor(x[:-1])[:,None,None]
     if late:
         bad=np.any(~np.isfinite(ratio[:,:,len(column):])) or np.any(ratio[:,:,len(column):]>.5)

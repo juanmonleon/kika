@@ -33,6 +33,12 @@ def test_error_ratio_reuses_only_owned_float64_arrays(dtype):
     assert error_ratio(3.,2.,options)==1./(options.atol+options.rtol*3.)
 
 
+def test_report_quadrature_columns_are_the_gauss3_fractions():
+    from kika.algebra import GAUSS3_FRACTIONS
+    from kika.processing.resonances.grid import REFINEMENT_FRACTIONS, VERIFICATION_FRACTIONS
+    np.testing.assert_array_equal(np.r_[REFINEMENT_FRACTIONS,VERIFICATION_FRACTIONS][[3,1,6]],GAUSS3_FRACTIONS)
+
+
 def test_error_ratio_preserves_extended_scalar_promotion():
     from kika.processing.resonances.grid import error_ratio
     options=ReconstructionOptions(rtol=np.longdouble('0.001'),atol=np.longdouble('1e-8'))

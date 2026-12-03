@@ -16,7 +16,8 @@ import numpy as np
 from .laws import LINLIN, validate
 
 __all__ = ["union", "occurrences", "discontinuities", "split_at_discontinuities",
-           "join_pieces", "compress_flat", "compress_flat_pieces"]
+           "join_pieces", "compress_flat", "compress_flat_pieces",
+           "join_continuous_pieces", "compress_and_join_flat"]
 
 
 def compress_flat(x, y, laws=LINLIN):
@@ -317,3 +318,97 @@ def join_pieces(pieces: Sequence[Tuple[np.ndarray, np.ndarray, np.ndarray]]):
             # placeholder every reader ignores.
             xs.append(x), ys.append(y), ls.append(np.r_[LINLIN, laws])
     return np.concatenate(xs), np.concatenate(ys), np.concatenate(ls).astype(np.int64)
+
+
+def join_continuous_pieces(pieces):
+    """Consecutive lin-lin pieces joined where they continue each other exactly.
+
+    Two pieces are one table through a node when the last node of the first and
+    the first of the second are the same abscissa and the same value, bit for
+    bit (sign of zero included); the shared node is then written once. Anywhere
+    else a new table starts. Values are untouched and every piece edge stays a
+    node. Unlike :func:`join_pieces`, pieces need not touch, and a step between
+    them is a cut, not a repeated abscissa.
+
+    Parameters
+    ----------
+    pieces : iterable of tuple
+        ``(x, y)`` or ``(x, y, laws)`` per piece, left to right, each read as
+        lin-lin with at least one node; anything after ``y`` is ignored.
+
+    Returns
+    -------
+    list of tuple
+        One ``(x, y)`` per run of continuing pieces. An empty list for no pieces.
+    """
+    out=[];xs=[];ys=[]
+    for x,y,*_ in pieces:
+        if xs and xs[-1][-1]==x[0] and ys[-1][-1]==y[0] and np.signbit(ys[-1][-1])==np.signbit(y[0]):
+            xs.append(x[1:]);ys.append(y[1:])
+            continue
+        if xs:out.append((np.concatenate(xs),np.concatenate(ys)))
+        xs=[x];ys=[y]
+    if xs:out.append((np.concatenate(xs),np.concatenate(ys)))
+    return out
+
+
+def compress_and_join_flat(x, y, lengths):
+    """``join_continuous_pieces(compress_flat_pieces(pieces))`` in one vectorised pass.
+
+    The pieces are laid end to end in *x* and *y*, piece ``i`` taking the next
+    ``lengths[i]`` nodes. The result is the composition's, bit for bit: each
+    piece keeps the nodes :func:`compress_flat_pieces` keeps, and a piece that
+    starts on the last node of the one before (abscissa, value and sign)
+    continues it without that node. Only the per-piece Python work goes. Input
+    the fast path does not cover (fewer than two pieces, a piece of one node,
+    a non-finite or decreasing value, an overflowing span) takes the
+    composition itself.
+
+    Parameters
+    ----------
+    x, y : numpy.ndarray
+        The abscissae and values of every piece, concatenated.
+    lengths : array_like of int
+        The number of nodes of each piece, in order; they sum to ``len(x)``.
+
+    Returns
+    -------
+    list of tuple
+        One ``(x, y)`` per run of continuing pieces.
+
+    Raises
+    ------
+    ValueError
+        As :func:`compress_flat_pieces`: a non-finite value, or abscissae that
+        decrease inside a piece.
+    """
+    lengths=np.asarray(lengths)
+    ends=np.cumsum(lengths);starts=ends-lengths
+    def pieces():
+        return list(zip(np.split(x,ends[:-1]),np.split(y,ends[:-1])))
+    if len(lengths)<2 or np.any(lengths<2):
+        return join_continuous_pieces(compress_flat_pieces(pieces()))
+    if not (np.all(np.isfinite(x)) and np.all(np.isfinite(y))):
+        return join_continuous_pieces(compress_flat_pieces(pieces()))
+    inside=np.ones(len(x)-1,dtype=bool);inside[ends[:-1]-1]=False
+    if np.any(np.diff(x)[inside]<0):
+        return join_continuous_pieces(compress_flat_pieces(pieces()))
+    negative=(y==0)&np.signbit(y)
+    keep=np.ones(len(x),dtype=bool)
+    keep[1:-1]=~((y[:-2]==y[1:-1])&(y[1:-1]==y[2:])&(x[:-2]<x[1:-1])&(x[1:-1]<x[2:])
+                 &~negative[:-2]&~negative[1:-1]&~negative[2:])
+    keep[starts]=True;keep[ends-1]=True
+    with np.errstate(over='ignore'):
+        kept=x[keep]
+        gaps=~np.isfinite(np.diff(kept))
+    if np.any(gaps):
+        return join_continuous_pieces(compress_flat_pieces(pieces()))
+    last,first=ends[:-1]-1,starts[1:]
+    joined=(x[last]==x[first])&(y[last]==y[first])&(np.signbit(y[last])==np.signbit(y[first]))
+    keep[first[joined]]=False
+    region=np.cumsum(np.r_[0,~joined])
+    owner=np.repeat(region,lengths)[keep]
+    xs,ys=x[keep],y[keep]
+    cut=np.flatnonzero(np.diff(owner))+1
+    bounds=np.r_[0,cut,len(xs)].tolist()
+    return [(xs[a:b],ys[a:b]) for a,b in zip(bounds[:-1],bounds[1:])]

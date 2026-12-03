@@ -307,70 +307,6 @@ class _DeferredRead:
 _NO_CONSTANTS=MappingProxyType({})
 
 
-def _compress_and_join_flat(x,y,lengths):
-    """``_join_continuous(compress_flat_pieces(pieces))`` in one vectorised
-    pass, for the pieces of *lengths* laid end to end in *x*, *y*.
-
-    The arithmetic is theirs: each piece keeps the nodes compress_flat keeps,
-    and a piece that starts on the last node of the one before (abscissa,
-    value and sign) continues it without that node. Only the per-piece
-    Python work goes, and no piece objects are made: JENDL-5 Cl-35 has 3 376
-    pieces for each of 234 reactions.
-    """
-    from kika.algebra import compress_flat_pieces
-    lengths=np.asarray(lengths)
-    ends=np.cumsum(lengths);starts=ends-lengths
-    def pieces():
-        return list(zip(np.split(x,ends[:-1]),np.split(y,ends[:-1])))
-    if len(lengths)<2 or np.any(lengths<2):
-        return _join_continuous(compress_flat_pieces(pieces()))
-    if not (np.all(np.isfinite(x)) and np.all(np.isfinite(y))):
-        return _join_continuous(compress_flat_pieces(pieces()))
-    inside=np.ones(len(x)-1,dtype=bool);inside[ends[:-1]-1]=False
-    if np.any(np.diff(x)[inside]<0):
-        return _join_continuous(compress_flat_pieces(pieces()))
-    negative=(y==0)&np.signbit(y)
-    keep=np.ones(len(x),dtype=bool)
-    keep[1:-1]=~((y[:-2]==y[1:-1])&(y[1:-1]==y[2:])&(x[:-2]<x[1:-1])&(x[1:-1]<x[2:])
-                 &~negative[:-2]&~negative[1:-1]&~negative[2:])
-    keep[starts]=True;keep[ends-1]=True
-    with np.errstate(over='ignore'):
-        kept=x[keep]
-        gaps=~np.isfinite(np.diff(kept))
-    if np.any(gaps):
-        return _join_continuous(compress_flat_pieces(pieces()))
-    last,first=ends[:-1]-1,starts[1:]
-    joined=(x[last]==x[first])&(y[last]==y[first])&(np.signbit(y[last])==np.signbit(y[first]))
-    keep[first[joined]]=False
-    region=np.cumsum(np.r_[0,~joined])
-    owner=np.repeat(region,lengths)[keep]
-    xs,ys=x[keep],y[keep]
-    cut=np.flatnonzero(np.diff(owner))+1
-    bounds=np.r_[0,cut,len(xs)].tolist()
-    return [(xs[a:b],ys[a:b]) for a,b in zip(bounds[:-1],bounds[1:])]
-
-
-def _join_continuous(pieces):
-    """Consecutive lin-lin pieces joined where they share their end node exactly.
-
-    A reaction is cut wherever *any* reaction jumps (JENDL-5 Cl-35: 3 376
-    segments for 234 reactions, 790 000 pieces). Where this one does not --
-    the last node of a piece and the first of the next are the same abscissa
-    and the same value, bit for bit -- the two are one table through that
-    node. Values are untouched and every segment edge stays a node, so
-    ``curvesOnDomains`` cuts the table back at the segment edges.
-    """
-    out=[];xs=[];ys=[]
-    for x,y,_ in pieces:
-        if xs and xs[-1][-1]==x[0] and ys[-1][-1]==y[0] and np.signbit(ys[-1][-1])==np.signbit(y[0]):
-            xs.append(x[1:]);ys.append(y[1:])
-            continue
-        if xs:out.append((np.concatenate(xs),np.concatenate(ys)))
-        xs=[x];ys=[y]
-    if xs:out.append((np.concatenate(xs),np.concatenate(ys)))
-    return out
-
-
 def _own_knots(curve,segments,positions):
     """``(positions, lengths, x, values)``: each segment's table on the
     curve's own knots (the segment's two ends and the knots strictly
@@ -1902,7 +1838,7 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
         if points>options.max_points:
             raise ReconstructionConvergenceError('refinement exceeds max_points',category='budget-exhausted')
     axes=Axes([Axis(1,'energy_in','eV'),Axis(0,'crossSection','b')]);output={};minima={}
-    from kika.algebra import compress_flat_pieces
+    from kika.algebra import compress_and_join_flat
     lows=np.array([x[0] for x in tables]);highs=np.array([x[-1] for x in tables])
     ordered=[units[i] for i in sorted(units)]
     grid=np.concatenate([u['x'] for u in ordered]);lengths=np.concatenate([u['lengths'] for u in ordered])
@@ -1925,7 +1861,7 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
         if not summed and not np.any(np.isnan(values)) and np.all(lengths>=2) and not np.any((values==0)&np.signbit(values)):
             # The constant of every segment: compression leaves each segment
             # its two ends, and segments with one value join through their
-            # shared edge. Written directly, as _compress_and_join_flat would make it.
+            # shared edge. Written directly, as compress_and_join_flat would make it.
             cut=np.flatnonzero(values[1:]!=values[:-1])+1
             children=[]
             for a,b in zip(np.r_[0,cut],np.r_[cut,len(values)]):
@@ -1965,9 +1901,9 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
             base=starts.copy();base[at]=len(grid)+np.cumsum(count)-count
             stop=np.cumsum(sized)
             take=np.repeat(base-(stop-sized),sized)+np.arange(int(stop[-1]))
-            joined=_compress_and_join_flat(source[take],read[take],sized)
+            joined=compress_and_join_flat(source[take],read[take],sized)
         else:
-            joined=_compress_and_join_flat(grid,column,lengths)
+            joined=compress_and_join_flat(grid,column,lengths)
         children=[XYs1d(cx,cy,axes=axes,index=i) for i,(cx,cy) in enumerate(joined)]
         output[key]=children[0] if len(children)==1 else Regions1d(children,axes=axes,label=label)
         output[key].label=label

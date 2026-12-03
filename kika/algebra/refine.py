@@ -27,7 +27,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
-from .evaluate import panel_value
+from .evaluate import chord as chord_at, panel_value
 from .laws import HISTOGRAM, LINLIN, LOGLIN, LOGLOG, LOG_X, validate, vanishing_panels
 
 __all__ = ["RefinementError", "RefineResult", "refine", "refine_steps", "drive", "to_linlin",
@@ -337,8 +337,8 @@ def refine_steps(x, y, exceeds: Callable, *,
         yield from fetch(first)
         actual=actual.reshape(q.shape+y.shape[1:])
         frac = (q - x1[:, None]) / (x2 - x1)[:, None]
-        chord=(y1[:,None,:]+(y2-y1)[:,None,:]*frac[...,None] if y.ndim>1
-               else y1[:,None]+(y2-y1)[:,None]*frac)
+        chord=(chord_at(y1[:,None,:],y2[:,None,:],frac[...,None]) if y.ndim>1
+               else chord_at(y1[:,None],y2[:,None],frac))
         ratio=np.zeros(q.shape)
         factor=None if scale is None else np.asarray(scale(x1),dtype=float)
         def ratios(indices):
