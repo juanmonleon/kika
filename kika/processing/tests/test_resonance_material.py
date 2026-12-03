@@ -24,7 +24,7 @@ def nonresonant_suite():
 
 def test_mf3_without_resonances_needs_no_invented_mass_or_spin():
     suite=nonresonant_suite();before=deepcopy(suite.sums[1].crossSection['eval'].ys)
-    result=reconstruct_suite(suite)
+    with pytest.warns(RuntimeWarning,match='total differs from the sum of the parts'):result=reconstruct_suite(suite)
     assert result.report['context'] is None
     assert result.report['source_sum_policy']=='derive-from-leaves'
     assert result.report['source_sum_error_ratios'][ReactionKey('sums','total')]>1

@@ -572,15 +572,13 @@ def evaluate_checks(d) -> list:
 
 #: A stored total's disagreement with its parts that is worth a warning: more
 #: than this fraction of the stated total and more than this many barns.
-MATERIAL_SUM_FRACTION, MATERIAL_SUM_BARNS = 1.0e-2, 1.0e-3
+from kika.processing.resonances.suite import MATERIAL_SUM_BARNS, MATERIAL_SUM_FRACTION, material_sum_discrepancy
 
 
 def _material(discrepancy) -> bool:
     """Whether a total's disagreement with its parts can change a result
     (the parts may miss a reaction), rather than being a point of rounding."""
-    stated, parts = abs(discrepancy["stated_b"] or 0.0), abs(discrepancy["components_b"] or 0.0)
-    gap = abs((discrepancy["stated_b"] or 0.0) - (discrepancy["components_b"] or 0.0))
-    return gap > MATERIAL_SUM_FRACTION * max(stated, parts) and gap > MATERIAL_SUM_BARNS
+    return material_sum_discrepancy(discrepancy["stated_b"] or 0.0, discrepancy["components_b"] or 0.0)
 
 
 def _overall(checks):

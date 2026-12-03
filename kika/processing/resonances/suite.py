@@ -1174,6 +1174,16 @@ def _target_awr(suite,context):
     return None if context is None else context.atomic_weight_ratio
 
 
+#: A stated sum off its parts by more than this fraction and these barns can change a result.
+MATERIAL_SUM_FRACTION,MATERIAL_SUM_BARNS=1.0e-2,1.0e-3
+
+
+def material_sum_discrepancy(stated,parts):
+    """Whether a stated sum's gap to the sum of its parts is more than rounding."""
+    gap=abs(stated-parts)
+    return gap>MATERIAL_SUM_FRACTION*max(abs(stated),abs(parts)) and gap>MATERIAL_SUM_BARNS
+
+
 def _raise_thresholds(curves,entries,graph,awr,suite=None):
     """RECONR's threshold rule (``reconr.f90`` lunion, translated; see ``NOTICE``), on exclusive leaves.
 
@@ -1941,6 +1951,13 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
         source_style=source_style,source_style_labels=tuple(suite.styles.labels),
         label=label,options=options,context=context,preparation_notes=prepared.preparation_notes,
         empirical_verification=True,global_error_bound=False,output_sha256=_output_sha256(output))
+    material=[getattr(key,'label',str(key)) for key,w in source_worst.items()
+              if material_sum_discrepancy(w['stated_b'],w['components_b'])]
+    if material:
+        import warnings
+        warnings.warn(f"the evaluation's {', '.join(material)} differ{'s' if len(material)==1 else ''} from the sum "
+                      f"of the parts by more than {MATERIAL_SUM_FRACTION:.0%}; the output uses the sum of the parts "
+                      "(report: source_sum_discrepancies)",RuntimeWarning,stacklevel=2)
     return SuiteReconstructionResult(MappingProxyType(output),MappingProxyType(report),source_style,label,options,prepared,
         tuple(segments),MappingProxyType(graph),order,MappingProxyType(mt_keys),source_hash,MappingProxyType(physical_owners),
         tuple(np.frombuffer(np.ascontiguousarray(x).tobytes(),dtype=x.dtype) for x in tables))

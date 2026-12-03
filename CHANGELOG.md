@@ -61,6 +61,10 @@
 
 ### Changed
 
+- The resonance reconstruction warns (`RuntimeWarning`) when a sum the evaluation states differs
+  from the sum of its parts by more than 1 % and 1e-3 b, the threshold at which the
+  reconstruction report already flags it; the output still uses the sum of the parts.
+  ENDF/B-VIII.1 Cl-35 does so in MT1, MT3 and MT103.
 - `process_endf` and `process_gnds` raise a `RuntimeError` when a worker process of the
   broadening, URR or heating stage dies (usually a script without the
   `if __name__ == "__main__":` guard on Windows or macOS). The stage used to be recorded as
