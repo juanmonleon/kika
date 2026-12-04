@@ -376,3 +376,20 @@ def test_a_chord_that_crosses_zero_meets_the_floor_at_its_root():
     assert np.max(abs(true)/(1e-8+1e-3*abs(true)))<=.5
     attach_reconstruction(suite,result)
     assert max(result.verify_suite(suite).values())<=1
+
+
+def test_tables_in_memory_are_held_closer_than_a_written_file():
+    from kika.processing.resonances.suite import MEMORY_VERIFICATION_LIMIT
+    def nudge(form):
+        ys=getattr(form,'function1ds',[form])[0].ys;i=len(ys)//2
+        ys[i]*=1+.8e-3
+    suite=suite_model();result=run(suite)
+    attach_reconstruction(suite,result)
+    nudge(suite.reactions['elastic'].crossSection['recon'])
+    assert .7<max(result.verify_suite(suite).values())<=1
+    with pytest.raises(ReconstructionConvergenceError,match='exceeds 0.6 of the budget'):
+        result.verify_suite(suite,limit=MEMORY_VERIFICATION_LIMIT)
+    suite=suite_model();result=run(suite)
+    nudge(result.forms_by_mt[2])
+    with pytest.raises(ReconstructionConvergenceError,match='exceeds 0.6 of the budget'):
+        attach_reconstruction(suite,result)

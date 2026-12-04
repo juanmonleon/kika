@@ -1054,7 +1054,9 @@ def writeReconstructedEndfTape(suite, result, path, mat=None, tapeId=None, progr
             start, share = starts[step]
             progress(float(min(1., start + share * fraction)))
     result.verify_source(suite)
-    result.verify_suite(suite, progress=lambda f: advance("verify", f), workers=workers)
+    from kika.processing.resonances.suite import MEMORY_VERIFICATION_LIMIT
+    result.verify_suite(suite, progress=lambda f: advance("verify", f), workers=workers,
+                        limit=MEMORY_VERIFICATION_LIMIT)
     advance("verify")
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)

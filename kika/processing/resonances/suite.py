@@ -977,12 +977,14 @@ class SuiteReconstructionResult:
         if _fingerprint(candidate, self.source_style) != self._source_hash:
             raise ValueError('evaluated source changed since reconstruction')
 
-    def verify_suite(self,suite,*,label=None,progress=None,workers=None):
+    def verify_suite(self,suite,*,label=None,progress=None,workers=None,limit=1.):
         """Verify a complete model reloaded from GNDS or a processed ENDF tape.
 
         The reloaded tables are compared with the reference physics at every node
-        and at four interior probes per panel. The total tolerance counts, not the
-        half the tabulation aims at.
+        and at four interior probes per panel. A written file is held to the total
+        tolerance, since half of it is the rounding of its fields (the default
+        *limit*). :func:`attach_reconstruction` and the writers check the tables
+        still in memory, at 0.6.
 
         Parameters
         ----------
@@ -1003,13 +1005,16 @@ class SuiteReconstructionResult:
             at below-normal priority. None is ``KIKA_WORKERS`` when set, else half
             the cores, at most four, at least one. 1 keeps everything on this
             thread. The numbers are bit-identical either way.
+        limit
+            The largest mixed-error ratio accepted; one is the total tolerance.
 
         Returns
         -------
         dict
             For each key of ``forms``, the largest mixed-error ratio found (with
             the thermal tightening below 0.4999 eV); one is the total tolerance.
-            The result of an identical call is reused.
+            The ratios of an identical call are reused, and checked against this
+            call's *limit*.
 
         Raises
         ------
@@ -1020,7 +1025,7 @@ class SuiteReconstructionResult:
             If the material's identity, reaction coverage or region structure
             changed, a boundary moved, the units or the interpolation law changed,
             a table is invalid or non-finite, a serialised sum does not close within
-            the total tolerance, or any ratio exceeds one.
+            the total tolerance, or any ratio exceeds *limit*.
         """
         from kika.nuclear_data.model import Regions1d
         from kika.nuclear_data.model.functions.regions1d import curvesOnDomains
@@ -1075,8 +1080,7 @@ class SuiteReconstructionResult:
         signature=digest.digest()
         cached=self._verification_cache.get('entry')
         if cached is not None and cached[0]==signature:
-            self._verification_cache['last']=(dict(cached[1]),dict(cached[2]))
-            return dict(cached[1])
+            return self._accept(cached[1],cached[2],limit)
         total=sum(len(g)+4*max(0,len(g)-1) for g in grids);done=0
         fractions=np.array([.1732050807568877,.3819660112501051,.6180339887498949,.8267949192431123])
         # Sized by the reconstruction, not by what the tape kept: the physical
@@ -1136,10 +1140,15 @@ class SuiteReconstructionResult:
                     if ratio[index]>maxima[key]:
                         maxima[key]=float(ratio[index])
                         worst[key]=(float(roots[index]),float(reference[key][index]),float(values[index]))
-        if any(not np.isfinite(v) or v>1 for v in maxima.values()):raise ReconstructionConvergenceError(f'reloaded suite exceeds total budget: {maxima}; worst (eV, reference b, serialized b): {worst}')
+        if any(not np.isfinite(v) for v in maxima.values()):raise ReconstructionConvergenceError(f'reloaded suite is not finite: {maxima}')
         self._verification_cache['entry']=(signature,dict(maxima),dict(worst))
+        return self._accept(maxima,worst,limit)
+
+    def _accept(self,maxima,worst,limit):
+        if any(v>limit for v in maxima.values()):
+            raise ReconstructionConvergenceError(f'reloaded suite exceeds {limit} of the budget: {maxima}; worst (eV, reference b, serialized b): {worst}')
         self._verification_cache['last']=(dict(maxima),dict(worst))
-        return maxima
+        return dict(maxima)
 
     @property
     def last_verification(self):
@@ -1184,6 +1193,9 @@ def _target_awr(suite,context):
     except KeyError:pass
     return None if context is None else context.atomic_weight_ratio
 
+
+#: The refinement accepts at 0.5 of the budget; random ladders and 17 evaluations verify at most 0.529.
+MEMORY_VERIFICATION_LIMIT=.6
 
 #: A stated sum off its parts by more than this fraction and these barns can change a result.
 MATERIAL_SUM_FRACTION,MATERIAL_SUM_BARNS=1.0e-2,1.0e-3
@@ -2032,7 +2044,7 @@ def attach_reconstruction(suite,result,*,progress=None,workers=None):
     for key,reaction in _entries(candidate).items():reaction.crossSection[result.label]=deepcopy(result.forms[key])
     from datetime import date as calendar_date
     candidate.styles.add(CrossSectionReconstructed(result.label,derivedFrom=result.source_style,date=calendar_date.today().isoformat()))
-    result.verify_suite(candidate,progress=progress,workers=workers)
+    result.verify_suite(candidate,progress=progress,workers=workers,limit=MEMORY_VERIFICATION_LIMIT)
     # Radionuclide productions follow their reactions (MF10 linearised, as RECONR does).
     from ..productions import production_forms,publish_production_forms
     productions=production_forms(suite,result.source_style,result.label,result.forms,
