@@ -17,6 +17,10 @@ DATA = Path(__file__).resolve().parent / "data"
 TAPES = ["micro_fe56_xs_and_angular.endf", "micro_c12_mf6.endf", "micro_cf252_pfns.endf"]
 
 
+def _crlf(path):
+    return path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+
+
 def _variant(tmp_path, name, newline):
     raw = (DATA / name).read_bytes().replace(b"\r\n", b"\n")
     path = tmp_path / f"{newline == b'\n' and 'lf' or 'crlf'}_{name}"
@@ -43,7 +47,8 @@ def test_the_directory_rebuilt_in_memory_is_the_one_rebuilt_on_disk(tmp_path, na
 
 
 def test_an_unchanged_record_keeps_what_follows_its_last_column(tmp_path):
-    plain = DATA / "micro_c12_mf6.endf"
+    plain = tmp_path / "plain.endf"
+    plain.write_bytes(_crlf(DATA / "micro_c12_mf6.endf"))
     lines = plain.read_bytes().split(b"\r\n")
     text = next(i for i, line in enumerate(lines) if line[70:75] == b" 1451" and i > 5)
     lines[text] = lines[text] + b" "  # ENDF/B-VIII.1 Fe-56 has a blank in column 76 here
@@ -53,7 +58,7 @@ def test_an_unchanged_record_keeps_what_follows_its_last_column(tmp_path):
     for mf in (1, 3):
         written = []
         for source in (plain, blank):
-            out = tmp_path / f"mf{mf}_{source.name}"
+            out = tmp_path / f"mf{mf}_out_{source.name}"
             assert ENDFWriter(str(source)).replace_mf_section(read_endf(str(source)).files[mf], str(out))
             written.append(out.read_bytes().split(b"\r\n"))
         from_plain, from_blank = written
@@ -62,8 +67,7 @@ def test_an_unchanged_record_keeps_what_follows_its_last_column(tmp_path):
 
 
 def test_a_byte_cp1252_leaves_undefined_reads_and_comes_back(tmp_path):
-    raw = bytearray((DATA / "micro_fe56_xs_and_angular.endf").read_bytes())
-    lines = raw.split(b"\r\n")
+    lines = _crlf(DATA / "micro_fe56_xs_and_angular.endf").split(b"\r\n")
     text = next(i for i, line in enumerate(lines) if line[70:75] == b" 1451" and i > 5)
     lines[text] = lines[text][:10] + b"\x81" + lines[text][11:]
     path = tmp_path / "tape.endf"
