@@ -269,8 +269,8 @@ def solve_collision(energies, levels, radiative_widths, amplitudes, diagnostics=
     return w,x
 
 
-#: Just outside the pole window the channel solve loses up to about u/1e-6 of W; ENDF/B-VIII.1
-#: agrees with the level matrix to 1.5e-13.
+#: Just outside the pole window the channel solve loses up to about u/1e-6 of W; the Reich-Moore
+#: evaluations of ENDF/B-VIII.1 agree with the level matrix to 3e-12.
 LEVEL_MATRIX_RTOL=1e-9
 
 
