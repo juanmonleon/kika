@@ -393,3 +393,67 @@ def test_tables_in_memory_are_held_closer_than_a_written_file():
     nudge(result.forms_by_mt[2])
     with pytest.raises(ReconstructionConvergenceError,match='exceeds 0.6 of the budget'):
         attach_reconstruction(suite,result)
+
+
+def _crossing_ladder():
+    from kika.nuclear_data.model.resonances import (BreitWigner,BreitWignerApproximation,Resonance,
+        ResonanceParameters,Resonances,ResolvedRegion,SpinGroup)
+    levels=[Resonance(e,.5,gn+.089,gn,.089,0.) for e,gn in ((185.6,.633),(216.4,1.307),(223.8,.713),(254.5,1.512))]
+    bw=BreitWigner(approximation=BreitWignerApproximation('SingleLevel'),
+        resonanceParameters=ResonanceParameters([SpinGroup(0,levels)]),scatteringRadius=3.8,radiusUnit='fm')
+    suite=suite_model()
+    suite.resonances=Resonances(resolved=[ResolvedRegion(10.,300.,formalism=bw)])
+    return suite
+
+
+def test_the_nodes_around_a_root_are_energies_an_endf_file_can_hold():
+    from kika._records import round_to_precise_endf_field
+    suite=_crossing_ladder()
+    result=reconstruct_suite(suite,NeutronContext(56.,0.),options=ReconstructionOptions(atol=1e-12))
+    form=result.forms_by_mt[2];form=getattr(form,'function1ds',[form])[0]
+    x,y=np.asarray(form.xs),np.asarray(form.ys)
+    c=np.flatnonzero(y[:-1]*y[1:]<0)
+    ends=x[np.r_[c,c+1]]
+    assert len(c)>=1
+    np.testing.assert_array_equal(round_to_precise_endf_field(ends),ends)
+    attach_reconstruction(suite,result)
+    assert max(result.verify_suite(suite).values())<=1 and result.last_field_limited=={}
+
+
+def test_a_root_the_field_cannot_resolve_is_accepted_within_its_panel_and_reported(monkeypatch):
+    # A field of 1e-4 eV stands in for the 11-column field near a steep root.
+    from kika.processing.resonances import grid
+    monkeypatch.setattr(grid,'_endf_field',lambda q:np.round(np.asarray(q,dtype=float)*1e4)/1e4)
+    suite=_crossing_ladder();options=ReconstructionOptions(atol=1e-12)
+    result=reconstruct_suite(suite,NeutronContext(56.,0.),options=options)
+    attach_reconstruction(suite,result)
+    assert max(result.verify_suite(suite).values())<=1
+    limited={key.label:record for key,record in result.last_field_limited.items()}
+    assert set(limited)>={'elastic'}
+    for record in limited.values():
+        assert record['panels']>=1 and record['ratio']>1
+        assert record['error']<=options.atol+options.rtol*1e-4
+
+
+def test_field_step_crossings_and_their_acceptance():
+    from kika.processing.resonances.grid import field_step_crossings,accept_field_limited,_endf_field
+    x=_endf_field(np.array([100.,100.0000001,100.0000003,100.0000004]))
+    y=np.array([1e-6,-1e-6,1e-6,2e-6])
+    # The second panel holds the field energy 100.0000002 and the third keeps its sign.
+    np.testing.assert_array_equal(field_step_crossings(x,y),[0])
+    options=ReconstructionOptions(atol=1e-12)
+    points=np.array([100.00000005,100.00000005,100.0000002])
+    values=np.zeros(3);reference=np.array([5e-10,2e-9,5e-10])
+    record={}
+    ratio=accept_field_limited(points,np.array([3.,4.,5.]),reference,values,x,y,[0],options,record)
+    # The budget at the larger end is 1e-12 + 1e-3 * 1e-6.
+    np.testing.assert_array_equal(ratio,[0.,4.,5.])
+    assert record['ratio']==3. and record['error']==5e-10 and record['panels']=={float(x[0])}
+
+
+def test_field_rounding_bounds_the_half_step_of_the_written_values():
+    from kika.processing.resonances.grid import field_rounding
+    x=np.array([1.,2.])
+    # A positive value has one more decimal in 11 columns than a negative one.
+    assert 5e-10<field_rounding(x,np.array([1.5,1.5]),[1.5])[0]<=1e-9
+    assert 5e-9<field_rounding(x,np.array([-1.5,-1.5]),[1.5])[0]<=1e-8

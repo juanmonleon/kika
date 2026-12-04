@@ -69,6 +69,15 @@
   In SLBW the J enters only through g. Evaluations that state J = I, the convention for an
   unknown J, are now reconstructed: ENDF/B-VII.1 U-241, Pu-243 and Pm-148m1. Multi-level
   Breit-Wigner still refuses such a J, which has no sector to interfere in.
+- In a panel where a reconstructed table changes sign, the refinement probes only energies the
+  11-column ENDF field can hold, and inserts the chord's root only if it is one. Nodes closing in
+  on a root used to come closer than the field's step (1e-7 eV at a few hundred eV), collide when
+  written and fail the reload. A panel between two adjacent field energies that still misses the
+  tolerance is accepted, and so is a sum that closes only within its written parts' rounding
+  (parts that cancel near the sum's root): the verification counts both and the report lists them
+  under `field_limited`. At the default tolerance nothing is field-limited. The tables of
+  materials with such roots move by at most half a budget at the same tolerance (ENDF/B-VIII.1
+  U-240, Nb-93, Fe-54, Ni-60).
 - R-Matrix Limited channels without a computed shift (ENDF SHF=0) take S - B = 0, as ENDF-102
   says BND is needed only with SHF=1; a declared BND was used before as L = -B + iP. No
   evaluation of ENDF/B-VIII.1 or JEFF-4.0 has such a channel. The preparation notes the

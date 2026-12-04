@@ -76,6 +76,9 @@ class RefineResult:
         Number of points the function was asked for.
     unresolved : int
         Number of failing panels accepted because they could not be split.
+    field_limited : int
+        With *field*, the number of failing sign-changing panels accepted
+        because no probe rounds to a field value strictly inside them.
     probe_x : numpy.ndarray or None
         With ``keep_probes``, the probe abscissae each final panel passed with,
         in panel order, of shape ``(panels, fractions)``; otherwise None.
@@ -97,6 +100,7 @@ class RefineResult:
     passes: int
     evaluations: int
     unresolved: int = 0
+    field_limited: int = 0
     probe_x: Optional[np.ndarray] = None
     probe_y: Optional[np.ndarray] = None
     probe_pass: Optional[np.ndarray] = None
@@ -110,7 +114,8 @@ def refine(x, y, evaluate: Callable, exceeds: Callable, *,
            max_passes: int = 40, max_points: Optional[int] = None,
            min_width_ulps: float = 0.0, unresolvable: str = "raise",
            keep_probes: bool = False, precheck: int = 0,
-           reuse_probes: bool = False, sign_roots: bool = False) -> RefineResult:
+           reuse_probes: bool = False, sign_roots: bool = False,
+           field: Optional[Callable] = None) -> RefineResult:
     """Add nodes to ``(x, y)`` until every chord passes *exceeds*.
 
     Parameters
@@ -164,6 +169,14 @@ def refine(x, y, evaluate: Callable, exceeds: Callable, *,
         Also probe, in every linear panel where a column changes sign, the
         root of that column's chord. A mixed tolerance falls to its absolute
         part there, and no fixed fraction lands on it.
+    field
+        ``field(x)``: the nearest abscissae a written table can hold (an ENDF
+        field's). In a linear panel where a column changes sign, the fraction
+        probes are rounded with it before they are evaluated, and a chord-root
+        probe is tested but inserted only if it already is a field value, so
+        the nodes that close in on a root stay distinct once written. Such a
+        panel that fails with nothing to insert is accepted and counted in
+        ``field_limited``, whatever *unresolvable* says.
 
     Returns
     -------
@@ -187,7 +200,7 @@ def refine(x, y, evaluate: Callable, exceeds: Callable, *,
                               max_points=max_points, min_width_ulps=min_width_ulps,
                               unresolvable=unresolvable, keep_probes=keep_probes,
                               precheck=precheck, reuse_probes=reuse_probes,
-                              sign_roots=sign_roots),
+                              sign_roots=sign_roots, field=field),
                  lambda request: evaluate(*request))
 
 
@@ -228,14 +241,14 @@ def refine_steps(x, y, exceeds: Callable, *,
                  min_width_ulps: float = 0.0, unresolvable: str = "raise",
                  keep_probes: bool = False, precheck: int = 0,
                  reuse_probes: bool = False, scale: Optional[Callable] = None,
-                 sign_roots: bool = False):
+                 sign_roots: bool = False, field: Optional[Callable] = None):
     """:func:`refine` as a generator: it yields ``(q, owner)`` and is sent the
     values of the function there; its return value is the
     :class:`RefineResult`. The arithmetic is :func:`refine`'s.
 
     Parameters
     ----------
-    x, y, exceeds, active, log_x, fractions, snap, insert, max_passes, max_points, min_width_ulps, unresolvable, keep_probes, precheck, reuse_probes, sign_roots
+    x, y, exceeds, active, log_x, fractions, snap, insert, max_passes, max_points, min_width_ulps, unresolvable, keep_probes, precheck, reuse_probes, sign_roots, field
         As in :func:`refine`.
     scale : callable, optional
         ``scale(x1)`` multiplies each panel's ratios by a factor of its left
@@ -300,7 +313,7 @@ def refine_steps(x, y, exceeds: Callable, *,
     done_x1, done_px, done_py, done_pass = [], [], [], []
     done_rx, done_ry = [], []
     nf = fractions.size
-    n_points, evaluations, unresolved = n, 0, 0
+    n_points, evaluations, unresolved, field_limited = n, 0, 0, 0
     passes = 0
     tiny = np.finfo(float).eps
     cache_keys=cache_values=cache_x=cache_owner=None
@@ -320,8 +333,20 @@ def refine_steps(x, y, exceeds: Callable, *,
             q = np.concatenate([q, _chord_roots(x1, x2, y1, y2, lg)], axis=1)
         if snap is not None:
             q = np.asarray(snap(q.ravel()), dtype=float).reshape(q.shape)
+        crossing = None
+        if field is not None:
+            crossing = (np.any(y1.reshape(len(y1), -1) * y2.reshape(len(y2), -1) < 0, axis=1) & ~lg)
+            rows = np.flatnonzero(crossing)
+            if len(rows):
+                q[rows, :nf] = np.asarray(field(q[rows, :nf].ravel()), dtype=float).reshape(len(rows), nf)
         q = np.maximum(x1[:, None], np.minimum(x2[:, None], q))
         usable = (q > x1[:, None]) & (q < x2[:, None])
+        insertable = usable
+        if crossing is not None and q.shape[1] > nf and crossing.any():
+            insertable = usable.copy()
+            rows = np.flatnonzero(crossing)
+            roots = q[rows, nf:]
+            insertable[rows, nf:] &= np.asarray(field(roots.ravel()), dtype=float).reshape(roots.shape) == roots
         flat=q.ravel();flat_owner=np.repeat(owner,q.shape[1])
         actual=np.empty((flat.size,)+y.shape[1:])
         available=np.zeros(flat.size,dtype=bool)
@@ -385,14 +410,17 @@ def refine_steps(x, y, exceeds: Callable, *,
         bad = np.any(ratio > 1.0, axis=1)
 
         narrow = (x2 - x1) <= min_width_ulps * tiny * (np.abs(x1) + np.abs(x2))
-        stuck = bad & (narrow | ~usable.any(axis=1))
+        stuck = bad & (narrow | ~insertable.any(axis=1))
         if stuck.any():
-            if unresolvable == "raise":
-                i = int(np.flatnonzero(stuck)[0])
+            limited = stuck & crossing if crossing is not None else np.zeros_like(stuck)
+            other = stuck & ~limited
+            if other.any() and unresolvable == "raise":
+                i = int(np.flatnonzero(other)[0])
                 raise RefinementError(
                     f"panel [{x1[i]!r}, {x2[i]!r}] fails its tolerance and cannot "
                     f"be split further in float64", "unresolvable")
-            unresolved += int(stuck.sum())
+            unresolved += int(other.sum())
+            field_limited += int(limited.sum())
             if keep_probes:
                 remaining=np.flatnonzero(np.repeat(stuck,q.shape[1])&~available)
                 actual=actual.reshape((flat.size,)+y.shape[1:])
@@ -416,14 +444,16 @@ def refine_steps(x, y, exceeds: Callable, *,
         rows = np.flatnonzero(split)
         if insert in ("worst","balanced"):
             pick = np.zeros(q.shape, dtype=bool)
-            worst = np.argmax(np.where(usable, ratio, -1.0), axis=1)
+            worst = np.argmax(np.where(insertable, ratio, -1.0), axis=1)
             pick[rows, worst[rows]] = True
             if insert == "balanced":
-                middle=np.argmin(np.where(usable[:,:nf],abs(frac[:,:nf]-.5),np.inf),axis=1)
+                middle=np.argmin(np.where(insertable[:,:nf],abs(frac[:,:nf]-.5),np.inf),axis=1)
                 pick[rows,middle[rows]]=True
         else:
-            pick = usable.copy()
+            pick = insertable.copy()
         pick &= split[:, None]
+        if crossing is not None:
+            pick &= insertable | ~crossing[:, None]
         # A balanced midpoint can be outside a caller's precheck prefix.
         # Every inserted node needs its own evaluated value.
         missing=np.flatnonzero(pick.ravel()&~available)
@@ -480,7 +510,7 @@ def refine_steps(x, y, exceeds: Callable, *,
     else:
         out_x, out_y = x.copy(), y.copy()
 
-    result = RefineResult(out_x, out_y, passes, evaluations, unresolved)
+    result = RefineResult(out_x, out_y, passes, evaluations, unresolved, field_limited)
     if keep_probes:
         if done_x1:
             dx1 = np.concatenate(done_x1)

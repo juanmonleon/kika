@@ -154,7 +154,8 @@ class EndfReconstruction:
         Whether the compiled kernel was loaded for this run.
     publication : dict or None
         ``None`` until :meth:`write_pendf` runs; then ``path``, ``mat`` and the
-        reload verification (``maxima`` and ``worst``).
+        reload verification (``maxima``, ``worst`` and ``field_limited``, the panels
+        accepted at the ENDF field's limit next to a root).
     workers : int or None
         The ``workers`` the reconstruction was asked for; the default of
         :meth:`write_pendf`.
@@ -285,7 +286,8 @@ class EndfReconstruction:
         self.timings["write_verify"] = time.perf_counter() - t0
         maxima, worst = self.result.last_verification or ({}, {})
         self.publication = dict(path=str(Path(path)), mat=mat if mat is not None else
-                                (self.evaluation or {}).get("mat"), maxima=maxima, worst=worst)
+                                (self.evaluation or {}).get("mat"), maxima=maxima, worst=worst,
+                                field_limited=self.result.last_field_limited)
         return report
 
 

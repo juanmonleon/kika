@@ -230,6 +230,8 @@ def linearize_steps(seeds, options, point_budget, *, constants=None, deferred=No
         integrals=ReactionColumns([(mt,{weight:{name:sum(c['integrals'][mt][weight][name] for c in checks)
             for name in checks[0]['integrals'][mt][weight]} for weight in ('dE','dE_over_E')}) for mt in first]),
         refinement_chunks=len(chunks))
+    limited=_merge_field_limited([c['field_limited'] for c in checks if 'field_limited' in c])
+    if limited:check['field_limited']=limited
     return grid,values,check
 
 
@@ -263,7 +265,8 @@ def _linearize_chunk(seeds, options, point_budget, *, first=None, constants=None
                       lambda actual,linear:error_ratio(actual,linear,options)/.5,
                       fractions=fractions,insert='balanced',max_passes=options.max_iterations,
                       max_points=point_budget,keep_probes=True,
-                      precheck=3,reuse_probes=True,scale=thermalFactor,sign_roots=True),columns,tuple(mts))
+                      precheck=3,reuse_probes=True,scale=thermalFactor,sign_roots=True,
+                      field=_endf_field),columns,tuple(mts))
     except RefinementError as exc:
         message={'points':'refinement exceeds max_points',
                  'passes':'refinement exceeds max_iterations',
@@ -293,6 +296,94 @@ def chord_roots(x, y, low=-np.inf, high=np.inf):
     c=np.flatnonzero((y[:-1]*y[1:]<0)&(x[1:]>x[:-1]))
     r=x[c]+(x[c+1]-x[c])*(y[c]/(y[c]-y[c+1]))
     return r[(r>low)&(r<high)]
+
+
+def _endf_field(x):
+    from kika._records import round_to_precise_endf_field
+    return round_to_precise_endf_field(x)
+
+
+def field_step_crossings(x, y):
+    """Indices of the panels of a linear table that change sign with no energy of the
+    11-column ENDF field strictly inside: a written table cannot split them."""
+    x=np.asarray(x,dtype=float);y=np.asarray(y,dtype=float)
+    c=np.flatnonzero((y[:-1]*y[1:]<0)&(x[1:]>x[:-1]))
+    if not len(c):return c
+    a,b=x[c],x[c+1]
+    # If any field value lies inside, the one nearest the midpoint does.
+    middle=_endf_field(a+(b-a)/2)
+    return c[~((a<middle)&(middle<b))]
+
+
+def accept_field_limited(points, ratio, reference, values, x, y, panels, options, record):
+    """*ratio* with zero at the probes inside *panels* (:func:`field_step_crossings` of
+    the table *x*, *y*) that keep within the mixed budget taken at the larger of their
+    panel's two ends. *record* gathers those over the whole budget: their panels (by
+    left energy), largest ratio, and largest absolute error with its energy."""
+    points=np.asarray(points,dtype=float)
+    p=np.clip(np.searchsorted(x,points,'right')-1,0,len(x)-2)
+    error=np.abs(np.asarray(reference,dtype=float)-values)
+    scale=np.maximum(np.abs(y[p]),np.abs(y[p+1]))
+    accept=(np.isin(p,panels)&(points>x[p])&(points<x[p+1])
+            &(error*thermalFactor(points)<=options.atol+options.rtol*scale))
+    if not accept.any():return ratio
+    over=accept&(ratio>1)
+    if over.any():
+        record.setdefault('panels',set()).update(x[p[over]].tolist())
+        record['ratio']=max(record.get('ratio',0.),float(np.max(ratio[over])))
+        at=np.flatnonzero(over)[int(np.argmax(error[over]))]
+        if error[at]>record.get('error',-1.):record['error'],record['energy']=float(error[at]),float(points[at])
+    ratio=np.array(ratio,dtype=float);ratio[accept]=0.
+    return ratio
+
+
+def _field_limited_checks(x, y, panel_at, probes, samples, linear, ratio, roots, root_ratio, root_linear, options, names):
+    """:func:`accept_field_limited` on each refined column *j* (``y[:, j]``), in place on
+    *ratio* (panels, probes, columns) and *root_ratio*; *panel_at* gives each panel
+    row's interval in *x*. Returns ``{names[j]: record}`` for the columns that have any."""
+    out={}
+    for j,name in enumerate(names):
+        intervals=field_step_crossings(x,y[:,j])
+        if not len(intervals):continue
+        record={}
+        rows=np.flatnonzero(np.isin(panel_at,intervals))
+        if len(rows):
+            ratio[rows,:,j]=accept_field_limited(probes[rows].ravel(),ratio[rows,:,j].ravel(),samples[rows,:,j].ravel(),
+                linear[rows,:,j].ravel(),x,y[:,j],intervals,options,record).reshape(len(rows),-1)
+        if roots is not None:
+            root_ratio[:,j]=accept_field_limited(roots[0],root_ratio[:,j],roots[1][:,j],root_linear[:,j],
+                x,y[:,j],intervals,options,record)
+        if record.get('panels'):
+            out[name]=dict(panels=len(record['panels']),ratio=record['ratio'],error=record['error'],energy=record['energy'])
+    return out
+
+
+def _merge_field_limited(records):
+    """One record per reaction from several checks' ``field_limited``."""
+    out={}
+    for record in records:
+        for mt,r in record.items():
+            m=out.setdefault(mt,dict(panels=0,ratio=0.,error=-1.,energy=None))
+            m['panels']+=r['panels'];m['ratio']=max(m['ratio'],r['ratio'])
+            if r['error']>m['error']:m['error'],m['energy']=r['error'],r['energy']
+    return out
+
+
+def field_rounding(x, y, points):
+    """At each of *points*, a bound on the rounding the written table *x*, *y* carries
+    there: the larger of its panel's two node values' half field steps (an upper
+    bound within a factor two)."""
+    x=np.asarray(x,dtype=float);y=np.asarray(y,dtype=float)
+    p=np.clip(np.searchsorted(x,points,'right')-1,0,len(x)-2)
+    nodes=np.unique(np.r_[p,p+1])
+    w=y[nodes];step=np.abs(w)*1e-12+np.finfo(float).tiny;half=np.zeros(len(w))
+    todo=np.arange(len(w))
+    while len(todo):
+        moved=_endf_field(w[todo]+step[todo])!=w[todo]
+        half[todo[moved]]=step[todo[moved]]
+        todo=todo[~moved];step[todo]*=2
+    at=dict(zip(nodes.tolist(),half))
+    return np.maximum([at[i] for i in p.tolist()],[at[i] for i in (p+1).tolist()])
 
 
 def verification_batches(grid,batch_size,fractions=VERIFICATION_FRACTIONS):
@@ -361,7 +452,7 @@ def linearize_group_steps(spans, options, point_budget, keys):
     steps=refine_steps(x,columns(first),lambda actual,linear:error_ratio(actual,linear,options)/.5,
         fractions=np.r_[REFINEMENT_FRACTIONS,VERIFICATION_FRACTIONS],insert='balanced',
         max_passes=options.max_iterations,max_points=point_budget,keep_probes=True,precheck=3,reuse_probes=True,
-        scale=thermalFactor,sign_roots=True)
+        scale=thermalFactor,sign_roots=True,field=_endf_field)
     try:
         try:
             q,owner=next(steps)
@@ -519,6 +610,8 @@ def _group_tables(result,xs,bounds,panels,keys,spans,union,index,evaluations,opt
     where={mt:i for i,mt in enumerate(keys)}
     roots=(result.root_x,result.root_y) if result.root_x is not None and len(result.root_x) else None
     if roots is not None:root_ratio,root_linear=_root_ratios(result.x,result.y,roots,options)
+    limited=_field_limited_checks(result.x,result.y,pos,probes,samples,linear,ratio,roots,
+        *((root_ratio,root_linear) if roots is not None else (None,None)),options,list(union))
     for j,mt in enumerate(checked):
         r=ratio[:,:,j];i=where[mt]
         refinement[i]=float(np.max(r[:,:3]));verification[i]=float(np.max(r[:,3:]))
@@ -544,6 +637,7 @@ def _group_tables(result,xs,bounds,panels,keys,spans,union,index,evaluations,opt
                refinement_maxima=ReactionColumns.of(keys,refinement),
                verification_maxima=ReactionColumns.of(keys,verification),
                verification_worst=worst,integrals=ReactionColumns.of(keys,tuple(integrals)))
+    if limited:check['field_limited']=limited
     return table,check
 
 
@@ -607,6 +701,8 @@ def _chunk_tables(x, y, probes, actual, first, constants, deferred, options, ite
     if roots is not None and roots[0] is not None and len(roots[0]):
         root_ratio,root_linear=_root_ratios(x,tables[:,:len(column)],roots,options)
     else:roots=root_ratio=root_linear=None
+    limited=_field_limited_checks(x,tables[:,:len(column)],np.arange(len(x)-1),probes,samples,linear,ratio,
+                                  roots,root_ratio,root_linear,options,list(column))
     for k,mt in enumerate(checked):
         r=ratio[:,:,k];i=index[mt]
         refinement[i]=float(np.max(r[:,:3]));verification[i]=float(np.max(r[:,3:]))
@@ -635,7 +731,9 @@ def _chunk_tables(x, y, probes, actual, first, constants, deferred, options, ite
     for i,mt in enumerate(keys):
         if mt in y:out[mt]=y[mt]
         else:out[mt],integrals[i]=constant(constants[mt])
-    return x,out,dict(iterations=iterations,evaluations=evaluations,
-                   refinement_maxima=ReactionColumns.of(keys,refinement),
-                   verification_maxima=ReactionColumns.of(keys,verification),
-                   verification_worst=worst,integrals=ReactionColumns.of(keys,tuple(integrals)))
+    check=dict(iterations=iterations,evaluations=evaluations,
+               refinement_maxima=ReactionColumns.of(keys,refinement),
+               verification_maxima=ReactionColumns.of(keys,verification),
+               verification_worst=worst,integrals=ReactionColumns.of(keys,tuple(integrals)))
+    if limited:check['field_limited']=limited
+    return x,out,check

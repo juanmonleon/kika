@@ -114,3 +114,38 @@ def test_sign_roots_change_nothing_without_a_crossing():
     for name in ('x','y','probe_x','probe_y','probe_pass'):
         np.testing.assert_array_equal(getattr(rooted,name),getattr(plain,name))
     assert rooted.evaluations==plain.evaluations and len(rooted.root_x)==0
+
+
+def _field(q):
+    return np.round(np.asarray(q,dtype=float)*1e3)/1e3
+
+
+def test_a_field_keeps_the_nodes_of_a_crossing_panel_on_it():
+    # The floor of 1e-9 at the roots needs panels far narrower than the field's 1e-3.
+    physics=lambda q,owner:np.column_stack((np.sin(3*q)-.2,q+1))
+    x=np.array([0.,2.]);y=physics(x,None)
+    result=refine(x,y,physics,_mixed,fractions=FRACTIONS,insert='balanced',keep_probes=True,precheck=3,
+                  reuse_probes=True,sign_roots=True,field=_field)
+    c=np.flatnonzero(result.y[:-1,0]*result.y[1:,0]<0)
+    ends=result.x[np.r_[c,c+1]]
+    assert len(c)==2 and result.field_limited>=2 and result.unresolved==0
+    np.testing.assert_array_equal(_field(ends),ends)
+    np.testing.assert_allclose(np.diff(result.x)[c],1e-3)
+
+
+def test_a_field_does_not_excuse_a_panel_that_keeps_its_sign():
+    from kika.algebra import RefinementError
+    with pytest.raises(RefinementError,match='cannot be split'):
+        refine([0.,1.],[1.,1.],lambda q,owner:np.full(len(q),2.),lambda a,b:abs(a-b)*10,
+               min_width_ulps=1e20,field=_field)
+
+
+def test_a_field_changes_nothing_where_no_chord_changes_sign():
+    physics=lambda q,owner:np.column_stack((np.sin(3*q)+2,q+1))
+    x=np.array([0.,2.]);y=physics(x,None)
+    kw=dict(fractions=FRACTIONS,insert='balanced',keep_probes=True,precheck=3,reuse_probes=True,sign_roots=True)
+    plain=refine(x,y,physics,_mixed,**kw)
+    fielded=refine(x,y,physics,_mixed,field=_field,**kw)
+    for name in ('x','y','probe_x','probe_y','probe_pass'):
+        np.testing.assert_array_equal(getattr(fielded,name),getattr(plain,name))
+    assert fielded.field_limited==0

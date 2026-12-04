@@ -20,7 +20,7 @@ from .assemble import BackgroundCurve, prepare_backgrounds
 from .breit_wigner import evaluate_bw
 from .prepare import evaluate_region, group_radii, group_knots, group_breaks, region_mts
 from .context import NeutronContext
-from .grid import ReconstructionOptions, ReconstructionConvergenceError, linearize_steps, linearize_group_steps, error_ratio, verification_batches, chord_roots
+from .grid import ReconstructionOptions, ReconstructionConvergenceError, linearize_steps, linearize_group_steps, error_ratio, verification_batches, chord_roots, field_step_crossings, accept_field_limited, field_rounding
 from kika.processing.tolerances import thermalFactor
 from .prepare import PreparedResonances, prepare_resonances, UnsupportedResonanceError
 from .tabulate import THERMAL_POINT, _Segment, _seeds
@@ -990,7 +990,10 @@ class SuiteReconstructionResult:
         and at four interior probes per panel. A written file is held to the total
         tolerance, since half of it is the rounding of its fields (the default
         *limit*). :func:`attach_reconstruction` and the writers check the tables
-        still in memory, at 0.6.
+        still in memory, at 0.6. A panel that changes sign with no energy of the
+        ENDF field inside cannot be split in a written file: its probes are held
+        to the budget taken at the larger of its two ends, and those over the
+        whole budget are counted in :attr:`last_field_limited`.
 
         Parameters
         ----------
@@ -1086,7 +1089,7 @@ class SuiteReconstructionResult:
         signature=digest.digest()
         cached=self._verification_cache.get('entry')
         if cached is not None and cached[0]==signature:
-            return self._accept(cached[1],cached[2],limit)
+            return self._accept(cached[1],cached[2],limit,cached[3])
         total=sum(len(g)+4*max(0,len(g)-1) for g in grids);done=0
         fractions=np.array([.1732050807568877,.3819660112501051,.6180339887498949,.8267949192431123])
         # Sized by the reconstruction, not by what the tape kept: the physical
@@ -1102,8 +1105,9 @@ class SuiteReconstructionResult:
                 (lambda f:progress(float(.9*f))) if progress is not None else None):
             share=.1
         report=(lambda f:progress(float(1-share+share*f))) if progress is not None else None
+        limited={}
         for i,(segment,grid) in enumerate(zip(self._segments,grids)):
-            evaluators={}
+            evaluators={};crossings={};tables={}
             for key,curves in checked.items():
                 curve=curves[i]
                 if curve.domainMin!=segment.low or curve.domainMax!=segment.high:raise ReconstructionConvergenceError('serialization moved a domain boundary')
@@ -1111,6 +1115,9 @@ class SuiteReconstructionResult:
                     raise ReconstructionConvergenceError('serialized units or interpolation changed')
                 try:evaluators[key]=prepare_evaluator(curve.xs,curve.ys,2)
                 except ValueError as exc:raise ReconstructionConvergenceError('invalid serialized table') from exc
+                tables[key]=(np.asarray(curve.xs,dtype=float),np.asarray(curve.ys,dtype=float))
+                panels=field_step_crossings(*tables[key])
+                if len(panels):crossings[key]=(*tables[key],panels)
             for batch,points in enumerate(verification_batches(grid,verification_batch,fractions)):
                 # Fresh/edited/rounded output is checked again at every original
                 # node and probe. Only the immutable physical reference is reused.
@@ -1123,6 +1130,9 @@ class SuiteReconstructionResult:
                         raise ReconstructionConvergenceError('invalid serialized values')
                     serialized[key]=values
                     ratio=error_ratio(reference[key],values,self.options)*thermalFactor(points)
+                    if key in crossings:
+                        ratio=accept_field_limited(points,ratio,reference[key],values,*crossings[key],
+                                                   self.options,limited.setdefault(key,{}))
                     maximum=float(np.max(ratio))
                     if maximum>maxima[key]:
                         index=int(np.argmax(ratio))
@@ -1131,8 +1141,20 @@ class SuiteReconstructionResult:
                 for key in self._order:
                     if key not in serialized:continue   # a lumped covariance reaction, above
                     components=sum((serialized[part] for part in self._graph[key]),np.zeros(len(points)))
-                    if np.any(error_ratio(serialized[key],components,self.options)>1):
-                        raise ReconstructionConvergenceError(f'serialized sum does not close within the total budget: {key}')
+                    bad=np.flatnonzero(error_ratio(serialized[key],components,self.options)>1)
+                    if len(bad):
+                        # Parts that cancel next to the sum's root close only to their written values.
+                        gap=np.abs(serialized[key][bad]-components[bad])
+                        budget=(self.options.atol+self.options.rtol
+                                *np.maximum(np.abs(serialized[key][bad]),np.abs(components[bad])))
+                        rounding=sum(field_rounding(*tables[k],points[bad]) for k in (key,*self._graph[key]))
+                        if np.any(gap>budget+rounding):
+                            raise ReconstructionConvergenceError(f'serialized sum does not close within the total budget: {key}')
+                        record=limited.setdefault(key,{})
+                        record['closure_points']=record.get('closure_points',0)+len(bad)
+                        at=int(np.argmax(gap))
+                        if gap[at]>record.get('closure_gap',-1.):
+                            record['closure_gap'],record['closure_energy']=float(gap[at]),float(points[bad][at])
                 done+=len(points)
                 if report is not None and total:report(float(min(1.,done/total)))
             roots=[chord_roots(curves[i].xs,curves[i].ys,segment.low,segment.high) for curves in checked.values()]
@@ -1142,18 +1164,25 @@ class SuiteReconstructionResult:
                 for key,evaluator in evaluators.items():
                     values=np.asarray(evaluator(roots))
                     ratio=error_ratio(reference[key],values,self.options)*thermalFactor(roots)
+                    if key in crossings:
+                        ratio=accept_field_limited(roots,ratio,reference[key],values,*crossings[key],
+                                                   self.options,limited.setdefault(key,{}))
                     index=int(np.argmax(ratio))
                     if ratio[index]>maxima[key]:
                         maxima[key]=float(ratio[index])
                         worst[key]=(float(roots[index]),float(reference[key][index]),float(values[index]))
         if any(not np.isfinite(v) for v in maxima.values()):raise ReconstructionConvergenceError(f'reloaded suite is not finite: {maxima}')
-        self._verification_cache['entry']=(signature,dict(maxima),dict(worst))
-        return self._accept(maxima,worst,limit)
+        limited={key:{**({'panels':len(v['panels']),'ratio':v['ratio'],'error':v['error'],'energy':v['energy']}
+                          if v.get('panels') else {}),
+                      **{k:v[k] for k in ('closure_points','closure_gap','closure_energy') if k in v}}
+                 for key,v in limited.items() if v.get('panels') or 'closure_points' in v}
+        self._verification_cache['entry']=(signature,dict(maxima),dict(worst),limited)
+        return self._accept(maxima,worst,limit,limited)
 
-    def _accept(self,maxima,worst,limit):
+    def _accept(self,maxima,worst,limit,limited=None):
         if any(v>limit for v in maxima.values()):
             raise ReconstructionConvergenceError(f'reloaded suite exceeds {limit} of the budget: {maxima}; worst (eV, reference b, serialized b): {worst}')
-        self._verification_cache['last']=(dict(maxima),dict(worst))
+        self._verification_cache['last']=(dict(maxima),dict(worst),dict(limited or {}))
         return dict(maxima)
 
     @property
@@ -1165,6 +1194,21 @@ class SuiteReconstructionResult:
         """
         last=self._verification_cache.get('last')
         return None if last is None else (dict(last[0]),dict(last[1]))
+
+    @property
+    def last_field_limited(self):
+        """What the last :meth:`verify_suite` that passed accepted at the ENDF field's limit.
+
+        ``{key: dict}`` for each reaction that has any. ``panels``, ``ratio``,
+        ``error`` and ``energy``: how many panels that change sign with no field
+        energy inside were over the whole budget, the largest ratio there, and the
+        largest absolute error (b) with its energy (eV). ``closure_points``,
+        ``closure_gap`` and ``closure_energy``, for a sum: how many probes it closed
+        only within the rounding of its written parts, the largest gap (b) and
+        its energy (eV). Empty when none.
+        """
+        last=self._verification_cache.get('last')
+        return {} if last is None else {k:dict(v) for k,v in last[2].items()}
 
 
 def _subtract_competitive(physical,region,context,e):
@@ -1190,7 +1234,9 @@ def _exact_physical_block(region,context,e,work_bytes):
 #: 5: a node at 0.0253 eV, a probe at the chord root of a table that changes
 #: sign, File 10 at half the tolerance, negative widths evaluated, the closed
 #: charged shift by a Laplace integral where Steed's fraction is slow.
-ENGINE_VERSION='kika-native-suite-5'
+#: 6: the nodes of a panel that changes sign are ENDF field energies; an SLBW
+#: level whose J does not couple is evaluated.
+ENGINE_VERSION='kika-native-suite-6'
 
 
 def _target_awr(suite,context):
