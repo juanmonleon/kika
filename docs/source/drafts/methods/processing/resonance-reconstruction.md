@@ -1102,26 +1102,32 @@ test.
 These comparisons are not tests of this repository: NJOY and FUDGE are neither
 dependencies of kika nor the truth, and a test pinned to them would fail the day kika
 improves on them. NJOY 2016.78 (Linux build), FUDGE 6.14.0
-with its compiled extensions; the evaluations of ENDF/B-VIII.1. All three codes ran at
-the same nominal tolerance: kika `rtol` $=10^{-3}$, `atol` $=10^{-8}$ b; NJOY `err` $=$
-`errmax` $=10^{-3}$, `errint` $=10^{-8}$; FUDGE `accuracy` $=10^{-3}$ unless stated.
-`TODO(check)`: measure again at kika's present default, `atol` $=10^{-12}$ b, before this
-page is published. The
-metric is the ratio $r$ of {eq}`eq-resonance-reconstruction-budget` with that tolerance
+with its compiled extensions; the evaluations of ENDF/B-VIII.1. The three codes ran at
+the same relative tolerance, $10^{-3}$: kika at its defaults, `rtol` $=10^{-3}$ and
+`atol` $=10^{-12}$ b; NJOY RECONR with `err` $=$ `errmax` $=10^{-3}$ and `errint`
+$=10^{-8}$; FUDGE with `accuracy` $=10^{-3}$ unless stated. With `errmax` equal to
+`err`, RECONR's test is purely relative (`errint` acts only when `errmax` exceeds
+`err`), and FUDGE has no absolute tolerance among its settings, so neither code has a
+counterpart of kika's `atol`. The
+metric is the ratio $r$ of {eq}`eq-resonance-reconstruction-budget` with kika's tolerance
 (1 uses all of it), of each code's linear table against kika's exact evaluation of the
-physics (direct per-level sums, not its table), at probes none of the codes chose: points
-equally spaced in $\ln E$, the centre and flanks of every level, and the 16 worst nodes
-of each code and reaction, MT 2, 18 and 102 in the resolved range, with a margin of
-$10^{-6}$ relative around range boundaries (measured 2026-10-10). Table
-{numref}`tab-resonance-reconstruction-accuracy` gives the largest ratio of each code.
+physics (direct per-level sums plus the background, not its table), at probes none of
+the codes chose: 16 384 points equally spaced in $\ln E$ in each resolved range, the
+centre and flanks of every level, and the 16 nodes where each pair of tables differs most,
+per reaction; MT 2, 18 and 102 in the resolved range, with a margin of $10^{-6}$ relative
+around range boundaries. Table {numref}`tab-resonance-reconstruction-accuracy` gives the
+largest ratio of each code (kika's tables measured 2026-12-04, NJOY's and FUDGE's
+produced 2026-10-10). Counting the ratio with `atol` $=10^{-8}$ b changes none of them
+in the third figure: the worst probes of NJOY and FUDGE lie where the cross section is
+above $10^{-3}$ b.
 
-```{table} Largest $r$ of each code's table against kika's exact physics, ENDF/B-VIII.1, nominal tolerance $10^{-3}$ (1 uses the whole budget).
+```{table} Largest $r$ of each code's table against kika's exact physics, ENDF/B-VIII.1, relative tolerance $10^{-3}$ and `atol` $=10^{-12}$ b (1 uses the whole budget).
 :name: tab-resonance-reconstruction-accuracy
 
 | Material | kika | FUDGE | NJOY |
 |---|---|---|---|
-| Au-197 | 0.50 | 0.25 | 1.2 |
-| Fe-56 | 0.50 | 13 | 1.3 |
+| Au-197 | 0.50 | 0.24 | 1.2 |
+| Fe-56 | 0.50 | 13 | 1.2 |
 | Pu-239 | 0.50 | 6.0 | 2.0 |
 | U-235 | 0.50 | 7.4 | 1.6 |
 | U-238 | 0.50 | 0.61 | 1.8 |
@@ -1136,8 +1142,9 @@ checked by evaluating each code's own kernel at the worst probes:
   and $8\cdot10^{-9}$ in fission and capture, so the excess is tabulation: FUDGE checks
   each node against the chord to its neighbours and never returns to a reaction it marked
   converged. At `accuracy` $=10^{-4}$ it passes a set of 25 891 probes of the same kind
-  (maximum 0.95, against kika's 0.50 at $10^{-3}$, measured 2026-10-09) but not an
-  adversarial set of 26 044 energies around the worst panels (fission 1.6, capture 1.7, 21 and 22 probes above 1).
+  (maximum 0.95, against kika's 0.50 at $10^{-3}$; measured 2026-10-09, with `atol`
+  $=10^{-8}$ b in the ratio) but not an adversarial set of 26 044 energies around the
+  worst panels (fission 1.6, capture 1.7, 21 and 22 probes above 1).
 - **FUDGE, Fe-56.** At `accuracy` $=10^{-4}$ the ratio stays 13. Here the kernels
   themselves differ, by 1.3 % in elastic at the worst probe, in the deep interference
   minima near 73 keV and 219 keV. The cause is the APL convention under *Conventions and choices*:
@@ -1156,7 +1163,7 @@ checked by evaluating each code's own kernel at the worst probes:
   at 3406.9034 eV; measured 2026-10-18).
 
 In time (seconds, the reconstruction alone; kika's `reconstruct_suite` with the tape's
-context, measured 2026-10-18 on one process with one worker and, in brackets, with the
+context, at its default tolerance, measured 2026-12-04 on one process with one worker and, in brackets, with the
 default workers; FUDGE 6.14.0 at `accuracy` $=10^{-3}$ excluding its ENDF to GNDS
 translation, and NJOY 2016.78 RECONR with its MODER pass, both measured 2026-10-10 on the
 same machine), Table {numref}`tab-resonance-reconstruction-timing`:
@@ -1166,15 +1173,15 @@ same machine), Table {numref}`tab-resonance-reconstruction-timing`:
 
 | Material | kika | FUDGE | NJOY |
 |---|---|---|---|
-| Au-197 | 0.62 (0.57) | 0.19 | 1.3 |
-| Fe-56 | 2.4 (2.3) | 0.66 | 5.5 |
-| Pu-239 | 18 (13) | 19 | 23 |
-| U-235 | 43 (32) | 42 | 100 |
-| U-238 | 72 (49) | 92 | 130 |
-| Zr-90 | 0.97 (0.96) | 0.20 | 0.87 |
+| Au-197 | 0.71 (0.66) | 0.19 | 1.3 |
+| Fe-56 | 2.6 (2.6) | 0.66 | 5.5 |
+| Pu-239 | 20 (14) | 19 | 23 |
+| U-235 | 44 (33) | 42 | 100 |
+| U-238 | 74 (50) | 92 | 130 |
+| Zr-90 | 1.1 (1.0) | 0.20 | 0.87 |
 ```
 
-FUDGE is 3 to 5 times faster on the light materials and kika is comparable or faster on
+FUDGE is 4 to 5 times faster on the light materials and kika is comparable or faster on
 the actinides; NJOY is slower than kika everywhere but Zr-90. kika evaluates about eight
 times per final point where the others evaluate two or three, the seven verification
 probes of each panel that it keeps by design, and reaches half the budget where FUDGE at
