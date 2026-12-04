@@ -76,8 +76,8 @@
   tolerance is accepted, and so is a sum that closes only within its written parts' rounding
   (parts that cancel near the sum's root): the verification counts both and the report lists them
   under `field_limited`. At the default tolerance nothing is field-limited. The tables of
-  materials with such roots move by at most half a budget at the same tolerance (ENDF/B-VIII.1
-  U-240, Nb-93, Fe-54, Ni-60).
+  materials with such roots move by at most half a budget at the same tolerance (ENDF/B-VII.1
+  U-240 and Nb-93, ENDF/B-VIII.1 Fe-54 and Ni-60).
 - R-Matrix Limited channels without a computed shift (ENDF SHF=0) take S - B = 0, as ENDF-102
   says BND is needed only with SHF=1; a declared BND was used before as L = -B + iP. No
   evaluation of ENDF/B-VIII.1 or JEFF-4.0 has such a channel. The preparation notes the
