@@ -16,8 +16,8 @@ convex 1/v read lin-lin), against 2.7e-4 for NJOY.
 **Heated budget.** A heated table is the 0 K source broadened onto an adaptive
 table and then thinned, and the three errors add up. Of the declared
 tolerance (``thinning``, BROADR's ``errthn``, 1e-3) half is the source's (the
-reconstruction tabulates at half its rtol; MF3 under another law is linearised
-to 1e-4), a twentieth the broadened table's and the rest, nine twentieths, the
+reconstruction tabulates every table, File 3 under any law included, at half
+its rtol), a twentieth the broadened table's and the rest, nine twentieths, the
 thinning's, so the table delivered stays within the tolerance it states. The
 thinning's share decides the points written; the Doppler table's only costs
 time. Measured against a reference at 2e-5: U-235 79 069
