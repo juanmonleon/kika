@@ -306,7 +306,7 @@ def reconstruct_endf(path, *, options=None, progress: Progress | None = None,
         The ENDF-6 tape; only MF1 to MF3 are read.
     options
         A ``ReconstructionOptions``. ``None`` takes its defaults (relative
-        tolerance 1e-3, absolute 1e-8 b) with a budget of 4 000 000 stored
+        tolerance 1e-3, absolute 1e-12 b) with a budget of 4 000 000 stored
         points.
     progress
         ``progress(stage, fraction)``, as above.

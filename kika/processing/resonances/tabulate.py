@@ -408,7 +408,7 @@ def tabulate_resonances(prepared,*,backgrounds=None,sums=None,options=None,label
         sums. A sum may not also have a background, repeat a component, form a cycle
         or count one component twice through different branches.
     options : ReconstructionOptions, optional
-        None gives ``ReconstructionOptions()``: ``rtol=1e-3``, ``atol=1e-8`` barn,
+        None gives ``ReconstructionOptions()``: ``rtol=1e-3``, ``atol=1e-12`` barn,
         ``max_points=200000``, ``max_iterations=40``. The points counted against
         ``max_points`` are those of all segments together.
     label

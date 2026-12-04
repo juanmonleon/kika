@@ -78,6 +78,13 @@
   under `field_limited`. At the default tolerance nothing is field-limited. The tables of
   materials with such roots move by at most half a budget at the same tolerance (ENDF/B-VII.1
   U-240 and Nb-93, ENDF/B-VIII.1 Fe-54 and Ni-60).
+- `ReconstructionOptions.atol` defaults to 1e-12 b, where it was 1e-8 b. Below `atol`/`rtol` the
+  absolute part of the tolerance decides, and a reaction of a few times 1e-8 b could come out
+  several per cent off: the MT103 of ENDF/B-VIII.1 Cl-35 made at 1e-8 b differs by up to 3.6e-3
+  from the one made at 1e-12 b, against a relative tolerance of 1e-3. The cost is at most 1.3 %
+  more points on ENDF/B-VIII.1 Cl-35, Fe-56 and Ni-58, and no more time. Next to a steep root of a
+  table the ENDF energy field cannot always meet the new floor; those panels are accepted and
+  reported (above). `ENGINE_VERSION` becomes `kika-native-suite-7`.
 - R-Matrix Limited channels without a computed shift (ENDF SHF=0) take S - B = 0, as ENDF-102
   says BND is needed only with SHF=1; a declared BND was used before as L = -B + iP. No
   evaluation of ENDF/B-VIII.1 or JEFF-4.0 has such a channel. The preparation notes the

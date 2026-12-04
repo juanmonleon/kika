@@ -90,7 +90,7 @@ class ReconstructionOptions:
     rtol : float
         Relative tolerance as a fraction, strictly between 0 and 1. Default 1e-3.
     atol : float
-        Absolute tolerance in barn, finite and positive. Default 1e-8. A panel
+        Absolute tolerance in barn, finite and positive. Default 1e-12. A panel
         error is measured as ``|actual - linear| / (atol + rtol * max(|actual|,
         |linear|))``, and the tabulation refines until that is at most one half
         at every probe; the other half is the headroom left for serialisation.
@@ -114,7 +114,7 @@ class ReconstructionOptions:
     raises ``ValueError`` when the options are built.
     """
     rtol: float = 1e-3
-    atol: float = 1e-8
+    atol: float = 1e-12
     max_points: int = 200000
     max_iterations: int = 40
     # 8192: the fixed Python cost of a batch (a millisecond per spin group)

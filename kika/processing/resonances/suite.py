@@ -1236,7 +1236,8 @@ def _exact_physical_block(region,context,e,work_bytes):
 #: charged shift by a Laplace integral where Steed's fraction is slow.
 #: 6: the nodes of a panel that changes sign are ENDF field energies; an SLBW
 #: level whose J does not couple is evaluated.
-ENGINE_VERSION='kika-native-suite-6'
+#: 7: the absolute tolerance is 1e-12 b by default.
+ENGINE_VERSION='kika-native-suite-7'
 
 
 def _target_awr(suite,context):
@@ -1445,7 +1446,7 @@ def reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',opt
         Label of the new style and of the forms; it must differ from
         *source_style* and from every label already in the suite.
     options : ReconstructionOptions, optional
-        None gives ``ReconstructionOptions()``: ``rtol=1e-3``, ``atol=1e-8`` barn,
+        None gives ``ReconstructionOptions()``: ``rtol=1e-3``, ``atol=1e-12`` barn,
         ``max_points=200000``, ``max_iterations=40``.
     progress
         ``progress(fraction)``, called after each energy segment with the

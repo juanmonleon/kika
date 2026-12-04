@@ -13,7 +13,7 @@ from kika.processing.resonances import (
 # suite is a kika.nuclear_data.model.ReactionSuite.
 result = reconstruct_suite(
     suite, source_style="eval", label="recon",
-    options=ReconstructionOptions(rtol=1e-3, atol=1e-8),
+    options=ReconstructionOptions(rtol=1e-3, atol=1e-12),
 )
 attach_reconstruction(suite, result)
 ```

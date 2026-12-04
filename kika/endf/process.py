@@ -182,7 +182,7 @@ class ProcessingPlan:
         broadened temperature, the HDF5 and ACE outputs are refused.
     reconstruction
         The options of the 0 K reconstruction, a ``ReconstructionOptions``;
-        ``None`` takes its defaults (relative tolerance 1e-3, absolute 1e-8 b)
+        ``None`` takes its defaults (relative tolerance 1e-3, absolute 1e-12 b)
         with a budget of 4 000 000 stored points.
     thnmax : float or "njoy"
         Top of the broadening in eV; the 0 K values stand above it. ``"njoy"``
