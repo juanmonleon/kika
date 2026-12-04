@@ -26,6 +26,7 @@ from ..classes.mf34.mf34 import (
     SubSubsectionRecord,
 )
 from ._records import populate_lb5_record, populate_lb6_record
+from ..._records import TAPE_ENCODING, TAPE_ERRORS
 from ._section_writer import _find_mf_boundaries, _parse_mf_mt, write_mf_section_to_file
 from ..utils import line_ending
 
@@ -829,7 +830,7 @@ def remove_mf34_from_file(filepath: str, update_directory: bool = True) -> bool:
 
     Returns True if MF34 was found and removed, False otherwise.
     """
-    with open(filepath, 'r') as f:
+    with open(filepath, 'r', encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as f:
         lines = f.readlines()
     newline = line_ending(filepath)
 
@@ -852,7 +853,7 @@ def remove_mf34_from_file(filepath: str, update_directory: bool = True) -> bool:
                 end += 1
 
     new_lines = lines[:start] + lines[end:]
-    with open(filepath, 'w', newline=newline) as f:
+    with open(filepath, 'w', newline=newline, encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as f:
         f.writelines(new_lines)
 
     if update_directory:

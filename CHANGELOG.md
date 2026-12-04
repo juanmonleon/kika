@@ -33,14 +33,15 @@
 
 ### Changed results
 
-- Replacing an MF or MT section of an ENDF tape keeps every record it leaves unchanged byte for
-  byte, columns 76 to 80 included, and so does the MF1/MT451 directory it rebuilds. Rewriting
+- Replacing or removing a section of an ENDF tape keeps every record it leaves unchanged byte
+  for byte, columns 76 to 80 included, and so does the MF1/MT451 directory it rebuilds. Rewriting
   ENDF/B-VIII.1 Fe-56 with nothing changed now gives the tape itself: a blank in column 76 of
   its MF1 text used to be dropped.
-- ENDF tapes are read and written as cp1252 with surrogateescape on every platform: one
-  character per byte, and any byte reads and comes back as it was. On Windows this is what was
-  read before; elsewhere the locale's codec decided. The en dash IRDFF-II writes as 0x96 reads
-  as an en dash, and a byte cp1252 leaves undefined no longer stops the read.
+- `read_endf`, `open_endf` and the ENDF writers read and write tapes as cp1252 with
+  surrogateescape on every platform: one character per byte, and any byte reads and comes back
+  as it was. On Windows this is what they read before; elsewhere the locale's codec decided.
+  The en dash IRDFF-II writes as 0x96 reads as an en dash, and a byte cp1252 leaves undefined
+  no longer stops the read.
 - The resonance reconstruction re-expresses a File 10 production table lin-lin as it tabulates
   File 3: to half its relative tolerance, five times tighter below 0.4999 eV, where it took the
   whole tolerance everywhere. A File 10 table no longer comes out looser than its reaction. Of
@@ -141,10 +142,10 @@
   and every section replacement. The MAT/MF/MT columns are parsed once per distinct value, LIST
   and TAB1 bodies are read in the C extension, and the MF1 directory is rebuilt in memory,
   without a second write and read. Reads and section replacements take about half the time: a
-  full read of ENDF/B-VIII.1 Fe-56 0.36 s (0.89 s before), replacing its MF4 0.38 s (1.50 s).
+  full read of ENDF/B-VIII.1 Fe-56 0.36 s (0.89 s before), replacing its MF4 0.37 s (1.18 s).
 - `read_endf(..., mf_numbers=...)` reads the tape once.
 - MF34 sampling reads its source tape once per process: four samples of JENDL-5 Fe-56 take
-  1.9 s (3.9 s before), with the same bytes.
+  about 2 s (11 s before), with the same bytes.
 - The Reich-Moore and R-Matrix Limited flux balance must hold to 1e-4 of the capture (never
   looser than the absolute 1e-9 it was, plus a 1e-13 floor), so a small capture computed wrong
   no longer passes. Over every Reich-Moore and R-Matrix Limited material of ENDF/B-VIII.1 and

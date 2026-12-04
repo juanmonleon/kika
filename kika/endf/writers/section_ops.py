@@ -1,12 +1,11 @@
 """
 ENDF section operations (remove sections).
 """
-import tempfile
-from pathlib import Path
+import io
 from typing import List, Optional, Tuple
 
 from ..utils import parse_endf_id
-from .update_directory import update_mf1_directory
+from .update_directory import rebuild_mf1_directory_lines
 from ...utils import get_endf_logger
 
 logger = get_endf_logger(__name__)
@@ -120,25 +119,11 @@ def remove_sections(
 
     modified_content = "".join(kept_lines)
 
-    # Write to temp file and update MF1/MT451 directory
-    tmp_path = None
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".endf", delete=False, encoding="utf-8", newline=""
-        ) as tmp:
-            tmp.write(modified_content)
-            tmp_path = tmp.name
-
-        update_mf1_directory(tmp_path)
-
-        with open(tmp_path, "r", encoding="utf-8", newline="") as f:
-            modified_content = f.read()
+        rebuilt = rebuild_mf1_directory_lines(io.StringIO(modified_content, newline="").readlines())
+        if rebuilt is not None:
+            modified_content = "".join(rebuilt)
     except Exception as e:
         logger.warning(f"Directory update after removal failed (non-fatal): {e}")
-    finally:
-        if tmp_path:
-            p = Path(tmp_path)
-            if p.exists():
-                p.unlink()
 
     return modified_content, len(sections_removed)

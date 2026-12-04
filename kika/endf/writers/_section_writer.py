@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import List, Optional, Tuple
 
 from ..utils import line_ending, record_width
+from ..._records import TAPE_ENCODING, TAPE_ERRORS
 
 
 def _find_mf_boundaries(
@@ -159,7 +160,7 @@ def write_mf_section_to_file(
     mf_number = int(section._mf)
     mt_number = int(section.number)
 
-    with open(source_endf, 'r') as f:
+    with open(source_endf, 'r', encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as f:
         lines = f.readlines()
     newline = line_ending(source_endf)
 
@@ -213,7 +214,7 @@ def write_mf_section_to_file(
         head, tail, extra = insert_idx, insert_idx, (format_endf_fend_record(mat_num) + '\n',)
 
     # streamed, so the spliced tape never exists in memory as a second list of lines
-    with open(output_path, 'w', newline=newline) as f:
+    with open(output_path, 'w', newline=newline, encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as f:
         f.writelines(lines[:head])
         for _ln in _section_lines():
             f.write(_ln)
