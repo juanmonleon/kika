@@ -8,7 +8,8 @@ evaluated energy domain of a neutron evaluation, from its resolved resonance par
 to a stated tolerance; optionally the PENDF (pointwise ENDF) tape, written, reloaded and
 checked again.
 
-**Applies to:** incident-neutron, laboratory-frame model suites (from ENDF-6 or GNDS)
+**Applies to:** incident-neutron, laboratory-frame model suites (from ENDF-6 or GNDS, the Generalized Nuclear Database
+Structure)
 whose resolved ranges are SLBW (LRF=1), MLBW (LRF=2), Reich-Moore (LRF=3) or R-Matrix
 Limited (LRF=7); the unresolved range is on its own page,
 {doc}`unresolved-resonances`.
@@ -115,7 +116,7 @@ $$ (eq-resonance-reconstruction-kinematics)
 with $m_n c^2 = 939.56542052\,\text{MeV}$ and $\hbar c = 197.3269804\,\text{MeV fm}$ (the
 values of `kika.processing.resonances.NeutronContext`; $k$ in fm$^{-1}$, $\beta$
 converted from fm$^2$ to b by $10^{-2}$). When a radius is to be computed from the mass
-(NAPS=0, below), kika uses the ENDF-6 formula
+(NAPS=0, *The radii and the radius flags*), kika uses the ENDF-6 formula
 
 $$
 a_\text{mass} = 1.23\, (A\, m_n/\text{u})^{1/3} + 0.8 \quad \text{fm}.
@@ -136,7 +137,7 @@ numerator is a power series below $\rho = 1$ ($\varphi_1 = \rho - \arctan\rho$ w
 the cancellation), so that $\sin^2\varphi_\ell$ keeps its relative accuracy at low
 energy. Where a formula needs $S_\ell(\rho_\lambda) - S_\ell(\rho)$ between two close
 arguments, kika evaluates the difference directly (exact rational forms for $\ell=1,2$,
-divided differences through the recurrence above), and not by subtracting two values
+divided differences through {eq}`eq-resonance-reconstruction-recurrence`), and not by subtracting two values
 near $-\ell$.
 
 ### The radii and the radius flags
@@ -260,7 +261,7 @@ zero for $\ell = 0$).
   carries no channel-spin information, and $g_J$ depends only on $\lvert J\rvert$.
 - **GT is checked, not trusted.** A zero GT means "not given". Without a competitive
   reaction (LRX=0) ENDF-6 makes GT equal to GN+GG+GF, so the line shape is taken from the
-  partial widths, as RECONR and FUDGE do; a GT that differs is the evaluation's own
+  partial widths, as RECONR and FUDGE (Mattoon et al. 2023) do; a GT that differs is the evaluation's own
   inconsistency, and the preparation notes give, per $\ell$, how many levels differ and
   by how much at most. With LRX=1, $\Gamma_x$ = GT − GN − GG − GF is the competitive
   width.
@@ -272,7 +273,7 @@ zero for $\ell = 0$).
   then.
 - **The exit orbital momentum is the elastic one.** ENDF-6 does not state $\ell_x$, and
   ENDF-102 (D.3.1 and (D.123)) gives the competitive penetrability as the elastic one, so
-  $\ell_x = \ell$ unless the model states it; a note says so. RECONR (NJOY 2016.78) and FRENDY (20241030) swap
+  $\ell_x = \ell$ unless the model states it; a note says so. RECONR (NJOY 2016.78) and FRENDY (Tada et al. 2024; version 20241030) swap
   $\ell = 0$ and 2 instead, a parity rule for U-238 that the format does not give.
 - **Competition already in MF 3 is not added twice.** ENDF puts the competitive
   cross-section of LRF=1, 2 in the MF 3 of its reaction (the ENDF reader assigns it to
@@ -284,8 +285,8 @@ zero for $\ell = 0$).
 **Limits and failure modes.** Refused (`UnsupportedResonanceError`): $\ell > 64$; two
 blocks with the same $\ell$; a negative capture or fission width; a level at exactly
 $E_\lambda = 0$; in MLBW, a $J$ not reachable from $\ell$ and $I$ (it has no $J$ sector to
-interfere in); an LRX=1 level without GT; a competitive reference exactly at threshold; an
-underflowing reference penetrability. A negative neutron width, and GT − GN − GG − GF
+interfere in); a competitive reference exactly at threshold; an underflowing reference
+penetrability. An LRX=1 level without GT raises `ValueError`. A negative neutron width, and GT − GN − GG − GF
 negative beyond rounding, are evaluated as stated and counted in a note (within rounding a
 negative GX is set to zero and noted). An SLBW level whose $J$ is not reachable is
 evaluated with that $J$'s $g_J$ and counted in a note: in SLBW $J$ enters only through
@@ -296,7 +297,7 @@ this way; RECONR (NJOY 2016.78) also takes $g_J$ as stated in SLBW.
 
 **What it computes.** Elastic, capture and fission cross-sections per spin sector
 $(\ell, J, s)$, with all level-level interference in the neutron and fission channels and
-the capture channels eliminated into $\Gamma_{\lambda\gamma}$.
+the capture channels eliminated into $\Gamma_{\lambda\gamma}$ (Reich and Moore 1958).
 
 **Method.** The amplitudes of a level, with $P_\ell$ at $\rho = k a_c$, are
 
@@ -383,7 +384,8 @@ with $g$ the near rows of $\gamma_{\lambda c}\sqrt{P_c}$, $d_\lambda = E_\lambda
 i\Gamma_{\lambda\gamma}/2$ and $e$ the entrance channel. No near $d_\lambda$ divides.
 $W$ (against its largest entry) and the capture of the two algebras must agree to
 $10^{-9}$, the room the pole window leaves just outside it; otherwise the run fails.
-The report lists, per range, the energies checked and the largest disagreements.
+The report lists, per range, the energies checked and the largest disagreements
+(`level_matrix_checks`, *Diagnostics*).
 
 **Conventions and choices.**
 
@@ -401,7 +403,7 @@ The report lists, per range, the energies checked and the largest disagreements.
   augmented system gives the limit, and a degenerate pole is accepted only through a
   least-squares solution whose residual passes the same check.
 
-**Limits and failure modes.** Refused: a negative capture width; a zero-energy level with a neutron width; a boundary condition
+**Limits and failure modes.** Refused: a negative capture width (`ValueError`); a zero-energy level with a neutron width; a boundary condition
 other than the eliminated shift; relativistic kinematics; additional phases or external
 R-matrices on a Reich-Moore range (they belong to LRF=7); two groups that state
 different radii or masses for the same $\ell$; a duplicate $(\ell, J, s)$ sector; a $J$
@@ -412,7 +414,8 @@ that $\ell$ and the entrance channel spin cannot couple (`invalid-J`).
 **What it computes.** Cross-sections for every channel of every spin group $(J, \pi)$:
 the elastic entrance, inelastic and charged-particle exits (MT 51-91, 103-107,
 600-849), and effective fission and capture channels; with KRM=3 the capture channel is
-eliminated into $\Gamma_{\lambda\gamma}$, with KRM=4 every channel is explicit.
+eliminated into $\Gamma_{\lambda\gamma}$, with KRM=4 every channel is explicit; the
+formalism is the R-matrix theory of Lane and Thomas (1958).
 
 **Method.** Each channel $c$ has its threshold, channel energy and wave number. With
 $\mu_c$ the reduced mass of the pair (from the particle-pair masses, in units of $m_n$)
@@ -483,14 +486,14 @@ $U_{cn}$ of the group and the absorption of
 {eq}`eq-resonance-reconstruction-rml-capture`, must hold to the same bound; the solve residual
 to $10^{-11}$; naked poles use the augmented system as for Reich-Moore.
 
-The options of the format that change the result:
+**Conventions and choices.** The options of the format that change the result:
 
 - **Boundary conditions.** $B_c$ is the channel's BND, or the value of the formalism, or
   $-\ell$ under the GNDS "NegativeOrbitalMomentum" convention, or 0. Under the
   eliminated-shift convention $S_c - B_c = 0$.
-- **External R-matrix (KBK, KRM=3 only).** The SAMMY form,
+- **External R-matrix (KBK, KRM=3 only).** The SAMMY form (Larson 2008),
   $R^\text{ext} = R_0 + R_1 E + R_2 E^2 - s_1(E_u - E_d) - (s_0 + s_1 E)\ln\frac{E_u -
-  E}{E - E_d}$, the Fröhner form, $R^\text{ext} = R_0 + 2 s_c \operatorname{artanh}u +
+  E}{E - E_d}$, the Fröhner form (`TODO(ref)`), $R^\text{ext} = R_0 + 2 s_c \operatorname{artanh}u +
   i\,\bar\Gamma_\gamma\big/\big((E_u - E_d)(1-u^2)\big)$ with $u = (2E - E_u - E_d)/(E_u
   - E_d)$, or a tabulated complex function; the singularities $E_d < E_u$ must bracket
   the range. FUDGE 6.14.0 evaluates the Fröhner term with `arctan2(E - Ē, I/2)`, an
@@ -530,8 +533,8 @@ The options of the format that change the result:
   hard-sphere scattering (Reich-Moore, which has no such statement, keeps them). A note
   lists them with the hard-sphere cross-section they would add at the top of the range.
   FUDGE also leaves them out; FRENDY completes $(\ell, s)$ within the $J^\pi$ the file
-  lists. On ENDF/B-VIII.1 and JEFF-4.0 only Fe-57 has such sectors (four, 0.036 b at
-  190 keV); its elastic moves by up to 3.7 % at an interference minimum near 183 keV.
+  lists. On ENDF/B-VIII.1 and JEFF-4.0 only Fe-57 has such sectors (four), and the
+  note gives what they would add.
 
 The Coulomb functions of an open channel ($\eta > 0$) are computed in double precision
 from Steed's continued fraction for $\rho H_\ell^{+\prime}/H_\ell^+$ (DLMF §33.8,
@@ -558,7 +561,7 @@ where $\rho$ lies:
 - **Where it is not**, the fraction is evaluated at $\max(\rho, \rho_\text{turn} + 8)$,
   with $\rho_\text{turn} = \eta + \sqrt{\eta^2 + \ell(\ell+1)}$, and the Riccati
   equations of $S$ and $\ln P$ are integrated inward to $\rho$ in $\ln\rho$ (an
-  eighth-order Dormand-Prince scheme with the step control of SciPy's `solve_ivp`,
+  eighth-order Dormand-Prince scheme with the step control of SciPy's `solve_ivp` (Virtanen et al. 2020),
   relative tolerance $2\cdot10^{-12}$),
 
   $$
@@ -597,9 +600,9 @@ the GNDS-2.0 names (an ENDF LRF=7 range decodes to them from KRM, and the GNDS r
 the spellings `Reich_Moore` and `Full R-Matrix` that some published files carry to the
 same two); an unknown boundary condition; a global radius policy on LRF=7 (the
 channels carry their radii); an attractive charged exit; a charged pair on a neutron MT;
-an inconsistent parity, spin or channel spin; a missing Q; an elastic pair that disagrees
-with the incident target; a capture channel not eliminated under KRM=3, or an external
-R-matrix under KRM=4; an active KPS phase (imaginary part $> 0$) or a KPS absorption
+an inconsistent parity, spin or channel spin, a missing Q or an elastic pair that
+disagrees with the incident target (these three raise `ValueError`); a capture channel not eliminated under KRM=3, or an external
+R-matrix under KRM=4; an active KPS phase (imaginary part $> 0$, `ValueError`) or a KPS absorption
 without an owning reaction; a degenerate Brune level set; an open, active channel whose
 penetrability underflows without a representable logarithm.
 
@@ -650,7 +653,8 @@ several isotopes in MF 2 (NIS > 1) is refused for the same reason.
    cut back to it, because the evaluation states nothing beyond its domain
    (`clipped_zero_tails` in the report); any other excess is refused as a domain that is
    not covered.
-5. **Seeds.** In a resonance segment: 65 energies equally spaced in $\ln E$, the ends,
+5. **Seeds.** In a resonance segment: energies equally spaced in $\ln E$, 65 across the
+   segment but never more than 64 per decade (a narrow segment gets two or three), the ends,
    every knot of the backgrounds, radii and parameter tables, competitive thresholds,
    and for every level with $E_\lambda > 0$ its energy, its shifted peak (for SLBW/MLBW
    four fixed-point iterations of {eq}`eq-resonance-reconstruction-widths`; for R-Matrix
@@ -761,8 +765,7 @@ several isotopes in MF 2 (NIS > 1) is refused for the same reason.
   thread, measured 2026-10-10), a cost neither other code pays.
 - **Seeds per level instead of a dense pattern.** FUDGE seeds hundreds of offsets around
   every resonance; kika seeds the level, its shifted peak and 35 offsets in units of its
-  width, and lets the refinement do the rest. A minimal-seed variant was measured to be
-  much slower and is not used.
+  width, and lets the refinement do the rest.
 - **Sums are derived, never kept.** An evaluated MT 1 that disagrees with the sum of its
   partials is reported (`source_sum_discrepancies`) and replaced, so the PENDF closes and
   a sum cannot double count a partial. A gap of more than 1 % and $10^{-3}$ b is warned
@@ -783,21 +786,22 @@ several isotopes in MF 2 (NIS > 1) is refused for the same reason.
 - **Values in double precision, rounding only on export.** NJOY rounds to seven figures
   while it assembles (SLBW before adding the potential term). kika keeps float64 until the
   file is written, then resamples the verified table at the energies the ENDF fields can
-  represent and verifies the file again; on a steep flank of U-238 near 16 689 eV,
-  rounding alone moved a correct table to 1.3 times its budget, which this catches.
+  represent and verifies the file again: on a steep flank, rounding the energies alone
+  can take a correct table past its budget, which this catches
+  (`kika/processing/tests/test_resonance_suite.py::test_endf_rounding_resamples_steep_flanks_without_mutating_source`).
 - **A range boundary is an exact step.** At a boundary between two ranges, or at a
   discontinuity of a table, kika writes a repeated energy with both one-sided values.
   FUDGE replaces the step by a ramp $10^{-8}$ wide in relative energy, and NJOY by a ramp
-  of about $5\cdot10^{-7}$; the PENDF of NJOY for Al-27 of ENDF/B-VIII.0 then differs
-  from the physics by 62 % in capture just below 845 keV, at the one energy inside the
-  ramp.
+  of about $5\cdot10^{-7}$; the PENDF of NJOY 2016.78 for Al-27 of ENDF/B-VIII.0 then
+  differs from the physics by 62 % in capture just below 845 keV, at the one energy inside
+  the ramp. `TODO(check)`: the date and tolerance of this measurement.
 - **Thresholds are raised to the kinematic one, as RECONR does.** Evaluations round
   $-Q(A+1)/A$ to seven figures, sometimes down, and so open a reaction a few parts per
   million below the energy at which it can occur, where its kinematics has no solution
   (ACER reports it as a threshold error). kika applies RECONR's rule (step 3 of the
   assembly): on Au-197 of ENDF/B-VIII.1 it raises 15 reactions, the first energies of
-  MT 17 and 51-63 then equal those of the official OpenMC HDF5 library (processed with
-  NJOY) to $10^{-13}$ relative, and
+  MT 17 and 51-63 then equal those of the official HDF5 library of OpenMC (Romano et al. 2015), processed with
+  NJOY (`TODO(check)`: its version and the date), and
   $\sigma_{51}(77\,800\ \text{eV})$ moves from 0.002660 b to NJOY's 0.002546 b. It is a
   correction of consistency with the energetics, not a more physical shape near the
   threshold: the linear ramp above it is still the evaluator's, and the move is of parts
@@ -806,26 +810,29 @@ several isotopes in MF 2 (NIS > 1) is refused for the same reason.
   with NAPS=1, kika uses a non-zero APL of an $\ell$-block as $a_c$ and $a_\varphi$, as
   NJOY does, because NAPS=1 states that the two radii are the same. FUDGE's ENDF to GNDS
   translation puts APL into the phase only, and the published GNDS files of
-  ENDF/B-VIII.1 carry that reading; on Fe-56 the two differ in the resonance part of the
-  elastic by a median of $2.6\cdot10^{-4}$ and up to about 1.7 %. Which one the evaluator
+  ENDF/B-VIII.1 carry that reading; on Fe-56 of ENDF/B-VIII.1 FUDGE 6.14.0 and kika
+  differ in the resonance part of the elastic by up to 1.3 % (at 219.474 keV, in a deep
+  interference minimum), with a median of $2.7\cdot10^{-8}$ over 2 303 energies (measured
+  2026-10-18). Which one the evaluator
   meant is not settled by the format; kika states its choice here.
 - **One radius policy throughout NAPS=2.** NJOY prepares the widths of a NAPS=2 range
   with the mass-formula radius and evaluates $P_\ell(E)$ with the constant AP; kika uses
   the radii of the table under *The radii and the radius flags* everywhere. On a NAPS=2
-  test case with a tabulated AP($E$) NJOY differs from both kika and FUDGE by about 97 %
-  of the budget, while those two agree to $10^{-10}$.
+  test case with a tabulated AP($E$), NJOY 2016.78 differs from both kika and FUDGE 6.14.0
+  by about 97 % relative, while those two agree to $1.3\cdot10^{-10}$ relative.
+  `TODO(check)`: the date and tolerance of this measurement.
 - **Level normalisation at the channel energy of the level.** For a level of an
   R-Matrix Limited channel, kika takes the reference penetrability at the channel energy
   of $E_\lambda$, then its modulus, $\lvert E_\lambda - E_\text{channel}\rvert$, as NJOY
-  (`betset`) and FUDGE do. Taking it at $\lvert E_\lambda\rvert$ instead puts the thermal
-  (n,α) of Ca-40 a factor 6.4 low.
+  (`betset`) and FUDGE do. Taking it at $\lvert E_\lambda\rvert$ instead refers the width
+  of a bound level to the wrong channel energy.
 - **Coulomb penetrabilities with their relative accuracy inside the barrier.** NJOY and
   FUDGE compute the charged-channel functions at each energy with COULFG-type continued
   fractions (Steed's method), which give $P_\ell$ only to an absolute accuracy: inside
   the barrier, where $P_\ell$ is a tiny imaginary part next to $S_\ell$, its relative
   error grows. kika takes $P_\ell$ from the Wronskian there
-  ({eq}`eq-resonance-reconstruction-coulomb-wronskian`), which keeps it to about
-  $10^{-15}$ in $\ln P$ against 40-digit references, and integrates the Riccati equations
+  ({eq}`eq-resonance-reconstruction-coulomb-wronskian`), which keeps it to
+  $2\cdot10^{-14}$ in $\ln P$ against 40-digit references, and integrates the Riccati equations
   only where that route is not conditioned. For the closed channel, the fraction (where it
   converges within 40 iterations) and the trapezoidal Laplace integral hold the shift to
   $10^{-13}$ against 40-digit references. What this buys in time: JEFF-4.0 O-16, whose α
@@ -840,10 +847,12 @@ several isotopes in MF 2 (NIS > 1) is refused for the same reason.
   amplitudes ({eq}`eq-resonance-reconstruction-rml-capture`) and uses the flux balance
   only as a check. FUDGE obtains capture from the flux deficit, which loses its relative
   accuracy when capture is small: on a synthetic Reich-Moore level with a tiny capture
-  width near a pole its NumPy path returns up to $10^{29}$ b, while kika's stays finite
-  and within $10^{-13}$ of the closed form.
+  width near a pole the NumPy path of FUDGE 6.14.0 returns up to $1.9\cdot10^{29}$ b
+  (`TODO(check)`: the date), while kika's capture stays within $10^{-13}$ of the closed
+  form (`kika/processing/tests/test_reich_moore.py::test_capture_is_positive_and_accurate_even_below_flux_subtraction`).
 - **No fallback.** There is no retry with looser tolerances, another formalism or NJOY;
-  a material either reconstructs within its budget or raises with a category.
+  a material either reconstructs within its budget or raises (*Limits and failure
+  modes*).
 - **Physical constants are fixed and recorded** in the context, so a comparison with
   another processor can match them.
 - **0 K only.** No Doppler broadening is applied; the PENDF is at 0 K. Heating the
@@ -851,10 +860,17 @@ several isotopes in MF 2 (NIS > 1) is refused for the same reason.
 
 ## Limits and failure modes
 
-Every refusal raises `kika.processing.resonances.UnsupportedResonanceError` (the input is
-outside what the engine implements) or `ReconstructionConvergenceError` (a numerical
-budget or a check failed), each with a `category` listed in
+A refusal raises one of four errors. Two carry a `category` listed in
 `kika.processing.resonances.REJECTION_CATEGORIES`:
+{py:class}`kika.processing.resonances.UnsupportedResonanceError` (the input is outside what
+the engine implements) and
+{py:class}`kika.processing.resonances.ReconstructionConvergenceError` (a numerical budget or
+a check of the run failed). Two carry none: `ValueError`, when the data contradict
+themselves or the format (an LRX=1 level without GT, a negative Reich-Moore capture width,
+an inconsistent parity, spin or channel spin in R-Matrix Limited), and
+`FloatingPointError`, when a numerical check inside one evaluation fails (the flux balance
+or the solve residual of Reich-Moore, a penetrability that underflows, a Coulomb function
+that does not converge, a non-finite value). The categories are:
 
 - `already-reconstructed`: the tape is LRP=2;
 - `conversion-not-clean`: the conversion to the model lost or approximated data that
@@ -866,11 +882,12 @@ budget or a check failed), each with a `category` listed in
 - `total-without-graph`, `sum-without-graph`, `incomplete-total-graph`: a sum cannot be
   certified;
 - `missing-radius-policy`: an unresolved range without a radius policy;
-- `unsupported-physics`: the refusals listed per formalism above;
+- `unsupported-physics`: the refusals that each formalism's *Limits and failure modes*
+  lists as `UnsupportedResonanceError`;
 - `budget-exhausted`, `memory-budget-exhausted`: `max_points`, or a dense pole system
   larger than `max_work_bytes` (default 64 MiB);
-- `verification-failed`, `publication-failed`: a check above failed, or the file could
-  not be written and reloaded cleanly;
+- `verification-failed`, `publication-failed`: a check of step 8 of *Assembling the
+  material* failed, or the file could not be written and reloaded cleanly;
 - `invalid-J`: a resolved $J$ that no coupling of $\ell$ with a channel spin reaches
   (MLBW and Reich-Moore levels, R-Matrix Limited physical channels; an SLBW level is
   evaluated with its $g_J$ and noted). In the
@@ -898,11 +915,12 @@ one case: its first inelastic channel opens at 14.67 keV in the resolved range.
 
 ## Validation
 
-The tests below passed on 2026-10-18 (584 passed, 27 skipped in the 19 files cited, with the compiled kernel
-loaded) unless marked. Every comparison is with an independent calculation written in the
+The tests cited below, and the three files cited whole, passed on 2026-12-04 with the
+compiled kernel loaded (186 passed; the two that read the Fe-56 tape and its GNDS file run
+with `--deep`). Every comparison is with an independent calculation written in the
 test.
 
-- **Unreachable $J$** (passed on 2026-10-20). A level or channel whose $J$ no coupling of
+- **Unreachable $J$.** A level or channel whose $J$ no coupling of
   $\ell$ and the channel spin reaches is refused with the category `invalid-J`, in
   MLBW (`kika/processing/tests/test_resonance_foundations.py::test_a_resolved_j_no_coupling_reaches_is_invalid_j`),
   Reich-Moore (`kika/processing/tests/test_reich_moore.py::test_a_j_no_coupling_reaches_is_invalid_j`)
@@ -911,8 +929,7 @@ test.
   In SLBW, with $I = 1/2$ and $\ell = 0$, a level at $J = 1/2$ gives exactly twice the
   capture and resonant elastic of $J = 0$, with its note, and the same level in MLBW is
   refused
-  (`kika/processing/tests/test_resonance_foundations.py::test_slbw_j_that_does_not_couple_is_evaluated_with_its_statistical_factor`, passed on
-  2026-12-04).
+  (`kika/processing/tests/test_resonance_foundations.py::test_slbw_j_that_does_not_couple_is_evaluated_with_its_statistical_factor`).
 - **Channel functions.** $P_\ell$, $S_\ell$ and $\sin^2\varphi_\ell$ against the
   Riccati-Bessel definitions for $\ell = 0..3$, $\rho = 10^{-7}..100$, relative
   $2\cdot10^{-13}$ to $2\cdot10^{-12}$
@@ -930,10 +947,8 @@ test.
   competition, with the competitive width in the SLBW interference term, against
   $\lvert 1-U\rvert^2$, $2\cdot10^{-12}$ (`::test_competition_against_complex_swave`);
   a missing exit $\ell_x$ takes the elastic one, and the sign of AJ changes nothing
-  (`::test_missing_exit_l_takes_the_elastic_l_and_signed_bw_is_invariant`, passed on
-  2026-12-04); negative neutron and competitive widths are evaluated and noted
-  (`::test_negative_neutron_and_competitive_widths_are_evaluated_with_a_note`, passed on
-  2026-12-04); absent $J$ sectors
+  (`::test_missing_exit_l_takes_the_elastic_l_and_signed_bw_is_invariant`); negative neutron and competitive widths are evaluated and noted
+  (`::test_negative_neutron_and_competitive_widths_are_evaluated_with_a_note`); absent $J$ sectors
   (`kika/processing/tests/test_resonance_foundations.py::test_potential_only_includes_absent_spin_sectors`);
   a GT that disagrees without competition is reported and the partial widths used
   (`kika/processing/tests/test_resonance_tabulation.py::test_a_gt_without_competition_that_disagrees_is_reported_and_the_partials_used`);
@@ -947,11 +962,11 @@ test.
   poles (`::test_exact_undamped_pole_uses_limit_and_preserves_unitarity`); the collision
   matrix near a pole against a level-matrix solve written in the test, within
   $4\cdot10^{-10}$ just outside the pole window and $2\cdot10^{-15}$ inside, with and
-  without the compiled kernel (`::test_w_near_a_pole_against_the_level_matrix`, passed on
-  2026-12-04); a small capture computed wrong fails the flux balance
-  (`::test_a_small_capture_computed_wrong_fails_the_flux_balance`, passed on 2026-12-04);
-  the level matrix with a channel background of 1, 2 or 4 levels left out agrees with the
-  channel solve to $10^{-12}$ on three channels near and far from a pole
+  without the compiled kernel (`::test_w_near_a_pole_against_the_level_matrix`); a small capture computed wrong fails the flux balance
+  (`::test_a_small_capture_computed_wrong_fails_the_flux_balance`);
+  the level matrix, with three, two or none of four levels left out of it and in the
+  channel background, agrees with the channel solve to $10^{-12}$ on three channels near
+  and far from a pole
   (`::test_level_matrix_with_a_channel_background_is_the_channel_solve`), and a
   disagreement of $10^{-8}$ fails the reconstruction
   (`::test_reconstruction_checks_reich_moore_against_the_level_matrix`);
@@ -974,15 +989,16 @@ test.
   and the Python route (`::test_closed_shift_against_40_digit_reference`); the barrier route does not call the
   Riccati integration where it is conditioned
   (`::test_the_barrier_route_needs_no_transport_where_it_is_conditioned`); the compiled
-  rows equal the Python reference, $10^{-12}$ for open channels and $10^{-13}$ for closed ones
+  rows equal the Python reference, for open channels $10^{-12}$ in $P$ and $10^{-11}$ in
+  $S$, for closed ones $10^{-13}$
   (`::test_native_open_rows_are_the_reference`, `::test_native_closed_rows_are_the_reference`);
   points of the proton and α exits of Ca-40 just above threshold, where the fraction
   does not converge, against 40-digit references, $2\cdot10^{-15}$ in $\ln P$ and
   $10^{-14}$ in $S$ (`::test_threshold_laplace_against_40_digit_reference`);
   a relativistic charged exit against a 60-digit level matrix
   (`kika/processing/tests/test_r_matrix_advanced.py::test_relativistic_charged_against_independent_60_digit_level_matrix`);
-  the ladder of L by upward recurrence against a 40-digit reference, $1.2\cdot10^{-13}$
-  in $\ln P$ and $S$ (`kika/processing/tests/test_coulomb_native.py::test_ladder_by_upward_recurrence_against_40_digit_reference`); Brune
+  the ladder of L by upward recurrence against a 40-digit reference, relative
+  $2\cdot10^{-14}$ in $\ln P$ (absolute $10^{-13}$) and $10^{-13}$ in $S$ (`kika/processing/tests/test_coulomb_native.py::test_ladder_by_upward_recurrence_against_40_digit_reference`); Brune
   parameters against Brune's equation 33 and the formal transform, $3\cdot10^{-11}$
   (`kika/processing/tests/test_r_matrix_completion.py::test_brune_collision_against_independent_equation_33_and_formal_transform`);
   threshold Coulomb shifts against 70- and 90-digit Whittaker references
@@ -1020,8 +1036,7 @@ test.
   `::test_endf_resampling_keeps_jumps_and_unrepresentable_boundaries`); above a threshold, a
   value between a panel's ends is accepted and a peak above them is not, and the run of
   accepted panels ends at the first one the field can split
-  (`::test_field_steps_their_acceptance_and_the_field_energies_around`; all passed on
-  2026-12-04);
+  (`::test_field_steps_their_acceptance_and_the_field_energies_around`);
   a table 0.8 of the budget off passes the check of a written file and fails the one in
   memory (`::test_tables_in_memory_are_held_closer_than_a_written_file`); a stated total
   0.02 b off its parts' 0.5 b background is not a material gap beside a cross-section of
@@ -1052,16 +1067,14 @@ test.
   the same function, and are cut back at the original edges without inventing one
   (`kika/endf/model_adapter/tests/test_a_kika_pendf_is_readable_by_njoy.py`); the MF 1
   identification block is kept (`::test_a_pendf_keeps_the_identification_block_of_mf1`).
-  These tests, with `kika/endf/tests/test_reconstruct_endf.py` and
-  `kika/processing/tests/test_resonance_publication.py`, passed on 2026-10-14.
+  `kika/endf/tests/test_reconstruct_endf.py` and
+  `kika/processing/tests/test_resonance_publication.py` check the write, the reload and the
+  report end to end, and are run whole.
 - **Parameters read by two parsers.** The 312 Fe-56 resonances read from ENDF-6 by kika
   and from GNDS written by FUDGE agree to $10^{-12}$
   (`kika/gnds/tests/test_resonance_oracle.py::test_both_encodings_hold_the_same_312_resonances`);
   this checks the input, not the cross-sections; it needs the tape and GNDS data
-  (`--deep`) and passed on 2026-10-18. The official GNDS of Fe-56 and the tape also
-  reconstruct the same resonance part through kika, $1.1\cdot10^{-13}$ in elastic and
-  $1.1\cdot10^{-14}$ in capture over 20 001 energies (measured 2026-10-18), the APL included
-  (*Conventions and choices*).
+  (`--deep`).
 
 ### Comparison with NJOY and FUDGE
 
@@ -1078,7 +1091,11 @@ metric is the ratio $r$ of {eq}`eq-resonance-reconstruction-budget` with that to
 physics (direct per-level sums, not its table), at probes none of the codes chose: points
 equally spaced in $\ln E$, the centre and flanks of every level, and the 16 worst nodes
 of each code and reaction, MT 2, 18 and 102 in the resolved range, with a margin of
-$10^{-6}$ relative around range boundaries (measured 2026-10-10).
+$10^{-6}$ relative around range boundaries (measured 2026-10-10). Table
+{numref}`tab-resonance-reconstruction-accuracy` gives the largest ratio of each code.
+
+```{table} Largest $r$ of each code's table against kika's exact physics, ENDF/B-VIII.1, nominal tolerance $10^{-3}$ (1 uses the whole budget).
+:name: tab-resonance-reconstruction-accuracy
 
 | Material | kika | FUDGE | NJOY |
 |---|---|---|---|
@@ -1088,6 +1105,7 @@ $10^{-6}$ relative around range boundaries (measured 2026-10-10).
 | U-235 | 0.50 | 7.4 | 1.6 |
 | U-238 | 0.50 | 0.61 | 1.8 |
 | Zr-90 | 0.50 | 0.55 | 1.5 |
+```
 
 kika's maxima sit at 0.5 because it tabulates to half the budget. The reference is
 kika's physics, so the table answers only if the codes agree on the physics, which was
@@ -1101,8 +1119,7 @@ checked by evaluating each code's own kernel at the worst probes:
   adversarial set of 26 044 energies around the worst panels (fission 1.6, capture 1.7, 21 and 22 probes above 1).
 - **FUDGE, Fe-56.** At `accuracy` $=10^{-4}$ the ratio stays 13. Here the kernels
   themselves differ, by 1.3 % in elastic at the worst probe, in the deep interference
-  minima near 73 keV and 219 keV, where kika and NJOY agree with each other to
-  $5\cdot10^{-4}$. The cause is the APL convention under *Conventions and choices*:
+  minima near 73 keV and 219 keV. The cause is the APL convention under *Conventions and choices*:
   FUDGE's reconstruction takes the penetrability from AP and only the phase from the
   L=1 APL. A 40-digit evaluation of the same Reich-Moore range under each reading
   matches kika to $2\cdot10^{-10}$ and FUDGE to $3\cdot10^{-7}$, and the two readings
@@ -1112,31 +1129,36 @@ checked by evaluating each code's own kernel at the worst probes:
   NJOY's own node values agree with kika's exact kernel plus the background to the
   PENDF's seven digits ($\le 6\cdot10^{-4}$ of the budget, about 40 000 nodes per
   reaction in the six materials), and the exact kernel on NJOY's grid reproduces every
-  worst-probe excess (Pu-239 capture 2.02, U-238 capture 1.77). RECONR accepts a panel
+  worst-probe excess (Pu-239 capture 2.0, U-238 capture 1.8). RECONR accepts a panel
   on one test point, its midpoint rounded to seven figures, while the largest error of
-  the panel lies elsewhere (Pu-239 capture: 0.054 of the budget at the test point, 2.02
-  at 3406.9034 eV).
+  the panel lies elsewhere (Pu-239 capture: 0.054 of the budget at the test point, 2.0
+  at 3406.9034 eV; measured 2026-10-18).
 
 In time (seconds, the reconstruction alone; kika's `reconstruct_suite` with the tape's
 context, measured 2026-10-18 on one process with one worker and, in brackets, with the
 default workers; FUDGE 6.14.0 at `accuracy` $=10^{-3}$ excluding its ENDF to GNDS
 translation, and NJOY 2016.78 RECONR with its MODER pass, both measured 2026-10-10 on the
-same machine):
+same machine), Table {numref}`tab-resonance-reconstruction-timing`:
+
+```{table} Reconstruction time in seconds, ENDF/B-VIII.1; kika on one worker and, in brackets, on its default workers.
+:name: tab-resonance-reconstruction-timing
 
 | Material | kika | FUDGE | NJOY |
 |---|---|---|---|
 | Au-197 | 0.62 (0.57) | 0.19 | 1.3 |
 | Fe-56 | 2.4 (2.3) | 0.66 | 5.5 |
-| Pu-239 | 17.7 (12.7) | 19.2 | 23.1 |
-| U-235 | 42.9 (32.0) | 42.2 | 102.6 |
-| U-238 | 72.4 (48.8) | 92.4 | 128.6 |
+| Pu-239 | 18 (13) | 19 | 23 |
+| U-235 | 43 (32) | 42 | 100 |
+| U-238 | 72 (49) | 92 | 130 |
 | Zr-90 | 0.97 (0.96) | 0.20 | 0.87 |
+```
 
 FUDGE is 3 to 5 times faster on the light materials and kika is comparable or faster on
 the actinides; NJOY is slower than kika everywhere but Zr-90. kika evaluates about eight
 times per final point where the others evaluate two or three, the seven verification
 probes of each panel that it keeps by design, and reaches half the budget where FUDGE at
-the same `accuracy` does not reach it on Fe-56, Pu-239 and U-235 (table above).
+the same `accuracy` does not reach it on Fe-56, Pu-239 and U-235 (Table
+{numref}`tab-resonance-reconstruction-accuracy`).
 
 ## Diagnostics
 
@@ -1146,7 +1168,9 @@ the same `accuracy` does not reach it on Fe-56, Pu-239 and U-235 (table above).
   `refinement_maxima` and `verification_maxima` per reaction (largest $r$ of
   {eq}`eq-resonance-reconstruction-budget` at the refinement and verification probes,
   multiplied by the thermal factor of {eq}`eq-resonance-reconstruction-thermal`;
-  the first should be $\le 0.5$, the second $\le 1$), `verification_worst` (energy, exact
+  both should be $\le 0.5$, since the refinement accepts a panel only when every probe
+  passes at half the budget, except on panels limited by the ENDF field),
+  `verification_worst` (energy, exact
   and tabulated values) and `integrals` (estimates of $\int\sigma\,dE$ and
   $\int\sigma\,dE/E$ by three-point Gauss-Legendre on each panel, with the integral of
   $\lvert\sigma - \sigma_\text{lin}\rvert$);
@@ -1158,6 +1182,9 @@ the same `accuracy` does not reach it on Fe-56, Pu-239 and U-235 (table above).
   parts there and on how many probes;
 - `minima`: the smallest value per reaction; **a negative minimum** is a negative
   cross-section kept as computed;
+- `level_matrix_checks`: per Reich-Moore range, how many nodes were solved again with the
+  level matrix ({eq}`eq-resonance-reconstruction-rm-level-matrix`), and the largest relative
+  disagreement of $W$ and of the capture, with where; above $10^{-9}$ the run fails;
 - `preparation_notes`: what preparation assumed or corrected (a rounded GT, a declared
   AWRI, a zeroed negative competitive width);
 - `raised_thresholds`: for each reaction whose first energy was moved to its kinematic
@@ -1201,7 +1228,7 @@ It then lists the findings, what was done, the resonance ranges (LRU, LRF, NRO, 
 AP, shown in fm), one row per MT (points, jumps, finest $\Delta E/E$, negatives, worst
 verification ratio, integral difference), the sum graph, the conversion notes and the
 timings, with the engine's segments and iterations folded under the run details. A
-caller of `PreparedResonances.evaluate` can also pass a `diagnostics` dictionary, which
+caller of {py:meth}`kika.processing.resonances.PreparedResonances.evaluate` can also pass a `diagnostics` dictionary, which
 collects the largest solve residual and flux error of each formalism.
 
 ## Implementation
@@ -1210,7 +1237,9 @@ collects the largest solve residual and flux error of each formalism.
   `kika.processing.resonances.suite`. Translated from SciPy 1.15.2: the initial step, step
   control and error norm of `solve_ivp`'s DOP853 method, in the transport of
   `kika.processing.resonances._coulomb_native`; the Butcher tableau is read from SciPy at
-  run time. Adapted from fdlibm: the sine and cosine that `_rm_native` uses in the
+  run time. Adapted from NJOY2016: RECONR's and BROADR's thermal tightening (`trange`
+  and the factor of five) in `kika.processing.tolerances`, tested on the lower node of each
+  interval. Adapted from fdlibm: the sine and cosine that `_rm_native` uses in the
   unresolved-range integrand (the reduction by $\pi/2$ of `e_rem_pio2.c` and the
   polynomials of `__kernel_sin` and `__kernel_cos`), and the two-term split of $\ln 2$ in
   its exponential. The formalisms and the tabulation are
@@ -1244,7 +1273,8 @@ collects the largest solve residual and flux error of each formalism.
   `_rm_acceleration`: the compiled level sums for Reich-Moore, diagonal R-Matrix Limited
   and Breit-Wigner, and the unresolved integrand. They are used only for normal-range
   inputs (finite level energies, widths and amplitudes in the normal float64 range for
-  Reich-Moore and R-Matrix Limited, with no minimum of levels or maximum of channels; at
+  Reich-Moore and R-Matrix Limited, with no minimum of levels and at most six channels
+  per spin group; at
   least 8 levels, $\ell \le 2$, a constant radius and no competition for Breit-Wigner),
   their level sums on up to four native threads, bit-identical to one,
   during tabulation only when `rtol` $\ge 10^{-3}$, and during verification in their
@@ -1256,8 +1286,10 @@ collects the largest solve residual and flux error of each formalism.
   `kika.processing.resonances.coulomb`, which computes any row the compiled kernel does
   not complete, or raises.
 - `kika.processing.resonances.parallel`: the verification physics on at most
-  $\min(4, \text{cores}/2)$ threads at low priority, for large materials (more than
-  $10^9$ energy-level products); results are bit-identical to the serial path.
+  $\min(4, \text{cores}/2)$ workers at low priority, for large materials (more than
+  $10^9$ energy-level products): processes for R-Matrix Limited and for the largest
+  materials, threads otherwise (the compiled Reich-Moore sums release the interpreter);
+  results are bit-identical to the serial path.
 
 ## References
 
@@ -1267,10 +1299,25 @@ collects the largest solve residual and flux error of each formalism.
 - R. E. MacFarlane, D. W. Muir, R. M. Boicourt, A. C. Kahler and J. L. Conlin, *The NJOY
   Nuclear Data Processing System, Version 2016*, Los Alamos National Laboratory (2017),
   doi:10.2172/1338791: RECONR.
+- FUDGE: C. Mattoon, B. Beck and G. Gert, "Managing and processing nuclear data libraries
+  with FUDGE", *EPJ Web of Conferences* 284, 14010 (2023), doi:10.1051/epjconf/202328414010.
+- FRENDY: K. Tada, A. Yamamoto, S. Kunieda, C. Konno, R. Kondo, T. Endo, G. Chiba, M. Ono
+  and M. Tojo, "Development of nuclear data processing code FRENDY version 2", *Journal of
+  Nuclear Science and Technology* (2024), doi:10.1080/00223131.2023.2278600.
+- N. M. Larson, *Updated User's Guide for SAMMY: Multilevel R-Matrix Fits to Neutron Data
+  Using Bayes' Equations*, Oak Ridge National Laboratory (2008), doi:10.2172/941054.
+- P. K. Romano, N. E. Horelik, B. R. Herman, A. G. Nelson, B. Forget and K. Smith,
+  "OpenMC: a state-of-the-art Monte Carlo code for research and development", *Annals of
+  Nuclear Energy* 82, 90-97 (2015), doi:10.1016/j.anucene.2014.07.048.
+- P. Virtanen et al., "SciPy 1.0: fundamental algorithms for scientific computing in
+  Python", *Nature Methods* 17, 261-272 (2020), doi:10.1038/s41592-019-0686-2.
+- fdlibm, the freely distributable C mathematical library of Sun Microsystems,
+  <https://www.netlib.org/fdlibm/>.
+- `TODO(ref)`: the Fröhner form of the external R-matrix.
 - C. R. Brune, "Alternative parametrization of R-matrix theory", Phys. Rev. C 66, 044611
   (2002).
-- *NIST Digital Library of Mathematical Functions*, <https://dlmf.nist.gov/>: §10.29,
-  §13.2, §33.8.
+- *NIST Digital Library of Mathematical Functions*, <https://dlmf.nist.gov/>: §13.2,
+  §33.4, §33.6, §33.8.
 - A. M. Lane and R. G. Thomas, "R-matrix theory of nuclear reactions", *Reviews of
   Modern Physics* 30, 257-353 (1958).
 - C. W. Reich and M. S. Moore, "Multilevel formula for the fission process", *Physical
