@@ -724,6 +724,24 @@ several isotopes in MF 2 (NIS > 1) is refused for the same reason.
    five-line identification block of ENDF-6 §1.1, as RECONR does; the evaluation's
    documentation stays in the evaluation.
 
+{numref}`fig-resonance-reconstruction-grid` shows the result on the s-wave resonance of
+Fe-56 at 27.9 keV in JEFF-4.0: the table takes nodes where the elastic falls three orders
+of magnitude into its interference minimum near 24.5 keV and around the two narrow
+resonances at 22.8 and 34.2 keV, and few on the smooth flanks. Between the nodes, at
+20 000 probes none of the steps chose, $f\,r$ stays below the 0.5 at which a panel is
+accepted (largest 0.49 in the elastic), half the budget the delivered table is held to.
+
+```{figure} /_static/methods/resonance_reconstruction_grid.*
+:name: fig-resonance-reconstruction-grid
+
+Fe-56 of JEFF-4.0 reconstructed at 0 K with the default tolerances. Top: the exact
+elastic cross-section (line) and the nodes of the linear table (circles); look at how
+the nodes crowd into the interference minimum and onto the narrow resonances. Bottom:
+the ratio $f\,r$ of {eq}`eq-resonance-reconstruction-budget` between the table and the
+exact physics, for the elastic (solid) and the capture (dashed), at probes equally
+spaced in $\ln E$; no probe passes the 0.5 of the refinement, well under the budget of 1.
+```
+
 ## Conventions and choices
 
 - **The tolerance is mixed, and split in two.** A relative tolerance alone fails at the
