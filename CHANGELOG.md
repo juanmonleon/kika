@@ -64,6 +64,11 @@
   elastic one, as ENDF-102 (D.3.1, D.123) gives the competitive penetrability; the
   preparation used to reject it. A `competitiveChannels` supplement still states it. No
   evaluation of ENDF/B-VIII.1 or JEFF-4.0 has such a width beyond rounding.
+- A single-level Breit-Wigner resonance whose J does not couple L to the target spin is
+  evaluated with that J's statistical factor, with a note counting such levels; it was refused.
+  In SLBW the J enters only through g. Evaluations that state J = I, the convention for an
+  unknown J, are now reconstructed: ENDF/B-VII.1 U-241, Pu-243 and Pm-148m1. Multi-level
+  Breit-Wigner still refuses such a J, which has no sector to interfere in.
 - R-Matrix Limited channels without a computed shift (ENDF SHF=0) take S - B = 0, as ENDF-102
   says BND is needed only with SHF=1; a declared BND was used before as L = -B + iP. No
   evaluation of ENDF/B-VIII.1 or JEFF-4.0 has such a channel. The preparation notes the

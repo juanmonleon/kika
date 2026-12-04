@@ -174,6 +174,25 @@ def test_a_resolved_j_no_coupling_reaches_is_invalid_j(l, spin):
     assert raised.value.category == "invalid-J"
 
 
+def test_slbw_j_that_does_not_couple_is_evaluated_with_its_statistical_factor():
+    """J = I, the unknown-J convention: with I = 1/2 and L = 0 the J are 0 and 1, and J = 1/2 gives g = 1/2."""
+    ctx, e = NeutronContext(240., .5), np.array([90., 99.9, 100., 100.1, 130.])
+    def capture_and_resonant_elastic(spin):
+        prepared = prepare_resonances(model("SingleLevel", levels=[Resonance(100., spin, .3, .1, .2, 0.)]), ctx)
+        bare = prepare_resonances(model("SingleLevel", levels=[]), ctx).evaluate(e)[2]
+        values = prepared.evaluate(e)
+        return values[102], values[2] - bare, prepared.preparation_notes
+    capture, elastic, notes = capture_and_resonant_elastic(.5)
+    capture0, elastic0, notes0 = capture_and_resonant_elastic(0.)
+    np.testing.assert_allclose(capture, 2*capture0, rtol=1e-14)
+    np.testing.assert_allclose(elastic, 2*elastic0, rtol=1e-13)
+    assert any("1 SLBW level(s) with a J that does not couple" in note for note in notes)
+    assert not any("does not couple" in note for note in notes0)
+    with pytest.raises(UnsupportedResonanceError, match="incompatible") as raised:
+        prepare_resonances(model("MultiLevel", levels=[Resonance(100., .5, .3, .1, .2, 0.)]), ctx)
+    assert raised.value.category == "invalid-J"
+
+
 def test_hidden_competitive_metadata_rejected_even_with_equal_gt():
     source = model()
     source.provenance = SimpleNamespace(headerFields={"regions": [{"l_blocks": [{"lrx": 1, "qx": -1.}]}]})

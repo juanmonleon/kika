@@ -319,7 +319,7 @@ def prepare_resonances(resonances, context, *, conversion_report=None, allow_emp
             levels = []
             # LRX=0 with GT != GN+GG+GF: (count, largest relative difference).
             inconsistent = [0, 0.0]
-            negative_gn = negative_gx = 0
+            negative_gn = negative_gx = uncoupled_j = 0
             for res in group.resonances:
                 data = (res.energy, res.spin, res.totalWidth, res.neutronWidth,
                         res.captureWidth, res.fissionWidth)
@@ -337,8 +337,11 @@ def prepare_resonances(resonances, context, *, conversion_report=None, allow_emp
                     lower, upper = abs(group.L-channel_spin), group.L+channel_spin
                     allowed.update(lower + n for n in range(round(upper-lower)+1))
                 if spin not in allowed:
-                    raise UnsupportedResonanceError("resonance J is incompatible with L and target spin",
-                                                    category="invalid-J")
+                    if approximation != "SingleLevel":
+                        # MLBW interferes within a J sector, and a J that does not couple has none.
+                        raise UnsupportedResonanceError("resonance J is incompatible with L and target spin",
+                                                        category="invalid-J")
+                    uncoupled_j += 1
                 partial_sum = res.neutronWidth + res.captureWidth + res.fissionWidth
                 # Zero is the model's unspecified GT default. Nonzero GT must agree:
                 # unresolved excess is competitive physics, never silently dropped.
@@ -386,6 +389,9 @@ def prepare_resonances(resonances, context, *, conversion_report=None, allow_emp
                 notes.append(f"L={group.L}: {inconsistent[0]} resonance(s) state GT != GN+GG+GF with no "
                              f"competitive reaction (LRX=0), largest relative difference "
                              f"{inconsistent[1]:.3g}; the partial widths are used, as RECONR and FUDGE do")
+            if uncoupled_j:
+                notes.append(f"L={group.L}: {uncoupled_j} SLBW level(s) with a J that does not couple L to "
+                             f"the target spin, evaluated with the stated J's statistical factor")
             if negative_gn or negative_gx:
                 notes.append(f"L={group.L}: {negative_gn} level(s) with GN < 0 and {negative_gx} with "
                              f"GT-GN-GG-GF < 0 beyond rounding, evaluated as stated")
