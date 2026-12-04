@@ -85,6 +85,11 @@ class RefineResult:
     probe_pass : numpy.ndarray or None
         With ``keep_probes``, the pass in which each final panel settled;
         otherwise None.
+    root_x : numpy.ndarray or None
+        With ``keep_probes`` and ``sign_roots``, the chord-root probes every
+        final panel passed with, in increasing order; otherwise None.
+    root_y : numpy.ndarray or None
+        The function values at ``root_x``, of shape ``(roots[, columns])``.
     """
 
     x: np.ndarray
@@ -95,6 +100,8 @@ class RefineResult:
     probe_x: Optional[np.ndarray] = None
     probe_y: Optional[np.ndarray] = None
     probe_pass: Optional[np.ndarray] = None
+    root_x: Optional[np.ndarray] = None
+    root_y: Optional[np.ndarray] = None
 
 
 def refine(x, y, evaluate: Callable, exceeds: Callable, *,
@@ -103,7 +110,7 @@ def refine(x, y, evaluate: Callable, exceeds: Callable, *,
            max_passes: int = 40, max_points: Optional[int] = None,
            min_width_ulps: float = 0.0, unresolvable: str = "raise",
            keep_probes: bool = False, precheck: int = 0,
-           reuse_probes: bool = False) -> RefineResult:
+           reuse_probes: bool = False, sign_roots: bool = False) -> RefineResult:
     """Add nodes to ``(x, y)`` until every chord passes *exceeds*.
 
     Parameters
@@ -153,6 +160,10 @@ def refine(x, y, evaluate: Callable, exceeds: Callable, *,
     reuse_probes
         Reuse exact (abscissa, starting interval) values from the previous
         pass; requires a deterministic evaluator. No rounded cache keys.
+    sign_roots
+        Also probe, in every linear panel where a column changes sign, the
+        root of that column's chord. A mixed tolerance falls to its absolute
+        part there, and no fixed fraction lands on it.
 
     Returns
     -------
@@ -175,7 +186,8 @@ def refine(x, y, evaluate: Callable, exceeds: Callable, *,
                               snap=snap, insert=insert, max_passes=max_passes,
                               max_points=max_points, min_width_ulps=min_width_ulps,
                               unresolvable=unresolvable, keep_probes=keep_probes,
-                              precheck=precheck, reuse_probes=reuse_probes),
+                              precheck=precheck, reuse_probes=reuse_probes,
+                              sign_roots=sign_roots),
                  lambda request: evaluate(*request))
 
 
@@ -215,14 +227,15 @@ def refine_steps(x, y, exceeds: Callable, *,
                  max_passes: int = 40, max_points: Optional[int] = None,
                  min_width_ulps: float = 0.0, unresolvable: str = "raise",
                  keep_probes: bool = False, precheck: int = 0,
-                 reuse_probes: bool = False, scale: Optional[Callable] = None):
+                 reuse_probes: bool = False, scale: Optional[Callable] = None,
+                 sign_roots: bool = False):
     """:func:`refine` as a generator: it yields ``(q, owner)`` and is sent the
     values of the function there; its return value is the
     :class:`RefineResult`. The arithmetic is :func:`refine`'s.
 
     Parameters
     ----------
-    x, y, exceeds, active, log_x, fractions, snap, insert, max_passes, max_points, min_width_ulps, unresolvable, keep_probes, precheck, reuse_probes
+    x, y, exceeds, active, log_x, fractions, snap, insert, max_passes, max_points, min_width_ulps, unresolvable, keep_probes, precheck, reuse_probes, sign_roots
         As in :func:`refine`.
     scale : callable, optional
         ``scale(x1)`` multiplies each panel's ratios by a factor of its left
@@ -285,6 +298,8 @@ def refine_steps(x, y, exceeds: Callable, *,
 
     added_x, added_y, added_at = [], [], []
     done_x1, done_px, done_py, done_pass = [], [], [], []
+    done_rx, done_ry = [], []
+    nf = fractions.size
     n_points, evaluations, unresolved = n, 0, 0
     passes = 0
     tiny = np.finfo(float).eps
@@ -301,6 +316,8 @@ def refine_steps(x, y, exceeds: Callable, *,
             q = np.where(lg[:, None],
                          x1[:, None] * (x2 / np.where(lg, x1, 1.0))[:, None] ** f,
                          x1[:, None] + (x2 - x1)[:, None] * f)
+        if sign_roots:
+            q = np.concatenate([q, _chord_roots(x1, x2, y1, y2, lg)], axis=1)
         if snap is not None:
             q = np.asarray(snap(q.ravel()), dtype=float).reshape(q.shape)
         q = np.maximum(x1[:, None], np.minimum(x2[:, None], q))
@@ -332,8 +349,16 @@ def refine_steps(x, y, exceeds: Callable, *,
                 actual[missing]=np.asarray((yield (flat[missing],flat_owner[missing])),dtype=float)
                 evaluations+=len(missing)
             available[indices]=True
-        primary=precheck or q.shape[1]
-        first=np.flatnonzero(np.tile(np.arange(q.shape[1])<primary,len(owner)))
+        primary=precheck or nf
+        root_col=np.arange(q.shape[1])>=nf
+        # A root slot on a panel end (unused, or snapped there) has its node's value.
+        ends=np.flatnonzero((root_col[None,:]&~usable).ravel())
+        if len(ends):
+            at_x1=(q.ravel()[ends]==np.repeat(x1,q.shape[1])[ends])
+            row=ends//q.shape[1]
+            actual[ends]=np.where(at_x1.reshape((-1,)+(1,)*(y.ndim-1)),y1[row],y2[row])
+            available[ends]=True
+        first=np.flatnonzero(np.tile((np.arange(q.shape[1])<primary)|root_col,len(owner))&~available)
         yield from fetch(first)
         actual=actual.reshape(q.shape+y.shape[1:])
         frac = (q - x1[:, None]) / (x2 - x1)[:, None]
@@ -376,9 +401,13 @@ def refine_steps(x, y, exceeds: Callable, *,
         settle = ~bad | stuck
         if keep_probes and settle.any():
             done_x1.append(x1[settle])
-            done_px.append(q[settle])
-            done_py.append(actual[settle])
+            done_px.append(q[settle][:, :nf])
+            done_py.append(actual[settle][:, :nf])
             done_pass.append(np.full(int(settle.sum()), passes))
+            if q.shape[1] > nf:
+                kept = usable[settle][:, nf:]
+                done_rx.append(q[settle][:, nf:][kept])
+                done_ry.append(actual[settle][:, nf:][kept])
         split = bad & ~stuck
         if not split.any():
             break
@@ -390,7 +419,7 @@ def refine_steps(x, y, exceeds: Callable, *,
             worst = np.argmax(np.where(usable, ratio, -1.0), axis=1)
             pick[rows, worst[rows]] = True
             if insert == "balanced":
-                middle=np.argmin(np.where(usable,abs(frac-.5),np.inf),axis=1)
+                middle=np.argmin(np.where(usable[:,:nf],abs(frac[:,:nf]-.5),np.inf),axis=1)
                 pick[rows,middle[rows]]=True
         else:
             pick = usable.copy()
@@ -402,7 +431,7 @@ def refine_steps(x, y, exceeds: Callable, *,
         yield from fetch(missing)
         actual=actual.reshape(q.shape+y.shape[1:])
         if reuse_probes:
-            retain=available&np.repeat(split,q.shape[1])
+            retain=available&np.repeat(split,q.shape[1])&~np.tile(root_col,len(owner))
             retained_keys=keys[retain]
             order=np.lexsort((retained_keys['owner'],retained_keys['x']))
             cache_keys=retained_keys[order]
@@ -463,7 +492,27 @@ def refine_steps(x, y, exceeds: Callable, *,
             result.probe_x = np.zeros((0, fractions.size))
             result.probe_y = np.zeros((0, fractions.size) + y.shape[1:])
             result.probe_pass = np.zeros(0, dtype=int)
+        if sign_roots:
+            rx = np.concatenate(done_rx) if done_rx else np.zeros(0)
+            ry = np.concatenate(done_ry) if done_ry else np.zeros((0,) + y.shape[1:])
+            o = np.argsort(rx, kind="stable")
+            result.root_x, result.root_y = rx[o], ry[o]
     return result
+
+
+def _chord_roots(x1, x2, y1, y2, lg):
+    """Where each column's chord crosses zero in each linear panel, as extra
+    probe columns; a slot no column needs is the panel's left end."""
+    a = y1.reshape(len(y1), -1)
+    b = y2.reshape(len(y2), -1)
+    change = (a * b < 0) & ~lg[:, None]
+    k = int(change.sum(axis=1).max()) if change.size else 0
+    if not k:
+        return np.empty((len(x1), 0))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        frac = np.where(change, a / (a - b), -1.0)
+    frac = -np.sort(-frac, axis=1)[:, :k]
+    return np.where(frac >= 0, x1[:, None] + (x2 - x1)[:, None] * frac, x1[:, None])
 
 
 #: Most steps :func:`to_linlin` cuts one panel into.

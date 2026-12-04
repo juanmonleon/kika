@@ -354,3 +354,25 @@ def test_individually_accurate_exported_reactions_must_also_close_the_sum():
     # the total and its components disagree by more than the requested budget.
     with pytest.raises(ReconstructionConvergenceError,match='sum does not close'):
         result.verify_suite(suite)
+
+
+def test_a_chord_that_crosses_zero_meets_the_floor_at_its_root():
+    # This SLBW ladder's elastic is negative between levels; without a probe at the chord root
+    # its root is 4.6 times the floor.
+    from kika.nuclear_data.model.resonances import (BreitWigner,BreitWignerApproximation,Resonance,
+        ResonanceParameters,Resonances,ResolvedRegion,SpinGroup)
+    from kika.processing.resonances.grid import chord_roots
+    levels=[Resonance(e,.5,gn+.089,gn,.089,0.) for e,gn in ((185.6,.633),(216.4,1.307),(223.8,.713),(254.5,1.512))]
+    bw=BreitWigner(approximation=BreitWignerApproximation('SingleLevel'),
+        resonanceParameters=ResonanceParameters([SpinGroup(0,levels)]),scatteringRadius=3.8,radiusUnit='fm')
+    suite=suite_model()
+    suite.resonances=Resonances(resolved=[ResolvedRegion(10.,300.,formalism=bw)])
+    result=reconstruct_suite(suite,NeutronContext(56.,0.))
+    key=next(k for k,f in result.forms.items() if f is result.forms_by_mt[2])
+    form=result.forms[key];form=getattr(form,'function1ds',[form])[0]
+    roots=chord_roots(form.xs,form.ys)
+    assert len(roots)>=1
+    true=result.evaluate(roots)[key]
+    assert np.max(abs(true)/(1e-8+1e-3*abs(true)))<=.5
+    attach_reconstruction(suite,result)
+    assert max(result.verify_suite(suite).values())<=1

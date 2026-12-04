@@ -79,3 +79,38 @@ def test_scale_multiplies_the_ratios_of_the_panels_by_their_left_node():
     error = np.max(abs(chord-f(q))/f(q), axis=1)
     assert error[left < 1.].max() <= 1.02e-3/4
     assert 1.02e-3/4 < error[left >= 1.].max() <= 1.02e-3
+
+
+def _mixed(a,b):
+    return abs(a-b)/(1e-9+1e-3*np.maximum(abs(a),abs(b)))/.5
+
+
+def test_sign_roots_hold_the_absolute_floor_where_a_chord_crosses_zero():
+    # Near a zero the mixed budget is the floor alone, and no fixed fraction lands on the zero.
+    physics=lambda q,owner:np.column_stack((np.sin(3*q)-.2,q+1))
+    x=np.array([0.,2.]);y=physics(x,None)
+    def worst_at_roots(result):
+        u,w=result.y[:-1,0],result.y[1:,0]
+        c=np.flatnonzero(u*w<0)
+        r=result.x[c]+np.diff(result.x)[c]*u[c]/(u[c]-w[c])
+        return np.max(_mixed(physics(r,None)[:,0],0.)),r
+    plain=refine(x,y,physics,_mixed,fractions=FRACTIONS,insert='balanced',keep_probes=True,precheck=3)
+    assert worst_at_roots(plain)[0]>5
+    result=refine(x,y,physics,_mixed,fractions=FRACTIONS,insert='balanced',keep_probes=True,precheck=3,
+                  reuse_probes=True,sign_roots=True)
+    ratio,roots=worst_at_roots(result)
+    assert len(roots)==2 and ratio<=1
+    assert result.probe_x.shape==(len(result.x)-1,7)
+    np.testing.assert_array_equal(result.root_y,physics(result.root_x,None))
+    assert set(roots)<=set(result.root_x)
+
+
+def test_sign_roots_change_nothing_without_a_crossing():
+    physics=lambda q,owner:np.column_stack((np.sin(3*q)+2,q+1))
+    x=np.array([0.,2.]);y=physics(x,None)
+    kw=dict(fractions=FRACTIONS,insert='balanced',keep_probes=True,precheck=3,reuse_probes=True)
+    plain=refine(x,y,physics,_mixed,**kw)
+    rooted=refine(x,y,physics,_mixed,sign_roots=True,**kw)
+    for name in ('x','y','probe_x','probe_y','probe_pass'):
+        np.testing.assert_array_equal(getattr(rooted,name),getattr(plain,name))
+    assert rooted.evaluations==plain.evaluations and len(rooted.root_x)==0

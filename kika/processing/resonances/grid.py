@@ -263,7 +263,7 @@ def _linearize_chunk(seeds, options, point_budget, *, first=None, constants=None
                       lambda actual,linear:error_ratio(actual,linear,options)/.5,
                       fractions=fractions,insert='balanced',max_passes=options.max_iterations,
                       max_points=point_budget,keep_probes=True,
-                      precheck=3,reuse_probes=True,scale=thermalFactor),columns,tuple(mts))
+                      precheck=3,reuse_probes=True,scale=thermalFactor,sign_roots=True),columns,tuple(mts))
     except RefinementError as exc:
         message={'points':'refinement exceeds max_points',
                  'passes':'refinement exceeds max_iterations',
@@ -271,7 +271,8 @@ def _linearize_chunk(seeds, options, point_budget, *, first=None, constants=None
         category={'points':'budget-exhausted','passes':'iterations-exhausted','unresolvable':'float64-separation'}[exc.reason]
         raise ReconstructionConvergenceError(message,category=category) from exc
     done=_chunk_tables(result.x,{mt:result.y[:,j] for j,mt in enumerate(mts)},result.probe_x,result.probe_y,
-                       first,constants,deferred,options,result.passes,seeded+result.evaluations)
+                       first,constants,deferred,options,result.passes,seeded+result.evaluations,
+                       roots=(result.root_x,result.root_y))
     if done is None:
         # Deferral is only scheduling: a column that fails any ordinary
         # accepted-panel probe must take part in a fresh complete refine.
@@ -284,6 +285,14 @@ def _linearize_chunk(seeds, options, point_budget, *, first=None, constants=None
         check['evaluations']+=extra_evaluations
         return grid,values,check
     return done
+
+
+def chord_roots(x, y, low=-np.inf, high=np.inf):
+    """Where a linear table's chord crosses zero strictly inside a panel and inside (*low*, *high*)."""
+    x=np.asarray(x,dtype=float);y=np.asarray(y,dtype=float)
+    c=np.flatnonzero((y[:-1]*y[1:]<0)&(x[1:]>x[:-1]))
+    r=x[c]+(x[c+1]-x[c])*(y[c]/(y[c]-y[c+1]))
+    return r[(r>low)&(r<high)]
 
 
 def verification_batches(grid,batch_size,fractions=VERIFICATION_FRACTIONS):
@@ -352,7 +361,7 @@ def linearize_group_steps(spans, options, point_budget, keys):
     steps=refine_steps(x,columns(first),lambda actual,linear:error_ratio(actual,linear,options)/.5,
         fractions=np.r_[REFINEMENT_FRACTIONS,VERIFICATION_FRACTIONS],insert='balanced',
         max_passes=options.max_iterations,max_points=point_budget,keep_probes=True,precheck=3,reuse_probes=True,
-        scale=thermalFactor)
+        scale=thermalFactor,sign_roots=True)
     try:
         try:
             q,owner=next(steps)
@@ -385,9 +394,11 @@ def linearize_group_steps(spans, options, point_budget, keys):
             (a,b),p0,p1=bounds[k],panels[k],panels[k+1]
             take=[index[mt] for mt in mts]
             passes=int(result.probe_pass[p0:p1].max()) if p1>p0 else 0
+            inside=(result.root_x>result.x[a])&(result.root_x<result.x[b-1])
             out.append(_chunk_tables(result.x[a:b],{mt:result.y[a:b,index[mt]] for mt in mts},result.probe_x[p0:p1],
                                      result.probe_y[p0:p1][:,:,take],f,constants,deferred,options,passes,
-                                     len(xs[k])+int(evaluations[k])))
+                                     len(xs[k])+int(evaluations[k]),
+                                     roots=(result.root_x[inside],result.root_y[inside][:,take])))
         return out,None
     return _group_tables(result,xs,bounds,panels,keys,spans,union,index,evaluations,options,alone)
 
@@ -506,11 +517,14 @@ def _group_tables(result,xs,bounds,panels,keys,spans,union,index,evaluations,opt
         if np.any(~np.isfinite(r[deferred_here])) or np.any(r[deferred_here]>.5):return alone()
     refinement=np.zeros(len(keys));verification=np.zeros(len(keys));integrals=[None]*len(keys);worst={}
     where={mt:i for i,mt in enumerate(keys)}
+    roots=(result.root_x,result.root_y) if result.root_x is not None and len(result.root_x) else None
+    if roots is not None:root_ratio,root_linear=_root_ratios(result.x,result.y,roots,options)
     for j,mt in enumerate(checked):
         r=ratio[:,:,j];i=where[mt]
         refinement[i]=float(np.max(r[:,:3]));verification[i]=float(np.max(r[:,3:]))
         panel,probe=np.unravel_index(int(np.argmax(r[:,3:])),r[:,3:].shape);probe+=3
         worst[mt]=(float(probes[panel,probe]),float(samples[panel,probe,j]),float(linear[panel,probe,j]))
+        if roots is not None and j<len(union):_fold_roots(roots,root_ratio,root_linear,j,i,verification,worst,mt)
         a=np.ascontiguousarray(samples[:,gauss,j]);l=np.ascontiguousarray(linear[:,gauss,j])
         integrals[i]={name:{'reference_estimate':float(np.sum(f*a)),'linear_estimate':float(np.sum(f*l)),
                             'absolute_difference_estimate':float(np.sum(f*np.abs(a-l)))} for name,f in factors}
@@ -533,7 +547,25 @@ def _group_tables(result,xs,bounds,panels,keys,spans,union,index,evaluations,opt
     return table,check
 
 
-def _chunk_tables(x, y, probes, actual, first, constants, deferred, options, iterations, evaluations):
+def _root_ratios(x, nodes, roots, options):
+    """Mixed error ratios of the chord-root probes against the final tables:
+    ``(ratio, linear)``, each ``(roots, columns)``."""
+    rx,ry=roots
+    p=np.searchsorted(x,rx,'right')-1
+    linear=chord(nodes[p],nodes[p+1],((rx-x[p])/(x[p+1]-x[p]))[:,None])
+    return error_ratio(ry,linear,options)*thermalFactor(x[p])[:,None],linear
+
+
+def _fold_roots(roots, ratio, linear, j, i, verification, worst, mt):
+    """Raise column *j*'s verification maximum (slot *i*) to its worst root probe."""
+    if not len(ratio):return
+    at=int(np.argmax(ratio[:,j]))
+    if ratio[at,j]>verification[i]:
+        verification[i]=float(ratio[at,j])
+        worst[mt]=(float(roots[0][at]),float(roots[1][at,j]),float(linear[at,j]))
+
+
+def _chunk_tables(x, y, probes, actual, first, constants, deferred, options, iterations, evaluations, *, roots=None):
     """Tables and checks of one refined span, or None when a deferred column
     fails a probe (the caller then refines with every column active).
 
@@ -572,12 +604,16 @@ def _chunk_tables(x, y, probes, actual, first, constants, deferred, options, ite
     worst={}
     a_all=np.ascontiguousarray(np.moveaxis(samples[:,gauss_indices,:],-1,0))
     l_all=np.ascontiguousarray(np.moveaxis(linear[:,gauss_indices,:],-1,0))
+    if roots is not None and roots[0] is not None and len(roots[0]):
+        root_ratio,root_linear=_root_ratios(x,tables[:,:len(column)],roots,options)
+    else:roots=root_ratio=root_linear=None
     for k,mt in enumerate(checked):
         r=ratio[:,:,k];i=index[mt]
         refinement[i]=float(np.max(r[:,:3]));verification[i]=float(np.max(r[:,3:]))
         # Where the verification maximum sits: (energy, sampled, tabulated).
         panel,probe=np.unravel_index(int(np.argmax(r[:,3:])),r[:,3:].shape);probe+=3
         worst[mt]=(float(probes[panel,probe]),float(samples[panel,probe,k]),float(linear[panel,probe,k]))
+        if roots is not None and k<len(column):_fold_roots(roots,root_ratio,root_linear,k,i,verification,worst,mt)
         a,b=a_all[k],l_all[k]
         integrals[i]={name:{'reference_estimate':float(np.sum(f*a)),'linear_estimate':float(np.sum(f*b)),
                             'absolute_difference_estimate':float(np.sum(f*np.abs(a-b)))} for name,f in factors}

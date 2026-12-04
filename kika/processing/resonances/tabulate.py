@@ -1,13 +1,14 @@
 """Prepared-domain resonance tabulation, background assembly and V3 checks."""
 from dataclasses import dataclass
 import hashlib
+import itertools
 import math
 from types import MappingProxyType
 import numpy as np
 
 from .prepare import PreparedResonances, group_radii, group_knots, group_breaks, region_mts
 from .assemble import prepare_backgrounds,prepare_sums,evaluate_assembled
-from .grid import ReconstructionOptions,ReconstructionConvergenceError,linearize,error_ratio,VERIFICATION_FRACTIONS,verification_batches
+from .grid import ReconstructionOptions,ReconstructionConvergenceError,linearize,error_ratio,VERIFICATION_FRACTIONS,verification_batches,chord_roots
 from kika.processing.tolerances import thermalFactor
 from .channel_functions import neutral_channel_functions
 
@@ -144,7 +145,7 @@ class ReconstructionResult:
         for index,s in enumerate(self._segments):
             exemplar=next(iter(self.forms.values()))
             grid=self._grids[index] if self._grids else (exemplar.function1ds[index].xs if isinstance(exemplar,Regions1d) else exemplar.xs)
-            evaluators={}
+            evaluators={};roots=[]
             for mt,form in forms.items():
                 curves=curvesOnDomains(form,[(seg.low,seg.high) for seg in self._segments])
                 if curves is None:raise ValueError('serialized region structure changed')
@@ -158,8 +159,10 @@ class ReconstructionResult:
                         or np.any(np.diff(curve.xs)<0)):
                     raise ReconstructionConvergenceError('invalid reloaded grid or values')
                 evaluators[mt]=prepare_evaluator(curve.xs,curve.ys,2)
+                roots.append(chord_roots(curve.xs,curve.ys,s.low,s.high))
             batch=max(1,min(32768,self.options.max_work_bytes//(64*(len(forms)+1))))
-            for points in verification_batches(grid,batch):
+            roots=np.unique(np.concatenate(roots)) if roots else np.zeros(0)
+            for points in itertools.chain(verification_batches(grid,batch),(roots,) if len(roots) else ()):
                 actual=s.evaluate(points,self._prepared.context,self._graph,self._order,
                     self.options.block_size,self.options.max_work_bytes)
                 for mt,evaluator in evaluators.items():

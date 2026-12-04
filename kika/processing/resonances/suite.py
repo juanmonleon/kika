@@ -20,7 +20,7 @@ from .assemble import BackgroundCurve, prepare_backgrounds
 from .breit_wigner import evaluate_bw
 from .prepare import evaluate_region, group_radii, group_knots, group_breaks, region_mts
 from .context import NeutronContext
-from .grid import ReconstructionOptions, ReconstructionConvergenceError, linearize_steps, linearize_group_steps, error_ratio, verification_batches
+from .grid import ReconstructionOptions, ReconstructionConvergenceError, linearize_steps, linearize_group_steps, error_ratio, verification_batches, chord_roots
 from kika.processing.tolerances import thermalFactor
 from .prepare import PreparedResonances, prepare_resonances, UnsupportedResonanceError
 from .tabulate import THERMAL_POINT, _Segment, _seeds
@@ -1125,6 +1125,17 @@ class SuiteReconstructionResult:
                         raise ReconstructionConvergenceError(f'serialized sum does not close within the total budget: {key}')
                 done+=len(points)
                 if report is not None and total:report(float(min(1.,done/total)))
+            roots=[chord_roots(curves[i].xs,curves[i].ys,segment.low,segment.high) for curves in checked.values()]
+            roots=np.unique(np.concatenate(roots)) if roots else np.zeros(0)
+            if len(roots):
+                reference=self._evaluate_segment(segment,roots)
+                for key,evaluator in evaluators.items():
+                    values=np.asarray(evaluator(roots))
+                    ratio=error_ratio(reference[key],values,self.options)*thermalFactor(roots)
+                    index=int(np.argmax(ratio))
+                    if ratio[index]>maxima[key]:
+                        maxima[key]=float(ratio[index])
+                        worst[key]=(float(roots[index]),float(reference[key][index]),float(values[index]))
         if any(not np.isfinite(v) or v>1 for v in maxima.values()):raise ReconstructionConvergenceError(f'reloaded suite exceeds total budget: {maxima}; worst (eV, reference b, serialized b): {worst}')
         self._verification_cache['entry']=(signature,dict(maxima),dict(worst))
         self._verification_cache['last']=(dict(maxima),dict(worst))
