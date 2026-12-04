@@ -685,6 +685,61 @@ def parse_endf_id(line: str) -> Tuple[Optional[int], Optional[int], Optional[int
         return None, None, None
 
 
+#: How tapes are decoded and encoded: one character per byte, so no column
+#: moves, and the same on every platform. cp1252 because it is what kika read
+#: on Windows (IRDFF-II writes an en dash as 0x96); surrogateescape carries the
+#: five bytes cp1252 leaves undefined through unchanged instead of failing.
+TAPE_ENCODING = "cp1252"
+TAPE_ERRORS = "surrogateescape"
+
+
+def parse_endf_ids(lines) -> List[Tuple[Optional[int], Optional[int], Optional[int]]]:
+    """:func:`parse_endf_id` of every line, each distinct columns 67-75 parsed once.
+
+    The lines of a section share those columns, so a tape of 300 000 lines has a
+    few hundred distinct ones.
+    """
+    cache = {}
+    out = []
+    append = out.append
+    none = (None, None, None)
+    for line in lines:
+        if len(line) < 75:
+            append(none)
+            continue
+        key = line[66:75]
+        ids = cache.get(key)
+        if ids is None:
+            ids = cache[key] = parse_endf_id(line)
+        append(ids)
+    return out
+
+
+def scan_mf_numbers(lines) -> List[Optional[int]]:
+    """``int(line[70:72])`` of every line of 72 columns or more, else None.
+
+    None also where the field is not an integer.
+    """
+    cache = {}
+    out = []
+    append = out.append
+    for line in lines:
+        if len(line) < 72:
+            append(None)
+            continue
+        key = line[70:72]
+        if key in cache:
+            append(cache[key])
+            continue
+        try:
+            mf = int(key)
+        except ValueError:
+            mf = None
+        cache[key] = mf
+        append(mf)
+    return out
+
+
 # The four hot functions above, in C (kika/_records_native.c). Each C function
 # decides the common case with CPython's own decimal conversions -- the same
 # doubles and the same text -- and calls the Python definition above for
@@ -693,10 +748,37 @@ def parse_endf_id(line: str) -> Tuple[Optional[int], Optional[int], Optional[int
 # and writing one ~60 % field formatting, which is what this takes away.
 _python_definitions = (parse_number, parse_record_values, format_endf_fields, format_endf_number)
 from kika._native import load as _load_native
-_records_native = _load_native("kika._records_native", 1)
+_records_native = _load_native("kika._records_native", 2)
+#: ``read_body_fields(lines, start, n, body_value)`` and
+#: ``read_nonblank_fields(lines, start, n)`` in C, or None: the body readers of
+#: kika.endf use them on a list and keep their Python loops otherwise.
+read_body_fields = read_nonblank_fields = None
 if _records_native is not None:
     _records_native.install(*_python_definitions)
     parse_number = _records_native.parse_number
     parse_record_values = _records_native.parse_record_values
     format_endf_fields = _records_native.format_endf_fields
     format_endf_number = format_endf_number_precise = _records_native.format_endf_number
+    read_body_fields = _records_native.read_body_fields
+    read_nonblank_fields = _records_native.read_nonblank_fields
+    _python_parse_endf_ids, _python_scan_mf_numbers = parse_endf_ids, scan_mf_numbers
+    _NO_ID = (None, None, None)
+
+    def _mf_number(line):
+        try:
+            return int(line[70:72])
+        except ValueError:
+            return None
+
+    def parse_endf_ids(lines) -> List[Tuple[Optional[int], Optional[int], Optional[int]]]:
+        if type(lines) is list:
+            return _records_native.map_columns(lines, 75, 66, 75, parse_endf_id, _NO_ID)
+        return _python_parse_endf_ids(lines)
+
+    def scan_mf_numbers(lines) -> List[Optional[int]]:
+        if type(lines) is list:
+            return _records_native.map_columns(lines, 72, 70, 72, _mf_number, None)
+        return _python_scan_mf_numbers(lines)
+
+    parse_endf_ids.__doc__ = _python_parse_endf_ids.__doc__
+    scan_mf_numbers.__doc__ = _python_scan_mf_numbers.__doc__

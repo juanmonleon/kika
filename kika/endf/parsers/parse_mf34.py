@@ -14,6 +14,7 @@ from ..classes.mf34.mf34 import MF34MT, Subsection, SubSubsection, SubSubsection
 from ..utils import (
     parse_line, parse_endf_id, group_lines_by_mt_with_positions, parse_record_values,
 )
+from ..._records import read_nonblank_fields
 from ...utils import get_endf_logger
 
 logger = get_endf_logger(__name__)
@@ -56,6 +57,8 @@ def _expected_subsubsection_count(nl, nl1, mt: int, mt1, ltt) -> int:
 
 def _read_floats(lines: List[str], idx: int, n: int) -> Tuple[List[float], int]:
     """Read N scalar floats from the body of a LIST record (6 per line)."""
+    if read_nonblank_fields is not None and type(lines) is list and idx >= 0:
+        return read_nonblank_fields(lines, idx, n)
     values: List[float] = []
     while len(values) < n and idx < len(lines):
         ld = parse_record_values(lines[idx])

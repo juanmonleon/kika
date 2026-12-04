@@ -35,9 +35,11 @@ from .._records import (
     format_endf_id_columns,
     format_endf_number,
     parse_endf_id,
+    parse_endf_ids,
     parse_line,
     parse_number,
     parse_record_values,
+    read_body_fields,
 )
 
 
@@ -139,14 +141,7 @@ def record_width(lines: Sequence[str]) -> int:
         75 otherwise, including for no lines. Lines under 75 characters are not
         looked at.
     """
-    width = 0
-    for line in lines:
-        stripped = line.rstrip('\r\n')
-        if len(stripped) >= 75:
-            width = max(width, len(stripped.rstrip()))
-        if width >= 80:
-            return 80
-    return 75 if width <= 75 else 80
+    return 80 if max(map(len, map(str.rstrip, lines)), default=0) > 75 else 75
 
 
 def line_ending(path) -> str:
@@ -201,11 +196,8 @@ def group_lines_by_mt_with_positions(lines: List[str]) -> Tuple[Dict[int, List[s
     current_mt = None
     current_lines: List[str] = []
     
-    for i, line in enumerate(lines):
-        # Parse MT number from the line
+    for line, (_, _, mt) in zip(lines, parse_endf_ids(lines)):
         try:
-            _, _, mt = parse_endf_id(line)
-            
             # Skip MT=0 as a data section (it's a marker)
             if mt == 0:
                 # If we were collecting a section, finalize it before the MT=0 marker
@@ -387,6 +379,9 @@ def parse_data_pairs(lines, start, np_count):
     y_list : list of float
     next_idx : int
     """
+    if read_body_fields is not None and type(lines) is list and start >= 0:
+        values, idx = read_body_fields(lines, start, 2 * np_count, _body_value)
+        return values[0::2], values[1::2], idx
     x_list = []
     y_list = []
     idx = start
@@ -620,6 +615,8 @@ def parse_data_values(lines, start, n_values):
     values : list of float
     next_idx : int
     """
+    if read_body_fields is not None and type(lines) is list and start >= 0:
+        return read_body_fields(lines, start, n_values, _body_value)
     values = []
     idx = start
     num_lines_needed = (n_values + 5) // 6

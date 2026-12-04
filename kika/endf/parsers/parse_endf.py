@@ -9,6 +9,8 @@ import re
 from ..classes.endf import ENDF
 from ..classes.mf import MF
 from ..utils import parse_endf_id
+from ..._records import parse_endf_ids, scan_mf_numbers
+from ..._records import TAPE_ENCODING, TAPE_ERRORS
 from .parse_mf1 import parse_mf1
 from .parse_mf2 import parse_mf2
 from .parse_mf3 import parse_mf3
@@ -129,7 +131,7 @@ def parse_endf_file(filepath: str) -> ENDF:
     logger.debug(f"Starting to parse ENDF file: {filepath}")
     endf = ENDF()
     
-    with open(filepath, 'r') as f:
+    with open(filepath, 'r', encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as f:
         lines = f.readlines()
         logger.debug(f"Read {len(lines)} lines from file")
         
@@ -202,27 +204,19 @@ def _scan_available_mf(lines: List[str]) -> List[int]:
     Returns:
         List of MF section numbers found
     """
-    mf_numbers = set()
-    
-    for line in lines:
-        if len(line) >= 72:
-            try:
-                mf = int(line[70:72])
-                if mf > 0:  # Skip end markers (MF=0)
-                    mf_numbers.add(mf)
-            except ValueError:
-                continue
-    
-    return sorted(list(mf_numbers))
+    return sorted({mf for mf in set(scan_mf_numbers(lines)) if mf is not None and mf > 0})
 
 
-def parse_mf_from_file(filepath: str, mf_number: int) -> Optional[MF]:
+def parse_mf_from_file(filepath: str, mf_number: int,
+                       lines: Optional[List[str]] = None) -> Optional[MF]:
     """
     Parse only a specific MF section from an ENDF file.
     
     Args:
         filepath: Path to the ENDF file
         mf_number: MF number to parse
+        lines: The tape's ``readlines()``, when the caller already holds them;
+            the file is then not read again.
         
     Returns:
         MF object if found and parsed, None otherwise
@@ -237,54 +231,48 @@ def parse_mf_from_file(filepath: str, mf_number: int) -> Optional[MF]:
         raise FileNotFoundError(f"ENDF file not found at {filepath}")
     
     try:
-        with open(filepath, 'r') as f:
-            lines = f.readlines()
-            logger.debug(f"Read {len(lines)} lines from file")
+        if lines is None:
+            with open(filepath, 'r', encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as f:
+                lines = f.readlines()
+        logger.debug(f"Read {len(lines)} lines from file")
+        
+        # First check if the MF is actually in the file
+        available_mfs = _scan_available_mf(lines)
+        logger.debug(f"Available MF sections in file: {available_mfs}")
+        
+        if mf_number not in available_mfs:
+            logger.debug(f"MF{mf_number} not found in file")
+            warnings.warn(f"MF{mf_number} not found in file: {filepath}")
+            return None
             
-            # First check if the MF is actually in the file
-            available_mfs = _scan_available_mf(lines)
-            logger.debug(f"Available MF sections in file: {available_mfs}")
-            
-            if mf_number not in available_mfs:
-                logger.debug(f"MF{mf_number} not found in file")
-                warnings.warn(f"MF{mf_number} not found in file: {filepath}")
-                return None
-                
-            # Find all MF sections matching the specified MF number
+        # Find all MF sections matching the specified MF number
+        mf_lines = [line for line, current_mf in zip(lines, scan_mf_numbers(lines))
+                    if current_mf == mf_number]
+        
+        # Parse the MF section if found
+        if mf_lines:
+            logger.debug(f"Found {len(mf_lines)} lines for MF{mf_number}, parsing...")
+            result = MF_PARSERS[mf_number](mf_lines)
+            logger.debug(f"Successfully parsed MF{mf_number}")
+            return result
+        
+        # Fallback to the group_by method
+        logger.debug(f"Direct line matching failed, trying grouping method")
+        mf_mt_groups = _group_lines_by_mf_mt(lines)
+        
+        # Check if the requested MF is in the file
+        if mf_number in mf_mt_groups:
+            # Extract just the lines for this MF
             mf_lines = []
-            for line in lines:
-                if len(line) >= 72:
-                    try:
-                        current_mf = int(line[70:72])
-                        if current_mf == mf_number:
-                            mf_lines.append(line)
-                    except ValueError:
-                        pass
+            for mt_lines in mf_mt_groups[mf_number].values():
+                mf_lines.extend(mt_lines)
             
-            # Parse the MF section if found
+            # Parse the MF section
             if mf_lines:
-                logger.debug(f"Found {len(mf_lines)} lines for MF{mf_number}, parsing...")
+                logger.debug(f"Found {len(mf_lines)} lines for MF{mf_number} via grouping, parsing...")
                 result = MF_PARSERS[mf_number](mf_lines)
                 logger.debug(f"Successfully parsed MF{mf_number}")
                 return result
-            
-            # Fallback to the group_by method
-            logger.debug(f"Direct line matching failed, trying grouping method")
-            mf_mt_groups = _group_lines_by_mf_mt(lines)
-            
-            # Check if the requested MF is in the file
-            if mf_number in mf_mt_groups:
-                # Extract just the lines for this MF
-                mf_lines = []
-                for mt_lines in mf_mt_groups[mf_number].values():
-                    mf_lines.extend(mt_lines)
-                
-                # Parse the MF section
-                if mf_lines:
-                    logger.debug(f"Found {len(mf_lines)} lines for MF{mf_number} via grouping, parsing...")
-                    result = MF_PARSERS[mf_number](mf_lines)
-                    logger.debug(f"Successfully parsed MF{mf_number}")
-                    return result
     except Exception as e:
         logger.error(f"Error parsing file: {e}")
         raise RuntimeError(f"Error parsing file: {e}")
@@ -308,9 +296,7 @@ def _group_lines_by_mf_mt(lines: List[str]) -> Dict[int, Dict[int, List[str]]]:
     current_mt = None
     current_lines: List[str] = []
     
-    for line in lines:
-        # Parse identification fields
-        mat, mf, mt = parse_endf_id(line)
+    for line, (mat, mf, mt) in zip(lines, parse_endf_ids(lines)):
         
         # Handle end markers or section changes
         if mf == 0 and mt == 0:
@@ -378,9 +364,7 @@ def _group_lines_by_mf_mt_with_positions(lines: List[str]) -> Tuple[Dict[int, Di
     current_mt = None
     current_lines: List[str] = []
     
-    for i, line in enumerate(lines):
-        # Parse identification fields
-        mat, mf, mt = parse_endf_id(line)
+    for line, (mat, mf, mt) in zip(lines, parse_endf_ids(lines)):
         
         # Handle end markers or section changes
         if mf == 0 and mt == 0:

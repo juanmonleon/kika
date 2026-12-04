@@ -42,6 +42,7 @@ from __future__ import annotations
 import io
 import os
 import threading
+from .._records import TAPE_ENCODING, TAPE_ERRORS
 from collections.abc import MutableMapping
 from typing import Dict, Iterator, List, Optional, Tuple
 
@@ -79,10 +80,10 @@ def _ids(field: bytes) -> Tuple[Optional[int], Optional[int]]:
 def _decode(chunk: bytes) -> List[str]:
     """Lines as ``open(path, 'r').readlines()`` would give them.
 
-    Same default encoding and the same universal-newline translation, so the
+    Same encoding and the same universal-newline translation, so the
     parsers see byte-for-byte what the eager path gives them.
     """
-    return io.TextIOWrapper(io.BytesIO(chunk)).readlines()
+    return io.TextIOWrapper(io.BytesIO(chunk), encoding=TAPE_ENCODING, errors=TAPE_ERRORS).readlines()
 
 
 class LazyFiles(MutableMapping):

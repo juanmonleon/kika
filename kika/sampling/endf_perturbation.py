@@ -12,6 +12,7 @@ import os
 import time
 import numpy as np
 import pandas as pd
+import copy
 import shutil
 import tempfile
 
@@ -50,6 +51,51 @@ from kika.njoy.run_njoy import run_njoy
 
 # Global logger instance
 _logger = None
+
+
+class _SourceTape:
+    """The tape every sample of a run starts from, read and parsed once per process.
+
+    A sample perturbs MF4 only, so it gets its own copy of MF4 and shares the
+    other files, which it only reads.
+    """
+
+    def __init__(self, path: str):
+        self.path = path
+        try:
+            self.zaid_dir = str(read_endf(path, mf_numbers=[1]).zaid or "unknown")
+        except Exception:
+            self.zaid_dir = "unknown"
+        self._endf = None
+        self._writer = None
+
+    def fresh_endf(self):
+        if self._endf is None:
+            self._endf = parse_endf_file(self.path)
+        endf = copy.copy(self._endf)
+        endf.files = dict(self._endf.files)
+        if 4 in endf.files:
+            endf.files[4] = copy.deepcopy(endf.files[4])
+        return endf
+
+    def writer(self) -> ENDFWriter:
+        if self._writer is None:
+            self._writer = ENDFWriter(self.path)
+        return self._writer
+
+
+#: Per process: ``(path, mtime, size) -> _SourceTape``.
+_SOURCE_TAPES: Dict[Tuple[str, int, int], _SourceTape] = {}
+
+
+def _source_tape(path: str) -> _SourceTape:
+    stat = os.stat(path)
+    key = (os.path.abspath(path), stat.st_mtime_ns, stat.st_size)
+    if key not in _SOURCE_TAPES:
+        if len(_SOURCE_TAPES) >= 4:
+            _SOURCE_TAPES.clear()
+        _SOURCE_TAPES[key] = _SourceTape(path)
+    return _SOURCE_TAPES[key]
 
 
 def _process_sample(
@@ -141,11 +187,8 @@ def _process_sample(
     # under endf/<zaid>/ and paired nothing.
     base, ext = os.path.splitext(os.path.basename(endf_file))
     sample_str = f"{sample_index+1:04d}"
-    try:
-        zaid_dir = str(read_endf(endf_file, mf_numbers=[1]).zaid or "unknown")
-    except Exception:
-        zaid_dir = "unknown"
-    sample_dir = os.path.join(output_dir, "endf", zaid_dir, sample_str)
+    source = _source_tape(endf_file)
+    sample_dir = os.path.join(output_dir, "endf", source.zaid_dir, sample_str)
     out_endf = os.path.join(sample_dir, f"{base}_{sample_str}{ext}")
 
     if os.path.exists(out_endf):
@@ -153,14 +196,14 @@ def _process_sample(
         positivity_events: List[Tuple[int, float, float, float]] = []
     else:
         reused = False
-        endf = parse_endf_file(endf_file)
+        endf = source.fresh_endf()
         perturbed_params, positivity_events = apply_perturbation_factors_to_endf(
             endf, sample, sample_index, energy_grids, param_mapping, verbose=False,
             enforce_positivity=enforce_positivity,
             frames=frames,
         )
         os.makedirs(sample_dir, exist_ok=True)
-        writer = ENDFWriter(endf_file)
+        writer = source.writer()
         if 4 in endf.files:
             success = writer.replace_mf_section(endf.files[4], out_endf)
             if not success:

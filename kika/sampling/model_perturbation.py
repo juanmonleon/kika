@@ -1092,9 +1092,9 @@ class _Tape:
     def textIds(self):
         """``parse_endf_id`` of every one of :attr:`textLines`, computed once."""
         if self._textIds is None:
-            from kika.endf.utils import parse_endf_id
+            from kika._records import parse_endf_ids
 
-            self._textIds = [parse_endf_id(line) for line in self.textLines]
+            self._textIds = parse_endf_ids(self.textLines)
         return self._textIds
 
 

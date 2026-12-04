@@ -7,10 +7,11 @@ This module provides a standalone function to scan an ENDF file and
 rebuild the directory from scratch.
 """
 from typing import Dict, List, Optional, Set, Tuple
-from collections import OrderedDict
+from collections import Counter, OrderedDict
+from ..._records import TAPE_ENCODING, TAPE_ERRORS
 
 from ..parsers.parse_mf1 import parse_mt451
-from ..utils import parse_endf_id, record_width
+from ..utils import parse_endf_id, parse_endf_ids, record_width
 from ...utils import get_endf_logger
 
 logger = get_endf_logger(__name__)
@@ -44,7 +45,7 @@ def update_mf1_directory(filepath: str, added_sections: Optional[Set[Tuple[int, 
         was not found or an error occurred.
     """
     try:
-        with open(filepath, 'r', newline='') as f:
+        with open(filepath, 'r', newline='', encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as f:
             lines = f.readlines()
     except (FileNotFoundError, IOError) as e:
         logger.error(f"Cannot read file for directory update: {e}")
@@ -54,8 +55,8 @@ def update_mf1_directory(filepath: str, added_sections: Optional[Set[Tuple[int, 
     if new_file_lines is None:
         return False
 
-    with open(filepath, 'w', newline='') as f:
-        f.writelines(new_file_lines)
+    with open(filepath, 'w', newline='', encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as f:
+        f.write(''.join(new_file_lines))
     return True
 
 
@@ -122,11 +123,11 @@ def rebuild_mf1_directory_lines(lines: List[str],
     # --- Step 4: Count data lines only for allowed (MF, MT) pairs ---
     line_counts: Dict[Tuple[int, int], int] = OrderedDict()
 
-    for mat, mf, mt in (ids if ids is not None else map(parse_endf_id, lines)):
+    for (mat, mf, mt), count in Counter(ids if ids is not None else parse_endf_ids(lines)).items():
         if mf is not None and mt is not None and mf > 0 and mt > 0:
             key = (mf, mt)
             if key in allowed_keys:
-                line_counts[key] = line_counts.get(key, 0) + 1
+                line_counts[key] = line_counts.get(key, 0) + count
 
     # Remove entries that no longer have data in the file
     sorted_keys = sorted(k for k in line_counts.keys() if line_counts[k] > 0)
@@ -173,6 +174,11 @@ def rebuild_mf1_directory_lines(lines: List[str],
     new_mt451_str = str(mt451)
     new_mt451_lines = [line[:width] + terminator
                        for line in new_mt451_str.split('\n') if line]
+    # A record the rebuild leaves as it was is kept byte for byte, with whatever
+    # follows its last column (Fe-56 of ENDF/B-VIII.1 has a blank in column 76).
+    for i, (old, new) in enumerate(zip(replaced, new_mt451_lines)):
+        if old.rstrip('\r\n')[:width] == new[:-len(terminator)]:
+            new_mt451_lines[i] = old
 
     new_file_lines = lines[:mt451_start] + new_mt451_lines + lines[mt451_end:]
 

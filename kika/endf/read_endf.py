@@ -2,6 +2,7 @@
 High-level functions for reading ENDF files with selective parsing.
 """
 import os
+from .._records import TAPE_ENCODING, TAPE_ERRORS
 from typing import List, Optional, Union
 
 from .classes.endf import ENDF
@@ -89,14 +90,14 @@ def read_endf(filepath: str, mf_numbers: Optional[Union[int, List[int]]] = None)
     # None while read_endf(f).zaid was 26056 — and kika/sampling built its
     # output directory from the former, writing perturbed samples under
     # endf/unknown/ where the pairing stage looked under endf/26056/.
-    with open(filepath, 'r') as f:
+    with open(filepath, 'r', encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as f:
         lines = f.readlines()
     endf.mat = scan_mat_number(lines)
     endf.tape_id = scan_tape_id(lines)
 
     # Parse each requested MF section
     for mf_number in mf_numbers:
-        mf = parse_mf_from_file(filepath, mf_number)
+        mf = parse_mf_from_file(filepath, mf_number, lines=lines)
         if mf is None:
             continue
 

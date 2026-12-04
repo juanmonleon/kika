@@ -20,7 +20,7 @@
 #include <math.h>
 #include <string.h>
 
-#define API_VERSION 1
+#define API_VERSION 2
 
 static PyObject NOT_DECIDED_OBJ;
 #define NOT_DECIDED (&NOT_DECIDED_OBJ) /* the Python code must decide */
@@ -357,6 +357,142 @@ static PyObject *native_format_number(PyObject *self, PyObject *args, PyObject *
     return fallback(py_format_number, args, kwargs);
 }
 
+/* ----------------------------------------------------------- whole bodies */
+
+/* map_columns(lines, min_len, lo, hi, fn, short): fn(line) of every line, fn
+   called once per distinct line[lo:hi] (it must depend on nothing else); a
+   line shorter than min_len gives `short`. */
+static PyObject *native_map_columns(PyObject *self, PyObject *args)
+{
+    PyObject *lines, *fn, *short_value;
+    Py_ssize_t min_len, lo, hi;
+    if (!PyArg_ParseTuple(args, "O!nnnOO", &PyList_Type, &lines, &min_len, &lo, &hi, &fn, &short_value)) return NULL;
+    Py_ssize_t n = PyList_GET_SIZE(lines);
+    PyObject *out = PyList_New(n);
+    if (out == NULL) return NULL;
+    PyObject *cache = PyDict_New();
+    if (cache == NULL) goto fail;
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *line = PyList_GET_ITEM(lines, i);
+        PyObject *value;
+        if (!PyUnicode_Check(line)) {
+            value = PyObject_CallOneArg(fn, line);
+            if (value == NULL) goto fail;
+            PyList_SET_ITEM(out, i, value);
+            continue;
+        }
+        if (PyUnicode_GET_LENGTH(line) < min_len) {
+            PyList_SET_ITEM(out, i, Py_NewRef(short_value));
+            continue;
+        }
+        PyObject *key = PyUnicode_Substring(line, lo, hi);
+        if (key == NULL) goto fail;
+        value = PyDict_GetItemWithError(cache, key);
+        if (value == NULL) {
+            if (PyErr_Occurred()) { Py_DECREF(key); goto fail; }
+            value = PyObject_CallOneArg(fn, line);
+            if (value == NULL) { Py_DECREF(key); goto fail; }
+            int r = PyDict_SetItem(cache, key, value);
+            Py_DECREF(value);
+            if (r < 0) { Py_DECREF(key); goto fail; }
+        }
+        Py_DECREF(key);
+        PyList_SET_ITEM(out, i, Py_NewRef(value));
+    }
+    Py_DECREF(cache);
+    return out;
+fail:
+    Py_XDECREF(cache);
+    Py_DECREF(out);
+    return NULL;
+}
+
+/* One record's six values: the C grammar, or the Python definition. */
+static PyObject *record_values(PyObject *line)
+{
+    PyObject *v = parse_record_values_fast(line);
+    if (v != NOT_DECIDED) return v;
+    return fallback1(py_parse_record_values, line);
+}
+
+/* read_body_fields(lines, start, n, body_value) -> (values, next):
+   n fields, six to a line, from lines[start:]; a None field is what
+   body_value(line, position, None) says it is. Stops early at the last line. */
+static PyObject *native_read_body_fields(PyObject *self, PyObject *args)
+{
+    PyObject *lines, *body_value;
+    Py_ssize_t start, n;
+    if (!PyArg_ParseTuple(args, "O!nnO", &PyList_Type, &lines, &start, &n, &body_value)) return NULL;
+    Py_ssize_t nlines = PyList_GET_SIZE(lines);
+    PyObject *values = PyList_New(0);
+    if (values == NULL) return NULL;
+    Py_ssize_t idx = start;
+    Py_ssize_t needed = n > 0 ? (n + 5) / 6 : 0;
+    Py_ssize_t got = 0;
+    for (Py_ssize_t k = 0; k < needed; k++) {
+        if (idx >= nlines) break;
+        PyObject *line = PyList_GET_ITEM(lines, idx);
+        PyObject *fields = record_values(line);
+        if (fields == NULL) goto fail;
+        idx++;
+        for (int i = 0; i < 6 && got < n; i++) {
+            PyObject *v = PySequence_GetItem(fields, i);
+            if (v == NULL) { Py_DECREF(fields); goto fail; }
+            if (v == Py_None) {
+                Py_DECREF(v);
+                PyObject *pos = PyLong_FromLong(i);
+                if (pos == NULL) { Py_DECREF(fields); goto fail; }
+                v = PyObject_CallFunctionObjArgs(body_value, line, pos, Py_None, NULL);
+                Py_DECREF(pos);
+            }
+            if (v == NULL) { Py_DECREF(fields); goto fail; }
+            int r = PyList_Append(values, v);
+            Py_DECREF(v);
+            if (r < 0) { Py_DECREF(fields); goto fail; }
+            got++;
+        }
+        Py_DECREF(fields);
+    }
+    return Py_BuildValue("(Nn)", values, idx);
+fail:
+    Py_DECREF(values);
+    return NULL;
+}
+
+/* read_nonblank_fields(lines, start, n) -> (values, next): the first n
+   non-None values of lines[start:], blanks skipped, line by line. */
+static PyObject *native_read_nonblank_fields(PyObject *self, PyObject *args)
+{
+    PyObject *lines;
+    Py_ssize_t start, n;
+    if (!PyArg_ParseTuple(args, "O!nn", &PyList_Type, &lines, &start, &n)) return NULL;
+    Py_ssize_t nlines = PyList_GET_SIZE(lines);
+    PyObject *values = PyList_New(0);
+    if (values == NULL) return NULL;
+    Py_ssize_t idx = start;
+    while (PyList_GET_SIZE(values) < n && idx < nlines) {
+        PyObject *fields = record_values(PyList_GET_ITEM(lines, idx));
+        if (fields == NULL) goto fail;
+        idx++;
+        Py_ssize_t nf = PySequence_Size(fields);
+        if (nf < 0) { Py_DECREF(fields); goto fail; }
+        for (Py_ssize_t i = 0; i < nf; i++) {
+            if (PyList_GET_SIZE(values) >= n) break;
+            PyObject *v = PySequence_GetItem(fields, i);
+            if (v == NULL) { Py_DECREF(fields); goto fail; }
+            int r = 0;
+            if (v != Py_None) r = PyList_Append(values, v);
+            Py_DECREF(v);
+            if (r < 0) { Py_DECREF(fields); goto fail; }
+        }
+        Py_DECREF(fields);
+    }
+    return Py_BuildValue("(Nn)", values, idx);
+fail:
+    Py_DECREF(values);
+    return NULL;
+}
+
 static PyObject *native_install(PyObject *self, PyObject *args)
 {
     PyObject *a, *b, *c, *d;
@@ -379,6 +515,12 @@ static PyMethodDef methods[] = {
      "kika._records.format_endf_fields, in C where it can."},
     {"format_endf_number", (PyCFunction)(void (*)(void))native_format_number, METH_VARARGS | METH_KEYWORDS,
      "kika._records.format_endf_number, in C where it can."},
+    {"map_columns", native_map_columns, METH_VARARGS,
+     "map_columns(lines, min_len, lo, hi, fn, short): fn of every line, once per distinct line[lo:hi]."},
+    {"read_body_fields", native_read_body_fields, METH_VARARGS,
+     "read_body_fields(lines, start, n, body_value) -> (values, next): a LIST/TAB1 body, six fields a line."},
+    {"read_nonblank_fields", native_read_nonblank_fields, METH_VARARGS,
+     "read_nonblank_fields(lines, start, n) -> (values, next): the first n non-blank fields."},
     {NULL, NULL, 0, NULL}
 };
 

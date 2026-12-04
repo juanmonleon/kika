@@ -131,3 +131,52 @@ def test_random_values_write_and_read_as_python_does():
     texts = records.format_endf_fields(values)
     for text in texts:
         assert outcome(records.parse_number, text) == outcome(py_parse_number, text)
+
+
+# ---- whole-tape helpers: ID columns and LIST/TAB1 bodies -------------------
+
+TAPES = sorted((__import__("pathlib").Path(__file__).resolve().parents[1]
+                / "endf" / "tests" / "data").glob("micro_*.endf"))[:12]
+
+
+def tape_lines(path):
+    with open(path, "r", encoding=records.TAPE_ENCODING, errors=records.TAPE_ERRORS) as f:
+        return f.readlines()
+
+
+ODD_IDS = [line(["1"], ident=i) for i in (
+    " 125 3  1    5", " 1x5 3  1    5", "-125 3  1    5", " 125 3  0    5", " 125 0  0    5",
+    "   0 0  0    0", " 125\t3  1    5", " 125 3 +1    5", " 1_5 3  1    5", "", " 125 3")] + [
+    "short", "", " " * 74, " " * 75, " " * 71 + "3", " " * 72 + "12\n"]
+
+
+@pytest.mark.parametrize("path", TAPES, ids=lambda p: p.name)
+def test_the_id_columns_of_a_tape_read_as_python_reads_them(path):
+    lines = tape_lines(path) + ODD_IDS
+    assert records.parse_endf_ids(lines) == records._python_parse_endf_ids(lines)
+    assert records.scan_mf_numbers(lines) == records._python_scan_mf_numbers(lines)
+    assert records.parse_endf_ids(lines) == [records.parse_endf_id(x) for x in lines]
+
+
+@pytest.mark.parametrize("path", TAPES, ids=lambda p: p.name)
+def test_a_body_reads_as_the_python_loop_reads_it(path):
+    from kika.endf.utils import parse_data_pairs, parse_data_values
+    from kika.endf.parsers.parse_mf33 import _read_list_values
+
+    lines = tape_lines(path) + ODD_IDS
+    rng = random.Random(path.name)
+    for _ in range(200):
+        start = rng.randrange(len(lines))
+        n = rng.randrange(-2, 40)
+        # A tuple takes the Python loop, a list the C one.
+        assert outcome(parse_data_values, lines, start, n) == outcome(parse_data_values, tuple(lines), start, n)
+        assert outcome(parse_data_pairs, lines, start, n) == outcome(parse_data_pairs, tuple(lines), start, n)
+        assert outcome(_read_list_values, lines, start, n) == outcome(_read_list_values, tuple(lines), start, n)
+
+
+def test_an_unreadable_body_field_fails_as_in_python():
+    from kika.endf.utils import parse_data_values
+
+    lines = [line([" 1.0", "abc", "", "", "", ""])]
+    assert outcome(parse_data_values, lines, 0, 6) == outcome(parse_data_values, tuple(lines), 0, 6)
+    assert outcome(parse_data_values, lines, 0, 6)[0] == "raise"

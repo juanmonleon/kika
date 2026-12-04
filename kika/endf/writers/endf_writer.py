@@ -5,14 +5,15 @@ This module provides functionality to modify specific sections (MF or MT)
 in ENDF files while preserving the rest of the file content.
 """
 import os
+from ..._records import TAPE_ENCODING, TAPE_ERRORS
 from typing import Dict, List, Optional, Union, Tuple
 from ..classes.mt import MT
 from ..classes.mf1.mf1mt451 import MF1MT451
 from ..classes.mf import MF
 from ..classes.mf4.base import MF4MT
-from ..utils import NonMonotonicTable, line_ending, parse_endf_id, record_width
+from ..utils import NonMonotonicTable, line_ending, parse_endf_ids, record_width
 from ...utils import get_endf_logger
-from .update_directory import update_mf1_directory
+from .update_directory import rebuild_mf1_directory_lines, update_mf1_directory
 
 # Initialize logger for this module
 logger = get_endf_logger(__name__)
@@ -67,17 +68,40 @@ class ENDFWriter:
         return self
 
     def _line_ids(self):
-        ids = getattr(self, "_ids", None)
-        if ids is not None:
-            return ids
-        return (parse_endf_id(line) for line in self.original_lines)
+        if getattr(self, "_ids", None) is None:
+            self._ids = parse_endf_ids(self.original_lines)
+        return self._ids
+
+    def _write_lines(self, new_lines: List[str], output_path: str,
+                     update_directory: bool) -> None:
+        """Write *new_lines* and, if asked, rebuild the MF1/MT451 directory.
+
+        The same bytes as writing the file and then calling
+        :func:`update_mf1_directory` on it, without reading it back.
+        """
+        if update_directory:
+            # What update_mf1_directory's newline='' read of the written file gives.
+            read_back = new_lines if self.newline == '\n' else [
+                line[:-1] + self.newline if line.endswith('\n') else line for line in new_lines]
+            try:
+                rebuilt = rebuild_mf1_directory_lines(read_back)
+            except Exception:
+                # The section is on disk even when its directory cannot be rebuilt.
+                self._write_lines(new_lines, output_path, False)
+                raise
+            if rebuilt is not None:
+                with open(output_path, 'w', newline='', encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as f:
+                    f.write(''.join(rebuilt))
+                return
+        with open(output_path, 'w', newline=self.newline, encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as f:
+            f.write(''.join(new_lines))
 
     def _load_original_file(self):
         """Load the original ENDF file into memory."""
         if not os.path.exists(self.original_filepath):
             raise FileNotFoundError(f"Original ENDF file not found: {self.original_filepath}")
         
-        with open(self.original_filepath, 'r') as f:
+        with open(self.original_filepath, 'r', encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as f:
             self.original_lines = f.readlines()
         #: The source's own line ending, which every write here reproduces.
         self.newline = line_ending(self.original_filepath)
@@ -205,20 +229,13 @@ class ENDFWriter:
             # Create new file content
             new_lines = (
                 self.original_lines[:start_line] +
-                [line + '\n' for line in modified_lines] +
+                self._kept_as_was(start_line, end_line, modified_lines) +
                 self.original_lines[end_line + 1:]
             )
             
-            # Write the result
             output_path = output_filepath if output_filepath else self.original_filepath
-            with open(output_path, 'w', newline=self.newline) as f:
-                f.writelines(new_lines)
-            
+            self._write_lines(new_lines, output_path, update_directory)
             logger.debug(f"Successfully replaced MF{modified_mf.number} section in {output_path}")
-
-            if update_directory:
-                update_mf1_directory(output_path)
-
             return True
 
         except NonMonotonicTable:
@@ -290,23 +307,20 @@ class ENDFWriter:
             if new_lines is None:
                 return False
 
-            # Write the result
             output_path = output_filepath if output_filepath else self.original_filepath
-            with open(output_path, 'w', newline=self.newline) as f:
-                f.writelines(new_lines)
-            
-            logger.debug(f"Successfully replaced MF{mf_number}/MT{modified_mt.number} section in {output_path}")
-
-            # Before the directory, not after: a resummation changes line
-            # counts, and the directory has to describe the file that is
-            # finally on disk.
             self.redundant_updates = []
             if resum_redundant and mf_number == 3:
+                with open(output_path, 'w', newline=self.newline, encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as f:
+                    f.write(''.join(new_lines))
+                # Before the directory, not after: a resummation changes line
+                # counts, and the directory has to describe the file that is
+                # finally on disk.
                 self._resum_redundant(output_path, int(modified_mt.number))
-
-            if update_directory:
-                update_mf1_directory(output_path)
-
+                if update_directory:
+                    update_mf1_directory(output_path)
+            else:
+                self._write_lines(new_lines, output_path, update_directory)
+            logger.debug(f"Successfully replaced MF{mf_number}/MT{modified_mt.number} section in {output_path}")
             return True
 
         except NonMonotonicTable:
@@ -354,13 +368,26 @@ class ENDFWriter:
         modified_lines = [line[:self.width] for line in
                           modified_content.split('\n')[:-1]]  # Remove empty last element
 
-        return start_line, end_line, [line + '\n' for line in modified_lines]
+        return start_line, end_line, self._kept_as_was(start_line, end_line, modified_lines)
+
+    def _kept_as_was(self, start_line: int, end_line: int, records: List[str]) -> List[str]:
+        """*records* as tape lines, each one equal to the record it replaces kept byte for byte.
+
+        So whatever an unchanged record carried past its last column (Fe-56 of
+        ENDF/B-VIII.1 has a blank in column 76 of some MF1 text records) stays.
+        """
+        old = self.original_lines[start_line:end_line + 1]
+        out = [record + '\n' for record in records]
+        for i, (was, record) in enumerate(zip(old, records)):
+            if was.endswith('\n') and was[:-1][:self.width] == record:
+                out[i] = was
+        return out
 
     def _resum_redundant(self, output_path: str, replaced_mt: int) -> None:
         """Rebuild the summation MTs that replacing *replaced_mt* invalidated."""
         from .redundant import recompute_redundant_mf3
 
-        with open(output_path, "r") as fh:
+        with open(output_path, "r", encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as fh:
             edited = fh.read()
 
         rewritten, updates = recompute_redundant_mf3(
@@ -373,7 +400,7 @@ class ENDFWriter:
         for update in updates:
             logger.info(update.describe())
         if rewritten != edited:
-            with open(output_path, "w", newline=self.newline) as fh:
+            with open(output_path, "w", newline=self.newline, encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as fh:
                 fh.write(rewritten)
 
 # Convenience functions for direct use without instantiating the class

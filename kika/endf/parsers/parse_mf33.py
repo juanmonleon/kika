@@ -10,6 +10,7 @@ from ..classes.mf33.mf33 import MF33MT, Subsection, NCSubSubsection, NISubSubsec
 from ..utils import (
     parse_line, parse_endf_id, group_lines_by_mt_with_positions, parse_record_values,
 )
+from ..._records import read_nonblank_fields
 from ...utils import get_endf_logger
 
 logger = get_endf_logger(__name__)
@@ -57,6 +58,8 @@ def _read_list_values(lines: List[str], current_line: int, count: int):
 
     Returns (values, new_current_line).
     """
+    if read_nonblank_fields is not None and type(lines) is list and current_line >= 0:
+        return read_nonblank_fields(lines, current_line, count)
     all_values = []
     while len(all_values) < count and current_line < len(lines):
         vl = parse_record_values(lines[current_line])
