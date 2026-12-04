@@ -1181,7 +1181,10 @@ def _exact_physical_block(region,context,e,work_bytes):
 #: 3: an RML width of a bound level is referred to its channel energy, not to
 #: |E_lambda| (Ca-40 thermal (n,alpha) x6.4); charged-channel functions and
 #: groups of up to six channels in C; geometric seeds by the decade.
-ENGINE_VERSION='kika-native-suite-4'
+#: 5: a node at 0.0253 eV, a probe at the chord root of a table that changes
+#: sign, File 10 at half the tolerance, negative widths evaluated, the closed
+#: charged shift by a Laplace integral where Steed's fraction is slow.
+ENGINE_VERSION='kika-native-suite-5'
 
 
 def _target_awr(suite,context):
