@@ -303,11 +303,22 @@ def _endf_field(x):
     return round_to_precise_endf_field(x)
 
 
-def field_step_crossings(x, y):
-    """Indices of the panels of a linear table that change sign with no energy of the
-    11-column ENDF field strictly inside: a written table cannot split them."""
-    x=np.asarray(x,dtype=float);y=np.asarray(y,dtype=float)
-    c=np.flatnonzero((y[:-1]*y[1:]<0)&(x[1:]>x[:-1]))
+def field_neighbours(x):
+    """The highest and the lowest energies of the 11-column ENDF field at or below and
+    at or above *x* (both *x* when the field holds it)."""
+    x=float(x);near=float(_endf_field([x])[0]);out=[near,near]
+    for side,sign in ((0,-1.),(1,1.)):
+        step=abs(x)*1e-12+np.finfo(float).tiny
+        while sign*(out[side]-x)<0:
+            out[side]=float(_endf_field([x+sign*step])[0]);step*=2
+    return tuple(out)
+
+
+def field_steps(x):
+    """Indices of the panels of a linear table with no energy of the 11-column ENDF
+    field strictly inside: a written table cannot split them."""
+    x=np.asarray(x,dtype=float)
+    c=np.flatnonzero(x[1:]>x[:-1])
     if not len(c):return c
     a,b=x[c],x[c+1]
     # If any field value lies inside, the one nearest the midpoint does.
@@ -315,17 +326,40 @@ def field_step_crossings(x, y):
     return c[~((a<middle)&(middle<b))]
 
 
-def accept_field_limited(points, ratio, reference, values, x, y, panels, options, record):
+def threshold_steps(x, steps, thresholds):
+    """Of the field *steps* of the table *x*, those in an unbroken run that starts at
+    the panel holding one of *thresholds*."""
+    x=np.asarray(x,dtype=float);steps=set(np.asarray(steps).tolist());out=set()
+    for t in thresholds:
+        if not x[0]<=t<x[-1]:continue
+        p=int(np.searchsorted(x,t,'right'))-1
+        while p in steps:out.add(p);p+=1
+    return np.array(sorted(out),dtype=int)
+
+
+def field_step_crossings(x, y):
+    """The :func:`field_steps` of a linear table where it changes sign."""
+    y=np.asarray(y,dtype=float);c=field_steps(x)
+    return c[y[c]*y[c+1]<0]
+
+
+def accept_field_limited(points, ratio, reference, values, x, y, panels, options, record, steps=()):
     """*ratio* with zero at the probes inside *panels* (:func:`field_step_crossings` of
     the table *x*, *y*) that keep within the mixed budget taken at the larger of their
-    panel's two ends. *record* gathers those over the whole budget: their panels (by
-    left energy), largest ratio, and largest absolute error with its energy."""
+    panel's two ends, and at the probes inside *steps* (other field steps, where a
+    channel opens: :func:`threshold_steps`) whose *reference* keeps within that budget
+    of the range between the two end values. *record* gathers those over the whole
+    budget: their panels (by left energy), largest ratio, and largest absolute error
+    with its energy."""
     points=np.asarray(points,dtype=float)
     p=np.clip(np.searchsorted(x,points,'right')-1,0,len(x)-2)
     error=np.abs(np.asarray(reference,dtype=float)-values)
     scale=np.maximum(np.abs(y[p]),np.abs(y[p+1]))
-    accept=(np.isin(p,panels)&(points>x[p])&(points<x[p+1])
-            &(error*thermalFactor(points)<=options.atol+options.rtol*scale))
+    inside=(points>x[p])&(points<x[p+1])
+    budget=(options.atol+options.rtol*scale)/thermalFactor(points)
+    reference=np.asarray(reference,dtype=float)
+    beyond=np.maximum(np.minimum(y[p],y[p+1])-reference,reference-np.maximum(y[p],y[p+1]))
+    accept=inside&((np.isin(p,panels)&(error<=budget))|(np.isin(p,steps)&(beyond<=budget)))
     if not accept.any():return ratio
     over=accept&(ratio>1)
     if over.any():

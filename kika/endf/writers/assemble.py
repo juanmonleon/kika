@@ -943,13 +943,46 @@ def writeEndfTapes(suites, path, mats: Optional[Sequence[Optional[int]]] = None,
     return reports
 
 
+def _merge_rounded_knots(x, y, rounded):
+    """A table at the energies of the ENDF field: knots that round to one energy become
+    that energy and its field neighbours outside them, each resampled; a group holding a
+    real jump (a repeated energy) keeps its knots as they are."""
+    import numpy as np
+    from kika.algebra import evaluate
+    from kika.processing.resonances.grid import field_neighbours
+    group = np.r_[0, np.cumsum(np.diff(rounded) > 0)]
+    jump = np.zeros(group[-1]+1, dtype=bool)
+    jump[group[1:][np.diff(x) == 0]] = True
+    kept = jump[group]
+    first = np.r_[True, np.diff(group) > 0]
+    energies = [np.where(kept, x, rounded)[kept | first]]
+    starts = np.flatnonzero(first)
+    sizes = np.diff(np.r_[starts, len(x)])
+    centres = rounded[starts]
+    for g in np.flatnonzero((sizes > 1) & ~jump):
+        low = field_neighbours(x[starts[g]])[0]
+        high = field_neighbours(x[starts[g]+sizes[g]-1])[1]
+        if low < centres[g] and (g == 0 or centres[g-1] < low):
+            energies.append([low])
+        if high > centres[g] and (g+1 == len(centres) or high < centres[g+1]):
+            energies.append([high])
+    out = np.sort(np.concatenate(energies), kind='stable')
+    values = np.asarray(evaluate(x, y, 2, out))
+    if kept.any():
+        # Knots of a jump keep their own values, in their order.
+        at = np.flatnonzero(np.isin(out, x[kept]))
+        values[at] = y[kept]
+    return out, values
+
+
 def _resample_reconstructed_endf(suite, label):
     """Keep ordinates at the energies actually representable by ENDF fields.
 
     Moving x while retaining y can exceed the budget on steep resonance
     flanks. Resample the verified linear table at rounded x through algebra.
     Unrepresentable boundaries retain the original form for mandatory reload
-    rejection. Reconstructed forms keep colliding knots. Continuous Heated
+    rejection. Reconstructed forms merge knots that round to one energy, except
+    around a real jump (a repeated energy), which keeps them. Continuous Heated
     regions coalesce rounded knots and resample once per representable energy;
     mandatory reload and serialization checks decide whether that is acceptable.
     """
@@ -980,15 +1013,7 @@ def _resample_reconstructed_endf(suite, label):
                 curve.ys = np.asarray(evaluate(x, curve.ys, 2, rounded))
                 curve.xs = rounded
                 continue
-            # Keep both sides of a colliding pair (including real jumps),
-            # while still correcting the ordinary flanks elsewhere.
-            collisions = np.flatnonzero(np.diff(rounded) <= 0)
-            kept = np.unique(np.r_[collisions, collisions+1])
-            rounded[kept] = x[kept]
-            y = evaluate(x, curve.ys, 2, rounded)
-            y[kept] = np.asarray(curve.ys)[kept]
-            curve.xs = rounded
-            curve.ys = np.asarray(y)
+            curve.xs, curve.ys = _merge_rounded_knots(x, np.asarray(curve.ys), rounded)
     return output
 
 

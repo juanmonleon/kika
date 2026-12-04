@@ -253,17 +253,69 @@ def test_endf_rounding_resamples_steep_flanks_without_mutating_source():
     np.testing.assert_array_equal(original.ys,y)
 
 
-@pytest.mark.parametrize('x',[[16689.,16689.0656001,16689.0656002,16690.],
-                              [16689.0000001,16689.0656001,16690.]])
-def test_endf_resampling_keeps_collisions_and_unrepresentable_boundaries(x):
+def _resampled(x):
     from kika.endf.writers.assemble import _resample_reconstructed_endf
     suite=ReactionSuite('rounding','n','U238')
-    y=np.arange(len(x),dtype=float)
-    form=XYs1d(x,y,axes=AXES,label='recon')
+    form=XYs1d(x,np.arange(len(x),dtype=float),axes=AXES,label='recon')
     suite.reactions.append(Reaction(ReactionId('elastic',ENDF_MT=2),CrossSection({'recon':form})))
-    output=_resample_reconstructed_endf(suite,'recon').reactions['elastic'].crossSection['recon']
+    return _resample_reconstructed_endf(suite,'recon').reactions['elastic'].crossSection['recon']
+
+
+@pytest.mark.parametrize('x',[[16689.,16689.5,16689.5,16690.],[16689.0000001,16689.0656001,16690.]])
+def test_endf_resampling_keeps_jumps_and_unrepresentable_boundaries(x):
+    output=_resampled(x)
     np.testing.assert_array_equal(output.xs,x)
-    np.testing.assert_array_equal(output.ys,y)
+    np.testing.assert_array_equal(output.ys,np.arange(len(x),dtype=float))
+
+
+def test_endf_resampling_merges_knots_that_round_to_one_energy():
+    from kika.algebra import evaluate
+    x=np.array([16689.,16689.0656001,16689.0656002,16690.])
+    output=_resampled(x)
+    # Both round to 16689.0656, and the field energy above them keeps the table beyond.
+    expected=np.array([16689.,16689.0656,16689.06561,16690.])
+    np.testing.assert_array_equal(output.xs,expected)
+    np.testing.assert_array_equal(output.ys,evaluate(x,np.arange(4.),2,expected))
+
+
+def test_a_square_root_opening_at_an_energy_the_field_cannot_hold_is_written_and_reported():
+    from kika.nuclear_data.model.resonances import CompetitiveChannel
+    from kika.endf.writers.assemble import _resample_reconstructed_endf
+    suite=suite_model()
+    group=suite.resonances.resolved[0].formalism.resonanceParameters.spinGroups[0]
+    group.resonances[0].totalWidth=.7
+    group.competitiveChannel=CompetitiveChannel(-20.,L=0)
+    form=ResonancesWithBackground(Background(resolvedRegion=curve(10.,300.,0.),fastRegion=curve(300.,1000.,0.)),
+        resonanceRegionHref='/reactionSuite/resonances/resolved',label='eval')
+    suite.reactions.append(Reaction(ReactionId('competition',ENDF_MT=51),CrossSection({'eval':form})))
+    suite.sums[1].summands.append(Add(href('competition')))
+    result=run(suite);attach_reconstruction(suite,result)
+    written=_resample_reconstructed_endf(suite,result.label)
+    assert max(result.verify_suite(written,label=result.label).values())<=1
+    # The channel opens at 20*57/56 eV; the field holds 20.35714285 and 20.35714286 around it.
+    table=written.reactions['competition'].crossSection[result.label]
+    curves=getattr(table,'function1ds',[table])
+    assert all(np.all(np.diff(c.xs)>0) for c in curves)
+    x,y=np.asarray(curves[0].xs),np.asarray(curves[0].ys)
+    i=int(np.searchsorted(x,20.35714285))
+    assert x[i]==20.35714285 and y[i]==0. and x[i+1]==20.35714286 and y[i+1]>0
+    limited=result.last_field_limited[ReactionKey('reactions','competition')]
+    assert limited['panels']>=1 and limited['energy']==20.*57/56 and limited['error']<1e-6
+
+
+def test_a_peak_narrower_than_the_field_step_is_refused_once_written():
+    import re
+    from kika.endf.writers.assemble import _resample_reconstructed_endf
+    from kika.nuclear_data.model.resonances import Resonance
+    suite=suite_model()
+    # The peak sits on a field energy and its flanks stay between the ends of their
+    # panels; with no threshold there, no panel is excused.
+    suite.resonances=model(levels=[Resonance(100.,.5,1e-9,4e-10,6e-10,0.)])
+    suite.resonances.resolved[0].domainMin,suite.resonances.resolved[0].domainMax=10.,300.
+    result=run(suite);attach_reconstruction(suite,result)
+    with pytest.raises(ReconstructionConvergenceError) as info:
+        result.verify_suite(_resample_reconstructed_endf(suite,result.label),label=result.label)
+    assert float(re.search(r"label='capture'\): ([0-9.e+-]+)",str(info.value)).group(1))>100
 
 
 @pytest.mark.parametrize('mode',['cycle','duplicate','external','other_style'])
@@ -449,6 +501,28 @@ def test_field_step_crossings_and_their_acceptance():
     # The budget at the larger end is 1e-12 + 1e-3 * 1e-6.
     np.testing.assert_array_equal(ratio,[0.,4.,5.])
     assert record['ratio']==3. and record['error']==5e-10 and record['panels']=={float(x[0])}
+
+
+def test_field_steps_their_acceptance_and_the_field_energies_around():
+    from kika.processing.resonances.grid import field_steps,accept_field_limited,field_neighbours,_endf_field
+    x=_endf_field(np.array([100.,100.0000001,100.0000003,100.0000004]))
+    # A panel that keeps its sign is a field step too; the second holds 100.0000002.
+    np.testing.assert_array_equal(field_steps(x),[0,2])
+    y=np.array([1e-6,-1e-6,1e-6,2e-6])
+    record={}
+    # In the last step a value between the ends is accepted, a peak above them is not.
+    ratio=accept_field_limited(np.array([100.00000033,100.00000037,100.0000002]),np.array([30.,50.,5.]),
+                               np.array([1.9e-6,3e-6,0.]),np.array([1.5e-6,1.5e-6,0.]),x,y,[0],
+                               ReconstructionOptions(atol=1e-12),record,[2])
+    np.testing.assert_array_equal(ratio,[0.,50.,5.])
+    assert record['ratio']==30. and record['error']==pytest.approx(4e-7) and record['panels']=={float(x[2])}
+    assert field_neighbours(14668.340076380573)==(14668.34007,14668.34008)
+    from kika.processing.resonances.grid import threshold_steps
+    x=_endf_field(np.array([20.3571428,20.35714285,20.35714286,20.35714287,20.3571429,20.4]))
+    # The run from the panel holding the threshold to the first panel the field can split.
+    np.testing.assert_array_equal(threshold_steps(x,field_steps(x),[20.*57/56]),[1,2])
+    assert len(threshold_steps(x,field_steps(x),[20.2,20.5]))==0
+    assert field_neighbours(14668.34008)==(14668.34008,14668.34008)
 
 
 def test_field_rounding_bounds_the_half_step_of_the_written_values():

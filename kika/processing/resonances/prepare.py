@@ -436,6 +436,17 @@ def group_knots(group):
     return knots
 
 
+def group_thresholds(group):
+    """The energies where a channel of *group* opens inside the range: an R-Matrix
+    Limited channel's threshold, or a Breit-Wigner competitive reaction's."""
+    out = {c.threshold for c in getattr(group,'channels',()) if not c.effective}
+    q = getattr(group,'competitive_q',0.)
+    context = getattr(group,'context',None)
+    if q < 0 and context is not None and any(getattr(lv,'competitive',0) for lv in group.levels):
+        out.add(-q*(1+context.atomic_weight_ratio)/context.atomic_weight_ratio)
+    return {t for t in out if np.isfinite(t) and t > 0}
+
+
 def group_breaks(group):
     breaks = set()
     for average in getattr(group,'averages',()) + ((group.spacing,) if hasattr(group,'spacing') else ()):

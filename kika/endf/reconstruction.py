@@ -155,7 +155,7 @@ class EndfReconstruction:
     publication : dict or None
         ``None`` until :meth:`write_pendf` runs; then ``path``, ``mat`` and the
         reload verification (``maxima``, ``worst`` and ``field_limited``, the panels
-        accepted at the ENDF field's limit next to a root).
+        accepted at the ENDF field's limit, next to a root or a threshold).
     workers : int or None
         The ``workers`` the reconstruction was asked for; the default of
         :meth:`write_pendf`.

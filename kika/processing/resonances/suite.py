@@ -18,9 +18,9 @@ import numpy as np
 
 from .assemble import BackgroundCurve, prepare_backgrounds
 from .breit_wigner import evaluate_bw
-from .prepare import evaluate_region, group_radii, group_knots, group_breaks, region_mts
+from .prepare import evaluate_region, group_radii, group_knots, group_breaks, group_thresholds, region_mts
 from .context import NeutronContext
-from .grid import ReconstructionOptions, ReconstructionConvergenceError, linearize_steps, linearize_group_steps, error_ratio, verification_batches, chord_roots, field_step_crossings, accept_field_limited, field_rounding
+from .grid import ReconstructionOptions, ReconstructionConvergenceError, linearize_steps, linearize_group_steps, error_ratio, verification_batches, chord_roots, field_steps, threshold_steps, accept_field_limited, field_rounding
 from kika.processing.tolerances import thermalFactor
 from .prepare import PreparedResonances, prepare_resonances, UnsupportedResonanceError
 from .tabulate import THERMAL_POINT, _Segment, _seeds
@@ -990,10 +990,13 @@ class SuiteReconstructionResult:
         and at four interior probes per panel. A written file is held to the total
         tolerance, since half of it is the rounding of its fields (the default
         *limit*). :func:`attach_reconstruction` and the writers check the tables
-        still in memory, at 0.6. A panel that changes sign with no energy of the
-        ENDF field inside cannot be split in a written file: its probes are held
-        to the budget taken at the larger of its two ends, and those over the
-        whole budget are counted in :attr:`last_field_limited`.
+        still in memory, at 0.6. A panel with no energy of the ENDF field inside
+        cannot be split in a written file. Where it changes sign its probes are held
+        to the budget taken at the larger of its two ends. From the panel that holds
+        a channel's threshold, along the run of such panels above it, they are
+        accepted where the physics keeps within that budget of the range between
+        the two end values. Those over the whole budget are counted in
+        :attr:`last_field_limited`.
 
         Parameters
         ----------
@@ -1108,6 +1111,7 @@ class SuiteReconstructionResult:
         limited={}
         for i,(segment,grid) in enumerate(zip(self._segments,grids)):
             evaluators={};crossings={};tables={}
+            thresholds=sorted({t for g in getattr(segment.region,'groups',()) for t in group_thresholds(g)})
             for key,curves in checked.items():
                 curve=curves[i]
                 if curve.domainMin!=segment.low or curve.domainMax!=segment.high:raise ReconstructionConvergenceError('serialization moved a domain boundary')
@@ -1116,8 +1120,11 @@ class SuiteReconstructionResult:
                 try:evaluators[key]=prepare_evaluator(curve.xs,curve.ys,2)
                 except ValueError as exc:raise ReconstructionConvergenceError('invalid serialized table') from exc
                 tables[key]=(np.asarray(curve.xs,dtype=float),np.asarray(curve.ys,dtype=float))
-                panels=field_step_crossings(*tables[key])
-                if len(panels):crossings[key]=(*tables[key],panels)
+                steps=field_steps(tables[key][0])
+                if len(steps):
+                    ys=tables[key][1];crossing=steps[ys[steps]*ys[steps+1]<0]
+                    opening=threshold_steps(tables[key][0],np.setdiff1d(steps,crossing),thresholds)
+                    crossings[key]=(*tables[key],crossing,opening)
             for batch,points in enumerate(verification_batches(grid,verification_batch,fractions)):
                 # Fresh/edited/rounded output is checked again at every original
                 # node and probe. Only the immutable physical reference is reused.
@@ -1131,8 +1138,9 @@ class SuiteReconstructionResult:
                     serialized[key]=values
                     ratio=error_ratio(reference[key],values,self.options)*thermalFactor(points)
                     if key in crossings:
-                        ratio=accept_field_limited(points,ratio,reference[key],values,*crossings[key],
-                                                   self.options,limited.setdefault(key,{}))
+                        xs,ys,crossing,other=crossings[key]
+                        ratio=accept_field_limited(points,ratio,reference[key],values,xs,ys,crossing,
+                                                   self.options,limited.setdefault(key,{}),other)
                     maximum=float(np.max(ratio))
                     if maximum>maxima[key]:
                         index=int(np.argmax(ratio))
@@ -1165,8 +1173,9 @@ class SuiteReconstructionResult:
                     values=np.asarray(evaluator(roots))
                     ratio=error_ratio(reference[key],values,self.options)*thermalFactor(roots)
                     if key in crossings:
-                        ratio=accept_field_limited(roots,ratio,reference[key],values,*crossings[key],
-                                                   self.options,limited.setdefault(key,{}))
+                        xs,ys,crossing,other=crossings[key]
+                        ratio=accept_field_limited(roots,ratio,reference[key],values,xs,ys,crossing,
+                                                   self.options,limited.setdefault(key,{}),other)
                     index=int(np.argmax(ratio))
                     if ratio[index]>maxima[key]:
                         maxima[key]=float(ratio[index])
@@ -1200,8 +1209,8 @@ class SuiteReconstructionResult:
         """What the last :meth:`verify_suite` that passed accepted at the ENDF field's limit.
 
         ``{key: dict}`` for each reaction that has any. ``panels``, ``ratio``,
-        ``error`` and ``energy``: how many panels that change sign with no field
-        energy inside were over the whole budget, the largest ratio there, and the
+        ``error`` and ``energy``: how many panels with no field energy inside, next to
+        a root or a threshold, were over the whole budget, the largest ratio there, and the
         largest absolute error (b) with its energy (eV). ``closure_points``,
         ``closure_gap`` and ``closure_energy``, for a sum: how many probes it closed
         only within the rounding of its written parts, the largest gap (b) and
@@ -1237,7 +1246,9 @@ def _exact_physical_block(region,context,e,work_bytes):
 #: 6: the nodes of a panel that changes sign are ENDF field energies; an SLBW
 #: level whose J does not couple is evaluated.
 #: 7: the absolute tolerance is 1e-12 b by default.
-ENGINE_VERSION='kika-native-suite-7'
+#: 8: the writer merges knots that round to one energy into it and the field
+#: energies just outside them.
+ENGINE_VERSION='kika-native-suite-8'
 
 
 def _target_awr(suite,context):

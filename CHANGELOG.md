@@ -85,6 +85,21 @@
   more points on ENDF/B-VIII.1 Cl-35, Fe-56 and Ni-58, and no more time. Next to a steep root of a
   table the ENDF energy field cannot always meet the new floor; those panels are accepted and
   reported (above). `ENGINE_VERSION` becomes `kika-native-suite-7`.
+- The ENDF writer merges the knots of a reconstructed table that round to one energy of the
+  11-column field into that energy and the field energies just outside them, each evaluated on
+  the table; it used to keep them, and they were written as repeated energies with different
+  values. A real jump (a repeated energy) keeps its knots. An inelastic channel that opens as a
+  square root inside a resolved range, at an energy the field cannot hold, failed on reload for
+  that reason: ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 Fe-57 (MT51 at 14.67 keV) are now written, with
+  zero at the field energy below the threshold. The panels between adjacent field energies just
+  above it still miss the tolerance, and no table the field can hold meets it there. On reload,
+  from the panel holding a channel's threshold along the run of panels with no field energy
+  inside, a probe is accepted where the cross section stays within the tolerance of the range
+  between the panel's two end values; no other panel is excused, so a peak narrower than a field
+  step is still refused. The accepted panels are reported under `field_limited`. The
+  reconstructed tables in memory do not change; of other materials, only files where two knots
+  already rounded to one energy are written differently, well inside the tolerance.
+  `ENGINE_VERSION` becomes `kika-native-suite-8`.
 - R-Matrix Limited channels without a computed shift (ENDF SHF=0) take S - B = 0, as ENDF-102
   says BND is needed only with SHF=1; a declared BND was used before as L = -B + iP. No
   evaluation of ENDF/B-VIII.1 or JEFF-4.0 has such a channel. The preparation notes the
