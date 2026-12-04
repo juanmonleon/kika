@@ -1107,19 +1107,20 @@ the same relative tolerance, $10^{-3}$: kika at its defaults, `rtol` $=10^{-3}$ 
 `atol` $=10^{-12}$ b; NJOY RECONR with `err` $=$ `errmax` $=10^{-3}$ and `errint`
 $=10^{-8}$; FUDGE with `accuracy` $=10^{-3}$ unless stated. With `errmax` equal to
 `err`, RECONR's test is purely relative (`errint` acts only when `errmax` exceeds
-`err`), and FUDGE has no absolute tolerance among its settings, so neither code has a
-counterpart of kika's `atol`. The
+`err`), and FUDGE has no absolute tolerance among its settings (its only absolute test
+is internal: next to a cross section below $10^{-50}$ b it accepts steps under
+$10^{-3}$ b), so neither code has a counterpart of kika's `atol`. The
 metric is the ratio $r$ of {eq}`eq-resonance-reconstruction-budget` with kika's tolerance
 (1 uses all of it), of each code's linear table against kika's exact evaluation of the
 physics (direct per-level sums plus the background, not its table), at probes none of
 the codes chose: 16 384 points equally spaced in $\ln E$ in each resolved range, the
-centre and flanks of every level, and the 16 nodes where each pair of tables differs most,
-per reaction; MT 2, 18 and 102 in the resolved range, with a margin of $10^{-6}$ relative
+centre and flanks of every level, the 16 nodes where each pair of tables differs most,
+per reaction, and the worst probe of each code and reaction in an earlier probe set of
+the same kind; MT 2, 18 and 102 in the resolved range, with a margin of $10^{-6}$ relative
 around range boundaries. Table {numref}`tab-resonance-reconstruction-accuracy` gives the
 largest ratio of each code (kika's tables measured 2026-12-04, NJOY's and FUDGE's
 produced 2026-10-10). Counting the ratio with `atol` $=10^{-8}$ b changes none of them
-in the third figure: the worst probes of NJOY and FUDGE lie where the cross section is
-above $10^{-3}$ b.
+at the two figures shown.
 
 ```{table} Largest $r$ of each code's table against kika's exact physics, ENDF/B-VIII.1, relative tolerance $10^{-3}$ and `atol` $=10^{-12}$ b (1 uses the whole budget).
 :name: tab-resonance-reconstruction-accuracy
@@ -1127,7 +1128,7 @@ above $10^{-3}$ b.
 | Material | kika | FUDGE | NJOY |
 |---|---|---|---|
 | Au-197 | 0.50 | 0.24 | 1.2 |
-| Fe-56 | 0.50 | 13 | 1.2 |
+| Fe-56 | 0.50 | 13 | 1.3 |
 | Pu-239 | 0.50 | 6.0 | 2.0 |
 | U-235 | 0.50 | 7.4 | 1.6 |
 | U-238 | 0.50 | 0.61 | 1.8 |
