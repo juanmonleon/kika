@@ -11,6 +11,7 @@ import numpy as np
 from kika.ace.classes.ace import Ace
 from kika.ace.writers.write_header import write_header
 from kika.ace.classes.xss import unpack_int_words
+from kika._records import format_xss_rows
 
 def write_ace(ace: Ace, filepath: str = None, overwrite: bool = False) -> str:
     """Write ``ace`` to a text ACE file and return a success message.
@@ -184,8 +185,14 @@ def format_xss_lines(values: np.ndarray, is_int: np.ndarray, first_row: int = 0,
             v = values[4 * a:4 * full_b].copy()
             m = is_int[4 * a:4 * full_b]
             v[m] = np.rint(v[m])
-            codes = (m.reshape(-1, 4) * np.array([8, 4, 2, 1])).sum(axis=1).tolist()
-            out = [rows[c] % tuple(row) for c, row in zip(codes, v.reshape(-1, 4).tolist())]
+            text = None
+            if format_xss_rows is not None and real == _REAL:
+                text = format_xss_rows(v.tolist(), np.asarray(m, dtype=bool).tobytes())
+            if text is not None:
+                out = [text]
+            else:
+                codes = (m.reshape(-1, 4) * np.array([8, 4, 2, 1])).sum(axis=1).tolist()
+                out = [rows[c] % tuple(row) for c, row in zip(codes, v.reshape(-1, 4).tolist())]
         if b > n_full:  # the partial last line
             tail = range(4 * n_full, n)
             out.append("".join(_INT % round(values[k]) if is_int[k] else real % values[k] for k in tail))

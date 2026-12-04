@@ -494,6 +494,45 @@ def format_endf_data_line(values: Sequence[Union[int, float, None]],
     return data_part + format_endf_id_columns(mat, mf, mt, line_num)
 
 
+def format_endf_data_lines(values: Sequence[Union[int, float, None]], mat: int, mf: int,
+                           mt: int, line_num: int = 1,
+                           formats: Optional[Sequence[str]] = None) -> List[str]:
+    """Six values a record, numbered from *line_num*: each record the text
+    :func:`format_endf_data_line` gives for its six values and formats, with the
+    float fields formatted in one :func:`format_endf_fields` call."""
+    values = list(values)
+    n = len(values)
+    blank = " " * 11
+    if formats is None and None not in values:
+        fields = format_endf_fields(values)
+    elif formats is None:
+        fields = [blank] * n
+        at = [i for i, value in enumerate(values) if value is not None]
+        for i, text in zip(at, format_endf_fields([values[i] for i in at])):
+            fields[i] = text
+    else:
+        fields = [blank] * n
+        at = []
+        for i, value in enumerate(values):
+            fmt = formats[i] if formats is not None and i < len(formats) else None
+            if value is None or fmt == ENDF_FORMAT_BLANK:
+                continue
+            if fmt == ENDF_FORMAT_INT:
+                fields[i] = f"{int(value):11d}"
+            else:
+                at.append(i)
+        for i, text in zip(at, format_endf_fields([values[i] for i in at])):
+            fields[i] = text
+    head = f"{mat:4d}{mf:2d}{mt:3d}"
+    lines = []
+    for k in range(0, n, 6):
+        if line_num > MAX_SEQUENCE_NUMBER:
+            line_num = ((line_num - 1) % MAX_SEQUENCE_NUMBER) + 1
+        lines.append("".join(fields[k:k + 6]).ljust(66) + head + f"{line_num:5d}")
+        line_num += 1
+    return lines
+
+
 #: Highest sequence number the five-character NS field can hold. ENDF-6 counts
 #: records from 1 within a section and wraps here rather than widening: the
 #: record after 99999 is 1 again, not 100000.
@@ -748,12 +787,16 @@ def scan_mf_numbers(lines) -> List[Optional[int]]:
 # and writing one ~60 % field formatting, which is what this takes away.
 _python_definitions = (parse_number, parse_record_values, format_endf_fields, format_endf_number)
 from kika._native import load as _load_native
-_records_native = _load_native("kika._records_native", 2)
+_records_native = _load_native("kika._records_native", 3)
 #: ``read_body_fields(lines, start, n, body_value)`` and
 #: ``read_nonblank_fields(lines, start, n)`` in C, or None: the body readers of
 #: kika.endf use them on a list and keep their Python loops otherwise.
-read_body_fields = read_nonblank_fields = None
+#: ``format_xss_rows(values, flags)`` and ``join_float_reprs(values)`` likewise for the
+#: ACE and GNDS writers (None for what they do not decide).
+read_body_fields = read_nonblank_fields = format_xss_rows = join_float_reprs = None
 if _records_native is not None:
+    format_xss_rows = _records_native.format_xss_rows
+    join_float_reprs = _records_native.join_float_reprs
     _records_native.install(*_python_definitions)
     parse_number = _records_native.parse_number
     parse_record_values = _records_native.parse_record_values

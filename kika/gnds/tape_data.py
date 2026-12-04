@@ -171,15 +171,18 @@ def _restorePoints(suite, points, report) -> None:
             piece.ys = np.insert(piece.ys, at, y)
 
 
-def functionTables(suite):
+def functionTables(suite, nodes=None):
     """``(path, table)`` for each outermost ``XYs1d`` or ``Regions1d`` of *suite*, the
-    :func:`tables` the ``repeats`` entry covers excepted."""
+    :func:`tables` the ``repeats`` entry covers excepted. *nodes*: ``provenanceNodes(suite)``,
+    when the caller has it."""
+    import collections
     import dataclasses
 
     from kika.nuclear_data.model import Regions1d, XYs1d
     from kika.nuclear_data.model.provenance import provenanceNodes
 
-    covered = {id(form) for _, node in provenanceNodes(suite) for _, form in tables(node)}
+    nodes = provenanceNodes(suite) if nodes is None else nodes
+    covered = {id(form) for _, node in nodes for _, form in tables(node)}
     seen = set()
     leaves = (str, bytes, int, float, complex, bool, type(None), np.ndarray, np.generic)
 
@@ -187,7 +190,8 @@ def functionTables(suite):
         names = [next((v for v in (getattr(item, a, None) for a in ("label", "pid", "id"))
                        if isinstance(v, str) and v), str(index))
                  for index, item in enumerate(items)]
-        return [(n if names.count(n) == 1 else str(i), item)
+        counts = collections.Counter(names)
+        return [(n if counts[n] == 1 else str(i), item)
                 for i, (n, item) in enumerate(zip(names, items))]
 
     def walk(obj, path):

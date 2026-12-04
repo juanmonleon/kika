@@ -33,6 +33,7 @@ def test_the_module_functions_are_the_native_ones():
     assert records.format_endf_fields is native.format_endf_fields
     assert records.format_endf_number is native.format_endf_number
     assert records.format_endf_number_precise is native.format_endf_number
+    assert records.format_xss_rows is native.format_xss_rows
 
 
 FIELDS = [
@@ -180,3 +181,38 @@ def test_an_unreadable_body_field_fails_as_in_python():
     lines = [line([" 1.0", "abc", "", "", "", ""])]
     assert outcome(parse_data_values, lines, 0, 6) == outcome(parse_data_values, tuple(lines), 0, 6)
     assert outcome(parse_data_values, lines, 0, 6)[0] == "raise"
+
+
+# ---- ACE XSS rows ----------------------------------------------------------
+
+def python_xss_rows(values, flags):
+    return "\n".join("".join(("%20d" if f else "%20.11E") % v for v, f in zip(values[k:k + 4], flags[k:k + 4]))
+                     for k in range(0, len(values), 4))
+
+
+def test_xss_rows_write_as_the_percent_formats_write_them():
+    rng = random.Random(20261204)
+    values, flags = [], []
+    for _ in range(40000):
+        if rng.random() < 0.3:
+            values.append(float(rng.choice((rng.randrange(-10**6, 10**6), rng.randrange(2**53),
+                                            -(2**53 - 1), 0))))
+            flags.append(1)
+        else:
+            values.append(rng.choice((-1, 1)) * 10 ** rng.uniform(-323, 308))
+            flags.append(0)
+    values[:8] = [0.0, -0.0, 5e-324, -5e-324, 1e-310, 1e100, -1e-100, 1.7976931348623157e308]
+    flags[:8] = [0] * 8
+    values[8:10], flags[8:10] = [-0.0, 2.0 ** 53 - 1], [1, 1]
+    assert records.format_xss_rows(values, bytes(flags)) == python_xss_rows(values, flags)
+
+
+@pytest.mark.parametrize("values, flags", [
+    ([1.0, math.inf, 2.0, 3.0], [0, 0, 0, 0]),
+    ([1.0, math.nan, 2.0, 3.0], [0, 0, 0, 0]),
+    ([2.0 ** 53, 1.0, 2.0, 3.0], [1, 0, 0, 0]),
+    ([1e30, 1.0, 2.0, 3.0], [1, 0, 0, 0]),
+    ([1, 1.0, 2.0, 3.0], [0, 0, 0, 0]),
+])
+def test_an_xss_word_the_c_writer_does_not_decide_returns_none(values, flags):
+    assert records.format_xss_rows(values, bytes(flags)) is None

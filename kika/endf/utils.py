@@ -31,6 +31,7 @@ from .._records import (
     ENDF_FORMAT_PRESERVE,
     MAX_SEQUENCE_NUMBER,
     format_endf_data_line,
+    format_endf_data_lines,
     format_endf_fields,
     format_endf_id_columns,
     format_endf_number,
@@ -574,27 +575,23 @@ def format_data_values(values, mat, mf, mt, start_line, formats=None,
     next_line_num : int
         The sequence number following the last record.
     """
-    result_lines = []
-    line_num = start_line
     n = len(values)
-    i = 0
-    while i < n:
-        chunk = values[i:i + 6]
-        if formats is not None:
-            fmts = formats[i:i + 6]
-            # Pad with ENDF_FORMAT_BLANK for trailing positions
-            while len(fmts) < len(chunk):
-                fmts.append(ENDF_FORMAT_FLOAT)
-        else:
-            fmts = [ENDF_FORMAT_FLOAT] * len(chunk)
-        # Pad chunk to 6 values
-        while len(chunk) < 6:
-            chunk.append(_tail_value(pad))
-            fmts.append(_tail_format(pad))
-        result_lines.append(format_endf_data_line(chunk, mat, mf, mt, line_num, formats=fmts))
-        line_num += 1
-        i += 6
-    return result_lines, line_num
+    tail = (-n) % 6
+    if formats is None:
+        all_values = list(values) + [_tail_value(pad)] * tail
+        all_formats = None
+    else:
+        all_values, all_formats = [], []
+        for i in range(0, n, 6):
+            chunk = list(values[i:i + 6])
+            fmts = list(formats[i:i + 6])
+            fmts.extend([ENDF_FORMAT_FLOAT] * (len(chunk) - len(fmts)))
+            fmts.extend([_tail_format(pad)] * (6 - len(chunk)))
+            chunk.extend([_tail_value(pad)] * (6 - len(chunk)))
+            all_values.extend(chunk)
+            all_formats.extend(fmts[:6])
+    lines = format_endf_data_lines(all_values, mat, mf, mt, start_line, all_formats)
+    return lines, start_line + len(lines)
 
 
 def parse_data_values(lines, start, n_values):

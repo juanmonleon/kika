@@ -46,6 +46,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from kika._records import join_float_reprs
 from kika.nuclear_data.model import (AngularEnergy, AngularTwoBody,
                                      AverageParameterCovariance, Background,
                                      Branching1d, Branching3d,
@@ -111,7 +112,12 @@ def _number(value) -> str:
 
 
 def _numbers(values) -> str:
-    return " ".join(_number(v) for v in np.asarray(values).ravel())
+    flat = np.asarray(values).ravel()
+    if flat.dtype.kind in "biuf":
+        floats = flat.astype(float).tolist()
+        text = join_float_reprs(floats) if join_float_reprs is not None else None
+        return text if text is not None else " ".join(map(repr, floats))
+    return " ".join(_number(v) for v in flat)
 
 
 def _set(element: ET.Element, **attributes) -> ET.Element:
@@ -2191,11 +2197,14 @@ def _averageParameterCovariance(parent: ET.Element, covariance, report) -> None:
 def serialise(tree: ET.ElementTree) -> bytes:
     """One tree → the bytes of a file, indented the way the library indents."""
     ET.indent(tree, space="  ")
-    from io import BytesIO
+    from io import StringIO
 
-    buffer = BytesIO()
-    tree.write(buffer, encoding="UTF-8", xml_declaration=True)
-    return buffer.getvalue()
+    # What tree.write(encoding="UTF-8") gives, without its TextIOWrapper encoding each of a
+    # file's million fragments on its own.
+    buffer = StringIO()
+    tree.write(buffer, encoding="unicode")
+    return ("<?xml version='1.0' encoding='UTF-8'?>\n" + buffer.getvalue()).encode(
+        "utf-8", "xmlcharrefreplace")
 
 
 def sha1(data: bytes) -> str:

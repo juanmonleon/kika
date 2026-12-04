@@ -56,10 +56,30 @@ _CONTAINERS = ("reactions", "orphanProducts", "sums", "productions", "fissionCom
                "incompleteReactions")
 
 
-def _m():
-    from kika.nuclear_data import model
+_MODEL = None
+_FIELD_NAMES: Dict[type, Tuple[str, ...]] = {}
 
-    return model
+
+def _m():
+    global _MODEL
+    if _MODEL is None:
+        from kika.nuclear_data import model
+
+        _MODEL = model
+    return _MODEL
+
+
+def _nodeFields(node) -> Tuple[str, ...]:
+    """The fields a walk for forms goes into: a dataclass instance's, none for axes
+    (they hold no form) or for anything else, a class included."""
+    cls = type(node)
+    names = _FIELD_NAMES.get(cls)
+    if names is None:
+        from kika.nuclear_data.model.axes import Axes, Axis
+
+        walked = hasattr(cls, "__dataclass_fields__") and not issubclass(cls, (Axes, Axis))
+        names = _FIELD_NAMES[cls] = tuple(f.name for f in fields(cls)) if walked else ()
+    return names
 
 
 # ---------------------------------------------------------------------------
@@ -128,11 +148,10 @@ def _tables(form) -> Iterator[object]:
         for item in form:
             yield from _tables(item)
         return
-    if is_dataclass(form) and not isinstance(form, type):
-        for f in fields(form):
-            value = getattr(form, f.name)
-            if is_dataclass(value) or isinstance(value, (list, tuple)):
-                yield from _tables(value)
+    for name in _nodeFields(form):
+        value = getattr(form, name)
+        if isinstance(value, (list, tuple)) or _nodeFields(value):
+            yield from _tables(value)
 
 
 # ---------------------------------------------------------------------------
@@ -389,11 +408,10 @@ def _visit(form, act, counter=None) -> None:
         for item in form:
             _visit(item, act, counter)
         return
-    if is_dataclass(form) and not isinstance(form, type):
-        for f in fields(form):
-            value = getattr(form, f.name)
-            if is_dataclass(value) or isinstance(value, (list, tuple)):
-                _visit(value, act, counter)
+    for name in _nodeFields(form):
+        value = getattr(form, name)
+        if isinstance(value, (list, tuple)) or _nodeFields(value):
+            _visit(value, act, counter)
 
 
 def _dropRepeats(form) -> List[Tuple[int, List[int]]]:
@@ -536,7 +554,7 @@ def _float(value: float) -> str:
 
 
 def _floats(values) -> str:
-    return " ".join(repr(float(v)) for v in np.asarray(values, dtype=float).ravel())
+    return " ".join(map(repr, np.asarray(values, dtype=float).ravel().tolist()))
 
 
 def write(root: ET.Element, lowered: Lowered, report, function) -> None:

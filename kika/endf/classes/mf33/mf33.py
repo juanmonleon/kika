@@ -949,7 +949,7 @@ def emit_subsection(subsection: "Subsection", mat: int, mf: int, mt: int) -> Lis
     wrote them; the tape writer stamps them.
     """
     from ...utils import (
-        format_endf_data_line,
+        format_endf_data_line, format_endf_data_lines,
         ENDF_FORMAT_FLOAT, ENDF_FORMAT_INT, ENDF_FORMAT_INT_ZERO, ENDF_FORMAT_BLANK
     )
     lines: List[str] = []
@@ -959,21 +959,10 @@ def emit_subsection(subsection: "Subsection", mat: int, mf: int, mt: int) -> Lis
 
     def _write_values_block(all_values):
         """Write a list of float values in blocks of 6 per ENDF line."""
-        buf = []
-        for val in all_values:
-            buf.append(val)
-            if len(buf) == 6:
-                ln = format_endf_data_line(buf, mat, mf, mt, 0)
-                lines.append(blank_line_number(ln))
-                buf = []
-        if buf:
-            while len(buf) < 6:
-                buf.append(None)
-            ln = format_endf_data_line(
-                buf, mat, mf, mt, 0,
-                formats=[ENDF_FORMAT_FLOAT] * len(buf) + [ENDF_FORMAT_BLANK] * (6 - len(buf))
-            )
-            lines.append(blank_line_number(ln))
+        values = list(all_values)
+        values.extend([None] * (-len(values) % 6))
+        lines.extend(blank_line_number(ln)
+                     for ln in format_endf_data_lines(values, mat, mf, mt, 0))
 
     # Subsection CONT
     subsec_cont = format_endf_data_line(

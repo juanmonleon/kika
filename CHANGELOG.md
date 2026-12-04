@@ -146,6 +146,13 @@
 - `read_endf(..., mf_numbers=...)` reads the tape once.
 - MF34 sampling reads its source tape once per process: four samples of JENDL-5 Fe-56 take
   about 2 s (11 s before), with the same bytes.
+- Writing GNDS, ENDF from the model and ACE is faster, with the same bytes for eleven
+  ENDF/B-VIII.1 nuclides (H-1 to Pu-242) written from ENDF, GNDS and ACE, with and without the C
+  extension. The GNDS writer's walks over the processed forms skip the axes and look up each
+  type's fields once, it gathers the ENDF provenance nodes once, and it serialises the tree in
+  memory; LIST bodies, ACE XSS words and GNDS number lists are formatted in the C extension. For
+  ENDF/B-VIII.1 U-235: GNDS from GNDS 1.7 s (3.6 s before), from ENDF 1.9 s (3.1 s), from ACE
+  3.9 s (5.9 s); ENDF from the model 2.7 s (3.5 s); ACE 4.6 s (5.4 s).
 - The Reich-Moore and R-Matrix Limited flux balance must hold to 1e-4 of the capture (never
   looser than the absolute 1e-9 it was, plus a 1e-13 floor), so a small capture computed wrong
   no longer passes. Over every Reich-Moore and R-Matrix Limited material of ENDF/B-VIII.1 and

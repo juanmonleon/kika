@@ -19,16 +19,16 @@ from .derive import DERIVED, provenanceNodes
 __all__ = ["collect", "apply", "levelQms"]
 
 
-def levelQms(suite) -> List[Tuple[str, object, float, float, str]]:
+def levelQms(suite, nodes=None) -> List[Tuple[str, object, float, float, str]]:
     """``(path, reaction, QM, derived, residual)`` where QI plus the level's PoPs energy, FUDGE's
-    rule, does not give MF3's QM."""
+    rule, does not give MF3's QM. *nodes*: ``provenanceNodes(suite)``, when the caller has it."""
     from kika._records import format_endf_number
     from kika.nuclear_data.model.endf_conversion import reactionQI
     from .derive.reactions import _decayingResidual, _levelEnergy
 
     reactions = {id(reaction) for reaction in suite.reactions}
     out = []
-    for path, reaction in provenanceNodes(suite):
+    for path, reaction in provenanceNodes(suite) if nodes is None else nodes:
         provenance = reaction.provenance
         if (id(reaction) not in reactions or not isinstance(provenance, EndfProvenance)
                 or provenance.qm is None or int(getattr(provenance, "lr", 0) or 0) != 0
@@ -52,14 +52,15 @@ def collect(suite) -> Optional[EndfTapeData]:
     data = EndfTapeData()
     from .tape_only import KEYS, tapeOnlyNodes
 
-    for path, _, qm, _, _ in levelQms(suite):
+    walked = list(provenanceNodes(suite))
+    for path, _, qm, _, _ in levelQms(suite, walked):
         data.nodes.setdefault(path, {})["qm"] = qm
-    nodes = dict(provenanceNodes(suite))
+    nodes = dict(walked)
     for path, awps in _mf6Awps(suite, nodes).items():
         data.nodes.setdefault(path, {})["mf6Awp"] = awps
     for path, lct in _mf6Lcts(nodes).items():
         data.nodes.setdefault(path, {})["mf6Lct"] = lct
-    for path, kind, _ in tapeOnlyNodes(suite):
+    for path, kind, _ in tapeOnlyNodes(suite, walked):
         fields = nodes[path].provenance.headerFields
         kept = data.nodes.setdefault(path, {}).setdefault("headerFields", {})
         kept.update({key: fields[key] for key in KEYS[kind] if key in fields})
@@ -76,7 +77,7 @@ def collect(suite) -> Optional[EndfTapeData]:
                 entry["interpolationRegions"] = [list(p) for p in provenance.interpolationRegions or ()]
     data.mf32 = _mf32(suite)
     data.kinematics = _kinematics(suite)
-    data.background = _background(suite)
+    data.background = _background(suite, walked)
     return data or None
 
 
@@ -97,7 +98,7 @@ def _repeats(form) -> list:
     return runs
 
 
-def _background(suite) -> Dict[str, object]:
+def _background(suite, nodes=None) -> Dict[str, object]:
     """Table points GNDS does not keep, by node path (and table, :func:`tables`).
 
     ``repeats``: a point a table states several times over, ``[x, y, times]``, which a
@@ -109,7 +110,8 @@ def _background(suite) -> Dict[str, object]:
 
     repeats, absent = {}, {}
     how = resonance_background.plan(suite)
-    for path, node in provenanceNodes(suite):
+    nodes = list(provenanceNodes(suite)) if nodes is None else nodes
+    for path, node in nodes:
         for suffix, form in tables(node):
             runs = _repeats(form)
             if runs:
@@ -123,7 +125,7 @@ def _background(suite) -> Dict[str, object]:
             if regions:
                 absent[path] = regions
     points = {}
-    for path, form in functionTables(suite):
+    for path, form in functionTables(suite, nodes):
         entry = {key: value for key, value in (("repeats", _repeats(form)), ("edges", _edges(form)))
                  if value}
         if entry:

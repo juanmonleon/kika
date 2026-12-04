@@ -20,7 +20,7 @@
 #include <math.h>
 #include <string.h>
 
-#define API_VERSION 2
+#define API_VERSION 3
 
 static PyObject NOT_DECIDED_OBJ;
 #define NOT_DECIDED (&NOT_DECIDED_OBJ) /* the Python code must decide */
@@ -493,6 +493,99 @@ fail:
     return NULL;
 }
 
+/* ------------------------------------------------------------- ACE XSS */
+
+/* format_xss_rows(values, flags) -> str or None: rows of four 20-column words
+   joined by "\n", as kika.ace.writers.write_ace writes them with "%20d" (flag
+   1, a value already rounded) and "%20.11E". None for anything it does not
+   decide (a word that is not a float, inf or nan, an integer past 2**53, a
+   word wider than 20): the caller then formats the rows itself. */
+static PyObject *native_format_xss_rows(PyObject *self, PyObject *args)
+{
+    PyObject *values;
+    const char *flags;
+    Py_ssize_t nflags;
+    if (!PyArg_ParseTuple(args, "O!y#", &PyList_Type, &values, &flags, &nflags)) return NULL;
+    Py_ssize_t n = PyList_GET_SIZE(values);
+    if (n != nflags || n % 4 != 0) {
+        PyErr_SetString(PyExc_ValueError, "format_xss_rows needs whole rows and one flag per word");
+        return NULL;
+    }
+    char *buf = PyMem_Malloc((size_t)(n / 4) * 81 + 1);
+    if (buf == NULL) return PyErr_NoMemory();
+    char *p = buf;
+    char word[32];
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *item = PyList_GET_ITEM(values, i);
+        if (!PyFloat_CheckExact(item)) goto undecided;
+        double v = PyFloat_AS_DOUBLE(item);
+        if (!isfinite(v)) goto undecided;
+        size_t len;
+        if (flags[i]) {
+            if (fabs(v) >= 9007199254740992.0) goto undecided;
+            long long k = (long long)v;
+            unsigned long long u = k < 0 ? (unsigned long long)(-k) : (unsigned long long)k;
+            char digits[24];
+            size_t nd = 0;
+            do { digits[nd++] = (char)('0' + (int)(u % 10)); u /= 10; } while (u);
+            len = 0;
+            if (k < 0) word[len++] = '-';
+            while (nd) word[len++] = digits[--nd];
+        } else {
+            if (dtos(v, 'E', 11, word, sizeof word) < 0) {
+                if (PyErr_Occurred()) { PyMem_Free(buf); return NULL; }
+                goto undecided;
+            }
+            len = strlen(word);
+        }
+        if (len > 20) goto undecided;
+        memset(p, ' ', 20 - len);
+        memcpy(p + 20 - len, word, len);
+        p += 20;
+        if (i % 4 == 3 && i != n - 1) *p++ = '\n';
+    }
+    PyObject *out = PyUnicode_DecodeASCII(buf, p - buf, NULL);
+    PyMem_Free(buf);
+    return out;
+undecided:
+    PyMem_Free(buf);
+    Py_RETURN_NONE;
+}
+
+/* ------------------------------------------------------------- GNDS */
+
+/* join_float_reprs(values) -> str or None: " ".join(map(repr, values)) for a
+   list of floats, through float_repr's own conversion. None if an item is
+   not exactly a float. */
+static PyObject *native_join_float_reprs(PyObject *self, PyObject *arg)
+{
+    if (!PyList_Check(arg)) { PyErr_SetString(PyExc_TypeError, "join_float_reprs needs a list"); return NULL; }
+    Py_ssize_t n = PyList_GET_SIZE(arg);
+    size_t cap = (size_t)n * 25 + 1, len = 0;
+    char *buf = PyMem_Malloc(cap);
+    if (buf == NULL) return PyErr_NoMemory();
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *item = PyList_GET_ITEM(arg, i);
+        if (!PyFloat_CheckExact(item)) { PyMem_Free(buf); Py_RETURN_NONE; }
+        char *s = PyOS_double_to_string(PyFloat_AS_DOUBLE(item), 'r', 0, Py_DTSF_ADD_DOT_0, NULL);
+        if (s == NULL) { PyMem_Free(buf); return NULL; }
+        size_t k = strlen(s);
+        if (len + k + 2 > cap) {
+            cap = 2 * (len + k + 2);
+            char *grown = PyMem_Realloc(buf, cap);
+            if (grown == NULL) { PyMem_Free(s); PyMem_Free(buf); return PyErr_NoMemory(); }
+            buf = grown;
+        }
+        if (i) buf[len++] = ' ';
+        memcpy(buf + len, s, k);
+        len += k;
+        PyMem_Free(s);
+    }
+    PyObject *out = PyUnicode_DecodeASCII(buf, (Py_ssize_t)len, NULL);
+    PyMem_Free(buf);
+    return out;
+}
+
 static PyObject *native_install(PyObject *self, PyObject *args)
 {
     PyObject *a, *b, *c, *d;
@@ -521,6 +614,10 @@ static PyMethodDef methods[] = {
      "read_body_fields(lines, start, n, body_value) -> (values, next): a LIST/TAB1 body, six fields a line."},
     {"read_nonblank_fields", native_read_nonblank_fields, METH_VARARGS,
      "read_nonblank_fields(lines, start, n) -> (values, next): the first n non-blank fields."},
+    {"format_xss_rows", native_format_xss_rows, METH_VARARGS,
+     "format_xss_rows(values, flags) -> str or None: ACE XSS rows, four 20-column words each."},
+    {"join_float_reprs", native_join_float_reprs, METH_O,
+     "join_float_reprs(values) -> str or None: ' '.join(map(repr, values)) for a list of floats."},
     {NULL, NULL, 0, NULL}
 };
 

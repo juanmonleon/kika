@@ -122,9 +122,10 @@ def _mf2Sentence(entry) -> str:
     return ", ".join(parts)
 
 
-def tapeOnlyNodes(suite) -> Iterator[Tuple[str, str, object]]:
-    """``(path, kind, what the sentence names)`` for each kind of :data:`KEYS` a node keeps."""
-    for path, node in provenanceNodes(suite):
+def tapeOnlyNodes(suite, nodes=None) -> Iterator[Tuple[str, str, object]]:
+    """``(path, kind, what the sentence names)`` for each kind of :data:`KEYS` a node keeps;
+    *nodes* is ``provenanceNodes(suite)`` when the caller has it."""
+    for path, node in provenanceNodes(suite) if nodes is None else nodes:
         provenance = node.provenance
         if not isinstance(provenance, EndfProvenance):
             continue
