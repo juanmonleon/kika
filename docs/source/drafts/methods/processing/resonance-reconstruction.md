@@ -493,7 +493,7 @@ to $10^{-11}$; naked poles use the augmented system as for Reich-Moore.
   eliminated-shift convention $S_c - B_c = 0$.
 - **External R-matrix (KBK, KRM=3 only).** The SAMMY form (Larson 2008),
   $R^\text{ext} = R_0 + R_1 E + R_2 E^2 - s_1(E_u - E_d) - (s_0 + s_1 E)\ln\frac{E_u -
-  E}{E - E_d}$, the Fröhner form (`TODO(ref)`), $R^\text{ext} = R_0 + 2 s_c \operatorname{artanh}u +
+  E}{E - E_d}$, the Fröhner form (ENDF-6 (D.78)), $R^\text{ext} = R_0 + 2 s_c \operatorname{artanh}u +
   i\,\bar\Gamma_\gamma\big/\big((E_u - E_d)(1-u^2)\big)$ with $u = (2E - E_u - E_d)/(E_u
   - E_d)$, or a tabulated complex function; the singularities $E_d < E_u$ must bracket
   the range. FUDGE 6.14.0 evaluates the Fröhner term with `arctan2(E - Ē, I/2)`, an
@@ -812,14 +812,15 @@ spaced in $\ln E$; no probe passes the 0.5 of the refinement, well under the bud
   FUDGE replaces the step by a ramp $10^{-8}$ wide in relative energy, and NJOY by a ramp
   of about $5\cdot10^{-7}$; the PENDF of NJOY 2016.78 for Al-27 of ENDF/B-VIII.0 then
   differs from the physics by 62 % in capture just below 845 keV, at the one energy inside
-  the ramp. `TODO(check)`: the date and tolerance of this measurement.
+  the ramp, at NJOY's `err` of both $10^{-5}$ and $10^{-6}$ (measured 2026-10-07).
 - **Thresholds are raised to the kinematic one, as RECONR does.** Evaluations round
   $-Q(A+1)/A$ to seven figures, sometimes down, and so open a reaction a few parts per
   million below the energy at which it can occur, where its kinematics has no solution
   (ACER reports it as a threshold error). kika applies RECONR's rule (step 3 of the
   assembly): on Au-197 of ENDF/B-VIII.1 it raises 15 reactions, the first energies of
-  MT 17 and 51-63 then equal those of the official HDF5 library of OpenMC (Romano et al. 2015), processed with
-  NJOY (`TODO(check)`: its version and the date), and
+  MT 17 and 51-63 then equal those of the official ENDF/B-VIII.1 HDF5 library of OpenMC (Romano et al. 2015), processed
+  with NJOY, at 294 K (measured 2026-10-13;
+  `kika/processing/tests/test_kinematic_thresholds.py` checks the rule), and
   $\sigma_{51}(77\,800\ \text{eV})$ moves from 0.002660 b to NJOY's 0.002546 b. It is a
   correction of consistency with the energetics, not a more physical shape near the
   threshold: the linear ramp above it is still the evaluator's, and the move is of parts
@@ -836,9 +837,10 @@ spaced in $\ln E$; no probe passes the 0.5 of the refinement, well under the bud
 - **One radius policy throughout NAPS=2.** NJOY prepares the widths of a NAPS=2 range
   with the mass-formula radius and evaluates $P_\ell(E)$ with the constant AP; kika uses
   the radii of the table under *The radii and the radius flags* everywhere. On a NAPS=2
-  test case with a tabulated AP($E$), NJOY 2016.78 differs from both kika and FUDGE 6.14.0
-  by about 97 % relative, while those two agree to $1.3\cdot10^{-10}$ relative.
-  `TODO(check)`: the date and tolerance of this measurement.
+  test case with a tabulated AP($E$), NJOY 2016.78 differs from both kika and FUDGE's
+  routines (run with the same radii and constants) by about 97 % relative, far above
+  either tolerance, while those two agree to $1.3\cdot10^{-10}$ relative (measured
+  2026-10-07).
 - **Level normalisation at the channel energy of the level.** For a level of an
   R-Matrix Limited channel, kika takes the reference penetrability at the channel energy
   of $E_\lambda$, then its modulus, $\lvert E_\lambda - E_\text{channel}\rvert$, as NJOY
@@ -865,8 +867,9 @@ spaced in $\ln E$; no probe passes the 0.5 of the refinement, well under the bud
   amplitudes ({eq}`eq-resonance-reconstruction-rml-capture`) and uses the flux balance
   only as a check. FUDGE obtains capture from the flux deficit, which loses its relative
   accuracy when capture is small: on a synthetic Reich-Moore level with a tiny capture
-  width near a pole the NumPy path of FUDGE 6.14.0 returns up to $1.9\cdot10^{29}$ b
-  (`TODO(check)`: the date), while kika's capture stays within $10^{-13}$ of the closed
+  width near a pole, FUDGE's Reich-Moore routines (`getCrossSection`, `getR_S` and
+  `invertMatrices`, run on their own through NumPy) return up to $1.9\cdot10^{29}$ b
+  (measured 2026-10-07), while kika's capture stays within $10^{-13}$ of the closed
   form (`kika/processing/tests/test_reich_moore.py::test_capture_is_positive_and_accurate_even_below_flux_subtraction`).
 - **No fallback.** There is no retry with looser tolerances, another formalism or NJOY;
   a material either reconstructs within its budget or raises (*Limits and failure
@@ -1331,7 +1334,6 @@ collects the largest solve residual and flux error of each formalism.
   Python", *Nature Methods* 17, 261-272 (2020), doi:10.1038/s41592-019-0686-2.
 - fdlibm, the freely distributable C mathematical library of Sun Microsystems,
   <https://www.netlib.org/fdlibm/>.
-- `TODO(ref)`: the Fröhner form of the external R-matrix.
 - C. R. Brune, "Alternative parametrization of R-matrix theory", Phys. Rev. C 66, 044611
   (2002).
 - *NIST Digital Library of Mathematical Functions*, <https://dlmf.nist.gov/>: §13.2,
