@@ -45,7 +45,7 @@ typedef char cf_requires_ieee_float64[
 #define STAGES 12
 #define CLOSED_LEVELS 22
 #define CLOSED_SIDE_STEPS 100000
-#define CLOSED_FRACTION_ITERATIONS 500
+#define CLOSED_FRACTION_ITERATIONS 40
 #define SMALL_RADIUS_FRACTION_ITERATIONS 3000
 
 typedef struct {double re,im;} cx;

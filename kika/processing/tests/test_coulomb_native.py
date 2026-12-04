@@ -21,9 +21,13 @@ BARRIER = [
 # (the last point needs about 750 iterations and goes to the integral).
 CLOSED = [
     (0,2.27,3.7,-5.3981098627559765455,True),
-    (5,14.75,0.57,-6.4799603790475451385,True),
-    (2,8.0,1.5,-5.4209928924842423456,True),
+    (5,14.75,0.57,-6.4799603790475451385,False),
+    (2,8.0,1.5,-5.4209928924842423456,False),
     (3,100.0,0.05,-4.3345231749747681544,False),
+    # where the fraction converges in 280-450 iterations and loses 3e-13 to 5e-13
+    (0,30.0,0.1,-2.2339936306949821658,False),
+    (1,5.0,0.1,-1.3966354656222317878,False),
+    (3,30.0,0.1,-3.861154652474821219,False),
 ]
 
 
@@ -59,13 +63,13 @@ def test_barrier_functions_against_40_digit_reference(l,eta,rho,log_p,shift,phas
 
 @pytest.mark.parametrize('l,eta,kappa,shift,fraction',CLOSED)
 def test_closed_shift_against_40_digit_reference(monkeypatch,l,eta,kappa,shift,fraction):
-    assert float(closed_charged_shift(l,eta,kappa))==pytest.approx(shift,rel=1e-12)
+    assert float(closed_charged_shift(l,eta,kappa))==pytest.approx(shift,rel=1e-13)
     value = coulomb._closed_fraction(l,eta,kappa)
-    if fraction:assert value==pytest.approx(shift,rel=1e-12)
+    if fraction:assert value==pytest.approx(shift,rel=1e-13)
     else:assert value is None
     # The Python reference, where the integral is adaptive quadrature.
     monkeypatch.setattr(coulomb,'_native',None)
-    assert float(closed_charged_shift(l,eta,kappa))==pytest.approx(shift,rel=1e-10)
+    assert float(closed_charged_shift(l,eta,kappa))==pytest.approx(shift,rel=1e-13)
 
 
 def test_the_barrier_route_needs_no_transport_where_it_is_conditioned(monkeypatch):
@@ -102,9 +106,7 @@ def test_native_closed_rows_are_the_reference(l):
     for h,r in zip(eta,kappa):
         value = coulomb._closed_fraction(l,h,r)
         reference.append(coulomb._closed_point(l,h,r) if value is None else value)
-    # The quadrature reference is itself accurate to about 1e-10 (40-digit
-    # comparison); the fraction to 1e-12.
-    np.testing.assert_allclose(actual,reference,rtol=2e-10)
+    np.testing.assert_allclose(actual,reference,rtol=1e-13,atol=1e-13)
 
 
 # mpmath 1.3.0 at 40 digits, as BARRIER, for L=0..3 at one (eta, rho): points

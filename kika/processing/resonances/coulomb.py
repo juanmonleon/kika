@@ -351,9 +351,9 @@ def closed_charged_shift(l,eta,kappa):
     return out
 
 
-#: Iterations beyond which the closed-channel fraction is not used: its
-#: rounding grows with them (measured 1e-12 at about 750).
-CLOSED_FRACTION_ITERATIONS = 500
+#: Iterations beyond which the closed-channel fraction is not used: its rounding
+#: grows with them (3e-14 within 40, up to 1.6e-13 at 50-100, 1e-12 at 750).
+CLOSED_FRACTION_ITERATIONS = 40
 
 
 def _closed_fraction(l,h,r):
@@ -392,8 +392,8 @@ def _closed_point(l,h,r):
     def weight(v):
         u = mode*v
         return np.exp(log_weight(u)-peak) if v>0 else 0.
-    norm,norm_error = quad(weight,0,np.inf,epsabs=2e-12,epsrel=2e-12,limit=200)
-    moment,moment_error = quad(lambda v:v*weight(v),0,np.inf,epsabs=2e-12,epsrel=2e-12,limit=200)
+    norm,norm_error = quad(weight,0,np.inf,epsabs=3e-14,epsrel=3e-14,limit=400)
+    moment,moment_error = quad(lambda v:v*weight(v),0,np.inf,epsabs=3e-14,epsrel=3e-14,limit=400)
     if norm<=0 or not np.isfinite(norm+moment) or max(norm_error/norm,moment_error/moment)>1e-9:
         raise FloatingPointError('closed Coulomb Laplace integral did not converge')
     return l+1-r-2*mode*moment/norm
