@@ -68,6 +68,29 @@ def test_nested_source_aggregates_are_compared_to_exclusive_leaves():
     assert worst['stated_b']==10*worst['components_b']
 
 
+def test_a_stated_sum_in_a_resonance_range_is_measured_against_the_cross_section():
+    # The total's background, 0.5 b from its parts, is set 0.02 b and 0.5 b off; sigma stays above 2.6 b.
+    import warnings
+    from kika.nuclear_data.model import ResonancesWithBackground,Background
+    from test_resonance_suite import curve
+    total=ReactionKey('sums','total')
+    def stated(value):
+        suite=suite_model()
+        suite.sums[1].crossSection['eval']=ResonancesWithBackground(Background(
+            resolvedRegion=curve(10.,300.,value),fastRegion=curve(300.,1000.,3.5)),label='eval')
+        return suite
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        result=run(stated(.52))
+    assert result.report['source_sum_error_ratios'][total]>1
+    assert total not in result.report['material_sum_discrepancies']
+    with pytest.warns(RuntimeWarning,match='total differs from the sum of the parts by more than 1% of the cross section'):
+        result=run(stated(1.))
+    worst=result.report['material_sum_discrepancies'][total]
+    assert worst['resonance_range'] and worst['stated_b']==1. and worst['components_b']==.5
+    assert worst['sigma_b']>2.6 and .1<worst['fraction']<.2
+
+
 def test_total_graph_cannot_omit_an_active_resonance_partial():
     suite=suite_model()
     suite.sums[1].summands=Summands([Add(href('elastic')),Add(href('extra'))])

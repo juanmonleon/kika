@@ -473,6 +473,9 @@ class SuiteReconstructionResult:
         ``minima`` (smallest value of each reaction in barn; negative values are
         kept), ``source_sum_error_ratios`` and ``source_sum_discrepancies`` (how
         far the source's own sums were from the sum of their parts),
+        ``material_sum_discrepancies`` (the sums whose gap passes 1 % of the
+        cross section and 1e-3 b: where, the stated and summed backgrounds, the
+        cross section of the parts, the fraction and how many probes),
         ``raised_thresholds`` and ``clipped_zero_tails`` (per reaction label, the
         ``(old, new)`` first energy or end energy changed in the source),
         ``source_sha256`` and ``normalized_sha256`` (fingerprints of the input),
@@ -1205,9 +1208,31 @@ MATERIAL_SUM_FRACTION,MATERIAL_SUM_BARNS=1.0e-2,1.0e-3
 
 
 def material_sum_discrepancy(stated,parts):
-    """Whether a stated sum's gap to the sum of its parts is more than rounding."""
-    gap=abs(stated-parts)
-    return gap>MATERIAL_SUM_FRACTION*max(abs(stated),abs(parts)) and gap>MATERIAL_SUM_BARNS
+    """Whether a stated sum's gap to the sum of its parts is more than rounding (elementwise)."""
+    gap=np.abs(stated-parts)
+    return (gap>MATERIAL_SUM_FRACTION*np.maximum(np.abs(stated),np.abs(parts)))&(gap>MATERIAL_SUM_BARNS)
+
+
+def _material_sums(result,segments,found):
+    """Each stated sum's worst gap to its parts that is material against the cross
+    section; a resonance range adds the same part to both, so the gap is the backgrounds'."""
+    out={}
+    for key,pieces in found.items():
+        worst=None;count=0
+        for position,e,stated,parts in pieces:
+            s=segments[position]
+            sigma=parts if s.region is None else result._evaluate_segment(s,e)[key]
+            gap=stated-parts
+            flag=material_sum_discrepancy(sigma+gap,sigma)
+            if not flag.any():continue
+            count+=int(flag.sum())
+            fraction=np.abs(gap)/np.maximum(np.abs(sigma+gap),np.abs(sigma))
+            i=int(np.argmax(np.where(flag,fraction,-1.)))
+            if worst is None or fraction[i]>worst['fraction']:
+                worst=dict(energy_eV=float(e[i]),stated_b=float(stated[i]),components_b=float(parts[i]),
+                           sigma_b=float(sigma[i]),fraction=float(fraction[i]),resonance_range=s.region is not None)
+        if worst is not None:out[key]=dict(worst,probes=count)
+    return out
 
 
 def _raise_thresholds(curves,entries,graph,awr,suite=None):
@@ -1547,7 +1572,7 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
     result=SuiteReconstructionResult(MappingProxyType({}),MappingProxyType({}),source_style,label,options,prepared,
         tuple(segments),MappingProxyType(graph),order,MappingProxyType(mt_keys),source_hash,MappingProxyType(physical_owners))
     tables=[None]*len(segments);checks=[None]*len(segments);points=0
-    source_balance={key:0. for key in graph};source_worst={}
+    source_balance={key:0. for key in graph};source_worst={};material_probes={}
     span=np.log(high/low) if low>0 else None
     # Segments are tabulated together, a window at a time, so that the
     # resonance physics of all their refinement passes is evaluated in a few
@@ -1712,6 +1737,11 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
         for key in order:
             summed=sum((original[part] for part in graph[key] if part in original),np.zeros(int(ends[-1])))
             ratio=error_ratio(original[key],summed,options)
+            big=np.abs(original[key]-summed)>MATERIAL_SUM_BARNS
+            if big.any():
+                for position,probe,a,b in zip(positions,probes,starts.tolist(),ends.tolist()):
+                    at=np.flatnonzero(big[a:b])
+                    if len(at):material_probes.setdefault(key,[]).append((position,probe[at],original[key][a:b][at],summed[a:b][at]))
             maxima=np.maximum.reduceat(ratio,starts).tolist()
             for position,probe,a,b,maximum in zip(positions,probes,starts.tolist(),ends.tolist(),maxima):
                 if maximum>source_balance[key]:
@@ -1973,6 +2003,7 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
         # output and the tables are never all held at once.
         minima[key]=float(np.min(column))
         for u in ordered:u['y'].pop(key,None)
+    material=_material_sums(result,segments,material_probes)
     normalized_hash=hashlib.sha256((source_hash+repr(context)+repr(options)).encode()).hexdigest()
     report=dict(engine=ENGINE_VERSION,scope='all modeled cross sections across evaluated domain',
         source_sha256=source_hash,normalized_sha256=normalized_hash,minima=minima,
@@ -1980,6 +2011,7 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
         domain=(low,high),points=points,regions=[c for c in checks if c is not None],source_sum_error_ratios=source_balance,
         stored_points=sum(len(c.xs) for f in output.values() for c in (f.function1ds if isinstance(f,Regions1d) else [f])),
         source_sum_policy='derive-from-leaves',source_sum_discrepancies=source_worst,
+        material_sum_discrepancies=MappingProxyType(material),
         raised_thresholds=MappingProxyType({key.label:v for key,v in raised.items()}),
         clipped_zero_tails=MappingProxyType({key.label:v for key,v in clipped.items()}),
         source_conversion_report=deepcopy(suite.report),
@@ -1987,13 +2019,12 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
         source_style=source_style,source_style_labels=tuple(suite.styles.labels),
         label=label,options=options,context=context,preparation_notes=prepared.preparation_notes,
         empirical_verification=True,global_error_bound=False,output_sha256=_output_sha256(output))
-    material=[getattr(key,'label',str(key)) for key,w in source_worst.items()
-              if material_sum_discrepancy(w['stated_b'],w['components_b'])]
     if material:
         import warnings
-        warnings.warn(f"the evaluation's {', '.join(material)} differ{'s' if len(material)==1 else ''} from the sum "
-                      f"of the parts by more than {MATERIAL_SUM_FRACTION:.0%}; the output uses the sum of the parts "
-                      "(report: source_sum_discrepancies)",RuntimeWarning,stacklevel=2)
+        names=[getattr(key,'label',str(key)) for key in material]
+        warnings.warn(f"the evaluation's {', '.join(names)} differ{'s' if len(names)==1 else ''} from the sum "
+                      f"of the parts by more than {MATERIAL_SUM_FRACTION:.0%} of the cross section; the output uses "
+                      "the sum of the parts (report: material_sum_discrepancies)",RuntimeWarning,stacklevel=2)
     return SuiteReconstructionResult(MappingProxyType(output),MappingProxyType(report),source_style,label,options,prepared,
         tuple(segments),MappingProxyType(graph),order,MappingProxyType(mt_keys),source_hash,MappingProxyType(physical_owners),
         tuple(np.frombuffer(np.ascontiguousarray(x).tobytes(),dtype=x.dtype) for x in tables))

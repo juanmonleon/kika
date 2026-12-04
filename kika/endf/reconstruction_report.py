@@ -248,11 +248,18 @@ def build(rec) -> dict:
                           " + ".join(n for _, n in parts)))
     discrepancies = []
     worst_source = report.get("source_sum_discrepancies") or {}
+    material_sums = report.get("material_sum_discrepancies") or {}
     for key, ratio in (report.get("source_sum_error_ratios") or {}).items():
         w = worst_source.get(key) or {}
+        m = material_sums.get(key)
         discrepancies.append(dict(mt=key_mt.get(key), name=name(key), max_ratio=float(ratio),
                                   at_eV=_num(w.get("energy_eV")), side=w.get("side"),
-                                  stated_b=_num(w.get("stated_b")), components_b=_num(w.get("components_b"))))
+                                  stated_b=_num(w.get("stated_b")), components_b=_num(w.get("components_b")),
+                                  material=None if m is None else dict(
+                                      at_eV=_num(m["energy_eV"]), stated_b=_num(m["stated_b"]),
+                                      components_b=_num(m["components_b"]), sigma_b=_num(m["sigma_b"]),
+                                      fraction=float(m["fraction"]), resonance_range=bool(m["resonance_range"]),
+                                      probes=int(m["probes"]))))
 
     publication = None
     if pub:
@@ -507,7 +514,7 @@ def evaluate_checks(d) -> list:
                 f"{max(x['max_ratio'] for x in bad):.0f}× the tolerance.",
                 [f"{x['name']} at {_energy(x['at_eV'])}: the evaluation states {_b(x['stated_b'])}, its parts "
                  f"add up to {_b(x['components_b'])} ({x['max_ratio']:.1f}× the tolerance). The output uses "
-                 "the sum of the parts." for x in bad])
+                 "the sum of the parts." + _material_text(x) for x in bad])
 
     neg = [r for r in d["reactions"] if r["negatives"]]
     if not neg:
@@ -570,15 +577,18 @@ def evaluate_checks(d) -> list:
     return out
 
 
-#: A stored total's disagreement with its parts that is worth a warning: more
-#: than this fraction of the stated total and more than this many barns.
-from kika.processing.resonances.suite import MATERIAL_SUM_BARNS, MATERIAL_SUM_FRACTION, material_sum_discrepancy
+def _material_text(x):
+    m = x.get("material")
+    if m is None:
+        return ""
+    return (f" The gap reaches {_rel(m['fraction'])} of the cross section ({_b(m['sigma_b'])}) at "
+            f"{_energy(m['at_eV'])}, at {m['probes']} checked energies.")
 
 
 def _material(discrepancy) -> bool:
     """Whether a total's disagreement with its parts can change a result
     (the parts may miss a reaction), rather than being a point of rounding."""
-    return material_sum_discrepancy(discrepancy["stated_b"] or 0.0, discrepancy["components_b"] or 0.0)
+    return discrepancy.get("material") is not None
 
 
 def _overall(checks):
