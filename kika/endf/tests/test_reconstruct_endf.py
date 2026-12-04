@@ -138,6 +138,7 @@ def test_report_document_without_a_pendf(reconstruction, tmp_path):
     assert {x["mt"] for x in d["sums"]["source_discrepancies"]} == {1}
     assert d["verification"]["publication"] is None
     assert all(0 <= v <= 1 for v in d["verification"]["tabulation"].values())
+    assert all(c["w"] <= 1e-9 and c["capture"] <= 1e-9 for c in d["verification"]["level_matrix"])
 
     assert rrr["ap_fm"] > 1  # fm, not ENDF's 10^-12 cm
 

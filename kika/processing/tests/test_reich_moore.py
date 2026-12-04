@@ -361,3 +361,43 @@ def test_w_near_a_pole_against_the_level_matrix(native,capture_width):
         worst[de]=np.max(abs(w[0]-reference)/abs(reference))
     assert max(worst.values())<=4e-10
     if capture_width<=1e-7:assert max(worst[de] for de in (0.,5e-7,8.9e-7))<=2e-15
+
+
+@pytest.mark.parametrize('near',[1,2,4])
+def test_level_matrix_with_a_channel_background_is_the_channel_solve(near):
+    # Three channels; the levels left out of the level matrix go to the channel background.
+    from kika.processing.resonances.reich_moore import level_matrix_collision
+    p=1e-3;er=np.array([-20.,30.,30.5,80.])
+    gn=np.array([.4,1.,.6,2.]);gf1=np.array([.1,.5,-.2,.3]);gf2=np.array([-.05,.3,.4,-.1])
+    reduced=np.column_stack((np.sqrt(gn/(2*p)),np.copysign(np.sqrt(abs(gf1)/2),gf1),np.copysign(np.sqrt(abs(gf2)/2),gf2)))
+    gg=np.array([.03,1e-3,.04,.05])
+    e=np.array([1.,29.9,30.,30.25,30.5,31.,55.,80.,200.])
+    factors=np.tile([np.sqrt(p),1.,1.],(len(e),1))
+    w,capture=solve_collision(e,er,gg,None,{},reduced=reduced,channel_factors=factors,
+                              return_absorption=True,absorption_rtol=0.)
+    lw,lc=level_matrix_collision(e,er,gg,reduced,factors,near=near)
+    assert np.max(np.max(abs(w-lw),axis=1)/np.max(abs(lw),axis=1))<=1e-12
+    np.testing.assert_allclose(capture,lc,rtol=1e-12)
+
+
+def test_reconstruction_checks_reich_moore_against_the_level_matrix(monkeypatch):
+    from test_resonance_publication import writable_suite
+    from kika.endf.classes.mf2.mf2mt151 import MF2MT151,Isotope,EnergyRange,ResolvedResonanceRange,LValueBlock,Resonance
+    from kika.endf.model_adapter import decodeMF2MT151
+    from kika.processing.resonances import reconstruct_suite,ReconstructionConvergenceError
+    import kika.processing.resonances.reich_moore as rm
+    def suite():
+        s=writable_suite();section=MF2MT151(number=151)
+        section._za,section._awr,section._mat,section._nis=26056.,56.,2631,1
+        levels=[Resonance(e,.5,.1,.2,0.,0.) for e in (50.,100.,180.)]
+        params=ResolvedResonanceRange(0.,.5,1,4,[LValueBlock(56.,0,1,levels,.65)])
+        section._isotopes=[Isotope(26056.,1.,0,1,[EnergyRange(10.,300.,1,3,0,0,params)])]
+        s.resonances,provenance,report=decodeMF2MT151(section);s.resonances.provenance=provenance;s.report=report
+        return s
+    check,=reconstruct_suite(suite(),NeutronContext(56.,0.)).report['level_matrix_checks']
+    assert check['domain']==(10.,300.) and check['energies']>3
+    assert check['w']<=1e-13 and check['capture']<=1e-13
+    exact=rm.level_matrix_collision
+    monkeypatch.setattr(rm,'level_matrix_collision',lambda *a,**k:(lambda w,c:(w*(1+1e-8),c))(*exact(*a,**k)))
+    with pytest.raises(ReconstructionConvergenceError,match='level matrix'):
+        reconstruct_suite(suite(),NeutronContext(56.,0.))

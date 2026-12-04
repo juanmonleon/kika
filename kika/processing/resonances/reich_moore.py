@@ -269,6 +269,66 @@ def solve_collision(energies, levels, radiative_widths, amplitudes, diagnostics=
     return w,x
 
 
+#: Just outside the pole window the channel solve loses up to about u/1e-6 of W; ENDF/B-VIII.1
+#: agrees with the level matrix to 1.5e-13.
+LEVEL_MATRIX_RTOL=1e-9
+
+
+def level_matrix_collision(energies,levels,radiative_widths,reduced,factors,*,entrance=0,near=64):
+    """W[:, :, entrance] and the capture probability with the *near* levels closest to each
+    energy in a level matrix and the rest as a channel-space background; no near d divides."""
+    er=np.asarray(levels,dtype=float);gg=np.asarray(radiative_widths,dtype=float);n,c=reduced.shape
+    w=np.empty((len(energies),c),complex);capture=np.empty(len(energies))
+    unit=np.zeros(c);unit[entrance]=1.
+    for i,e in enumerate(np.asarray(energies,dtype=float)):
+        g=reduced*factors[i];d=er-e-.5j*gg
+        close=np.argsort(abs(er-e),kind='stable')[:near]
+        other=np.ones(n,bool);other[close]=False
+        r0=(g[other].T/d[other])@g[other]
+        m=np.linalg.inv(np.eye(c)-1j*r0)
+        gn=g[close]
+        x=np.linalg.solve(np.diag(d[close])-1j*gn@m@gn.T,gn@(m@unit))
+        y=m@(unit+1j*gn.T@x)
+        w[i]=r0@y+gn.T@x
+        capture[i]=2*(np.sum(gg[close]*abs(x)**2)+np.sum(gg[other]*abs((g[other]@y)/d[other])**2))
+    return w,capture
+
+
+def level_matrix_check(nodes,groups,context,seed,*,draws=128,per=1024,worst=32):
+    """Largest disagreement of the channel solve with :func:`level_matrix_collision` (W over its
+    largest entry, and the capture) at one node in *per*, up to *draws*, and per spin group at
+    the *worst* nodes nearest a level, ranked by the level's strength over |d|."""
+    nodes=np.asarray(nodes,dtype=float)
+    rng=np.random.default_rng(seed)
+    count=min(draws,max(1,len(nodes)//per))
+    out=dict(energies=0,w=0.,w_at_eV=None,capture=0.,capture_at_eV=None)
+    for group in groups:
+        if not group.levels or not len(nodes):continue
+        er,gg,amplitudes=group.kernel_data
+        ctx=group.context or context
+        def factors_at(e):
+            p=neutral_channel_functions(group.l,np.sqrt(ctx.k_squared_per_ev*e)*group.channel_radius.evaluate(e),phase=False)[0]
+            f=np.ones((len(e),amplitudes.shape[1]));f[:,0]=np.sqrt(p)
+            return f
+        at=np.clip(np.searchsorted(nodes,er),1,len(nodes)-1)
+        nearest=np.where(abs(nodes[at-1]-er)<=abs(nodes[at]-er),at-1,at)
+        candidates=nodes[nearest];f=factors_at(candidates)
+        strength=np.sum((amplitudes*f)**2,axis=1)/np.maximum(abs(er-candidates-.5j*gg),np.finfo(float).tiny)
+        hardest=candidates[np.argsort(-strength,kind='stable')[:worst]]
+        e=np.unique(np.r_[rng.choice(nodes,count,replace=False),hardest])
+        f=factors_at(e)
+        w,capture=solve_collision(e,er,gg,None,reduced=amplitudes,channel_factors=f,
+            return_absorption=True,absorption_rtol=0.,native=True)
+        lw,lc=level_matrix_collision(e,er,gg,amplitudes,f)
+        dw=np.max(abs(w-lw),axis=1)/np.maximum(np.max(abs(lw),axis=1),np.finfo(float).tiny)
+        dc=abs(capture-lc)/np.maximum(np.maximum(abs(capture),abs(lc)),np.finfo(float).tiny)
+        out['energies']+=len(e)
+        for key,v in (('w',dw),('capture',dc)):
+            i=int(np.argmax(v))
+            if v[i]>out[key]:out[key]=float(v[i]);out[key+'_at_eV']=float(e[i])
+    return out
+
+
 def evaluate_rm(energies,groups,context,diagnostics=None,*,work_bytes=64*1024**2,absorption_rtol=0.,native=False):
     elastic,capture,fission=(np.zeros_like(energies) for _ in range(3))
     for group in groups:

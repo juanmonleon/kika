@@ -327,6 +327,8 @@ def build(rec) -> dict:
                           global_error_bound=bool(report.get("global_error_bound")),
                           tabulation={name(k): float(v) for k, v in per_key_verification.items()},
                           tabulation_rows=tabulation_rows,
+                          level_matrix=[dict(c, domain=[_num(v) for v in c["domain"]])
+                                        for c in report.get("level_matrix_checks") or ()],
                           publication=publication),
         summary=summary,
         notes=notes,

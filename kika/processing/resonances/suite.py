@@ -473,7 +473,10 @@ class SuiteReconstructionResult:
         ``minima`` (smallest value of each reaction in barn; negative values are
         kept), ``source_sum_error_ratios`` and ``source_sum_discrepancies`` (how
         far the source's own sums were from the sum of their parts),
-        ``material_sum_discrepancies`` (the sums whose gap passes 1 % of the
+        ``level_matrix_checks`` (per Reich-Moore range, the channel solve against
+        a level matrix at sampled nodes: how many, and the largest relative
+        disagreement of W and of the capture, with where; above 1e-9 the run
+        fails), ``material_sum_discrepancies`` (the sums whose gap passes 1 % of the
         cross section and 1e-3 b: where, the stated and summed backgrounds, the
         cross section of the parts, the fraction and how many probes),
         ``raised_thresholds`` and ``clipped_zero_tails`` (per reaction label, the
@@ -1211,6 +1214,23 @@ def material_sum_discrepancy(stated,parts):
     """Whether a stated sum's gap to the sum of its parts is more than rounding (elementwise)."""
     gap=np.abs(stated-parts)
     return (gap>MATERIAL_SUM_FRACTION*np.maximum(np.abs(stated),np.abs(parts)))&(gap>MATERIAL_SUM_BARNS)
+
+
+def _level_matrix_checks(prepared,segments,tables):
+    """:func:`~.reich_moore.level_matrix_check` on the final nodes of every Reich-Moore range."""
+    from .reich_moore import LEVEL_MATRIX_RTOL,level_matrix_check
+    nodes={}
+    for s,x in zip(segments,tables):
+        if s.region is not None and s.region.approximation=='ReichMoore':nodes.setdefault(id(s.region),(s.region,[]))[1].append(x)
+    out=[]
+    for region,grids in nodes.values():
+        seed=np.frombuffer(np.array([region.low,region.high]).tobytes(),dtype=np.uint64)
+        check=level_matrix_check(np.unique(np.concatenate(grids)),region.groups,prepared.context,seed)
+        if check['w']>LEVEL_MATRIX_RTOL or check['capture']>LEVEL_MATRIX_RTOL:
+            raise ReconstructionConvergenceError(f'Reich-Moore channel solve disagrees with the level matrix in '
+                                                 f'{region.low:g}-{region.high:g} eV: {check}')
+        out.append(dict(domain=(float(region.low),float(region.high)),**check))
+    return out
 
 
 def _material_sums(result,segments,found):
@@ -2004,6 +2024,7 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
         minima[key]=float(np.min(column))
         for u in ordered:u['y'].pop(key,None)
     material=_material_sums(result,segments,material_probes)
+    level_checks=_level_matrix_checks(prepared,segments,tables)
     normalized_hash=hashlib.sha256((source_hash+repr(context)+repr(options)).encode()).hexdigest()
     report=dict(engine=ENGINE_VERSION,scope='all modeled cross sections across evaluated domain',
         source_sha256=source_hash,normalized_sha256=normalized_hash,minima=minima,
@@ -2011,7 +2032,7 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
         domain=(low,high),points=points,regions=[c for c in checks if c is not None],source_sum_error_ratios=source_balance,
         stored_points=sum(len(c.xs) for f in output.values() for c in (f.function1ds if isinstance(f,Regions1d) else [f])),
         source_sum_policy='derive-from-leaves',source_sum_discrepancies=source_worst,
-        material_sum_discrepancies=MappingProxyType(material),
+        material_sum_discrepancies=MappingProxyType(material),level_matrix_checks=tuple(level_checks),
         raised_thresholds=MappingProxyType({key.label:v for key,v in raised.items()}),
         clipped_zero_tails=MappingProxyType({key.label:v for key,v in clipped.items()}),
         source_conversion_report=deepcopy(suite.report),
