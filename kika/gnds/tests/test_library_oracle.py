@@ -174,6 +174,11 @@ EXPECTED: List[Expected] = [
              "axis label text; FUDGE pads the parentheses"),
     Expected("field", r".*delayedNeutrons\[i\]\.product\.multiplicity\.forms\['eval'\]\.ys: arrays differ",
              bound=2e-16, reason="p_k(E) * nu_d(E) evaluated by each code"),
+    Expected("field", r".*delayedNeutrons\[i\]\.product\.multiplicity\.forms\['eval'\]: kika's family "
+                      r"carries on past NNDC's end, p_k held to the delayed nu-bar's",
+             bound=2.3e-16, tapes="n-094_Pu_240",
+             reason="the tape gives p_k to 20 MeV and nu_d to 30: kika holds p_k so the families sum to "
+                    "nu_d, and the conversion report says so; FUDGE stops at 20 MeV"),
     Expected("field", r"Reactions MT\d+ \| outputChannel\.products\[[^\]]+\]\.outputChannel\.Q\.value: # != #",
              bound=2e-16, reason="a level energy QM - QI computed in binary; FUDGE keeps the decimal"),
     Expected("field", r"Reactions MT802 \| outputChannel\.products\[Cr53_e2#0\]\.outputChannel\.Q\.value: # != #",
@@ -844,6 +849,16 @@ def _tapeDataExplains(where, path, mine, theirs):
     return None
 
 
+def _extendsPastNndc(mine, theirs):
+    """The relative gap on NNDC's points when kika's table is NNDC's with more points after its end."""
+    if not (isinstance(mine, XYs1d) and isinstance(theirs, XYs1d)):
+        return None
+    n = len(theirs.xs)
+    if len(mine.xs) <= n or not np.array_equal(np.asarray(mine.xs[:n], float), theirs.xs):
+        return None
+    return _relative(np.asarray(mine.ys[:n], float), np.asarray(theirs.ys, float))
+
+
 #: The width of the box FUDGE puts in place of an all-zero outgoing spectrum.
 NUDGE_BOX = 2e-5
 
@@ -940,6 +955,10 @@ def _sized(check, where, message, a, b):
         explained = _tapeDataExplains(where, path, *tables)
         if explained is not None:
             return Difference(check, explained)
+        longer = _extendsPastNndc(*tables)
+        if longer is not None and "delayedNeutrons" in relative:
+            return Difference(check, f"{where}{_normalisedPath(path[:-3])}: kika's family carries on "
+                                     f"past NNDC's end, p_k held to the delayed nu-bar's", longer)
         pa, pb = (_tabulated(t) for t in tables)
         if pa is not None and pb is not None:
             grid = np.union1d(pa[0], pb[0])

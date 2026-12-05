@@ -342,7 +342,8 @@ def _schemaErrors(path: Path, schema: Path = SCHEMA):
         pytest.skip(f"{schema} or xmllint is not on this machine")
     result = subprocess.run(
         ["xmllint", "--noout", "--huge", "--schema", str(schema), str(path)],
-        capture_output=True, text=True,
+        # On Windows a byte that does not decode kills the reader thread and leaves stderr None.
+        capture_output=True, encoding="utf-8", errors="replace",
     )
     # 3 is "does not validate"; a schema that does not compile lists no errors
     # at all, which read as a pass for as long as nothing checked this.

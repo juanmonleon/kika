@@ -456,6 +456,34 @@ def encodeMF1MT460(suite, mat: Optional[int] = None,
 # MF5/MT455: the delayed-neutron families' spectra
 # ---------------------------------------------------------------------------
 
+def _heldOver(wx, wy, wpairs, lo, hi):
+    """*p_k*'s table held flat out to [*lo*, *hi*], the delayed nu-bar's domain."""
+    if wx[0] > lo:
+        wx, wy = np.insert(wx, 0, lo), np.insert(wy, 0, wy[0])
+        wpairs = [(int(nbt) + 1, law) for nbt, law in wpairs]
+    if wx[-1] < hi:
+        # a last NBT short of the table holds its law to the end
+        wx, wy = np.append(wx, hi), np.append(wy, wy[-1])
+    return wx, wy, wpairs
+
+
+def _declareHeldWeights(nubarForm, weights, report):
+    nx = (nubarForm if isinstance(nubarForm, Regions1d)
+          else Regions1d(function1ds=[nubarForm])).toEndfRegions()[0]
+    domains = [(w if isinstance(w, Regions1d) else Regions1d(function1ds=[w])).toEndfRegions()[0]
+               for w in weights]
+    lo, hi = min(float(x[0]) for x in domains), max(float(x[-1]) for x in domains)
+    if lo <= float(nx[0]) and hi >= float(nx[-1]):
+        return
+    report.approximated(
+        f"MF5/MT455: the family weights p_k(E) are given from {lo:g} to {hi:g} eV and "
+        f"the delayed nu-bar from {float(nx[0]):g} to {float(nx[-1]):g} eV; each p_k is "
+        f"held at its end value over the rest, so the families still sum to the "
+        f"delayed nu-bar (FUDGE stops the families where p_k stops)",
+        unaffectedScopes=("cross-sections",),
+    )
+
+
 def _familyMultiplicity(nubarForm, weight, label: str, report):
     """``p_k(E) * nu_d(E)``: the family's multiplicity, as FUDGE builds it.
 
@@ -481,7 +509,7 @@ def _familyMultiplicity(nubarForm, weight, label: str, report):
         return Multiplicity(form=function)
 
     nx, ny = np.asarray(nx, dtype=float), np.asarray(ny, dtype=float)
-    wx = np.asarray(wx, dtype=float)
+    wx, wy, wpairs = _heldOver(np.asarray(wx, dtype=float), wy, list(wpairs), nx[0], nx[-1])
     grid = union([nx, wx[(wx >= nx[0]) & (wx <= nx[-1])]], steps=wx[1:-1])
     values = (sample_on_union(nx, ny, interval_laws(nx.size, npairs), grid)
               * sample_on_union(wx, wy, interval_laws(wx.size, wpairs), grid))
@@ -554,6 +582,8 @@ def attachDelayedSpectra(suite, mf5mt, report: Optional[ConversionReport] = None
         )
 
     nubar = total.multiplicity.form if total is not None and total.multiplicity else None
+    if nubar is not None:
+        _declareHeldWeights(nubar, weights, report)
     links = []
     for family, (weight, form) in zip(data.delayedNeutrons, families):
         product = family.product or Product(pid="n", label="n")

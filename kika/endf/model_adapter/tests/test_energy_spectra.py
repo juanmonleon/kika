@@ -164,6 +164,26 @@ def test_a_non_constant_weight_is_sampled_on_the_union_and_said():
     assert any("union" in line for line in report.approximations)
 
 
+def test_a_weight_that_stops_short_of_the_delayed_nubar_is_held():
+    """Pu-240 B-VIII.1 gives p_k to 20 MeV and nu_d to 30: the families must still sum to nu_d."""
+    from kika.endf.model_adapter.fission_energy import _declareHeldWeights, _familyMultiplicity
+    from kika.nuclear_data.model import ConversionReport, Regions1d
+
+    nubar = Regions1d.fromEndfRegions([1e-5, 2e7, 3e7], [0.009, 0.00615, 0.00615], [(3, 2)])
+    weight = Regions1d.fromEndfRegions([1e-5, 4e6, 2e7], [0.03, 0.04, 0.05], [(3, 2)])
+    report = ConversionReport()
+    multiplicity = _familyMultiplicity(nubar, weight, "1", report)
+    assert float(np.asarray(multiplicity.form.evaluate(2.5e7))) == pytest.approx(0.05 * 0.00615,
+                                                                                   rel=1e-12)
+
+    _declareHeldWeights(nubar, [weight], report)
+    assert any("held at its end value" in line for line in report.approximations)
+    covered = ConversionReport()
+    _declareHeldWeights(nubar, [Regions1d.fromEndfRegions([1e-5, 3e7], [0.03, 0.03], [(2, 2)])],
+                        covered)
+    assert not covered.approximations
+
+
 # ---------------------------------------------------------------------------
 # the two laws with no tape here
 # ---------------------------------------------------------------------------
