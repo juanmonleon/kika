@@ -335,13 +335,18 @@ def test_the_mf31_assembly_reproduces_its_carrier(nubar, nubar_carrier):
 
     That fixture is the one that carries all three nu-bar MTs *and* the NC-type
     (LTY=0) total — the covariance the file declares as a sum rather than
-    storing — so this is not the easy subset of MF31.
+    storing — so this is not the easy subset of MF31. The model keeps that total
+    as a sum, which states no block, so the assembly is the carrier without 452.
     """
     _endf, suite = nubar
     cov, _grid, present = nubar_carrier
 
     reference = cov.covariance_matrix
     reference = np.where(np.isfinite(reference), reference, 0.0)
+    width = cov.num_groups
+    stated = np.concatenate([np.arange(i * width, (i + 1) * width)
+                             for i, mt in enumerate(present) if mt != 452])
+    reference = reference[np.ix_(stated, stated)]
 
     blocks = cross_section_covariance_blocks(suite, mf=31, mt=present)
     assert len(blocks) == 1

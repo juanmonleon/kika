@@ -174,6 +174,11 @@ def test_mf31_reproduces_its_carrier_too():
     (_key, joint), = blocks
     (_ckey, carrier), = cross_section_carrier_blocks(cov)
     reference = np.where(np.isfinite(carrier), carrier, 0.0)
+    # The model keeps the derived total 452 as a sum, which states no block.
+    carrierSlices = extract_mt_param_blocks(cov)
+    stated = np.concatenate([np.arange(s.start, s.stop)
+                             for mt, s in carrierSlices.items() if mt != 452])
+    reference = reference[np.ix_(stated, stated)]
 
     assert mts == present
     np.testing.assert_array_equal(np.asarray(unionGrid), np.asarray(grid))
@@ -181,13 +186,13 @@ def test_mf31_reproduces_its_carrier_too():
 
     (meta,) = index.values()
     (carrierMeta,) = cross_section_carrier_index(cov).values()
-    assert meta["pairs"] == [tuple(p) for p in carrierMeta["pairs"]]
-    assert extractParamBlocks(index) == extract_mt_param_blocks(cov)
+    assert meta["pairs"] == [tuple(p) for p in carrierMeta["pairs"] if p[1] != 452]
+    assert sorted(extractParamBlocks(index)) == [mt for mt in carrierSlices if mt != 452]
 
     factors = _draw(("mf31", "MF31", tuple(meta["pairs"])), joint, meta,
                     unionGrid, space="log", thresholds=None)
     reference_factors = _draw(("mf31", "MF31", tuple(meta["pairs"])), reference,
-                              carrierMeta, grid, space="log", thresholds=None)
+                              meta, grid, space="log", thresholds=None)
     np.testing.assert_array_equal(factors, reference_factors)
 
 

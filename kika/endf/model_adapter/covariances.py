@@ -463,14 +463,22 @@ def decodeMF31MT(mf31mt, report: Optional[ConversionReport] = None,
     MTs land on three different nodes. See
     :func:`~kika.endf.model_adapter.multiplicity.nubarHref`.
 
-    ``siblingSections`` and ``nubarValues`` are what the NC-type total needs;
-    without them an MF31/452 that is declared as a sum decodes to nothing and
-    says so in the report rather than quietly returning an empty list.
+    An NC-type section (MF31/452 declared as the sum of MT455 and MT456) keeps
+    the declaration as a ``Sum``, as MF33 does (:func:`~.mf33_structure.decodeSums`);
+    a consumer resolves it with the nu-bars. ``siblingSections`` and
+    ``nubarValues`` serve only an NC section with another material's blocks,
+    which is still resolved here.
     """
     from .multiplicity import nubarHref
 
     report = report if report is not None else ConversionReport()
     mt = int(getattr(mf31mt, "number", 0))
+    own = int(getattr(mf31mt, "_mat", None) or 0)
+    subsections = getattr(mf31mt, "_subsections", [])
+    if (any(sub.nc_records for sub in subsections)
+            and all(int(sub.mat1 or 0) in (0, own) for sub in subsections)):
+        from .mf33_structure import decodeSums
+        return decodeSums(mf31mt, report, nubarValues, mf=31, separatePrompt=separatePrompt)
     covmat = mf31mt.to_xs_covmat(
         sibling_sections=siblingSections, mf3_sections=nubarValues
     )

@@ -13,10 +13,25 @@ def _mixed(components):
     return Mixed(components=components, label="eval")
 
 
-def decodeSums(section, report, xsSections):
-    """Keep every NC LTY=0 range as a reference form, alongside any explicit NI."""
+def decodeSums(section, report, xsSections, mf=33, separatePrompt=True):
+    """Keep every NC LTY=0 range as a reference form, alongside any explicit NI.
+
+    *mf* 31 reads MF31 the same way (§31.1): *xsSections* are then the nu-bars.
+    """
     from kika.nuclear_data.model import CovarianceSection, DataLink, Mixed, Sum, Summand
-    from .covariances import _crossMaterialSections, decodeMF33MT, reactionHref, _sectionProvenance
+    from .covariances import (_crossMaterialSections, decodeMF31MT, decodeMF33MT, reactionHref,
+                              _sectionProvenance)
+    from .multiplicity import nubarHref
+
+    def explicitForms(subsection):
+        alone = replace(section, _subsections=[subsection], _nl=1)
+        if mf == 31:
+            return decodeMF31MT(alone, report, separatePrompt=separatePrompt,
+                                nubarValues=xsSections)[0]
+        return decodeMF33MT(alone, report, xsSections=xsSections)[0]
+
+    def href(mt):
+        return nubarHref(mt, separatePrompt) if mf == 31 else reactionHref(mt)
 
     provenance = _sectionProvenance(section)
     output = []
@@ -25,32 +40,29 @@ def decodeSums(section, report, xsSections):
             continue  # _crossMaterialSections, below
         forms = []
         if sub.ni_records:
-            ni = replace(sub, nc=0, nc_records=[])
-            explicit, _ = decodeMF33MT(replace(section, _subsections=[ni], _nl=1),
-                                      report, xsSections=xsSections)
-            for s in explicit:
+            for s in explicitForms(replace(sub, nc=0, nc_records=[])):
                 forms.extend(s.form.components if isinstance(s.form, Mixed) else [s.form])
         for nc in sub.nc_records:
             if nc.lty != 0:
-                report.lost(f"MF33/MT{section.number}: NC LTY={nc.lty} ratio to a standard "
+                report.lost(f"MF{mf}/MT{section.number}: NC LTY={nc.lty} ratio to a standard "
                             "has no model form; its explicit NI components are retained")
                 continue
             if len(nc.ci) != len(nc.xmti):
-                raise ValueError(f"MF33/MT{section.number}: unequal NC coefficients and targets")
+                raise ValueError(f"MF{mf}/MT{section.number}: unequal NC coefficients and targets")
             terms = []
             for coefficient, target in zip(nc.ci, nc.xmti):
                 if float(target) != int(target):
-                    raise ValueError(f"MF33/MT{section.number}: nonintegral NC target {target}")
+                    raise ValueError(f"MF{mf}/MT{section.number}: nonintegral NC target {target}")
                 mt = int(target)
                 terms.append(Summand(
-                    href=f"/covarianceSuite/covarianceSections/covarianceSection[@label='MF33-MT{mt}']",
-                    coefficient=float(coefficient), ENDF_MFMT=f"33,{mt}"))
+                    href=f"/covarianceSuite/covarianceSections/covarianceSection[@label='MF{mf}-MT{mt}']",
+                    coefficient=float(coefficient), ENDF_MFMT=f"{mf},{mt}"))
             forms.append(Sum(summands=terms, label="eval", domainMin=nc.e1,
                              domainMax=nc.e2, domainUnit="eV"))
         if not forms:
             continue
         mt, other = int(section.number), int(sub.mt1)
-        label = f"MF33-MT{mt}" + (f"-MT{other}" if other != mt else "")
+        label = f"MF{mf}-MT{mt}" + (f"-MT{other}" if other != mt else "")
         # A single GNDS form can retain disjoint rules for the same block.
         previous = next((s for s in output if s.label == label), None)
         if previous is not None:
@@ -58,11 +70,13 @@ def decodeSums(section, report, xsSections):
             previous.form = _mixed(components + forms)
             continue
         output.append(CovarianceSection(label=label,
-            rowData=DataLink(reactionHref(mt), ENDF_MFMT=f"33/{mt}"),
-            columnData=DataLink(reactionHref(other), ENDF_MFMT=f"33/{other}") if other != mt else None,
+            rowData=DataLink(href(mt), ENDF_MFMT=f"{mf}/{mt}"),
+            columnData=DataLink(href(other), ENDF_MFMT=f"{mf}/{other}") if other != mt else None,
             form=forms[0] if len(forms) == 1 else _mixed(forms),
             provenance=provenance))
-    output += _crossMaterialSections(section, 33, provenance, report)
+    if mf == 33:
+        # decodeMF31MT sends only own-material sections here
+        output += _crossMaterialSections(section, 33, provenance, report)
     return output, report
 
 

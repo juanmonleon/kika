@@ -7,11 +7,11 @@ before them. A nu-bar is a TAB1 or a short LIST; nothing in the trip through the
 model has any licence to move a digit, and if it does, the file kika writes is
 not the file it read.
 
-**MF31 is held to a numerical fixed point**, like MF33 and MF34, for the reason
-``test_covariance_round_trip.py`` states: the decoders read through
-``to_xs_covmat``, which has already collapsed the file's NC/NI sub-subsection
-structure into dense matrices, so the LB layout is not recoverable from the
-model and byte identity is not on the table.
+**MF31's matrices are held to a numerical fixed point**, like MF33 and MF34,
+for the reason ``test_covariance_round_trip.py`` states: the decoders read
+through ``to_xs_covmat``, which collapses the NI records into dense matrices.
+MF31/452 is the exception: it is an NC sum, kept as a ``Sum``, and written back
+as the file wrote it.
 
 **The one that is worth the fixture's existence** is neither: it is *where* the
 three MTs land. §17.3 puts the prompt nu-bar on the fission product, §21.3 puts
@@ -339,18 +339,9 @@ def test_each_nubar_covariance_points_at_its_own_node(decoded):
 
 def test_the_matrices_are_the_arrays_kika_cov_already_produced(nubarEndf, decoded):
     """The adapter re-expresses; it must not recompute."""
-    suite, _ = decoded
-    siblings = {mt: nubarEndf.mf[31].mt[mt] for mt in nubarEndf.mf[31].mt}
-    from kika.endf.model_adapter.covariances import nubarShims
-
-    values = nubarShims(nubarEndf.mf[1])
-    for mt in sorted(siblings):
-        expected = nubarEndf.mf[31].mt[mt].to_xs_covmat(
-            sibling_sections=siblings, mf3_sections=values
-        )
-        decodedSections, _ = decodeMF31MT(
-            nubarEndf.mf[31].mt[mt], siblingSections=siblings, nubarValues=values
-        )
+    for mt in (455, 456):
+        expected = nubarEndf.mf[31].mt[mt].to_xs_covmat()
+        decodedSections, _ = decodeMF31MT(nubarEndf.mf[31].mt[mt])
         assert len(decodedSections) == len(expected.matrices)
         for entry, matrix in zip(decodedSections, expected.matrices):
             np.testing.assert_array_equal(
@@ -358,42 +349,54 @@ def test_the_matrices_are_the_arrays_kika_cov_already_produced(nubarEndf, decode
             )
 
 
+def test_the_derived_total_keeps_the_files_declaration(nubarEndf):
+    """MF31/452 is NC-type: U-235 declares it the sum of MT455 and MT456 (LTY=0)."""
+    sections, report = decodeMF31MT(nubarEndf.mf[31].mt[452])
+
+    assert len(sections) == 1 and report.isClean
+    total = sections[0].form
+    assert [(s.ENDF_MFMT, s.coefficient) for s in total.summands] == [("31,455", 1.0),
+                                                                      ("31,456", 1.0)]
+    assert {s.href for s in total.summands} == {
+        "/covarianceSuite/covarianceSections/covarianceSection[@label='MF31-MT455']",
+        "/covarianceSuite/covarianceSections/covarianceSection[@label='MF31-MT456']"}
+    assert (total.domainMin, total.domainMax) == (1e-5, 3e7)
+
+
 def test_the_derived_total_is_resolved_and_weighted_by_the_nubars(decoded):
-    """MF31/452 is NC-type: the file declares it rather than storing it.
-
-    U-235's total nu-bar covariance is ``LTY=0``, a sum of MT455 and MT456. The
-    check that it was resolved *correctly* rather than merely resolved is the
-    weighting: delayed nu-bar is ~0.65 % of total, so the total's relative
-    variance has to sit just below prompt's — a straight unweighted sum of the
-    two relative matrices would land far above it.
+    """The check that the sum is resolved *correctly* rather than merely resolved is the
+    weighting: delayed nu-bar is ~0.65 % of total, so the total's relative variance sits
+    just below prompt's; an unweighted sum of the two relative matrices lands far above.
     """
-    suite, _ = decoded
-    total = _sectionFor(suite, 452).form
-    prompt = _sectionFor(suite, 456).form
+    from kika.sampling.mf31_sampling import build_mf31_covariance_from_suite
 
-    assert total.matrix.shape[0] > 1
-    ratio = np.median(np.diag(total.matrix)) / np.median(np.diag(prompt.matrix))
+    suite, _ = decoded
+    blocks = build_mf31_covariance_from_suite(suite)[4].per_mt
+    total, prompt = (np.asarray(blocks[mt].matrices[0], dtype=float) for mt in (452, 456))
+
+    assert total.shape[0] > 1
+    ratio = np.median(np.diag(total)) / np.median(np.diag(prompt))
     assert 0.95 < ratio < 1.0, (
         f"total/prompt relative variance ratio is {ratio}; ~0.99 is the "
         f"weighted sum, ~2 would be an unweighted one"
     )
 
 
-def test_an_unresolvable_derived_total_is_reported_rather_than_dropped(nubarEndf):
-    """Without the siblings the sum cannot be resolved — and must say so."""
-    sections, report = decodeMF31MT(nubarEndf.mf[31].mt[452])
-
-    assert sections == []
-    assert any("NC-type" in entry for entry in report.losses)
-
-
 def test_the_covariances_are_relative_as_endf_states_them(decoded):
     suite, _ = decoded
-    for mt in (452, 455, 456):
+    for mt in (455, 456):
         assert _sectionFor(suite, mt).form.isRelative
 
 
-@pytest.mark.parametrize("mt", [452, 455, 456])
+def test_the_derived_total_is_written_back_as_the_file_wrote_it(decoded, nubarEndf):
+    suite, _ = decoded
+    built, report = encodeMF31MT(suite.covarianceSuite, 452, mat=nubarEndf.mat)
+
+    assert str(built) == str(nubarEndf.mf[31].mt[452])
+    assert not any("NC-type" in entry for entry in report.approximations)
+
+
+@pytest.mark.parametrize("mt", [455, 456])
 def test_mf31_survives_a_round_trip_through_the_model(decoded, nubarEndf, mt):
     suite, _ = decoded
     siblings = {mt: nubarEndf.mf[31].mt[mt] for mt in nubarEndf.mf[31].mt}
@@ -423,15 +426,6 @@ def test_the_written_section_says_it_is_mf31(decoded, nubarEndf, mt):
         line[70:72] for line in str(built).splitlines() if len(line) >= 75
     }
     assert identifiers == {"31"}
-
-
-def test_the_encoder_declares_that_a_derived_covariance_became_explicit(decoded,
-                                                                        nubarEndf):
-    """Writing back the resolved matrix loses the *declaration* that it is a sum."""
-    suite, _ = decoded
-    _, report = encodeMF31MT(suite.covarianceSuite, 452, mat=nubarEndf.mat)
-
-    assert any("NC-type" in entry for entry in report.approximations)
 
 
 def test_encoding_an_mt_the_suite_does_not_carry_raises(decoded):

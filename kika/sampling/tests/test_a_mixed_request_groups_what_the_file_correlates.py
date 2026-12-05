@@ -328,7 +328,8 @@ def test_a_multiplicity_request_assembles_and_draws_like_any_other():
     (_key, matrix), = blocks
     (meta,) = index.values()
     assert meta["quantities"] == ["multiplicity"]
-    assert sorted(component.mt for component in meta["components"]) == [452, 455, 456]
+    assert sorted(component.mt for component in meta["components"]) == [455, 456], (
+        "the file declares 452 as a sum, which states no block of its own")
     assert meta["union"] == "global", (
         "MF31 is laid out like MF33: §31.1 makes its formats directly analogous")
     assert matrix.shape == (meta["dimension"],) * 2
@@ -338,7 +339,7 @@ def test_a_multiplicity_request_assembles_and_draws_like_any_other():
                                          null_tol=None, verbose=False)
     pset = PerturbationSet.fromDraw({key: samples[key][0] for key in samples},
                                     index, label="realization-0000")
-    assert pset.reactions() == (452, 455, 456)
+    assert pset.reactions() == (455, 456)
     assert all(np.all(pset.factors[component] > 0.0)
                for component in pset.components())
 
