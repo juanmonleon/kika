@@ -803,7 +803,8 @@ def loadCrossSectionBlocks(endfObj, mtList, centralSections, *, mf: int = 33,
     from kika.sampling.model_blocks import (_cross_section_entries,
                                             _union_grids,
                                             cross_section_covariance_blocks,
-                                            cross_section_covariance_index)
+                                            cross_section_covariance_index,
+                                            expand_declared_sums)
 
     mfFile = endfObj.get_file(mf)
     if mfFile is None or not getattr(mfFile, "sections", None):
@@ -841,7 +842,11 @@ def loadCrossSectionBlocks(endfObj, mtList, centralSections, *, mf: int = 33,
     # central value binned on the grid the blocks will end up on, so the grid
     # is settled first. Taken from the entries rather than rebuilt, so it is
     # `assemble_joint`'s own and not a second implementation of it.
-    entries = _cross_section_entries(suite, mf=mf, mt=mtsPresent)
+    wanted, sums = expand_declared_sums(suite, mf, mtsPresent)
+    if sums and logger is not None:
+        logger.info(f"[MF{mf}] {sums}: the file states these only as sums; their summands "
+                    f"are drawn and the sums re-derived from them.")
+    entries = _cross_section_entries(suite, mf=mf, mt=wanted)
     if not entries:
         raise RuntimeError(
             f"MF{mf} decoded to no covariance entries for MTs {mtsPresent}; the "
@@ -870,7 +875,7 @@ def loadCrossSectionBlocks(endfObj, mtList, centralSections, *, mf: int = 33,
     unionGrid = [float(e) for e in unions[sorted(unions)[0]]]
 
     binCentral = {}
-    for mt in mtsPresent:
+    for mt in wanted:
         section = (centralSections or {}).get(mt)
         if section is not None:
             energies = np.asarray(section.energies, dtype=float)
@@ -887,15 +892,15 @@ def loadCrossSectionBlocks(endfObj, mtList, centralSections, *, mf: int = 33,
     # on one bin structure describing a block built on another is wrong
     # everywhere without being wrong anywhere visible.
     blocks = cross_section_covariance_blocks(
-        sections, isotope=isotope, mt=mtsPresent, union=union, mf=mf)
+        sections, isotope=isotope, mt=wanted, union=union, mf=mf)
     if not blocks:
         raise RuntimeError(
             f"MF{mf}: every block was dropped by the absolute-to-relative "
             f"conversion, so there is nothing to sample"
         )
     index = cross_section_covariance_index(
-        sections, isotope=isotope, mt=mtsPresent, union=union, mf=mf)
-    return blocks, index, unionGrid, mtsPresent
+        sections, isotope=isotope, mt=wanted, union=union, mf=mf)
+    return blocks, index, unionGrid, sorted(set(mtsPresent) | set(wanted))
 
 
 def _absoluteSections(suite, mf: int):

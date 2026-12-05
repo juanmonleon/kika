@@ -472,7 +472,7 @@ def _declareHeldWeights(nubarForm, weights, report):
           else Regions1d(function1ds=[nubarForm])).toEndfRegions()[0]
     domains = [(w if isinstance(w, Regions1d) else Regions1d(function1ds=[w])).toEndfRegions()[0]
                for w in weights]
-    lo, hi = min(float(x[0]) for x in domains), max(float(x[-1]) for x in domains)
+    lo, hi = max(float(x[0]) for x in domains), min(float(x[-1]) for x in domains)
     if lo <= float(nx[0]) and hi >= float(nx[-1]):
         return
     report.approximated(

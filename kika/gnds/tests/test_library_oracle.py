@@ -178,7 +178,7 @@ EXPECTED: List[Expected] = [
                       r"a photon line's domain is its subsection's in kika, with multiplicity 0 beyond NNDC's",
              reason="the same lines: their domain is the subsection's incident grid"),
     Expected("field", r".*products\[photon#\d+\]: only in kika, a line the tape lists at one incident "
-                      r"energy, which FUDGE drops",
+                      r"energy, which FUDGE drops", tapes="n-094_Pu_242",
              reason="Pu-242 MT37: 46 lines only at 20 MeV, 0.79 photons per reaction there; kika keeps "
                     "them, ramping from 0 at 19.5 MeV as ACER does"),
     Expected("field", r".*delayedNeutrons\[i\]\.label: '#' != '#'",

@@ -728,6 +728,27 @@ def _states_only_sums(form) -> bool:
     return bool(components) and all(_is_sum_statement(c) for c in components)
 
 
+def expand_declared_sums(suite, mf: int, mts):
+    """*mts* with every MT the file states only as a sum replaced by its summands.
+
+    Returns ``(expanded, {sum MT: [summand MTs]})``. Such an MT has no block of
+    its own; perturbing its summands is what perturbing it means, and the
+    appliers re-derive it from them.
+    """
+    wanted, expanded = set(int(m) for m in mts), {}
+    for section in local_sections(suite):
+        row, column = section.rowData, section.columnData
+        if not _is_endf_mf(row, mf) or (column is not None and _endf_mt(column) != _endf_mt(row)):
+            continue
+        mt = _endf_mt(row)
+        if mt in wanted and _states_only_sums(section.form):
+            forms = getattr(section.form, "components", None) or [section.form]
+            expanded[mt] = sorted({int(t.ENDF_MFMT.split(",")[1])
+                                   for f in forms for t in f.summands})
+    out = (wanted - set(expanded)).union(*expanded.values()) if expanded else wanted
+    return sorted(out), expanded
+
+
 #: The MFs :func:`_cross_section_entries` serves — the ones whose components are
 #: **reactions on an energy grid**, keyed by ``(ZA, MT)``.
 #:

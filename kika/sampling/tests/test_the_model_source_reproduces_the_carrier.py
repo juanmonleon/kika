@@ -470,3 +470,13 @@ def test_per_component_with_an_absolute_block_is_refused(mf33, monkeypatch):
     blocks, _index, _grid, _mts = loadCrossSectionBlocks(
         mf33["endf"], MTS, None, union="global")
     assert blocks
+
+
+def test_asking_for_the_derived_total_draws_its_summands():
+    """The tape states 452 only as 455 + 456, so a request for 452 is a request for those two."""
+    from kika.sampling.mf31_sampling import build_mf31_blocks
+
+    blocks, index, _nubar, _grid, mts = build_mf31_blocks(read_endf(MICRO_NUBAR), [452])
+    (meta,) = index.values()
+    assert [mt for _za, mt in meta["pairs"]] == [455, 456]
+    assert mts == [452, 455, 456]
