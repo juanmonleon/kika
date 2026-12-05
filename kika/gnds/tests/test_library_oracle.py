@@ -157,6 +157,9 @@ EXPECTED: List[Expected] = [
              "kika keeps the tape's trailing value of a flat table, FUDGE writes 0"),
     Expected("field", r".*: NNDC moved a step or end point by at most 0\.001 eV",
              "FUDGE moves a repeated or final outgoing energy by 1e-3 eV; kika keeps the tape's table"),
+    Expected("field", r".*: a repeat or step edge GNDS cannot hold, put back by kika's tape data",
+             "kika's GNDS states the table as FUDGE does; reading it back, the tape data restores the "
+             "tape's repeated point or step edge (Fe-56 MT16's photon yield at its threshold)"),
     Expected("field", r".*: two regions in kika, one table with a step moved by at most 0\.001 eV in NNDC",
              "a step in outgoing energy: kika keeps it as two regions, FUDGE moves the point by 1e-6 eV"),
     Expected("field", r"Reactions MT\d+ \| outputChannel\.(products\[[^\]]+\]\.outputChannel\.)?"
@@ -205,8 +208,9 @@ EXPECTED: List[Expected] = [
     Expected("field", r".*\.energy\.function1ds\[i\]: all zero in kika, a unit box on \[0, 2e-05\] eV in NNDC",
              "NNDC wrong: the tape's continuum is zero there (Cl-35 MT32 at 16.01184 MeV, on [0, 3e5] eV); "
              "FUDGE replaces it by a box"),
-    Expected("xs", r"Sums MT852: npts 830 != 7910", bound=8.93e-4, tapes="n-092_U_235",
-             reason="NNDC wrong: FUDGE's lumped sum is 8.9e-4 off the tape's log-log summands, kika's 7.9e-5"),
+    Expected("xs", r"Sums MT852: npts \d+ != \d+", bound=9.4e-4, tapes="n-092_U_23[58]",
+             reason="NNDC wrong: kika's lumped sum is within 1e-4 of the sum of the tape's log-log "
+                    "summands, the linearisation tolerance; FUDGE's is up to 9.4e-4 from kika's"),
     Expected("res", r"unresolved\.tabulatedWidths\.(scatteringRadius|radiusPolicy\.phaseRadius\.values): "
                     r"NNDC's is kika's double written in decimal",
              "AP * 10 to fm: kika keeps the double, FUDGE writes it in decimal"),
@@ -807,6 +811,39 @@ def _nudged(mine, theirs):
     return b == a or (b[:-1] == a and b[-1] == (a[-1][0], 0.0))
 
 
+def _asGndsHolds(table):
+    """kika's table as its GNDS file states it, before the tape data puts back what GNDS cannot hold."""
+    xs, ys = _collapseRepeatedPoints(np.asarray(table.xs, float), np.asarray(table.ys, float))
+    if table.interpolation == Interpolation.flat:
+        keep = np.append(xs[1:] != xs[:-1], True)
+        return xs[keep], ys[keep]
+    if xs.size > 2 and xs[0] == xs[1]:
+        xs, ys = xs[1:], ys[1:]
+    if xs.size > 2 and xs[-1] == xs[-2]:
+        xs, ys = xs[:-1], ys[:-1]
+    return xs, ys
+
+
+def _restoredByTapeData(mine, theirs):
+    if not (isinstance(mine, XYs1d) and isinstance(theirs, XYs1d)):
+        return False
+    held = _asGndsHolds(mine)
+    return np.array_equal(held[0], theirs.xs) and np.array_equal(held[1], theirs.ys)
+
+
+def _tapeDataExplains(where, path, mine, theirs):
+    """The message for a table kika's tape data restored, where NNDC has FUDGE's rewrite of it."""
+    if not (isinstance(mine, XYs1d) and isinstance(theirs, XYs1d)):
+        return None
+    table = _normalisedPath(path[:-3])
+    if _restoredByTapeData(mine, theirs):
+        return f"{where}{table}: a repeat or step edge GNDS cannot hold, put back by kika's tape data"
+    pb = _tabulated(theirs)
+    if _nudged(_tabulated(mine), pb) or _nudged(_asGndsHolds(mine), pb):
+        return f"{where}{table}: NNDC moved a step or end point by at most {NUDGE} eV"
+    return None
+
+
 #: The width of the box FUDGE puts in place of an all-zero outgoing spectrum.
 NUDGE_BOX = 2e-5
 
@@ -891,14 +928,20 @@ def _sized(check, where, message, a, b):
                 and np.array_equal(x[:-1], y[:-1])):
             return Difference(check, f"{where}{_normalisedPath(path)}: only the last value of a "
                                      f"histogram, which no interval uses")
+        if relative.endswith((".xs", ".ys")):
+            tables = _resolve(a, relative[:-3]), _resolve(b, relative[:-3])
+            explained = _tapeDataExplains(where, path, *tables)
+            if explained is not None:
+                return Difference(check, explained)
         return Difference(check, f"{where}{_normalised(message)}",
                           float(np.max(np.abs(x - y)) / (np.max(np.abs(y)) or 1.0)))
     if rest.startswith("shape") and relative.endswith((".xs", ".ys")):
-        pa, pb = (_tabulated(_resolve(o, relative[:-3])) for o in (a, b))
+        tables = _resolve(a, relative[:-3]), _resolve(b, relative[:-3])
+        explained = _tapeDataExplains(where, path, *tables)
+        if explained is not None:
+            return Difference(check, explained)
+        pa, pb = (_tabulated(t) for t in tables)
         if pa is not None and pb is not None:
-            if _nudged(pa, pb):
-                return Difference(check, f"{where}{_normalisedPath(path[:-3])}: NNDC moved a step "
-                                         f"or end point by at most {NUDGE} eV")
             grid = np.union1d(pa[0], pb[0])
             size = _relative(np.interp(grid, *pa), np.interp(grid, *pb))
             return Difference(check, f"{where}{_normalised(message)}", size)
