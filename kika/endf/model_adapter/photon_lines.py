@@ -303,16 +303,13 @@ def decodeLineSpectrum(product, index: int, mt: int, frame, awr: Optional[float]
 
     keyLabel = {}
     for key in sorted(discrete):
-        points = discrete[key]
-        first, last = points[0][0], points[-1][0]
-        listed = dict(points)
-        xs, ys = [], []
-        for k in range(first, last + 1):
-            xs.append(energies[k])
-            ys.append(listed[k] * yAt[k] if k in listed else 0.0)
+        listed = dict(discrete[key])
+        # A line the tape leaves out at a node has probability 0 there (ACER does the same).
+        xs = list(energies)
+        ys = [listed[k] * yAt[k] if k in listed else 0.0 for k in range(len(energies))]
         name = label()
-        line = DiscreteGamma(value=key[0], domainMin=energies[first],
-                             domainMax=energies[last], axes=energyAxes())
+        line = DiscreteGamma(value=key[0], domainMin=energies[0],
+                             domainMax=energies[-1], axes=energyAxes())
         pieces.append((name, multiplicity(xs, ys),
                        Uncorrelated(angular=isotropic(), energy=line, productFrame=frame)))
         meta.append({"label": name, "kind": "discrete", "eg": key[0], "n": key[1]})
@@ -348,7 +345,8 @@ def decodeLineSpectrum(product, index: int, mt: int, frame, awr: Optional[float]
         f"MF6/MT{mt} product {index}: the photon spectrum (LAW=1) lists {lines} "
         f"discrete line{'s' if lines != 1 else ''}"
         f"{' on top of a continuum' if continuum else ''}; each line becomes a photon "
-        f"of its own, with the line's probability times the yield as its multiplicity"
+        f"of its own, with the line's probability times the yield as its multiplicity "
+        f"on every incident energy of the subsection (0 where the tape leaves the line out)"
         f"{', and the rest a normalised continuum' if continuum else ''}. "
         f"The section is written back as read",
         unaffectedScopes=("cross-sections",))

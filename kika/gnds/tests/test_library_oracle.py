@@ -32,6 +32,7 @@ from __future__ import annotations
 import collections
 import dataclasses
 import importlib.util
+import itertools
 import os
 import re
 from pathlib import Path
@@ -167,6 +168,19 @@ EXPECTED: List[Expected] = [
                       r"\['eval'\]\.energy(\.function1ds\[i\])+\.ys): arrays differ", bound=5e-15,
              reason="photon yields and normalised spectra are computed doubles; FUDGE writes them at 15 "
                     "significant digits, at most 5e-15 off (Pb-207 MT16: kika's equal the tape's decode)"),
+    Expected("field", r".*products\[photon#\d+\]\.multiplicity\.forms\['eval'\]: a photon line on its "
+                      r"subsection's whole incident grid, 0 where the tape leaves it out; NNDC only "
+                      r"from its first to its last listing", bound=5e-15,
+             reason="a line LAW=1 leaves out at an incident energy has probability 0 there, so it ramps "
+                    "from 0 as in NJOY's ACER; FUDGE starts it with a step at its first listing. Equal on "
+                    "NNDC's points to FUDGE's 15 digits"),
+    Expected("field", r".*products\[photon#\d+\]\.distribution\.forms\['eval'\]\.energy\.domain(Min|Max): "
+                      r"a photon line's domain is its subsection's in kika, with multiplicity 0 beyond NNDC's",
+             reason="the same lines: their domain is the subsection's incident grid"),
+    Expected("field", r".*products\[photon#\d+\]: only in kika, a line the tape lists at one incident "
+                      r"energy, which FUDGE drops",
+             reason="Pu-242 MT37: 46 lines only at 20 MeV, 0.79 photons per reaction there; kika keeps "
+                    "them, ramping from 0 at 19.5 MeV as ACER does"),
     Expected("field", r".*delayedNeutrons\[i\]\.label: '#' != '#'",
              "delayed-neutron families: FUDGE labels them from 0, kika from 1"),
     Expected("field", r".*delayedNeutrons\[i\]\.product\.distribution\.forms\['eval'\]\.energy\.g\.axes"
@@ -859,6 +873,32 @@ def _extendsPastNndc(mine, theirs):
     return _relative(np.asarray(mine.ys[:n], float), np.asarray(theirs.ys, float))
 
 
+def _zeroOutsideNndc(mine, theirs):
+    """The relative gap on NNDC's points when kika's table is NNDC's with zeros on either side."""
+    if not (isinstance(mine, XYs1d) and isinstance(theirs, XYs1d)):
+        return None
+    xs, ys = np.asarray(mine.xs, float), np.asarray(mine.ys, float)
+    n = len(theirs.xs)
+    starts = np.flatnonzero(xs == theirs.xs[0])
+    if len(xs) <= n or len(starts) != 1 or starts[0] + n > len(xs):
+        return None
+    i = int(starts[0])
+    if not np.array_equal(xs[i:i + n], theirs.xs) or np.any(ys[:i]) or np.any(ys[i + n:]):
+        return None
+    return _relative(ys[i:i + n], np.asarray(theirs.ys, float))
+
+
+def _lineMultiplicityBeyond(product, relative, edge):
+    """kika's line multiplicity outside NNDC's domain *edge*, or None if it is not a tabulated line."""
+    if type(_resolve(product, relative[:-len(".domainMin")])).__name__ != "DiscreteGamma":
+        return None
+    form = getattr(product.multiplicity, "form", None)
+    if not isinstance(form, XYs1d):
+        return None
+    xs, ys = np.asarray(form.xs, float), np.asarray(form.ys, float)
+    return ys[xs < edge] if relative.endswith("Min") else ys[xs > edge]
+
+
 #: The width of the box FUDGE puts in place of an all-zero outgoing spectrum.
 NUDGE_BOX = 2e-5
 
@@ -955,6 +995,11 @@ def _sized(check, where, message, a, b):
         explained = _tapeDataExplains(where, path, *tables)
         if explained is not None:
             return Difference(check, explained)
+        zeros = _zeroOutsideNndc(*tables)
+        if zeros is not None and re.search(r"products\[photon#\d+\]\.@?\.?multiplicity", where + path):
+            return Difference(check, f"{where}{_normalisedPath(path[:-3])}: a photon line on its "
+                                     f"subsection's whole incident grid, 0 where the tape leaves it "
+                                     f"out; NNDC only from its first to its last listing", zeros)
         longer = _extendsPastNndc(*tables)
         if longer is not None and "delayedNeutrons" in relative:
             return Difference(check, f"{where}{_normalisedPath(path[:-3])}: kika's family carries on "
@@ -964,6 +1009,12 @@ def _sized(check, where, message, a, b):
             grid = np.union1d(pa[0], pb[0])
             size = _relative(np.interp(grid, *pa), np.interp(grid, *pb))
             return Difference(check, f"{where}{_normalised(message)}", size)
+    if re.search(r"distribution\.forms\['eval'\]\.energy\.domain(Min|Max)$", relative):
+        x, y = _resolve(a, relative), _resolve(b, relative)
+        ys = _lineMultiplicityBeyond(a, relative, y)
+        if ys is not None and not np.any(ys) and (x < y if relative.endswith("Min") else x > y):
+            return Difference(check, f"{where}{_normalisedPath(path)}: a photon line's domain is its "
+                                     f"subsection's in kika, with multiplicity 0 beyond NNDC's")
     if relative.endswith("Q.domainMin"):
         x, y = _resolve(a, relative), _resolve(b, relative)
         if x == 1e-5 and y > x:
@@ -999,6 +1050,35 @@ def _productOrder(product):
     return type(energy).__name__, float(getattr(energy, "value", 0.0) or 0.0)
 
 
+_LINES = ("DiscreteGamma", "PrimaryGamma")
+
+
+def _pairedProducts(mine, theirs):
+    """Photon lines paired by energy, so a line one code drops does not shift the rest; others in order."""
+    if len(mine) == len(theirs):
+        return list(zip(mine, theirs))
+    pairs = list(itertools.zip_longest([p for p in mine if _productOrder(p)[0] not in _LINES],
+                                       [q for q in theirs if _productOrder(q)[0] not in _LINES]))
+    byKey = collections.defaultdict(lambda: ([], []))
+    for side, group in enumerate((mine, theirs)):
+        for p in group:
+            if _productOrder(p)[0] in _LINES:
+                byKey[_productOrder(p)][side].append(p)
+    for a, b in byKey.values():
+        pairs += itertools.zip_longest(a, b)
+    return sorted(pairs, key=lambda pair: _productOrder(pair[0] if pair[0] is not None else pair[1]))
+
+
+def _oneSidedLine(name, side, product):
+    form = product.distribution.forms.get("eval") if product.distribution else None
+    if side != "kika" or type(getattr(form, "energy", None)).__name__ != "DiscreteGamma":
+        return None
+    ys = getattr(getattr(product.multiplicity, "form", None), "ys", None)
+    if ys is not None and np.count_nonzero(np.asarray(ys, float)) == 1:
+        return f"{name}: only in kika, a line the tape lists at one incident energy, which FUDGE drops"
+    return None
+
+
 def _channelDifferences(a, b, where):
     """*a* and *b*'s output channels, with the products matched by particle."""
     out = [_sized("field", where, d, a, b)
@@ -1012,16 +1092,15 @@ def _channelDifferences(a, b, where):
     for group in (*pa.values(), *pb.values()):
         group.sort(key=_productOrder)
     for pid in sorted(set(pa) | set(pb)):
-        for k in range(max(len(pa[pid]), len(pb[pid]))):
+        for k, (p, q) in enumerate(_pairedProducts(pa[pid], pb[pid])):
             name = f"{where}products[{pid}#{k}]"
-            if k >= len(pa[pid]) or k >= len(pb[pid]):
-                extra = (pb if k >= len(pa[pid]) else pa)[pid][k]
+            if p is None or q is None:
+                extra = q if p is None else p
                 form = extra.distribution.forms.get("eval") if extra.distribution else None
-                out.append(Difference("field", f"{name}: only in "
-                                               f"{'NNDC' if k >= len(pa[pid]) else 'kika'}, "
-                                               f"distribution {type(form).__name__}"))
+                side = "NNDC" if p is None else "kika"
+                out.append(Difference("field", _oneSidedLine(name, side, extra)
+                                      or f"{name}: only in {side}, distribution {type(form).__name__}"))
                 continue
-            p, q = pa[pid][k], pb[pid][k]
             out += [_sized("field", f"{name}.", d, p, q)
                     for d in modelDifferences(p, q, path="@",
                                               ignore=IGNORED_FIELDS + ("outputChannel",))]
