@@ -454,11 +454,12 @@ CHECKS = (
           "rounded to seven figures; the values are kept. A table that runs past the end of the evaluated "
           "domain (EMAX in MF1) is cut at that end, when the table has a point there.",
           {PASS: "Every table is used as stated.",
-           NOTE: "A threshold below the kinematic one was raised to it, or a tail of zeros past the domain's "
-                 "end was cut; each case is listed. The values are kept: only where a reaction opens moves, "
-                 "and a move larger than the rounding of the stated energy is pointed out.",
-           WARN: "A table that is not zero past the end of the evaluated domain was cut there. The output "
-                 "does not hold that part of the evaluation; each case is listed."}),
+           NOTE: "A threshold below the kinematic one only by the rounding of its stated energy was raised "
+                 "to it, or a tail of zeros past the domain's end was cut; each case is listed. The values "
+                 "are kept.",
+           WARN: "A threshold was below the kinematic one by more than rounding, or a table that is not zero "
+                 "past the end of the evaluated domain was cut there. The evaluation contradicts itself there "
+                 "(its Q value and its table, or its domain and its table); each case is listed."}),
     Check("conversion", "The evaluation was read completely",
           "Reading the ENDF file into kika's data model declares anything it cannot represent exactly. "
           "Only the resonance parameters (MF2) and the tabulated cross sections (MF3) matter here.",
@@ -612,19 +613,24 @@ def evaluate_checks(d) -> list:
     adjusted = d.get("adjustments") or {}
     raised = [(r, (r["new_eV"] - r["old_eV"]) / r["new_eV"]) for r in adjusted.get("raised_thresholds", ())]
     clipped = adjusted.get("clipped_tails", ())
-    items = ([f"{_who(r)}: opens at {r['old_eV']:.9g} eV, {_g(r['new_eV'] - r['old_eV'])} eV below its kinematic "
-              f"threshold of {r['new_eV']:.9g} eV" + ("; more than the rounding of the stated energy" if move > 1e-5
-                                                      else "")
-              + ". The table now opens at the threshold; the values are kept." for r, move in raised]
-             + [f"{_who(r)}: runs to {_energy(r['old_end_eV'])}, past the end of the evaluated domain at "
-                f"{_energy(r['new_end_eV'])}; the part above is dropped"
-                + (" (zeros only)." if r["largest_b"] == 0 else f", with values up to {_b(r['largest_b'])}.")
-                for r in clipped])
+    beyond = [r for r, move in raised if move > 1e-5]
+    within = [r for r, move in raised if move <= 1e-5]
+    items = ([f"{_who(r)}: runs to {_energy(r['old_end_eV'])}, past the end of the evaluated domain at "
+              f"{_energy(r['new_end_eV'])}; the part above is dropped"
+              + (" (zeros only)." if r["largest_b"] == 0 else f", with values up to {_b(r['largest_b'])}.")
+              for r in sorted(clipped, key=lambda r: -r["largest_b"])]
+             + [f"{_who(r)}: opens at {r['old_eV']:.9g} eV, {_g(r['new_eV'] - r['old_eV'])} eV below its "
+                f"kinematic threshold of {r['new_eV']:.9g} eV, more than the rounding of the stated energy. "
+                "The table now opens at the threshold; the values are kept." for r in beyond]
+             + ([f"{len(within)} threshold(s) stated below the kinematic one only by rounding, now opening at "
+                 f"it, values kept: {', '.join(r['name'] for r in within)}."] if within else []))
     if not items:
         add("tables", PASS, "Every table used as stated.")
     else:
-        add("tables", WARN if any(r["largest_b"] > 0 for r in clipped) else NOTE,
-            ", ".join(part for part in (f"{len(raised)} threshold(s) raised" if raised else "",
+        add("tables", WARN if beyond or any(r["largest_b"] > 0 for r in clipped) else NOTE,
+            ", ".join(part for part in (f"{len(raised)} threshold(s) raised" + (
+                                            f" ({len(beyond)} by more than rounding)" if beyond else "")
+                                        if raised else "",
                                         f"{len(clipped)} table(s) cut at the domain's end" if clipped else "")
                       if part) + ".", items)
 
@@ -661,9 +667,9 @@ def _limited_items(rows):
     for r in rows:
         if r["panels"]:
             items.append(f"{_who(r)}: {r['panels']} interval(s) next to a root or a threshold, too narrow for the "
-                         f"11-character ENDF field to hold an energy inside, differ from the reference by up to "
-                         f"{r['max_ratio']:.1f}× the tolerance ({_b(r['error_b'])} at {_energy(r['at_eV'])}). "
-                         "Only such intervals are accepted over the tolerance.")
+                         f"11-character ENDF field to hold an energy inside, exceed the tolerance, by up to "
+                         f"{r['max_ratio']:.1f}× it; the largest difference among them is {_b(r['error_b'])}, at "
+                         f"{_energy(r['at_eV'])}. Only such intervals are accepted over the tolerance.")
         if r["closure_points"]:
             items.append(f"{_who(r)}: at {r['closure_points']} checked energies this total equals the sum of its "
                          f"written parts only within their rounding (largest gap {_b(r['closure_gap_b'])} at "
@@ -763,7 +769,11 @@ def _verdict(d):
     parts = [f"{s['reactions']} reactions from {_energy(low)} to {_energy(high)} at 0 K, "
              f"{s['stored_points']:,} points."]
     if status != FAIL:
-        parts.append(f"Every table is within the tolerance ({_tolerance_text(d)}) everywhere checked.")
+        publication = d["verification"].get("publication") or {}
+        limited = d["verification"].get("tabulation_field_limited") or publication.get("field_limited")
+        parts.append(f"Every table is within the tolerance ({_tolerance_text(d)}) everywhere checked"
+                     + (", except where the ENDF field cannot hold an energy closer (listed below)." if limited
+                        else "."))
     parts.append(f"PENDF {s['pendf']} written, read back and verified." if s["pendf"] else
                  "No PENDF written (tables only).")
     tally = ", ".join(f"{n} {_LABEL[lv].lower()}{'' if n == 1 or lv in (PASS, FAIL, SKIP) else 's'}"

@@ -133,8 +133,9 @@ CHECKS = (
           "Every file is written to a temporary place, read back and compared with what was meant to "
           "be written, and only then moved over the destination.",
           {PASS: "Written, read back and verified.",
-           NOTE: "Written and verified. Some data this format cannot carry was left out; each item is "
-                 "listed.",
+           NOTE: "Written and verified. Some data this format cannot carry was left out, or the 0 K "
+                 "material passed only where the 11-character ENDF field cannot do better (see the "
+                 "reconstruction's PENDF check); each item is listed.",
            FAIL: "Not written; the reason is given. No existing file was replaced."}),
 )
 _CHECK = {c.id: c for c in CHECKS}
@@ -168,7 +169,8 @@ def build(run) -> dict:
         stages.append(_stage(sid, title, record, run, rd, recon_checks))
 
     _add_evaluation_check(stages, rd["evaluation"].get("path"))
-    stages, outputs, checks, summary = _finish(stages, by_stage.get("write", []))
+    pendf_notes = (recon_checks.get("pendf") or {}).get("items") or []
+    stages, outputs, checks, summary = _finish(stages, by_stage.get("write", []), pendf_notes)
     summary["detail"] = _detail(rd, run, outputs, summary["counts"])
     ev = rd["evaluation"]
     data = dict(
@@ -217,9 +219,10 @@ def _gas_check(writes):
     return _check("gas", status, result, items if status != PASS else (), stage="write")
 
 
-def _finish(stages, writes):
-    """Add the "Files written" stage and gather the checks and the verdict."""
-    outputs = [_output(s) for s in writes]
+def _finish(stages, writes, pendf_notes=()):
+    """Add the "Files written" stage and gather the checks and the verdict. *pendf_notes*: the
+    0 K material's findings from the reconstruction's PENDF check."""
+    outputs = [_output(s, pendf_notes) for s in writes]
     write_checks = [_check("output", o["status_check"], f"{o['name']}: {o['result']}", o["items"], stage="write")
                     for o in outputs]
     gas = _gas_check(writes)
@@ -515,7 +518,7 @@ def _heating_rows(run):
     return rows
 
 
-def _output(record):
+def _output(record, pendf_notes=()):
     d = record.get("details") or {}
     fmt = d.get("format") or "file"
     files = d.get("files") or ([d["path"]] if d.get("path") else [])
@@ -523,8 +526,9 @@ def _output(record):
     omitted = list(d.get("omitted") or [])
     written = record.get("status") == "done"
     name = _FORMAT_NAMES.get(fmt, fmt)
+    limits = list(pendf_notes) if written and fmt == "pendf" and 0.0 in (d.get("temperatures") or []) else []
     if written:
-        status, result = (NOTE if omitted else PASS), f"{_files_text(files)} {_VERIFIED_BY.get(fmt, 'verified')}."
+        status, result = (NOTE if omitted or limits else PASS), f"{_files_text(files)} {_VERIFIED_BY.get(fmt, 'verified')}."
     else:
         status, result = FAIL, f"not written: {record.get('summary') or 'refused'}."
     temps = [float(t) for t in d.get("temperatures") or []]
@@ -535,7 +539,7 @@ def _output(record):
                 temperatures=temps, file_temperatures=per_file, size_bytes=size,
                 written=written, seconds=record.get("seconds"), verification=_VERIFIED_BY.get(fmt),
                 omitted=omitted, error=d.get("error"), status_check=status, result=result,
-                items=[f"Left out: {o}" for o in omitted])
+                items=[f"Left out: {o}" for o in omitted] + [f"0 K: {x}" for x in limits])
 
 
 def _file_temps(output, f):

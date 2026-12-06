@@ -142,6 +142,16 @@ def test_report_a_file_not_written_makes_the_run_incomplete(run):
     assert {s["id"]: s["state"] for s in d["stages"]}["write"] == "rejected"
 
 
+def test_the_0K_pendf_lists_what_its_verification_accepted_at_the_field_limit():
+    from kika.endf.processing_report import _output
+    record = dict(status="done", seconds=1.0, details=dict(format="pendf", path="x.pendf", temperatures=[0.0, 900.0]))
+    jump = "MT102 (n,g): the cross section jumps at 30 MeV"
+    out = _output(record, [jump])
+    assert out["status_check"] == "note" and out["items"] == [f"0 K: {jump}"]
+    heated = dict(record, details=dict(record["details"], temperatures=[900.0]))
+    assert _output(heated, [jump])["status_check"] == "passed"
+
+
 def test_a_doppler_rejection_keeps_the_0K_result(monkeypatch):
     from kika.hdf5 import processing as hp
     from kika.processing.doppler import UnsupportedDopplerError

@@ -224,7 +224,7 @@ def test_adjusted_tables_and_the_field_limits_are_listed(reconstruction):
     noted = _with(d, adjustments__raised_thresholds=rounding)["tables"]
     assert noted["status"] == "note" and "MT16" in noted["items"][0]
     moved = _with(d, adjustments__raised_thresholds=[dict(rounding[0], old_eV=1.0e7)])["tables"]
-    assert moved["status"] == "note" and "more than the rounding" in moved["items"][0]
+    assert moved["status"] == "warning" and "more than the rounding" in moved["items"][0]
     tail = [dict(mt=102, name="MT102", old_end_eV=2.1e7, new_end_eV=2e7, largest_b=8.1571e-6)]
     assert _with(d, adjustments__clipped_tails=tail)["tables"]["status"] == "warning"
     assert _with(d, adjustments__clipped_tails=[dict(tail[0], largest_b=0.)])["tables"]["status"] == "note"
