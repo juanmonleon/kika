@@ -615,13 +615,15 @@ def evaluate_checks(d) -> list:
     clipped = adjusted.get("clipped_tails", ())
     beyond = [r for r, move in raised if move > 1e-5]
     within = [r for r, move in raised if move <= 1e-5]
-    items = ([f"{_who(r)}: runs to {_energy(r['old_end_eV'])}, past the end of the evaluated domain at "
-              f"{_energy(r['new_end_eV'])}; the part above is dropped"
-              + (" (zeros only)." if r["largest_b"] == 0 else f", with values up to {_b(r['largest_b'])}.")
-              for r in sorted(clipped, key=lambda r: -r["largest_b"])]
+    def cut(r):
+        return (f"{_who(r)}: runs to {_energy(r['old_end_eV'])}, past the end of the evaluated domain at "
+                f"{_energy(r['new_end_eV'])}; the part above is dropped"
+                + (" (zeros only)." if r["largest_b"] == 0 else f", with values up to {_b(r['largest_b'])}."))
+    items = ([cut(r) for r in clipped if r["largest_b"] > 0]
              + [f"{_who(r)}: opens at {r['old_eV']:.9g} eV, {_g(r['new_eV'] - r['old_eV'])} eV below its "
                 f"kinematic threshold of {r['new_eV']:.9g} eV, more than the rounding of the stated energy. "
                 "The table now opens at the threshold; the values are kept." for r in beyond]
+             + [cut(r) for r in clipped if r["largest_b"] == 0]
              + ([f"{len(within)} threshold(s) stated below the kinematic one only by rounding, now opening at "
                  f"it, values kept: {', '.join(r['name'] for r in within)}."] if within else []))
     if not items:
