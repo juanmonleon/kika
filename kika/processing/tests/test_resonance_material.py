@@ -251,6 +251,25 @@ def test_repeated_endpoint_is_joined_across_background_ownership():
     assert values[0]!=values[1] and values[1]==1.
 
 
+@pytest.mark.parametrize('tail,largest',[(0.,0.),(3.,3.)])
+def test_a_table_past_the_declared_domain_is_cut_at_its_end(tail,largest):
+    import warnings
+    suite=nonresonant_suite()
+    suite.reactions['capture'].crossSection['eval']=XYs1d([1.,100.,120.],[1.,2.,tail],axes=AXES,label='eval')
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        result=reconstruct_suite(suite)
+    assert dict(result.report['clipped_tails'])=={'capture':(120.,100.,largest)}
+    assert any('past the evaluated domain' in str(w.message) for w in caught)==(largest>0)
+    assert result.report['domain']==(1.,100.)
+
+
+def test_a_table_past_the_declared_domain_without_a_node_at_its_end_is_refused():
+    suite=nonresonant_suite()
+    suite.reactions['capture'].crossSection['eval']=XYs1d([1.,120.],[1.,3.],axes=AXES,label='eval')
+    with pytest.raises(UnsupportedResonanceError,match='do not cover'):reconstruct_suite(suite)
+
+
 def test_log_background_zero_endpoint_uses_algebra_limit():
     from kika.nuclear_data.model.enums import Interpolation
     suite=nonresonant_suite()

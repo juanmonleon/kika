@@ -649,10 +649,10 @@ several isotopes in MF 2 (NIS > 1) is refused for the same reason.
    radius or parameter table. At a shared boundary the region on the right owns the point;
    the segment on the left is evaluated at the next representable energy below it, so the
    output keeps a repeated energy with both one-sided values. Before this, a table that
-   runs past the declared upper end with only zeros there, and has that end as a node, is
-   cut back to it, because the evaluation states nothing beyond its domain
-   (`clipped_zero_tails` in the report); any other excess is refused as a domain that is
-   not covered.
+   runs past the declared upper end, and has that end as a node, is cut back to it,
+   because the evaluation states nothing beyond its domain (`clipped_tails` in the report,
+   with the largest value dropped; a tail that is not zero also raises a warning). A table
+   that passes the end with no node there is refused as a domain that is not covered.
 5. **Seeds.** In a resonance segment: energies equally spaced in $\ln E$, 65 across the
    segment but never more than 64 per decade (a narrow segment gets two or three), the ends,
    every knot of the backgrounds, radii and parameter tables, competitive thresholds,
@@ -701,8 +701,9 @@ several isotopes in MF 2 (NIS > 1) is refused for the same reason.
    reconstruction (a hash of the model), verifies again at 0.6, resamples each table at the
    energies the ENDF eleven-character fields can represent (the linear table evaluated at
    the rounded energies; knots that round to one energy become that energy and the field
-   energies just outside them, each evaluated on the table, while the knots of a jump, a
-   repeated energy, keep their values), writes MF 1, 2 and
+   energies just outside them, each evaluated on the table, while a jump becomes that
+   energy twice with its two one-sided values; a jump is a repeated energy, or a one-sided
+   limit that kika keeps one float from the knot it belongs to), writes MF 1, 2 and
    3 with LRP=2 and LDRV=1 (ENDF-6 §1.1: MF 2 is kept but its contribution is already in
    MF 3), reloads the file, requires a clean conversion, and verifies the reloaded tables
    against the physics with the full budget, half of which is the rounding of the
@@ -713,8 +714,11 @@ several isotopes in MF 2 (NIS > 1) is refused for the same reason.
    cross-section stays within that budget of the range between the two end values; no
    other panel is excused, so a peak narrower than a field step is refused even where its
    flanks stay between the ends; a sum whose parts cancel near its
-   root is held to the budget plus the rounding of their written values. The panels and
-   sums so accepted are counted (*Diagnostics*). The destination is replaced only if all of
+   root is held to the budget plus the rounding of their written values. At an energy the
+   file repeats, a probe may match the left value instead of the right one: a log-log
+   panel that falls to zero is zero just after its first knot, and the field can put that
+   jump only at the knot itself. The panels, sums and probes so accepted are counted
+   (*Diagnostics*). The destination is replaced only if all of
    this passes. Two rules of the writing keep the file readable by NJOY. In MF 3,
    neighbouring interpolation regions of the same law are written as one (NBT, INT)
    pair, with each jump as a repeated energy: the function is the same, and NJOY holds
@@ -1227,12 +1231,12 @@ difference above).
   threshold (step 3 of the assembly), the evaluated and the new first energy. An entry
   says the evaluation opens the reaction a few parts per million below the energy at
   which it can occur; it is a correction of the abscissa, not of the values;
-- `clipped_zero_tails`: for each reaction whose table ran past the declared domain with
-  only zeros, the old and the new last energy (step 4 of the assembly);
+- `clipped_tails`: for each reaction whose table ran past the declared domain, the old
+  and the new last energy and the largest value dropped (step 4 of the assembly);
 - `source_conversion_report`: the conversion report of the source, whose losses would
   have blocked the reconstruction;
 - `points`, `stored_points`, `domain`, `context`, `options`, `resonance_partial_owners`,
-  `engine` (`kika-native-suite-8`; it names the reconstruction physics and changes
+  `engine` (`kika-native-suite-9`; it names the reconstruction physics and changes
   whenever a change of kernel, grid or publication alters a reconstructed value, so a
   cache keyed on it is invalidated exactly then), `source_sha256`.
 
@@ -1240,8 +1244,9 @@ After `write_pendf`, `EndfReconstruction.publication` holds the reload's `maxima
 `worst` per reaction and `field_limited`: per reaction, how many panels next to a root or a
 threshold were
 accepted at the field's limit, the largest ratio and absolute error there and its energy,
-and, for a sum, how many probes closed only within its parts' written rounding, with the
-largest gap. It is empty for most materials.
+for a sum, how many probes closed only within its parts' written rounding, with the
+largest gap, and how many probes at a repeated energy matched only its left value, with
+the first such energy and the largest difference from the written right value. It is empty for most materials.
 
 `report_document()` renders the same, with the tape's MF 1 and MF 2 flags, as a
 dictionary, text or an HTML page (`to_dict`, `to_text`, `to_html`, `save`; the

@@ -363,6 +363,22 @@ def _own_knots(curve,segments,positions):
     return positions[keep],count.astype(np.int64),nodes,read
 
 
+def _accept_written_jumps(points,ratio,reference,values,energies,left,options,record):
+    """At an energy the written TAB1 repeats, the reference may be its left value: a
+    one-sided limit kika keeps one ULP from that energy has no other place in the field."""
+    if not len(energies):return ratio
+    at=np.flatnonzero((ratio>1)&np.isin(points,energies))
+    if not len(at):return ratio
+    side=error_ratio(reference[at],left[np.searchsorted(energies,points[at])],options)*thermalFactor(points[at])
+    held=at[side<=1]
+    if not len(held):return ratio
+    ratio=ratio.copy();ratio[held]=side[side<=1]
+    record['jump_points']=record.get('jump_points',0)+len(held)
+    record.setdefault('jump_energy',float(points[held][0]))
+    record['jump_error']=max(record.get('jump_error',0.),float(np.max(np.abs(reference[held]-values[held]))))
+    return ratio
+
+
 def _own_knots_one(curve,s):
     original_x=curve._x
     x=np.unique(np.r_[s.low,original_x[np.searchsorted(original_x,s.low,'right'):np.searchsorted(original_x,s.high,'left')],s.high])
@@ -479,8 +495,9 @@ class SuiteReconstructionResult:
         fails), ``material_sum_discrepancies`` (the sums whose gap passes 1 % of the
         cross section and 1e-3 b: where, the stated and summed backgrounds, the
         cross section of the parts, the fraction and how many probes),
-        ``raised_thresholds`` and ``clipped_zero_tails`` (per reaction label, the
-        ``(old, new)`` first energy or end energy changed in the source),
+        ``raised_thresholds`` (per reaction label, the ``(old, new)`` first energy)
+        and ``clipped_tails`` (per reaction label, the ``(old, new)`` end energy and the
+        largest value dropped),
         ``source_sha256`` and ``normalized_sha256`` (fingerprints of the input),
         ``output_sha256`` (SHA-256 of the tables, in the order of *forms*: per
         reaction its ``container/label`` and a NUL byte, then per table its node
@@ -1048,7 +1065,7 @@ class SuiteReconstructionResult:
         entries=_entries(suite);chosen=self.label if label is None else label
         projected={r.ENDF_MT:key for key,r in entries.items() if r.ENDF_MT is not None}
         maxima={key:0. for key in self.forms}
-        checked={};covered=set()
+        checked={};covered=set();jumps={}
         worst={}
         for key,original in self.forms.items():
             target=key if key in entries else next((projected[mt] for mt,k in self._mt_keys.items() if k==key and mt in projected),None)
@@ -1065,6 +1082,11 @@ class SuiteReconstructionResult:
             curves=curvesOnDomains(form,[(s.low,s.high) for s in self._segments])
             if curves is None:raise ReconstructionConvergenceError('serialized region structure changed')
             checked[key]=curves
+            hosts=form.function1ds if isinstance(form,Regions1d) else [form]
+            hx=np.concatenate([np.asarray(c.xs,dtype=float) for c in hosts])
+            hy=np.concatenate([np.asarray(c.ys,dtype=float) for c in hosts])
+            repeated=np.diff(hx)==0
+            jumps[key]=(hx[1:][repeated],hy[:-1][repeated])
         if covered!=set(entries):raise ReconstructionConvergenceError('serialized reaction coverage changed')
         first=next(iter(self.forms.values()))
         originals=first.function1ds if isinstance(first,Regions1d) else [first]
@@ -1141,6 +1163,8 @@ class SuiteReconstructionResult:
                         xs,ys,crossing,other=crossings[key]
                         ratio=accept_field_limited(points,ratio,reference[key],values,xs,ys,crossing,
                                                    self.options,limited.setdefault(key,{}),other)
+                    ratio=_accept_written_jumps(points,ratio,reference[key],values,*jumps[key],self.options,
+                                                limited.setdefault(key,{}))
                     maximum=float(np.max(ratio))
                     if maximum>maxima[key]:
                         index=int(np.argmax(ratio))
@@ -1183,8 +1207,9 @@ class SuiteReconstructionResult:
         if any(not np.isfinite(v) for v in maxima.values()):raise ReconstructionConvergenceError(f'reloaded suite is not finite: {maxima}')
         limited={key:{**({'panels':len(v['panels']),'ratio':v['ratio'],'error':v['error'],'energy':v['energy']}
                           if v.get('panels') else {}),
-                      **{k:v[k] for k in ('closure_points','closure_gap','closure_energy') if k in v}}
-                 for key,v in limited.items() if v.get('panels') or 'closure_points' in v}
+                      **{k:v[k] for k in ('closure_points','closure_gap','closure_energy',
+                                          'jump_points','jump_energy','jump_error') if k in v}}
+                 for key,v in limited.items() if v.get('panels') or 'closure_points' in v or 'jump_points' in v}
         self._verification_cache['entry']=(signature,dict(maxima),dict(worst),limited)
         return self._accept(maxima,worst,limit,limited)
 
@@ -1248,7 +1273,7 @@ def _exact_physical_block(region,context,e,work_bytes):
 #: 7: the absolute tolerance is 1e-12 b by default.
 #: 8: the writer merges knots that round to one energy into it and the field
 #: energies just outside them.
-ENGINE_VERSION='kika-native-suite-8'
+ENGINE_VERSION='kika-native-suite-9'
 
 
 def _target_awr(suite,context):
@@ -1362,20 +1387,19 @@ def _raise_thresholds(curves,entries,graph,awr,suite=None):
     return changed
 
 
-def _clip_zero_tails(curves,declared):
-    """Zeros a table carries past the evaluated domain's end, dropped.
-
-    B-VIII.1 Pb-208 MT4 ends at EMAX = 30 MeV, then states 0 b at 30.00001 and 150 MeV:
-    the evaluation says nothing there, and its domain is MF1/451's. Only a tail that is
-    zero at every point above ``declared.max``, with ``declared.max`` itself a node, is
-    dropped; anything else stays and is refused as not covering the domain.
-    Returns ``{key: (old end, new end)}``."""
+def _clip_tails(curves,declared):
+    """What a table carries past the evaluated domain's (MF1/451's) end, dropped where that
+    end is a node, with a warning if nonzero: ``{key: (old end, new end, largest |value|)}``."""
     if declared is None or declared.unit!='eV':return {}
     top=float(declared.max);changed={}
     for key,cs in curves.items():
         if cs[-1].x[-1]<=top:continue
-        above=[y for c in cs for x,y in zip(c.x,c.y) if x>top]
-        if any(y!=0 for y in above) or not any(top in c.x for c in cs):continue
+        above=[abs(y) for c in cs for x,y in zip(c.x,c.y) if x>top]
+        if not any(top in c.x for c in cs):continue
+        if max(above)>0:
+            import warnings
+            warnings.warn(f'{key.label} runs past the evaluated domain, to {cs[-1].x[-1]:.9g} eV with up to '
+                          f'{max(above):.4g} b; it is cut at {top:.9g} eV',RuntimeWarning,stacklevel=3)
         kept=[]
         for c in cs:
             if c.x[0]>=top:continue
@@ -1384,7 +1408,7 @@ def _clip_zero_tails(curves,declared):
             law=c.law if isinstance(c.law,int) else tuple(c.law[:n-1])
             kept.append(BackgroundCurve(tuple(c.x[:n]),tuple(c.y[:n]),law))
         if not kept:continue
-        changed[key]=(float(cs[-1].x[-1]),top)
+        changed[key]=(float(cs[-1].x[-1]),top,float(max(above)))
         curves[key]=tuple(kept)
     return changed
 
@@ -1601,7 +1625,7 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
         physical_owners[18]=mt_keys[19]
     if 1 in mt_keys and mt_keys[1] not in graph:raise UnsupportedResonanceError('total must have an explicit additive model graph',category='total-without-graph')
     declared=chain[-1].projectileEnergyDomain
-    clipped=_clip_zero_tails(curves,declared)
+    clipped=_clip_tails(curves,declared)
     low=min(c.x[0] for cs in curves.values() for c in cs)
     high=max(c.x[-1] for cs in curves.values() for c in cs)
     if declared is not None:
@@ -2092,7 +2116,7 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
         source_sum_policy='derive-from-leaves',source_sum_discrepancies=source_worst,
         material_sum_discrepancies=MappingProxyType(material),level_matrix_checks=tuple(level_checks),
         raised_thresholds=MappingProxyType({key.label:v for key,v in raised.items()}),
-        clipped_zero_tails=MappingProxyType({key.label:v for key,v in clipped.items()}),
+        clipped_tails=MappingProxyType({key.label:v for key,v in clipped.items()}),
         source_conversion_report=deepcopy(suite.report),
         resonance_partial_owners=MappingProxyType(physical_owners),
         source_style=source_style,source_style_labels=tuple(suite.styles.labels),

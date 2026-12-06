@@ -203,7 +203,8 @@ def curvesOnDomains(form, domains: Sequence[Tuple[float, float]]) -> Optional[Li
     region by region gets them back here. Each ``(low, high)`` is cut out of
     the curve that spans it, from the **last** point at ``low`` to the
     **first** at ``high``: at a jump the region below keeps the left value and
-    the one above the right; a point shared without a jump goes to both.
+    the one above the right; a point shared without a jump goes to both. A
+    ``high`` at the table's end that starts no other domain keeps every point at it.
     Values are never touched; ``None`` when a domain edge is not a point of the
     table, so the caller's own check rejects it.
     """
@@ -211,13 +212,16 @@ def curvesOnDomains(form, domains: Sequence[Tuple[float, float]]) -> Optional[Li
     if len(have) == len(domains):
         return list(have)
     cut = []
+    lows = {low for low, _ in domains}
     for low, high in domains:
         host = next((c for c in have if c.domainMin <= low and high <= c.domainMax), None)
         if host is None:
             return None
         xs, ys = np.asarray(host.xs), np.asarray(host.ys)
         start = int(np.searchsorted(xs, low, side="right")) - 1
-        stop = int(np.searchsorted(xs, high, side="left"))
+        # At the table's own end, with no region above, a jump there is the closed end's value.
+        last = high == xs[-1] and high not in lows
+        stop = int(np.searchsorted(xs, high, side="right" if last else "left")) - last
         if start < 0 or stop >= xs.size or stop <= start or xs[start] != low or xs[stop] != high:
             return None
         cut.append(XYs1d(xs=xs[start:stop + 1].copy(), ys=ys[start:stop + 1].copy(),

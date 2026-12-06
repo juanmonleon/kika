@@ -943,36 +943,50 @@ def writeEndfTapes(suites, path, mats: Optional[Sequence[Optional[int]]] = None,
     return reports
 
 
-def _merge_rounded_knots(x, y, rounded):
+def _merge_rounded_knots(x, y, rounded, before=None, after=None):
     """A table at the energies of the ENDF field: knots that round to one energy become
     that energy and its field neighbours outside them, each resampled; a group holding a
-    real jump (a repeated energy) keeps its knots as they are."""
+    jump becomes that energy twice, with the values on either side of the jump. *before*
+    and *after* are the values the neighbouring curves hold at this curve's ends, if any."""
     import numpy as np
     from kika.algebra import evaluate
     from kika.processing.resonances.grid import field_neighbours
     group = np.r_[0, np.cumsum(np.diff(rounded) > 0)]
+    # One-sided limits are lone ULP pairs; runs of ULP steps close on a (continuous) threshold.
+    ulp = x[1:] == np.nextafter(x[:-1], np.inf)
+    lone = ~np.r_[False, ulp[:-1]] & ~np.r_[ulp[1:], False]
+    step = np.abs(np.diff(y)) > 1e-9 * np.maximum(np.abs(y[:-1]), np.abs(y[1:]))
+    pair = ((np.diff(x) == 0) | (ulp & lone & step)) & (np.diff(rounded) == 0)
     jump = np.zeros(group[-1]+1, dtype=bool)
-    jump[group[1:][np.diff(x) == 0]] = True
-    kept = jump[group]
+    jump[group[1:][pair]] = True
     first = np.r_[True, np.diff(group) > 0]
-    energies = [np.where(kept, x, rounded)[kept | first]]
     starts = np.flatnonzero(first)
     sizes = np.diff(np.r_[starts, len(x)])
     centres = rounded[starts]
-    for g in np.flatnonzero((sizes > 1) & ~jump):
+    energies = [centres[~jump]]
+    for g in np.flatnonzero((sizes > 1) & ~jump | (sizes > 2) & jump):
         low = field_neighbours(x[starts[g]])[0]
         high = field_neighbours(x[starts[g]+sizes[g]-1])[1]
         if low < centres[g] and (g == 0 or centres[g-1] < low):
             energies.append([low])
         if high > centres[g] and (g+1 == len(centres) or high < centres[g+1]):
             energies.append([high])
-    out = np.sort(np.concatenate(energies), kind='stable')
-    values = np.asarray(evaluate(x, y, 2, out))
-    if kept.any():
-        # Knots of a jump keep their own values, in their order.
-        at = np.flatnonzero(np.isin(out, x[kept]))
-        values[at] = y[kept]
-    return out, values
+    others = np.concatenate(energies)
+    at = np.flatnonzero(pair & jump[group[1:]])
+    sides = np.column_stack([y[at], y[at+1]])
+    keep = np.ones(sides.shape, dtype=bool)
+    # A neighbour already holding the outer value would make the energy appear three times.
+    for index, side, shared in ((0, 0, before), (len(x)-2, 1, after)):
+        hit = at == index
+        if shared is not None and hit.any():
+            # Regions evaluated apart can differ in the last bits at a shared end.
+            if abs(sides[hit, side][0] - shared) > 1e-9 * max(abs(sides[hit, side][0]), abs(shared)):
+                raise ValueError(f'a jump at {x[index]} eV holds a value no neighbouring curve shares')
+            keep[hit, side] = False
+    out = np.r_[np.repeat(rounded[at], 2)[keep.ravel()], others]
+    values = np.r_[sides.ravel()[keep.ravel()], evaluate(x, y, 2, others)]
+    order = np.argsort(out, kind='stable')
+    return out[order], values[order]
 
 
 def _resample_reconstructed_endf(suite, label):
@@ -998,7 +1012,8 @@ def _resample_reconstructed_endf(suite, label):
         if form is None:
             continue
         curves = form.function1ds if isinstance(form, Regions1d) else [form]
-        for curve in curves:
+        ends = [(c.xs[0], c.ys[0], c.xs[-1], c.ys[-1]) for c in curves]
+        for k, curve in enumerate(curves):
             x = np.asarray(curve.xs)
             rounded = round_to_precise_endf_field(x)
             if rounded[0] != x[0] or rounded[-1] != x[-1]:
@@ -1013,7 +1028,9 @@ def _resample_reconstructed_endf(suite, label):
                 curve.ys = np.asarray(evaluate(x, curve.ys, 2, rounded))
                 curve.xs = rounded
                 continue
-            curve.xs, curve.ys = _merge_rounded_knots(x, np.asarray(curve.ys), rounded)
+            before = ends[k-1][3] if k and ends[k-1][2] == x[0] else None
+            after = ends[k+1][1] if k+1 < len(ends) and ends[k+1][0] == x[-1] else None
+            curve.xs, curve.ys = _merge_rounded_knots(x, np.asarray(curve.ys), rounded, before, after)
     return output
 
 

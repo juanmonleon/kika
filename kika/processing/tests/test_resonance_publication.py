@@ -7,7 +7,7 @@ from kika.endf.model_adapter import decodeReactionSuite, decodeMF2MT151
 from kika.endf.classes.mf2.mf2mt151 import (
     MF2MT151,Isotope,EnergyRange,ResolvedResonanceRange,LValueBlock,Resonance)
 from kika.endf.writers.assemble import writeReconstructedEndfTape
-from kika.processing.resonances import attach_reconstruction, ReconstructionConvergenceError
+from kika.processing.resonances import attach_reconstruction, ReconstructionConvergenceError, ReactionKey
 from test_resonance_suite import suite_model,run
 
 
@@ -73,3 +73,45 @@ def test_source_edited_after_attachment_cannot_be_published(tmp_path):
     with pytest.raises(ValueError,match='source changed'):
         writeReconstructedEndfTape(suite,result,target)
     assert not target.exists()
+
+
+@pytest.mark.parametrize('case',['closed_end','vanishing_panel'])
+def test_a_jump_one_ulp_from_a_knot_is_written_as_a_repeated_energy(tmp_path,case):
+    import numpy as np
+    from kika.nuclear_data.model import XYs1d,Regions1d
+    from kika.nuclear_data.model.enums import Interpolation
+    from test_resonance_tabulation import AXES
+    suite=writable_suite()
+    if case=='closed_end':
+        # A histogram whose last value differs from the one before: a jump at the domain's end.
+        form=XYs1d([10.,500.,1000.],[.5,.5,.8],interpolation=Interpolation.flat,axes=AXES,label='eval')
+        at,sides=1000.,[.5,.8]
+    else:
+        # A log-log panel to zero is zero just after its first knot.
+        form=Regions1d([XYs1d([10.,500.],[.5,.5],axes=AXES),
+                        XYs1d([500.,1000.],[.5,0.],interpolation=Interpolation.loglog,axes=AXES)],label='eval')
+        at,sides=500.,[.5,0.]
+    suite.reactions['extra'].crossSection['eval']=form
+    result=run(suite);attach_reconstruction(suite,result)
+    target=tmp_path/'jump.endf'
+    assert writeReconstructedEndfTape(suite,result,target).isClean
+    back,report=decodeReactionSuite(read_endf(str(target)))
+    table=back.reactionByENDF_MT(16).crossSection['eval']
+    x=np.concatenate([c.xs for c in getattr(table,'function1ds',[table])])
+    y=np.concatenate([c.ys for c in getattr(table,'function1ds',[table])])
+    np.testing.assert_array_equal(y[x==at][-2:],sides)
+    assert np.count_nonzero(x==at)==2
+    held=result.last_field_limited.get(ReactionKey('reactions','extra'),{})
+    assert (held.get('jump_energy'),held.get('jump_points',0)>0)==((at,True) if case=='vanishing_panel' else (None,False))
+    assert held.get('jump_error',0.)==(.5 if case=='vanishing_panel' else 0.)
+
+
+def test_a_value_matching_neither_side_of_a_written_jump_still_fails():
+    import numpy as np
+    from kika.processing.resonances.suite import _accept_written_jumps
+    from kika.processing.resonances import ReconstructionOptions
+    points=np.array([400.,500.]);ratio=np.array([.1,50.]);record={}
+    out=_accept_written_jumps(points,ratio,np.array([1.,.7]),np.array([1.,0.]),np.array([500.]),np.array([.5]),
+                              ReconstructionOptions(),record)
+    np.testing.assert_array_equal(out,ratio)
+    assert record=={}
