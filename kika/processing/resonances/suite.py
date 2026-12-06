@@ -1239,7 +1239,9 @@ class SuiteReconstructionResult:
         largest absolute error (b) with its energy (eV). ``closure_points``,
         ``closure_gap`` and ``closure_energy``, for a sum: how many probes it closed
         only within the rounding of its written parts, the largest gap (b) and
-        its energy (eV). Empty when none.
+        its energy (eV). ``jump_points``, ``jump_energy`` and ``jump_error``: how many
+        probes matched the left value at an energy the written table repeats, that
+        energy (eV) and the largest jump there (b). Empty when none.
         """
         last=self._verification_cache.get('last')
         return {} if last is None else {k:dict(v) for k,v in last[2].items()}

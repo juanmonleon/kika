@@ -58,7 +58,7 @@ STAGE_TITLES = {
 }
 #: Which of the reconstruction report's checks belong to which stage. Its PENDF
 #: check is not used: the files written are checked under "Files written".
-_RECON_STAGE = {"read": ("conversion", "parameters"),
+_RECON_STAGE = {"read": ("conversion", "parameters", "tables"),
                 "reconstruct": ("tabulation", "source_sums", "negatives", "grid", "integrals")}
 
 _FORMAT_NAMES = {"ace": "ACE", "hdf5": "OpenMC HDF5", "pendf": "PENDF", "gnds": "GNDS"}

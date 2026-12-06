@@ -1256,13 +1256,14 @@ meaning of each level printed under it:
 
 | Check | What it compares | Should worry the user when |
 |---|---|---|
-| `tabulation` | the tables against the reference at four interior points per panel | `failed` (the run normally raises before) |
-| `pendf` | the reloaded PENDF against the reference, at every node and four interior points | `failed` (the file is then not kept); `not run` without `write_pendf` |
+| `tabulation` | the tables against the reference at four interior points per panel | `failed` (the run normally raises before); `note` lists the panels accepted at the ENDF field's limit |
+| `pendf` | the reloaded PENDF against the reference, at every node and four interior points | `failed` (the file is then not kept); `not run` without `write_pendf`; `note` lists `field_limited` (panels, sum closures, jumps) |
 | `source_sums` | each sum the evaluation stores against the sum of its parts | `warning`: the evaluation is inconsistent, and the reconstructed sum differs from the one it prints |
 | `negatives` | the sign of every value | `warning`: negative values kept as computed |
 | `grid` | ascending energies; a repeated energy only at a real jump | `note` for a jump of the evaluation's own MF 3 away from a range boundary; `failed` for decreasing energies |
 | `integrals` | $\int\sigma\,dE$ of each table against an accurate estimate of the reference's | `note` when the absolute tolerance dominates a small reaction |
 | `parameters` | the adjustments preparation made (a width negative by rounding, a block's own AWRI) | `note`, each adjustment listed |
+| `tables` | the MF 3 tables as stated: `raised_thresholds` and `clipped_tails` | `note` for a raised threshold or a tail of zeros cut; `warning` for a nonzero tail cut past EMAX |
 | `conversion` | what reading the file lost or approximated in MF 2 and MF 3 | `warning`: the result may not reflect the evaluation there |
 
 It then lists the findings, what was done, the resonance ranges (LRU, LRF, NRO, NAPS and

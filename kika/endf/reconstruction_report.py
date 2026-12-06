@@ -207,6 +207,15 @@ def build(rec) -> dict:
             acc[0] += float(dE.get("reference_estimate", 0.))
             acc[1] += float(dE.get("absolute_difference_estimate", 0.))
 
+    tabulation_limited = {}
+    for check in report.get("regions", ()):
+        for key, r in (check.get("field_limited") or {}).items():
+            m = tabulation_limited.setdefault(key, dict(panels=0, ratio=0., error=-1., energy=None))
+            m["panels"] += r["panels"]
+            m["ratio"] = max(m["ratio"], r["ratio"])
+            if r["error"] > m["error"]:
+                m["error"], m["energy"] = r["error"], r["energy"]
+
     pub = getattr(rec, "publication", None) or None
     pub_maxima, pub_worst_at = ((pub.get("maxima") or {}), (pub.get("worst") or {})) if pub else ({}, {})
 
@@ -270,7 +279,17 @@ def build(rec) -> dict:
                        at_eV=_num(pub_worst_at.get(key, (None,))[0]),
                        reference_b=_num(pub_worst_at.get(key, (None, None))[1]),
                        serialized_b=_num(pub_worst_at.get(key, (None, None, None))[2]))
-                  for key, value in sorted(pub_maxima.items(), key=lambda kv: key_mt.get(kv[0], 10**9))])
+                  for key, value in sorted(pub_maxima.items(), key=lambda kv: key_mt.get(kv[0], 10**9))],
+            field_limited=_limited_rows(pub.get("field_limited") or {}, key_mt, name))
+
+    by_label = {getattr(key, "label", None): key for key in key_mt}
+    who = lambda label: dict(mt=key_mt.get(by_label.get(label)),
+                             name=name(by_label[label]) if label in by_label else str(label))
+    adjustments = dict(
+        raised_thresholds=[dict(who(label), old_eV=float(old), new_eV=float(new))
+                           for label, (old, new) in (report.get("raised_thresholds") or {}).items()],
+        clipped_tails=[dict(who(label), old_end_eV=float(old), new_end_eV=float(new), largest_b=float(largest))
+                       for label, (old, new, largest) in (report.get("clipped_tails") or {}).items()])
 
     conversion = report.get("source_conversion_report")
     notes = dict(
@@ -327,10 +346,12 @@ def build(rec) -> dict:
                           global_error_bound=bool(report.get("global_error_bound")),
                           tabulation={name(k): float(v) for k, v in per_key_verification.items()},
                           tabulation_rows=tabulation_rows,
+                          tabulation_field_limited=_limited_rows(tabulation_limited, key_mt, name),
                           level_matrix=[dict(c, domain=[_num(v) for v in c["domain"]])
                                         for c in report.get("level_matrix_checks") or ()],
                           publication=publication),
         summary=summary,
+        adjustments=adjustments,
         notes=notes,
         timings_s={k: float(v) for k, v in (rec.timings or {}).items()},
         fingerprints=dict(source_model_sha256=report.get("source_sha256"),
@@ -368,6 +389,9 @@ CHECKS = (
           "copied unchanged. This is a test at sample points, not a mathematical bound between them.",
           {PASS: "Every difference is within the tolerance. The grid aims at half of it, so the other "
                  "half is left for rounding the values when a file is written.",
+           NOTE: "Every difference is within the tolerance except in intervals next to a root or a threshold "
+                 "that are too narrow for the 11-character ENDF field to hold an energy inside them, so no "
+                 "point can be added there; each case is listed.",
            FAIL: "Somewhere the table differs from the reference by more than the tolerance. The tables "
                  "should not be used; kika normally stops with an error rather than reach this."}),
     Check("pendf", "The written PENDF reproduces the reference",
@@ -375,6 +399,11 @@ CHECKS = (
           "reference at every grid energy and at four points inside each interval. This covers what "
           "writing adds: the rounding of every number to the 11-character fields of ENDF-6.",
           {PASS: "The file, as written, is within the tolerance everywhere checked.",
+           NOTE: "The file is within the tolerance except where the 11-character ENDF field cannot do "
+                 "better: an interval next to a root or a threshold with no field energy inside, a total "
+                 "that equals its written parts only within their rounding, or a jump, which the file "
+                 "writes as the same energy twice so that a check there may match the value on its left. "
+                 "Only these cases are accepted, and each is listed.",
            FAIL: "The file is not within the tolerance; it is not kept (the destination is only "
                  "replaced when this check passes).",
            SKIP: "No PENDF was written in this run; only the tables were produced."}),
@@ -419,6 +448,17 @@ CHECKS = (
           {PASS: "No adjustment was needed.",
            NOTE: "Some parameters were adjusted within rounding, or a block uses its own declared mass "
                  "ratio; each case is listed. None changes the cross section beyond the file's precision."}),
+    Check("tables", "Cross-section tables used as stated",
+          "The evaluation's tables (MF3) are used as stated, with two exceptions. A reaction whose table "
+          "opens below its kinematic threshold, -Q(A+1)/A, has its first energy raised to the threshold "
+          "rounded to seven figures; the values are kept. A table that runs past the end of the evaluated "
+          "domain (EMAX in MF1) is cut at that end, when the table has a point there.",
+          {PASS: "Every table is used as stated.",
+           NOTE: "A threshold below the kinematic one was raised to it, or a tail of zeros past the domain's "
+                 "end was cut; each case is listed. The values are kept: only where a reaction opens moves, "
+                 "and a move larger than the rounding of the stated energy is pointed out.",
+           WARN: "A table that is not zero past the end of the evaluated domain was cut there. The output "
+                 "does not hold that part of the evaluation; each case is listed."}),
     Check("conversion", "The evaluation was read completely",
           "Reading the ENDF file into kika's data model declares anything it cannot represent exactly. "
           "Only the resonance parameters (MF2) and the tabulated cross sections (MF3) matter here.",
@@ -481,22 +521,27 @@ def evaluate_checks(d) -> list:
         out.append(dict(id=cid, title=_CHECK[cid].title, status=status, result=result, items=list(items)))
 
     tab = s["worst_tabulation"]
+    limited = _limited_items(d["verification"].get("tabulation_field_limited") or ())
     if tab is None:
         add("tabulation", PASS, "Every table is the evaluation's own, copied unchanged.")
     else:
-        add("tabulation", PASS if tab["max_ratio"] <= 1 else FAIL,
+        add("tabulation", FAIL if tab["max_ratio"] > 1 else NOTE if limited else PASS,
             f"{len(d['reactions'])} reactions; worst difference {_pct(tab['max_ratio'])} of the tolerance "
-            f"({_who(tab)} at {_energy(tab['at_eV'])}).")
+            f"({_who(tab)} at {_energy(tab['at_eV'])})" + (
+                f"; {len(limited)} case(s) at the limit of the ENDF field." if limited else "."), limited)
 
     pub = s["worst_publication"]
-    if d["verification"]["publication"] is None:
+    publication = d["verification"]["publication"]
+    limited = _limited_items((publication or {}).get("field_limited") or ())
+    tail = f"; {len(limited)} case(s) at the limit of the ENDF field." if limited else "."
+    if publication is None:
         add("pendf", SKIP, "No PENDF written in this run (tables only).")
     elif pub is None:
-        add("pendf", PASS, f"{s['pendf']} read back; identical to the reference.")
+        add("pendf", NOTE if limited else PASS, f"{s['pendf']} read back; identical to the reference" + tail, limited)
     else:
-        add("pendf", PASS if pub["max_ratio"] <= 1 else FAIL,
+        add("pendf", FAIL if pub["max_ratio"] > 1 else NOTE if limited else PASS,
             f"{s['pendf']} read back; worst difference {_pct(pub['max_ratio'])} of the tolerance "
-            f"({_who(pub)} at {_energy(pub['at_eV'])}).")
+            f"({_who(pub)} at {_energy(pub['at_eV'])})" + tail, limited)
 
     disc = d["sums"]["source_discrepancies"]
     if not disc:
@@ -564,6 +609,25 @@ def evaluate_checks(d) -> list:
         f"{len(adjusted)} adjustment(s) within rounding." if adjusted else "Used exactly as stated in the file.",
         adjusted)
 
+    adjusted = d.get("adjustments") or {}
+    raised = [(r, (r["new_eV"] - r["old_eV"]) / r["new_eV"]) for r in adjusted.get("raised_thresholds", ())]
+    clipped = adjusted.get("clipped_tails", ())
+    items = ([f"{_who(r)}: opens at {r['old_eV']:.9g} eV, {_g(r['new_eV'] - r['old_eV'])} eV below its kinematic "
+              f"threshold of {r['new_eV']:.9g} eV" + ("; more than the rounding of the stated energy" if move > 1e-5
+                                                      else "")
+              + ". The table now opens at the threshold; the values are kept." for r, move in raised]
+             + [f"{_who(r)}: runs to {_energy(r['old_end_eV'])}, past the end of the evaluated domain at "
+                f"{_energy(r['new_end_eV'])}; the part above is dropped"
+                + (" (zeros only)." if r["largest_b"] == 0 else f", with values up to {_b(r['largest_b'])}.")
+                for r in clipped])
+    if not items:
+        add("tables", PASS, "Every table used as stated.")
+    else:
+        add("tables", WARN if any(r["largest_b"] > 0 for r in clipped) else NOTE,
+            ", ".join(part for part in (f"{len(raised)} threshold(s) raised" if raised else "",
+                                        f"{len(clipped)} table(s) cut at the domain's end" if clipped else "")
+                      if part) + ".", items)
+
     relevant, other = _conversion_scope(d)
     serious = [x for x in relevant if x[0] in ("losses", "unsupported")]
     tail = (f" {len(other)} message(s) about other parts of the file, not used here, are listed under the "
@@ -577,6 +641,38 @@ def evaluate_checks(d) -> list:
     else:
         add("conversion", PASS, "Resonance parameters and cross sections read without loss." + tail)
     return out
+
+
+def _limited_rows(records, key_mt, name):
+    """The probes a verification accepted at the ENDF field's limit, one row per reaction."""
+    rows = [dict(mt=key_mt.get(key), name=name(key),
+                 panels=int(r.get("panels", 0)), max_ratio=_num(r.get("ratio")),
+                 error_b=_num(r.get("error")), at_eV=_num(r.get("energy")),
+                 closure_points=int(r.get("closure_points", 0)), closure_gap_b=_num(r.get("closure_gap")),
+                 closure_at_eV=_num(r.get("closure_energy")),
+                 jump_points=int(r.get("jump_points", 0)), jump_error_b=_num(r.get("jump_error")),
+                 jump_at_eV=_num(r.get("jump_energy")))
+            for key, r in records.items()]
+    return sorted(rows, key=lambda r: (r["mt"] is None, r["mt"] or 0, r["name"]))
+
+
+def _limited_items(rows):
+    items = []
+    for r in rows:
+        if r["panels"]:
+            items.append(f"{_who(r)}: {r['panels']} interval(s) next to a root or a threshold, too narrow for the "
+                         f"11-character ENDF field to hold an energy inside, differ from the reference by up to "
+                         f"{r['max_ratio']:.1f}× the tolerance ({_b(r['error_b'])} at {_energy(r['at_eV'])}). "
+                         "Only such intervals are accepted over the tolerance.")
+        if r["closure_points"]:
+            items.append(f"{_who(r)}: at {r['closure_points']} checked energies this total equals the sum of its "
+                         f"written parts only within their rounding (largest gap {_b(r['closure_gap_b'])} at "
+                         f"{_energy(r['closure_at_eV'])}).")
+        if r["jump_points"]:
+            items.append(f"{_who(r)}: the cross section jumps at {_energy(r['jump_at_eV'])}, by up to "
+                         f"{_b(r['jump_error_b'])}; the file writes the jump as the same energy twice, and "
+                         f"{r['jump_points']} check(s) at that energy match the value on its left.")
+    return items
 
 
 def _material_text(x):

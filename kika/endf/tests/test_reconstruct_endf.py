@@ -216,6 +216,31 @@ def test_each_check_flags_what_it_should(reconstruction):
     assert _with(d, notes__losses=["MF2/151: a width was dropped"])["conversion"]["status"] == "warning"
 
 
+def test_adjusted_tables_and_the_field_limits_are_listed(reconstruction):
+    rec, _ = reconstruction
+    d = rec.report_document().to_dict()
+    assert set(d["adjustments"]) == {"raised_thresholds", "clipped_tails"}
+    rounding = [dict(mt=16, name="MT16", old_eV=1.1e7 - 10., new_eV=1.1e7)]
+    noted = _with(d, adjustments__raised_thresholds=rounding)["tables"]
+    assert noted["status"] == "note" and "MT16" in noted["items"][0]
+    moved = _with(d, adjustments__raised_thresholds=[dict(rounding[0], old_eV=1.0e7)])["tables"]
+    assert moved["status"] == "note" and "more than the rounding" in moved["items"][0]
+    tail = [dict(mt=102, name="MT102", old_end_eV=2.1e7, new_end_eV=2e7, largest_b=8.1571e-6)]
+    assert _with(d, adjustments__clipped_tails=tail)["tables"]["status"] == "warning"
+    assert _with(d, adjustments__clipped_tails=[dict(tail[0], largest_b=0.)])["tables"]["status"] == "note"
+
+    jump = dict(mt=102, name="MT102", panels=0, max_ratio=None, error_b=None, at_eV=None, closure_points=0,
+                closure_gap_b=None, closure_at_eV=None, jump_points=3, jump_error_b=3.7296e-4, jump_at_eV=3e7)
+    publication = dict(path="x.pendf", file="x.pendf", mat=2631, reloaded_and_verified=True, rows=[],
+                       field_limited=[jump])
+    pendf = _with(d, verification__publication=publication, summary__pendf="x.pendf")["pendf"]
+    assert pendf["status"] == "note" and "30 MeV" in pendf["items"][0] and "same energy twice" in pendf["items"][0]
+    clean = dict(publication, field_limited=[])
+    assert _with(d, verification__publication=clean, summary__pendf="x.pendf")["pendf"]["status"] == "passed"
+    panel = dict(jump, jump_points=0, panels=2, max_ratio=3.0, error_b=5e-10, at_eV=1e6)
+    assert _with(d, verification__tabulation_field_limited=[panel])["tabulation"]["status"] == "note"
+
+
 def test_charged_particle_level_mts_have_names():
     from kika.endf.reconstruction_report import reaction_name
     assert [reaction_name(mt) for mt in (600, 601, 649, 800, 849, 750)] == [
