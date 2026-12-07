@@ -33,6 +33,13 @@
 
 ### Changed results
 
+- Unresolved-resonance probability tables are drawn on ladders eight times PURR's: resonances
+  per ladder, margins and the reach of each resonance (`31.83 Γ + max(31.83 Γ, 20 Δ)` before).
+  PURR's reach cuts a fixed share of the Lorentzian tails, which biased the self-shielding
+  factors: against a reach sixteen times PURR's, with the same random numbers, ENDF/B-VIII.1
+  Xe-135 capture at 190 eV and 10 b was 5.4e-3 low and Gd-157 capture at 307 eV 3.7e-3 low;
+  eight times leaves 6.3(3.2)e-4 and 0.4(1.7)e-4. The tables take 3.3 to 4.4 times as long
+  (ENDF/B-VIII.1 U-235: 30.5 s to 135.4 s at one temperature).
 - LSSF=0 probability tables are scaled, row by row, to the exact dilute average of the
   parameters plus the MF3 background, and each band's total moves by what its partials moved.
   Their mean was the ladders' sample mean: in ENDF/B-VIII.1 and JEFF-4.0 tables it was off the

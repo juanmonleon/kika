@@ -11,15 +11,15 @@ partial cross sections. The procedure is NJOY PURR's (``purr.f90``,
 ``unrest``/``ladr2``), with its choices kept where they are choices:
 
 - a ladder is abstract: its span is ``0.9 nermax`` times the smallest mean
-  spacing (``nermax = 1000``), the 10 000 sample energies avoid 300 mean
-  spacings at each end, and every spin sequence is drawn over the whole span;
-  where a resonance reaches further than those 300 spacings (high
-  temperatures), the margins and the ladder grow to cover it;
+  spacing, the 10 000 sample energies avoid ``navoid`` mean spacings at each
+  end, and every spin sequence is drawn over the whole span; where a resonance
+  reaches further than those margins (high temperatures), the margins and the
+  ladder grow to cover it;
 - at least the 64 ladders OpenMC's ``make_ace`` asks PURR for (``20 64``),
   shared by every temperature so that the tables of different temperatures
   are correlated as PURR's are, and more where those leave the table's error
   above 5e-3 (see below);
-- a resonance contributes within ``31.83 Γ + max(31.83 Γ, 20 Δ)`` of its
+- a resonance contributes within a reach of ``a Γ + max(a Γ, b Δ)`` of its
   energy, Δ the Doppler width;
 - ladders are not rescaled one by one (PURR's default ``nmode = 0``; the
   per-ladder rescaling of ``nmode = 1`` divides by a ladder's mean resonance
@@ -32,8 +32,12 @@ partial cross sections. The procedure is NJOY PURR's (``purr.f90``,
   dilute average (below);
 - the competition flags follow PURR's rule (``purr.f90:1159-1190``).
 
-Choices not kept. PURR draws a width from a table of 20 slice means of the
-chi-square with nu rounded to an integer, and never samples the capture width;
+Choices not kept. PURR's ladder has ``nermax = 1000``, ``navoid = 300``,
+``a = 31.83`` and ``b = 20``; that reach cuts enough of the Lorentzian tails to
+bias the self-shielding factors by up to 5e-3 (ENDF/B-VIII.1 Xe-135 capture at
+190 eV and 10 b), and kika's four are eight times PURR's, which leaves less than
+1e-3 in the materials measured. PURR draws a width from a table of 20 slice means
+of the chi-square with nu rounded to an integer, and never samples the capture width;
 kika draws from the chi-square itself with real nu (see the note below), the
 capture width too when its nu is positive. A kika ladder keeps the resonances up
 to one spacing past its end, and its end margins grow with the Doppler reach.
@@ -82,12 +86,12 @@ import numpy as np
 
 __all__ = ["ProbabilityTableOptions", "probabilityTables", "competitionFlags", "bandBounds"]
 
-#: PURR's constants (``purr.f90``): resonances per ladder, resonances kept
-#: clear of each end, and the reach of a resonance in widths and Doppler widths.
-NERMAX = 1000
-NAVOID = 300
-REACH_WIDTHS = 31.83
-REACH_DOPPLER = 20.0
+#: Eight times PURR's constants (``purr.f90``): resonances per ladder, resonances
+#: kept clear of each end, and the reach of a resonance in widths and Doppler widths.
+NERMAX = 8 * 1000
+NAVOID = 8 * 300
+REACH_WIDTHS = 8 * 31.83
+REACH_DOPPLER = 8 * 20.0
 
 #: Widths are drawn from the exact chi-square (Porter-Thomas), not from
 #: PURR's ``ladr2`` table of 20 slice means: those keep the mean width but
@@ -318,14 +322,14 @@ def _ladder(rng, seq, elow, ehigh):
 def _ladderSpan(sequences, doppler):
     """The ladder ``(elow, ehigh)`` and the span ``(emin, emax)`` it is sampled in.
 
-    PURR keeps the samples NAVOID mean spacings from the ladder's ends. A
+    The samples keep NAVOID mean spacings from the ladder's ends, as PURR's. A
     reach longer than that sees resonances on one side only, and the 1/x
     interference term of the elastic sums to a spurious tilt (U-235 at 25 keV:
     the Doppler reach is 1.7x the margin at 294 K and 3.1x at 1200 K, where the
     elastic f moved 4.5 jackknife sigma). The margins here cover the
     reach of a mean resonance at ``doppler``, the hottest temperature's, and
-    the ladder grows by as much, keeping PURR's sampled span; where the margin
-    already covers it the span is PURR's. A table therefore depends on the
+    the ladder grows by as much, keeping the sampled span; where the margin
+    already covers it the ladder does not grow. A table therefore depends on the
     hottest temperature asked with it, statistically only, as the ladders
     shared by all temperatures already do.
     """
@@ -338,7 +342,7 @@ def _ladderSpan(sequences, doppler):
     ehigh = elow + 0.9 * NERMAX * dmin + 2.0 * (avoid - NAVOID / density)
     emin, emax = elow + avoid, ehigh - avoid
     if emax <= emin:
-        raise ValueError("the ladder is too short for PURR's resonance-avoidance margins")
+        raise ValueError("the ladder is too short for its resonance-avoidance margins")
     return elow, ehigh, emin, emax
 
 

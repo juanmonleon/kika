@@ -120,7 +120,7 @@ tables need them even where MF 3 already holds the average.
 ### Ladders
 
 A ladder is abstract: it starts at $E_\text{low} = 10$ eV and spans
-$0.9\,n_\text{max}\,D_\text{min}$, with $n_\text{max} = 1000$ and $D_\text{min}$ the
+$0.9\,n_\text{max}\,D_\text{min}$, with $n_\text{max} = 8000$ and $D_\text{min}$ the
 smallest spacing of the sectors at $E$. Every sector draws its own sequence over the whole
 span. The first resonance of a sector is at $E_\text{low} + D\sqrt{4/\pi}\,u$ and each
 next one a Wigner spacing further,
@@ -144,12 +144,12 @@ competitive width enters $\Gamma$ only. A resonance with $\Gamma = 0$ is dropped
 ### Cross-sections at the sample energies
 
 $N = 10\,000$ sample energies are drawn uniformly over the span less a margin at each
-end, so that no sample sees the edge of a ladder. The margin is PURR's $300/\rho$, with
+end, so that no sample sees the edge of a ladder. The margin is $2400/\rho$, with
 $\rho = \sum 1/D$ the total level density, or the reach below of a resonance of the
 largest mean total width at the hottest temperature, if that is longer; the ladder then
-grows by as much, so the sampled span stays PURR's. With the Doppler width $\Delta = \sqrt{4 k_B T E/A}$ (at the table energy $E$),
+grows by as much, so the sampled span stays the same. With the Doppler width $\Delta = \sqrt{4 k_B T E/A}$ (at the table energy $E$),
 each resonance $r$ of a sector adds, at every sample within
-$31.83\,\Gamma_r + \max(31.83\,\Gamma_r, 20\,\Delta)$ of $E_r$,
+$254.64\,\Gamma_r + \max(254.64\,\Gamma_r, 160\,\Delta)$ of $E_r$,
 
 $$
 \begin{aligned}
@@ -288,9 +288,9 @@ to one drawn with $n$ ladders.
 
 ## Conventions and choices
 
-- **PURR's procedure, kika's random numbers.** The ladder span, sample count, reach of a
-  resonance, band spacing, competition rule and energy grid are PURR's; the departures
-  are listed below. The random numbers are NumPy's, seeded per
+- **PURR's procedure, kika's random numbers.** The sample count, band spacing,
+  competition rule and energy grid are PURR's, and the ladder span, margins and reach of a
+  resonance are eight times PURR's; the departures are listed below. The random numbers are NumPy's, seeded per
   energy by `(seed, energy index)`, so the tables agree with PURR's statistically, band
   by band, and not bit for bit; they do not depend on how the energies are split among
   processes.
@@ -307,6 +307,18 @@ to one drawn with $n$ ladders.
   by the mean of all samples, so the table carries no magnitude. The magnitude comes from
   the smooth cross-section the transport code already has, and a table computed with
   slightly different parameters cannot shift the dilute average.
+- **A ladder eight times PURR's.** PURR's ladder holds 1 000 resonances per sector, keeps
+  the samples 300 mean spacings from its ends and lets a resonance reach
+  $31.83\,\Gamma_r + \max(31.83\,\Gamma_r, 20\,\Delta)$. A Lorentzian line loses a fixed
+  share of its area beyond any reach, so the cut biases the tables, not only their noise.
+  Against a reach sixteen times PURR's, with the same random numbers (64 ladders, 293.6 K,
+  ENDF/B-VIII.1), PURR's reach leaves the self-shielding factor of Xe-135 capture at 190 eV
+  and 10 b 5.4(0.3)e-3 low and Gd-157 capture at 307 eV 3.7(0.2)e-3 low, the order of the
+  tables' $5\cdot10^{-3}$ error target, which does not include it. Four times leaves 1.5e-3
+  and 5e-4, eight times 6(3)e-4 and 0.4(1.7)e-4; Pu-239 and U-235 stay within 1.1e-3 with
+  PURR's reach. Longer margins alone change nothing. A table takes 3.3 to 4.4 times as long
+  (U-235: 30.5 s to 135.4 s at one temperature, one process). NJOY and FRENDY keep PURR's
+  reach, so kika's factors differ from theirs by this bias.
 - **LSSF=0 tables are scaled to the exact dilute average.** A table that holds cross-sections
   passes its mean to the transport code as the dilute cross-section. kika scales each partial
   row to the dilute average of {doc}`unresolved-resonances` at that energy plus its MF 3
@@ -468,7 +480,10 @@ bands is the Bondarenko factor {eq}`eq-probability-tables-bondarenko`. kika's ta
 bands, the default target, at 294 K) were compared with those of the OpenMC library of
 ENDF/B-VIII.1, processed by NJOY 2016.78 PURR (the version openmc.org states for the
 library),
-at every energy of the grid (measured 2026-10-17, one process). The grid and the competition flags are
+at every energy of the grid (measured 2026-10-17, one process, with kika's ladder at
+PURR's size, up to commit 9cc1fb9e; the ladder eight times longer moves kika's factors by
+the reach bias of the conventions, up to $5\cdot10^{-3}$, and this comparison has not been
+repeated). The grid and the competition flags are
 identical to the official file's: U-235 (19 energies, flags (4, 0)), U-238 (31, (4, 0)),
 Pu-239 (51, (51, −1)). The largest $\lvert f_\text{kika}/f_\text{PURR} - 1\rvert$ over the
 energies, at $\sigma_0$ = 1, 10 and 100 b:
@@ -492,7 +507,8 @@ barns with the smooth cross-sections of the official file. The time for U-235 at
 temperature, both codes in one process on the same machine (measured 2026-10-20, with
 the machine otherwise loaded), is 41 s for kika with the AVX2 kernel against 121 s for
 NJOY 2016.78 PURR (Linux build, 20 bands, 64 ladders), unchanged by kika's target (all
-19 energies stop at 64 ladders). On the baseline instruction set kika takes about 2.5
+19 energies stop at 64 ladders; with the ladder eight times longer, 4.4 times as long).
+On the baseline instruction set kika takes about 2.5
 times as long as with AVX2 (71.6 s against 28.7 s, measured 2026-10-17).
 
 ## Diagnostics
