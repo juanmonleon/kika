@@ -33,6 +33,16 @@
 
 ### Changed results
 
+- LSSF=0 dilute cross sections in the unresolved range are tabulated from the parameters at
+  every energy, to the reconstruction's tolerance, and verified against them. Before, the
+  cross sections were computed on the evaluation's nodes plus RECONR's fill and interpolated
+  with the stated INT, and the tabulation and its check followed that curve; ENDF-102 section
+  2.4.2 refines towards the parameters wherever interpolating the cross sections misses them
+  by 1 %, which most INT=2 evaluations do. Against the parameters, the written capture was
+  off by a median 4.8e-3 per tape and up to 8.6e-2 (JEFF-4.0 Cm-247), with 185 of 193
+  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 tapes above 1e-3; it is now within 5.0e-4. The
+  unresolved range holds 9 % more points. A logarithmic INT no longer rejects a negative
+  elastic cross section.
 - Unresolved-resonance probability tables are drawn on ladders eight times PURR's: resonances
   per ladder, margins and the reach of each resonance (`31.83 Γ + max(31.83 Γ, 20 Δ)` before).
   PURR's reach cuts a fixed share of the Lorentzian tails, which biased the self-shielding

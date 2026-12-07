@@ -132,13 +132,12 @@ the data declare:
 - **No interpolation law** (case A, or a model group without one): $\sigma$ is computed
   at every energy the tabulation asks for, from the interpolated parameters.
 - **A law for the cross-sections** (case B, INT=2; case C, the INT of its J-states):
-  $\sigma$ is computed at the nodes of the declared energy grid and interpolated between
-  them with that law. A panel whose ends
-  differ by more than a factor 3 first gets $\lceil 10\log_{10}(b/a)\rceil + 1$ nodes
-  equally spaced in $\ln E$ (at least ten per decade), at which $\sigma$ is computed
-  from parameters interpolated by their own laws. Every step of a parameter or radius
-  table becomes a node with both one-sided values, so interpolation never bridges a
-  jump. All sectors must share one law and one grid.
+  $\sigma$ is computed as above, at every energy the tabulation asks for, from the
+  interpolated parameters. The declared grid only seeds the tabulation: its nodes, the
+  standard grid of RECONR in every panel wider than a factor 1.26, and
+  $\lceil 10\log_{10}(b/a)\rceil + 1$ nodes equally spaced in $\ln E$ in a panel wider
+  than a factor 3 that grid does not reach. Every step of a parameter or radius table
+  becomes a node with both one-sided values. All sectors must share one law and one grid.
 - **Per-sector conventions** (a model with an explicit aggregate policy, which GNDS and
   kika's GNDS extensions can state and ENDF cannot): each sector's terms are tabulated on
   its own grid with its own law and summed, and the potential term
@@ -160,14 +159,25 @@ the resolved range the right-hand region owns the point and the jump is kept.
   rounded to an integer, and the integral is computed for it directly, with no
   fixed-point quadrature table. $\nu_y = 0$ means a width that does not fluctuate.
 - **Capture in cases A and B is fixed** ($\nu_\gamma = 0$): these cases state no AMUG.
-- **Cross-sections are interpolated, not parameters**, wherever a law is declared, and
-  the wide-panel fill makes that interpolation fine enough where the grid is coarse.
+- **Parameters are interpolated, not cross-sections**, also where a law for the
+  cross-sections is declared. ENDF-102 section 2.4.2 recommends interpolating the
+  cross-sections between nodes only where that agrees with interpolating the parameters
+  to 1 %, and otherwise asks processing codes to refine with the parameters until it
+  does. Most evaluations miss that 1 %: in ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, at the
+  energies RECONR adds between nodes no more than a factor 3 apart, the median of each
+  INT=2 tape's worst capture difference is 4.7 % (LSSF=0) and 5.7 % (LSSF=1), and 308 of
+  329 tapes are off by more than 1 %. So the cross-section of the parameters is the target, and the
+  tabulation reaches it to its tolerance. RECONR and FRENDY compute the cross-sections on
+  a grid (RECONR's standard grid past 1.26, FRENDY's 13 points a decade past 3) and
+  interpolate them with INT; FUDGE evaluates the parameters on a grid and refines it until
+  linear interpolation meets its tolerance.
 - **Competition only widens the denominator.** Its cross-section belongs to MF 3 (of its
   own MT), so no competitive resonance contribution is produced.
 - **One potential term per $\ell$**, with the phase radius, whatever the number of $J$
   sectors of that $\ell$.
-- **Negative results are kept and reported**; a log interpolation law (INT=4, 5) on
-  values that are not all positive (or all zero) is refused.
+- **Negative results are kept and reported**, whatever law the cross-sections declare;
+  a per-sector policy that interpolates with a log law (INT=4, 5) values that are not all
+  positive (or all zero) is refused.
 - **The range's own target spin.** ENDF-6 states SPI per range; when the unresolved range
   states one that differs from the material's, $g_J$ uses the range's, as NJOY
   (`rdf2un`) and FUDGE do, with a note.
@@ -224,14 +234,24 @@ The tests below passed on 2026-10-11, with the compiled integrand loaded.
   (`::test_large_real_nu_converges_to_fixed_widths`); the compiled integrand against
   Python, $3\cdot10^{-13}$
   (`::test_native_quadrature_callback_matches_python_and_unavailable_binary`).
-- **Interpolation.** Cross-sections, not parameters, are interpolated, $10^{-14}$
-  (`kika/processing/tests/test_unresolved.py::test_interpolate_cross_sections_not_parameters`);
-  a panel from 100 eV to 10 keV gets 21 nodes, at most $10^{0.1}$ apart
-  (`::test_wide_panel_is_filled_before_sigma_interpolation`); every scalar law follows
-  the shared algebra
-  (`kika/processing/tests/test_unresolved_completion.py::test_all_scalar_sigma_laws_follow_declared_algebra`);
-  the ENDF case B reader declares INT=2 and the kernel uses it
-  (`kika/processing/tests/test_unresolved.py::test_case_b_reader_declares_sigma_law_and_kernel_uses_it`).
+- **Interpolation.** With a law for the cross-sections declared, the values between
+  nodes are those of the parameters, $10^{-14}$
+  (`kika/processing/tests/test_unresolved.py::test_a_declared_sigma_law_evaluates_the_parameters_between_nodes`),
+  for every scalar law
+  (`kika/processing/tests/test_unresolved_completion.py::test_every_scalar_sigma_law_evaluates_the_parameters`);
+  a panel from 100 eV to 10 keV is seeded with 21 nodes, at most $10^{0.1}$ apart
+  (`kika/processing/tests/test_unresolved.py::test_wide_panel_seeds_take_reconr_standard_grid`);
+  the ENDF case B reader declares INT=2 and the kernel evaluates the parameters
+  (`::test_case_b_reader_declares_sigma_law_and_kernel_evaluates_parameters`).
+- **What is written, against the parameters.** On the 193 LSSF=0 unresolved ranges of
+  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 that kika prepares (ENDF/B-VIII.1 Ar-36 is refused;
+  2026-12-07, default tolerances), the tabulated range was probed at 0.1, 0.25, 0.75 and
+  0.9 of every interval in $\ln E$ and at its midpoint: the worst capture error of a tape
+  is at most $5.0\cdot10^{-4}$ (median $4.8\cdot10^{-4}$), total $4.7\cdot10^{-4}$,
+  fission $5.0\cdot10^{-4}$, and the run's own check stays at 0.40 of its budget.
+  Interpolating the cross-sections with INT between the seed nodes missed the parameters
+  by up to $8.6\cdot10^{-2}$ in capture (JEFF-4.0 Cm-247), with 185 of the 193 tapes above
+  $10^{-3}$, on 9 % fewer points.
 - **Ownership and conventions.** LSSF=1 adds nothing
   (`::test_self_shielding_only_never_reconstructs_again`); MF 3 competition and LSSF in
   a full suite (`::test_suite_assembly_retains_mf3_competition_and_lssf`); the resolved
@@ -256,17 +276,17 @@ dilution; the comparison was made once on the corpus (2026-10-08, NJOY 2016.78, 
 build, tolerance $10^{-6}$; 1161 unresolved ranges accepted). The largest relative
 differences in capture are 0.26 % (Ba-140), 0.67 % (Kr-83) and 4.5 % (Tb-160), all
 ENDF/B-VIII.1, and persist at $10^{-5}$. At the evaluation's own nodes Tb-160 differs by
-at most 0.0044 %: between nodes kika interpolates the cross section by the stated law
-where UNRESR evaluates the parameters, and an independent evaluation confirms kika at the
-energies of largest difference.
+at most 0.0044 %. That comparison was made with kika interpolating the cross section
+between nodes by the stated law, where UNRESR evaluates the parameters; it has not been
+repeated with the parameters evaluated there.
 
 ## Diagnostics
 
 The reconstruction report ({doc}`resonance-reconstruction`) describes each unresolved
 range in its resonance-range rows (case, LSSF, number of sectors and energies, and the
-treatment: the INT used, evaluation at every grid energy, or the LSSF=1 note that MF 3
-already holds the dilute cross-section). `preparation_notes` records the law and number of
-nodes, and the conventions applied ("real nu; fixed nu=0; competition only in total
+treatment: the INT stated, evaluation at every grid energy, or the LSSF=1 note that MF 3
+already holds the dilute cross-section). `preparation_notes` records the stated law (not
+used to interpolate) and the number of seed nodes, and the conventions applied ("real nu; fixed nu=0; competition only in total
 width"). A caller of `PreparedResonances.evaluate` with a `diagnostics` dictionary also
 receives `urr_max_quadrature_relative_error` (the largest relative error a quadrature
 reported), `urr_max_width_product_balance_error` (the left side of

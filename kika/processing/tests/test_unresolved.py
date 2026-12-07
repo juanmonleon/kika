@@ -47,23 +47,20 @@ def test_cross_sections_against_direct_gamma_average(nu):
 
 
 @pytest.mark.parametrize('law',[Interpolation.linlin,Interpolation.loglog])
-def test_interpolate_cross_sections_not_parameters(law):
-    # Within a panel no wider than RECONR's 1.26, sigma is only interpolated.
+def test_a_declared_sigma_law_evaluates_the_parameters_between_nodes(law):
     from kika.algebra import evaluate
     m=model(law=law,grid=[100.,120.]);m.unresolved.domainMax=120.
     prepared=prepare_resonances(m,CONTEXT)
     physical_model=model();physical_model.unresolved.domainMax=120.
-    endpoints=prepare_resonances(physical_model,CONTEXT).evaluate([100.,120.])
-    got=prepared.evaluate([105.,110.,115.])
-    for mt in got:
-        if mt==1:continue
-        expected=evaluate([100.,120.],endpoints[mt],2 if law==Interpolation.linlin else 5,[105.,110.,115.])
-        np.testing.assert_allclose(got[mt],expected,rtol=1e-14)
-    physical=prepare_resonances(physical_model,CONTEXT).evaluate([105.,110.,115.])
-    assert np.max(abs(physical[102]/got[102]-1))>1e-5
+    physical=prepare_resonances(physical_model,CONTEXT)
+    got=prepared.evaluate([105.,110.,115.]);expected=physical.evaluate([105.,110.,115.])
+    for mt in got:np.testing.assert_allclose(got[mt],expected[mt],rtol=1e-14)
+    endpoints=physical.evaluate([100.,120.])
+    interpolated=evaluate([100.,120.],endpoints[102],2 if law==Interpolation.linlin else 5,[105.,110.,115.])
+    assert np.max(abs(interpolated/got[102]-1))>1e-5
 
 
-def test_wide_panel_is_filled_before_sigma_interpolation():
+def test_wide_panel_seeds_take_reconr_standard_grid():
     # RECONR's rdf2u2: a panel wider than 1.26 takes its standard grid (egridu).
     from kika.processing.resonances.probability_tables import EGRIDU
     m=model(law=Interpolation.linlin,grid=[100.,10000.]);m.unresolved.domainMax=10000.
@@ -223,12 +220,12 @@ def test_zero_capture_and_no_non_neutron_width_has_exact_elastic_limit():
     np.testing.assert_array_equal(got[102],0.);np.testing.assert_array_equal(got[18],0.)
 
 
-def test_negative_values_are_retained_and_log_sigma_rejects_them():
+def test_negative_values_are_retained_under_a_log_sigma_law_too():
     m=model();w=m.unresolved.tabulatedWidths;w.scatteringRadius=600.
     g=w.spinGroups[0];g.channels=g.channels[:1];g.levelSpacing=np.array([.001])
-    assert prepare_resonances(m,CONTEXT).evaluate(150.)[2]<0
+    plain=prepare_resonances(m,CONTEXT).evaluate(150.)[2];assert plain<0
     g.crossSectionInterpolation=Interpolation.loglog;w.energyGrid=np.array([100.,200.])
-    with pytest.raises(ValueError,match='positive'):prepare_resonances(m,CONTEXT)
+    assert prepare_resonances(m,CONTEXT).evaluate(150.)[2]==plain
 
 
 def test_underflow_is_an_explicit_failure_instead_of_a_dropped_channel():
@@ -252,21 +249,23 @@ def test_parameter_steps_retain_both_sides(sigma_law):
     assert max(result.verify_forms(result.forms).values())<=1
 
 
-def test_case_b_reader_declares_sigma_law_and_kernel_uses_it():
+def test_case_b_reader_declares_sigma_law_and_kernel_evaluates_parameters():
     from kika.endf.classes.mf2.mf2mt151 import (
         MF2MT151,Isotope,EnergyRange,UnresolvedCaseB,URR_LValue_CaseB,URR_JState_CaseB)
     from kika.endf.model_adapter import decodeMF2MT151
     section=MF2MT151(number=151)
     section._za,section._awr,section._mat,section._nis=100100.,100.,1001,1
-    # A panel narrower than RECONR's 1.26, where sigma is only interpolated.
     parameters=UnresolvedCaseB(0.,.6,0,2,1,[100.,120.],[URR_LValue_CaseB(100.,0,[
         URR_JState_CaseB(d=100.,aj=.5,amun=1.,gn0=.02,gg=.1,muf=2,gf=[.1,.9])])])
     section._isotopes=[Isotope(100100.,1.,1,1,[EnergyRange(100.,120.,2,1,0,0,parameters)])]
     m,_,report=decodeMF2MT151(section);assert report.isClean
     g=m.unresolved.tabulatedWidths.spinGroups[0]
     assert g.crossSectionInterpolation==Interpolation.linlin
-    prepared=prepare_resonances(m,CONTEXT);v=prepared.evaluate([100.,110.,120.])
-    for mt in v:assert v[mt][1]==pytest.approx((v[mt][0]+v[mt][2])*.5,rel=1e-14)
+    v=prepare_resonances(m,CONTEXT).evaluate([100.,110.,120.])
+    g.crossSectionInterpolation=None
+    expected=prepare_resonances(m,CONTEXT).evaluate([100.,110.,120.])
+    for mt in v:np.testing.assert_allclose(v[mt],expected[mt],rtol=1e-14)
+    assert v[102][1]!=pytest.approx((v[102][0]+v[102][2])*.5,rel=1e-9)
 
 
 def writable_urr_suite(shielding=False):

@@ -1,8 +1,10 @@
 """Immutable dilute URR preparation and evaluation on the canonical model.
 
-ENDF cross-section interpolation is kept separate from parameter functions.
-Gaps wider than 1.26 take RECONR's standard grid, adapted from ``rdf2u2`` (see
-``NOTICE``), and ten logarithmic nodes per decade where it leaves a gap above 3.
+ENDF cross-section interpolation is kept separate from parameter functions: the
+dilute cross sections are those of the parameters at every energy, and a declared
+INT only seeds the tabulation with its nodes. Gaps wider than 1.26 take RECONR's
+standard grid, adapted from ``rdf2u2`` (see ``NOTICE``), and ten logarithmic nodes
+per decade where it leaves a gap above 3.
 Competition affects the width denominator only; its cross section is in MF3.
 """
 from dataclasses import dataclass,replace
@@ -236,14 +238,12 @@ def _potential(energy,groups):
 
 
 def _sigma_nodes(grid,low,high,reconr=True):
-    """Where sigma is computed from the parameters; INT interpolates it in between.
+    """The tabulation's seeds, or for a per-group policy the nodes its law interpolates between.
 
     The parameters' nodes, and in every gap wider than WIDE (1.26) the standard grid
     EGRIDU, as RECONR does (``rdf2u2``: ``enex>wide*ener`` fills from ``egridu``
-    past ``ener+ener/1000``). With the nodes alone, B-VIII.1 Co-58 had 4 and 6 keV
-    and nothing between, and sigma at 5 keV came out 3.5 % above NJOY's. A gap
-    the standard grid does not reach (below 10 eV, above 8.5 MeV) keeps ten
-    points a decade once it is wider than a factor 3.
+    past ``ener+ener/1000``). A gap the standard grid does not reach (below 10 eV,
+    above 8.5 MeV) keeps ten points a decade once it is wider than a factor 3.
 
     ``reconr=False`` keeps that factor-3 rule alone, for the per-group and
     potential-scattering grids of kika's GNDS extension, which RECONR has not.
@@ -430,9 +430,11 @@ def prepare_unresolved(region,context,notes):
     if len(laws)!=1 or grids and len(set(grids))!=1:raise UnsupportedResonanceError('mixed URR sigma laws or grids need an explicit aggregate interpolation convention')
     law=next(iter(laws));data=UnresolvedData()
     if law is not None:
+        # ENDF-102 2.4.2 refines towards the cross section of the interpolated
+        # parameters wherever interpolating sigma misses it by 1 %, which most
+        # INT=2 evaluations do; the tabulation evaluates the parameters itself.
         nodes=_sigma_nodes(grids[0],low,high)
-        # An explicit function step retains both one-sided values. Sigma
-        # interpolation never bridges a jump in widths or phase radius.
+        # An explicit function step retains both one-sided values.
         breaks=set()
         for group in groups:
             for value in (group.spacing,)+group.averages:breaks.update(value.breaks)
@@ -442,20 +444,10 @@ def prepare_unresolved(region,context,notes):
                     if int_code==1:breaks.update(radius.energies[previous:nbt])
                     previous=nbt
         breaks={x for x in breaks if low<x<high}
-        nodes.update(breaks);grid=np.asarray(sorted(nodes));diagnostics={}
-        edges=sorted({low,high}|breaks);curves={mt:[] for mt in (2,18,102)}
-        for a,b in zip(edges[:-1],edges[1:]):
-            x=grid[(grid>=a)&(grid<=b)];energies=x.copy()
-            if b<high:energies[-1]=np.nextafter(b,a)
-            values=_physics(energies,groups,diagnostics)
-            for mt in curves:
-                y=values[mt]
-                if law in (4,5) and np.any(y<=0) and not np.all(y==0):raise ValueError('logarithmic URR sigma law requires positive nonzero partials')
-                curves[mt].append((tuple(x),tuple(y),law))
-        data=UnresolvedData(grid=tuple(grid),law=law,quadrature=tuple(diagnostics.items()),
-            sigma_curves=tuple(tuple(curves[mt]) for mt in (2,18,102)),
-            breaks=tuple(sorted(breaks|({x for x in grid if low<x<high} if law==1 else set()))))
-        notes.append(f'URR sigma INT={law}; {len(grid)} nodes; wide-panel parameter interpolation then sigma interpolation')
+        nodes.update(breaks);grid=np.asarray(sorted(nodes))
+        data=UnresolvedData(grid=tuple(grid),breaks=tuple(sorted(breaks)))
+        notes.append(f'URR sigma INT={law} not interpolated: the parameters are evaluated at every energy, '
+                     f'seeded with {len(grid)} nodes')
     else:notes.append('URR evaluates physical energy dependence using each canonical parameter function')
     notes.append('URR dilute mean; real nu; fixed nu=0; competition only in total width')
     return PreparedRegion(low,high,'Unresolved',tuple(groups),data)
