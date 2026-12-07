@@ -56,9 +56,10 @@ cross-sections at each $E_i$ (from MF 3), and the reactions that compete in the 
 Output, for each temperature, a `ProbabilityTables` of the model
 (`kika.nuclear_data.model.processed_forms`): an array $(N, 6, M)$ over the $N$ energies
 and $M$ bands, holding for each band the cumulative probability and the total, elastic,
-fission, capture and heating factors, with the interpolation law between energies (2,
-lin-lin), the two competition flags, `multiplySmooth` true, and the statistics of the
-table (`ProbabilityTableStatistics`).
+fission, capture and heating values, with the interpolation law between energies (2,
+lin-lin), the two competition flags, `multiplySmooth` (true when the evaluation sets
+LSSF=1 and the values are factors, false for LSSF=0 and cross sections), and the
+statistics of the table (`ProbabilityTableStatistics`).
 
 At one energy, let $\sigma_x(\varepsilon)$, $x \in \{t, n, f, \gamma\}$, be the total,
 elastic, fission and capture cross-sections of a ladder at the sample energy
@@ -303,8 +304,8 @@ to one drawn with $n$ ladders.
   against 2 048 fixed ladders, over eight seeds and 2 160 factors of Eu-156, the
   standardized difference has mean $\approx 0$ and standard deviation 0.97, with 4.0 %
   beyond 2 (expected 4.6 %). The ladders are shared by all temperatures.
-- **The tables are factors (`multiplySmooth`).** Each band's conditional mean is divided
-  by the mean of all samples, so the table carries no magnitude. The magnitude comes from
+- **With LSSF=1 the tables are factors (`multiplySmooth`).** Each band's conditional mean
+  is divided by the mean of all samples, so the table carries no magnitude. The magnitude comes from
   the smooth cross-section the transport code already has, and a table computed with
   slightly different parameters cannot shift the dilute average.
 - **A ladder eight times PURR's.** PURR's ladder holds 1 000 resonances per sector, keeps
