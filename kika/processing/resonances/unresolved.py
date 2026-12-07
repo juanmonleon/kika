@@ -1,7 +1,8 @@
 """Immutable dilute URR preparation and evaluation on the canonical model.
 
 ENDF cross-section interpolation is kept separate from parameter functions.
-Wide panels (>3 in energy) receive at least ten logarithmic nodes per decade.
+Gaps wider than 1.26 take RECONR's standard grid, adapted from ``rdf2u2`` (see
+``NOTICE``), and ten logarithmic nodes per decade where it leaves a gap above 3.
 Competition affects the width denominator only; its cross section is in MF3.
 """
 from dataclasses import dataclass,replace
@@ -77,7 +78,7 @@ def _say(notes,message):
 
 def _reach(x,y,laws,low,high,notes,check):
     """``(x, y, laws)`` reaching ``[low, high]``: a table short of a region edge is carried
-    there by its outer interval and law, as NJOY (purr/unresr ``gnrl``, ``terp1``) does; FUDGE
+    there by its outer interval and law, as NJOY (purr ``intr2``, unresr ``intr``: ``terp1``) does; FUDGE
     refuses it. JENDL-5 Pr-141 tabulates to 100 keV a region declared to 160 keV."""
     x=list(x);y=list(y);laws=list(laws)
     if x[0]>low:
@@ -156,9 +157,10 @@ def average(function,values,grid,constant,low,high,*,positive=False,reduced=Fals
             if x.ndim!=1 or x.shape!=values.shape or np.any(~np.isfinite(x)) or np.any(x<=0) or np.any(np.diff(x)<=0):raise ValueError('invalid URR average grid')
             if len(x)<2 and (x[0]>low or x[-1]<high):raise ValueError('URR parameter grid does not cover region')
             check(values)
-            # Tabulated parameters follow their J-state's INT, as NJOY (PURR
-            # ``intr2``), FRENDY and FUDGE (whose ENDF->GNDS gives each width
-            # that law) do, and as a GNDS function already does here: ENDF-102
+            # Tabulated parameters follow their J-state's INT, as PURR (``intr2``)
+            # and FUDGE (whose ENDF->GNDS gives each width that law) do, and as a
+            # GNDS function already does here; RECONR (``csunr2``) and FRENDY's
+            # dilute averages interpolate them lin-lin whatever the INT. ENDF-102
             # 2.4.2 computes the sigma between wide nodes "using parameter
             # interpolation" without naming the law. A logarithmic law cannot
             # reach a zero; that stretch is lin-lin, FUDGE's split.

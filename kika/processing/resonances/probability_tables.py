@@ -15,7 +15,7 @@ partial cross sections. The procedure is NJOY PURR's (``purr.f90``,
   spacings at each end, and every spin sequence is drawn over the whole span;
   where a resonance reaches further than those 300 spacings (high
   temperatures), the margins and the ladder grow to cover it;
-- at least PURR's 64 ladders (OpenMC's ``make_ace`` asks PURR for ``20 64``),
+- at least the 64 ladders OpenMC's ``make_ace`` asks PURR for (``20 64``),
   shared by every temperature so that the tables of different temperatures
   are correlated as PURR's are, and more where those leave the table's error
   above 5e-3 (see below);
@@ -23,8 +23,7 @@ partial cross sections. The procedure is NJOY PURR's (``purr.f90``,
   energy, Δ the Doppler width;
 - ladders are not rescaled one by one (PURR's default ``nmode = 0``; the
   per-ladder rescaling of ``nmode = 1`` divides by a ladder's mean resonance
-  elastic, which interference can put near zero): the table as a whole is
-  normalised to the dilute averages, which the factors below do;
+  elastic, which interference can put near zero);
 - band boundaries are placed with PURR's spacing, finer in both tails
   (``purr.f90:2274-2318``), per temperature;
 - LSSF=1 tables are factors on smooth cross sections (``multiply_smooth``):
@@ -32,20 +31,30 @@ partial cross sections. The procedure is NJOY PURR's (``purr.f90``,
   retain the absolute sampled cross sections plus MF3 background;
 - the competition flags follow PURR's rule (``purr.f90:1159-1190``).
 
-Four choices are not kept: PURR draws a width from a
-table of 20 slice means of the chi-square, kika from the chi-square itself
-(see the note below); PURR's end margins do not grow with the Doppler reach,
-kika's do; PURR places the band bounds on its first ladder's totals, kika on
-the first 64 ladders' (one ladder's bounds move from seed to seed, which the
-jackknife cannot see); and PURR always draws 64 ladders, kika draws on at an
-energy until every error it checks is at most 5e-3 (at most 4096).
+Choices not kept. PURR draws a width from a table of 20 slice means of the
+chi-square with nu rounded to an integer, and never samples the capture width;
+kika draws from the chi-square itself with real nu (see the note below), the
+capture width too when its nu is positive. A kika ladder keeps the resonances up
+to one spacing past its end, and its end margins grow with the Doppler reach.
+PURR places the band bounds on its first ladder's totals, kika on the first 64
+ladders' (one ladder's bounds move from seed to seed, which the jackknife cannot
+see), with the last bound infinite and a total on a bound in the lower band.
+PURR draws the ladders it is asked for; kika draws on at an energy until every
+error it checks is at most 5e-3 (at most 4096). PURR floors a negative elastic
+at 1e-6 b, kika any elastic below 1e-6 b. PURR scales each table to its own
+dilute averages (``purr.f90:2509-2530``): for LSSF=1 kika's factors come to the
+same, and kika's LSSF=0 tables are not scaled. The competition opens at 1e-12
+and the MF3 evaluation is shaded by 1e-6, where PURR uses 1e-5 for both.
 
 The random numbers are kika's (NumPy, seeded), so the tables agree with PURR's
 statistically, band by band, not bit for bit.
 
 :func:`bandBounds`, :data:`EGRIDU` with the grid filling of :func:`unresolvedGrid`, and
 :func:`sigfig` are translated from NJOY2016 (``purr.f90``, ``reconr.f90``,
-``util.f90``; see ``NOTICE``).
+``util.f90``); the ladder and its sampling (``_ladderSpan``, ``_ladder``, ``_tablesAt``
+with its constants, reach and elastic floor), :func:`competitionFlags` and the MF3
+inputs of :func:`probabilityTableInputs` are adapted from PURR (``unrest``, ``ladr2``,
+``rdf3un``). See ``NOTICE``.
 
 Every table carries its statistical error (``ProbabilityTableStatistics``):
 the ladder is the statistical unit -- the samples of one ladder share its
@@ -133,7 +142,7 @@ class ProbabilityTableOptions:
     native: bool = True
     #: Stop drawing ladders at an energy once every statistical error checked
     #: is at most this (``None``: always draw :attr:`ladders`). 5e-3 leaves
-    #: U-235, U-238 and Pu-239 at PURR's 64 ladders and takes the tables 64
+    #: U-235, U-238 and Pu-239 at 64 ladders and takes the tables 64
     #: leave at 1-3 % (Eu-156, Pm-148, Hf-182) to 0.5 %. The
     #: errors checked are each band's ``p_b · factor_b`` (its share of the
     #: dilute average) and the relative error of ``f(σ0)`` at :attr:`sigma0`,
@@ -141,8 +150,8 @@ class ProbabilityTableOptions:
     errorTarget: Optional[float] = 5.0e-3
     #: How often, in ladders, the target is checked (FRENDY: 10).
     checkEvery: int = 10
-    #: The fewest ladders drawn before the target is first checked: PURR's
-    #: count, so a table that stops early is never noisier than PURR's. The
+    #: The fewest ladders drawn before the target is first checked: the count
+    #: OpenMC asks PURR for, so a table that stops early is never noisier. The
     #: band bounds are placed on these ladders' totals.
     minimumLadders: int = 64
     #: Background cross sections (b) of the Bondarenko factors in the statistics.
@@ -532,8 +541,8 @@ def _tablesAt(job, keepLadders=False):
         cdf[-1] = 1.0
         tables[it, 0] = cdf
         tables[it, 1:5] = factors if multiplySmooth else means
-        # Not used in transport (nuclide.cpp:963-987): a unit factor in the
-        # scale OpenMC stores it (it multiplies the row by 1e6 on read).
+        # Placeholder, unused by OpenMC (nuclide.cpp:963-987). In ACE it is 1.0, a
+        # unit factor for LSSF=1 but 1 MeV per collision for LSSF=0 (acefc.f90:5972).
         tables[it, 5] = 1.0e6
     if keepLadders:
         return tables, stats, dict(counts=lc, sums=ls, totals=lt)
@@ -768,8 +777,8 @@ def _readsMf3(mt: int) -> bool:
 def _threshold(form) -> float:
     """Where a reaction starts as PURR reads it: the point before its first nonzero value.
 
-    PURR reads RECONR's PENDF, which keeps one zero before the first nonzero
-    point and drops the rest. An MF3 tabulated from 1e-5 eV with zeros up to a
+    PURR reads MF3 from the ENDF tape with ``gety1``, which skips all but the
+    last zero before the first nonzero point (``endf.f90:1974-1999``). An MF3 tabulated from 1e-5 eV with zeros up to a
     MeV threshold (ENDF/B-VIII.1 Pu-240 MT20, 21, 38) starts at that MeV
     threshold, not at the table's first energy. A reaction that is zero
     everywhere never starts.

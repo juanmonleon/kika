@@ -1,4 +1,6 @@
-/* The URR ladder kernel (urr_ladder), included once per instruction set.
+/* The URR ladder kernel (urr_ladder), included once per instruction set. Its
+ * reach and its accumulation of elastic, capture and fission are adapted from
+ * PURR (unrest in purr.f90), and kexp and ksincos from fdlibm; see NOTICE.
  *
  * URR_NAME(x) names this copy's functions; URR_TARGET is its target
  * attribute (empty for the baseline). The arithmetic is humlicek's W4, region
