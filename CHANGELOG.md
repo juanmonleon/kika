@@ -33,6 +33,11 @@
 
 ### Changed results
 
+- LSSF=0 probability tables are scaled, row by row, to the exact dilute average of the
+  parameters plus the MF3 background, and each band's total moves by what its partials moved.
+  Their mean was the ladders' sample mean: in ENDF/B-VIII.1 and JEFF-4.0 tables it was off the
+  dilute cross section by -2.1 % to +2.3 % at single energies (Xe-135 capture, Cm-244 fission),
+  bias of the reach and ladder noise together. The self-shielding factors move by at most 7e-4.
 - Replacing or removing a section of an ENDF tape keeps every record it leaves unchanged byte
   for byte, columns 76 to 80 included, and so does the MF1/MT451 directory it rebuilds. Rewriting
   ENDF/B-VIII.1 Fe-56 with nothing changed now gives the tape itself: a blank in column 76 of

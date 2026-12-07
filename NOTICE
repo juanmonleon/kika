@@ -38,8 +38,8 @@ changes. They are not the version of NJOY2016 available from LANL.
   that samples it with the resonance reach, the line-shape coefficients and the
   1e-6 b elastic floor (unrest), the constants nermax, navoid and the reach in
   widths and Doppler widths, and the competition flags and MF3 inputs (rdf3un).
-  kika draws widths from the exact chi-square, with real nu, and grows the
-  margins with the Doppler reach.
+  kika draws widths from the exact chi-square, with real nu, grows the margins
+  with the Doppler reach, and scales LSSF=0 tables to the exact dilute average.
 - kika/processing/resonances/_urr_kernel.h and _rm_native.c (urr_ladder): the
   same reach and accumulation in C, adapted from unrest.
 - kika/processing/resonances/unresolved.py: RECONR's filling of wide gaps in

@@ -47,3 +47,19 @@ def test_absolute_band_uncertainty_retains_fluctuating_dilute_normalization():
     statistics=pt._ladderStatistics(counts,sums,total,(10.,),None,False)
     np.testing.assert_array_equal(statistics['factorSigma'],np.zeros((4,1)))
     np.testing.assert_array_equal(statistics['crossSectionSigma'],np.array([[2.],[1.],[0.],[1.]]))
+
+
+def test_lssf_zero_tables_average_to_the_exact_dilute_cross_section_plus_background(monkeypatch):
+    from kika.processing.resonances.unresolved import _physics
+    job=_job(ladders=8,errorTarget=None)
+    monkeypatch.setattr(pt,'_prepared',lambda region,context:job[0])
+    region=NS(tabulatedWidths=NS(selfShieldingOnly=False))
+    background={1:np.array([9.]),2:np.array([3.]),18:np.array([0.]),102:np.array([1.])}
+    table=pt.probabilityTables(region,NS(atomic_weight_ratio=job[1]),[job[2]],[293.6],background=background,
+                               options=job[7])[293.6].table[0]
+    p=np.diff(np.concatenate([[0.],table[0]]))
+    exact=_physics(np.array([job[2]]),job[0].groups)
+    for row,mt in ((2,2),(3,18),(4,102)):
+        assert (p*table[row]).sum()==pytest.approx(exact[mt][0]+background[mt][0],rel=1e-6,abs=1e-12)
+    # The first ladders' partials are held in float32.
+    np.testing.assert_allclose(table[1],table[2]+table[3]+table[4]+5.,rtol=1e-7)

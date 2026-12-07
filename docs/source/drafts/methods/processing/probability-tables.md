@@ -307,6 +307,14 @@ to one drawn with $n$ ladders.
   by the mean of all samples, so the table carries no magnitude. The magnitude comes from
   the smooth cross-section the transport code already has, and a table computed with
   slightly different parameters cannot shift the dilute average.
+- **LSSF=0 tables are scaled to the exact dilute average.** A table that holds cross-sections
+  passes its mean to the transport code as the dilute cross-section. kika scales each partial
+  row to the dilute average of {doc}`unresolved-resonances` at that energy plus its MF 3
+  background, and moves each band's total by what its partials moved, so the bands still sum.
+  Unscaled, the mean is the ladders' sample mean, which the reach bias and the ladder noise put
+  $-2.1$ % to $+2.3$ % off at single energies (ENDF/B-VIII.1 and JEFF-4.0, LSSF=0 materials).
+  NJOY and FRENDY scale to their own averages too. The self-shielding factors move only
+  through the total's weight, by at most $7\cdot10^{-4}$.
 - **The table as a whole is normalised, not each ladder.** PURR can rescale every ladder
   to the dilute average (its `nmode = 1`); it does not by default, and kika does not at
   all: the rescaling divides by a ladder's mean resonance elastic, which interference

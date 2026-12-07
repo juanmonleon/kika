@@ -28,7 +28,8 @@ partial cross sections. The procedure is NJOY PURR's (``purr.f90``,
   (``purr.f90:2274-2318``), per temperature;
 - LSSF=1 tables are factors on smooth cross sections (``multiply_smooth``):
   each band's conditional mean over the mean of all samples. LSSF=0 tables
-  retain the absolute sampled cross sections plus MF3 background;
+  hold cross sections: the sampled ones plus the MF3 background, scaled to the
+  dilute average (below);
 - the competition flags follow PURR's rule (``purr.f90:1159-1190``).
 
 Choices not kept. PURR draws a width from a table of 20 slice means of the
@@ -43,8 +44,10 @@ PURR draws the ladders it is asked for; kika draws on at an energy until every
 error it checks is at most 5e-3 (at most 4096). PURR floors a negative elastic
 at 1e-6 b, kika any elastic below 1e-6 b. PURR scales each table to its own
 dilute averages (``purr.f90:2509-2530``): for LSSF=1 kika's factors come to the
-same, and kika's LSSF=0 tables are not scaled. The competition opens at 1e-12
-and the MF3 evaluation is shaded by 1e-6, where PURR uses 1e-5 for both.
+same; kika scales each LSSF=0 row to the exact dilute average of the parameters
+plus its MF3 background, and moves each band's total by what its partials moved.
+The competition opens at 1e-12 and the MF3 evaluation is shaded by 1e-6, where
+PURR uses 1e-5 for both.
 
 The random numbers are kika's (NumPy, seeded), so the tables agree with PURR's
 statistically, band by band, not bit for bit.
@@ -411,6 +414,16 @@ def _converged(stats, target):
     return True
 
 
+def _scaledTo(dilute, means, overall):
+    """LSSF=0 bands with each partial row scaled to its ``dilute`` average; the total moves by what they moved."""
+    out = means.copy()
+    for r, value in zip((1, 2, 3), dilute):
+        if overall[r] != 0:
+            out[r] = means[r] * (value / overall[r])
+    out[0] = means[0] + (out[1:4] - means[1:4]).sum(0)
+    return out
+
+
 def _tablesAt(job, keepLadders=False):
     """The tables of one energy at every temperature: ``(nT, 6, bins)``, with
     their statistics (one dict per temperature) and, with ``keepLadders``,
@@ -424,6 +437,7 @@ def _tablesAt(job, keepLadders=False):
     prepared, A, E, ie, temperatures, bkg, competitionBkg, options = job[:8]
     transportXS = job[8] if len(job) > 8 else [None] * len(temperatures)
     multiplySmooth = job[9] if len(job) > 9 else True
+    dilute = job[10] if len(job) > 10 else None
     native = _nativeKernel() if options.native else None
     rng = np.random.default_rng([options.seed, ie])
     nT, bins = len(temperatures), options.bins
@@ -540,7 +554,10 @@ def _tablesAt(job, keepLadders=False):
         cdf = np.array([float(f"{c:.6e}") for c in np.cumsum(counts[it] / n)])
         cdf[-1] = 1.0
         tables[it, 0] = cdf
-        tables[it, 1:5] = factors if multiplySmooth else means
+        if multiplySmooth:
+            tables[it, 1:5] = factors
+        else:
+            tables[it, 1:5] = means if dilute is None else _scaledTo(dilute, means, overall)
         # Placeholder, unused by OpenMC (nuclide.cpp:963-987). In ACE it is 1.0, a
         # unit factor for LSSF=1 but 1 MeV per collision for LSSF=0 (acefc.f90:5972).
         tables[it, 5] = 1.0e6
@@ -692,13 +709,20 @@ def _run(task, region, context, energies, temperatures, background, options, wor
     def bkgAt(mt, ie):
         return float(np.asarray(background[mt])[ie]) if mt in background else 0.0
 
+    exact = None
+    if not multiplySmooth:
+        from .unresolved import _physics
+
+        exact = _physics(energies, prepared.groups)
     jobs = []
     for ie, E in enumerate(energies):
         bkg = {mt: bkgAt(mt, ie) for mt in (2, 18, 102)}
         competitionBkg = (bkgAt(1, ie) - bkg[2] - bkg[18] - bkg[102]) if 1 in background else 0.0
+        dilute = None if exact is None else tuple(float(exact[mt][ie]) + bkg[mt] for mt in (2, 18, 102))
         jobs.append((prepared, float(context.atomic_weight_ratio), float(E), ie, temperatures,
                      bkg, competitionBkg, options,
-                     [None if transportXS is None else transportXS[t][ie] for t in temperatures], multiplySmooth))
+                     [None if transportXS is None else transportXS[t][ie] for t in temperatures], multiplySmooth,
+                     dilute))
     from kika.processing.workers import can_spawn
     if workers > 1 and len(jobs) > 1 and can_spawn():
         from concurrent.futures import ProcessPoolExecutor
