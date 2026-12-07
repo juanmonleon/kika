@@ -244,7 +244,8 @@ The tests below passed on 2026-10-11, with the compiled integrand loaded.
   the ENDF case B reader declares INT=2 and the kernel evaluates the parameters
   (`::test_case_b_reader_declares_sigma_law_and_kernel_evaluates_parameters`).
 - **What is written, against the parameters.** On the 193 LSSF=0 unresolved ranges of
-  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 that kika prepares (ENDF/B-VIII.1 Ar-36 is refused;
+  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 with a law for the cross-sections (of 195 with
+  LSSF=0, ENDF/B-VIII.1 Au-197 states none and ENDF/B-VIII.1 Ar-36 is refused;
   2026-12-07, default tolerances), the tabulated range was probed at 0.1, 0.25, 0.75 and
   0.9 of every interval in $\ln E$ and at its midpoint: the worst capture error of a tape
   is at most $5.0\cdot10^{-4}$ (median $4.8\cdot10^{-4}$), total $4.7\cdot10^{-4}$,

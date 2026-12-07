@@ -430,9 +430,7 @@ def prepare_unresolved(region,context,notes):
     if len(laws)!=1 or grids and len(set(grids))!=1:raise UnsupportedResonanceError('mixed URR sigma laws or grids need an explicit aggregate interpolation convention')
     law=next(iter(laws));data=UnresolvedData()
     if law is not None:
-        # ENDF-102 2.4.2 refines towards the cross section of the interpolated
-        # parameters wherever interpolating sigma misses it by 1 %, which most
-        # INT=2 evaluations do; the tabulation evaluates the parameters itself.
+        # ENDF-102 2.4.2: interpolating sigma misses the parameters by >1 % in most INT=2 evaluations.
         nodes=_sigma_nodes(grids[0],low,high)
         # An explicit function step retains both one-sided values.
         breaks=set()
