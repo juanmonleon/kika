@@ -181,7 +181,7 @@ def build(run) -> dict:
         material=rd["material"], evaluation=ev,
         software=dict(rd["software"], kika_revision=_revision()),
         plan=dict(temperatures=list(plan.temperatures), broaden=plan.broaden, thinning=plan.thinning,
-                  thnmax=plan.thnmax, urr=plan.urr, urr_bins=plan.urr_bins, urr_ladders=plan.urr_ladders,
+                  thnmax=plan.thnmax, urr=plan.urr, urr_bins=plan.urr_bins,
                   heating=plan.heating, workers=plan.workers),
         temperatures=[float(t) for t in run.temperatures], thnmax_eV=run.thnmax,
         summary=summary, stages=stages, checks=checks, outputs=outputs,
@@ -665,9 +665,11 @@ def _choices(run, rd, outputs):
                         why="As NJOY's BROADR: above the resolved resonances the cross sections are smooth, "
                             "and broadening does not change them."))
     if "urr" in ran:
+        from kika.processing.resonances.probability_tables import ProbabilityTableOptions
+        cap = ProbabilityTableOptions().ladders
         out.append(dict(topic="Probability tables",
                         choice=f"{plan.urr_bins} bands; at least 64 ladders per energy, more until the "
-                               f"statistical error is 0.5 % (at most {plan.urr_ladders}); widths drawn from "
+                               f"statistical error is 0.5 % (at most {cap}); widths drawn from "
                                "the exact chi-square distribution.",
                         why="A fixed number of ladders leaves some materials far less precise than others, "
                             "and NJOY's 20-value width table biases the self-shielding."))

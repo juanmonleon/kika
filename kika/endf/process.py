@@ -201,11 +201,9 @@ class ProcessingPlan:
         Nothing is computed, and the stage is ``skipped``, when the evaluation
         has no unresolved range or ``temperatures`` is empty.
     urr_bins : int
-        Probability bands per table. Default 20.
-    urr_ladders : int
-        Most resonance ladders drawn at one energy. Default 4096. Fewer are
-        drawn at an energy once the statistical error of its table reaches
-        5e-3, which is first tested after 64 ladders.
+        Probability bands per table. Default 20. The number of resonance
+        ladders is not an option: at each energy they are drawn until the
+        table's statistical error is 5e-3 (at least 64, at most 4096).
     heating : bool or None
         Where the KERMA (MT301) and damage (MT444) go. ``None`` (the default):
         only into the ACE and HDF5 files, computed when they are written.
@@ -231,7 +229,6 @@ class ProcessingPlan:
     thinning: float | None = 1.0e-3
     urr: bool = True
     urr_bins: int = 20
-    urr_ladders: int = 4096
     heating: bool | None = None
     workers: int | None = None
 
@@ -1840,10 +1837,10 @@ def _urr(rec, plan, unresolved, report, work=None, broadened=None):
     from kika.processing.resonances.probability_tables import ProbabilityTableOptions
     t0 = time.perf_counter()
     report("urr", None)
-    details = dict(temperatures=list(plan.temperatures), bins=plan.urr_bins, ladders=plan.urr_ladders,
+    options = ProbabilityTableOptions(bins=plan.urr_bins)
+    details = dict(temperatures=list(plan.temperatures), bins=plan.urr_bins, ladders=options.ladders,
                    range_eV=unresolved["range_eV"])
     try:
-        options = ProbabilityTableOptions(bins=plan.urr_bins, ladders=plan.urr_ladders)
         if work is None:
             work, _ = _working_suite(rec)
         tables = urrTablesOf(rec.suite, plan.temperatures, context=rec.context, workers=plan.workers,

@@ -185,6 +185,9 @@
 
 ### Removed
 
+- `ProcessingPlan.urr_ladders`: with the stopping rule it was a cap, not a number of ladders, so
+  it could not match another code's fixed count. `kika.hdf5.processing.urrTablesOf` with
+  `ProbabilityTableOptions(ladders=N, errorTarget=None)` draws exactly N.
 - `perturbFromModel(angularPositivity=...)` and `PerturbationSet.applyToSuite(angularPositivity=...)`:
   a realisation with f(mu) < 0 is not a distribution, so there is no report-only mode.
 - `positivity_check_points` of `perturb_ENDF_files`, `perturb_joint_mf33_mf34` and

@@ -15,6 +15,20 @@ TAPE = Path(__file__).resolve().parents[2] / "endf/tests/data/micro_fe56_structu
 TEMPERATURES = (293.6, 900.0)
 
 
+@pytest.fixture
+def few_ladders(monkeypatch):
+    """16 ladders per energy, so a whole tape's tables take seconds."""
+    import dataclasses
+
+    from kika.hdf5 import processing as hp
+    tables = hp.urrTablesOf
+
+    def few(*args, options, **kwargs):
+        return tables(*args, options=dataclasses.replace(options, ladders=16), **kwargs)
+
+    monkeypatch.setattr(hp, "urrTablesOf", few)
+
+
 @pytest.fixture(scope="module")
 def run():
     events = []
@@ -229,8 +243,8 @@ def test_every_category_has_a_sentence():
     assert all(isinstance(v, str) and v.endswith(".") for v in PROCESSING_REJECTION_CATEGORIES.values())
 
 
-def test_urr_tables_on_a_whole_tape(cf252_b81_tape):
-    result = process_endf(cf252_b81_tape, ProcessingPlan(temperatures=(293.6,), urr_ladders=16))
+def test_urr_tables_on_a_whole_tape(cf252_b81_tape, few_ladders):
+    result = process_endf(cf252_b81_tape, ProcessingPlan(temperatures=(293.6,)))
     assert result.stage("urr").status == "done", result.stage("urr").summary
     table = result.probability_tables[293.6]
     ne = len(table["energies"])
@@ -260,9 +274,8 @@ def test_a_daemonic_caller_runs_in_process(monkeypatch):
     assert result.plan.workers == 3 and result.reconstruction.workers == 3
 
 
-def test_urr_tables_without_broadening(cf252_b81_tape):
-    result = process_endf(cf252_b81_tape, ProcessingPlan(temperatures=(293.6,), broaden=False,
-                                                         urr_ladders=16))
+def test_urr_tables_without_broadening(cf252_b81_tape, few_ladders):
+    result = process_endf(cf252_b81_tape, ProcessingPlan(temperatures=(293.6,), broaden=False))
     broaden = result.stage("broaden")
     assert broaden.status == "skipped" and broaden.category is None
     assert result.temperatures == () and result.stage("urr").status == "done"
@@ -350,8 +363,8 @@ def test_pendf_refuses_an_unprocessed_temperature(run, tmp_path):
     assert not (tmp_path / "x.pendf").exists()
 
 
-def test_pendf_carries_mt153_at_each_temperature(cf252_b81_tape, tmp_path):
-    result = process_endf(cf252_b81_tape, ProcessingPlan(temperatures=(293.6, 600.0), urr_ladders=16))
+def test_pendf_carries_mt153_at_each_temperature(cf252_b81_tape, tmp_path, few_ladders):
+    result = process_endf(cf252_b81_tape, ProcessingPlan(temperatures=(293.6, 600.0)))
     path = result.write_pendf(tmp_path / "cf252.pendf", temperatures=[293.6, 600.0])
     materials = _materials(path)
     assert [round(m[0], 3) for m in materials] == [293.6, 600.0]
