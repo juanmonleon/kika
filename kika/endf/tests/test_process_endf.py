@@ -17,16 +17,20 @@ TEMPERATURES = (293.6, 900.0)
 
 @pytest.fixture
 def few_ladders(monkeypatch):
-    """16 ladders per energy, so a whole tape's tables take seconds."""
+    """16 ladders per energy and no stopping rule, so a whole tape's tables take seconds."""
+    _urr_options(monkeypatch, ladders=16, errorTarget=None)
+
+
+def _urr_options(monkeypatch, **changes):
     import dataclasses
 
     from kika.hdf5 import processing as hp
     tables = hp.urrTablesOf
 
-    def few(*args, options, **kwargs):
-        return tables(*args, options=dataclasses.replace(options, ladders=16), **kwargs)
+    def changed(*args, options, **kwargs):
+        return tables(*args, options=dataclasses.replace(options, **changes), **kwargs)
 
-    monkeypatch.setattr(hp, "urrTablesOf", few)
+    monkeypatch.setattr(hp, "urrTablesOf", changed)
 
 
 @pytest.fixture(scope="module")
@@ -272,6 +276,19 @@ def test_a_daemonic_caller_runs_in_process(monkeypatch):
     result = process_endf(TAPE, ProcessingPlan(temperatures=(600.0,), workers=3))
     assert result.stage("broaden").status == "done"
     assert result.plan.workers == 3 and result.reconstruction.workers == 3
+
+
+def test_urr_tables_short_of_their_error_stop_the_files(cf252_b81_tape, monkeypatch, tmp_path):
+    _urr_options(monkeypatch, ladders=16, minimumLadders=8, errorTarget=1e-12)
+    result = process_endf(cf252_b81_tape, ProcessingPlan(temperatures=(293.6,)))
+    urr = result.stage("urr")
+    assert urr.status == "rejected" and urr.category == "urr-target-not-reached"
+    assert result.probability_tables is None and urr.details["missed_eV"][293.6]
+    for write in (lambda: result.write_ace(tmp_path), lambda: result.write_pendf(tmp_path / "t.pendf"),
+                  lambda: result.write_hdf5(tmp_path / "t.h5")):
+        with pytest.raises(staged.ProcessingOutputError) as error:
+            write()
+        assert error.value.category == "urr-target-not-reached"
 
 
 def test_urr_tables_without_broadening(cf252_b81_tape, few_ladders):

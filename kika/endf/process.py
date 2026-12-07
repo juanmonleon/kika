@@ -25,7 +25,10 @@ is nothing to show. The later stages raise only when a worker process dies
 (a fault of the run, not of the material): a stage the material does
 not admit is ``rejected`` with a category of
 :data:`PROCESSING_REJECTION_CATEGORIES`, one that does not apply is
-``skipped``, and every earlier result is kept.
+``skipped``, and every earlier result is kept. URR tables that miss their
+statistical error reject the stage (``urr-target-not-reached``) and stop
+:meth:`EndfProcessing.write_pendf`, ``write_ace`` and ``write_hdf5``: no file
+of the material goes out without them.
 
 The pieces are kika's own and are the ones the OpenMC HDF5 writer uses
 (:mod:`kika.hdf5.processing`): free-gas broadening up to ``thnmax`` with the
@@ -104,6 +107,9 @@ PROCESSING_REJECTION_CATEGORIES = {
     "urr-no-temperature": "Probability tables are computed at the requested temperatures, and none was requested.",
     "urr-unsupported": "The unresolved resonance parameters use data the probability-table method does not support.",
     "urr-failed": "The probability tables stopped with an internal error.",
+    "urr-target-not-reached":
+        "The probability tables did not reach their statistical error with the most ladders kika "
+        "draws, so no PENDF, ACE or HDF5 file is written for this material.",
     # heating (skipped / rejected)
     "heating-unsupported":
         "The evaluation lacks data the heating needs (a fission without MF1/458).",
@@ -694,6 +700,7 @@ class EndfProcessing:
         if mat is None:
             mat = (self.reconstruction.evaluation or {}).get("mat")
         try:
+            self._refuse_without_urr_tables()
             wanted = [0.0] + list(self.temperatures) if temperatures is None \
                 else sorted({float(t) for t in temperatures})
             for T in wanted:
@@ -799,6 +806,12 @@ class EndfProcessing:
         if has153:
             _check_mt153(path, self._urr[T])
         return has153
+
+    def _refuse_without_urr_tables(self):
+        """The files that carry URR tables are not written when the tables missed their error."""
+        urr = next((s for s in self.stages if s.stage == "urr"), None)
+        if urr is not None and urr.category == "urr-target-not-reached":
+            raise ProcessingOutputError(urr.category, urr.summary)
 
     def _full_suite(self, progress=None, category="hdf5-failed"):
         """The whole tape decoded (distributions, photons, fission data), with
@@ -994,6 +1007,7 @@ class EndfProcessing:
         temps = list(self.temperatures)
         omitted = []
         try:
+            self._refuse_without_urr_tables()
             if not temps or not self._broadened:
                 raise ProcessingOutputError(
                     "hdf5-needs-temperature", PROCESSING_REJECTION_CATEGORIES["hdf5-needs-temperature"])
@@ -1095,6 +1109,7 @@ class EndfProcessing:
         temps = list(self.temperatures)
         written, omitted = [], []
         try:
+            self._refuse_without_urr_tables()
             if not temps or not self._broadened:
                 raise ProcessingOutputError(
                     "ace-needs-temperature", PROCESSING_REJECTION_CATEGORIES["ace-needs-temperature"])
@@ -1855,6 +1870,16 @@ def _urr(rec, plan, unresolved, report, work=None, broadened=None):
     report("urr", 1.0)
     ne = len(next(iter(tables.values())).energies)
     details["n_energies"] = ne
+    missed = {T: [float(e) for e, ok in zip(t.energies, t.statistics.converged) if not ok]
+              for T, t in tables.items() if t.statistics.converged is not None}
+    missed = {T: e for T, e in missed.items() if e}
+    if missed:
+        details["missed_eV"] = missed
+        where = "; ".join(f"{T:g} K: {len(e)} of {ne} energies, first at {e[0]:g} eV" for T, e in missed.items())
+        return StageReport("urr", "rejected", time.perf_counter() - t0, "urr-target-not-reached",
+                           f"{PROCESSING_REJECTION_CATEGORIES['urr-target-not-reached']} Statistical error "
+                           f"{options.errorTarget:.1%} not reached with {options.ladders} ladders ({where})",
+                           details), {}
     drawn = np.concatenate([np.atleast_1d(np.asarray(t.statistics.ladders)) for t in tables.values()])
     details["ladders_drawn"] = dict(min=int(drawn.min()), median=float(np.median(drawn)), max=int(drawn.max()))
     lo, hi = unresolved["range_eV"]

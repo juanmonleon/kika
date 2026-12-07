@@ -136,6 +136,10 @@
 
 ### Changed
 
+- `process_endf`: URR probability tables that do not reach their statistical error (0.5 %) with
+  4096 ladders now reject the `urr` stage with the new category `urr-target-not-reached`, and
+  `write_pendf`, `write_ace` and `write_hdf5` refuse with it. Before, the tables were written
+  and the report said at how many energies the error was not reached.
 - Reading and writing ENDF are faster, with the same results over 270 tapes (neutron tapes of
   ENDF/B-VII.1, B-VIII.0, B-VIII.1, JEFF-4.0 and JENDL-5, the other ENDF/B-VIII.1 sublibraries,
   thermal scattering, IRDFF-II and kika's test tapes), in every full, selective and lazy read
