@@ -10,11 +10,9 @@ binned by total cross section into probability bands with their conditional
 partial cross sections. The procedure is NJOY PURR's (``purr.f90``,
 ``unrest``/``ladr2``), with its choices kept where they are choices:
 
-- a ladder is abstract: its span is ``0.9 nermax`` times the smallest mean
-  spacing, the 10 000 sample energies avoid ``navoid`` mean spacings at each
-  end, and every spin sequence is drawn over the whole span; where a resonance
-  reaches further than those margins (high temperatures), the margins and the
-  ladder grow to cover it;
+- a ladder is abstract: the 10 000 sample energies cover ``0.9 nermax`` times
+  the smallest mean spacing less ``navoid`` mean spacings at each end, and every
+  spin sequence is drawn over that whole span;
 - at least the 64 ladders OpenMC's ``make_ace`` asks PURR for (``20 64``),
   shared by every temperature so that the tables of different temperatures
   are correlated as PURR's are, and more where those leave the table's error
@@ -41,8 +39,12 @@ bias the self-shielding factors by up to 5e-3 (ENDF/B-VIII.1 Xe-135 capture at
 1e-3 in the materials measured. PURR draws a width from a table of 20 slice means
 of the chi-square with nu rounded to an integer, and never samples the capture width;
 kika draws from the chi-square itself with real nu (see the note below), the
-capture width too when its nu is positive. A kika ladder keeps the resonances up
-to one spacing past its end, and its end margins grow with the Doppler reach.
+capture width too when its nu is positive. PURR's ladder of a sequence is a line
+whose samples keep ``navoid`` spacings from its ends; kika's is a row of independent
+periodic rings of :data:`RING_LEVELS` levels, each repeated on both sides as far as a
+resonance reaches, so no sample sees a ladder end, where the 1/x interference term of
+the elastic sums to a spurious tilt (U-235 at 25 keV and 1200 K: the elastic f moved 4.5
+jackknife sigma when the Doppler reach outgrew PURR's margins).
 PURR places the band bounds on its first ladder's totals, kika on the first 64
 ladders' (one ladder's bounds move from seed to seed, which the jackknife cannot
 see), with the last bound infinite and a total on a bound in the lower band.
@@ -60,8 +62,8 @@ statistically, band by band, not bit for bit.
 
 :func:`bandBounds`, :data:`EGRIDU` with the grid filling of :func:`unresolvedGrid`, and
 :func:`sigfig` are translated from NJOY2016 (``purr.f90``, ``reconr.f90``,
-``util.f90``); the ladder and its sampling (``_ladderSpan``, ``_ladder``, ``_tablesAt``
-with its constants, reach and elastic floor), :func:`competitionFlags` and the MF3
+``util.f90``); the span the ladder is sampled over and its sampling (``_ladderSpan``,
+``_tablesAt`` with its constants, reach and elastic floor), :func:`competitionFlags` and the MF3
 inputs of :func:`probabilityTableInputs` are adapted from PURR (``unrest``, ``ladr2``,
 ``rdf3un``). See ``NOTICE``.
 
@@ -88,8 +90,9 @@ import numpy as np
 
 __all__ = ["ProbabilityTableOptions", "probabilityTables", "competitionFlags", "bandBounds"]
 
-#: Eight times PURR's constants (``purr.f90``): resonances per ladder, resonances
-#: kept clear of each end, and the reach of a resonance in widths and Doppler widths.
+#: Eight times PURR's constants (``purr.f90``): resonances per ladder and resonances
+#: kept clear of each end, which set the sampled span, and the reach of a resonance in
+#: widths and Doppler widths.
 NERMAX = 8 * 1000
 NAVOID = 8 * 300
 REACH_WIDTHS = 8 * 31.83
@@ -100,6 +103,10 @@ REACH_DOPPLER = 8 * 20.0
 #: semicircle and rescaled to a unit mean. Against 1024-level blocks, 128 keep the
 #: spacing variance and the neighbour correlation to 1 % of their GOE-Wigner gap.
 GOE_BLOCK = 128
+
+#: Levels per periodic ring of a sequence's ladder, one GOE block. Rings of 128, 256 and
+#: 512 levels give the same tables within their statistical error.
+RING_LEVELS = GOE_BLOCK
 
 #: Widths are drawn from the exact chi-square (Porter-Thomas), not from
 #: PURR's ``ladr2`` table of 20 slice means: those keep the mean width but
@@ -342,18 +349,32 @@ def _widths(rng, seq, n):
     return widths
 
 
-def _ladder(levels, rng, seq, elow, ehigh):
-    """PURR's ``ladr2`` with GOE spacings: energies from ``levels``, widths from ``rng``.
+def _rings(levels, rng, seq, emin, emax):
+    """A sequence's ladder over ``[emin, emax)``: independent periodic rings of
+    :data:`RING_LEVELS` levels, each ``(start, period, energies, widths)``.
 
-    A level's widths do not depend on where the levels fell, so two spacing laws compare
+    Energies come from ``levels`` and widths from ``rng``, so two spacing laws compare
     on the same widths and samples.
     """
-    D = seq["D"]
-    count = int((ehigh - elow) / D) + 4
-    er = elow + D * (levels.uniform() + np.concatenate([[0.0], np.cumsum(_goeSpacings(levels, count - 1))]))
-    widths = _widths(rng, seq, count)
-    keep = er <= ehigh + D
-    return er[keep], [w[keep] for w in widths]
+    period = RING_LEVELS * seq["D"]
+    rings = []
+    for start in emin + period * np.arange(np.ceil((emax - emin) / period)):
+        spacings = _goeSpacings(levels, RING_LEVELS)
+        offsets = np.concatenate([[0.0], np.cumsum(spacings[:-1])]) / spacings.sum()
+        er = start + period * np.sort((levels.uniform() + offsets) % 1.0)
+        rings.append((start, period, er, _widths(rng, seq, RING_LEVELS)))
+    return rings
+
+
+def _ladderSpan(sequences):
+    """The span ``(emin, emax)`` of the samples: PURR's ladder less its margins.
+
+    The rings repeat periodically, so the span needs no margin for the reach.
+    """
+    density = sum(1.0 / s["D"] for s in sequences)
+    dmin = min(s["D"] for s in sequences)
+    emin = 10.0
+    return emin, emin + 0.9 * NERMAX * dmin - 2.0 * NAVOID / density
 
 
 def _coefficients(seq, er, gn, gg, gf, gt):
@@ -362,33 +383,6 @@ def _coefficients(seq, er, gn, gg, gf, gt):
     c2, s2 = np.cos(2 * seq["phi"]), np.sin(2 * seq["phi"])
     ratio = gn / gt
     return sigma0 * (c2 - (1.0 - ratio)), sigma0 * s2, sigma0 * gg / gt, sigma0 * gf / gt
-
-
-def _ladderSpan(sequences, doppler):
-    """The ladder ``(elow, ehigh)`` and the span ``(emin, emax)`` it is sampled in.
-
-    The samples keep NAVOID mean spacings from the ladder's ends, as PURR's. A
-    reach longer than that sees resonances on one side only, and the 1/x
-    interference term of the elastic sums to a spurious tilt (U-235 at 25 keV:
-    the Doppler reach is 1.7x the margin at 294 K and 3.1x at 1200 K, where the
-    elastic f moved 4.5 jackknife sigma). The margins here cover the
-    reach of a mean resonance at ``doppler``, the hottest temperature's, and
-    the ladder grows by as much, keeping the sampled span; where the margin
-    already covers it the ladder does not grow. A table therefore depends on the
-    hottest temperature asked with it, statistically only, as the ladders
-    shared by all temperatures already do.
-    """
-    density = sum(1.0 / s["D"] for s in sequences)
-    dmin = min(s["D"] for s in sequences)
-    width = max(float(np.sum(s["means"])) for s in sequences)
-    reach = REACH_WIDTHS * width + max(REACH_WIDTHS * width, REACH_DOPPLER * doppler)
-    avoid = max(NAVOID / density, reach)
-    elow = 10.0
-    ehigh = elow + 0.9 * NERMAX * dmin + 2.0 * (avoid - NAVOID / density)
-    emin, emax = elow + avoid, ehigh - avoid
-    if emax <= emin:
-        raise ValueError("the ladder is too short for its resonance-avoidance margins")
-    return elow, ehigh, emin, emax
 
 
 def _estimates(C, S, T, sigma0, transportXS=None, multiplySmooth=True):
@@ -473,6 +467,40 @@ def _scaledTo(dilute, means, overall):
     return out
 
 
+def _periodicImages(period, reach, er, *values):
+    """A ring's levels ``er`` repeated every ``period`` as far as ``reach`` past each end,
+    with their ``values``."""
+    copies = np.ceil(reach / period)
+    shifts = period * np.arange(-copies, copies + 1)
+    energies = np.ascontiguousarray((er[None, :] + shifts[:, None]).ravel(), dtype=float)
+    return [energies] + [np.ascontiguousarray(np.tile(v, len(shifts)), dtype=float) for v in values]
+
+
+def _accumulate(native, es, er, gt, cel, sel, ccap, cfis, delta, el, ca, fi):
+    """Add the levels' Doppler-broadened elastic, capture and fission to the sorted samples ``es``."""
+    if native is not None:
+        native.urr_ladder(len(es), len(er), float(delta), REACH_WIDTHS, REACH_DOPPLER,
+                          es, er, gt, cel, sel, ccap, cfis, el, ca, fi)
+        return
+    reach = REACH_WIDTHS * gt + np.maximum(REACH_WIDTHS * gt, REACH_DOPPLER * delta)
+    lo = np.searchsorted(es, er - reach, side="left")
+    hi = np.searchsorted(es, er + reach, side="right")
+    counts = hi - lo
+    if counts.sum() == 0:
+        return
+    owner = np.repeat(np.arange(len(er)), counts)
+    start = np.repeat(lo - np.concatenate([[0], np.cumsum(counts)[:-1]]), counts)
+    index = np.arange(counts.sum()) + start
+    x = 2.0 * (es[index] - er[owner]) / gt[owner]
+    if delta > 0:
+        psi, chi = _psiChi(x, gt[owner] / delta)
+    else:
+        psi, chi = 1.0 / (1.0 + x * x), x / (1.0 + x * x)
+    el += np.bincount(index, cel[owner] * psi + sel[owner] * chi, len(es))
+    ca += np.bincount(index, ccap[owner] * psi, len(es))
+    fi += np.bincount(index, cfis[owner] * psi, len(es))
+
+
 def _tablesAt(job, keepLadders=False):
     """The tables of one energy at every temperature: ``(nT, 6, bins)``, with
     their statistics (one dict per temperature) and, with ``keepLadders``,
@@ -499,7 +527,7 @@ def _tablesAt(job, keepLadders=False):
             potential += 4 * np.pi * 0.01 / s["k2"] * (2 * s["group"].l + 1) * np.sin(s["phi"]) ** 2
             seen.add(s["group"].l)
     dopplers = [np.sqrt(4.0 * t * BOLTZMANN_CONSTANT * 1.0e6 * E / A) for t in temperatures]
-    elow, ehigh, emin, emax = _ladderSpan(sequences, max(dopplers))
+    emin, emax = _ladderSpan(sequences)
     # The sums ladder by ladder: the table is their total, the errors their
     # jackknife.
     lc = np.zeros((nT, options.ladders, bins))
@@ -528,36 +556,18 @@ def _tablesAt(job, keepLadders=False):
         ca = np.zeros((nT, len(es)))
         fi = np.zeros((nT, len(es)))
         for s in sequences:
-            er, (gn, gg, gf, gx) = _ladder(levels, rng, s, elow, ehigh)
-            gt = gn + gg + gf + gx
-            keep = gt > 0
-            er, gn, gg, gf, gt = (np.ascontiguousarray(v[keep], dtype=float)
-                                  for v in (er, gn, gg, gf, gt))
-            cel, sel, ccap, cfis = _coefficients(s, er, gn, gg, gf, gt)
-            for it, delta in enumerate(dopplers):
-                if native is not None:
-                    native.urr_ladder(len(es), len(er), float(delta), REACH_WIDTHS,
-                                      REACH_DOPPLER, es, er, gt, cel, sel, ccap, cfis,
-                                      el[it], ca[it], fi[it])
+            for start, period, er, (gn, gg, gf, gx) in _rings(levels, rng, s, emin, emax):
+                gt = gn + gg + gf + gx
+                keep = gt > 0
+                lo, hi = np.searchsorted(es, [start, start + period])
+                if hi == lo or not keep.any():
                     continue
-                reach = REACH_WIDTHS * gt + np.maximum(REACH_WIDTHS * gt, REACH_DOPPLER * delta)
-                lo = np.searchsorted(es, er - reach, side="left")
-                hi = np.searchsorted(es, er + reach, side="right")
-                counts_ = hi - lo
-                if counts_.sum() == 0:
-                    continue
-                owner = np.repeat(np.arange(len(er)), counts_)
-                start = np.repeat(lo - np.concatenate([[0], np.cumsum(counts_)[:-1]]), counts_)
-                index = np.arange(counts_.sum()) + start
-                x = 2.0 * (es[index] - er[owner]) / gt[owner]
-                if delta > 0:
-                    psi, chi = _psiChi(x, gt[owner] / delta)
-                else:
-                    psi, chi = 1.0 / (1.0 + x * x), x / (1.0 + x * x)
-                size = len(es)
-                el[it] += np.bincount(index, cel[owner] * psi + sel[owner] * chi, size)
-                ca[it] += np.bincount(index, ccap[owner] * psi, size)
-                fi[it] += np.bincount(index, cfis[owner] * psi, size)
+                er, gn, gg, gf, gt = (v[keep] for v in (er, gn, gg, gf, gt))
+                coefficients = _coefficients(s, er, gn, gg, gf, gt)
+                reach = REACH_WIDTHS * gt.max() + max(REACH_WIDTHS * gt.max(), REACH_DOPPLER * max(dopplers))
+                images = _periodicImages(period, reach, er, gt, *coefficients)
+                for it, delta in enumerate(dopplers):
+                    _accumulate(native, es[lo:hi], *images, delta, el[it, lo:hi], ca[it, lo:hi], fi[it, lo:hi])
         samples = []
         for it in range(nT):
             elastic = np.maximum(potential + el[it] + bkg[2], 1.0e-6)

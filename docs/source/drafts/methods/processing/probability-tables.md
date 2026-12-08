@@ -119,10 +119,13 @@ tables need them even where MF 3 already holds the average.
 
 ### Ladders
 
-A ladder is abstract: it starts at $E_\text{low} = 10$ eV and spans
-$0.9\,n_\text{max}\,D_\text{min}$, with $n_\text{max} = 8000$ and $D_\text{min}$ the
-smallest spacing of the sectors at $E$. Every sector draws its own sequence over the whole
-span. Its levels are GOE eigenvalues, drawn in blocks of 128 spacings. The eigenvalues
+A ladder is abstract and spans PURR's sampled span: from $E_\text{low} = 10$ eV over
+$0.9\,n_\text{max}\,D_\text{min} - 2\,n_\text{avoid}/\rho$, with $n_\text{max} = 8000$,
+$n_\text{avoid} = 2400$, $D_\text{min}$ the smallest spacing of the sectors at $E$ and
+$\rho = \sum 1/D$ the total level density. Every sector covers that span with its own row
+of rings: ring $k$ holds the energies $[E_\text{low} + kL, E_\text{low} + (k+1)L)$, with
+$L = 128\,D$, and its levels repeat with period $L$ on both sides of it. A ring's 128
+levels are GOE eigenvalues. The eigenvalues
 $\lambda_1 < \ldots < \lambda_n$ of the $n \times n$ symmetric tridiagonal matrix with
 diagonal $a_i \sim N(0, 1)$ and off-diagonal $b_k \sim \chi_{n-k}/\sqrt{2}$,
 $k = 1, \ldots, n-1$, have the joint distribution of the GOE (Dumitriu and Edelman 2002).
@@ -132,10 +135,11 @@ $$
 u(\lambda) = \frac{\lambda\sqrt{2n - \lambda^2} + 2n \arcsin\!\big(\lambda/\sqrt{2n}\big)}{2\pi} ,
 $$ (eq-probability-tables-goe)
 
-the 129 central values give 128 spacings, and these are scaled to a mean of 1. The first
-resonance of a sector is at $E_\text{low} + D\,u_0$, $u_0$ uniform on $(0, 1)$, and the
-blocks follow one another at $D$ times their spacings until the end of the span plus one
-$D$. Each resonance draws its widths independently, channel by channel:
+and the 129 central values give 128 spacings $s_1, \ldots, s_{128}$. The ring's levels are
+at $E_\text{low} + kL + L\,\{u_0 + (s_1 + \ldots + s_{j-1})/\sum_i s_i\}$,
+$j = 1, \ldots, 128$, with $u_0$ uniform on $(0, 1)$ and $\{\cdot\}$ the fractional part,
+so the spacing that closes the ring is $s_{128}$. Rings are drawn independently, and each
+resonance draws its widths independently, channel by channel:
 
 - $\bar\Gamma_y \le 0$: the width is zero;
 - $\nu_y = 0$: the width is $\bar\Gamma_y$ (it does not fluctuate);
@@ -147,13 +151,12 @@ competitive width enters $\Gamma$ only. A resonance with $\Gamma = 0$ is dropped
 
 ### Cross-sections at the sample energies
 
-$N = 10\,000$ sample energies are drawn uniformly over the span less a margin at each
-end, so that no sample sees the edge of a ladder. The margin is $2400/\rho$, with
-$\rho = \sum 1/D$ the total level density, or the reach below of a resonance of the
-largest mean total width at the hottest temperature, if that is longer; the ladder then
-grows by as much, so the sampled span stays the same. With the Doppler width $\Delta = \sqrt{4 k_B T E/A}$ (at the table energy $E$),
-each resonance $r$ of a sector adds, at every sample within
-$254.64\,\Gamma_r + \max(254.64\,\Gamma_r, 160\,\Delta)$ of $E_r$,
+$N = 10\,000$ sample energies are drawn uniformly over the span. A sample in a ring of a
+sector sees that ring's resonances and their images $E_r + jL$, $j \in \mathbb{Z}$, and no
+other ring of the sector, so no sample sees the end of a ladder. With the Doppler width
+$\Delta = \sqrt{4 k_B T E/A}$ (at the table energy $E$), each image of a resonance $r$ adds,
+at every sample of its ring within $254.64\,\Gamma_r + \max(254.64\,\Gamma_r, 160\,\Delta)$
+of it,
 
 $$
 \begin{aligned}
@@ -293,7 +296,7 @@ to one drawn with $n$ ladders.
 ## Conventions and choices
 
 - **PURR's procedure, kika's random numbers.** The sample count, band spacing,
-  competition rule and energy grid are PURR's, and the ladder span, margins and reach of a
+  competition rule and energy grid are PURR's, and the sampled span and the reach of a
   resonance are eight times PURR's; the departures are listed below. The random numbers are NumPy's, seeded per
   energy by `(seed, energy index)`, so the tables agree with PURR's statistically, band
   by band, and not bit for bit; they do not depend on how the energies are split among
@@ -320,7 +323,7 @@ to one drawn with $n$ ladders.
   and 10 b 5.4(0.3)e-3 low and Gd-157 capture at 307 eV 3.7(0.2)e-3 low, the order of the
   tables' $5\cdot10^{-3}$ error target, which does not include it. Four times leaves 1.5e-3
   and 5e-4, eight times 6(3)e-4 and 0.4(1.7)e-4; Pu-239 and U-235 stay within 1.1e-3 with
-  PURR's reach. Longer margins alone change nothing. A table takes 3.3 to 4.4 times as long
+  PURR's reach. A table takes 3.3 to 4.4 times as long
   (U-235: 30.5 s to 135.4 s at one temperature, one process). NJOY and FRENDY keep PURR's
   reach, so kika's factors differ from theirs by this bias.
 - **LSSF=0 tables are scaled to the exact dilute average.** A table that holds cross-sections
@@ -363,12 +366,19 @@ to one drawn with $n$ ladders.
   seed to seed, and the jackknife, which holds them fixed, does not see it: for Eu-156
   the spread of the capture factors over seeds was 1.39 times the stated error with
   one-ladder boundaries, 0.99 with 2 000 bands and 0.98 with boundaries on 64 ladders.
-- **Margins that cover the Doppler reach.** PURR's 300 spacings are shorter than the reach
-  of a resonance at high temperature (U-235 at 25 keV: 1.7 times at 294 K, 3.1 at 1 200 K);
-  a sample near the edge then sees resonances on one side only, and the $1/x$ interference
-  term of the elastic tilts it (4.5 times the statistical error at 1 200 K). Where the
-  margin already covers the reach nothing changes; where it does not, a table depends,
-  statistically only, on the hottest temperature asked with it.
+- **Periodic rings, not one line with margins.** PURR samples one line of resonances and
+  keeps the samples 300 spacings from its ends. That margin is shorter than the reach of a
+  resonance at high temperature (U-235 at 25 keV: 1.7 times at 294 K, 3.1 at 1 200 K); a
+  sample near an end then sees resonances on one side only, and the $1/x$ interference term
+  of the elastic tilts it (4.5 times the statistical error at 1 200 K). On rings repeated as
+  far as a resonance reaches, no sample sees an end at any temperature, and a table does not
+  depend on the other temperatures asked with it. Rings of 128, 256 and 512 levels give
+  the same factors within their statistical error (ENDF/B-VIII.1 U-235 at 2.25 keV, Pu-239
+  at 5 keV and Xe-135 at 190 eV, 1 024 ladders: all $\lvert z\rvert \le 1.6$). Against the
+  line with margins that cover the reach (256 ladders each, 293.6 K, six evaluations, 18
+  energies), the factors at 10 b move by at most $1.5\cdot10^{-3}$ (Gd-157 elastic at
+  307 eV, 1.7 jackknife sigma) and beyond 3 sigma only in the elastic above 20 keV, by at
+  most $3.4\cdot10^{-4}$ (Fe-58 at 3 MeV, 4.4 sigma). The rings cost little: U-235 takes 8 % more time (326 s to 351 s), and Fe-58 the same within the timing's noise (84 s to 80 s).
 - **ENDF parameter tables are lin-lin.** ENDF-6 defines the INT of a $J$-state as the law
   of its cross-sections and leaves the parameters' law open. Leaving each interior node out
   and predicting it from its neighbours, lin-lin is the closer law for the evaluators' own
@@ -440,14 +450,18 @@ on that date.
   the kernel's own $\sin$, $\cos$ within $2.3\cdot10^{-16}$ and $\exp$ within a relative
   $4.5\cdot10^{-16}$, and its W4 within a relative $10^{-4}$ of `wofz` over
   $-20 \le x \le 20$, $10^{-6} \le y \le 20$ (`::test_ladder_special_functions`).
-- **GOE levels.** Spacings of mean 1 with the GOE's variance (0.2856 within 0.003) and
-  neighbour correlation ($-0.27$ within 0.01) (`::test_spacings_have_the_goe_statistics`).
+- **GOE levels and rings.** Spacings of mean 1 with the GOE's variance (0.2856 within
+  0.003) and neighbour correlation ($-0.27$ within 0.01)
+  (`::test_spacings_have_the_goe_statistics`); a sequence is drawn as whole rings over PURR's
+  sampled span (`::test_a_sequence_is_drawn_as_whole_rings_over_the_span`,
+  `::test_the_span_is_purrs_ladder_less_its_margins`); a ring adds every image of its
+  levels within reach, against a direct sum over the images to $10^{-12}$
+  (`::test_a_ring_adds_every_image_of_its_levels_within_reach`).
 - **PURR's conventions.** The competition flags (`::test_competition_flags_follow_purr`);
   band boundaries increasing and open above (`::test_band_bounds_are_increasing_and_open_at_the_top`);
   the widths carry the whole Porter-Thomas spread, $\langle x^2\rangle = 1 + 2/\nu$
   within 2 % for $\nu$ = 1, 2, 3, 4 and 1.7 (`::test_widths_carry_the_whole_porter_thomas_spread`);
-  the samples keep a resonance reach from the ladder ends
-  (`::test_the_samples_keep_a_resonance_reach_from_the_ladder_ends`); the competition opens
+  the competition opens
   at the lowest competing threshold (`::test_the_competition_opens_at_the_lowest_competing_threshold`);
   NJOY's seven-figure rounding
   (`::test_sigfig_is_njoys`); the grid's shaded ends and filled gaps

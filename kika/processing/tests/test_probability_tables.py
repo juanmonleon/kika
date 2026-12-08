@@ -3,10 +3,11 @@ exact NumPy reference, and PURR's conventions."""
 import numpy as np
 import pytest
 
-from kika.processing.resonances.probability_tables import (NAVOID, NERMAX, REACH_DOPPLER,
-                                                           _goeSpacings, _ladder, _ladderSpan,
-                                                           _nativeKernel, _psiChi, _widths,
-                                                           bandBounds, competitionFlags)
+from kika.processing.resonances.probability_tables import (NAVOID, NERMAX, REACH_WIDTHS, RING_LEVELS,
+                                                           _accumulate, _goeSpacings, _ladderSpan,
+                                                           _nativeKernel, _periodicImages, _psiChi,
+                                                           _rings, _widths, bandBounds,
+                                                           competitionFlags)
 
 
 def test_competition_flags_follow_purr():
@@ -57,24 +58,37 @@ def test_spacings_have_the_goe_statistics():
     assert np.corrcoef(s[:-1], s[1:])[0, 1] == pytest.approx(-0.27, abs=0.01)
 
 
-def test_a_ladder_covers_its_span_and_one_spacing_past_it():
+def test_a_sequence_is_drawn_as_whole_rings_over_the_span():
     seq = dict(D=2.0, means=np.array([0.01, 0.03, 0.0, 0.0]), degrees=np.array([1.0, 0, 0, 0]))
-    er, widths = _ladder(np.random.default_rng(1), np.random.default_rng(2), seq, 10.0, 2010.0)
-    assert er[0] < 12.0 and 2010.0 - 2.0 < er[-1] <= 2012.0
-    assert len(er) == pytest.approx(1000, abs=3) and all(len(w) == len(er) for w in widths)
-    assert np.all(np.diff(er) > 0)
+    rings = _rings(np.random.default_rng(1), np.random.default_rng(2), seq, 10.0, 2010.0)
+    period = RING_LEVELS * 2.0
+    assert [r[0] for r in rings] == pytest.approx(10.0 + period * np.arange(np.ceil(2000.0 / period)))
+    for start, p, er, widths in rings:
+        assert p == period and len(er) == RING_LEVELS and all(len(w) == RING_LEVELS for w in widths)
+        assert start <= er[0] and er[-1] < start + period and np.all(np.diff(er) > 0)
 
 
-def test_the_samples_keep_a_resonance_reach_from_the_ladder_ends():
-    # Six sequences of D = 1 eV: PURR's margin is 300/6 = 50 eV. Cold, the
-    # span is PURR's; at a 10 eV Doppler width the reach is 200 eV, and the
-    # margins grow to it while the sampled span stays PURR's.
+def test_the_span_is_purrs_ladder_less_its_margins():
+    # Six sequences of D = 1 eV: PURR's margin is 300/6 = 50 eV at each end.
     seqs = [dict(D=1.0, means=np.array([0.001, 0.04, 0.3, 0.0]))] * 6
-    cold = _ladderSpan(seqs, 0.1)
-    assert cold == (10.0, 10.0 + 0.9 * NERMAX, 10.0 + NAVOID / 6, 10.0 + 0.9 * NERMAX - NAVOID / 6)
-    elow, ehigh, emin, emax = _ladderSpan(seqs, 10.0)
-    assert emin - elow >= REACH_DOPPLER * 10.0 and ehigh - emax >= REACH_DOPPLER * 10.0
-    assert emax - emin == pytest.approx(cold[3] - cold[2])
+    assert _ladderSpan(seqs) == (10.0, 10.0 + 0.9 * NERMAX - 2 * NAVOID / 6)
+
+
+def test_a_ring_adds_every_image_of_its_levels_within_reach():
+    rng = np.random.default_rng(4)
+    period, width = 50.0, 0.2
+    reach = 2 * REACH_WIDTHS * width
+    er = np.sort(rng.uniform(0.0, period, 40))
+    gt = np.full(40, width)
+    cel, sel, ccap, cfis = rng.normal(size=(4, 40))
+    es = np.sort(rng.uniform(0.0, period, 300))
+    got = np.zeros((3, len(es)))
+    _accumulate(None, es, *_periodicImages(period, reach, er, gt, cel, sel, ccap, cfis), 0.0, *got)
+    x = 2.0 * (es[:, None, None] - er[None, :, None] - period * np.arange(-4, 5)[None, None, :]) / width
+    near = np.abs(x) * width / 2 <= reach
+    psi, chi = np.where(near, 1 / (1 + x * x), 0), np.where(near, x / (1 + x * x), 0)
+    assert got[0] == pytest.approx((cel[:, None] * psi + sel[:, None] * chi).sum((1, 2)), rel=1e-12)
+    assert got[1] == pytest.approx((ccap[:, None] * psi).sum((1, 2)), rel=1e-12)
 
 
 def test_the_competition_opens_at_the_lowest_competing_threshold():

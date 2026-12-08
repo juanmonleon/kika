@@ -95,6 +95,16 @@
   at 55 keV); at 100 b by at most 1.1e-3. The tables take 1.6 to 2.1 times as long
   (ENDF/B-VIII.1 U-235 at one temperature, CPU time: 155-203 s to 326 s; Fe-58: 16 s to 84 s),
   nine tenths of it in the eigenvalues.
+- Each spin sequence's ladder is a row of periodic rings of 128 GOE levels over PURR's sampled
+  span, and a sample sees the resonances of its ring and their images as far as a resonance
+  reaches, so no sample sees the end of a ladder. Before, the ladder was one line whose end
+  margins grew with the Doppler reach of a mean resonance at the hottest temperature asked, so a
+  table depended on the other temperatures asked with it, and wider resonances still reached
+  past the margins. Against that line (ENDF/B-VIII.1, six evaluations, 18 energies, 256 ladders,
+  293.6 K), the factors at 10 b move by at most 1.5e-3 (Gd-157 elastic at 307 eV, 1.7 sigma),
+  and beyond 3 sigma only in the elastic above 20 keV, by at most 3.4e-4 (Fe-58 at 3 MeV, 4.4
+  sigma). Rings of 128, 256 and 512 levels give the same factors within their statistical error.
+  U-235 takes 8 % more time (326 s to 351 s).
 - Replacing or removing a section of an ENDF tape keeps every record it leaves unchanged byte
   for byte, columns 76 to 80 included, and so does the MF1/MT451 directory it rebuilds. Rewriting
   ENDF/B-VIII.1 Fe-56 with nothing changed now gives the tape itself: a blank in column 76 of
