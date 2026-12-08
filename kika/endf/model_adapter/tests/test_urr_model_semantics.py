@@ -293,6 +293,8 @@ def test_urr_int_is_the_interpolation_of_the_curves_without_the_extension(tmp_pa
     from kika.gnds.xpath import Document
     tree, report = writeReactionSuite(suite_with_urr())
     assert not any("URR" in line for line in report.losses)
+    assert [line[:42] for line in report.warnings if "law of the parameter curves" in line] == [
+        "URR L=0 J=1.5: INT log-log is written as t"]
     path = tmp_path / "urr.xml"
     tree.write(path)
     loaded, _ = readReactionSuite(Document.parse(path))

@@ -98,19 +98,17 @@ def test_parameter_function_owns_its_grid_and_interpolation():
     assert 130. in prepared.regions[0].groups[0].averages[1].knots
 
 
-@pytest.mark.parametrize('law,expected',[(Interpolation.linlin,.1+.3*900/9900),(Interpolation.loglog,np.sqrt(.1*.4))])
-def test_tabulated_parameters_follow_their_j_state_int(law,expected):
-    # ENDF case C: the INT of a J-state is the law of its parameters between
-    # nodes too (NJOY intr2, FRENDY, FUDGE's ENDF->GNDS). At the geometric mid
-    # of 100-10000 eV a log-log capture width is the geometric mean; a stretch
-    # that touches zero (the competitive width here) is lin-lin, FUDGE's split.
+@pytest.mark.parametrize('law',[Interpolation.linlin,Interpolation.loglog])
+def test_tabulated_parameters_are_linlin_whatever_the_int(law):
+    # ENDF case C: the INT of a J-state is the law of its cross sections, not of its parameters.
     m=model(law=law,grid=[100.,10000.]);m.unresolved.domainMax=10000.
     channels=m.unresolved.tabulatedWidths.spinGroups[0].channels
     channels[1].constantWidth=None;channels[1].widths=np.array([.1,.4])
     channels[3].constantWidth=None;channels[3].widths=np.array([0.,.2])
-    group=prepare_resonances(m,CONTEXT).regions[0].groups[0]
-    assert group.averages[1].evaluate([1000.])[0]==pytest.approx(expected,rel=1e-14)
+    prepared=prepare_resonances(m,CONTEXT);group=prepared.regions[0].groups[0]
+    assert group.averages[1].evaluate([1000.])[0]==pytest.approx(.1+.3*900/9900,rel=1e-14)
     assert group.averages[3].evaluate([1000.])[0]==pytest.approx(.2*900/9900,rel=1e-14)
+    assert any('interpolated lin-lin' in n for n in prepared.preparation_notes)==(law==Interpolation.loglog)
 
 
 def test_a_competitive_width_rising_from_zero_opens_at_the_threshold():
@@ -178,17 +176,13 @@ def test_a_repeated_node_with_one_value_is_one_node():
 @pytest.mark.parametrize('law',[Interpolation.linlin,Interpolation.loglog])
 def test_a_table_short_of_the_region_edge_is_carried_by_its_outer_interval(law):
     # JENDL-5 Pr-141 tabulates to 100 keV a region declared to 160 keV: NJOY reads the outer
-    # interval with its law past its end; kika does the same and says so.
+    # interval past its end; kika does the same, lin-lin whatever the INT, and says so.
     m=model(law=law,grid=[125.,150.])
     g=m.unresolved.tabulatedWidths.spinGroups[0];g.levelSpacing=[105.,110.]
     short=prepare_resonances(m,CONTEXT)
     assert sum('carries them there' in n for n in short.preparation_notes)==2
     lo,hi=short.regions[0].groups[0].spacing.evaluate(np.array([100.,200.]))
-    if law==Interpolation.linlin:
-        np.testing.assert_allclose([lo,hi],[100.,120.],rtol=1e-14)
-    else:
-        slope=np.log(110/105.)/np.log(150/125)
-        np.testing.assert_allclose([np.log(105./lo)/np.log(1.25),np.log(hi/110.)/np.log(200/150)],[slope,slope],rtol=1e-12)
+    np.testing.assert_allclose([lo,hi],[100.,120.],rtol=1e-14)
     m.unresolved.tabulatedWidths.energyGrid=[150.];g.levelSpacing=[110.]
     assert prepare_resonances(m,CONTEXT).regions[0].groups[0].spacing.constant==110.
 

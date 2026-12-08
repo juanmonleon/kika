@@ -97,7 +97,7 @@ def _reach(x,y,laws,low,high,notes,check):
     return np.asarray(x,dtype=float),np.asarray(y,dtype=float),laws
 
 
-def average(function,values,grid,constant,low,high,*,positive=False,reduced=False,law=2,notes=None):
+def average(function,values,grid,constant,low,high,*,positive=False,reduced=False,notes=None):
     from kika.nuclear_data.model import Constant1d,XYs1d,Regions1d
     from .prepare import UnsupportedResonanceError
     def check(v):
@@ -159,15 +159,8 @@ def average(function,values,grid,constant,low,high,*,positive=False,reduced=Fals
             if x.ndim!=1 or x.shape!=values.shape or np.any(~np.isfinite(x)) or np.any(x<=0) or np.any(np.diff(x)<=0):raise ValueError('invalid URR average grid')
             if len(x)<2 and (x[0]>low or x[-1]<high):raise ValueError('URR parameter grid does not cover region')
             check(values)
-            # Tabulated parameters follow their J-state's INT, as PURR (``intr2``)
-            # and FUDGE (whose ENDF->GNDS gives each width that law) do, and as a
-            # GNDS function already does here; RECONR (``csunr2``) and FRENDY's
-            # dilute averages interpolate them lin-lin whatever the INT. ENDF-102
-            # 2.4.2 computes the sigma between wide nodes "using parameter
-            # interpolation" without naming the law. A logarithmic law cannot
-            # reach a zero; that stretch is lin-lin, FUDGE's split.
-            laws=np.full(len(x)-1,law)
-            if law in (4,5):laws[(values[:-1]<=0)|(values[1:]<=0)]=2
+            # ENDF's INT is the law of sigma; tabulated parameters go lin-lin, as in RECONR (csunr2) and FRENDY.
+            laws=np.full(len(x)-1,2)
             if x[0]>low or x[-1]<high:
                 x,values,laws=_reach(x,values,laws,low,high,notes,check);laws=np.asarray(laws)
             cuts=np.r_[0,np.flatnonzero(np.diff(laws))+1,len(laws)]
@@ -327,7 +320,7 @@ def prepare_unresolved(region,context,notes):
     policy=source.radiusPolicy
     if policy is None:raise UnsupportedResonanceError('URR radius policy is absent; declare radiusPolicy explicitly before calculating',category='missing-radius-policy')
     phase=prepare_radius(policy.phaseRadius if policy.phaseRadius is not None else source.scatteringRadius)
-    groups=[];seen=set();laws=set();grids=[];policies=[];lcontexts={}
+    groups=[];seen=set();laws=set();grids=[];policies=[];lcontexts={};linlin_tables=set()
     for sg in source.spinGroups:
         l,j=sg.L,float(sg.J)
         if not isinstance(l,(int,np.integer)) or not 0<=l<=64 or not np.isfinite(j) or j<0 or not float(2*j).is_integer():raise ValueError('invalid URR L/J')
@@ -349,8 +342,7 @@ def prepare_unresolved(region,context,notes):
         law=None if sg.crossSectionInterpolation is None else INTERPOLATION_TO_ENDF_INT.get(sg.crossSectionInterpolation)
         if sg.crossSectionInterpolation is not None and law is None or law not in (None,1,2,3,4,5):
             raise UnsupportedResonanceError('URR cross-section interpolation supports INT1-5')
-        parameterLaw=2 if law is None else law
-        spacing=average(sg.levelSpacingFunction,sg.levelSpacing,sg.levelSpacingEnergies if sg.levelSpacingEnergies is not None else source.energyGrid,None,low,high,positive=True,law=parameterLaw,notes=notes)
+        spacing=average(sg.levelSpacingFunction,sg.levelSpacing,sg.levelSpacingEnergies if sg.levelSpacingEnergies is not None else source.energyGrid,None,low,high,positive=True,notes=notes)
         by_label={}
         labels={'neutron':'neutron','elastic':'neutron','capture':'capture','fission':'fission','competitive':'competitive'}
         links={rr.label:rr.reactionMT for rr in source.resonanceReactions}
@@ -365,7 +357,7 @@ def prepare_unresolved(region,context,notes):
                 raise ValueError('URR physical neutron-width convention belongs only to the neutron channel')
             if name in by_label:raise ValueError('duplicate URR width channel')
             if not np.isfinite(c.degreesOfFreedom) or c.degreesOfFreedom<0:raise ValueError('URR degrees of freedom must be real and nonnegative')
-            f=average(c.averageFunction,c.widths,c.energies if c.energies is not None else source.energyGrid,c.constantWidth,low,high,reduced=name=='neutron' and c.neutronWidthConvention=='reduced',law=parameterLaw,notes=notes)
+            f=average(c.averageFunction,c.widths,c.energies if c.energies is not None else source.energyGrid,c.constantWidth,low,high,reduced=name=='neutron' and c.neutronWidthConvention=='reduced',notes=notes)
             by_label[name]=(f,float(c.degreesOfFreedom))
             if name=='neutron':reduced_neutron=c.neutronWidthConvention=='reduced'
         if 'neutron' not in by_label:raise ValueError('URR group needs a reduced neutron width')
@@ -376,6 +368,7 @@ def prepare_unresolved(region,context,notes):
             raise UnsupportedResonanceError('nonzero reduced GN0 requires positive neutron nu; fixed physical widths are not reduced GN0')
         groups.append(UnresolvedGroup(l,channel,phase,(),context=ctx,spin=j,spacing=spacing,averages=tuple(p[0] for p in pairs),degrees=tuple(p[1] for p in pairs),reduced_neutron=reduced_neutron))
         laws.add(law)
+        if law not in (None,2) and sg.levelSpacingFunction is None:linlin_tables.add(law)
         if law is not None:
             grid=(sg.crossSectionEnergies if sg.crossSectionEnergies is not None else
                   sg.levelSpacingEnergies if sg.levelSpacingEnergies is not None else source.energyGrid)
@@ -387,6 +380,8 @@ def prepare_unresolved(region,context,notes):
         elif sg.crossSectionEnergies is not None:raise ValueError('URR sigma grid requires an interpolation policy')
         policies.append((law,None if law is None else tuple(map(float,grid))))
     if not groups:raise ValueError('URR needs spin groups')
+    if linlin_tables:
+        notes.append(f'URR parameter tables interpolated lin-lin between nodes; INT={sorted(linlin_tables)} is the cross-section law')
     explicit=source.potentialScatteringInterpolation
     if explicit is not None:
         potential_law=None if explicit=='continuous' else INTERPOLATION_TO_ENDF_INT.get(explicit)

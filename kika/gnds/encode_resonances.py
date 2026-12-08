@@ -833,6 +833,9 @@ def _urrInterpolation(group, grid, report):
         report.lost(f"URR L={group.L} J={group.J}: INT {stated} is not written, as the curves "
                     f"state their own interpolation")
         return None
+    report.warn(f"URR L={group.L} J={group.J}: INT {stated} is written as the law of the parameter "
+                f"curves, as FUDGE does; kika reads it in ENDF as the law of the cross sections and "
+                f"takes the tables lin-lin, so this GNDS gives other cross sections between nodes")
     return str(stated)
 
 

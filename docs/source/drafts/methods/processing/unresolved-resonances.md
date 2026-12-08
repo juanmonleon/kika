@@ -69,11 +69,11 @@ the sector. The competitive width enters the denominator only.
 ## Method
 
 **1. Parameters at $E$.** $D_{\ell J}(E)$ and every $\bar\Gamma_y(E)$ are evaluated from
-their own functions (a constant, or a table with its interpolation law; a step in a table
-is kept with both one-sided values, and a node stated twice with the same values is one
-node). A table that stops short of an edge of the range is carried to that edge by its
-outer interval read with that interval's law past its end, as NJOY does (`terp1` on the
-outer interval), and the energy grid of the cross-sections gains the edge as a node, as
+their own functions (a constant, a GNDS function with the law it declares, or an ENDF
+table read lin-lin; a step in a table is kept with both one-sided values, and a node stated
+twice with the same values is one node). A table that stops short of an edge of the range
+is carried to that edge by its outer interval read past its end, as NJOY does (`terp1` on
+the outer interval), and the energy grid of the cross-sections gains the edge as a node, as
 NJOY's `rdf2un` adds EL and EH; a preparation note says so. The physical average neutron
 width is
 
@@ -197,6 +197,20 @@ the resolved range the right-hand region owns the point and the jump is kept.
   a grid (RECONR's standard grid past 1.26, FRENDY's 13 points a decade past 3) and
   interpolate them with INT; FUDGE evaluates the parameters on a grid and refines it until
   linear interpolation meets its tolerance.
+- **ENDF parameter tables are lin-lin; INT is the law of the cross-sections.** ENDF-6
+  defines INT for the cross-sections and leaves the parameters' law open. Each interior
+  node of the 514 ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 ranges with INT=5 was left out and
+  predicted from its neighbours (2026-12-07): lin-lin is closer for capture at 5 208 of
+  9 757 nodes in gaps up to a factor 3, the INT at 1 920 (median error $7.0\cdot10^{-5}$
+  against $4.0\cdot10^{-4}$), and at 213 of 277 in wider gaps, the INT at 49
+  ($1.1\cdot10^{-5}$ against $2.9\cdot10^{-4}$; there the largest error is lin-lin's,
+  $7.6\cdot10^{-2}$ against $3.6\cdot10^{-2}$). RECONR (`csunr2`) and FRENDY's dilute
+  averages take the parameters lin-lin; PURR (`intr2`), FUDGE and the blind design follow
+  the INT. GNDS declares a law per function and kika keeps it: a GNDS translation that
+  writes the INT on the parameter curves, as FUDGE and kika's writer do, gives other
+  cross-sections between nodes than its ENDF source, and the writer warns of it. The two
+  laws differ by more than $10^{-3}$ in the dilute capture of 59 of the 94 LSSF=0 ranges
+  with INT=5, up to 17.6 % (JEFF-4.0 Cm-247).
 - **Competition only widens the denominator.** Its cross-section belongs to MF 3 (of its
   own MT), so no competitive resonance contribution is produced.
 - **One potential term per $\ell$**, with the phase radius, whatever the number of $J$

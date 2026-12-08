@@ -33,6 +33,18 @@
 
 ### Changed results
 
+- The mean parameters of an ENDF unresolved range (case C tables) are interpolated lin-lin
+  between their nodes; the INT of each J-state is read as the law of the cross sections, which
+  is how ENDF-6 defines it. Before, the parameters followed the INT. Leaving each interior node
+  of the ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 ranges with INT=5 out and predicting it from its
+  neighbours, lin-lin is closer for capture at 5208 of 9757 nodes in gaps up to a factor 3
+  (median error 7.0e-5 against 4.0e-4) and at 213 of 277 in wider gaps. Only the 514 ranges
+  with INT=5 change, and only between nodes: at the probability-table energies the dilute
+  capture moves by more than 1e-3 in 242 and more than 1e-2 in 109 (up to 25 %, JENDL-5 Se-77);
+  in the dilute cross sections of the 94 LSSF=0 ones, by more than 1e-3 in 59 (up to 17.6 %,
+  JEFF-4.0 Cm-247). A GNDS function keeps the law it declares, so a GNDS translation that writes
+  the INT on the parameter curves (FUDGE and kika do) now gives other cross sections between
+  nodes; writing such a GNDS warns of it.
 - The unresolved width-fluctuation averages
   (`kika.processing.resonances.fluctuations.width_products`) are integrated on fixed panels of
   4 units in `s = ln t` from -40 up to the fixed-width cutoff. On one interval the quadrature's error

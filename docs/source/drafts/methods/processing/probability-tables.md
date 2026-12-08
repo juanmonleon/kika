@@ -95,11 +95,9 @@ parameters are constant (no declared grid) is filled the same way over its whole
 ### Frozen parameters
 
 At each table energy $E$ every sector's parameters are evaluated from their own functions
-and then held fixed for the ladders. A parameter tabulated on the evaluation's nodes is
-interpolated between them with the INT of its $J$-state, as NJOY, FRENDY and FUDGE do
-(ENDF-102 §2.4.2 computes the cross-sections between wide nodes "using parameter
-interpolation" without naming the law); a stretch where a logarithmic law would reach a
-zero is lin-lin. A competitive width that is zero at one node and not at the next is a
+and then held fixed for the ladders. A parameter that ENDF tabulates on the evaluation's
+nodes is interpolated lin-lin between them: the INT of its $J$-state is the law of the
+cross-sections. A GNDS function is evaluated with the law it declares. A competitive width that is zero at one node and not at the next is a
 channel opening between them: it is zero up to the lowest threshold of the competing
 reactions (below) and lin-lin from there to the next node, not from the zero node. The
 parameters are the spacing $D$, the average widths
@@ -350,10 +348,14 @@ to one drawn with $n$ ladders.
   term of the elastic tilts it (4.5 times the statistical error at 1 200 K). Where the
   margin already covers the reach nothing changes; where it does not, a table depends,
   statistically only, on the hottest temperature asked with it.
-- **Parameters follow their $J$-state's INT.** In ENDF/B-VIII.1, 175 unresolved ranges
-  with INT $\neq 2$ are evaluated between nodes; interpolating their parameters lin-lin
-  instead moves the dilute cross-section there by more than 0.1 % in 85 and more than 1 %
-  in 29, up to 18.8 % (Hf-182 capture at 150 keV).
+- **ENDF parameter tables are lin-lin.** ENDF-6 defines the INT of a $J$-state as the law
+  of its cross-sections and leaves the parameters' law open. Leaving each interior node out
+  and predicting it from its neighbours, lin-lin is the closer law for the evaluators' own
+  parameters (see the dilute page). NJOY's PURR (`intr2`), FRENDY's tables and FUDGE
+  interpolate the parameters with the INT. Only ranges with INT=5 differ: at the table
+  energies of the 514 such ranges of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, following the INT
+  instead moves the dilute capture by more than $10^{-3}$ in 242 and more than $10^{-2}$ in
+  109, up to 25 % (JENDL-5 Se-77; ENDF/B-VIII.1 Hf-182, 18.8 %).
 - **LSSF=1 backgrounds are zero, not MF 3 minus the dilute average.** That is PURR's
   reading. MF 3 minus the average of the parameters would add a deterministic bias
   wherever the evaluation's MF 3 is not that average.
@@ -439,9 +441,9 @@ on that date.
   and says so (`::test_an_error_target_stops_early_with_the_same_table_as_that_many_ladders`);
   by default the target is first checked at 64 ladders; invalid targets are refused
   (`::test_error_target_must_be_positive`).
-- **Parameter interpolation** (`kika/processing/tests/test_unresolved.py`). Tabulated
-  widths follow their $J$-state's INT and a stretch touching zero is lin-lin
-  (`::test_tabulated_parameters_follow_their_j_state_int`); a competitive width rising
+- **Parameter interpolation** (`kika/processing/tests/test_unresolved.py`). ENDF
+  tabulated widths are lin-lin whatever the INT, and a preparation note says so
+  (`::test_tabulated_parameters_are_linlin_whatever_the_int`); a competitive width rising
   from zero opens at the threshold, and a stated or constant one is kept
   (`::test_a_competitive_width_rising_from_zero_opens_at_the_threshold`).
 - **OpenMC basis.** The shielding uses the partial factors times the smooth
