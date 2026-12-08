@@ -39,10 +39,11 @@ cut into $M$ bands, and the table gives each band's probability $p_b$ and the me
 elastic, fission and capture cross-sections conditional on the total being in that band.
 A Monte Carlo code samples a band at each collision and uses its cross-sections. The
 distribution is obtained by drawing resonance ladders: sequences of resonances whose
-spacings follow Wigner's distribution and whose widths follow the $\chi^2$ distributions
-of the evaluation (Porter and Thomas 1956), evaluated with the single-level Breit-Wigner
-formula and Doppler broadened. This is what NJOY PURR does (MacFarlane et al. 2017);
-kika follows PURR's procedure and keeps its choices where they are choices.
+levels have the statistics of the Gaussian orthogonal ensemble (GOE) and whose widths
+follow the $\chi^2$ distributions of the evaluation (Porter and Thomas 1956), evaluated
+with the single-level Breit-Wigner formula and Doppler broadened. NJOY PURR (MacFarlane
+et al. 2017) does the same with Wigner's spacing distribution; kika follows PURR's
+procedure elsewhere and keeps its choices where they are choices.
 
 The same bands give the Bondarenko self-shielding factor (Bondarenko 1964): with a
 background cross-section $\sigma_0$ standing for the other nuclides of a mixture, the
@@ -121,16 +122,20 @@ tables need them even where MF 3 already holds the average.
 A ladder is abstract: it starts at $E_\text{low} = 10$ eV and spans
 $0.9\,n_\text{max}\,D_\text{min}$, with $n_\text{max} = 8000$ and $D_\text{min}$ the
 smallest spacing of the sectors at $E$. Every sector draws its own sequence over the whole
-span. The first resonance of a sector is at $E_\text{low} + D\sqrt{4/\pi}\,u$ and each
-next one a Wigner spacing further,
+span. Its levels are GOE eigenvalues, drawn in blocks of 128 spacings. The eigenvalues
+$\lambda_1 < \ldots < \lambda_n$ of the $n \times n$ symmetric tridiagonal matrix with
+diagonal $a_i \sim N(0, 1)$ and off-diagonal $b_k \sim \chi_{n-k}/\sqrt{2}$,
+$k = 1, \ldots, n-1$, have the joint distribution of the GOE (Dumitriu and Edelman 2002).
+With $n = 160$, each is unfolded by the semicircle law's level count,
 
 $$
-E_{r+1} - E_r = D\sqrt{-\tfrac{4}{\pi}\ln u},\qquad
-p(s) = \frac{\pi s}{2D^2}\,e^{-\pi s^2/(4D^2)} ,
-$$ (eq-probability-tables-wigner)
+u(\lambda) = \frac{\lambda\sqrt{2n - \lambda^2} + 2n \arcsin\!\big(\lambda/\sqrt{2n}\big)}{2\pi} ,
+$$ (eq-probability-tables-goe)
 
-with $u$ uniform on $(0, 1)$, until the end of the span plus one $D\sqrt{4/\pi}$. Each
-resonance draws its widths independently, channel by channel:
+the 129 central values give 128 spacings, and these are scaled to a mean of 1. The first
+resonance of a sector is at $E_\text{low} + D\,u_0$, $u_0$ uniform on $(0, 1)$, and the
+blocks follow one another at $D$ times their spacings until the end of the span plus one
+$D$. Each resonance draws its widths independently, channel by channel:
 
 - $\bar\Gamma_y \le 0$: the width is zero;
 - $\nu_y = 0$: the width is $\bar\Gamma_y$ (it does not fluctuate);
@@ -338,6 +343,22 @@ to one drawn with $n$ ladders.
   U-235 at 1 b, $1 - f$ by 3.7 % in fission, 2.4 % in capture and 5.6 % in the total, 1.6 to
   8 times the table's own statistical error. kika draws the exact distribution, at no
   measurable cost.
+- **GOE levels, not Wigner spacings.** Wigner's surmise is close to the GOE's
+  nearest-neighbour distribution (variance 0.273 against 0.286), but its spacings are
+  independent: neighbouring GOE spacings are correlated ($-0.27$), and the number of GOE
+  levels in a stretch of $n$ mean spacings varies as $(2/\pi^2)\ln n$, against about
+  $0.27\,n$ for independent Wigner spacings (Mehta 2004). Resonances of one sequence have the
+  GOE's statistics, and the stiffer ladder shields less: with the same widths and samples
+  (ENDF/B-VIII.1, 256 ladders, 293.6 K), GOE levels raise $f$ at 10 b by up to
+  $3.7(0.2)\cdot10^{-3}$ (U-235 capture at 2.25 keV; fission $3.4(0.1)\cdot10^{-3}$) and
+  $2.3(0.1)\cdot10^{-3}$ (Pu-239 capture at 12.75 keV), and the elastic by up to
+  $9.3(0.6)\cdot10^{-4}$ (Gd-157 at 55 keV); at 100 b by at most $1.1\cdot10^{-3}$. The
+  blind design's prototype, which draws GOE rings independently of kika, gives
+  $4.1(1.0)\cdot10^{-3}$ for the U-235 capture row over five seeds. Blocks from a matrix a
+  quarter larger than the block keep the unfolded density flat and have the GOE's spacing
+  variance and neighbour correlation (`test_spacings_have_the_goe_statistics`).
+  Drawing GOE levels costs time, nine tenths of it in the eigenvalues of the tridiagonal matrices: one temperature of ENDF/B-VIII.1 U-235 takes 1.6 to 2.1 times as long (CPU time, 155-203 s to 326 s) and Fe-58 5.3 times (16 s to 84 s). NJOY's PURR and FRENDY draw Wigner spacings; FUDGE draws GOE levels by
+  default.
 - **Band boundaries on 64 ladders, not one.** Boundaries drawn from one ladder move from
   seed to seed, and the jackknife, which holds them fixed, does not see it: for Eu-156
   the spread of the capture factors over seeds was 1.39 times the stated error with
@@ -419,6 +440,8 @@ on that date.
   the kernel's own $\sin$, $\cos$ within $2.3\cdot10^{-16}$ and $\exp$ within a relative
   $4.5\cdot10^{-16}$, and its W4 within a relative $10^{-4}$ of `wofz` over
   $-20 \le x \le 20$, $10^{-6} \le y \le 20$ (`::test_ladder_special_functions`).
+- **GOE levels.** Spacings of mean 1 with the GOE's variance (0.2856 within 0.003) and
+  neighbour correlation ($-0.27$ within 0.01) (`::test_spacings_have_the_goe_statistics`).
 - **PURR's conventions.** The competition flags (`::test_competition_flags_follow_purr`);
   band boundaries increasing and open above (`::test_band_bounds_are_increasing_and_open_at_the_top`);
   the widths carry the whole Porter-Thomas spread, $\langle x^2\rangle = 1 + 2/\nu$
@@ -594,4 +617,6 @@ times as long as with AVX2 (71.6 s against 28.7 s, measured 2026-10-17).
   unresolved resonance cross sections", *EPJ Web of Conferences* 284, 14013 (2023),
   doi:10.1051/epjconf/202328414013.
 - M. L. Mehta, *Random Matrices*, 3rd ed., Elsevier (2004): Wigner's spacing
-  distribution.
+  distribution and the GOE's spacing statistics.
+- I. Dumitriu and A. Edelman, Matrix models for beta ensembles, *J. Math. Phys.* 43 (2002)
+  5830-5847, doi:10.1063/1.1507823.

@@ -1,9 +1,9 @@
 """Unresolved-resonance probability tables from the model's URR parameters.
 
 Ladder sampling on kika's model. At each energy of the unresolved grid the average parameters
-are frozen and resonance ladders are drawn from them -- spacings from Wigner's
-distribution, widths from chi-square distributions of the stated degrees of
-freedom -- the cross sections are evaluated at random energies inside each
+are frozen and resonance ladders are drawn from them -- spacings from the
+Gaussian orthogonal ensemble (GOE), widths from chi-square distributions of the
+stated degrees of freedom -- the cross sections are evaluated at random energies inside each
 ladder with single-level Breit-Wigner and free-gas Doppler broadening (the
 psi/chi line shapes, through the Faddeeva function), and the samples are
 binned by total cross section into probability bands with their conditional
@@ -32,7 +32,9 @@ partial cross sections. The procedure is NJOY PURR's (``purr.f90``,
   dilute average (below);
 - the competition flags follow PURR's rule (``purr.f90:1159-1190``).
 
-Choices not kept. PURR's ladder has ``nermax = 1000``, ``navoid = 300``,
+Choices not kept. PURR draws each spacing from Wigner's surmise, independently;
+kika's spacings are the GOE's, whose neighbours anticorrelate (-0.27 against 0),
+in blocks of :data:`GOE_BLOCK` levels. PURR's ladder has ``nermax = 1000``, ``navoid = 300``,
 ``a = 31.83`` and ``b = 20``; that reach cuts enough of the Lorentzian tails to
 bias the self-shielding factors by up to 5e-3 (ENDF/B-VIII.1 Xe-135 capture at
 190 eV and 10 b), and kika's four are eight times PURR's, which leaves less than
@@ -92,6 +94,12 @@ NERMAX = 8 * 1000
 NAVOID = 8 * 300
 REACH_WIDTHS = 8 * 31.83
 REACH_DOPPLER = 8 * 20.0
+
+#: Levels per block of GOE spacings: the middle of a tridiagonal GOE matrix a quarter
+#: larger (Dumitriu and Edelman, J. Math. Phys. 43 (2002) 5830), unfolded with the
+#: semicircle and rescaled to a unit mean. Against 1024-level blocks, 128 keep the
+#: spacing variance and the neighbour correlation to 1 % of their GOE-Wigner gap.
+GOE_BLOCK = 128
 
 #: Widths are drawn from the exact chi-square (Porter-Thomas), not from
 #: PURR's ``ladr2`` table of 20 slice means: those keep the mean width but
@@ -298,14 +306,29 @@ def _sequence(group, energy):
                 g=(2 * group.spin + 1) / (2 * (2 * ctx.target_spin + 1)))
 
 
-def _ladder(rng, seq, elow, ehigh):
-    """PURR's ``ladr2``: resonance energies from Wigner, widths from the exact chi-square."""
-    dcon = seq["D"] * np.sqrt(4.0 / np.pi)
-    expected = int((ehigh - elow) / seq["D"] * 1.5) + 20
-    steps = dcon * np.sqrt(-np.log(rng.uniform(size=expected)))
-    er = elow + dcon * rng.uniform() + np.concatenate([[0.0], np.cumsum(steps[:-1])])
-    er = er[er <= ehigh + dcon]
-    n = len(er)
+def _goeSpacings(rng, n):
+    """``n`` GOE level spacings of unit mean, :data:`GOE_BLOCK` at a time."""
+    from scipy.linalg.lapack import dsterf
+
+    size = GOE_BLOCK + GOE_BLOCK // 4
+    radius2 = 2.0 * size
+    first = (size - GOE_BLOCK) // 2
+    blocks = []
+    for _ in range(-(-n // GOE_BLOCK)):
+        eigenvalues, info = dsterf(rng.standard_normal(size),
+                                   np.sqrt(rng.chisquare(np.arange(size - 1, 0, -1)) / 2.0))
+        if info != 0:
+            raise RuntimeError(f"GOE eigenvalues did not converge (dsterf info {info})")
+        lam = np.clip(np.sort(eigenvalues), -np.sqrt(radius2), np.sqrt(radius2))
+        unfolded = (lam * np.sqrt(np.maximum(radius2 - lam * lam, 0.0))
+                    + radius2 * np.arcsin(lam / np.sqrt(radius2))) / (2 * np.pi)
+        s = np.diff(unfolded[first:first + GOE_BLOCK + 1])
+        blocks.append(s * (GOE_BLOCK / s.sum()))
+    return np.concatenate(blocks)[:n]
+
+
+def _widths(rng, seq, n):
+    """``n`` levels' neutron, capture, fission and competitive widths from the exact chi-square."""
     widths = []
     for mean, nu in zip(seq["means"], seq["degrees"]):
         if mean <= 0:
@@ -316,7 +339,21 @@ def _ladder(rng, seq, elow, ehigh):
             widths.append(mean * rng.chisquare(nu, n) / nu)
     while len(widths) < 4:
         widths.append(np.zeros(n))
-    return er, widths
+    return widths
+
+
+def _ladder(levels, rng, seq, elow, ehigh):
+    """PURR's ``ladr2`` with GOE spacings: energies from ``levels``, widths from ``rng``.
+
+    A level's widths do not depend on where the levels fell, so two spacing laws compare
+    on the same widths and samples.
+    """
+    D = seq["D"]
+    count = int((ehigh - elow) / D) + 4
+    er = elow + D * (levels.uniform() + np.concatenate([[0.0], np.cumsum(_goeSpacings(levels, count - 1))]))
+    widths = _widths(rng, seq, count)
+    keep = er <= ehigh + D
+    return er[keep], [w[keep] for w in widths]
 
 
 def _coefficients(seq, er, gn, gg, gf, gt):
@@ -452,6 +489,7 @@ def _tablesAt(job, keepLadders=False):
     dilute = job[10] if len(job) > 10 else None
     native = _nativeKernel() if options.native else None
     rng = np.random.default_rng([options.seed, ie])
+    levels = np.random.default_rng([options.seed, ie, 1])
     nT, bins = len(temperatures), options.bins
     tables = np.zeros((nT, 6, bins))
     sequences = [_sequence(g, E) for g in prepared.groups]
@@ -490,7 +528,7 @@ def _tablesAt(job, keepLadders=False):
         ca = np.zeros((nT, len(es)))
         fi = np.zeros((nT, len(es)))
         for s in sequences:
-            er, (gn, gg, gf, gx) = _ladder(rng, s, elow, ehigh)
+            er, (gn, gg, gf, gx) = _ladder(levels, rng, s, elow, ehigh)
             gt = gn + gg + gf + gx
             keep = gt > 0
             er, gn, gg, gf, gt = (np.ascontiguousarray(v[keep], dtype=float)

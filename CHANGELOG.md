@@ -84,6 +84,17 @@
   Their mean was the ladders' sample mean: in ENDF/B-VIII.1 and JEFF-4.0 tables it was off the
   dilute cross section by -2.1 % to +2.3 % at single energies (Xe-135 capture, Cm-244 fission),
   bias of the reach and ladder noise together. The self-shielding factors move by at most 7e-4.
+- Unresolved-resonance ladders draw the levels of each spin sequence from the Gaussian
+  orthogonal ensemble: blocks of a tridiagonal random matrix (Dumitriu and Edelman 2002) a
+  quarter larger than the block, unfolded to a flat density. Before, the levels were independent
+  Wigner spacings, which have about the GOE's nearest-neighbour distribution but not its
+  correlation between neighbouring spacings (-0.27) nor its stiffness. The stiffer ladder
+  shields less: with the same widths and samples (ENDF/B-VIII.1, 256 ladders, 293.6 K), the
+  self-shielding factors at 10 b rise by up to 3.7(0.2)e-3 (U-235 capture at 2.25 keV) and
+  2.3(0.1)e-3 (Pu-239 capture at 12.75 keV), and the elastic ones by up to 9.3(0.6)e-4 (Gd-157
+  at 55 keV); at 100 b by at most 1.1e-3. The tables take 1.6 to 2.1 times as long
+  (ENDF/B-VIII.1 U-235 at one temperature, CPU time: 155-203 s to 326 s; Fe-58: 16 s to 84 s),
+  nine tenths of it in the eigenvalues.
 - Replacing or removing a section of an ENDF tape keeps every record it leaves unchanged byte
   for byte, columns 76 to 80 included, and so does the MF1/MT451 directory it rebuilds. Rewriting
   ENDF/B-VIII.1 Fe-56 with nothing changed now gives the tape itself: a blank in column 76 of

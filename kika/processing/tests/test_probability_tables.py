@@ -4,8 +4,9 @@ import numpy as np
 import pytest
 
 from kika.processing.resonances.probability_tables import (NAVOID, NERMAX, REACH_DOPPLER,
-                                                           _ladder, _ladderSpan, _nativeKernel,
-                                                           _psiChi, bandBounds, competitionFlags)
+                                                           _goeSpacings, _ladder, _ladderSpan,
+                                                           _nativeKernel, _psiChi, _widths,
+                                                           bandBounds, competitionFlags)
 
 
 def test_competition_flags_follow_purr():
@@ -42,10 +43,26 @@ def test_widths_carry_the_whole_porter_thomas_spread():
     rng = np.random.default_rng(11)
     for nu in (1, 2, 3, 4, 1.7):
         seq = dict(D=1.0, means=np.array([2.0, 0.0, 0.0, 0.0]), degrees=np.array([nu, 0, 0, 0]))
-        x = np.concatenate([_ladder(rng, seq, 0.0, 2.0e5)[1][0] for _ in range(4)]) / 2.0
+        x = _widths(rng, seq, 800000)[0] / 2.0
         assert x.mean() == pytest.approx(1.0, rel=0.01)
         assert np.mean(x * x) == pytest.approx(1.0 + 2.0 / nu, rel=0.02)
     assert np.mean(x > 5.58) > 0
+
+
+def test_spacings_have_the_goe_statistics():
+    # GOE: variance 0.286 and neighbour correlation -0.27; Wigner's surmise, 0.273 and 0.
+    s = _goeSpacings(np.random.default_rng(5), 1600 * 128)
+    assert s.mean() == pytest.approx(1.0, abs=1e-12)
+    assert s.var() == pytest.approx(0.2856, abs=0.003)
+    assert np.corrcoef(s[:-1], s[1:])[0, 1] == pytest.approx(-0.27, abs=0.01)
+
+
+def test_a_ladder_covers_its_span_and_one_spacing_past_it():
+    seq = dict(D=2.0, means=np.array([0.01, 0.03, 0.0, 0.0]), degrees=np.array([1.0, 0, 0, 0]))
+    er, widths = _ladder(np.random.default_rng(1), np.random.default_rng(2), seq, 10.0, 2010.0)
+    assert er[0] < 12.0 and 2010.0 - 2.0 < er[-1] <= 2012.0
+    assert len(er) == pytest.approx(1000, abs=3) and all(len(w) == len(er) for w in widths)
+    assert np.all(np.diff(er) > 0)
 
 
 def test_the_samples_keep_a_resonance_reach_from_the_ladder_ends():
