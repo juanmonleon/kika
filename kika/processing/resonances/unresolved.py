@@ -10,6 +10,7 @@ Competition affects the width denominator only; its cross section is in MF3.
 from dataclasses import dataclass,replace
 import numpy as np
 from kika.algebra import evaluate,join_pieces,split_at_discontinuities
+from kika.algebra.evaluate import panel_value
 from .breit_wigner import Group
 from .radii import prepare_radius
 from .channel_functions import neutral_channel_functions
@@ -71,16 +72,6 @@ def with_competition_opened(region,threshold):
                                        for g in region.groups))
 
 
-def _beyond(x1,y1,x2,y2,x,law):
-    """The value at ``x`` of the interval (x1,y1)-(x2,y2) read with its ENDF law past its ends,
-    NJOY's terp1 on the outer interval."""
-    if law==1 or y1==y2:return y1
-    if law==2:return y1+(x-x1)*(y2-y1)/(x2-x1)
-    if law==3:return y1+np.log(x/x1)*(y2-y1)/np.log(x2/x1)
-    if law==4:return y1*np.exp((x-x1)*np.log(y2/y1)/(x2-x1))
-    return y1*np.exp(np.log(x/x1)*np.log(y2/y1)/np.log(x2/x1))
-
-
 def _say(notes,message):
     if notes is not None and message not in notes:notes.append(message)
 
@@ -91,12 +82,12 @@ def _reach(x,y,laws,low,high,notes,check):
     refuses it. JENDL-5 Pr-141 tabulates to 100 keV a region declared to 160 keV."""
     x=list(x);y=list(y);laws=list(laws)
     if x[0]>low:
-        value=float(_beyond(x[0],y[0],x[1],y[1],low,laws[0]))
+        value=float(panel_value(*np.atleast_1d(x[0],y[0],x[1],y[1],laws[0],low))[0])
         _say(notes,f'URR parameters start at {x[0]:g} eV in a region from {low:g} eV; '
                                           f"the first interval's law carries them there, as NJOY does")
         x.insert(0,low);y.insert(0,value);laws.insert(0,laws[0])
     if x[-1]<high:
-        value=float(_beyond(x[-2],y[-2],x[-1],y[-1],high,laws[-1]))
+        value=float(panel_value(*np.atleast_1d(x[-2],y[-2],x[-1],y[-1],laws[-1],high))[0])
         _say(notes,f'URR parameters end at {x[-1]:g} eV in a region to {high:g} eV; '
                                           f"the last interval's law carries them there, as NJOY does")
         x.append(high);y.append(value);laws.append(laws[-1])

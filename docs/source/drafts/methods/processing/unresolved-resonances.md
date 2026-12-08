@@ -423,7 +423,7 @@ were computed).
   {eq}`eq-unresolved-resonances-sigma`, and, for per-sector policies, their tabulation on the
   declared grids. The filling of wide panels with RECONR's standard grid (`_sigma_nodes`) is
   adapted from RECONR's `rdf2u2` (NJOY 2016.78; see `NOTICE`); carrying a table to the range
-  edge follows NJOY's `terp1`. `opened_at` and `with_competition_opened` open a competitive
+  edge follows NJOY's `terp1`, read with `kika.algebra.evaluate.panel_value`. `opened_at` and `with_competition_opened` open a competitive
   width at the competing threshold, which the reconstruction of a suite reads from MF 3
   (`kika.processing.resonances.suite`) and the probability tables share.
 - {py:mod}`kika.processing.resonances.fluctuations`: `width_products`, the integrals of

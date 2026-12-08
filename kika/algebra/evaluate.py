@@ -58,7 +58,8 @@ def panel_value(x1, y1, x2, y2, law, q, *, threshold=0.0) -> np.ndarray:
     """The law of each panel ``(x1, y1)-(x2, y2)`` evaluated at *q*.
 
     Arrays broadcast together; *law* may be one code or one per element.
-    Panels must have positive width, and *q* is taken to lie inside them.
+    Panels must have positive width. A *q* past a panel's end reads its law
+    beyond it, as NJOY's ``terp1`` reads an outer interval.
     The endpoints are not special-cased here -- the callers do that, so the
     tabulated value comes back untouched.
 
