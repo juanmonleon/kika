@@ -380,6 +380,35 @@ def test_pendf_refuses_an_unprocessed_temperature(run, tmp_path):
     assert not (tmp_path / "x.pendf").exists()
 
 
+def _reload_ratio(x, y, xr, yr):
+    """The heated reload check on one table: memory ``(x, y)``, file ``(xr, yr)``."""
+    from types import SimpleNamespace
+    from kika.processing.resonances.grid import error_ratio
+    lone, j = staged._lone_nudged_faces(x, xr, x)
+    back = np.interp(x, xr, yr)
+    back[lone] = yr[j[lone]]
+    return float(np.max(error_ratio(back, y, SimpleNamespace(rtol=1e-3, atol=1e-12)))), int(lone.sum())
+
+
+def test_reload_compares_a_lone_nudged_face_at_the_field_energy():
+    E, nudged = 808040.5, 808040.5 * (1 + 1e-12)
+    slope = 9.037766e-13 / (E * 1e-12)
+    x, y = np.array([808040.0, nudged, 834134.0]), np.array([0.0, 9.037766e-13, slope * (834134.0 - E)])
+    xr = np.array([808040.0, E, 834134.0])
+    # The field writes the face at E, where interpolating the memory table gives about half.
+    assert _reload_ratio(x, y, xr, y) == (0.0, 1)
+    assert _reload_ratio(x, y, xr, y + np.array([0, 1e-11, 0]))[0] > 0.5
+    # Not a nudge: a 3e-8 rounding on a steep rise, a one-ULP mismatch, a partner kept.
+    rounded = np.array([E - 1.0, E * (1 + 3e-8), E + 1.0])
+    assert _reload_ratio(rounded, np.array([0.0, 1.0242, 2.0]), np.array([E - 1, E, E + 1]),
+                         np.array([0.0, 1.0242, 2.0]))[1] == 0
+    ulp = np.array([E - 1.0, np.nextafter(E, np.inf), E + 1.0])
+    assert _reload_ratio(ulp, np.array([0, 1e-12, 2e-12]), np.array([E - 1, E, E + 1]),
+                         np.array([0, 3e-12, 2e-12])) == (pytest.approx(1.99, abs=0.01), 0)
+    paired = np.array([E - 1.0, E, nudged, E + 1.0])
+    assert staged._lone_nudged_faces(paired, np.array([E - 1, E, E, E + 1]), paired)[0].sum() == 0
+
+
 def test_pendf_carries_mt153_at_each_temperature(cf252_b81_tape, tmp_path, few_ladders):
     result = process_endf(cf252_b81_tape, ProcessingPlan(temperatures=(293.6, 600.0)))
     path = result.write_pendf(tmp_path / "cf252.pendf", temperatures=[293.6, 600.0])

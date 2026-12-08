@@ -712,14 +712,15 @@ class EndfProcessing:
                 raise ProcessingOutputError("pendf-failed", "no temperature to write")
             share = 1.0 / len(wanted)
             with tempfile.TemporaryDirectory(prefix="kika-pendf-", dir=path.parent if path.parent.exists() else None) as scratch:
-                pieces, tables153 = [], []
+                pieces, tables153, atField = [], [], {}
                 for i, T in enumerate(wanted):
                     one = Path(scratch) / f"T{i}.pendf"
                     step = (lambda stage, f, i=i: report("write", (i + (f or 0.0)) * share))
                     if T == 0.0:
                         self.reconstruction.write_pendf(one, progress=step, mat=mat, workers=workers)
                     else:
-                        tables153.append(self._write_heated_material(one, T, mat))
+                        has153, atField[T] = self._write_heated_material(one, T, mat)
+                        tables153.append(has153)
                         step("write", 1.0)
                     if self._heating:
                         _insert_heating(one, self._heating[T], T)
@@ -749,13 +750,19 @@ class EndfProcessing:
                    + (f"; URR tables (MT153) at {', '.join(f'{T:g}' for T in with153)} K" if with153 else "")
                    + ("; heating (MT301, MT444) in every material" if self._heating else "")
                    + "; each material verified on reload")
+        atField = {T: n for T, n in atField.items() if n}
+        if atField:
+            summary += (f" ({sum(atField.values())} points of a lone nudged step face compared at the "
+                        f"energy the 11-column field writes: "
+                        + ", ".join(f"{n} at {T:g} K" for T, n in atField.items()) + ")")
         self._written("pendf", t0, path, summary=summary, temperatures=wanted, mt153=with153,
-                      heating=sorted(HEATING_MTS) if self._heating else [])
+                      heating=sorted(HEATING_MTS) if self._heating else [],
+                      reload_at_field_energy=atField)
         return path
 
-    def _write_heated_material(self, path, T, mat=None) -> bool:
+    def _write_heated_material(self, path, T, mat=None) -> tuple[bool, int]:
         """One broadened material at ``T`` on its own tape, read back and checked.
-        Returns whether it carries MF2/MT153."""
+        Returns whether it carries MF2/MT153 and how many points were compared at the field energy."""
         from kika.endf.read_endf import read_endf
         from kika.endf.model_adapter import decodeMF3MT
         from kika.endf.writers.assemble import DEFAULT_TAPE_ID, pendfFromModel, writeEndfTape
@@ -785,6 +792,7 @@ class EndfProcessing:
             raise ProcessingOutputError("pendf-failed", f"{T:g} K: TEMP or LRP changed on reload")
         options = rec.result.options
         written = {r.ENDF_MT for r in _mf3Bearing(suite) if r.ENDF_MT is not None}
+        atField = 0
         for mt, (x, y) in self._heated[T].items():
             if mt not in tape.mf[3].mt:
                 if mt in written:
@@ -797,6 +805,9 @@ class EndfProcessing:
             keep[1:] &= np.diff(x) > 1e-11 * x[1:]       # skip the two faces of a step
             keep[:-1] &= np.diff(x) > 1e-11 * x[:-1]
             back = np.interp(x[keep], xr, yr)
+            lone, j = _lone_nudged_faces(x[keep], xr, x)
+            back[lone] = yr[j[lone]]
+            atField += int(lone.sum())
             ratio = error_ratio(back, y[keep], options)
             if ratio.size and float(np.max(ratio)) > 0.5:
                 i = int(np.argmax(ratio))
@@ -805,7 +816,7 @@ class EndfProcessing:
                                     f"({back[i]:.7g} b vs {y[keep][i]:.7g} b)")
         if has153:
             _check_mt153(path, self._urr[T])
-        return has153
+        return has153, atField
 
     def _refuse_without_urr_tables(self):
         """The files that carry URR tables are not written when the tables missed their error."""
@@ -1399,6 +1410,15 @@ def _flat(form):
     """``(x, y)`` of a lin-lin form, the faces of a step kept as a repeated x."""
     from kika.hdf5 import processing as hp
     return hp._flatten(form)
+
+
+def _lone_nudged_faces(x, xr, table):
+    """``(mask, j)``: step faces nudged to E(1+1e-12) whose partner at E ``table`` lacks;
+    the 11-column field writes them at ``xr[j]`` = E, so they are compared there."""
+    j = np.clip(np.searchsorted(xr, x, side="right") - 1, 0, len(xr) - 1)
+    field = xr[j]
+    gap = x - field
+    return (gap >= 0.5e-12 * field) & (gap <= 2e-12 * field) & ~np.isin(field, table), j
 
 
 def _heated_suite(rec, T, tables):
