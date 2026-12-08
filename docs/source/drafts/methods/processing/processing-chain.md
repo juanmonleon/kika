@@ -112,7 +112,12 @@ its adaptive table built to $\varepsilon_\text{D}(E) = \varepsilon(E)/20$, and a
 - **The grid.** The temperature has one grid: the union of the broadened grids at or below
   $E_\text{max}$ and of the 0 K grids above it. A step (a repeated energy) is moved up by
   about $10^{-12}$ relative for the union, so both of its sides survive, and is written
-  back as a repeated energy.
+  back as a repeated energy. A step at the domain's last energy (a histogram that jumps at
+  its last node, ENDF/B-VIII.1 Cd-110 MT 28 at 20 MeV) is already one representable energy
+  wide at 0 K ({doc}`resonance-reconstruction`) and is not joined: a GNDS region cannot
+  close the domain with a single point, so the GNDS file keeps the one-ULP rise inside its
+  last region, and the 11-column PENDF field prints the energy twice. The write report
+  lists these tables (`domain_end_steps`).
 - **Thresholds.** Each reaction starts at the first energy of its 0 K table. The leaves
   are set to zero below that point before the sums are built.
 - **Thinning.** The grid is then thinned once for all reactions together (BROADR's

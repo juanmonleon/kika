@@ -755,9 +755,13 @@ class EndfProcessing:
             summary += (f" ({sum(atField.values())} points of a lone nudged step face compared at the "
                         f"energy the 11-column field writes: "
                         + ", ".join(f"{n} at {T:g} K" for T, n in atField.items()) + ")")
+        endSteps = self._end_steps([T for T in wanted if T])
+        if endSteps:
+            summary += ("; a step at the domain's last energy, one ULP wide in memory, written as that "
+                        "energy twice: " + _end_steps_text(endSteps))
         self._written("pendf", t0, path, summary=summary, temperatures=wanted, mt153=with153,
                       heating=sorted(HEATING_MTS) if self._heating else [],
-                      reload_at_field_energy=atField)
+                      reload_at_field_energy=atField, domain_end_steps=endSteps)
         return path
 
     def _write_heated_material(self, path, T, mat=None) -> tuple[bool, int]:
@@ -817,6 +821,17 @@ class EndfProcessing:
         if has153:
             _check_mt153(path, self._urr[T])
         return has153, atField
+
+    def _end_steps(self, temperatures, heating=True):
+        """``{T: [MT, ...]}`` of the tables (heating too, when written) that end in a step at the domain's last energy."""
+        out = {}
+        for T in temperatures:
+            mts = _domain_end_steps(self._heated[T])
+            if heating and self._heating:
+                mts += _domain_end_steps({mt: self._heating[T][mt] for mt in HEATING_MTS})
+            if mts:
+                out[T] = sorted(mts)
+        return out
 
     def _refuse_without_urr_tables(self):
         """The files that carry URR tables are not written when the tables missed their error."""
@@ -971,8 +986,13 @@ class EndfProcessing:
         summary = ("GNDS with eval, recon (0 K)"
                    + "".join(f", {labels[T]} ({T:g} K)" for T in temps)
                    + ("; omitted: " + "; ".join(omitted) if omitted else ""))
+        endSteps = self._end_steps(temps, heating=False)
+        if endSteps:
+            summary += ("; a step at the domain's last energy kept as a one-ULP rise in the last region: "
+                        + _end_steps_text(endSteps))
         self._written("gnds", t0, path, summary=summary, temperatures=[0.0] + temps,
-                      styles=[source] + [labels[T] for T in temps], omitted=omitted)
+                      styles=[source] + [labels[T] for T in temps], omitted=omitted,
+                      domain_end_steps=endSteps)
         return path
 
     def write_hdf5(self, path, *, progress: Progress | None = None, index: bool = False) -> Path:
@@ -1412,6 +1432,28 @@ def _flat(form):
     return hp._flatten(form)
 
 
+def _steps_at_one_energy(x):
+    """``x`` with each step face nudged up ~1e-12 for the union grid put back at the step's energy."""
+    xs = np.array(x, dtype=float)
+    nudged = np.flatnonzero(np.diff(xs) <= 2e-12 * xs[1:])
+    # A one-ULP pair ending the grid is a step at the domain's end; joined, its right face is a one-point region.
+    if len(xs) > 1 and xs[-1] == np.nextafter(xs[-2], np.inf):
+        nudged = nudged[nudged != len(xs) - 2]
+    xs[nudged + 1] = xs[nudged]
+    return xs
+
+
+def _domain_end_steps(tables):
+    """The MTs whose table ends in a step held as a one-ULP rise, which :func:`_steps_at_one_energy` keeps."""
+    return sorted(int(mt) for mt, (x, y) in tables.items()
+                  if len(x) > 1 and x[-1] == np.nextafter(x[-2], np.inf)
+                  and abs(y[-1] - y[-2]) > OWN_POINTS_RTOL * np.max(np.abs(y)))
+
+
+def _end_steps_text(steps):
+    return "; ".join(", ".join(f"MT{mt}" for mt in mts) + f" at {T:g} K" for T, mts in steps.items())
+
+
 def _lone_nudged_faces(x, xr, table):
     """``(mask, j)``: step faces nudged to E(1+1e-12) whose partner at E ``table`` lacks;
     the 11-column field writes them at ``xr[j]`` = E, so they are compared there."""
@@ -1452,11 +1494,7 @@ def _add_heated(suite, label, T, tables, source, ownPoints=False):
     for mt, (x, _) in tables.items():
         if x[0] < grid[0]:
             grid = x
-    xs = grid.copy()
-    # A step was nudged up by ~1e-12 for the union grid; ENDF states it as the
-    # same energy twice.
-    nudged = np.flatnonzero(np.diff(xs) <= 2e-12 * xs[1:])
-    xs[nudged + 1] = xs[nudged]
+    xs = _steps_at_one_energy(grid)
     # The date the style was made, which gnds.xsd requires on every derived
     # style (as `attach_broadening` dates its own).
     suite.styles.add(Heated(label, derivedFrom=source, date=_today(),
@@ -1548,12 +1586,7 @@ def _heating_section(mt, energies, values, za, awr, mat):
     from kika.endf.model_adapter import encodeMF3MT
     from kika.hdf5 import processing as hp
     from kika.nuclear_data.model import CrossSection, EndfProvenance, OutputChannel, Q, Reaction, ReactionId
-    xs = np.array(energies, dtype=float)
-    # A step was nudged up by ~1e-12 for the union grid; ENDF states it as the
-    # same energy twice (as _add_heated does).
-    nudged = np.flatnonzero(np.diff(xs) <= 2e-12 * xs[1:])
-    xs[nudged + 1] = xs[nudged]
-    form = hp._pieces(xs, np.asarray(values, float))
+    form = hp._pieces(_steps_at_one_energy(energies), np.asarray(values, float))
     form.label = HEATED_LABEL
     reaction = Reaction(ReactionId(f"MT{mt}", ENDF_MT=mt), CrossSection({HEATED_LABEL: form}),
                         outputChannel=OutputChannel(Q=Q(value=0.0, unit="eV")),

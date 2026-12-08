@@ -409,6 +409,22 @@ def test_reload_compares_a_lone_nudged_face_at_the_field_energy():
     assert staged._lone_nudged_faces(paired, np.array([E - 1, E, E, E + 1]), paired)[0].sum() == 0
 
 
+def test_a_step_at_the_domains_last_energy_stays_one_ulp_wide():
+    from kika.hdf5 import processing as hp
+    top = 2e7
+    x = np.array([1.8e7, 1.9e7, 1.9e7 * (1 + 1e-12), np.nextafter(top, 0), top])
+    y = np.array([0.0072, 0.0072, 0.0116, 0.0116, 0.0166])
+    xs = staged._steps_at_one_energy(x)
+    assert list(xs) == [1.8e7, 1.9e7, 1.9e7, np.nextafter(top, 0), top]
+    assert hp._flatten(hp._pieces(xs, y))[1][-1] == 0.0166
+    rounding = np.r_[y[:4], 0.0116 * (1 + 4e-16)]
+    tail = np.r_[4.65e-8, 4.65e-8, 4.65e-8, 1.8e-22, 0.0]
+    assert staged._domain_end_steps({28: (x, y), 2: (x, rounding), 52: (x, tail)}) == [28]
+    # Inside the grid a one-ULP pair is still put back at one energy.
+    inner = np.r_[x, 2.1e7]
+    assert staged._steps_at_one_energy(inner)[4] == np.nextafter(top, 0)
+
+
 def test_pendf_carries_mt153_at_each_temperature(cf252_b81_tape, tmp_path, few_ladders):
     result = process_endf(cf252_b81_tape, ProcessingPlan(temperatures=(293.6, 600.0)))
     path = result.write_pendf(tmp_path / "cf252.pendf", temperatures=[293.6, 600.0])

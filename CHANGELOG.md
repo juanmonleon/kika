@@ -186,6 +186,14 @@
 
 ### Changed
 
+- `process_endf`: a heated table that ends in a step at the domain's last energy is written. A
+  histogram that jumps at its last node (ENDF/B-VIII.1 Cd-110 MT28, and MT1 with it, at 20 MeV)
+  is held at 0 K as two nodes one ULP apart; the heated PENDF and GNDS writers now keep that pair
+  apart and stopped before ("isolated point"). The PENDF writes the energy twice (0.0116 | 0.0166
+  b); the GNDS keeps the one-ULP rise inside its last region, since a GNDS region boundary cannot
+  close the domain. The write stage lists the tables in `domain_end_steps`. One-ULP pairs inside
+  the grid are joined as before, and the PENDF and GNDS of Pd-105, Cs-134 (JEFF-4.0) and Fe-56
+  keep the same bytes.
 - `process_endf`: URR probability tables that do not reach their statistical error (0.5 %) with
   4096 ladders now reject the `urr` stage with the new category `urr-target-not-reached`, and
   `write_pendf`, `write_ace` and `write_hdf5` refuse with it. Before, the tables were written
