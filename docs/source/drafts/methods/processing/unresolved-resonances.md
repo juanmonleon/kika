@@ -116,14 +116,11 @@ $1 + 2/\nu_n$ is replaced by 1). The integrals are computed in $s = \ln t$, afte
 all widths by the largest, by adaptive quadrature (relative tolerance $2\cdot10^{-12}$) on
 fixed panels of 4 units from $s = -40$ to $s = -\ln\Gamma_\text{fix}$ (to $+40$ when no
 width is fixed), plus the two infinite ends. Below $s = -40$ the integrand is under
-$e^{s}$, so that end holds less than $4.2\cdot10^{-18}$; past $-\ln\Gamma_\text{fix}$ the
-fixed width cuts it off doubly exponentially. The panels are there because the
-quadrature's error estimate is not reliable on long intervals in $s$: with one interval
-up to $-\ln\Gamma_\text{fix}$, the capture average of an ENDF/B-VIII.1 Ar-36 row
-($\bar\Gamma_n/\bar\Gamma_\gamma = 11.9$, $\nu_n = 1$, capture fixed) was $4.1\cdot10^{-9}$
-off its closed form under an estimate of $1.3\cdot10^{-12}$. Each integral must still
-report an error below $10^{-10}$ of its value, but that estimate is not a bound. What the
-evaluation guarantees is that the averages conserve the entrance width,
+$e^{s}$, so that end holds less than $4.3\cdot10^{-18}$; past $-\ln\Gamma_\text{fix}$ the
+fixed width cuts it off doubly exponentially. Each integral must report an error below
+$10^{-10}$ of its value, but that is the quadrature's own estimate, not a bound (see
+*Conventions and choices*). What the evaluation guarantees is that the averages conserve
+the entrance width,
 
 $$
 \Big\lvert \sum_c Q_{nc} \big/ \bar\Gamma_n - 1 \Big\rvert \le 2\cdot10^{-10},
@@ -167,11 +164,26 @@ the resolved range the right-hand region owns the point and the jump is kept.
 
 - **Real degrees of freedom.** $\nu_y$ may be any non-negative real number; it is not
   rounded to an integer, and the integral is computed for it directly, with no
-  fixed-point quadrature table. $\nu_y = 0$ means a width that does not fluctuate. NJOY
-  (`gnrl`), FRENDY (`calc_width_fluctuation_factor`) and FUDGE (`getFluctuationIntegrals`)
-  use one ten-point table with integer $\nu$ and no error estimate; on the Ar-36 row of
-  step 3 it gives a capture average $7.1\cdot10^{-4}$ high and a balance off by
-  $2.3\cdot10^{-8}$.
+  fixed-point quadrature table. $\nu_y = 0$ means a width that does not fluctuate.
+- **Fixed panels in $s$, and the balance as the promise.** The quadrature's error
+  estimate is not reliable on long intervals in $s$: with a single interval up to
+  $-\ln\Gamma_\text{fix}$, the capture average of an ENDF/B-VIII.1 Ar-36 row
+  ($\bar\Gamma_n = 7.64$ eV with $\nu_n = 1$, $\bar\Gamma_\gamma = 0.639$ eV fixed) was
+  $4.1\cdot10^{-9}$ off its closed form under an estimate of $1.3\cdot10^{-12}$, and with
+  one more cut at $s = -40$ an ENDF/B-VIII.1 Sm-149 row
+  ($\bar\Gamma_n/\bar\Gamma_\gamma = 1.87$) was $1.2\cdot10^{-11}$ off under
+  $6.3\cdot10^{-13}$ (measured 2026-12-08). Panels of 4 units leave no such row in the
+  measurements of *Validation*, and make the unresolved tabulation of the LSSF=0 ranges of
+  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 37 % slower; these averages take 96 % of its time. The estimate is still required, but what is promised is
+  what is checked independently of it, the balance of {eq}`eq-unresolved-resonances-balance`:
+  it caught the Ar-36 error, diluted by $Q_{n\gamma}/\bar\Gamma_n = 0.059$ to
+  $2.4\cdot10^{-10}$. NJOY 2016.78 (`gnrl`), FRENDY 20241030
+  (`calc_width_fluctuation_factor`) and FUDGE 6.14.0 (`getFluctuationIntegrals`) use one
+  ten-point table with integer $\nu$ and no error estimate. That table, evaluated here on
+  the Ar-36 row (not a run of those codes), gives a capture average $7.1\cdot10^{-4}$ high
+  and a balance off by $2.3\cdot10^{-8}$; NJOY and FRENDY process the tape. The panels
+  matter only where a single interval misses: elsewhere the averages move by at most
+  $4.9\cdot10^{-13}$.
 - **Capture in cases A and B is fixed** ($\nu_\gamma = 0$): these cases state no AMUG.
 - **Parameters are interpolated, not cross-sections**, also where a law for the
   cross-sections is declared. ENDF-102 section 2.4.2 recommends interpolating the
@@ -240,10 +252,8 @@ The tests below passed on 2026-10-11, with the compiled integrand loaded.
   transform), relative $3\cdot10^{-10}$
   (`kika/processing/tests/test_unresolved.py::test_cross_sections_against_direct_gamma_average`).
 - **Width-fluctuation averages.** 32 reference values from independent direct and
-  Laplace calculations and closed forms, among them the Ar-36 row of step 3 and an
-  ENDF/B-VIII.1 Sm-149 row ($\bar\Gamma_n/\bar\Gamma_\gamma = 1.87$) on which a single
-  interval from $-40$ missed $1.2\cdot10^{-11}$ under an estimate of $6.3\cdot10^{-13}$,
-  relative $2\cdot10^{-12}$, with and without the compiled
+  Laplace calculations and closed forms, among them the Ar-36 and Sm-149 rows of
+  *Conventions and choices*, relative $2\cdot10^{-12}$, with and without the compiled
   integrand (`kika/processing/tests/test_unresolved_fluctuations.py::test_independent_width_products`);
   invariance under scaling of all widths by $10^{-240}$ to $10^{240}$ and under
   permutation, $3\cdot10^{-12}$ (`::test_scaling_and_permutation`); the fixed-width limit,
@@ -252,19 +262,21 @@ The tests below passed on 2026-10-11, with the compiled integrand loaded.
   Python, $3\cdot10^{-13}$
   (`::test_native_quadrature_callback_matches_python_and_unavailable_binary`). These
   passed on 2026-12-08.
-- **The panels, measured** (2026-12-08, compiled integrand). Against exact values (closed
-  forms for $\nu_n = 1, 2$ with the rest fixed, else a quadrature on panels from $s = -84$
-  at relative $2\cdot10^{-14}$): at most $5.4\cdot10^{-12}$ on 3418 constructed rows;
-  at most $7.9\cdot10^{-12}$ on 130 214 rows of the 197 LSSF=0 unresolved ranges of
-  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (the 195 below and two of case A), 20 energies a
-  decade (the worst, Au-197, sits at the reference's own accuracy); at most $1.3\cdot10^{-15}$ across ±0.1 % and ±5 % in
-  $\bar\Gamma_n/\bar\Gamma_\gamma$ around the Ar-36 and Sm-149 rows. On the 5 559 621 rows
-  that the tabulation of those 197 ranges evaluates, the balance stays below
+- **The panels, measured** (2026-12-08, compiled integrand). Against closed forms (for
+  $\nu_n = 1, 2$ with every other width fixed): at most $5.4\cdot10^{-12}$ on 490
+  constructed rows; at most $7.9\cdot10^{-12}$ on the 115 956 rows that have one, of
+  130 214 taken from the 197 LSSF=0 unresolved ranges of ENDF/B-VIII.1, JEFF-4.0 and
+  JENDL-5 (the 195 below and two of case A) at 20 energies a decade (the worst, Au-197,
+  is the closed form's own accuracy); at most $1.3\cdot10^{-15}$ across ±0.1 % and ±5 %
+  in $\bar\Gamma_n/\bar\Gamma_\gamma$ around the Ar-36 and Sm-149 rows. For the other
+  rows there is no closed form: 2928 constructed ones agree to $3.7\cdot10^{-15}$ with
+  the same integrand on panels from $s = -84$ at relative $2\cdot10^{-14}$, a reference of
+  the same kind as the method (it meets the closed forms to $5.4\cdot10^{-12}$ where they
+  exist); the 14 258 such corpus rows rest on the balance and the comparison below. On
+  the 5 559 621 rows that the tabulation of those 197 ranges evaluates, the balance stays below
   $6.9\cdot10^{-15}$, and the averages differ from a single interval up to
   $-\ln\Gamma_\text{fix}$ by at most $4.9\cdot10^{-13}$ except on the Ar-36 row; that
-  comparison says nothing of the piece past $-\ln\Gamma_\text{fix}$, which both share. The
-  averages take 96 % of the time of an unresolved tabulation, and the panels make it
-  37 % slower.
+  comparison says nothing of the piece past $-\ln\Gamma_\text{fix}$, which both share.
 - **Interpolation.** With a law for the cross-sections declared, the values between
   nodes are those of the parameters, $10^{-14}$
   (`kika/processing/tests/test_unresolved.py::test_a_declared_sigma_law_evaluates_the_parameters_between_nodes`),

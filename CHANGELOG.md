@@ -33,8 +33,9 @@
 
 ### Changed results
 
-- The unresolved width-fluctuation averages are integrated on fixed panels of 4 units in
-  `s = ln t` from -40 up to the fixed-width cutoff. On one interval the quadrature's error
+- The unresolved width-fluctuation averages
+  (`kika.processing.resonances.fluctuations.width_products`) are integrated on fixed panels of
+  4 units in `s = ln t` from -40 up to the fixed-width cutoff. On one interval the quadrature's error
   estimate missed errors: on an ENDF/B-VIII.1 Ar-36 row the capture average was 4.1e-9 off its
   closed form under an estimate of 1.3e-12, and the balance check refused the tape. Ar-36 is now
   processed (capture within 5.0e-4 of the parameters). On the 5.56 million rows the tabulation
