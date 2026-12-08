@@ -78,7 +78,7 @@ def _say(notes,message):
 
 def _reach(x,y,laws,low,high,notes,check):
     """``(x, y, laws)`` reaching ``[low, high]``: a table short of a region edge is carried
-    there by its outer interval and law, as NJOY (purr ``intr2``, unresr ``intr``: ``terp1``) does; FUDGE
+    there by its outer interval and law, as NJOY's ``terp1`` does (reconr ``csunr2``, lin-lin as here; purr ``intr2``, unresr ``intr``); FUDGE
     refuses it. JENDL-5 Pr-141 tabulates to 100 keV a region declared to 160 keV."""
     x=list(x);y=list(y);laws=list(laws)
     if x[0]>low:
@@ -157,7 +157,7 @@ def average(function,values,grid,constant,low,high,*,positive=False,reduced=Fals
             if x.ndim!=1 or x.shape!=values.shape or np.any(~np.isfinite(x)) or np.any(x<=0) or np.any(np.diff(x)<=0):raise ValueError('invalid URR average grid')
             if len(x)<2 and (x[0]>low or x[-1]<high):raise ValueError('URR parameter grid does not cover region')
             check(values)
-            # ENDF's INT is the law of sigma; tabulated parameters go lin-lin, as in RECONR (csunr2) and FRENDY.
+            # ENDF's INT is the law of sigma; tabulated parameters go lin-lin, as in RECONR (csunr2).
             laws=np.full(len(x)-1,2)
             if x[0]>low or x[-1]<high:
                 x,values,laws=_reach(x,values,laws,low,high,notes,check);laws=np.asarray(laws)

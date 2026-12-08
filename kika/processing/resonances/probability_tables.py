@@ -8,7 +8,7 @@ ladder, the elastic multilevel and capture and fission single-level Breit-Wigner
 Doppler broadening (the psi/chi line shapes, through the Faddeeva function), and the samples are
 binned by total cross section into probability bands with their conditional
 partial cross sections. The procedure is NJOY PURR's (``purr.f90``,
-``unrest``/``ladr2``), with its choices kept where they are choices:
+``unrest``), with its choices kept where they are choices:
 
 - a ladder is abstract: the 10 000 sample energies cover ``0.9 nermax`` times
   the smallest mean spacing less ``navoid`` mean spacings at each end, and every
@@ -49,9 +49,10 @@ PURR's elastic is single-level Breit-Wigner, which goes negative where resonance
 and is floored there (ENDF/B-VIII.1 Fe-58 at 350 keV: 4.8 % of the samples); kika's is the
 multilevel one, ``C g |1 - exp(-2i phi) (1 + A)|^2`` for each sequence (``C = pi / k^2``, ``A``
 the sum of the levels' amplitudes), written level by level in the same psi/chi form so that
-Doppler broadening stays linear. On a ring it is exact: each level's coefficients carry its
+Doppler broadening stays linear. On a ring they are exact: each level's coefficients carry its
 interference with every other level and image (:func:`_interference`) and with its own images
 (a factor ``y coth y``, ``y = pi Gamma / L``), and the ring adds ``-C g (pi sum Gn / L)^2``.
+The psi/chi terms are still summed only within each level's reach.
 PURR places the band bounds on its first ladder's totals, kika on the first 64
 ladders' (one ladder's bounds move from seed to seed, which the jackknife cannot
 see), with the last bound infinite and a total on a bound in the lower band.
@@ -70,9 +71,9 @@ statistically, band by band, not bit for bit.
 :func:`bandBounds`, :data:`EGRIDU` with the grid filling of :func:`unresolvedGrid`, and
 :func:`sigfig` are translated from NJOY2016 (``purr.f90``, ``reconr.f90``,
 ``util.f90``); the span the ladder is sampled over and its sampling (``_ladderSpan``,
-``_tablesAt`` with its constants, reach and elastic floor), the capture and fission
-coefficients of :func:`_coefficients`, :func:`competitionFlags` and the MF3
-inputs of :func:`probabilityTableInputs` are adapted from PURR (``unrest``, ``ladr2``,
+``_tablesAt`` with its constants, reach and elastic floor), the single-level line-shape
+coefficients of :func:`_coefficients` (capture, fission and the elastic's single-level part), :func:`competitionFlags` and the MF3
+inputs of :func:`probabilityTableInputs` are adapted from PURR (``unrest``,
 ``rdf3un``). See ``NOTICE``.
 
 Every table carries its statistical error (``ProbabilityTableStatistics``):
@@ -116,11 +117,11 @@ GOE_BLOCK = 128
 #: 512 levels give the same tables within their statistical error.
 RING_LEVELS = GOE_BLOCK
 
-#: Widths are drawn from the exact chi-square (Porter-Thomas), not from
-#: PURR's ``ladr2`` table of 20 slice means: those keep the mean width but
-#: lose 5.6 % of <x^2> for 1 degree of freedom, and the tables came out up to
-#: 8 jackknife sigma short of self-shielding (U-235). FUDGE draws the
-#: exact one too; NJOY and FRENDY keep the table.
+# Widths are drawn from the exact chi-square (Porter-Thomas), not from
+# PURR's ``ladr2`` table of 20 slice means: those keep the mean width but
+# lose 5.6 % of <x^2> for 1 degree of freedom, and the tables came out up to
+# 8 jackknife sigma short of self-shielding (U-235). FUDGE draws the
+# exact one too; NJOY keeps the table.
 
 
 @dataclass(frozen=True)
@@ -205,7 +206,7 @@ def _nativeKernel():
 
 
 def bandBounds(totals: np.ndarray, bins: int) -> np.ndarray:
-    """PURR's band boundaries (``tval``) from one ladder's totals; the last is +inf.
+    """PURR's band boundaries (``tval``) from the totals given; the last is +inf.
 
     Parameters
     ----------
@@ -634,6 +635,7 @@ def _tablesAt(job, keepLadders=False):
         overall = everything[it] / n
         safe = np.where(overall != 0, overall, 1.0)
         factors = np.where(overall[:, None] != 0, means / safe[:, None], 1.0)
+        # Seven significant digits and a last 1, as acefc.f90 (5979-5981) writes the CDF.
         cdf = np.array([float(f"{c:.6e}") for c in np.cumsum(counts[it] / n)])
         cdf[-1] = 1.0
         tables[it, 0] = cdf
@@ -726,8 +728,7 @@ def probabilityTables(region, context, energies, temperatures, *,
     ------
     ValueError
         If a ``transportXS`` array is not finite, non-negative and of shape
-        ``(len(energies), 4)``, or the ladder is too short for the margins that
-        the Doppler reach requires.
+        ``(len(energies), 4)``.
     KeyError
         If ``transportXS`` lacks one of the temperatures.
     """

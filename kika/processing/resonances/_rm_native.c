@@ -1,6 +1,8 @@
 /* All-level RM sums, with bounded stack tiles and no NumPy C ABI.
  * Float64 only: no fast-math, artificial widths or resonance windows.
  * Rows flagged by matrices must be solved by the Python reference kernel.
+ * Includes the URR ladder kernel of _urr_kernel.h, adapted from PURR; kexp and
+ * ksincos are adapted from fdlibm. See NOTICE.
  */
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
@@ -479,10 +481,10 @@ static double urr_integrand(double s,void *context) {
 
 /* URR probability-table ladders (kika.processing.resonances.probability_tables).
  * For each resonance, the sample energies inside its reach are found by binary
- * search on the sorted sample grid and its SLBW Doppler-broadened elastic,
- * capture and fission contributions added. The Doppler line shapes use
- * Humlicek's W4 approximation of the Faddeeva function (relative error about
- * 1e-4, the accuracy class of PURR's own rational approximations). */
+ * search on the sorted sample grid and its Doppler-broadened elastic, capture
+ * and fission contributions added from its psi/chi coefficients. The Doppler
+ * line shapes use Humlicek's W4 approximation of the Faddeeva function
+ * (relative error about 1e-4). */
 /* exp, sin and cos for the Faddeeva function below. The MinGW-w64 UCRT
  * libm takes ~35 ns per exp and ~30 per sin or cos, and the fourth region of
  * Humlicek's W4 needs all three in every call: they were most of a URR

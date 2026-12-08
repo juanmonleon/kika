@@ -34,8 +34,9 @@ changes. They are not the version of NJOY2016 available from LANL.
 - kika/processing/resonances/probability_tables.py: PURR's probability-band
   boundaries (unrest in purr.f90), its unresolved-range energy grid (egridu, as
   rdf2un fills it) and sigfig (util.f90), translated. Adapted from PURR: the
-  span the ladder is sampled over (unrest and ladr2), the loop that samples it
-  with the resonance reach, the capture and fission line-shape coefficients and
+  span the ladder is sampled over (unrest), the loop that samples it with the
+  resonance reach, the single-level line-shape coefficients (capture, fission and
+  the single-level part of the elastic) and
   the 1e-6 b elastic floor (unrest), the constants nermax, navoid and the reach
   in widths and Doppler widths, and the competition flags and MF3 inputs
   (rdf3un). kika draws GOE levels on periodic rings where PURR draws one line
@@ -43,8 +44,8 @@ changes. They are not the version of NJOY2016 available from LANL.
   where PURR takes the single-level one, draws widths from the exact
   chi-square, with real nu, takes the four constants eight times larger, and
   scales LSSF=0 tables to the exact dilute average.
-- kika/processing/resonances/_urr_kernel.h and _rm_native.c (urr_ladder): the
-  same reach and accumulation in C, adapted from unrest.
+- kika/processing/resonances/_urr_kernel.h (urr_ladder, included by
+  _rm_native.c): the same reach and accumulation in C, adapted from unrest.
 - kika/processing/resonances/unresolved.py: RECONR's filling of wide gaps in
   the unresolved range from its standard grid (rdf2u2 in reconr.f90), adapted:
   kika uses it to seed the tabulation of the parameters' cross sections, and
