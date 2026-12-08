@@ -584,10 +584,10 @@ static void humlicek(double x,double y,double *wr,double *wi) {
 #endif
 
 static PyObject *urr_ladder(PyObject *self,PyObject *args) {
-    Py_ssize_t ns,nr;double c2,s2,delta,reachw,reachd;PyObject *o[10];Py_buffer b[10]={0};
-    if (!PyArg_ParseTuple(args,"nnddddd" "OOOOOOOOOO",&ns,&nr,&c2,&s2,&delta,&reachw,&reachd,
+    Py_ssize_t ns,nr;double delta,reachw,reachd;PyObject *o[10];Py_buffer b[10]={0};
+    if (!PyArg_ParseTuple(args,"nnddd" "OOOOOOOOOO",&ns,&nr,&delta,&reachw,&reachd,
                           &o[0],&o[1],&o[2],&o[3],&o[4],&o[5],&o[6],&o[7],&o[8],&o[9])) return NULL;
-    if (ns<0 || nr<0 || !isfinite(c2) || !isfinite(s2) || !(delta>=0) || !isfinite(delta)) {
+    if (ns<0 || nr<0 || !(delta>=0) || !isfinite(delta)) {
         PyErr_SetString(PyExc_ValueError,"invalid URR ladder arguments");return NULL;
     }
     Py_ssize_t sizes[10]={ns,nr,nr,nr,nr,nr,nr,ns,ns,ns};
@@ -597,14 +597,14 @@ static PyObject *urr_ladder(PyObject *self,PyObject *args) {
             return NULL;
         }
     }
-    const double *es=b[0].buf,*er=b[1].buf,*gt=b[2].buf,*gn=b[3].buf,*gg=b[4].buf,*gf=b[5].buf,*s0=b[6].buf;
+    const double *es=b[0].buf,*er=b[1].buf,*gt=b[2].buf,*cel=b[3].buf,*sel=b[4].buf,*ccap=b[5].buf,*cfis=b[6].buf;
     double *el=b[7].buf,*ca=b[8].buf,*fi=b[9].buf;
     Py_BEGIN_ALLOW_THREADS
 #ifdef RM_HAS_AVX2
-    if (use_avx2) urr_ladder_avx2(ns,nr,c2,s2,delta,reachw,reachd,es,er,gt,gn,gg,gf,s0,el,ca,fi);
+    if (use_avx2) urr_ladder_avx2(ns,nr,delta,reachw,reachd,es,er,gt,cel,sel,ccap,cfis,el,ca,fi);
     else
 #endif
-    urr_ladder_base(ns,nr,c2,s2,delta,reachw,reachd,es,er,gt,gn,gg,gf,s0,el,ca,fi);
+    urr_ladder_base(ns,nr,delta,reachw,reachd,es,er,gt,cel,sel,ccap,cfis,el,ca,fi);
     Py_END_ALLOW_THREADS
     for (int j=0;j<10;j++) if (b[j].obj!=NULL) PyBuffer_Release(&b[j]);
     Py_RETURN_NONE;
@@ -624,7 +624,7 @@ static PyMethodDef methods[]={
     {"breit_wigner",breit_wigner,METH_VARARGS,"Accumulate all constant-radius BW levels in source order."},
     {"matrices",matrices,METH_VARARGS,"Fill all-level collision sums and reference-fallback flags."},
     {"absorption",absorption,METH_VARARGS,"Fill positive radiative probabilities using compensated level sums."},
-    {"urr_ladder",urr_ladder,METH_VARARGS,"Accumulate SLBW Doppler-broadened URR ladder contributions on sorted samples."},
+    {"urr_ladder",urr_ladder,METH_VARARGS,"Accumulate Doppler-broadened URR ladder contributions, from per-level psi/chi coefficients, on sorted samples."},
     {NULL,NULL,0,NULL}
 };
 static struct PyModuleDef module={PyModuleDef_HEAD_INIT,"_rm_native",NULL,0,methods};

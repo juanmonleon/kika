@@ -87,7 +87,8 @@ def test_native_ladder_matches_the_exact_reference():
     s0 = rng.uniform(100, 1000, 300)
     for delta in (0.0, 0.05, 1.0):
         out = [np.zeros_like(es) for _ in range(3)]
-        native.urr_ladder(len(es), len(er), 0.9, 0.1, delta, 1e9, 1e9, es, er, gt, gn, gg, gf, s0, *out)
+        coefficients = (s0 * (0.9 - (1 - gn / gt)), s0 * 0.1, s0 * gg / gt, s0 * gf / gt)
+        native.urr_ladder(len(es), len(er), delta, 1e9, 1e9, es, er, gt, *coefficients, *out)
         x = 2 * (es[:, None] - er[None, :]) / gt[None, :]
         if delta:
             psi, chi = _psiChi(x, np.broadcast_to((gt / delta)[None, :], x.shape))

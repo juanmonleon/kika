@@ -122,12 +122,12 @@ static void URR_NAME(region4)(URR_REGION_ARGS) {
 }
 #undef URR_HORNER
 
-static void URR_NAME(ladder)(Py_ssize_t ns,Py_ssize_t nr,double c2,double s2,double delta,double reachw,double reachd,
-        const double *es,const double *er,const double *gt,const double *gn,const double *gg,const double *gf,
-        const double *s0,double *el,double *ca,double *fi) URR_TARGET;
-static void URR_NAME(ladder)(Py_ssize_t ns,Py_ssize_t nr,double c2,double s2,double delta,double reachw,double reachd,
-        const double *es,const double *er,const double *gt,const double *gn,const double *gg,const double *gf,
-        const double *s0,double *el,double *ca,double *fi) {
+static void URR_NAME(ladder)(Py_ssize_t ns,Py_ssize_t nr,double delta,double reachw,double reachd,
+        const double *es,const double *er,const double *gt,const double *celv,const double *selv,const double *ccapv,
+        const double *cfisv,double *el,double *ca,double *fi) URR_TARGET;
+static void URR_NAME(ladder)(Py_ssize_t ns,Py_ssize_t nr,double delta,double reachw,double reachd,
+        const double *es,const double *er,const double *gt,const double *celv,const double *selv,const double *ccapv,
+        const double *cfisv,double *el,double *ca,double *fi) {
     const double rpi=1.7724538509055160273;
     double invdelta=delta>0?1./delta:0.;
     for (Py_ssize_t r=0;r<nr;r++) {
@@ -137,8 +137,7 @@ static void URR_NAME(ladder)(Py_ssize_t ns,Py_ssize_t nr,double c2,double s2,dou
         Py_ssize_t a=0,z=ns;
         while (a<z) {Py_ssize_t m=(a+z)/2;if (es[m]<lo) a=m+1; else z=m;}
         z=a;while (z<ns && es[z]<=hi) z++;
-        double ratio=gn[r]/gt[r],cel=s0[r]*(c2-(1.-ratio)),sel=s0[r]*s2;
-        double ccap=s0[r]*gg[r]/gt[r],cfis=s0[r]*gf[r]/gt[r];
+        double cel=celv[r],sel=selv[r],ccap=ccapv[r],cfis=cfisv[r];
         if (!(delta>0)) {
             double i2=2./gt[r];
             for (Py_ssize_t i=a;i<z;i++) {

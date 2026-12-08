@@ -319,6 +319,14 @@ def _ladder(rng, seq, elow, ehigh):
     return er, widths
 
 
+def _coefficients(seq, er, gn, gg, gf, gt):
+    """Each level's ψ and χ coefficients of the elastic, and ψ of capture and fission (barn)."""
+    sigma0 = 4 * np.pi * 0.01 / seq["k2"] * seq["g"] * gn / gt
+    c2, s2 = np.cos(2 * seq["phi"]), np.sin(2 * seq["phi"])
+    ratio = gn / gt
+    return sigma0 * (c2 - (1.0 - ratio)), sigma0 * s2, sigma0 * gg / gt, sigma0 * gf / gt
+
+
 def _ladderSpan(sequences, doppler):
     """The ladder ``(elow, ehigh)`` and the span ``(emin, emax)`` it is sampled in.
 
@@ -487,12 +495,11 @@ def _tablesAt(job, keepLadders=False):
             keep = gt > 0
             er, gn, gg, gf, gt = (np.ascontiguousarray(v[keep], dtype=float)
                                   for v in (er, gn, gg, gf, gt))
-            sigma0 = 4 * np.pi * 0.01 / s["k2"] * s["g"] * gn / gt
-            c2, s2 = np.cos(2 * s["phi"]), np.sin(2 * s["phi"])
+            cel, sel, ccap, cfis = _coefficients(s, er, gn, gg, gf, gt)
             for it, delta in enumerate(dopplers):
                 if native is not None:
-                    native.urr_ladder(len(es), len(er), c2, s2, float(delta), REACH_WIDTHS,
-                                      REACH_DOPPLER, es, er, gt, gn, gg, gf, sigma0,
+                    native.urr_ladder(len(es), len(er), float(delta), REACH_WIDTHS,
+                                      REACH_DOPPLER, es, er, gt, cel, sel, ccap, cfis,
                                       el[it], ca[it], fi[it])
                     continue
                 reach = REACH_WIDTHS * gt + np.maximum(REACH_WIDTHS * gt, REACH_DOPPLER * delta)
@@ -509,12 +516,10 @@ def _tablesAt(job, keepLadders=False):
                     psi, chi = _psiChi(x, gt[owner] / delta)
                 else:
                     psi, chi = 1.0 / (1.0 + x * x), x / (1.0 + x * x)
-                base = sigma0[owner]
-                ratio = gn[owner] / gt[owner]
                 size = len(es)
-                el[it] += np.bincount(index, base * ((c2 - (1.0 - ratio)) * psi + s2 * chi), size)
-                ca[it] += np.bincount(index, base * gg[owner] / gt[owner] * psi, size)
-                fi[it] += np.bincount(index, base * gf[owner] / gt[owner] * psi, size)
+                el[it] += np.bincount(index, cel[owner] * psi + sel[owner] * chi, size)
+                ca[it] += np.bincount(index, ccap[owner] * psi, size)
+                fi[it] += np.bincount(index, cfis[owner] * psi, size)
         samples = []
         for it in range(nT):
             elastic = np.maximum(potential + el[it] + bkg[2], 1.0e-6)
