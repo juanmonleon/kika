@@ -4,10 +4,10 @@ import numpy as np
 import pytest
 
 from kika.processing.resonances.probability_tables import (NAVOID, NERMAX, REACH_WIDTHS, RING_LEVELS,
-                                                           _accumulate, _goeSpacings, _ladderSpan,
-                                                           _nativeKernel, _periodicImages, _psiChi,
-                                                           _rings, _widths, bandBounds,
-                                                           competitionFlags)
+                                                           _accumulate, _coefficients, _goeSpacings,
+                                                           _interference, _ladderSpan, _nativeKernel,
+                                                           _periodicImages, _psiChi, _rings, _widths,
+                                                           bandBounds, competitionFlags)
 
 
 def test_competition_flags_follow_purr():
@@ -89,6 +89,40 @@ def test_a_ring_adds_every_image_of_its_levels_within_reach():
     psi, chi = np.where(near, 1 / (1 + x * x), 0), np.where(near, x / (1 + x * x), 0)
     assert got[0] == pytest.approx((cel[:, None] * psi + sel[:, None] * chi).sum((1, 2)), rel=1e-12)
     assert got[1] == pytest.approx((ccap[:, None] * psi).sum((1, 2)), rel=1e-12)
+
+
+def test_the_ring_interference_is_the_cot_sum_also_for_close_levels():
+    rng = np.random.default_rng(6)
+    period = 40.0
+    er = np.sort(rng.uniform(0.0, period, 30))
+    er[7] = er[6] + 1e-7
+    gn, gt = rng.uniform(0.001, 0.3, 30), rng.uniform(0.3, 0.6, 30)
+    z = er[None, :] - er[:, None] + 0.5j * (gt[:, None] + gt[None, :])
+    terms = gn[None, :] * (np.pi / period) * np.cos(np.pi * z / period) / np.sin(np.pi * z / period)
+    np.fill_diagonal(terms, 0.0)
+    assert _interference(er, gn, gt, period) == pytest.approx(terms.sum(1), rel=1e-12, abs=1e-12)
+
+
+def test_the_multilevel_elastic_of_a_ring_is_its_periodic_amplitude_squared():
+    # At 0 K the psi/chi form summed over every image (the cot) is exactly
+    # C g |1 - exp(-2i phi) (1 + A)|^2 with A the ring's periodic amplitude.
+    rng = np.random.default_rng(8)
+    period, n = 64.0, 64
+    seq = dict(k2=0.02, g=0.75, phi=0.6)
+    er = np.sort(rng.uniform(0.0, period, n))
+    gn = 0.6 * rng.chisquare(1, n)
+    gg = np.full(n, 0.3)
+    gt = gn + gg
+    cel, sel, ccap, cfis, constant = _coefficients(seq, er, gn, gg, np.zeros(n), gt, period)
+    cg = np.pi * 0.01 / seq["k2"] * seq["g"]
+    es = rng.uniform(0.0, period, 2000)
+    shape = 0.5j * gt[None, :] * (np.pi / period) / np.tan(np.pi * (es[:, None] - er[None, :] + 0.5j * gt[None, :]) / period)
+    elastic = 4 * cg * np.sin(seq["phi"]) ** 2 + constant + (shape.real @ cel + shape.imag @ sel)
+    amplitude = (1j * gn[None, :] * (np.pi / period)
+                 / np.tan(np.pi * (er[None, :] - es[:, None] - 0.5j * gt[None, :]) / period)).sum(1)
+    exact = cg * np.abs(1 - np.exp(-2j * seq["phi"]) * (1 + amplitude)) ** 2
+    assert elastic == pytest.approx(exact, rel=1e-11, abs=1e-11 * exact.max())
+    assert shape.real @ ccap == pytest.approx(4 * cg * (shape.real * (gn * gg / gt ** 2)[None, :]).sum(1), rel=1e-12)
 
 
 def test_the_competition_opens_at_the_lowest_competing_threshold():

@@ -41,9 +41,10 @@ A Monte Carlo code samples a band at each collision and uses its cross-sections.
 distribution is obtained by drawing resonance ladders: sequences of resonances whose
 levels have the statistics of the Gaussian orthogonal ensemble (GOE) and whose widths
 follow the $\chi^2$ distributions of the evaluation (Porter and Thomas 1956), evaluated
-with the single-level Breit-Wigner formula and Doppler broadened. NJOY PURR (MacFarlane
-et al. 2017) does the same with Wigner's spacing distribution; kika follows PURR's
-procedure elsewhere and keeps its choices where they are choices.
+with the multilevel Breit-Wigner elastic and single-level capture and fission, and Doppler
+broadened. NJOY PURR (MacFarlane et al. 2017) does the same with Wigner's spacing
+distribution and the single-level elastic; kika follows PURR's procedure elsewhere and
+keeps its choices where they are choices.
 
 The same bands give the Bondarenko self-shielding factor (Bondarenko 1964): with a
 background cross-section $\sigma_0$ standing for the other nuclides of a mixture, the
@@ -160,17 +161,17 @@ of it,
 
 $$
 \begin{aligned}
-\sigma_n &\mathrel{+}= \sigma_r^0\Big[\big(\cos 2\varphi_\ell - 1 + \Gamma_{n,r}/\Gamma_r\big)\,\psi(x_r, \xi_r)
- + \sin 2\varphi_\ell\;\chi(x_r, \xi_r)\Big],\\
+\sigma_n &\mathrel{+}= \sigma_r^0\Big[\big(\cos 2\varphi_\ell - 1 + \tfrac{\Gamma_{n,r}}{\Gamma_r}\,y_r\coth y_r - \operatorname{Im} Q_r\big)\,\psi(x_r, \xi_r)
+ + \big(\sin 2\varphi_\ell - \operatorname{Re} Q_r\big)\,\chi(x_r, \xi_r)\Big],\\
 \sigma_\gamma &\mathrel{+}= \sigma_r^0\,\frac{\Gamma_{\gamma,r}}{\Gamma_r}\,\psi(x_r, \xi_r),\qquad
 \sigma_f \mathrel{+}= \sigma_r^0\,\frac{\Gamma_{f,r}}{\Gamma_r}\,\psi(x_r, \xi_r),\\
 \sigma_r^0 &= \frac{4\pi}{k^2}\,g_J\,\frac{\Gamma_{n,r}}{\Gamma_r},\qquad
-x_r = \frac{2(\varepsilon - E_r)}{\Gamma_r},\qquad \xi_r = \frac{\Gamma_r}{\Delta} ,
+x_r = \frac{2(\varepsilon - E_r)}{\Gamma_r},\qquad \xi_r = \frac{\Gamma_r}{\Delta},\qquad
+y_r = \frac{\pi\Gamma_r}{L} ,
 \end{aligned}
-$$ (eq-probability-tables-slbw)
+$$ (eq-probability-tables-mlbw)
 
-the single-level Breit-Wigner terms with the free-gas Doppler line shapes (ENDF-6
-App. D),
+with the free-gas Doppler line shapes of ENDF-6 App. D,
 
 $$
 \psi(x,\xi) = \frac{\sqrt\pi\,\xi}{2}\,\operatorname{Re} w\!\Big(\frac{\xi(x+i)}{2}\Big),\qquad
@@ -178,7 +179,25 @@ $$
 $$ (eq-probability-tables-psi-chi)
 
 where $w(z) = e^{-z^2}\operatorname{erfc}(-iz)$ is the Faddeeva function; at $T = 0$,
-$\psi = 1/(1+x^2)$ and $\chi = x/(1+x^2)$. The sample's cross-sections are then
+$\psi = 1/(1+x^2)$ and $\chi = x/(1+x^2)$. Capture and fission are single-level
+Breit-Wigner. The elastic is the multilevel Breit-Wigner one of the sector,
+$(\pi/k^2)\,g_J\,\lvert 1 - e^{-2i\varphi_\ell}(1 + A)\rvert^2$ with
+$A = i\sum_s \Gamma_{n,s}/(E_s - \varepsilon - i\Gamma_s/2)$ over every resonance $s$ of
+the ring and its images, written resonance by resonance so that each term still broadens
+through $\psi$ and $\chi$. The cross terms of $\lvert A\rvert^2$ go into each resonance's
+coefficients through
+
+$$
+Q_r = \sum_{s \ne r} \Gamma_{n,s}\,\frac{\pi}{L}\,
+\cot\!\Big(\frac{\pi}{L}\big(E_s - E_r + \tfrac{i}{2}(\Gamma_r + \Gamma_s)\big)\Big) ,
+$$ (eq-probability-tables-interference)
+
+the sum over the other resonances of the ring and all their images in closed form; a
+resonance's own images give the factor $y_r\coth y_r$. Together these leave a constant,
+$-(\pi/k^2)\,g_J\,(\pi\sum_s\Gamma_{n,s}/L)^2$, added to the elastic of every sample of
+the ring. On the ring this is the multilevel elastic exactly (at $T = 0$, below
+$10^{-11}$ relative, `test_the_multilevel_elastic_of_a_ring_is_its_periodic_amplitude_squared`).
+The sample's cross-sections are then
 
 $$
 \sigma_n = \max\big(\sigma_\text{pot} + \textstyle\sum_r(\ldots) + \sigma^\text{bg}_{2},\;10^{-6}\ \text{b}\big),\quad
@@ -366,13 +385,35 @@ to one drawn with $n$ ladders.
   seed to seed, and the jackknife, which holds them fixed, does not see it: for Eu-156
   the spread of the capture factors over seeds was 1.39 times the stated error with
   one-ladder boundaries, 0.99 with 2 000 bands and 0.98 with boundaries on 64 ladders.
+- **The multilevel elastic, not the single-level one.** PURR's elastic is single-level
+  Breit-Wigner, which drops the interference between resonances and goes negative where
+  they overlap; PURR, FRENDY and kika floor it and FUDGE clips it at zero (ENDF/B-VIII.1
+  Fe-58 at 350 keV: 4.8 % of the samples below zero). The multilevel elastic is the square of one amplitude and the
+  form ENDF-6 gives for resolved resonances. Its sum over pairs of resonances converges only
+  conditionally: cut at a window of $K$ neighbours or at the reach, it misses a constant
+  $-(\pi/k^2)\,g_J\,\pi^2(\bar\Gamma_n/D)^2$ and a remainder that falls as $1/\sqrt K$ and
+  breaks the minima. On a ring it is summed exactly
+  ({eq}`eq-probability-tables-interference`). With LSSF=0 the tables are scaled to the exact
+  dilute average, and with LSSF=1 they are factors, so the multilevel elastic changes the
+  shape of $f(\sigma_0)$ and not the dilute cross-section. With the same ladders
+  (ENDF/B-VIII.1, 256 ladders, 293.6 K), $f$ at 10 b moves by $-1.75(0.01)\cdot10^{-2}$ in
+  the elastic of Fe-58 at 350 keV and $-1.62(0.01)\cdot10^{-2}$ at 3 MeV (capture
+  $-5.0\cdot10^{-3}$ and $-4.1\cdot10^{-3}$), $+4.9\cdot10^{-3}$ at 1 MeV,
+  $-3.7\cdot10^{-3}$ in the elastic of Gd-157 at 307 eV and $-3.1\cdot10^{-3}$ in that of
+  Xe-135 at 5 keV, and by at most $10^{-3}$ in U-235, U-238 and Pu-239; at 100 b by at most
+  $4.8\cdot10^{-3}$ (Fe-58 at 350 keV). The blind design's prototype, which builds its rings
+  independently of kika and does not floor the elastic, gives the same multilevel factors:
+  Fe-58 at 350 keV and 10 b, $+5.1\cdot10^{-4}$ apart (0.4 sigma); the change from the
+  single-level elastic differs from the prototype's only through the floor. The multilevel elastic adds 14 % to U-235 (351 s to 401 s) and about 30 % to Fe-58 (80 s to 105 s). FUDGE's
+  probability tables use the single-level elastic too.
 - **Periodic rings, not one line with margins.** PURR samples one line of resonances and
   keeps the samples 300 spacings from its ends. That margin is shorter than the reach of a
   resonance at high temperature (U-235 at 25 keV: 1.7 times at 294 K, 3.1 at 1 200 K); a
   sample near an end then sees resonances on one side only, and the $1/x$ interference term
   of the elastic tilts it (4.5 times the statistical error at 1 200 K). On rings repeated as
   far as a resonance reaches, no sample sees an end at any temperature, and a table does not
-  depend on the other temperatures asked with it. Rings of 128, 256 and 512 levels give
+  depend on the other temperatures asked with it. The multilevel elastic needs the rings as
+  well (above). Rings of 128, 256 and 512 levels give
   the same factors within their statistical error (ENDF/B-VIII.1 U-235 at 2.25 keV, Pu-239
   at 5 keV and Xe-135 at 190 eV, 1 024 ladders: all $\lvert z\rvert \le 1.6$). Against the
   line with margins that cover the reach (256 ladders each, 293.6 K, six evaluations, 18
@@ -421,8 +462,8 @@ Known limits of the method:
   which the jackknife does not include, is measured negligible (above).
 - The band spacing {eq}`eq-probability-tables-bands` has $M - 10$ central bands and is
   meant for $M \ge 11$; the options do not check $M$.
-- The ladders use the single-level Breit-Wigner formula with no interference between
-  sectors, and the competitive width is never a cross-section of its own.
+- Capture and fission are single-level; the elastic interferes within a sector but not
+  between sectors, and the competitive width is never a cross-section of its own.
 - Interference with the resolved range is not represented.
 - The statistics are attached to the tables in memory; no file format kika writes
   carries them.
@@ -444,7 +485,7 @@ evaluation need the ENDF/B-VIII.1 Cf-252 tape and the `--deep` option, and were 
 on that date.
 
 - **Line shapes.** The compiled ladder kernel against the exact NumPy reference
-  ({eq}`eq-probability-tables-slbw` with `scipy.special.wofz`) at $\Delta = 0$, 0.05 and
+  ({eq}`eq-probability-tables-psi-chi` with `scipy.special.wofz`) at $\Delta = 0$, 0.05 and
   1, relative to the largest value, below $2\cdot10^{-4}$
   (`kika/processing/tests/test_probability_tables.py::test_native_ladder_matches_the_exact_reference`);
   the kernel's own $\sin$, $\cos$ within $2.3\cdot10^{-16}$ and $\exp$ within a relative
@@ -457,6 +498,13 @@ on that date.
   `::test_the_span_is_purrs_ladder_less_its_margins`); a ring adds every image of its
   levels within reach, against a direct sum over the images to $10^{-12}$
   (`::test_a_ring_adds_every_image_of_its_levels_within_reach`).
+- **Multilevel elastic.** The interference of a ring against its cotangent sum
+  {eq}`eq-probability-tables-interference`, also for two resonances $10^{-7}$ eV apart, to
+  $10^{-12}$
+  (`::test_the_ring_interference_is_the_cot_sum_also_for_close_levels`); the elastic of a
+  ring at $T = 0$ against $(\pi/k^2)\,g_J\,\lvert 1 - e^{-2i\varphi}(1 + A)\rvert^2$ summed
+  over the images, to $10^{-11}$ relative
+  (`::test_the_multilevel_elastic_of_a_ring_is_its_periodic_amplitude_squared`).
 - **PURR's conventions.** The competition flags (`::test_competition_flags_follow_purr`);
   band boundaries increasing and open above (`::test_band_bounds_are_increasing_and_open_at_the_top`);
   the widths carry the whole Porter-Thomas spread, $\langle x^2\rangle = 1 + 2/\nu$
@@ -611,8 +659,8 @@ times as long as with AVX2 (71.6 s against 28.7 s, measured 2026-10-17).
 ## References
 
 - D. A. Brown (ed.), *ENDF-6 Formats Manual*, Brookhaven National Laboratory (2023),
-  doi:10.2172/2007538: Ch. 2 (unresolved parameters, LRU=2), App. D (single-level
-  Breit-Wigner, Doppler line shapes $\psi$ and $\chi$).
+  doi:10.2172/2007538: Ch. 2 (unresolved parameters, LRU=2; multilevel Breit-Wigner),
+  App. D (single-level Breit-Wigner, Doppler line shapes $\psi$ and $\chi$).
 - R. E. MacFarlane, D. W. Muir, R. M. Boicourt, A. C. Kahler and J. L. Conlin, *The NJOY
   Nuclear Data Processing System, Version 2016*, Los Alamos National Laboratory (2017),
   doi:10.2172/1338791: PURR.

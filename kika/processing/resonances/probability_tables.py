@@ -4,8 +4,8 @@ Ladder sampling on kika's model. At each energy of the unresolved grid the avera
 are frozen and resonance ladders are drawn from them -- spacings from the
 Gaussian orthogonal ensemble (GOE), widths from chi-square distributions of the
 stated degrees of freedom -- the cross sections are evaluated at random energies inside each
-ladder with single-level Breit-Wigner and free-gas Doppler broadening (the
-psi/chi line shapes, through the Faddeeva function), and the samples are
+ladder, the elastic multilevel and capture and fission single-level Breit-Wigner, with free-gas
+Doppler broadening (the psi/chi line shapes, through the Faddeeva function), and the samples are
 binned by total cross section into probability bands with their conditional
 partial cross sections. The procedure is NJOY PURR's (``purr.f90``,
 ``unrest``/``ladr2``), with its choices kept where they are choices:
@@ -45,6 +45,13 @@ periodic rings of :data:`RING_LEVELS` levels, each repeated on both sides as far
 resonance reaches, so no sample sees a ladder end, where the 1/x interference term of
 the elastic sums to a spurious tilt (U-235 at 25 keV and 1200 K: the elastic f moved 4.5
 jackknife sigma when the Doppler reach outgrew PURR's margins).
+PURR's elastic is single-level Breit-Wigner, which goes negative where resonances overlap
+and is floored there (ENDF/B-VIII.1 Fe-58 at 350 keV: 4.8 % of the samples); kika's is the
+multilevel one, ``C g |1 - exp(-2i phi) (1 + A)|^2`` for each sequence (``C = pi / k^2``, ``A``
+the sum of the levels' amplitudes), written level by level in the same psi/chi form so that
+Doppler broadening stays linear. On a ring it is exact: each level's coefficients carry its
+interference with every other level and image (:func:`_interference`) and with its own images
+(a factor ``y coth y``, ``y = pi Gamma / L``), and the ring adds ``-C g (pi sum Gn / L)^2``.
 PURR places the band bounds on its first ladder's totals, kika on the first 64
 ladders' (one ladder's bounds move from seed to seed, which the jackknife cannot
 see), with the last bound infinite and a total on a bound in the lower band.
@@ -63,7 +70,8 @@ statistically, band by band, not bit for bit.
 :func:`bandBounds`, :data:`EGRIDU` with the grid filling of :func:`unresolvedGrid`, and
 :func:`sigfig` are translated from NJOY2016 (``purr.f90``, ``reconr.f90``,
 ``util.f90``); the span the ladder is sampled over and its sampling (``_ladderSpan``,
-``_tablesAt`` with its constants, reach and elastic floor), :func:`competitionFlags` and the MF3
+``_tablesAt`` with its constants, reach and elastic floor), the capture and fission
+coefficients of :func:`_coefficients`, :func:`competitionFlags` and the MF3
 inputs of :func:`probabilityTableInputs` are adapted from PURR (``unrest``, ``ladr2``,
 ``rdf3un``). See ``NOTICE``.
 
@@ -377,12 +385,29 @@ def _ladderSpan(sequences):
     return emin, emin + 0.9 * NERMAX * dmin - 2.0 * NAVOID / density
 
 
-def _coefficients(seq, er, gn, gg, gf, gt):
-    """Each level's ψ and χ coefficients of the elastic, and ψ of capture and fission (barn)."""
-    sigma0 = 4 * np.pi * 0.01 / seq["k2"] * seq["g"] * gn / gt
-    c2, s2 = np.cos(2 * seq["phi"]), np.sin(2 * seq["phi"])
-    ratio = gn / gt
-    return sigma0 * (c2 - (1.0 - ratio)), sigma0 * s2, sigma0 * gg / gt, sigma0 * gf / gt
+def _interference(er, gn, gt, period):
+    """Each level's sum over the others of the ring, and all their images, of
+    ``Γn_s / (E_s - E_r + i (Γ_r + Γ_s) / 2)``: ``Γn_s (π/L) cot(π z / L)``."""
+    u = np.exp((2j * er - gt) * np.pi / period)
+    v = np.exp((-2j * er - gt) * np.pi / period)
+    w = u[None, :] * v[:, None]
+    terms = 1j * (np.pi / period) * gn[None, :] * (w + 1.0) / (w - 1.0)
+    np.fill_diagonal(terms, 0.0)
+    return terms.sum(axis=1)
+
+
+def _coefficients(seq, er, gn, gg, gf, gt, period):
+    """Each level's ψ and χ coefficients of the multilevel elastic, ψ of capture and
+    fission (barn), and the elastic's constant, on a ring of ``period``."""
+    c = np.pi * 0.01 / seq["k2"] * seq["g"]
+    sigma0 = 4 * c * gn / gt
+    phi = seq["phi"]
+    q = _interference(er, gn, gt, period)
+    y = np.pi * gt / period
+    cel = sigma0 * (np.cos(2 * phi) - 1.0 + gn / gt * (y / np.tanh(y))) - sigma0 * q.imag
+    sel = sigma0 * np.sin(2 * phi) - sigma0 * q.real
+    constant = -c * (np.pi * gn.sum() / period) ** 2
+    return cel, sel, sigma0 * gg / gt, sigma0 * gf / gt, constant
 
 
 def _estimates(C, S, T, sigma0, transportXS=None, multiplySmooth=True):
@@ -563,11 +588,12 @@ def _tablesAt(job, keepLadders=False):
                 if hi == lo or not keep.any():
                     continue
                 er, gn, gg, gf, gt = (v[keep] for v in (er, gn, gg, gf, gt))
-                coefficients = _coefficients(s, er, gn, gg, gf, gt)
+                *coefficients, constant = _coefficients(s, er, gn, gg, gf, gt, period)
                 reach = REACH_WIDTHS * gt.max() + max(REACH_WIDTHS * gt.max(), REACH_DOPPLER * max(dopplers))
                 images = _periodicImages(period, reach, er, gt, *coefficients)
                 for it, delta in enumerate(dopplers):
                     _accumulate(native, es[lo:hi], *images, delta, el[it, lo:hi], ca[it, lo:hi], fi[it, lo:hi])
+                    el[it, lo:hi] += constant
         samples = []
         for it in range(nT):
             elastic = np.maximum(potential + el[it] + bkg[2], 1.0e-6)

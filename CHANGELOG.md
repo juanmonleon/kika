@@ -105,6 +105,17 @@
   and beyond 3 sigma only in the elastic above 20 keV, by at most 3.4e-4 (Fe-58 at 3 MeV, 4.4
   sigma). Rings of 128, 256 and 512 levels give the same factors within their statistical error.
   U-235 takes 8 % more time (326 s to 351 s).
+- The elastic of the unresolved probability tables is multilevel Breit-Wigner, summed exactly
+  over each ring and its images; capture and fission stay single-level. Before, it was PURR's
+  single-level elastic, which drops the interference between resonances and was floored where it
+  went negative (ENDF/B-VIII.1 Fe-58 at 350 keV: 4.8 % of the samples). The dilute cross
+  sections do not change (LSSF=0 tables are scaled to the exact dilute average and LSSF=1 tables
+  are factors); the shape of the self-shielding factors does. With the same ladders
+  (ENDF/B-VIII.1, 256 ladders, 293.6 K), the elastic factor at 10 b moves by -1.75(0.01)e-2 for
+  Fe-58 at 350 keV, -3.7e-3 for Gd-157 at 307 eV and -3.1e-3 for Xe-135 at 5 keV, and by at most
+  1e-3 in U-235, U-238 and Pu-239. Most of the Fe-58 change is the floor the single-level
+  elastic needed: without it, the two elastics differ there by -9.3(3.6)e-4. The tables take
+  14 % more time in U-235 (351 s to 401 s) and about 30 % in Fe-58.
 - Replacing or removing a section of an ENDF tape keeps every record it leaves unchanged byte
   for byte, columns 76 to 80 included, and so does the MF1/MT451 directory it rebuilds. Rewriting
   ENDF/B-VIII.1 Fe-56 with nothing changed now gives the tape itself: a blank in column 76 of
