@@ -493,14 +493,7 @@ def evaluate_unresolved(energies,region,diagnostics=None):
                  else _potential(energies,region.groups))
         out[1]=out[2]+out[18]+out[102];return out
     if data.law is None:return _physics(energies,region.groups,diagnostics)
-    out={}
-    for mt,curves in zip((2,18,102),data.sigma_curves):
-        values=np.zeros_like(energies)
-        for x,y,law in curves:
-            mask=(energies>=x[0])&(energies<=x[-1])
-            if not all(v==0 for v in y):values[mask]=evaluate(x,y,law,energies[mask])
-            else:values[mask]=0.
-        out[mt]=values
+    out={mt:_curve_values(energies,curves) for mt,curves in zip((2,18,102),data.sigma_curves)}
     out[1]=out[2]+out[18]+out[102];return out
 
 
