@@ -112,17 +112,27 @@ Q_{nn} &= \bar\Gamma_n^2\Big(1+\frac{2}{\nu_n}\Big) \int_0^\infty
 $$ (eq-unresolved-resonances-laplace)
 
 where $[\cdot]$ is 1 when the condition holds and 0 otherwise (for $\nu_n = 0$ the factor
-$1 + 2/\nu_n$ is replaced by 1). The integrals are computed in $s = \ln t$ over the whole
-real line by adaptive quadrature (relative tolerance $2\cdot10^{-12}$), after scaling all
-widths by the largest. Each must report an error below $10^{-10}$ of its value, and the
-averages must conserve the entrance width,
+$1 + 2/\nu_n$ is replaced by 1). The integrals are computed in $s = \ln t$, after scaling
+all widths by the largest, by adaptive quadrature (relative tolerance $2\cdot10^{-12}$) on
+fixed panels of 4 units from $s = -40$ to $s = -\ln\Gamma_\text{fix}$ (to $+40$ when no
+width is fixed), plus the two infinite ends. Below $s = -40$ the integrand is under
+$e^{s}$, so that end holds less than $4.2\cdot10^{-18}$; past $-\ln\Gamma_\text{fix}$ the
+fixed width cuts it off doubly exponentially. The panels are there because the
+quadrature's error estimate is not reliable on long intervals in $s$: with one interval
+up to $-\ln\Gamma_\text{fix}$, the capture average of an ENDF/B-VIII.1 Ar-36 row
+($\bar\Gamma_n/\bar\Gamma_\gamma = 11.9$, $\nu_n = 1$, capture fixed) was $4.1\cdot10^{-9}$
+off its closed form under an estimate of $1.3\cdot10^{-12}$. Each integral must still
+report an error below $10^{-10}$ of its value, but that estimate is not a bound. What the
+evaluation guarantees is that the averages conserve the entrance width,
 
 $$
 \Big\lvert \sum_c Q_{nc} \big/ \bar\Gamma_n - 1 \Big\rvert \le 2\cdot10^{-10},
 $$ (eq-unresolved-resonances-balance)
 
 the sum running over all channels, competitive included; otherwise the evaluation
-raises. Two limits are exact: a sector whose only non-zero width is the neutron one has
+raises. The balance checks the sum, not how it is shared among channels, so it gives no
+bound for each average; their accuracy was measured (see *Validation*). Two limits are
+exact: a sector whose only non-zero width is the neutron one has
 $Q_{nn} = \bar\Gamma_n$, and a sector with every $\nu_y = 0$ has $Q_{nc} = \bar\Gamma_n
 \bar\Gamma_c/\sum_y\bar\Gamma_y$.
 
@@ -157,7 +167,11 @@ the resolved range the right-hand region owns the point and the jump is kept.
 
 - **Real degrees of freedom.** $\nu_y$ may be any non-negative real number; it is not
   rounded to an integer, and the integral is computed for it directly, with no
-  fixed-point quadrature table. $\nu_y = 0$ means a width that does not fluctuate.
+  fixed-point quadrature table. $\nu_y = 0$ means a width that does not fluctuate. NJOY
+  (`gnrl`), FRENDY (`calc_width_fluctuation_factor`) and FUDGE (`getFluctuationIntegrals`)
+  use one ten-point table with integer $\nu$ and no error estimate; on the Ar-36 row of
+  step 3 it gives a capture average $7.1\cdot10^{-4}$ high and a balance off by
+  $2.3\cdot10^{-8}$.
 - **Capture in cases A and B is fixed** ($\nu_\gamma = 0$): these cases state no AMUG.
 - **Parameters are interpolated, not cross-sections**, also where a law for the
   cross-sections is declared. ENDF-102 section 2.4.2 recommends interpolating the
@@ -225,15 +239,32 @@ The tests below passed on 2026-10-11, with the compiled integrand loaded.
   independent quadrature over the $\chi^2$ density of the neutron width (not a Laplace
   transform), relative $3\cdot10^{-10}$
   (`kika/processing/tests/test_unresolved.py::test_cross_sections_against_direct_gamma_average`).
-- **Width-fluctuation averages.** 28 reference values from independent direct and
-  Laplace calculations, relative $2\cdot10^{-12}$, with and without the compiled
+- **Width-fluctuation averages.** 32 reference values from independent direct and
+  Laplace calculations and closed forms, among them the Ar-36 row of step 3 and an
+  ENDF/B-VIII.1 Sm-149 row ($\bar\Gamma_n/\bar\Gamma_\gamma = 1.87$) on which a single
+  interval from $-40$ missed $1.2\cdot10^{-11}$ under an estimate of $6.3\cdot10^{-13}$,
+  relative $2\cdot10^{-12}$, with and without the compiled
   integrand (`kika/processing/tests/test_unresolved_fluctuations.py::test_independent_width_products`);
   invariance under scaling of all widths by $10^{-240}$ to $10^{240}$ and under
   permutation, $3\cdot10^{-12}$ (`::test_scaling_and_permutation`); the fixed-width limit,
   $10^{-15}$ (`::test_fixed_width_limit`); $\nu = 10^{12}$ tends to it, $3\cdot10^{-11}$
   (`::test_large_real_nu_converges_to_fixed_widths`); the compiled integrand against
   Python, $3\cdot10^{-13}$
-  (`::test_native_quadrature_callback_matches_python_and_unavailable_binary`).
+  (`::test_native_quadrature_callback_matches_python_and_unavailable_binary`). These
+  passed on 2026-12-08.
+- **The panels, measured** (2026-12-08, compiled integrand). Against exact values (closed
+  forms for $\nu_n = 1, 2$ with the rest fixed, else a quadrature on panels from $s = -84$
+  at relative $2\cdot10^{-14}$): at most $5.4\cdot10^{-12}$ on 3418 constructed rows;
+  at most $7.9\cdot10^{-12}$ on 130 214 rows of the 197 LSSF=0 unresolved ranges of
+  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (the 195 below and two of case A), 20 energies a
+  decade (the worst, Au-197, sits at the reference's own accuracy); at most $1.3\cdot10^{-15}$ across ±0.1 % and ±5 % in
+  $\bar\Gamma_n/\bar\Gamma_\gamma$ around the Ar-36 and Sm-149 rows. On the 5 559 621 rows
+  that the tabulation of those 197 ranges evaluates, the balance stays below
+  $6.9\cdot10^{-15}$, and the averages differ from a single interval up to
+  $-\ln\Gamma_\text{fix}$ by at most $4.9\cdot10^{-13}$ except on the Ar-36 row; that
+  comparison says nothing of the piece past $-\ln\Gamma_\text{fix}$, which both share. The
+  averages take 96 % of the time of an unresolved tabulation, and the panels make it
+  37 % slower.
 - **Interpolation.** With a law for the cross-sections declared, the values between
   nodes are those of the parameters, $10^{-14}$
   (`kika/processing/tests/test_unresolved.py::test_a_declared_sigma_law_evaluates_the_parameters_between_nodes`),
@@ -245,11 +276,13 @@ The tests below passed on 2026-10-11, with the compiled integrand loaded.
   (`::test_case_b_reader_declares_sigma_law_and_kernel_evaluates_parameters`).
 - **What is written, against the parameters.** On the 193 LSSF=0 unresolved ranges of
   ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 with a law for the cross-sections (of 195 with
-  LSSF=0, ENDF/B-VIII.1 Au-197 states none and ENDF/B-VIII.1 Ar-36 is refused;
+  LSSF=0, ENDF/B-VIII.1 Au-197 states none and ENDF/B-VIII.1 Ar-36 is measured below;
   2026-12-07, default tolerances), the tabulated range was probed at 0.1, 0.25, 0.75 and
   0.9 of every interval in $\ln E$ and at its midpoint: the worst capture error of a tape
   is at most $5.0\cdot10^{-4}$ (median $4.8\cdot10^{-4}$), total $4.7\cdot10^{-4}$,
   fission $5.0\cdot10^{-4}$, and the run's own check stays at 0.40 of its budget.
+  ENDF/B-VIII.1 Ar-36, measured alone on 2026-12-08: capture $5.0\cdot10^{-4}$, total
+  $1.6\cdot10^{-4}$, check at 0.40, on 105 points.
   Interpolating the cross-sections with INT between the seed nodes missed the parameters
   by up to $8.6\cdot10^{-2}$ in capture (JEFF-4.0 Cm-247), with 185 of the 193 tapes above
   $10^{-3}$, on 9 % fewer points.

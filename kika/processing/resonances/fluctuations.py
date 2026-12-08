@@ -98,10 +98,8 @@ def width_products(means,degrees,*,entrance=0,diagnostics=None,accelerated=True)
                         log_theta[c],np.column_stack((.5*nu[fluctuating],log_theta[fluctuating])).ravel()]
                     callback=LowLevelCallable(_native.URR_INTEGRAND,
                         ctypes.c_void_p(parameters.ctypes.data))
-            # A fixed width cuts the integrand off doubly exponentially at
-            # s=-log(fixed); across that edge quad's error estimate misses
-            # 1e-9 (B-VIII.1 Xe-133: Gn/Gg=5.3, nu=1), so split there.
-            cuts=[-np.inf,-np.log(fixed),np.inf] if fixed>0 else [-np.inf,np.inf]
+            # quad's estimate misses errors on long panels in s (B-VIII.1 Ar-36: 4e-9 declared 1e-12).
+            top=-np.log(fixed) if fixed>0 else 40.;cuts=[-np.inf,*np.arange(-40.,top,4.),top,np.inf]
             with warnings.catch_warnings():
                 warnings.simplefilter('error',IntegrationWarning)
                 try:pieces=[quad(callback,a,b,epsabs=0.,epsrel=2e-12,limit=250) for a,b in zip(cuts[:-1],cuts[1:])]
