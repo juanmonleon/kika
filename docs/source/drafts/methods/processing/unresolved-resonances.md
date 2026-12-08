@@ -300,18 +300,15 @@ The tests below passed on 2026-10-11, with the compiled integrand loaded.
   (`kika/processing/tests/test_unresolved.py::test_wide_panel_seeds_take_reconr_standard_grid`);
   the ENDF case B reader declares INT=2 and the kernel evaluates the parameters
   (`::test_case_b_reader_declares_sigma_law_and_kernel_evaluates_parameters`).
-- **What is written, against the parameters.** On the 193 LSSF=0 unresolved ranges of
-  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 with a law for the cross-sections (of 195 with
-  LSSF=0, ENDF/B-VIII.1 Au-197 states none and ENDF/B-VIII.1 Ar-36 is measured below;
-  2026-12-07, default tolerances), the tabulated range was probed at 0.1, 0.25, 0.75 and
-  0.9 of every interval in $\ln E$ and at its midpoint: the worst capture error of a tape
-  is at most $5.0\cdot10^{-4}$ (median $4.8\cdot10^{-4}$), total $4.7\cdot10^{-4}$,
-  fission $5.0\cdot10^{-4}$, and the run's own check stays at 0.40 of its budget.
-  ENDF/B-VIII.1 Ar-36, measured alone on 2026-12-08: capture $5.0\cdot10^{-4}$, total
-  $1.6\cdot10^{-4}$, check at 0.40, on 105 points.
+- **What is written, against the parameters.** On the 195 LSSF=0 unresolved ranges of
+  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (2026-12-08, kika `6f991617`, default tolerances),
+  the tabulated range was probed at 0.1, 0.25, 0.75 and 0.9 of every interval in $\ln E$
+  and at its midpoint: the worst capture error of a tape is at most $5.0\cdot10^{-4}$
+  (median $4.8\cdot10^{-4}$), total $4.7\cdot10^{-4}$, elastic $4.5\cdot10^{-4}$, fission
+  $4.9\cdot10^{-4}$, and the run's own check stays at 0.41 of its budget, on 23 152 points.
   Interpolating the cross-sections with INT between the seed nodes missed the parameters
-  by up to $8.6\cdot10^{-2}$ in capture (JEFF-4.0 Cm-247), with 185 of the 193 tapes above
-  $10^{-3}$, on 9 % fewer points.
+  by up to $8.6\cdot10^{-2}$ in capture (JEFF-4.0 Cm-247), with 185 of 193 tapes above
+  $10^{-3}$, on 9 % fewer points (2026-12-07, parameters then interpolated with INT).
 - **Ownership and conventions.** LSSF=1 adds nothing
   (`::test_self_shielding_only_never_reconstructs_again`); MF 3 competition and LSSF in
   a full suite (`::test_suite_assembly_retains_mf3_competition_and_lssf`); the resolved
