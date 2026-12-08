@@ -11,11 +11,18 @@ $\chi^2$ width distributions of real degrees of freedom.
 B and C, LSSF=0 or 1, or the equivalent GNDS data), as part of the reconstruction of
 {doc}`resonance-reconstruction`.
 
-**Entry points:** through {py:func}`kika.endf.reconstruct_endf` and
+**Entry points:** through {py:func}`kika.endf.reconstruction.reconstruct_endf` and
 {py:func}`kika.processing.resonances.reconstruct_suite`; the width-fluctuation averages alone are
 {py:func}`kika.processing.resonances.fluctuations.width_products`.
 
-**Status:** experimental — not yet in a release (after 0.4.0).
+**Status:** experimental — since 0.5.0.
+```
+
+```{versionchanged} unreleased
+The parameters are evaluated at every energy, also where a law for the cross-sections is
+declared; ENDF parameter tables are read lin-lin; the width-fluctuation integrals run on fixed
+panels with the balance as the promise; a competitive width rising from zero opens at the
+competing threshold (`CHANGELOG.md`, *Changed results*).
 ```
 
 ## Background
@@ -69,9 +76,13 @@ the sector. The competitive width enters the denominator only.
 ## Method
 
 **1. Parameters at $E$.** $D_{\ell J}(E)$ and every $\bar\Gamma_y(E)$ are evaluated from
-their own functions (a constant, a GNDS function with the law it declares, or an ENDF
-table read lin-lin; a step in a table is kept with both one-sided values, and a node stated
-twice with the same values is one node). A table that stops short of an edge of the range
+their own functions: a constant (also an ENDF table of one value, whatever its node), a GNDS
+function with the law it declares (a step between its regions is kept with both one-sided
+values), or an ENDF table read lin-lin (a node stated twice with the same values is one node;
+twice with different values is refused). A competitive width that is zero at one node and
+not at the next is zero up to the lowest threshold of the competing reactions in MF 3 (the
+reactions and the threshold of {doc}`probability-tables`) and lin-lin from there to the
+next node. A table that stops short of an edge of the range
 is carried to that edge by its outer interval read past its end, as NJOY does (`terp1` on
 the outer interval), and the energy grid of the cross-sections gains the edge as a node, as
 NJOY's `rdf2un` adds EL and EH; a preparation note says so. The physical average neutron
@@ -83,13 +94,13 @@ $$ (eq-unresolved-resonances-neutron-width)
 
 with $E$ in eV, $P_\ell$ from {eq}`eq-resonance-reconstruction-recurrence` and $a_c$ the
 channel radius ($P_\ell/\rho$ is the ENDF $V_\ell$: 1, $\rho^2/(1+\rho^2)$, ...). A width
-the model marks as physical is used as it is. The factor $\nu_n$ is NJOY's: its
-`unfac` returns $V_\ell$ multiplied by AMUN (`reconr.f90:4473-4492`), so UNRESR's width is
-GN0 $\sqrt{E}\,\nu_n V_\ell$, the same product.
+the model marks as physical is used as it is. The factor $\nu_n$ is ENDF-102's
+(Appendix D); RECONR's `unfac` returns $V_\ell$ multiplied by AMUN, the same product.
 
 **2. Radii.** The phase radius $a_\varphi$ is AP($E$) when the range has NRO=1, else AP;
 the channel radius $a_c$ follows NAPS: 0, the mass formula
-{eq}`eq-resonance-reconstruction-mass-radius` with the AWRI of the sector's block; 1,
+{eq}`eq-resonance-reconstruction-mass-radius` with the target mass in amu (the AWRI of the
+sector's block times the neutron mass); 1,
 $a_\varphi$; 2, the constant AP (with a warning, as ENDF-6 defines NAPS=2 for resolved
 ranges). The radius of a resolved range is never used here.
 
@@ -107,12 +118,12 @@ Q_{nc} &= \bar\Gamma_n\bar\Gamma_c \int_0^\infty
 \qquad c \ne n,\\
 Q_{nn} &= \bar\Gamma_n^2\Big(1+\frac{2}{\nu_n}\Big) \int_0^\infty
 \frac{e^{-t\Gamma_\text{fix}}\prod_{y\in\mathcal{F}}(1+\theta_y t)^{-\nu_y/2}}
-{(1+\theta_n t)^{2}}\,dt ,
+{(1+\theta_n t)^{2[n\in\mathcal{F}]}}\,dt ,
 \end{aligned}
 $$ (eq-unresolved-resonances-laplace)
 
 where $[\cdot]$ is 1 when the condition holds and 0 otherwise (for $\nu_n = 0$ the factor
-$1 + 2/\nu_n$ is replaced by 1). The integrals are computed in $s = \ln t$, after scaling
+$1 + 2/\nu_n$ is replaced by 1, and $\theta_n$ does not enter). The integrals are computed in $s = \ln t$, after scaling
 all widths by the largest, by adaptive quadrature (relative tolerance $2\cdot10^{-12}$) on
 fixed panels of 4 units from $s = -40$ to $s = -\ln\Gamma_\text{fix}$ (to $+40$ when no
 width is fixed), plus the two infinite ends. Below $s = -40$ the integrand is under
@@ -140,14 +151,17 @@ the data declare:
   at every energy the tabulation asks for, from the interpolated parameters.
 - **A law for the cross-sections** (case B, INT=2; case C, the INT of its J-states):
   $\sigma$ is computed as above, at every energy the tabulation asks for, from the
-  interpolated parameters. The declared grid only seeds the tabulation: its nodes, the
-  standard grid of RECONR in every panel wider than a factor 1.26, and
-  $\lceil 10\log_{10}(b/a)\rceil + 1$ nodes equally spaced in $\ln E$ in a panel wider
-  than a factor 3 that grid does not reach. Every step of a parameter or radius table
+  interpolated parameters. The declared grid only seeds the tabulation: its nodes; in every
+  panel $(a, b)$ wider than a factor 1.26, the points of RECONR's standard grid (13 a decade
+  from 10 eV to 8.5 MeV: 1.0, 1.25, 1.5, 1.7, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0, 6.0, 7.2, 8.5)
+  from $a + a/1000$ up to $b$; and, in a panel wider than a factor 3 where that grid adds no
+  point or leaves more than a factor 3 at either end, $\lceil 10\log_{10}(b/a)\rceil + 1$
+  nodes equally spaced in $\ln E$. Every step of a parameter or radius table
   becomes a node with both one-sided values. All sectors must share one law and one grid.
 - **Per-sector conventions** (a model with an explicit aggregate policy, which GNDS and
   kika's GNDS extensions can state and ENDF cannot): each sector's terms are tabulated on
-  its own grid with its own law and summed, and the potential term
+  its own grid with its own law and summed (seeded only with the factor-3 fill, not RECONR's
+  grid; a sector with no law is evaluated at every energy), and the potential term
   $4\beta\sum_\ell(2\ell+1)\sin^2\varphi_\ell$ is either computed continuously or
   tabulated with its own law.
 
@@ -174,17 +188,19 @@ the resolved range the right-hand region owns the point and the jump is kept.
   ($\bar\Gamma_n/\bar\Gamma_\gamma = 1.87$) was $1.2\cdot10^{-11}$ off under
   $6.3\cdot10^{-13}$ (measured 2026-12-08). Panels of 4 units leave no such row in the
   measurements of *Validation*, and make the unresolved tabulation of the LSSF=0 ranges of
-  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 37 % slower; these averages take 96 % of its time. The estimate is still required, but what is promised is
+  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 37 % slower; these averages take 96 % of its time
+  (measured 2026-12-08). The estimate is still required, but what is promised is
   what is checked independently of it, the balance of {eq}`eq-unresolved-resonances-balance`:
   it caught the Ar-36 error, diluted by $Q_{n\gamma}/\bar\Gamma_n = 0.059$ to
   $2.4\cdot10^{-10}$. NJOY 2016.78 (`gnrl`), FRENDY 20241030
   (`calc_width_fluctuation_factor`) and FUDGE 6.14.0 (`getFluctuationIntegrals`) use one
   ten-point table with integer $\nu$ and no error estimate. That table, evaluated here on
   the Ar-36 row (not a run of those codes), gives a capture average $7.1\cdot10^{-4}$ high
-  and a balance off by $2.3\cdot10^{-8}$; NJOY and FRENDY process the tape. The panels
+  and a balance off by $2.3\cdot10^{-8}$ (measured 2026-12-08); NJOY and FRENDY process the tape. The panels
   matter only where a single interval misses: elsewhere the averages move by at most
   $4.9\cdot10^{-13}$.
-- **Capture in cases A and B is fixed** ($\nu_\gamma = 0$): these cases state no AMUG.
+- **Capture in cases A and B is fixed** ($\nu_\gamma = 0$): these cases state no AMUG; FUDGE does
+  the same.
 - **Parameters are interpolated, not cross-sections**, also where a law for the
   cross-sections is declared. ENDF-102 section 2.4.2 recommends interpolating the
   cross-sections between nodes only where that agrees with interpolating the parameters
@@ -192,15 +208,17 @@ the resolved range the right-hand region owns the point and the jump is kept.
   does. Most evaluations miss that 1 %: in ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, at the
   energies RECONR adds between nodes no more than a factor 3 apart, the median of each
   INT=2 tape's worst capture difference is 4.7 % (LSSF=0) and 5.7 % (LSSF=1), and 308 of
-  329 tapes are off by more than 1 %. So the cross-section of the parameters is the target, and the
+  329 tapes are off by more than 1 % (measured 2026-12-07). So the cross-section of the parameters is the target, and the
   tabulation reaches it to its tolerance. A grid that misses the 1 % is a defect of the
   evaluation, and kika reports it (Diagnostics): at the geometric midpoint of each interval
   of an LSSF=0 range's grid, 108 of the 194 such ranges with a law for the cross-sections
   in the three libraries are off by more than 1 % somewhere, 85 of 100 with INT=2 and 23 of
-  94 with INT=5 (worst ENDF/B-VIII.1 Tb-160, capture 148 % off at 71 eV). RECONR and FRENDY compute the cross-sections on
-  a grid (RECONR's standard grid past 1.26, FRENDY's 13 points a decade past 3) and
-  interpolate them with INT; FUDGE evaluates the parameters on a grid and refines it until
-  linear interpolation meets its tolerance.
+  94 with INT=5 (worst ENDF/B-VIII.1 Tb-160, capture 150 % off at 71 eV; measured
+  2026-12-08). RECONR and FRENDY compute the cross-sections on a grid and interpolate them
+  with INT: RECONR on the nodes and its standard grid in panels wider than 1.26, FRENDY on
+  the nodes and a standard grid of 13 points a decade from 10 eV to 8.5 MeV. FUDGE evaluates
+  the parameters on the nodes plus 13 points a decade where two are more than a factor 3
+  apart, and refines until linear interpolation meets its tolerance.
 - **ENDF parameter tables are lin-lin; INT is the law of the cross-sections.** ENDF-6
   defines INT for the cross-sections and leaves the parameters' law open. Each interior
   node of the 514 ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 ranges with INT=5 was left out and
@@ -208,18 +226,33 @@ the resolved range the right-hand region owns the point and the jump is kept.
   9 757 nodes in gaps up to a factor 3, the INT at 1 920 (median error $7.0\cdot10^{-5}$
   against $4.0\cdot10^{-4}$), and at 213 of 277 in wider gaps, the INT at 49
   ($1.1\cdot10^{-5}$ against $2.9\cdot10^{-4}$; there the largest error is lin-lin's,
-  $7.6\cdot10^{-2}$ against $3.6\cdot10^{-2}$). RECONR (`csunr2`) and FRENDY's dilute
-  averages take the parameters lin-lin; PURR (`intr2`), FUDGE and the blind design follow
-  the INT. GNDS declares a law per function and kika keeps it: a GNDS translation that
+  $7.6\cdot10^{-2}$ against $3.6\cdot10^{-2}$). Fission does not separate the two laws
+  (lin-lin closer at 658 nodes, the INT at 573), and per tape the worst capture error is
+  smaller with lin-lin in 255 tapes and with the INT in 179. RECONR (`csunr2`) and FRENDY's
+  dilute averages take the parameters lin-lin; PURR (`intr2`) and FUDGE follow the INT. GNDS declares a law per function and kika keeps it: a GNDS translation that
   writes the INT on the parameter curves, as FUDGE and kika's writer do, gives other
   cross-sections between nodes than its ENDF source, and the writer warns of it. The two
   laws differ by more than $10^{-3}$ in the dilute capture of 59 of the 94 LSSF=0 ranges
-  with INT=5, up to 17.6 % (JEFF-4.0 Cm-247).
+  with INT=5, up to 18 % (JEFF-4.0 Cm-247; measured 2026-12-08).
 - **Competition only widens the denominator.** Its cross-section belongs to MF 3 (of its
-  own MT), so no competitive resonance contribution is produced.
+  own MT), so no competitive resonance contribution is produced. FUDGE and FRENDY do the
+  same.
+- **A competitive width rising from zero opens at the competing threshold.** Between a node
+  where $\bar\Gamma_x = 0$ and the next, where it is positive, the competing reaction opens,
+  and below its threshold the channel is closed: $\bar\Gamma_x = 0$ there is kinematics, not
+  an estimate. ENDF-102 (§2.4.2) says nothing on thresholds in the widths. Read lin-lin from
+  the zero node, as NJOY RECONR does (`csunr2`, `terp1`), the width is positive below the
+  threshold and lowers the capture and the fission. The threshold is the first point of MF 3
+  before a nonzero value of the competing reactions, as PURR reads it; the probability tables
+  use the same width, so their mean and the dilute average agree. A width the evaluator states
+  below the threshold is kept. The rule moves the dilute capture by more than $10^{-3}$ in 12
+  of the 197 LSSF=0 ranges of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, up to 16 % (ENDF/B-VIII.1
+  Eu-156 at 22.4 keV, where $\bar\Gamma_x$ is 0 at 15 keV and 0.27 eV at 25 keV and MT 51
+  opens at 22.7 keV; measured 2026-12-08). Between the threshold and the next node the
+  lin-lin shape is kika's: the evaluation does not give one.
 - **One potential term per $\ell$**, with the phase radius, whatever the number of $J$
   sectors of that $\ell$.
-- **Negative results are kept and reported**, whatever law the cross-sections declare;
+- **Negative results are kept**, whatever law the cross-sections declare;
   a per-sector policy that interpolates with a log law (INT=4, 5) values that are not all
   positive (or all zero) is refused.
 - **The range's own target spin.** ENDF-6 states SPI per range; when the unresolved range
@@ -245,24 +278,32 @@ probability tables and Bondarenko factors (what NJOY PURR produces, MacFarlane e
 MF 2; interference between the unresolved and resolved ranges; Bondarenko factors by NJOY
 UNRESR's quadrature (the probability tables give them by sampling, as PURR does).
 
-Refused (`UnsupportedResonanceError` or `ValueError`), before any evaluation:
+Refused (`UnsupportedResonanceError` or `ValueError`) while the range is prepared, before any
+evaluation:
 
 - a range without a radius policy (`missing-radius-policy`); an unknown NAPS;
+- $\ell > 64$, or a $J$ that is not a non-negative multiple of 1/2; a width whose label
+  and MT disagree;
 - a duplicate $(\ell, J)$, sectors of one $\ell$ with different masses;
 - a sector without a neutron width, a non-zero reduced $\bar\Gamma_n^0$ with $\nu_n = 0$,
   a channel that cannot be identified as neutron, capture, fission or competitive, a
   physical-width convention on a channel other than the neutron one, a negative $\nu$;
-- a parameter table of a single node that does not cover the range, tables that overlap
-  or leave gaps, a node repeated with different values; non-positive
-  spacings or negative widths; an interpolation law outside INT=1-5;
+- a GNDS parameter function of a single point, functions whose regions overlap or leave
+  gaps, an ENDF node repeated with different values; non-positive spacings or negative
+  widths; an interpolation law outside INT=1-5, or a log law (INT=4, 5) on a GNDS parameter
+  with a value that is not positive;
+- a law for the cross-sections without a grid, or a grid without a law;
 - sectors with different cross-section laws or grids and no aggregate policy;
-- more than one unresolved range in MF 2 (the conversion then reports unsupported data);
-- a neutron penetrability that underflows, or a quadrature that fails its error or
-  balance check ({eq}`eq-unresolved-resonances-balance`).
+- more than one unresolved range in MF 2 (the conversion then reports unsupported data).
+
+Raised during the evaluation (`FloatingPointError`): a neutron penetrability that
+underflows; a ratio of widths outside the floating-point range; a quadrature that does not
+converge in 250 subintervals, or fails its error or balance check
+({eq}`eq-unresolved-resonances-balance`); a cross-section that is not finite.
 
 ## Validation
 
-The tests below passed on 2026-10-11, with the compiled integrand loaded.
+The tests below passed on 2026-12-08, with the compiled integrand loaded.
 
 - **Against a direct average.** The cross-sections of a sector with fixed capture,
   fission and competitive widths, for $\nu_n = 0.75, 1, 1.5, 2.4$, against an
@@ -274,12 +315,14 @@ The tests below passed on 2026-10-11, with the compiled integrand loaded.
   *Conventions and choices*, relative $2\cdot10^{-12}$, with and without the compiled
   integrand (`kika/processing/tests/test_unresolved_fluctuations.py::test_independent_width_products`);
   invariance under scaling of all widths by $10^{-240}$ to $10^{240}$ and under
-  permutation, $3\cdot10^{-12}$ (`::test_scaling_and_permutation`); the fixed-width limit,
-  $10^{-15}$ (`::test_fixed_width_limit`); $\nu = 10^{12}$ tends to it, $3\cdot10^{-11}$
-  (`::test_large_real_nu_converges_to_fixed_widths`); the compiled integrand against
+  permutation, $3\cdot10^{-12}$
+  (`kika/processing/tests/test_unresolved_fluctuations.py::test_scaling_and_permutation`);
+  the fixed-width limit, $10^{-15}$
+  (`kika/processing/tests/test_unresolved_fluctuations.py::test_fixed_width_limit`);
+  $\nu = 10^{12}$ tends to it, $3\cdot10^{-11}$
+  (`kika/processing/tests/test_unresolved_fluctuations.py::test_large_real_nu_converges_to_fixed_widths`); the compiled integrand against
   Python, $3\cdot10^{-13}$
-  (`::test_native_quadrature_callback_matches_python_and_unavailable_binary`). These
-  passed on 2026-12-08.
+  (`kika/processing/tests/test_unresolved_fluctuations.py::test_native_quadrature_callback_matches_python_and_unavailable_binary`).
 - **The panels, measured** (2026-12-08, compiled integrand). Against closed forms (for
   $\nu_n = 1, 2$ with every other width fixed): at most $5.4\cdot10^{-12}$ on 490
   constructed rows; at most $7.9\cdot10^{-12}$ on the 115 956 rows that have one, of
@@ -298,63 +341,76 @@ The tests below passed on 2026-10-11, with the compiled integrand loaded.
 - **Interpolation.** With a law for the cross-sections declared, the values between
   nodes are those of the parameters, $10^{-14}$
   (`kika/processing/tests/test_unresolved.py::test_a_declared_sigma_law_evaluates_the_parameters_between_nodes`),
-  for every scalar law
+  and $2\cdot10^{-14}$ for every scalar law
   (`kika/processing/tests/test_unresolved_completion.py::test_every_scalar_sigma_law_evaluates_the_parameters`);
-  a panel from 100 eV to 10 keV is seeded with 21 nodes, at most $10^{0.1}$ apart
+  a panel from 100 eV to 10 keV is seeded with RECONR's standard grid, 27 nodes at most a
+  factor 1.25 apart
   (`kika/processing/tests/test_unresolved.py::test_wide_panel_seeds_take_reconr_standard_grid`);
   the ENDF case B reader declares INT=2 and the kernel evaluates the parameters
-  (`::test_case_b_reader_declares_sigma_law_and_kernel_evaluates_parameters`).
+  (`kika/processing/tests/test_unresolved.py::test_case_b_reader_declares_sigma_law_and_kernel_evaluates_parameters`).
 - **What is written, against the parameters.** On the 195 LSSF=0 unresolved ranges of
-  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (2026-12-08, kika `6f991617`, default tolerances),
+  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (measured 2026-12-08, default tolerances),
   the tabulated range was probed at 0.1, 0.25, 0.75 and 0.9 of every interval in $\ln E$
   and at its midpoint: the worst capture error of a tape is at most $5.0\cdot10^{-4}$
   (median $4.8\cdot10^{-4}$), total $4.7\cdot10^{-4}$, elastic $4.5\cdot10^{-4}$, fission
   $4.9\cdot10^{-4}$, and the run's own check stays at 0.41 of its budget, on 23 152 points.
-  Interpolating the cross-sections with INT between the seed nodes missed the parameters
+  Interpolating the cross-sections with INT between the seed nodes misses the parameters
   by up to $8.6\cdot10^{-2}$ in capture (JEFF-4.0 Cm-247), with 185 of 193 tapes above
-  $10^{-3}$, on 9 % fewer points (2026-12-07, parameters then interpolated with INT).
+  $10^{-3}$, on 8.5 % fewer points (measured 2026-12-07, with the parameters read with the INT).
 - **Ownership and conventions.** LSSF=1 adds nothing
-  (`::test_self_shielding_only_never_reconstructs_again`); MF 3 competition and LSSF in
-  a full suite (`::test_suite_assembly_retains_mf3_competition_and_lssf`); the resolved
-  radius is never a fallback (`::test_global_radius_is_never_a_urr_fallback`); mixed
-  laws are refused (`::test_mixed_sigma_conventions_are_not_resolved_by_the_last_group`);
+  (`kika/processing/tests/test_unresolved.py::test_self_shielding_only_never_reconstructs_again`); MF 3 competition and LSSF in
+  a full suite
+  (`kika/processing/tests/test_unresolved.py::test_suite_assembly_retains_mf3_competition_and_lssf`);
+  a competitive width rising from zero opens at the threshold of a competing MF 3 reaction
+  (`kika/processing/tests/test_unresolved.py::test_reconstruction_opens_the_competitive_width_at_the_competing_threshold`);
+  the resolved radius is never a fallback
+  (`kika/processing/tests/test_unresolved.py::test_global_radius_is_never_a_urr_fallback`);
+  mixed laws are refused
+  (`kika/processing/tests/test_unresolved.py::test_mixed_sigma_conventions_are_not_resolved_by_the_last_group`);
   per-sector policies sum their terms and one potential
   (`kika/processing/tests/test_unresolved_completion.py::test_mixed_group_policies_sum_resonance_terms_and_one_potential`).
 - **Irregular input taken as NJOY takes it.** A stated $J$ that no coupling reaches is
   used with its $g_J$
   (`kika/processing/tests/test_unresolved.py::test_an_effective_j_is_taken_with_its_statistical_factor`);
   a node stated twice with one value is one node
-  (`::test_a_repeated_node_with_one_value_is_one_node`); a table short of the region edge
-  is carried there by its outer interval, for each law
-  (`::test_a_table_short_of_the_region_edge_is_carried_by_its_outer_interval`). These
-  passed on 2026-10-20.
+  (`kika/processing/tests/test_unresolved.py::test_a_repeated_node_with_one_value_is_one_node`);
+  a table short of the region edge is carried there by its outer interval, whatever the INT
+  (`kika/processing/tests/test_unresolved.py::test_a_table_short_of_the_region_edge_is_carried_by_its_outer_interval`).
 - **Boundaries and publication.** The resolved/unresolved boundary keeps its jump, and the
   result is published and reloaded
   (`kika/processing/tests/test_unresolved.py::test_rrr_urr_boundaries_and_native_publication`).
 
 No test in this repository compares these averages with NJOY UNRESR at infinite
-dilution; the comparison was made once on the corpus (2026-10-08, NJOY 2016.78, Linux
-build, tolerance $10^{-6}$; 1161 unresolved ranges accepted). The largest relative
-differences in capture are 0.26 % (Ba-140), 0.67 % (Kr-83) and 4.5 % (Tb-160), all
-ENDF/B-VIII.1, and persist at $10^{-5}$. At the evaluation's own nodes Tb-160 differs by
-at most 0.0044 %. That comparison was made with kika interpolating the cross section
-between nodes by the stated law, where UNRESR evaluates the parameters; it has not been
-repeated with the parameters evaluated there.
+dilution. Against RECONR's dilute averages (MT 152 of its PENDF, NJOY 2016.78) at the
+evaluation's nodes of 1159 tapes of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (measured
+2026-12-07), total and elastic agree within $9.1\cdot10^{-4}$ everywhere; capture has a
+median difference of $3.7\cdot10^{-4}$ and a largest of $1.0\cdot10^{-2}$ (JEFF-4.0 Ti-50 at
+2 MeV). The two causes were measured. NJOY's ten-point quadrature reproduces RECONR's
+Ti-50 capture to seven figures ($6.117\cdot10^{-4}$ b), where an independent average over
+the $\chi^2$ densities gives $6.055\cdot10^{-4}$ b, kika's value. And NJOY sets fission and
+competitive widths below $10^{-8}$ eV to zero: Pa-233 of ENDF/B-VIII.1 and JEFF-4.0 states
+GF near $10^{-9}$ eV, and RECONR's fission at 106.6 eV is $8.7\cdot10^{-10}$ b against
+$1.175\cdot10^{-6}$ b from kika and from the independent average. RECONR and PURR cover only
+$\ell \le 2$; ENDF/B-VIII.1 and JEFF-4.0 Fe-58 state $\ell = 3$, and RECONR's elastic there
+is 14 222 b at 350 keV, where kika agrees with the independent average.
 
 ## Diagnostics
 
 The reconstruction report ({doc}`resonance-reconstruction`) describes each unresolved
 range in its resonance-range rows (case, LSSF, number of sectors and energies, and the
-treatment: the INT stated, evaluation at every grid energy, or the LSSF=1 note that MF 3
-already holds the dilute cross-section). `preparation_notes` records the stated law (not
+treatment: evaluation at every energy of the output grid, with the INT stated for the
+cross-sections and not used, or the LSSF=1 note that MF 3 already holds the dilute
+cross-section). `preparation_notes` records the stated law (not
 used to interpolate) and the number of seed nodes, and the conventions applied ("real nu; fixed nu=0; competition only in total
 width"). For an LSSF=0 range with a law for the cross-sections, the preparation also
 interpolates the cross-sections of the parameters at the evaluation's nodes with that law
 to the geometric midpoint of each interval and compares them with the parameters' own
 there; where they differ by more than 1 % (ENDF-102 section 2.4.2), a `RuntimeWarning` and
-a preparation note give, per MT, how many intervals miss and the worst difference with its
-energy (`test_a_sigma_grid_that_misses_the_parameters_by_one_percent_is_reported`). The
-check does not change what is written. A caller of `PreparedResonances.evaluate` with a `diagnostics` dictionary also
+a preparation note give the count of missing intervals per MT and the single worst
+difference with its MT and energy
+(`kika/processing/tests/test_unresolved.py::test_a_sigma_grid_that_misses_the_parameters_by_one_percent_is_reported`).
+The check does not change what is written; the probability tables, which prepare the same
+range again, skip it (`check_grid=False`). A caller of `PreparedResonances.evaluate` with a `diagnostics` dictionary also
 receives `urr_max_quadrature_relative_error` (the largest relative error a quadrature
 reported), `urr_max_width_product_balance_error` (the left side of
 {eq}`eq-unresolved-resonances-balance`) and `urr_laplace_integrals` (how many integrals
@@ -363,8 +419,13 @@ were computed).
 ## Implementation
 
 - `kika.processing.resonances.unresolved`: preparation (radii, parameter functions,
-  conventions, grids), the cross-sections of {eq}`eq-unresolved-resonances-sigma`, and
-  their tabulation on the declared grids.
+  conventions, the seeds of the tabulation), the cross-sections of
+  {eq}`eq-unresolved-resonances-sigma`, and, for per-sector policies, their tabulation on the
+  declared grids. The filling of wide panels with RECONR's standard grid (`_sigma_nodes`) is
+  adapted from RECONR's `rdf2u2` (NJOY 2016.78; see `NOTICE`); carrying a table to the range
+  edge follows NJOY's `terp1`. `opened_at` and `with_competition_opened` open a competitive
+  width at the competing threshold, which the reconstruction of a suite reads from MF 3
+  (`kika.processing.resonances.suite`) and the probability tables share.
 - {py:mod}`kika.processing.resonances.fluctuations`: `width_products`, the integrals of
   {eq}`eq-unresolved-resonances-laplace`; its integrand has a compiled form in
   `kika.processing.resonances._rm_native`, used when loaded.
@@ -380,5 +441,6 @@ were computed).
   Nuclear Data Processing System, Version 2016*, Los Alamos National Laboratory (2017),
   doi:10.2172/1338791: UNRESR, PURR.
 - C. E. Porter and R. G. Thomas, "Fluctuations of nuclear reaction widths", *Physical
-  Review* 104, 483-491 (1956): the $\chi^2$ width distributions. The width-fluctuation
-  integrals are those of NJOY's UNRESR (MacFarlane et al. 2017, above).
+  Review* 104, 483-491 (1956): the $\chi^2$ width distributions.
+- FUDGE 6.14.0 (Lawrence Livermore National Laboratory): `getFluctuationIntegrals`.
+- FRENDY, release of 2024-10-30 (Japan Atomic Energy Agency): `calc_width_fluctuation_factor`.

@@ -141,6 +141,27 @@ def test_a_competitive_width_rising_from_zero_opens_at_the_threshold():
     assert opened_at(stated,22746.2).evaluate([2e4])[0]==stated.evaluate([2e4])[0]
 
 
+def test_reconstruction_opens_the_competitive_width_at_the_competing_threshold():
+    from types import SimpleNamespace as NS
+    from kika.processing.resonances.suite import _open_competition
+
+    def tabulated(grid,gx):
+        group=UnresolvedSpinGroup(0,.5,levelSpacing=[100.]*len(grid),channels=[
+            UnresolvedChannel('neutron',1.,constantWidth=.02),
+            UnresolvedChannel('capture',0.,constantWidth=.1),
+            UnresolvedChannel('competitive',0.,widths=np.array(gx))])
+        widths=TabulatedWidths([group],energyGrid=grid,scatteringRadius=6.,radiusUnit='fm',
+            radiusPolicy=RadiusPolicy(channelMode='mass'))
+        return prepare_resonances(Resonances(unresolved=UnresolvedRegion(100.,200.,tabulatedWidths=widths)),CONTEXT)
+    mt51=NS(ENDF_MT=51,crossSection=NS(forms={'eval':XYs1d(xs=[1e-5,150.,300.],ys=[0.,0.,.5])}))
+    suite=NS(reactions=[mt51],sums=[],fissionComponents=[])
+    opened=_open_competition(tabulated([100.,140.,200.],[0.,0.,.3]),suite,'eval')
+    e=np.array([145.,175.])
+    closed,from_threshold=tabulated([100.,200.],[0.,0.]),tabulated([100.,150.,200.],[0.,0.,.3])
+    assert opened.evaluate(e[:1])[102][0]==closed.evaluate(e[:1])[102][0]
+    np.testing.assert_allclose(opened.evaluate(e[1:])[102],from_threshold.evaluate(e[1:])[102],rtol=1e-14)
+
+
 def test_mf3_step_at_int_boundary_keeps_its_following_interval():
     from test_resonance_tabulation import AXES
     background=Regions1d([

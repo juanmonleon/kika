@@ -1452,6 +1452,20 @@ def _region_spins(resonances):
     return spins
 
 
+def _open_competition(prepared,suite,source_style):
+    """``prepared`` with the URR's competitive width opened at the evaluation's lowest competing threshold, as the probability tables read it."""
+    if not any(getattr(r,'unresolved',None) is not None and r.groups for r in prepared.regions):return prepared
+    from dataclasses import replace
+    from .probability_tables import competitionThreshold
+    from .unresolved import with_competition_opened
+    def form(component):
+        forms=component.forms if component is not None else None
+        return (forms.get(source_style) or next(iter(forms.values()))) if forms else None
+    threshold=competitionThreshold(suite,form=form)
+    return replace(prepared,regions=tuple(with_competition_opened(r,threshold) if getattr(r,'unresolved',None) is not None else r
+                                          for r in prepared.regions))
+
+
 def reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',options=None,progress=None,workers=None):
     """Reconstruct a complete supported resonance model suite without mutating it.
 
@@ -1590,6 +1604,7 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
     resonances=normalize_unresolved_links(suite,normalize_suite_pairs(suite,context),source_style)
     prepared=(PreparedResonances(context,()) if resonances is None else
               prepare_resonances(resonances,context,conversion_report=suite.report,allow_empty=True))
+    prepared=_open_competition(prepared,suite,source_style)
     source_hash=_fingerprint(suite,source_style)
     snapshot=deepcopy(suite)
     entries=_entries(snapshot)

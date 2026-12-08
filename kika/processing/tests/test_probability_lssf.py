@@ -33,7 +33,7 @@ def test_lssf_zero_retains_raw_ladder_means_and_one_preserves_legacy_factors():
 @pytest.mark.parametrize('relative',[False,True])
 def test_public_table_flag_follows_the_source_lssf(monkeypatch,relative):
     job=_job(ladders=4)
-    monkeypatch.setattr(pt,'_prepared',lambda region,context:job[0])
+    monkeypatch.setattr(pt,'_prepared',lambda region,context,threshold=np.inf:job[0])
     region=NS(tabulatedWidths=NS(selfShieldingOnly=relative))
     result=pt.probabilityTables(region,NS(atomic_weight_ratio=job[1]),[job[2]],[293.6],options=job[7])
     assert result[293.6].multiplySmooth is relative
@@ -52,7 +52,7 @@ def test_absolute_band_uncertainty_retains_fluctuating_dilute_normalization():
 def test_lssf_zero_tables_average_to_the_exact_dilute_cross_section_plus_background(monkeypatch):
     from kika.processing.resonances.unresolved import _physics
     job=_job(ladders=8,errorTarget=None)
-    monkeypatch.setattr(pt,'_prepared',lambda region,context:job[0])
+    monkeypatch.setattr(pt,'_prepared',lambda region,context,threshold=np.inf:job[0])
     region=NS(tabulatedWidths=NS(selfShieldingOnly=False))
     background={1:np.array([9.]),2:np.array([3.]),18:np.array([0.]),102:np.array([1.])}
     table=pt.probabilityTables(region,NS(atomic_weight_ratio=job[1]),[job[2]],[293.6],background=background,

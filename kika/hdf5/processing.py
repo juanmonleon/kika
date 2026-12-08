@@ -1273,6 +1273,7 @@ def urrTablesOf(suite, temperatures, *, context=None, workers=None, report=None,
     region = suite.resonances.unresolved
     energies = unresolvedGrid(region)
     background, competing = probabilityTableInputs(suite, energies, form=_evaluated)
+    threshold = competitionThreshold(suite, form=_evaluated)
     if not region.tabulatedWidths.selfShieldingOnly and _mf3HoldsTheResonances(suite):
         # LSSF=0 adds MF3 to the ladders as a background. An MF3 that holds the
         # 0 K reconstruction (LRP=2, a perturbation run's base tape) already
@@ -1283,13 +1284,12 @@ def urrTablesOf(suite, temperatures, *, context=None, workers=None, report=None,
         at = energies.copy()
         at[0] *= 1.0 + 1e-6
         at[-1] *= 1.0 - 1e-6
-        mean = evaluate_unresolved(at, _prepared(region, _urrContext(suite, context)))
+        mean = evaluate_unresolved(at, _prepared(region, _urrContext(suite, context), threshold))
         for mt in (1, 2, 18, 102):
             background[mt] = background[mt] - mean[mt]
         if report is not None:
             report.warn("URR LSSF=0 with an MF3 that holds the resonances (LRP=2): the "
                         "background is MF3 less the URR mean of the parameters")
-    threshold = competitionThreshold(suite, form=_evaluated)
     options = options or ProbabilityTableOptions()
     tables = probabilityTables(region, _urrContext(suite, context), energies, temperatures,
                                background=background, competing=competing, options=options,

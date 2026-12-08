@@ -101,7 +101,8 @@ and then held fixed for the ladders. A parameter that ENDF tabulates on the eval
 nodes is interpolated lin-lin between them: the INT of its $J$-state is the law of the
 cross-sections. A GNDS function is evaluated with the law it declares. A competitive width that is zero at one node and not at the next is a
 channel opening between them: it is zero up to the lowest threshold of the competing
-reactions (below) and lin-lin from there to the next node, not from the zero node. The
+reactions (below) and lin-lin from there to the next node, not from the zero node, as in
+the dilute cross-sections of {doc}`unresolved-resonances`. The
 parameters are the spacing $D$, the average widths
 $\bar\Gamma_n, \bar\Gamma_\gamma, \bar\Gamma_f, \bar\Gamma_x$ (the physical neutron width
 from the reduced one as in {eq}`eq-unresolved-resonances-neutron-width`), the degrees of

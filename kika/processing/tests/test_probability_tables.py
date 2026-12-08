@@ -138,6 +138,10 @@ def test_the_competition_opens_at_the_lowest_competing_threshold():
                sums=[reaction(4, [22746.2, 3e4], [0.0, 0.5])], fissionComponents=[])
     assert competitionThreshold(suite) == 22746.2
     assert competitionThreshold(NS(reactions=suite.reactions[:2], sums=[], fissionComponents=[])) == np.inf
+    background = NS(resolvedRegion=XYs1d(xs=[1e-5, 1e4], ys=[0.0, 0.0]), fastRegion=None,
+                    unresolvedRegion=XYs1d(xs=[1e4, 22746.2, 3e4], ys=[0.0, 0.0, 0.5]))
+    withBackground = NS(ENDF_MT=51, crossSection=NS(forms={"eval": NS(background=background)}))
+    assert competitionThreshold(NS(reactions=[withBackground], sums=[], fissionComponents=[])) == 22746.2
 
 
 def test_native_ladder_matches_the_exact_reference():

@@ -284,14 +284,14 @@ def competitionFlags(competingMTs: Sequence[int]):
     return inelastic, absorption
 
 
-def _prepared(region, context):
-    """The URR spin groups of a model region, prepared even when LSSF=1."""
-    from .unresolved import prepare_unresolved
+def _prepared(region, context, competitiveThreshold=np.inf):
+    """The URR spin groups of a model region, prepared even when LSSF=1, GX opened at ``competitiveThreshold``."""
+    from .unresolved import prepare_unresolved, with_competition_opened
 
     source = region.tabulatedWidths
     if getattr(source, "selfShieldingOnly", False):
         region = replace(region, tabulatedWidths=replace(source, selfShieldingOnly=False))
-    return prepare_unresolved(region, context, [], check_grid=False)
+    return with_competition_opened(prepare_unresolved(region, context, [], check_grid=False), competitiveThreshold)
 
 
 def _psiChi(x, xi):
@@ -773,12 +773,7 @@ def _ladderAccumulators(region, context, energies, temperatures, *, background=N
 def _run(task, region, context, energies, temperatures, background, options, workers, transportXS=None,
          competitiveThreshold=np.inf):
     """``task`` on every energy's job, in ``workers`` processes."""
-    prepared = _prepared(region, context)
-    if np.isfinite(competitiveThreshold):
-        from .unresolved import opened_at
-        prepared = replace(prepared, groups=tuple(
-            replace(g, averages=g.averages[:3] + (opened_at(g.averages[3], competitiveThreshold),))
-            for g in prepared.groups))
+    prepared = _prepared(region, context, competitiveThreshold)
     multiplySmooth = bool(region.tabulatedWidths.selfShieldingOnly)
     background = background or {}
     if transportXS is not None:
@@ -890,6 +885,10 @@ def _threshold(form) -> float:
     threshold, not at the table's first energy. A reaction that is zero
     everywhere never starts.
     """
+    background = getattr(form, "background", None)
+    if background is not None:
+        pieces = (background.resolvedRegion, background.unresolvedRegion, background.fastRegion)
+        return min((_threshold(p) for p in pieces if p is not None), default=np.inf)
     x = getattr(form, "xs", None)
     y = getattr(form, "ys", None)
     if x is None and hasattr(form, "toEndfRegions"):

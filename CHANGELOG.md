@@ -41,6 +41,15 @@
 
 ### Changed results
 
+- LSSF=0 unresolved ranges: a competitive width that is zero at one node and not at the next
+  now opens at the lowest competing threshold of MF3 in the 0 K dilute cross-sections too (zero
+  up to it, lin-lin from it), as the probability tables already read it; it opened at the zero
+  node. Between those nodes the dilute capture of 12 of the 197 LSSF=0 ranges of ENDF/B-VIII.1,
+  JEFF-4.0 and JENDL-5 moves by more than 1e-3: up to +16 % in ENDF/B-VIII.1 Eu-156 at 22.4 keV
+  (elastic +5.2 %), then Pr-143 7.4 %, JEFF-4.0 Cm-248 6.1 % (fission 5.6 %), Pm-148 4.9 % and
+  Te-125 4.4 %. The PENDF, ACE and HDF5 smooth cross-sections move with it, and so does the URR
+  mean taken off an MF3 that already holds the resonances; the probability tables do not. The
+  competing threshold of a resonances-with-background form is read from its background.
 - The heated tables, the heated PENDF, ACE and HDF5 no longer ramp after a step whose next node
   lies within the 1e-12 nudge of its right face. That face, moved up by one part in 1e12 as ACER
   does, passed such a node and was sorted behind it: JEFF-4.0 Pd-105 and Cs-134 capture (MT102),

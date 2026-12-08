@@ -49,7 +49,7 @@ def opened_at(f,threshold):
     opening between them; interpolating from the zero node opens it there,
     below its threshold (ENDF/B-VIII.1 Eu-156: GX = 0 at 15 keV, 0.27 eV at
     25 keV, MT51 from 22.7 keV; lin-lin gave 0.13 eV at 20 keV and the capture
-    of the tables 11 % low). That stretch is zero up to the threshold
+    13 % low there). That stretch is zero up to the threshold
     and lin-lin from there; a width the evaluator states below the threshold
     is kept.
     """
@@ -62,6 +62,13 @@ def opened_at(f,threshold):
         curves.append(((x[i],threshold),(0.,0.),2));curves.append(((threshold,x[i+1]),(0.,y[i+1]),2))
         if i+1<len(x)-1:curves.append((tuple(x[i+1:]),tuple(y[i+1:]),law))
     return Average(curves=tuple(curves))
+
+
+def with_competition_opened(region,threshold):
+    """A prepared URR ``region`` with every spin group's competitive width passed through :func:`opened_at`."""
+    if not np.isfinite(threshold) or not region.groups:return region
+    return replace(region,groups=tuple(replace(g,averages=g.averages[:3]+(opened_at(g.averages[3],threshold),))
+                                       for g in region.groups))
 
 
 def _beyond(x1,y1,x2,y2,x,law):
