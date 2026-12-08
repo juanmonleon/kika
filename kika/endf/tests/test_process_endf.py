@@ -55,6 +55,12 @@ def test_every_stage_is_reported_in_order(run):
     assert result.stage("reconstruct").details["n_resonances"] == 320
 
 
+def test_the_broadening_lists_the_steps_whose_nudge_was_cut_short(run):
+    # None in this tape: no step has a node within 1e-12 above it.
+    result, _ = run
+    assert result.stage("broaden").details["short_steps"] == {f"{T:g}": {} for T in TEMPERATURES}
+
+
 def test_progress_names_each_temperature(run):
     _, events = run
     stages = {s for s, _ in events}

@@ -1443,6 +1443,23 @@ def _steps_at_one_energy(x):
     return xs
 
 
+def _short_steps(work, label, broadened):
+    """``{MT: [E]}``: the leaves' steps whose right face ``_strictly`` moved short of 1e-12 or dropped."""
+    from kika.hdf5 import processing as hp
+    from kika.processing.resonances.suite import _entries, _graph
+    entries = {k: r for k, r in _entries(work).items() if label in r.crossSection.forms}
+    graph, _ = _graph(entries, label)
+    out = {}
+    for k, r in entries.items():
+        if k in graph:
+            continue
+        steps = set(hp._shortSteps(hp._flatten(r.crossSection[label])[0]))
+        steps.update(hp._shortSteps(hp._flatten(broadened[k.label])[0]))
+        if steps:
+            out[str(r.ENDF_MT if r.ENDF_MT is not None else k.label)] = sorted(steps)
+    return out
+
+
 def _domain_end_steps(tables):
     """The MTs whose table ends in a step held as a one-ULP rise, which :func:`_steps_at_one_energy` keeps."""
     return sorted(int(mt) for mt, (x, y) in tables.items()
@@ -1859,10 +1876,11 @@ def _broaden(rec, plan, report):
             thnmax = float(plan.thnmax)
         broadened = hp._broadenAll(work, list(temps), thnmax, hp.dopplerOptions(plan.thinning), plan.workers,
                                    progress=lambda i, f: report(f"broaden:{temps[i]:g}", float(f)))
-        heated = {}
+        heated, shortened = {}, {}
         for T in temps:
             forms, hi = broadened[T]
             heated[T] = _heated_tables(work, label, forms, hi, plan.thinning)
+            shortened[f"{T:g}"] = _short_steps(work, label, forms)
         thnmax = float(broadened[temps[0]][1])
     except Exception as error:
         _raise_run_fault(error)
@@ -1876,6 +1894,10 @@ def _broaden(rec, plan, report):
     summary = (f"broadened to {', '.join(f'{T:g}' for T in temps)} K below {thnmax:g} eV "
                f"(0 K values above, as NJOY BROADR); "
                + ", ".join(f"{n:,} points at {T:g} K" for T, n in points.items()))
+    n_short = sum(len(e) for steps in shortened.values() for e in steps.values())
+    if n_short:
+        summary += (f"; {n_short} step right faces put short of the 1e-12 nudge, the next point "
+                    f"being closer (short_steps)")
     # The broadening's own check, by MT: worst error on its reserved probes as a
     # share of its tolerance (1 is the tolerance; the engine refuses above it).
     from kika.processing.resonances.suite import _entries
@@ -1885,7 +1907,7 @@ def _broaden(rec, plan, report):
                     for T in temps}
     return StageReport("broaden", "done", time.perf_counter() - t0, None, summary,
                        dict(temperatures=list(temps), thnmax_eV=thnmax, n_points=points,
-                            verification=verification)), \
+                            verification=verification, short_steps=shortened)), \
         heated, thnmax, work, broadened
 
 
