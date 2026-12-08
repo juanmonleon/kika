@@ -259,6 +259,21 @@ def _sigma_nodes(grid,low,high,reconr=True):
     return nodes
 
 
+GRID_FRACTION=1.0e-2
+
+
+def _grid_misses(grid,law,groups):
+    """Per MT, the interval midpoints where sigma interpolated with INT misses the parameters' by > 1 % (ENDF-102 2.4.2)."""
+    x=np.asarray(grid,dtype=float);mid=np.sqrt(x[:-1]*x[1:])
+    nodes,exact=_physics(x,groups),_physics(mid,groups);out={}
+    for mt in (1,2,18,102):
+        ref=exact[mt];positive=ref>0
+        if not positive.any():continue
+        miss=np.where(positive,np.abs(evaluate(x,nodes[mt],law,mid)/np.where(positive,ref,1.)-1),0.)
+        i=int(np.argmax(miss));out[mt]=(int(np.count_nonzero(miss>GRID_FRACTION)),float(miss[i]),float(mid[i]))
+    return len(mid),out
+
+
 def _sigma_curves(grid,breaks,law,low,high,calculate):
     curves=[]
     for a,b in zip(sorted({low,high}|breaks)[:-1],sorted({low,high}|breaks)[1:]):
@@ -290,7 +305,7 @@ def _group_breaks(group):
     return cuts
 
 
-def prepare_unresolved(region,context,notes):
+def prepare_unresolved(region,context,notes,*,check_grid=True):
     from .prepare import PreparedRegion,UnsupportedResonanceError
     from kika.nuclear_data.model.enums import INTERPOLATION_TO_ENDF_INT
     low,high=float(region.domainMin),float(region.domainMax);source=region.tabulatedWidths
@@ -441,9 +456,25 @@ def prepare_unresolved(region,context,notes):
         data=UnresolvedData(grid=tuple(grid),breaks=tuple(sorted(breaks)))
         notes.append(f'URR sigma INT={law} not interpolated: the parameters are evaluated at every energy, '
                      f'seeded with {len(grid)} nodes')
+        if check_grid:_report_grid_misses(grids[0],law,groups,notes)
     else:notes.append('URR evaluates physical energy dependence using each canonical parameter function')
     notes.append('URR dilute mean; real nu; fixed nu=0; competition only in total width')
     return PreparedRegion(low,high,'Unresolved',tuple(groups),data)
+
+
+def _report_grid_misses(grid,law,groups,notes):
+    intervals,rows=_grid_misses(grid,law,groups)
+    missed={mt:row for mt,row in rows.items() if row[0]}
+    if not missed:return
+    mt,(count,worst,at)=max(missed.items(),key=lambda item:item[1][1])
+    message=(f'URR grid misses ENDF-102 2.4.2: sigma with INT={law} between the evaluated nodes is off the '
+             f'parameters by more than {GRID_FRACTION:.0%} at '
+             + ', '.join(f'{n} (MT{m})' for m,(n,_,_) in sorted(missed.items()))
+             + f' of {intervals} interval midpoints, worst {worst:.2%} (MT{mt} at {at:.6g} eV); '
+             'kika evaluates the parameters at every energy')
+    notes.append(message)
+    import warnings
+    warnings.warn(message,RuntimeWarning,stacklevel=3)
 
 
 def evaluate_unresolved(energies,region,diagnostics=None):

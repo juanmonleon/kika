@@ -60,6 +60,22 @@ def test_a_declared_sigma_law_evaluates_the_parameters_between_nodes(law):
     assert np.max(abs(interpolated/got[102]-1))>1e-5
 
 
+def test_a_sigma_grid_that_misses_the_parameters_by_one_percent_is_reported():
+    grid=[100.,200.];middle=np.sqrt(100.*200.)
+    with pytest.warns(RuntimeWarning,match='2.4.2'):
+        notes=prepare_resonances(model(law=Interpolation.linlin,grid=grid),CONTEXT).preparation_notes
+    exact=prepare_resonances(model(),CONTEXT).evaluate([100.,200.,middle])
+    miss={mt:abs((v[0]+(v[1]-v[0])*(middle-100.)/100.)/v[2]-1) for mt,v in exact.items()}
+    assert min(miss.values())>.01
+    note=next(n for n in notes if '2.4.2' in n)
+    assert f'worst {max(miss.values()):.2%}' in note and 'of 1 interval midpoints' in note
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        dense=prepare_resonances(model(law=Interpolation.linlin,grid=list(np.linspace(100.,200.,11))),CONTEXT)
+    assert not any('2.4.2' in n for n in dense.preparation_notes)
+
+
 def test_wide_panel_seeds_take_reconr_standard_grid():
     # RECONR's rdf2u2: a panel wider than 1.26 takes its standard grid (egridu).
     from kika.processing.resonances.probability_tables import EGRIDU

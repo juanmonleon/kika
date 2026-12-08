@@ -4,6 +4,14 @@
 
 ### Added
 
+- An LSSF=0 unresolved range whose cross-section grid misses ENDF-102 section 2.4.2's 1 % is
+  reported: at the geometric midpoint of each interval of the evaluation's grid, the
+  cross-sections interpolated with the stated INT are compared with the parameters' own, and a
+  `RuntimeWarning` and a preparation note count, per MT, the intervals off by more than 1 %, with
+  the worst difference and its energy. What is written does not change (the parameters are
+  evaluated at every energy). In ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, 108 of the 194 LSSF=0
+  ranges with a cross-section law miss it somewhere (85 of 100 with INT=2, 23 of 94 with INT=5);
+  the largest is ENDF/B-VIII.1 Tb-160, capture 148 % off at 71 eV.
 - `kika.g4ndl.write_overlay`, `prepare_workspace`, `apply_overlay`, `reset_workspace` and
   `applied_overlay`: an isotope's files for a base G4NDL library, kept as a set with a manifest of
   hashes, and a working copy of the base (one per concurrent Geant4 job) switched between such

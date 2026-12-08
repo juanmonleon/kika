@@ -291,7 +291,7 @@ def _prepared(region, context):
     source = region.tabulatedWidths
     if getattr(source, "selfShieldingOnly", False):
         region = replace(region, tabulatedWidths=replace(source, selfShieldingOnly=False))
-    return prepare_unresolved(region, context, [])
+    return prepare_unresolved(region, context, [], check_grid=False)
 
 
 def _psiChi(x, xi):

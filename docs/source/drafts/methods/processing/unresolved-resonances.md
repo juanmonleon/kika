@@ -193,7 +193,11 @@ the resolved range the right-hand region owns the point and the jump is kept.
   energies RECONR adds between nodes no more than a factor 3 apart, the median of each
   INT=2 tape's worst capture difference is 4.7 % (LSSF=0) and 5.7 % (LSSF=1), and 308 of
   329 tapes are off by more than 1 %. So the cross-section of the parameters is the target, and the
-  tabulation reaches it to its tolerance. RECONR and FRENDY compute the cross-sections on
+  tabulation reaches it to its tolerance. A grid that misses the 1 % is a defect of the
+  evaluation, and kika reports it (Diagnostics): at the geometric midpoint of each interval
+  of an LSSF=0 range's grid, 108 of the 194 such ranges with a law for the cross-sections
+  in the three libraries are off by more than 1 % somewhere, 85 of 100 with INT=2 and 23 of
+  94 with INT=5 (worst ENDF/B-VIII.1 Tb-160, capture 148 % off at 71 eV). RECONR and FRENDY compute the cross-sections on
   a grid (RECONR's standard grid past 1.26, FRENDY's 13 points a decade past 3) and
   interpolate them with INT; FUDGE evaluates the parameters on a grid and refines it until
   linear interpolation meets its tolerance.
@@ -344,7 +348,13 @@ range in its resonance-range rows (case, LSSF, number of sectors and energies, a
 treatment: the INT stated, evaluation at every grid energy, or the LSSF=1 note that MF 3
 already holds the dilute cross-section). `preparation_notes` records the stated law (not
 used to interpolate) and the number of seed nodes, and the conventions applied ("real nu; fixed nu=0; competition only in total
-width"). A caller of `PreparedResonances.evaluate` with a `diagnostics` dictionary also
+width"). For an LSSF=0 range with a law for the cross-sections, the preparation also
+interpolates the cross-sections of the parameters at the evaluation's nodes with that law
+to the geometric midpoint of each interval and compares them with the parameters' own
+there; where they differ by more than 1 % (ENDF-102 section 2.4.2), a `RuntimeWarning` and
+a preparation note give, per MT, how many intervals miss and the worst difference with its
+energy (`test_a_sigma_grid_that_misses_the_parameters_by_one_percent_is_reported`). The
+check does not change what is written. A caller of `PreparedResonances.evaluate` with a `diagnostics` dictionary also
 receives `urr_max_quadrature_relative_error` (the largest relative error a quadrature
 reported), `urr_max_width_product_balance_error` (the left side of
 {eq}`eq-unresolved-resonances-balance`) and `urr_laplace_integrals` (how many integrals
