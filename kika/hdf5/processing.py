@@ -162,17 +162,38 @@ def _flatten(form) -> Tuple[np.ndarray, np.ndarray]:
     raise HDF5FormatError(f"a pointwise cross section is needed, got {type(form).__name__}")
 
 
-def _strictly(x: np.ndarray, y: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-    """A repeated abscissa (a step) nudged up by one part in 1e12, as ACER moves it.
-
-    OpenMC's grid must be strictly increasing; the value on the right of the
-    step is kept at the nudged point.
-    """
-    x = np.array(x, dtype=float)
+def _rightFaces(x: np.ndarray):
+    """Each step's right face: up 1e-12 as ACER moves it, never onto the next node."""
     for i in np.flatnonzero(np.diff(x) <= 0):
-        x[i + 1] = max(x[i] * (1.0 + 1.0e-12), np.nextafter(x[i], np.inf))
+        nudged = max(x[i] * (1.0 + 1.0e-12), np.nextafter(x[i], np.inf))
+        following = x[i + 2] if i + 2 < len(x) else np.inf
+        if nudged < following:
+            yield i + 1, nudged, False
+            continue
+        # Short of the next node: halfway to it, or dropped when it is one ULP up.
+        half = x[i] + 0.5 * (following - x[i])
+        yield i + 1, (half if x[i] < half < following else None), True
+
+
+def _strictly(x: np.ndarray, y: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """A repeated abscissa (a step) moved up, since OpenMC's grid must be strictly increasing."""
+    x0 = np.asarray(x, dtype=float)
+    x, y = x0.copy(), np.asarray(y, dtype=float)
+    keep = np.ones(len(x), bool)
+    for i, face, _ in _rightFaces(x0):
+        if face is None:
+            keep[i] = False
+        else:
+            x[i] = face
+    x, y = x[keep], y[keep]
     order = np.argsort(x, kind="stable")
-    return x[order], np.asarray(y, float)[order]
+    return x[order], y[order]
+
+
+def _shortSteps(x: np.ndarray) -> List[float]:
+    """The steps whose right face ``_strictly`` moves short of 1e-12 or drops."""
+    x = np.asarray(x, dtype=float)
+    return [float(x[i - 1]) for i, _, short in _rightFaces(x) if short]
 
 
 def _onGrid(form, grid) -> np.ndarray:
@@ -904,6 +925,15 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
         styleKT[T] = kT
         below, hi = broadened[temperature]
         reconForms = {leaf.reaction.label: leaf.reaction.crossSection[RECON_LABEL] for leaf in leaves}
+        for leaf in leaves:
+            for where, form in (("broadened", below[leaf.reaction.label]),
+                                ("0 K", reconForms[leaf.reaction.label])):
+                short = _shortSteps(_flatten(form)[0])
+                if short:
+                    report.approximated(f"{T} MT{leaf.mt} ({where}): the right face of the step at "
+                                        f"{', '.join(f'{e:.12g}' for e in short)} eV put halfway to "
+                                        f"the next point, or dropped one ULP below it, since that "
+                                        f"point lies within the 1e-12 nudge")
         # Each form's abscissae with a step's repeated energy nudged up first, as
         # ACER does: a bare np.unique collapses the two faces of a step
         # into one knot, and the jump becomes a ramp to the next point -- Au-197

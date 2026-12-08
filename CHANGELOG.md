@@ -33,6 +33,14 @@
 
 ### Changed results
 
+- The heated tables, the heated PENDF, ACE and HDF5 no longer ramp after a step whose next node
+  lies within the 1e-12 nudge of its right face. That face, moved up by one part in 1e12 as ACER
+  does, passed such a node and was sorted behind it: JEFF-4.0 Pd-105 and Cs-134 capture (MT102),
+  a step at 30 MeV with a zero one ULP above, read up to 3.7e-4 and 1.9e-4 b between 30 and
+  200 MeV, where the evaluation gives 0, and MT1, MT3, MT301, MT444 and MT901 moved with it. The
+  right face now goes halfway to that node, or is dropped when the node is one ULP above, and the
+  ACE and HDF5 conversion report names each such step. Of 50 ENDF/B-VIII.1, JEFF-4.0 and JENDL-5
+  tapes only those two change; ENDF/B-VIII.1 Au-197's ACE and HDF5 keep the same bytes.
 - The mean parameters of an ENDF unresolved range (case C tables) are interpolated lin-lin
   between their nodes; the INT of each J-state is read as the law of the cross sections, which
   is how ENDF-6 defines it. Before, the parameters followed the INT. Leaving each interior node
