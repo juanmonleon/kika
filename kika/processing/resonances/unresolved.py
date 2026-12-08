@@ -183,9 +183,8 @@ class UnresolvedGroup(Group):
 class UnresolvedData:
     self_shielding_only: bool = False
     grid: tuple = ()
-    law: int | None = None
+    stated_law: int | None = None
     quadrature: tuple = ()
-    sigma_curves: tuple = ()
     components: tuple = ()
     potential_curves: tuple = ()
     breaks: tuple = ()
@@ -453,7 +452,7 @@ def prepare_unresolved(region,context,notes,*,check_grid=True):
                     previous=nbt
         breaks={x for x in breaks if low<x<high}
         nodes.update(breaks);grid=np.asarray(sorted(nodes))
-        data=UnresolvedData(grid=tuple(grid),breaks=tuple(sorted(breaks)))
+        data=UnresolvedData(grid=tuple(grid),stated_law=law,breaks=tuple(sorted(breaks)))
         notes.append(f'URR sigma INT={law} not interpolated: the parameters are evaluated at every energy, '
                      f'seeded with {len(grid)} nodes')
         if check_grid:_report_grid_misses(grids[0],law,groups,notes)
@@ -492,9 +491,7 @@ def evaluate_unresolved(energies,region,diagnostics=None):
         out[2]+=(_curve_values(energies,data.potential_curves) if data.potential_curves
                  else _potential(energies,region.groups))
         out[1]=out[2]+out[18]+out[102];return out
-    if data.law is None:return _physics(energies,region.groups,diagnostics)
-    out={mt:_curve_values(energies,curves) for mt,curves in zip((2,18,102),data.sigma_curves)}
-    out[1]=out[2]+out[18]+out[102];return out
+    return _physics(energies,region.groups,diagnostics)
 
 
 def normalize_unresolved_links(suite,resonances,source_style):

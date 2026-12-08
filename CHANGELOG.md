@@ -227,6 +227,9 @@
 
 ### Changed
 
+- Reconstruction report: the row of an LSSF=0 unresolved range names the evaluation's law for
+  the cross-sections (INT) and says it is not used to interpolate; `urr_interpolation`, always
+  empty before, holds that INT.
 - `process_endf`: a heated table that ends in a step at the domain's last energy is written. A
   histogram that jumps at its last node (ENDF/B-VIII.1 Cd-110 MT28, and MT1 with it, at 20 MeV)
   is held at 0 K as two nodes one ULP apart; the heated PENDF and GNDS writers now keep that pair

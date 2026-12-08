@@ -167,11 +167,12 @@ def build(rec) -> dict:
                                     "its average parameters only describe self-shielding, which a 0 K "
                                     "reconstruction does not compute")
             else:
-                law = getattr(data, "law", None)
+                law = getattr(data, "stated_law", None)
                 row["treatment"] = ("average (infinitely dilute) cross sections computed from the average "
-                                    "parameters, with width-fluctuation corrections, "
-                                    + ("on the evaluation's energy grid and interpolated between its points"
-                                       if law else "at every energy of the output grid"))
+                                    "parameters, with width-fluctuation corrections, at every energy of the "
+                                    "output grid"
+                                    + (f"; the evaluation's law for the cross sections (INT={law}) is not "
+                                       "used to interpolate" if law else ""))
                 row["urr_interpolation"] = law
         else:
             row["treatment"] = "potential scattering from the scattering radius, added to MF3"
