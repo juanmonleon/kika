@@ -404,6 +404,13 @@ the rounding allowance is step 2 with $q = 10^{-\mathrm{NDIGIT}}$; otherwise it 
   (`widths_differ_from_mf2`): a warning when some width differs by at least 0.1 of its
   own $\sigma$, a note otherwise (a copy with fewer digits). LRF=7 compares channel by
   channel within the spin group;
+- ENDF-6 §32.3 identifies a resonance by its energy and $J$: a resonance of LRF=1, 2 or 3
+  whose energy MF 2 has, but not with that $\lvert J\rvert$, pairs with no resonance of
+  File 2 (`spins_not_in_mf2`, defect). $J$ is read from the records as written, since the
+  decoder drops it;
+- the unresolved range repeats MF 2's $(L, J)$ states: a state MF 2 does not have is a
+  defect, a state of MF 2 with no covariance a warning
+  (`unresolved_states_differ_from_mf2`, with both sets in the evidence);
 - an uncertainty on the spin $J$, which kika drops (`spin_uncertainty`, warning).
 
 The variance checks are those of a self block. A width is unbounded above and, in LRF=3
@@ -413,9 +420,12 @@ parameters with an uncertainty is not decomposed (`psd_not_evaluated`).
 ### MF 40
 
 An MF 40 block is an MF 33 block named by two (MT, LFS) pairs, so every structural and
-value check of MF 33 applies, with the final states in the location. kika does not read
-MF 10, so no magnitude is judged, and a mixed block is checked on its relative part; one
-note says so. A block with data of another file (XMF1 other than 0 or 10) is noted and
+value check of MF 33 applies, with the final states in the location. Each (MT, LFS) needs
+its final state in MF 10/MT, or the covariance is of a production cross-section the file
+does not give (`missing_central_values`, defect); when MF 10 was not read, whether the tape
+holds MF 10 for the MT is read from its MF/MT columns. The magnitudes are not compared with
+MF 10, so none is judged, and a mixed block is checked on its relative part; one note says
+so. A block with data of another file (XMF1 other than 0 or 10) is noted and
 skipped.
 
 ### A library
@@ -425,7 +435,7 @@ skipped.
 to its own covariance files, and walks the tapes in series. For each tape it reads the
 MF/MT index, parses only the covariance files asked for that are present and the files
 that give them central values (MF 1 for MF 31, MF 2 for MF 32, MF 2 and 3 for MF 33,
-MF 4 and 33 for MF 34, MF 5 for MF 35, none for MF 40), runs `check_covariances`, and
+MF 4 and 33 for MF 34, MF 5 for MF 35, MF 10 for MF 40), runs `check_covariances`, and
 releases the tape before the next. A tape without the requested covariances is a row
 with `has_covariances=False` and nothing parsed. A tape that cannot be read, is not
 ENDF, or whose check raises, is a row with its error (`read: …` or `check: …`), and the
@@ -523,7 +533,7 @@ that list. `CovarianceFinding` refuses a level other than `note`, `warn`, `defec
 
 Reported instead of done: magnitudes without central values
 (`central_values_unavailable`); mixed blocks checked on their relative part; MF 40
-magnitudes (MF 10 is not read); blocks with another material; MF 34 LT > 0 records; MF 32
+magnitudes (not compared with MF 10); blocks with another material; MF 34 LT > 0 records; MF 32
 parts the decoder keeps verbatim; joint matrices and MF 32 matrices above 6000 rows; LTY=1-3
 ratios to standards, which kika does not resolve.
 
@@ -576,6 +586,9 @@ committed cuts of real tapes, each a closed verbatim extract:
 | JEFF-4.0 K-41 MF 32 | an INTG record at row 201 with NNN = 93 | `::test_k41_mf32_an_intg_record_outside_the_matrix` |
 | ENDF/B-VIII.1 Th-232 MF 32 | correlation matrix with $\lambda_\text{min}$ = −0.66, past its NDIGIT rounding | `::test_th232_mf32_a_correlation_matrix_that_cannot_be_sampled` |
 | ENDF/B-VIII.1 Cl-35 MF 32, N2 set to $2\,\mathrm{NRSA}$ in memory | one `count_mismatch` naming its 8 spin groups; none when N1 is also doubled, as for a resonance of four lines | `::test_mf32_rml_lcomp2_nx_written_as_lines_is_a_count_mismatch`, `::test_mf32_rml_lcomp2_nx_counts_lines_of_twelve_words` |
+| ENDF/B-VIII.1 Th-232 MF 32, one $J$ changed in memory | `spins_not_in_mf2` for $J = 1.5$ at −2000 eV, where MF 2 has 0.5; nothing for $J = -0.5$ | `::test_mf32_a_resonance_with_a_spin_mf2_does_not_give_there` |
+| ENDF/B-VIII.1 Th-232 MF 32 URR, $J = 5$ written for $(0, 0.5)$ in memory | one `unresolved_states_differ_from_mf2`: $(0, 5)$ only in MF 32, $(0, 0.5)$ only in MF 2 | `::test_mf32_unresolved_states_against_mf2` |
+| ENDF/B-VIII.1 Mn-54 MF 40/MT 17, LFS 1 removed from MF 10 in memory | `missing_central_values` naming LFS 1; nothing as written | `::test_mf40_final_states_against_mf10` |
 | JEFF-4.0 U-239 MF 35 | 21 bands break the sum rule (residual above 0.9), $\sigma(P)$ up to 2.9·10³ | `::test_u239_mf35_not_the_covariance_of_a_normalised_spectrum` |
 | ENDF/B-VIII.1 Cf-252 MF 35 with MF 5 | nothing above a note; $r$ up to 1.4·10⁻⁴, $\delta_\sigma$ below 0.4 % | `::test_cf252_mf35_the_reference_spectrum_keeps_its_sum_rule_and_bound` |
 

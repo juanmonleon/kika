@@ -22,6 +22,7 @@ def method_sections() -> List[Tuple[str, str, List[Rule]]]:
     from . import thermal as th
     from . import decay as dec
     from . import photoatomic as pa
+    from . import production as prod
     from . import deep as dp
     from . import xs
 
@@ -68,6 +69,6 @@ def method_sections() -> List[Tuple[str, str, List[Rule]]]:
     sections += res.method(_g, _pct)
     sections += dist.method(_g, _pct)
     sections += ph.method(_g, _pct)
-    for module in (th, dec, pa, dp):
+    for module in (th, dec, prod, pa, dp):
         sections += module.method(_g, _pct)
     return sections

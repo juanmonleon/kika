@@ -282,8 +282,8 @@ def _build() -> Dict[str, CheckDescription]:
             "Central values not available", (31, 33, 34, 35, 40),
             {NOTE: "always"},
             "The magnitude checks need the central values (MF1, MF3/PENDF, MF4, MF5) and "
-            "they were not read or are not in the tape; MF40's are in MF10, which kika "
-            "does not read. Those checks did not run."),
+            "they were not read or are not in the tape; MF40's are in MF10, and they are "
+            "not compared with it. Those checks did not run."),
         "mixed_needs_cross_sections": D(
             "Mixed absolute/relative block checked in part", (31, 33, 40),
             {NOTE: "always"},
@@ -304,12 +304,14 @@ def _build() -> Dict[str, CheckDescription]:
             "but none with itself. Correlations cannot be formed, and the cross blocks "
             "cannot be checked."),
         "missing_central_values": D(
-            "Covariance without its central values", (31, 33, 34),
-            {DEFECT: "the tape has no MF3 (MF33), MF1 (MF31) or MF4 (MF34) section for the MT",
+            "Covariance without its central values", (31, 33, 34, 40),
+            {DEFECT: "the tape has no MF3 (MF33), MF1 (MF31) or MF4 (MF34) section for the MT, "
+                     "or no MF10 final state for an (MT, LFS) of MF40",
              NOTE: "MF34: the angular distribution is in MF6 instead"},
             "A covariance of a quantity the file does not give, so no processor can apply it. "
-            "Judged only when the file of central values was read; a summation MT counts as "
-            "present if its partials are, and MT452 if MT455 and MT456 are."),
+            "Judged only when the file of central values was read (MF10 also from the tape's "
+            "MF/MT columns); a summation MT counts as present if its partials are, and MT452 if "
+            "MT455 and MT456 are."),
         "missing_partner": D(
             "The other side of a cross block is missing", XS,
             {DEFECT: "the partner MT, order or final state has no section or no self block",
@@ -459,6 +461,19 @@ def _build() -> Dict[str, CheckDescription]:
             {WARN: "always"},
             "Resonance energies in MF32 that MF2 does not list: the covariance is about "
             "parameters the cross section is not built from."),
+        "spins_not_in_mf2": D(
+            "Resonance spin not in MF2", (32,),
+            {DEFECT: "always"},
+            "A resonance of MF32 (LRF=1/2/3) whose energy MF2 has, but with a spin J that MF2 "
+            "does not give at that energy. ENDF-6 32.3 identifies a resonance by its energy and "
+            "J, so its covariance pairs with no resonance of File 2. |J| is compared."),
+        "unresolved_states_differ_from_mf2": D(
+            "Unresolved (L, J) states differ from MF2", (32,),
+            {DEFECT: "MF32 gives a state that MF2 does not have",
+             WARN: "MF2 has states that MF32 gives no covariance for"},
+            "The unresolved covariance repeats the average parameters of each (L, J) state of "
+            "File 2. A state MF2 does not have cannot be placed on the parameters the cross "
+            "sections use; the evidence lists both sets."),
     }
     mf35_vs_mf5 = {
         "missing_distribution": D(

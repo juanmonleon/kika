@@ -251,7 +251,8 @@ def method_sections() -> List[Tuple[str, str, List[Rule]]]:
          [(DEFECT, "a count (NL, NMT1, NI, NC, NT) that does not match the content; an LB, LTY "
                    "or LCT not valid for the file; an order outside NL/NL1; a grid that "
                    "decreases; duplicate or missing blocks, cross blocks without their self "
-                   "blocks, NC references that do not resolve."),
+                   "blocks, NC references that do not resolve; a covariance of a quantity the "
+                   "file does not give (MF40: an MT and final state MF10 does not have)."),
           (DEFECT, "LS=1 (symmetric storage) in a cross block: processors mirror the stored "
                    "triangle, and the mirror of a cross block is not its transpose."),
           (WARN, "a repeated grid point.")]),
@@ -284,7 +285,7 @@ def method_sections() -> List[Tuple[str, str, List[Rule]]]:
          "Large variances are judged against the central values, never on the relative "
          "uncertainty alone: sigma-bar from a PENDF if one is attached, otherwise MF3 above "
          "the MF2 ranges (MF33); nu-bar from MF1 (MF31); the Legendre coefficients of MF4 "
-         "(MF34); the spectra of MF5 (MF35). MF40's central values are in MF10, not read.",
+         "(MF34); the spectra of MF5 (MF35). MF40 is not compared with MF10.",
          [(NOTE, "MF31/MF33: sigma_rel > 1 (a cross section has no upper bound), with the "
                  "probability of a negative sample under a normal."),
           (WARN, f"MF31/MF33: sigma_rel > {_g(c.RELATIVE_IMPLAUSIBLE)} where sigma-bar is at "

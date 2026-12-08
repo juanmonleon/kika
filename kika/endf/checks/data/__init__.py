@@ -38,6 +38,7 @@ def _families():
     from .photons import check_photons
     from .decay import check_decay
     from .photoatomic import check_photoatomic
+    from .production import check_production
     from .resonances import check_resonances
     from .thermal import check_thermal
     from .xs import check_xs
@@ -52,6 +53,7 @@ def _families():
         ("photons", (12, 13, 14, 15), check_photons),
         ("thermal scattering", (7,), check_thermal),
         ("decay and yields", (8,), check_decay),
+        ("production", (9, 10), check_production),
         ("photo-atomic", (23, 27, 28), check_photoatomic),
     )
 
@@ -75,11 +77,11 @@ def check_data(source, *, mf: Optional[Sequence[int]] = None, deep: bool = False
         checks runs when *mf* names any file it reads: general (MF1),
         resonances (MF2), cross sections (MF3), distributions (MF4 to MF6),
         photons (MF12 to MF15), thermal scattering (MF7), decay and yields
-        (MF8) and photo-atomic (MF23, MF27 and MF28). No family reads MF9,
-        MF10 or MF26, so they are only checked for being readable, except that
-        the general family (run when *mf* is ``None`` or includes 1) compares
-        the HEAD ZA and AWR of every file the tape holds, those three included,
-        with the header (``head_za_mismatch``, ``head_awr_mismatch``).
+        (MF8), production (MF9 and MF10) and photo-atomic (MF23, MF27 and
+        MF28). No family reads MF26, so it is only checked for being readable,
+        except that the general family (run when *mf* is ``None`` or includes
+        1) compares the HEAD ZA and AWR of every file the tape holds, MF26
+        included, with the header (``head_za_mismatch``, ``head_awr_mismatch``).
     deep : bool
         Also reconstruct the cross sections and check what codes will use:
         positivity, sums and 1/v. It does nothing unless *mf* includes 3 (or is

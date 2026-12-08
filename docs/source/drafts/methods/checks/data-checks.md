@@ -231,6 +231,28 @@ below the physical one.
   (Jaffke et al. 2018). No independent yield exceeds the cumulative one of the same product
   by more than three standard deviations.
 
+### Production of radionuclides (MF 9, 10)
+
+MF 9 and MF 10 split a reaction of MF 3 among the final states of its residual, MF 9 by
+multiplicities and MF 10 by cross-sections. Each final state is a TAB1 and gets the table
+checks first.
+
+- A section of MF 9 or MF 10 whose MT has no MF 3 section is a warning
+  (`production_without_mf3`, one finding per file): a processor that builds the production
+  from MF 3 has nothing to apply it to. A summation MT counts as present if its partials
+  are. MF 10/MT 18 with IZAP = −1 is exempt: ENDF-6 §10.3.2 gives the fission of a
+  sub-actinide in File 10 alone.
+- **Multiplicities.** A multiplicity is the fraction of the MF 3 cross-section that leaves
+  the residual in one final state (ENDF-6 §9.3), so the multiplicities of an MT add to at
+  most 1. Their sum is read on the union of the grids and the midpoints between them,
+  over the range all states cover. Above $1 + 10^{-3}$ anywhere it is a defect
+  (`multiplicity_sum`); below $1 - 10^{-3}$ where MF 3 is not zero it is a note, because
+  the final states File 9 does not give take the rest. The defect has no condition on
+  MF 3: in the resolved range MF 3 is a background and may be zero where the reaction is
+  not.
+- MF 10 is not compared with MF 3. In the resolved range that comparison needs the
+  reconstructed cross-sections.
+
 ### Photo-atomic data (MF 23, 27, 28)
 
 - MT 501 is the sum of MT 502, 504, 516 and 522, MT 516 of 515 and 517, and MT 522 of the
@@ -321,6 +343,8 @@ sections named) that triggers it, in `kika/endf/tests/data/data_checks/`.
 | ENDF/B-VIII.1 Th-231 | $\bar\nu_\mathrm{t} \ne \bar\nu_\mathrm{d} + \bar\nu_\mathrm{p}$ | `test_data_checks.py::test_th231_total_nubar_is_the_prompt_alone` |
 | JEFF-4.0 Mo-100, Cs-134 | blank pairs at the end and in the middle of MF 3 | `test_data_checks.py::test_jeff40_blank_pairs_wherever_they_are` |
 | ENDF/B-VIII.1 H-1 | nothing at MF 3 and MF 4 | `test_data_checks.py::test_a_clean_cut_has_nothing_at_mf3_and_mf4` |
+| Am-241 MF 9/MT 102, the multiplicity of LFS 2 doubled in memory | `multiplicity_sum` above 1.1; nothing as written | `test_data_checks.py::test_mf9_multiplicities_that_add_to_more_than_one` |
+| Co-59 MF 10 without MF 3/MT 16 in memory; Os-191 MF 10/MT 18 with IZAP = −1 | `production_without_mf3` naming MT 16; nothing for Os-191 | `test_data_checks.py::test_production_of_a_reaction_mf3_does_not_have` |
 
 The physics the rules rest on is tested on its own: the Q of Fe-56(n,2n) from AME2020 and
 the relativistic threshold against its first-order form, the spin algebra, and the negative
@@ -360,6 +384,7 @@ A report of kind `data` gives its method section (how each level is drawn) and i
 | MF 12-15 | `kika.endf.checks.data.photons` |
 | MF 7 | `kika.endf.checks.data.thermal` |
 | MF 8 | `kika.endf.checks.data.decay` |
+| MF 9, 10 | `kika.endf.checks.data.production` |
 | MF 23, 27, 28 | `kika.endf.checks.data.photoatomic` |
 | Reconstructed cross-sections | `kika.endf.checks.data.deep` |
 | Texts and method section | `kika.endf.checks.data.descriptions`, `kika.endf.checks.data.method` |

@@ -35,11 +35,12 @@ def _build() -> Dict[str, CheckDescription]:
     from . import thermal as th
     from . import decay as dec
     from . import photoatomic as pa
+    from . import production as prod
     from . import deep as dp
 
     D = CheckDescription
     ANY = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 23, 26, 27, 28)
-    TABS = (1, 3, 4, 5, 6, 7, 8, 12, 13, 14, 15, 23, 27)
+    TABS = (1, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 23, 27)
     general = {
         # ---- reading ----------------------------------------------------------
         "file_unreadable": D(
@@ -257,6 +258,7 @@ def _build() -> Dict[str, CheckDescription]:
         "distributions": dist.descriptions(D, _g, _pct),
         "thermal": th.descriptions(D, _g, _pct),
         "decay": dec.descriptions(D, _g, _pct),
+        "production": prod.descriptions(D, _g, _pct),
         "photons": ph.descriptions(D, _g, _pct),
         "photoatomic": pa.descriptions(D, _g, _pct),
     }

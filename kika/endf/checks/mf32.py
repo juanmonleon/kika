@@ -59,6 +59,10 @@ def check_mf32(ctx, mf_obj, out: List[CovarianceFinding]) -> None:
                 _spin_uncertainty(rng, loc, out)
                 if mf2_ranges is not None:
                     _against_mf2(rng, i_iso, k, mf2_ranges, loc, out)
+                    twin = _match(rng, mf2_ranges[i_iso] if i_iso < len(mf2_ranges) else [])
+                    if twin is not None:
+                        _spins_in_mf2(rng, twin, loc, out)
+                        _unresolved_states_in_mf2(rng, twin, loc, out)
 
         # Decode range by range, so a range the decoder cannot read is located.
         for i_iso, iso in enumerate(getattr(sec, "isotopes", []) or []):
@@ -217,6 +221,95 @@ def _against_mf2(rng, i_iso, k, mf2_ranges, loc, out) -> None:
             f"LRU={rng.lru} LRF={rng.lrf} here, LRU={twin.lru} LRF={twin.lrf} in MF2: the "
             "parameters the covariance is about are not the ones File 2 uses", loc,
             {"mf32": [int(rng.lru), int(rng.lrf)], "mf2": [int(twin.lru), int(twin.lrf)]}))
+
+
+def _raw_rows(rng) -> List[Tuple[float, float]]:
+    """(ER, AJ) of every resonance an LRU=1 LCOMP=0/1/2 range of MF32 lists, as written."""
+    body = rng.body
+    kind = type(body).__name__
+    blocks = []
+    if kind == "LCOMP0Body":
+        blocks = [(rec, 18) for rec in body.l_blocks]
+    elif kind == "LCOMP1Body":
+        blocks = [(rec, 6) for rec in body.short_range]
+    elif kind == "LCOMP2Body" and body.parameters is not None:
+        blocks = [(body.parameters, 12)]
+    rows = []
+    for rec, width in blocks:
+        values = rec.values
+        for i in range(int(rec.n2)):
+            if width * i + 1 < len(values):
+                rows.append((float(values[width * i]), float(values[width * i + 1])))
+    return rows
+
+
+def _spins_in_mf2(rng, twin, loc, out) -> None:
+    """A resonance whose energy MF2 has, but not with the spin J MF32 gives it.
+
+    A processor that pairs MF32 with File 2 by (ER, J), as §32.3 asks, finds no
+    partner. Only |J| is compared: its sign is a channel-spin convention of LRF=3.
+    """
+    if int(rng.lru) != 1 or int(twin.lru) != 1 or int(rng.lrf) not in (1, 2, 3):
+        return
+    rows = _mf2_rows(twin)
+    if not rows:
+        return
+    ref = np.array(sorted({er for er, _ in rows}))
+    spins: Dict[float, set] = {}
+    for er, row in rows:
+        spins.setdefault(er, set()).add(abs(row["AJ"]))
+    bad = []
+    pairs = _raw_rows(rng)
+    for er, aj in pairs:
+        j = int(np.argmin(np.abs(ref - er)))
+        at = float(ref[j])
+        if abs(at - er) > _E_RTOL * max(abs(er), 1.0):
+            continue  # parameters_not_in_mf2 reports it
+        if all(abs(abs(aj) - s) > 1e-3 for s in spins[at]):
+            bad.append({"er": er, "j": aj, "mf2_j": sorted(spins[at])})
+    if bad:
+        first = bad[0]
+        out.append(CovarianceFinding(
+            "spins_not_in_mf2", DEFECT,
+            f"{len(bad)} of {len(pairs)} resonances have an energy MF2 has but a spin it does "
+            f"not give there (first {first['er']:.6g} eV with J={first['j']:g}; MF2 has J="
+            f"{', '.join(f'{s:g}' for s in first['mf2_j'])}): their covariance belongs to no "
+            "resonance of File 2", loc,
+            {"n": len(bad), "of": len(pairs), "resonances": bad[:_ITEMS]}))
+
+
+def _unresolved_states_in_mf2(rng, twin, loc, out) -> None:
+    """The (L, J) states of an unresolved range of MF32 against those of MF2's."""
+    from ..classes.mf32.mf32mt151 import UnresolvedBody
+
+    if int(rng.lru) != 2 or int(twin.lru) != 2 or not isinstance(rng.body, UnresolvedBody):
+        return
+    p = twin.parameters
+    if p is None or not hasattr(p, "l_values"):
+        return
+    ref = sorted({(int(lv.l), abs(float(js.aj))) for lv in p.l_values for js in lv.j_states})
+    got = []
+    for rec in rng.body.l_blocks:
+        values = rec.values
+        got += [(int(rec.l1), abs(float(values[6 * i + 1])))
+                for i in range(int(rec.n2)) if 6 * i + 1 < len(values)]
+    def key(s):
+        return (s[0], round(s[1], 3))
+    only32 = sorted({key(s) for s in got} - {key(s) for s in ref})
+    only2 = sorted({key(s) for s in ref} - {key(s) for s in got})
+    if only32 or only2:
+        def show(states):
+            return ", ".join(f"({l}, {j:g})" for l, j in states[:6]) + (", ..." if len(states) > 6 else "")
+        out.append(CovarianceFinding(
+            "unresolved_states_differ_from_mf2", DEFECT if only32 else WARN,
+            f"the (L, J) states of the unresolved covariance are not MF2's: "
+            + (f"{len(only32)} only here [{show(only32)}]" if only32 else "")
+            + ("; " if only32 and only2 else "")
+            + (f"{len(only2)} only in MF2 [{show(only2)}]" if only2 else "")
+            + (": the covariance cannot be placed on the parameters File 2 uses" if only32 else
+               ": those states are given no uncertainty"), loc,
+            {"only_mf32": [list(s) for s in only32], "only_mf2": [list(s) for s in only2],
+             "mf32": [list(s) for s in got], "mf2": [list(s) for s in ref]}))
 
 
 def _mf2_energies(twin) -> Optional[np.ndarray]:

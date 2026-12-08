@@ -50,12 +50,12 @@ TAPE_PATTERNS = ("*.endf", "*.jeff", "*.txt", "*.dat")
 
 #: What each covariance file needs from the rest of the tape: MF1 (nu-bar for
 #: MF31), MF2 (where MF3 stops being a background, and the parameters of MF32),
-#: MF3 and MF4 (central values), MF5 (the spectra of MF35). MF40's central
-#: values are MF10, which kika does not read. Only what the asked files need is
-#: read: MF1-4 of a JENDL-5 tape cost ~6 s, for nothing if only MF35 is asked.
+#: MF3 and MF4 (central values), MF5 (the spectra of MF35), MF10 (the final
+#: states of MF40). Only what the asked files need is read: MF1-4 of a JENDL-5
+#: tape cost ~6 s, for nothing if only MF35 is asked.
 #: MF34 reads MF33 too: a_0 stands for the integrated cross section, whose
 #: variance is MF33's (ENDF-6 §34.3).
-_SUPPORT_MF = {31: (1,), 32: (2,), 33: (2, 3), 34: (4, 33), 35: (5,), 40: ()}
+_SUPPORT_MF = {31: (1,), 32: (2,), 33: (2, 3), 34: (4, 33), 35: (5,), 40: (10,)}
 
 Progress = Union[bool, None, Callable[[str], None]]
 #: Memory one worker may take on the heaviest tape (bytes); with ``psutil``

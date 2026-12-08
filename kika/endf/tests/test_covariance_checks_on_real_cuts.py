@@ -254,6 +254,52 @@ def test_mf32_rml_lcomp2_nx_counts_lines_of_twelve_words():
     assert check_covariances(endf, mf=(32,)).by_check("count_mismatch") == ()
 
 
+def _th232_mf32():
+    endf = read_endf(str(DATA / "micro_th232_mf32.endf"))
+    return endf, endf.files[32].mt[151].isotopes[0].energy_ranges
+
+
+def test_mf32_a_resonance_with_a_spin_mf2_does_not_give_there():
+    """ENDF-6 §32.3 pairs MF32 with File 2 by energy and J. Th-232 (LRF=3, LCOMP=2)
+    is clean; its first resonance given J = 1.5, which MF2 does not have at
+    -2000 eV, pairs with nothing. A negative J is the same spin."""
+    endf, ranges = _th232_mf32()
+    values = ranges[0].body.parameters.values
+    assert check_covariances(endf, mf=(32,)).by_check("spins_not_in_mf2") == ()
+    values[1] = -0.5
+    assert check_covariances(endf, mf=(32,)).by_check("spins_not_in_mf2") == ()
+    values[1] = 1.5
+    (f,) = check_covariances(endf, mf=(32,)).by_check("spins_not_in_mf2")
+    assert f.level == "defect" and f.location.range_index == 0
+    assert f.evidence["n"] == 1 and f.evidence["resonances"][0] == {
+        "er": -2000.0, "j": 1.5, "mf2_j": [0.5]}
+    assert check_covariances(endf, mf=(32,)).by_check("parameters_not_in_mf2") == ()
+
+
+def test_mf32_unresolved_states_against_mf2():
+    """The unresolved covariance repeats MF2's (L, J) states. Th-232 has (0, 0.5),
+    (1, 0.5), (1, 1.5), (2, 1.5), (2, 2.5); writing J = 5 for (0, 0.5) makes a
+    state File 2 does not have, and leaves one of File 2 without a covariance."""
+    endf, ranges = _th232_mf32()
+    assert check_covariances(endf, mf=(32,)).by_check("unresolved_states_differ_from_mf2") == ()
+    ranges[1].body.l_blocks[0].values[1] = 5.0
+    (f,) = check_covariances(endf, mf=(32,)).by_check("unresolved_states_differ_from_mf2")
+    assert f.level == "defect" and f.location.range_index == 1
+    assert f.evidence["only_mf32"] == [[0, 5.0]] and f.evidence["only_mf2"] == [[0, 0.5]]
+
+
+def test_mf40_final_states_against_mf10():
+    """Each (MT, LFS) of MF40 needs its production cross section in MF10.
+    Mn-54 (ENDF/B-VIII.1) gives MT17 with LFS 0 and 1 in both files."""
+    endf = read_endf(str(DATA / "micro_mn54_b81_mf40.endf"))
+    assert check_covariances(endf, mf=(40,)).by_check("missing_central_values") == ()
+    states = endf.files[10].mt[17].states
+    states[:] = [s for s in states if int(s.lfs) == 0]
+    (f,) = check_covariances(endf, mf=(40,)).by_check("missing_central_values")
+    assert f.level == "defect" and f.location.mt == 17
+    assert f.evidence["lfs"] == [1] and f.evidence["mf10_lfs"] == [0]
+
+
 def test_u239_mf35_not_the_covariance_of_a_normalised_spectrum():
     """JEFF-4.0 U-239: 21 bands whose rows do not sum to zero, the first of them
     empty, and sigma(P) up to 2919 for a probability."""

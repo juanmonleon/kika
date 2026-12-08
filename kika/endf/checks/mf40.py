@@ -6,9 +6,10 @@ with the final state carried in the location: structure (counts, LB, NT, grids,
 LB=5 LS=1 in a cross block), the self block of each (MT, LFS) (variances, |rho|,
 PSD in three levels) and |rho| of the cross blocks against the two self blocks.
 
-What MF40 cannot be checked against is its central values: kika does not read
-MF10, so magnitudes, and the absolute part of a block that mixes LB 0/8/9 with
-relative records, are reported as not evaluable rather than guessed.
+Each (MT, LFS) needs its production cross section in MF10, or the covariance
+is of a quantity the file does not give. The magnitudes are not checked against
+MF10: they, and the absolute part of a block that mixes LB 0/8/9 with relative
+records, are reported as not evaluable rather than guessed.
 
 Measured on ENDF/B-VIII.1 (29 tapes, 152 sections) and JEFF-4.0 (440 tapes,
 3 223 sections), 6-oct-2026: every record is LB=5 LS=1 save one LB=6, every
@@ -21,6 +22,43 @@ from typing import Dict, List, Tuple
 import numpy as np
 
 from .findings import DEFECT, NOTE, CovarianceFinding, CovarianceLocation
+
+
+def _states_in_mf10(ctx, mf_obj, out: List[CovarianceFinding]) -> None:
+    """Every (MT, LFS) of MF40 against the final states MF10 gives for that MT.
+
+    Judged on MF10 as read, or, when it was not read, on whether the tape has
+    MF10 at all (columns 71-75), so a tape with no MF10 is still caught.
+    """
+    from .covariances import _mts_on_tape
+
+    mf10 = ctx.endf.files.get(10)
+    if mf10 is not None:
+        unread = set(getattr(mf10, "parse_errors", {}))
+        given = {mt: {int(s.lfs) for s in sec.states} for mt, sec in mf10.mt.items()}
+    else:
+        if not getattr(ctx.endf, "source_path", None):
+            return
+        unread, given = set(), {mt: None for mt in _mts_on_tape(ctx.endf, 10)}
+    for mt, sec in sorted(mf_obj.mt.items()):
+        if mt in unread:
+            continue
+        states = [int(s.lfs) for s in sec.states]
+        if mt in given and given[mt] is None:
+            continue  # MF10/MT is there but was not read: its states cannot be compared
+        missing = [lfs for lfs in states if lfs not in (given.get(mt) or set())]
+        if not missing:
+            continue
+        ctx.missing.add((40, mt))
+        out.append(CovarianceFinding(
+            "missing_central_values", DEFECT,
+            (f"MF40/MT{mt} has no MF10/MT{mt}" if mt not in given else
+             f"MF40/MT{mt} gives final state(s) LFS={', '.join(map(str, missing))} that "
+             f"MF10/MT{mt} does not ({', '.join(map(str, sorted(given[mt])))})")
+            + ": a covariance of a production cross section the file does not give, which no "
+              "processor can apply", CovarianceLocation(mat=sec._mat, mf=40, mt=mt),
+            {"file": "MF10", "lfs": missing,
+             "mf10_lfs": None if mt not in given else sorted(given[mt])}))
 
 
 def check_mf40(ctx, mf_obj, out: List[CovarianceFinding]) -> None:
@@ -161,8 +199,10 @@ def check_mf40(ctx, mf_obj, out: List[CovarianceFinding]) -> None:
                                                   mt1=b[0], lfs1=b[1]),
                   CovarianceLocation(mat=mat, mf=40), out)
 
+    _states_in_mf10(ctx, mf_obj, out)
+
     if mf_obj.mt:
-        why = "kika does not read MF10, the production cross sections MF40 is about"
+        why = "they are not compared with MF10, the production cross sections MF40 is about"
         if partial_mts:
             why += ("; blocks with absolute (LB 0/8/9) records were checked on their relative "
                     "part only")

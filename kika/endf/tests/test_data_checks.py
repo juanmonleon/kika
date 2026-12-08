@@ -107,6 +107,35 @@ def test_a_clean_cut_has_nothing_at_mf3_and_mf4():
     assert [f for f in r if f.level != NOTE] == []
 
 
+def _cut(name):
+    from kika.endf import read_endf
+
+    return read_endf(str(DATA.parent / f"{name}.endf"))
+
+
+def test_mf9_multiplicities_that_add_to_more_than_one():
+    """ENDF-6 §9.3: a multiplicity is a fraction of MF3, so the fractions add to at
+    most 1. Am-241 MT102 (LFS 0 and 2) adds to 1; doubled, LFS 2 makes 1.1 and more."""
+    endf = _cut("micro_am241_activation")
+    assert check_data(endf, mf=[9]).by_check("multiplicity_sum") == ()
+    state = next(s for s in endf.files[9].mt[102].states if int(s.lfs) == 2)
+    state.y = [2 * v for v in state.y]
+    (f,) = check_data(endf, mf=[9]).by_check("multiplicity_sum")
+    assert f.level == DEFECT and f.location.mt == 102 and f.evidence["sum"] > 1.1
+
+
+def test_production_of_a_reaction_mf3_does_not_have():
+    """Co-59 gives MF10 for MT16 and MT111, both in MF3; without MF3/MT16 the MF10
+    section has nothing to apply to. Os-191 has MF10/MT18 with IZAP = -1 and no
+    MF3/MT18: sub-actinide fission, which ENDF-6 §10.3.2 allows."""
+    endf = _cut("micro_co59_activation")
+    assert check_data(endf, mf=[9, 10]).by_check("production_without_mf3") == ()
+    del endf.files[3].mt[16]
+    (f,) = check_data(endf, mf=[9, 10]).by_check("production_without_mf3")
+    assert f.level == WARN and f.location.mf == 10 and f.evidence["mts"] == [16]
+    assert check_data(_cut("micro_os191_mf10_fission"), mf=[10]).by_check("production_without_mf3") == ()
+
+
 # ---- the physics behind the checks -------------------------------------------
 
 def test_threshold_and_q_from_masses():
@@ -165,7 +194,7 @@ def test_every_data_check_is_in_one_family():
     from kika.endf.checks.data.descriptions import DATA_FAMILIES
 
     assert list(DATA_FAMILIES) == ["general", "resonances", "xs", "distributions", "thermal",
-                                   "decay", "photons", "photoatomic"]
+                                   "decay", "production", "photons", "photoatomic"]
     assert sum(len(names) for names in DATA_FAMILIES.values()) == len(DATA_CHECKS)
     assert all(DATA_CHECKS[n].mf == (2,) for n in DATA_FAMILIES["resonances"])
     assert all(DATA_CHECKS[n].mf == (7,) for n in DATA_FAMILIES["thermal"])
