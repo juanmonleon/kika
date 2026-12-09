@@ -101,6 +101,14 @@ def test_the_ring_interference_is_the_cot_sum_also_for_close_levels():
     terms = gn[None, :] * (np.pi / period) * np.cos(np.pi * z / period) / np.sin(np.pi * z / period)
     np.fill_diagonal(terms, 0.0)
     assert _interference(er, gn, gt, period) == pytest.approx(terms.sum(1), rel=1e-12, abs=1e-12)
+    native = _nativeKernel()
+    if native is None or not hasattr(native, "urr_interference"):
+        pytest.skip("native URR interference not built")
+    assert _interference(er, gn, gt, period, native) == pytest.approx(terms.sum(1), rel=1e-12, abs=1e-12)
+    ring = np.sort(rng.uniform(0.0, 512.0, 512))
+    widths = rng.chisquare(1, 512)
+    assert _interference(ring, widths, widths + 0.05, 512.0, native) == pytest.approx(
+        _interference(ring, widths, widths + 0.05, 512.0), rel=1e-12, abs=1e-12)
 
 
 def test_the_multilevel_elastic_of_a_ring_is_its_periodic_amplitude_squared():

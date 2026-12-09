@@ -385,24 +385,30 @@ def _ladderSpan(sequences):
     return emin, emin + 0.9 * NERMAX * dmin - 2.0 * NAVOID / density
 
 
-def _interference(er, gn, gt, period):
+def _interference(er, gn, gt, period, native=None):
     """Each level's sum over the others of the ring, and all their images, of
     ``Γn_s / (E_s - E_r + i (Γ_r + Γ_s) / 2)``: ``Γn_s (π/L) cot(π z / L)``."""
     u = np.exp((2j * er - gt) * np.pi / period)
     v = np.exp((-2j * er - gt) * np.pi / period)
+    if native is not None and hasattr(native, "urr_interference"):
+        qr, qi = np.empty(len(er)), np.empty(len(er))
+        native.urr_interference(len(er), np.ascontiguousarray(u.real), np.ascontiguousarray(u.imag),
+                                np.ascontiguousarray(v.real), np.ascontiguousarray(v.imag),
+                                np.ascontiguousarray(gn, dtype=float), qr, qi)
+        return 1j * (np.pi / period) * (qr + 1j * qi)
     w = u[None, :] * v[:, None]
     terms = 1j * (np.pi / period) * gn[None, :] * (w + 1.0) / (w - 1.0)
     np.fill_diagonal(terms, 0.0)
     return terms.sum(axis=1)
 
 
-def _coefficients(seq, er, gn, gg, gf, gt, period):
+def _coefficients(seq, er, gn, gg, gf, gt, period, native=None):
     """Each level's ψ and χ coefficients of the multilevel elastic, ψ of capture and
     fission (barn), and the elastic's constant, on a ring of ``period``."""
     c = np.pi * 0.01 / seq["k2"] * seq["g"]
     sigma0 = 4 * c * gn / gt
     phi = seq["phi"]
-    q = _interference(er, gn, gt, period)
+    q = _interference(er, gn, gt, period, native)
     y = np.pi * gt / period
     cel = sigma0 * (np.cos(2 * phi) - 1.0 + gn / gt * (y / np.tanh(y))) - sigma0 * q.imag
     sel = sigma0 * np.sin(2 * phi) - sigma0 * q.real
@@ -588,7 +594,7 @@ def _tablesAt(job, keepLadders=False):
                 if hi == lo or not keep.any():
                     continue
                 er, gn, gg, gf, gt = (v[keep] for v in (er, gn, gg, gf, gt))
-                *coefficients, constant = _coefficients(s, er, gn, gg, gf, gt, period)
+                *coefficients, constant = _coefficients(s, er, gn, gg, gf, gt, period, native)
                 reach = REACH_WIDTHS * gt.max() + max(REACH_WIDTHS * gt.max(), REACH_DOPPLER * max(dopplers))
                 images = _periodicImages(period, reach, er, gt, *coefficients)
                 for it, delta in enumerate(dopplers):

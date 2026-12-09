@@ -612,6 +612,35 @@ static PyObject *urr_ladder(PyObject *self,PyObject *args) {
     Py_RETURN_NONE;
 }
 
+static PyObject *urr_interference(PyObject *self,PyObject *args) {
+    Py_ssize_t n;PyObject *o[7];Py_buffer b[7]={0};
+    if (!PyArg_ParseTuple(args,"n" "OOOOOOO",&n,&o[0],&o[1],&o[2],&o[3],&o[4],&o[5],&o[6])) return NULL;
+    if (n<0) {PyErr_SetString(PyExc_ValueError,"invalid URR interference arguments");return NULL;}
+    for (int i=0;i<7;i++) {
+        if (!buffer(o[i],&b[i],n,"d",i>=5)) {release(b);return NULL;}
+    }
+    const double *ur=b[0].buf,*ui=b[1].buf,*vr=b[2].buf,*vi=b[3].buf,*gn=b[4].buf;
+    double *qr=b[5].buf,*qi=b[6].buf;
+    Py_BEGIN_ALLOW_THREADS
+    for (Py_ssize_t r=0;r<n;r++) {
+        /* Four partial sums so the loop does not wait on one accumulator. */
+        double sr[4]={0,0,0,0},si[4]={0,0,0,0};
+        for (Py_ssize_t s=0;s<n;s++) {
+            if (s==r) continue;
+            double wr=ur[s]*vr[r]-ui[s]*vi[r],wi=ur[s]*vi[r]+ui[s]*vr[r];
+            double dr=wr-1.0,d=dr*dr+wi*wi;
+            double g=gn[s]/d;
+            sr[s&3]+=g*((wr+1.0)*dr+wi*wi);
+            si[s&3]+=g*(wi*dr-(wr+1.0)*wi);
+        }
+        qr[r]=(sr[0]+sr[1])+(sr[2]+sr[3]);
+        qi[r]=(si[0]+si[1])+(si[2]+si[3]);
+    }
+    Py_END_ALLOW_THREADS
+    release(b);
+    Py_RETURN_NONE;
+}
+
 static PyObject *special_probe(PyObject *self,PyObject *args) {
     double x,y,sine,cosine,wr,wi;
     if(!PyArg_ParseTuple(args,"dd",&x,&y)) return NULL;
@@ -627,6 +656,7 @@ static PyMethodDef methods[]={
     {"matrices",matrices,METH_VARARGS,"Fill all-level collision sums and reference-fallback flags."},
     {"absorption",absorption,METH_VARARGS,"Fill positive radiative probabilities using compensated level sums."},
     {"urr_ladder",urr_ladder,METH_VARARGS,"Accumulate Doppler-broadened URR ladder contributions, from per-level psi/chi coefficients, on sorted samples."},
+    {"urr_interference",urr_interference,METH_VARARGS,"Each ring level's sum over the others of gn_s (w+1)/(w-1), w = u_s v_r."},
     {NULL,NULL,0,NULL}
 };
 static struct PyModuleDef module={PyModuleDef_HEAD_INIT,"_rm_native",NULL,0,methods};

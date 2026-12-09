@@ -248,6 +248,10 @@
 
 ### Changed
 
+- Probability tables: the cotangent sum of each ring runs in the compiled kernel
+  (`urr_interference`), 20 times faster than in NumPy; a table takes about a quarter of the
+  time (Fe-58 at 350 keV, 95.5 s to 23.8 s of CPU). The tables agree with the NumPy sum to
+  roundoff (4.5e-15 relative), and `native=False` keeps the NumPy sum.
 - Reconstruction report: the row of an LSSF=0 unresolved range names the evaluation's law for
   the cross-sections (INT) and says it is not used to interpolate; `urr_interpolation`, always
   empty before, holds that INT.

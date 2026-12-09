@@ -487,8 +487,12 @@ to one drawn with $n$ ladders.
   one, so the $1/K$ limit is somewhat short; with $1/\sqrt K$, rings of 512 would sit
   $2.3\cdot10^{-3}$ below it at $\Gamma_n/D = 2$. That resolution, about $2\cdot10^{-3}$,
   is what is measured, not exactness. Rings of 512 cost 3.7 times rings of 128 in Fe-58
-  (106 s to 395 s at one temperature) and 2.8 times in U-235 (309-401 s to 853 s): the
-  cotangent sum grows as the square of the ring's level count.
+  (106 s to 395 s at one temperature) and 2.8 times in U-235 (309-401 s to 853 s), with the
+  cotangent sum in NumPy: it grows as the square of the ring's level count. In the compiled
+  kernel the sum of one ring of 512 takes 1.4 ms against 27.9 ms, and a table at one energy
+  and one temperature (64 ladders) 23.8 s of CPU time against 95.5 s for Fe-58 at 350 keV and
+  37.5 s against 130 s for U-235 at 2.25 keV (measured 2026-12-09, machine loaded); the
+  tables agree to $4.5\cdot10^{-15}$ relative.
 - **ENDF parameter tables are lin-lin.** ENDF-6 defines the INT of a $J$-state as the law
   of its cross-sections and leaves the parameters' law open. Leaving each interior node out
   and predicting it from its neighbours, lin-lin is the closer law for the evaluators' own
@@ -706,7 +710,8 @@ The tables of the method described here have not been compared with PURR's. A co
   parallel processes when `workers` > 1.
 - `kika.processing.resonances._rm_native`: the compiled ladder kernel (`urr_ladder`, from
   `_urr_kernel.h`), with exponential, sine and cosine adapted from fdlibm and Humlíček's
-  W4; used when built and `native` is true.
+  W4, and the ring's cotangent sum (`urr_interference`); used when built and `native` is
+  true. `native=False` evaluates both in NumPy, the reference the kernel is tested against.
 - `kika.processing.resonances.unresolved`: the preparation of the sectors, shared with the
   dilute average.
 - `kika.nuclear_data.model.processed_forms`: `ProbabilityTables` and
