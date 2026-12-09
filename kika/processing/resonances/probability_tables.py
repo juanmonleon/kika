@@ -109,12 +109,11 @@ REACH_DOPPLER = 8 * 20.0
 
 #: Levels per block of GOE spacings: the middle of a tridiagonal GOE matrix a quarter
 #: larger (Dumitriu and Edelman, J. Math. Phys. 43 (2002) 5830), unfolded with the
-#: semicircle and rescaled to a unit mean. Against 1024-level blocks, 128 keep the
-#: spacing variance and the neighbour correlation to 1 % of their GOE-Wigner gap.
-GOE_BLOCK = 128
+#: semicircle and rescaled to a unit mean.
+GOE_BLOCK = 512
 
-#: Levels per periodic ring of a sequence's ladder, one GOE block. Rings of 128, 256 and
-#: 512 levels give the same tables within their statistical error.
+#: Levels per periodic ring of a sequence's ladder, one GOE block. Where levels overlap, rings of
+#: 128 bias f by up to 4.5e-3; 512 matches 1024 and a converged GOE line within about 2e-3.
 RING_LEVELS = GOE_BLOCK
 
 # Widths are drawn from the exact chi-square (Porter-Thomas), not from

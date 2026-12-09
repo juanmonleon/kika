@@ -126,21 +126,21 @@ $0.9\,n_\text{max}\,D_\text{min} - 2\,n_\text{avoid}/\rho$, with $n_\text{max} =
 $n_\text{avoid} = 2400$, $D_\text{min}$ the smallest spacing of the sectors at $E$ and
 $\rho = \sum 1/D$ the total level density. Every sector covers that span with its own row
 of rings: ring $k$ holds the energies $[E_\text{low} + kL, E_\text{low} + (k+1)L)$, with
-$L = 128\,D$, and its levels repeat with period $L$ on both sides of it. A ring's 128
+$L = 512\,D$, and its levels repeat with period $L$ on both sides of it. A ring's 512
 levels are GOE eigenvalues. The eigenvalues
 $\lambda_1 < \ldots < \lambda_n$ of the $n \times n$ symmetric tridiagonal matrix with
 diagonal $a_i \sim N(0, 1)$ and off-diagonal $b_k \sim \chi_{n-k}/\sqrt{2}$,
 $k = 1, \ldots, n-1$, have the joint distribution of the GOE (Dumitriu and Edelman 2002).
-With $n = 160$, each is unfolded by the semicircle law's level count,
+With $n = 640$, each is unfolded by the semicircle law's level count,
 
 $$
 u(\lambda) = \frac{\lambda\sqrt{2n - \lambda^2} + 2n \arcsin\!\big(\lambda/\sqrt{2n}\big)}{2\pi} ,
 $$ (eq-probability-tables-goe)
 
-and the 129 central values give 128 spacings $s_1, \ldots, s_{128}$. The ring's levels are
+and the 513 central values give 512 spacings $s_1, \ldots, s_{512}$. The ring's levels are
 at $E_\text{low} + kL + L\,\{u_0 + (s_1 + \ldots + s_{j-1})/\sum_i s_i\}$,
-$j = 1, \ldots, 128$, with $u_0$ uniform on $(0, 1)$ and $\{\cdot\}$ the fractional part,
-so the spacing that closes the ring is $s_{128}$. Rings are drawn independently, and each
+$j = 1, \ldots, 512$, with $u_0$ uniform on $(0, 1)$ and $\{\cdot\}$ the fractional part,
+so the spacing that closes the ring is $s_{512}$. Rings are drawn independently, and each
 resonance draws its widths independently, channel by channel:
 
 - $\bar\Gamma_y \le 0$: the width is zero;
@@ -380,7 +380,7 @@ to one drawn with $n$ ladders.
   $4.1(1.0)\cdot10^{-3}$ for the U-235 capture row over five seeds. Blocks from a matrix a
   quarter larger than the block keep the unfolded density flat and have the GOE's spacing
   variance and neighbour correlation (`test_spacings_have_the_goe_statistics`).
-  Drawing GOE levels costs time, nine tenths of it in the eigenvalues of the tridiagonal matrices: one temperature of ENDF/B-VIII.1 U-235 takes 1.6 to 2.1 times as long (CPU time, 155-203 s to 326 s) and Fe-58 5.3 times (16 s to 84 s). NJOY's PURR and FRENDY draw Wigner spacings; FUDGE draws GOE levels by
+  Drawing GOE levels costs time, nine tenths of it in the eigenvalues of the tridiagonal matrices: one temperature of ENDF/B-VIII.1 U-235 takes 1.6 to 2.1 times as long (CPU time, 155-203 s to 326 s) and Fe-58 5.3 times (16 s to 84 s), in blocks of 128. NJOY's PURR and FRENDY draw Wigner spacings; FUDGE draws GOE levels by
   default.
 - **Band boundaries on 64 ladders, not one.** Boundaries drawn from one ladder move from
   seed to seed, and the jackknife, which holds them fixed, does not see it: for Eu-156
@@ -405,7 +405,7 @@ to one drawn with $n$ ladders.
   $4.8\cdot10^{-3}$ (Fe-58 at 350 keV). The blind design's prototype, which builds its rings
   independently of kika and does not floor the elastic, gives the same multilevel factors:
   Fe-58 at 350 keV and 10 b, $+5.1\cdot10^{-4}$ apart (0.4 sigma); the change from the
-  single-level elastic differs from the prototype's only through the floor. The multilevel elastic adds 14 % to U-235 (351 s to 401 s) and about 30 % to Fe-58 (80 s to 105 s). FUDGE's
+  single-level elastic differs from the prototype's only through the floor. With rings of 128 levels, the multilevel elastic adds 14 % to U-235 (351 s to 401 s) and about 30 % to Fe-58 (80 s to 105 s). FUDGE's
   probability tables use the single-level elastic too.
 - **Periodic rings, not one line with margins.** PURR samples one line of resonances and
   keeps the samples 300 spacings from its ends. That margin is shorter than the reach of a
@@ -414,13 +414,31 @@ to one drawn with $n$ ladders.
   of the elastic tilts it (4.5 times the statistical error at 1 200 K). On rings repeated as
   far as a resonance reaches, no sample sees an end at any temperature, and a table does not
   depend on the other temperatures asked with it. The multilevel elastic needs the rings as
-  well (above). Rings of 128, 256 and 512 levels give
-  the same factors within their statistical error (ENDF/B-VIII.1 U-235 at 2.25 keV, Pu-239
-  at 5 keV and Xe-135 at 190 eV, 1 024 ladders: all $\lvert z\rvert \le 1.6$). Against the
+  well (above). Against the
   line with margins that cover the reach (256 ladders each, 293.6 K, six evaluations, 18
   energies), the factors at 10 b move by at most $1.5\cdot10^{-3}$ (Gd-157 elastic at
   307 eV, 1.7 jackknife sigma) and beyond 3 sigma only in the elastic above 20 keV, by at
-  most $3.4\cdot10^{-4}$ (Fe-58 at 3 MeV, 4.4 sigma). The rings cost little: U-235 takes 8 % more time (326 s to 351 s), and Fe-58 the same within the timing's noise (84 s to 80 s).
+  most $3.4\cdot10^{-4}$ (Fe-58 at 3 MeV, 4.4 sigma). With rings of 128 levels and the single-level elastic, U-235 takes 8 % more time than the line (326 s to 351 s), and Fe-58 the same within the timing's noise (84 s to 80 s).
+- **Rings of 512 levels.** Where the levels of a sequence do not overlap, the ring size does
+  not show: rings of 128, 256 and 512 levels give the same factors within their statistical
+  error (ENDF/B-VIII.1 U-235 at 2.25 keV, Pu-239 at 5 keV and Xe-135 at 190 eV, 1 024
+  ladders: all $\lvert z\rvert \le 1.6$). Where they overlap, a small ring biases the factors,
+  with a sign that changes with the overlap. Against rings of 512 (1 024 ladders, 293.6 K,
+  same seed), rings of 128 give the elastic of ENDF/B-VIII.1 Fe-58 at 350 keV a factor at
+  10 b higher by $8.5\cdot10^{-4}$ (mean of three seeds), and the total of JEFF-4.0 Gd-161 at
+  71.2 keV and the elastic of JEFF-4.0 Pt-195m at 97.9 keV factors lower by
+  $4.5(0.4)\cdot10^{-3}$ and $3.9(0.2)\cdot10^{-3}$, the size of the tables' error target.
+  Those two have the largest mean neutron width over spacing of ENDF/B-VIII.1, JEFF-4.0 and
+  JENDL-5 (2.94 and 1.75). Rings of 256 still differ by $9.0(3.4)\cdot10^{-4}$ in Gd-161.
+  Rings of 1 024 give the factors of rings of 512 in both (32 differences, none beyond
+  2 sigma). Against a reference that is not a ring (one sequence at 0 K, $\Gamma_n/D$ from 1 to
+  2.94, its amplitude summed over $K$ GOE levels on each side of each sample, $K$ = 1 000,
+  2 000 and 4 000, and the limit taken as $1/K$), the total's factor of rings of 512 at the
+  lower dilution is $2.4(1.7)\cdot10^{-3}$, $1.4(1.2)\cdot10^{-3}$ and $1.1(0.9)\cdot10^{-3}$
+  below the limit (relative; $\Gamma_n/D$ = 1, 2 and 2.94), and rings of 1 024 and 2 048 are
+  as close. That resolution, about $2\cdot10^{-3}$, is what is measured, not exactness. Rings
+  of 512 cost 3.7 times rings of 128 in Fe-58 (106 s to 395 s at one temperature) and 2.8
+  times in U-235 (309-401 s to 853 s); the cotangent sum is $O(M^2)$ per ring of $M$ levels.
 - **ENDF parameter tables are lin-lin.** ENDF-6 defines the INT of a $J$-state as the law
   of its cross-sections and leaves the parameters' law open. Leaving each interior node out
   and predicting it from its neighbours, lin-lin is the closer law for the evaluators' own

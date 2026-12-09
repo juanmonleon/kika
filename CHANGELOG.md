@@ -120,8 +120,7 @@
   past the margins. Against that line (ENDF/B-VIII.1, six evaluations, 18 energies, 256 ladders,
   293.6 K), the factors at 10 b move by at most 1.5e-3 (Gd-157 elastic at 307 eV, 1.7 sigma),
   and beyond 3 sigma only in the elastic above 20 keV, by at most 3.4e-4 (Fe-58 at 3 MeV, 4.4
-  sigma). Rings of 128, 256 and 512 levels give the same factors within their statistical error.
-  U-235 takes 8 % more time (326 s to 351 s).
+  sigma). U-235 takes 8 % more time (326 s to 351 s).
 - The elastic of the unresolved probability tables is multilevel Breit-Wigner, summed exactly
   over each ring and its images; capture and fission stay single-level. Before, it was PURR's
   single-level elastic, which drops the interference between resonances and was floored where it
@@ -133,6 +132,16 @@
   1e-3 in U-235, U-238 and Pu-239. Most of the Fe-58 change is the floor the single-level
   elastic needed: without it, the two elastics differ there by -9.3(3.6)e-4. The tables take
   14 % more time in U-235 (351 s to 401 s) and about 30 % in Fe-58.
+- A ring and a GOE block hold 512 levels, not 128. Where the levels of a sequence overlap, rings
+  of 128 biased the factors, with a sign that changes with the overlap: against rings of 512
+  (1 024 ladders, 293.6 K, same seed), the factor at 10 b was +8.5e-4 higher for the elastic of
+  ENDF/B-VIII.1 Fe-58 at 350 keV (mean of three seeds), and lower by 4.5(0.4)e-3 for the total of
+  JEFF-4.0 Gd-161 at 71.2 keV and by 3.9(0.2)e-3 for the elastic of JEFF-4.0 Pt-195m at
+  97.9 keV, the two tapes whose neutron widths overlap most. Rings of 512 match rings of 1 024
+  there (no difference beyond 2 sigma) and, for one sequence with mean neutron width over
+  spacing from 1 to 2.94, a GOE line summed to convergence within about 2e-3 of the factor.
+  Where levels do not overlap the factors stay within their statistical error. The tables take
+  3.7 times as long in Fe-58 (106 s to 395 s) and 2.8 times in U-235 (309-401 s to 853 s).
 - Replacing or removing a section of an ENDF tape keeps every record it leaves unchanged byte
   for byte, columns 76 to 80 included, and so does the MF1/MT451 directory it rebuilds. Rewriting
   ENDF/B-VIII.1 Fe-56 with nothing changed now gives the tape itself: a blank in column 76 of
