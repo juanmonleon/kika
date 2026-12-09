@@ -1300,7 +1300,7 @@ def urrTablesOf(suite, temperatures, *, context=None, workers=None, report=None,
                    f"{options.minimumLadders} to {options.ladders} (error target {options.errorTarget:g})")
         report.warn(f"URR probability tables computed by kika (ladder sampling: {ladders} "
                     f"ladders of {options.samples} samples, {options.bins} bands, on "
-                    f"{len(energies)} energies); statistically, not bitwise, equal to NJOY PURR's")
+                    f"{len(energies)} energies); they are not NJOY PURR's")
         for T, table in tables.items():
             report.warn(_urrErrorLine(T, table.statistics))
     return tables

@@ -65,8 +65,8 @@ plus its MF3 background, and moves each band's total by what its partials moved.
 The competition opens at 1e-12 and the MF3 evaluation is shaded by 1e-6, where
 PURR uses 1e-5 for both.
 
-The random numbers are kika's (NumPy, seeded), so the tables agree with PURR's
-statistically, band by band, not bit for bit.
+The random numbers are kika's (NumPy, seeded). The GOE levels, the rings, the multilevel
+elastic, the exact chi-square and the longer reach make the tables kika's, not PURR's.
 
 :func:`bandBounds`, :data:`EGRIDU` with the grid filling of :func:`unresolvedGrid`, and
 :func:`sigfig` are translated from NJOY2016 (``purr.f90``, ``reconr.f90``,

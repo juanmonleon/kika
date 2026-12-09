@@ -5,12 +5,14 @@
 **Computes:** at each energy of the unresolved resonance range and each temperature,
 probability tables of the total, elastic, fission and capture cross-sections: bands of
 the total cross-section with their probabilities and conditional partial cross-sections,
-stated as factors on the smooth (dilute) cross-sections, with a statistical error for
-every number of the table.
+stated as factors on the smooth cross-sections when the evaluation sets LSSF=1 and as
+cross-sections scaled to the dilute average when it sets LSSF=0, with a statistical error
+for every number of the table.
 
 **Applies to:** the unresolved range (MF 2, LRU=2, LSSF=0 or 1) of an incident-neutron
-model suite read from ENDF-6 or GNDS; written to a PENDF as MF 2/MT 153 and to an
-OpenMC HDF5 file as its `urr` tables.
+model suite read from ENDF-6 or GNDS (LSSF is ENDF's self-shielding flag: 1 when MF 3
+already holds the dilute cross-section); written to a PENDF as MF 2/MT 153, to an ACE file
+as its unresolved tables and to an OpenMC HDF5 file as its `urr` tables.
 
 **Entry points:** {py:func}`kika.processing.resonances.probability_tables.probabilityTables`
 with {py:class}`kika.processing.resonances.probability_tables.ProbabilityTableOptions`;
@@ -56,42 +58,46 @@ Input: the unresolved region of the model with its target mass ratio $A$ and spi
 the energies $E_i$ of the table, the temperatures $T$ (K), the smooth background
 cross-sections at each $E_i$ (from MF 3), and the reactions that compete in the range.
 Output, for each temperature, a `ProbabilityTables` of the model
-(`kika.nuclear_data.model.processed_forms`): an array $(N, 6, M)$ over the $N$ energies
-and $M$ bands, holding for each band the cumulative probability and the total, elastic,
+(`kika.nuclear_data.model.processed_forms`): an array $(N_E, 6, M)$ over the $N_E$
+energies and $M$ bands, holding for each band the cumulative probability and the total, elastic,
 fission, capture and heating values, with the interpolation law between energies (2,
 lin-lin), the two competition flags, `multiplySmooth` (true when the evaluation sets
-LSSF=1 and the values are factors, false for LSSF=0 and cross sections), and the
+LSSF=1 and the values are factors, false for LSSF=0 and cross-sections), and the
 statistics of the table (`ProbabilityTableStatistics`).
 
 At one energy, let $\sigma_x(\varepsilon)$, $x \in \{t, n, f, \gamma\}$, be the total,
 elastic, fission and capture cross-sections of a ladder at the sample energy
-$\varepsilon$, and let the $L$ ladders give $LN$ samples. With $\mathcal{B}_b$ the samples
-whose total falls in band $b$, of number $N_b$,
+$\varepsilon$, and let the $n_L$ ladders give $n_L N$ samples. With $\mathcal{B}_b$ the
+samples whose total falls in band $b$, of number $N_b$,
 
 $$
-p_b = \frac{N_b}{LN},\qquad
+p_b = \frac{N_b}{n_L N},\qquad
 \bar\sigma_{x,b} = \frac{1}{N_b}\sum_{s\in\mathcal{B}_b}\sigma_x(\varepsilon_s),\qquad
-\bar\sigma_x = \frac{1}{LN}\sum_{s}\sigma_x(\varepsilon_s),\qquad
+\bar\sigma_x = \frac{1}{n_L N}\sum_{s}\sigma_x(\varepsilon_s),\qquad
 \phi_{x,b} = \frac{\bar\sigma_{x,b}}{\bar\sigma_x} .
 $$ (eq-probability-tables-factors)
 
-The table stores the cumulative probabilities $\sum_{b'\le b} p_{b'}$ and the factors
-$\phi_{x,b}$. A transport code multiplies each factor by the smooth cross-section of its
-reaction at the collision energy, so that, since $\sum_b p_b\,\phi_{x,b} = 1$ by
-construction, the table reproduces the smooth cross-section on average and carries only
-its distribution. The smooth cross-section is the MF 3 background plus the dilute average
-of {doc}`unresolved-resonances` (LSSF=0), or MF 3 alone (LSSF=1).
+The table stores the cumulative probabilities $\sum_{b'\le b} p_{b'}$ and, per band, a value
+for each reaction. With LSSF=1 the values are the factors $\phi_{x,b}$: a transport code
+multiplies each by the smooth cross-section of its reaction at the collision energy (MF 3,
+which already is the dilute average), and since $\sum_b p_b\,\phi_{x,b} = 1$ by construction
+the table reproduces the smooth cross-section on average and carries only its distribution.
+With LSSF=0 the values are cross-sections, which the transport code uses as they are: each
+partial is scaled so that its mean is the dilute average of {doc}`unresolved-resonances`
+plus its MF 3 background (below).
 
 ## Method
 
 ### Energies of the table
 
-The table energies are PURR's: the two ends of the range rounded to seven significant
-figures and moved one unit of the seventh figure inward, the interior energies of the
-declared parameter grid (the level-spacing energies of the first spin sector, else the
-range's energy grid), and, in every gap between consecutive nodes wider than a factor
-1.26, the energies of NJOY's standard unresolved grid (10 eV to 8.5 MeV, about ten per
-decade) that lie inside the gap and more than 1 % above the previous energy. A range whose
+The table energies follow PURR's grid (`rdf2un`): the two ends of the range rounded to
+seven significant figures and moved one unit of the seventh figure inward, the interior
+energies of the declared parameter grid (the level-spacing energies of the first spin
+sector, else the range's energy grid), and, in every gap between consecutive nodes wider
+than a factor 1.26, the energies of NJOY's standard unresolved grid (78 energies from
+10 eV to 8.5 MeV, about thirteen per decade) that lie inside the gap and more than 1 %
+above the previous energy. PURR stops filling at 5 MeV; kika fills up to the end of the
+range. A range whose
 parameters are constant (no declared grid) is filled the same way over its whole span.
 
 ### Frozen parameters
@@ -121,12 +127,13 @@ tables need them even where MF 3 already holds the average.
 
 ### Ladders
 
-A ladder is abstract and spans PURR's sampled span: from $E_\text{low} = 10$ eV over
+A ladder is abstract and spans PURR's sampled span, with PURR's constants eight times
+larger: from $E_\text{low} = 10$ eV over
 $0.9\,n_\text{max}\,D_\text{min} - 2\,n_\text{avoid}/\rho$, with $n_\text{max} = 8000$,
 $n_\text{avoid} = 2400$, $D_\text{min}$ the smallest spacing of the sectors at $E$ and
 $\rho = \sum 1/D$ the total level density. Every sector covers that span with its own row
-of rings: ring $k$ holds the energies $[E_\text{low} + kL, E_\text{low} + (k+1)L)$, with
-$L = 512\,D$, and its levels repeat with period $L$ on both sides of it. A ring's 512
+of rings: ring $k$ holds the energies $[E_\text{low} + k\Lambda, E_\text{low} + (k+1)\Lambda)$,
+with $\Lambda = 512\,D$, and its levels repeat with period $\Lambda$ on both sides of it. A ring's 512
 levels are GOE eigenvalues. The eigenvalues
 $\lambda_1 < \ldots < \lambda_n$ of the $n \times n$ symmetric tridiagonal matrix with
 diagonal $a_i \sim N(0, 1)$ and off-diagonal $b_k \sim \chi_{n-k}/\sqrt{2}$,
@@ -138,7 +145,7 @@ u(\lambda) = \frac{\lambda\sqrt{2n - \lambda^2} + 2n \arcsin\!\big(\lambda/\sqrt
 $$ (eq-probability-tables-goe)
 
 and the 513 central values give 512 spacings $s_1, \ldots, s_{512}$. The ring's levels are
-at $E_\text{low} + kL + L\,\{u_0 + (s_1 + \ldots + s_{j-1})/\sum_i s_i\}$,
+at $E_\text{low} + k\Lambda + \Lambda\,\{u_0 + (s_1 + \ldots + s_{j-1})/\sum_i s_i\}$,
 $j = 1, \ldots, 512$, with $u_0$ uniform on $(0, 1)$ and $\{\cdot\}$ the fractional part,
 so the spacing that closes the ring is $s_{512}$. Rings are drawn independently, and each
 resonance draws its widths independently, channel by channel:
@@ -154,7 +161,7 @@ competitive width enters $\Gamma$ only. A resonance with $\Gamma = 0$ is dropped
 ### Cross-sections at the sample energies
 
 $N = 10\,000$ sample energies are drawn uniformly over the span. A sample in a ring of a
-sector sees that ring's resonances and their images $E_r + jL$, $j \in \mathbb{Z}$, and no
+sector sees that ring's resonances and their images $E_r + j\Lambda$, $j \in \mathbb{Z}$, and no
 other ring of the sector, so no sample sees the end of a ladder. With the Doppler width
 $\Delta = \sqrt{4 k_B T E/A}$ (at the table energy $E$), each image of a resonance $r$ adds,
 at every sample of its ring within $254.64\,\Gamma_r + \max(254.64\,\Gamma_r, 160\,\Delta)$
@@ -168,7 +175,7 @@ $$
 \sigma_f \mathrel{+}= \sigma_r^0\,\frac{\Gamma_{f,r}}{\Gamma_r}\,\psi(x_r, \xi_r),\\
 \sigma_r^0 &= \frac{4\pi}{k^2}\,g_J\,\frac{\Gamma_{n,r}}{\Gamma_r},\qquad
 x_r = \frac{2(\varepsilon - E_r)}{\Gamma_r},\qquad \xi_r = \frac{\Gamma_r}{\Delta},\qquad
-y_r = \frac{\pi\Gamma_r}{L} ,
+y_r = \frac{\pi\Gamma_r}{\Lambda} ,
 \end{aligned}
 $$ (eq-probability-tables-mlbw)
 
@@ -182,23 +189,26 @@ $$ (eq-probability-tables-psi-chi)
 where $w(z) = e^{-z^2}\operatorname{erfc}(-iz)$ is the Faddeeva function; at $T = 0$,
 $\psi = 1/(1+x^2)$ and $\chi = x/(1+x^2)$. Capture and fission are single-level
 Breit-Wigner. The elastic is the multilevel Breit-Wigner one of the sector,
-$(\pi/k^2)\,g_J\,\lvert 1 - e^{-2i\varphi_\ell}(1 + A)\rvert^2$ with
-$A = i\sum_s \Gamma_{n,s}/(E_s - \varepsilon - i\Gamma_s/2)$ over every resonance $s$ of
-the ring and its images, written resonance by resonance so that each term still broadens
-through $\psi$ and $\chi$. The cross terms of $\lvert A\rvert^2$ go into each resonance's
+$(\pi/k^2)\,g_J\,\lvert 1 - e^{-2i\varphi_\ell}(1 + \mathcal{A})\rvert^2$ with
+$\mathcal{A} = i\sum_s \Gamma_{n,s}/(E_s - \varepsilon - i\Gamma_s/2)$ over every resonance
+$s$ of the ring and its images, written resonance by resonance so that each term still
+broadens through $\psi$ and $\chi$. The cross terms of $\lvert\mathcal{A}\rvert^2$ go into
+each resonance's
 coefficients through
 
 $$
-Q_r = \sum_{s \ne r} \Gamma_{n,s}\,\frac{\pi}{L}\,
-\cot\!\Big(\frac{\pi}{L}\big(E_s - E_r + \tfrac{i}{2}(\Gamma_r + \Gamma_s)\big)\Big) ,
+Q_r = \sum_{s \ne r} \Gamma_{n,s}\,\frac{\pi}{\Lambda}\,
+\cot\!\Big(\frac{\pi}{\Lambda}\big(E_s - E_r + \tfrac{i}{2}(\Gamma_r + \Gamma_s)\big)\Big) ,
 $$ (eq-probability-tables-interference)
 
 the sum over the other resonances of the ring and all their images in closed form; a
 resonance's own images give the factor $y_r\coth y_r$. Together these leave a constant,
-$-(\pi/k^2)\,g_J\,(\pi\sum_s\Gamma_{n,s}/L)^2$, added to the elastic of every sample of
-the ring. On the ring this is the multilevel elastic exactly (at $T = 0$, below
-$10^{-11}$ relative, `test_the_multilevel_elastic_of_a_ring_is_its_periodic_amplitude_squared`).
-The sample's cross-sections are then
+$-(\pi/k^2)\,g_J\,(\pi\sum_s\Gamma_{n,s}/\Lambda)^2$, added to the elastic of every sample
+of the ring. The interference sum is closed over the ring and its images; the $\psi$ and
+$\chi$ terms of each resonance are added within its reach. With every term summed, at
+$T = 0$, this is the multilevel elastic of the ring (below $10^{-11}$ relative,
+`test_the_multilevel_elastic_of_a_ring_is_its_periodic_amplitude_squared`). The sample's
+cross-sections are then
 
 $$
 \sigma_n = \max\big(\sigma_\text{pot} + \textstyle\sum_r(\ldots) + \sigma^\text{bg}_{2},\;10^{-6}\ \text{b}\big),\quad
@@ -208,15 +218,16 @@ $$
 $$ (eq-probability-tables-sample)
 
 with $\sigma^\text{bg}_{\text{MT}}$ the smooth backgrounds below and $\sigma^\text{bg}_c$
-the competition. All temperatures use the same ladders and the same sample energies, so
+the competition. The floor of $10^{-6}$ b on the elastic is PURR's (`unrest`); PURR
+applies it to a negative elastic only, kika to any value below it. All temperatures use the same ladders and the same sample energies, so
 the tables of different temperatures are correlated as PURR's are.
 
 ### Bands
 
 The band boundaries come from the totals of the first $L_\text{min} = 64$ ladders
 (`minimumLadders`), pooled and sorted, at each temperature; those ladders' samples are
-held until the boundaries exist. With $N$ the pooled sample count and
-$n_e = \lfloor N/(M - 8.24)\rfloor$, boundary $i = 1, \ldots, M-1$ is
+held until the boundaries exist. With $N_\text{pool}$ the pooled sample count and
+$n_e = \lfloor N_\text{pool}/(M - 8.24)\rfloor$, boundary $i = 1, \ldots, M-1$ is
 the sorted total of rank $r_i$, where $r_1 = \max(\lfloor n_e/200\rfloor, 1)$ and
 $r_{i+1} = r_i + \lfloor w_i n_e\rfloor$ with
 
@@ -233,15 +244,25 @@ finer in both tails, where self-shielding lives. A sample of total $\sigma_t$ be
 the band $b$ with $t_{b-1} < \sigma_t \le t_b$. The samples of every ladder are then
 accumulated in these fixed bands and {eq}`eq-probability-tables-factors` gives the table.
 The cumulative probabilities are rounded to seven significant figures and the last is
-set to 1. The heating row holds $10^6$ in every band, which is how the official OpenMC
-files store PURR's unit factor; no transport code reads it (OpenMC uses the cumulative
-probabilities, the elastic, fission and capture rows and the reaction the inelastic flag
-names).
+set to 1, as ACER writes them (`acefc`). The heating row holds $10^6$ in every band, which
+is how the official OpenMC files store PURR's unit factor.
+
+With LSSF=0 each partial row is then scaled to the dilute average: with $\bar\sigma_x$ the
+mean of the samples and $\sigma_x^\text{dil}$ the dilute average of the parameters at $E$,
+
+$$
+\sigma_{x,b} \to \bar\sigma_{x,b}\,\frac{\sigma_x^\text{dil} + \sigma^\text{bg}_x}{\bar\sigma_x},
+\qquad x \in \{n, f, \gamma\},
+$$ (eq-probability-tables-scaling)
+
+and each band's total moves by what its three partials moved. This follows PURR's
+renormalization of the tables to the computed infinitely dilute values (`purr`, after the
+ladders).
 
 ### Backgrounds and competition
 
-The smooth backgrounds are PURR's (its reading of MF 3), at each table energy (the two
-ends nudged inward by a relative $10^{-6}$):
+The smooth backgrounds follow PURR's reading of MF 3 (`rdf3un`), at each table energy
+(the two ends nudged inward by a relative $10^{-6}$, where PURR uses $10^{-5}$):
 
 - **LSSF=0.** $\sigma^\text{bg}_2$, $\sigma^\text{bg}_{18}$, $\sigma^\text{bg}_{102}$ are
   the MF 3 values of MT 2, 18 and 102, and
@@ -253,22 +274,24 @@ ends nudged inward by a relative $10^{-6}$):
   twice the dilute cross-section (measured 2026-10-18).
 - **LSSF=1.** MF 3 already is the dilute average, so the partial backgrounds are zero.
   Only the competition is kept: the excess of the total over $\sigma_2 + \sigma_{18} +
-  \sigma_{102}$ where it exceeds $10^{-6}$ of the total, zero below the first energy with
+  \sigma_{102}$ where it exceeds $10^{-6}$ of the total (PURR: $10^{-5}$), zero below the first energy with
   an excess, and zero everywhere when no reaction competes.
 
 A reaction competes when the total exceeds elastic, fission and capture somewhere in the
 range, and it is one of the MF 3 sections PURR reads, other than MT 1-4, 18, 19 and 102,
-with its threshold below the top of the range. The competition flags follow PURR: the
+with its threshold below the top of the range; the threshold is the energy before the
+first nonzero value of the section, as NJOY's `gety1` reads it. The competition flags follow
+PURR (`rdf3un`): the
 inelastic flag is the MT of the only competing level reaction (MT 51-91), 4 when there
 are several, and $-1$ when there is none; the absorption flag is the MT of the only other
 competing reaction, 0 when there are several, and $-1$ when there is none.
 
 In a perturbation run the tables are computed once, on the unperturbed evaluation, and
 shared by the samples. A sample perturbs MF 3 and not MF 2, so the tables' shapes do not
-change; its cross sections reach them through the smooth ones for LSSF=1 tables
-(factors), and, for LSSF=0 tables (cross sections, which a transport code does not
-multiply), by scaling each band of MT 2, 18 and 102 by the sample's cross section over
-the evaluation's at that energy (shifting it by their difference when MF 3 was a
+change; its cross-sections reach them through the smooth ones for LSSF=1 tables
+(factors), and, for LSSF=0 tables (cross-sections, which a transport code does not
+multiply), by scaling each band of MT 2, 18 and 102 by the sample's cross-section over
+the evaluation's at that energy (shifting it by their difference when MF 3 is a
 background).
 
 ### Statistical error
@@ -281,11 +304,11 @@ factor), let $\theta_{(i)}$ be the same estimate from the sums of all ladders bu
 with the bands held at their boundaries. The delete-one-ladder jackknife error is
 
 $$
-s_\theta = \sqrt{\frac{L-1}{L}\sum_{i=1}^{L}\big(\theta_{(i)} - \bar\theta_{(\cdot)}\big)^2},
-\qquad \bar\theta_{(\cdot)} = \frac{1}{L}\sum_i \theta_{(i)} ,
+s_\theta = \sqrt{\frac{n_L-1}{n_L}\sum_{i=1}^{n_L}\big(\theta_{(i)} - \bar\theta_{(\cdot)}\big)^2},
+\qquad \bar\theta_{(\cdot)} = \frac{1}{n_L}\sum_i \theta_{(i)} ,
 $$ (eq-probability-tables-jackknife)
 
-and infinite when $L < 2$. The Bondarenko factors are computed from the bands at the
+and infinite when $n_L < 2$. The Bondarenko factors are computed from the bands at the
 backgrounds $\sigma_0$ of the options (1, 10, 100, 1 000 and 10 000 b by default):
 
 $$
@@ -301,8 +324,8 @@ With the smooth cross-sections of a processed file (`openmc_transport`, which
 {py:func}`kika.hdf5.processing.processSuite` uses), they are what OpenMC's reader forms:
 $\phi_{n,b}$ times the smooth elastic, $\phi_{f,b}$ times the smooth fission, the capture
 factor times the smooth non-fission absorption, and a total rebuilt as their sum plus the
-smooth inelastic competition. The basis changes only the statistics; the table is the
-same.
+smooth inelastic competition. That basis is meant for LSSF=1 tables, whose rows are
+factors. The basis changes only the statistics; the table is the same.
 
 The ladders are drawn to an error target $\tau$ (`errorTarget`, $5\cdot10^{-3}$ by
 default): the target is first checked after $L_\text{min} = 64$ ladders and then every
@@ -317,10 +340,11 @@ to one drawn with $n$ ladders.
 
 - **PURR's procedure, kika's random numbers.** The sample count, band spacing,
   competition rule and energy grid are PURR's, and the sampled span and the reach of a
-  resonance are eight times PURR's; the departures are listed below. The random numbers are NumPy's, seeded per
-  energy by `(seed, energy index)`, so the tables agree with PURR's statistically, band
-  by band, and not bit for bit; they do not depend on how the energies are split among
-  processes.
+  resonance are eight times PURR's; the departures are listed below, and each moves the
+  factors by $10^{-3}$ to $10^{-2}$ somewhere, so kika's tables are not PURR's. The random
+  numbers are NumPy's, seeded per energy by `(seed, energy index)` for the widths and the
+  samples and `(seed, energy index, 1)` for the levels, so a table does not depend on how
+  the energies are split among processes.
 - **20 bands, at least 64 ladders, and more where the error asks for them.** PURR draws
   the 64 ladders OpenMC's `make_ace` asks for (`20 64`) everywhere, and their error
   differs widely: the worst error checked is $2$-$4\cdot10^{-3}$ for U-235, U-238 and
@@ -329,7 +353,11 @@ to one drawn with $n$ ladders.
   draw what they need (Eu-156 19 → 80 s). Stopping on the error does not bias the factors:
   against 2 048 fixed ladders, over eight seeds and 2 160 factors of Eu-156, the
   standardized difference has mean $\approx 0$ and standard deviation 0.97, with 4.0 %
-  beyond 2 (expected 4.6 %). The ladders are shared by all temperatures.
+  beyond 2 (expected 4.6 %). The ladders are shared by all temperatures. The rule, a
+  check every 10 ladders on each band's share of the dilute average, follows FRENDY's
+  (`ProbabilityTableCalculator`); kika adds the relative error of $f(\sigma_0)$ and takes
+  the error from the jackknife, where FRENDY uses the central limit theorem per band. NJOY
+  and FUDGE draw a fixed number of ladders.
 - **With LSSF=1 the tables are factors (`multiplySmooth`).** Each band's conditional mean
   is divided by the mean of all samples, so the table carries no magnitude. The magnitude comes from
   the smooth cross-section the transport code already has, and a table computed with
@@ -338,29 +366,34 @@ to one drawn with $n$ ladders.
   the samples 300 mean spacings from its ends and lets a resonance reach
   $31.83\,\Gamma_r + \max(31.83\,\Gamma_r, 20\,\Delta)$. A Lorentzian line loses a fixed
   share of its area beyond any reach, so the cut biases the tables, not only their noise.
-  Against a reach sixteen times PURR's, with the same random numbers (64 ladders, 293.6 K,
-  ENDF/B-VIII.1), PURR's reach leaves the self-shielding factor of Xe-135 capture at 190 eV
+  Against a reach sixteen times PURR's, with the same random numbers (ten seeds of 64
+  ladders, 293.6 K, ENDF/B-VIII.1; measured 2026-12-07 with Wigner spacings on one line
+  and the single-level elastic, before the GOE rings), PURR's reach leaves the self-shielding factor of Xe-135 capture at 190 eV
   and 10 b 5.4(0.3)e-3 low and Gd-157 capture at 307 eV 3.7(0.2)e-3 low, the order of the
   tables' $5\cdot10^{-3}$ error target, which does not include it. Four times leaves 1.5e-3
   and 5e-4, eight times 6(3)e-4 and 0.4(1.7)e-4; Pu-239 and U-235 stay within 1.1e-3 with
   PURR's reach. A table takes 3.3 to 4.4 times as long
-  (U-235: 30.5 s to 135.4 s at one temperature, one process). NJOY and FRENDY keep PURR's
-  reach, so kika's factors differ from theirs by this bias.
+  (U-235: 30.5 s to 135.4 s at one temperature, one process, on that kernel). NJOY keeps
+  PURR's reach and FRENDY reaches $2 \times 31.83\max(\Gamma_r, \Delta)$, so kika's factors
+  differ from theirs by this bias.
 - **LSSF=0 tables are scaled to the exact dilute average.** A table that holds cross-sections
   passes its mean to the transport code as the dilute cross-section. kika scales each partial
   row to the dilute average of {doc}`unresolved-resonances` at that energy plus its MF 3
   background, and moves each band's total by what its partials moved, so the bands still sum.
   Unscaled, the mean is the ladders' sample mean, which the reach bias and the ladder noise put
   $-2.1$ % to $+2.3$ % off at single energies (ENDF/B-VIII.1 and JEFF-4.0, LSSF=0 materials).
-  NJOY and FRENDY scale to their own averages too. The self-shielding factors move only
-  through the total's weight, by at most $7\cdot10^{-4}$.
+  NJOY and FRENDY scale to their own averages too ({eq}`eq-probability-tables-scaling`).
+  The self-shielding factors move only through the total's weight, by at most
+  $7\cdot10^{-4}$.
 - **The table as a whole is normalised, not each ladder.** PURR can rescale every ladder
   to the dilute average (its `nmode = 1`); it does not by default, and kika does not at
   all: the rescaling divides by a ladder's mean resonance elastic, which interference
   can put near zero.
 - **The exact $\chi^2$, not PURR's table.** PURR draws a width from a fixed table of the
-  20 conditional means of equiprobable slices of $\chi^2_\nu$, $\nu$ = 1-4 (`ladr2`; FRENDY
-  copies it, FUDGE draws the exact distribution). The slice means keep the mean width but
+  20 conditional means of equiprobable slices of $\chi^2_\nu$, $\nu$ = 1-4 (`ladr2`), with
+  $\nu$ rounded to an integer, and never samples the capture width; FRENDY uses the slices
+  only in its NJOY-compatible mode, and FRENDY and FUDGE otherwise draw the exact
+  distribution. The slice means keep the mean width but
   lose 5.6 % of $\langle x^2\rangle$ for $\nu = 1$ (2.832 against 3), so the widths
   fluctuate less than the evaluation states and the tables understate self-shielding: for
   U-235 at 1 b, $1 - f$ by 3.7 % in fission, 2.4 % in capture and 5.6 % in the total, 1.6 to
@@ -372,60 +405,72 @@ to one drawn with $n$ ladders.
   levels in a stretch of $n$ mean spacings varies as $(2/\pi^2)\ln n$, against about
   $0.27\,n$ for independent Wigner spacings (Mehta 2004). Resonances of one sequence have the
   GOE's statistics, and the stiffer ladder shields less: with the same widths and samples
-  (ENDF/B-VIII.1, 256 ladders, 293.6 K), GOE levels raise $f$ at 10 b by up to
+  (ENDF/B-VIII.1, 256 ladders, 293.6 K; measured 2026-12-08 on one line with the
+  single-level elastic and GOE blocks of 128), GOE levels raise $f$ at 10 b by up to
   $3.7(0.2)\cdot10^{-3}$ (U-235 capture at 2.25 keV; fission $3.4(0.1)\cdot10^{-3}$) and
   $2.3(0.1)\cdot10^{-3}$ (Pu-239 capture at 12.75 keV), and the elastic by up to
-  $9.3(0.6)\cdot10^{-4}$ (Gd-157 at 55 keV); at 100 b by at most $1.1\cdot10^{-3}$. The
-  blind design's prototype, which draws GOE rings independently of kika, gives
-  $4.1(1.0)\cdot10^{-3}$ for the U-235 capture row over five seeds. Blocks from a matrix a
+  $9.3(0.6)\cdot10^{-4}$ (Gd-157 at 55 keV); at 100 b by at most $1.1\cdot10^{-3}$. On
+  rings of 128 with the multilevel elastic the U-235 capture row gives $3.31(0.15)\cdot10^{-3}$,
+  and an independent prototype that draws its own GOE rings gives $4.1(1.0)\cdot10^{-3}$
+  over five seeds. Blocks from a matrix a
   quarter larger than the block keep the unfolded density flat and have the GOE's spacing
   variance and neighbour correlation (`test_spacings_have_the_goe_statistics`).
-  Drawing GOE levels costs time, nine tenths of it in the eigenvalues of the tridiagonal matrices: one temperature of ENDF/B-VIII.1 U-235 takes 1.6 to 2.1 times as long (CPU time, 155-203 s to 326 s) and Fe-58 5.3 times (16 s to 84 s), in blocks of 128. NJOY's PURR and FRENDY draw Wigner spacings; FUDGE draws GOE levels by
-  default.
+  With blocks of 128 (matrices of 160), drawing GOE levels cost time, nine tenths of it in
+  the eigenvalues of the tridiagonal matrices: one temperature of ENDF/B-VIII.1 U-235 took
+  1.6 to 2.1 times as long as Wigner spacings (CPU time, 155-203 s to 326 s) and Fe-58 5.1
+  to 7.1 times (11.5-16 s to 81.7 s). NJOY's PURR and FRENDY draw Wigner spacings; FUDGE draws
+  GOE levels by default.
 - **Band boundaries on 64 ladders, not one.** Boundaries drawn from one ladder move from
   seed to seed, and the jackknife, which holds them fixed, does not see it: for Eu-156
-  the spread of the capture factors over seeds was 1.39 times the stated error with
+  the spread of the capture factors over seeds is 1.39 times the stated error with
   one-ladder boundaries, 0.99 with 2 000 bands and 0.98 with boundaries on 64 ladders.
+  PURR and FRENDY place the boundaries on their first ladder; FUDGE uses 50 equiprobable
+  bands.
 - **The multilevel elastic, not the single-level one.** PURR's elastic is single-level
   Breit-Wigner, which drops the interference between resonances and goes negative where
-  they overlap; PURR, FRENDY and kika floor it and FUDGE clips it at zero (ENDF/B-VIII.1
-  Fe-58 at 350 keV: 4.8 % of the samples below zero). The multilevel elastic is the square of one amplitude and the
-  form ENDF-6 gives for resolved resonances. Its sum over pairs of resonances converges only
+  they overlap; PURR and FRENDY floor it at $10^{-6}$ b and FUDGE clips it at zero
+  (ENDF/B-VIII.1 Fe-58 at 350 keV: 4.6 % of the samples of kika's ladders below
+  $10^{-6}$ b with that elastic). The multilevel elastic is the square of one amplitude
+  and the form ENDF-6 gives for resolved resonances. Its sum over pairs of resonances converges only
   conditionally: cut at a window of $K$ neighbours or at the reach, it misses a constant
   $-(\pi/k^2)\,g_J\,\pi^2(\bar\Gamma_n/D)^2$ and a remainder that falls as $1/\sqrt K$ and
-  breaks the minima. On a ring it is summed exactly
+  breaks the minima. On a ring the sum is closed
   ({eq}`eq-probability-tables-interference`). With LSSF=0 the tables are scaled to the exact
   dilute average, and with LSSF=1 they are factors, so the multilevel elastic changes the
   shape of $f(\sigma_0)$ and not the dilute cross-section. With the same ladders
-  (ENDF/B-VIII.1, 256 ladders, 293.6 K), $f$ at 10 b moves by $-1.75(0.01)\cdot10^{-2}$ in
-  the elastic of Fe-58 at 350 keV and $-1.62(0.01)\cdot10^{-2}$ at 3 MeV (capture
-  $-5.0\cdot10^{-3}$ and $-4.1\cdot10^{-3}$), $+4.9\cdot10^{-3}$ at 1 MeV,
-  $-3.7\cdot10^{-3}$ in the elastic of Gd-157 at 307 eV and $-3.1\cdot10^{-3}$ in that of
-  Xe-135 at 5 keV, and by at most $10^{-3}$ in U-235, U-238 and Pu-239; at 100 b by at most
-  $4.8\cdot10^{-3}$ (Fe-58 at 350 keV). The blind design's prototype, which builds its rings
-  independently of kika and does not floor the elastic, gives the same multilevel factors:
-  Fe-58 at 350 keV and 10 b, $+5.1\cdot10^{-4}$ apart (0.4 sigma); the change from the
-  single-level elastic differs from the prototype's only through the floor. With rings of 128 levels, the multilevel elastic adds 14 % to U-235 (351 s to 401 s) and about 30 % to Fe-58 (80 s to 105 s). FUDGE's
-  probability tables use the single-level elastic too.
+  (ENDF/B-VIII.1, 256 ladders, 293.6 K, rings of 128; measured 2026-12-08), the elastic
+  $f$ at 10 b moves by $-1.75(0.01)\cdot10^{-2}$ for Fe-58 at 350 keV, most of it the floor
+  the single-level elastic needed (without the floor the two differ there by
+  $-9.3(3.6)\cdot10^{-4}$), $-3.7\cdot10^{-3}$ for Gd-157 at 307 eV and $-3.1\cdot10^{-3}$
+  for Xe-135 at 5 keV, and by at most $10^{-3}$ in U-235, U-238 and Pu-239. An independent
+  prototype, which builds its own rings and does not floor the elastic, gives the same
+  multilevel factors: Fe-58 at 350 keV and 10 b, $+5.1\cdot10^{-4}$ apart (0.4 sigma). With
+  rings of 128 levels, the multilevel elastic adds 14 % to U-235 (351 s to 401 s) and about
+  30 % to Fe-58 (80 s to 105 s). FUDGE's probability tables use the single-level elastic
+  too.
 - **Periodic rings, not one line with margins.** PURR samples one line of resonances and
   keeps the samples 300 spacings from its ends. That margin is shorter than the reach of a
-  resonance at high temperature (U-235 at 25 keV: 1.7 times at 294 K, 3.1 at 1 200 K); a
-  sample near an end then sees resonances on one side only, and the $1/x$ interference term
-  of the elastic tilts it (4.5 times the statistical error at 1 200 K). On rings repeated as
-  far as a resonance reaches, no sample sees an end at any temperature, and a table does not
-  depend on the other temperatures asked with it. The multilevel elastic needs the rings as
-  well (above). Against the
-  line with margins that cover the reach (256 ladders each, 293.6 K, six evaluations, 18
-  energies), the factors at 10 b move by at most $1.5\cdot10^{-3}$ (Gd-157 elastic at
-  307 eV, 1.7 jackknife sigma) and beyond 3 sigma only in the elastic above 20 keV, by at
-  most $3.4\cdot10^{-4}$ (Fe-58 at 3 MeV, 4.4 sigma). With rings of 128 levels and the single-level elastic, U-235 takes 8 % more time than the line (326 s to 351 s), and Fe-58 the same within the timing's noise (84 s to 80 s).
+  resonance at high temperature; a sample near an end then sees resonances on one side
+  only, and the $1/x$ interference term of the elastic can tilt it. On rings repeated as far as a resonance reaches, no sample sees
+  an end at any temperature, and for a fixed number of ladders a table does not depend on
+  the other temperatures asked with it. The multilevel elastic needs the rings as well
+  (above). Against the line with margins that cover the reach (256 ladders each, 293.6 K,
+  six evaluations, 18 energies; measured 2026-12-08 with rings of 128 and the single-level
+  elastic), the factors at 10 b move by at most $1.5\cdot10^{-3}$ (Gd-157 elastic at
+  307 eV, 1.7 jackknife sigma), and beyond 3 sigma in the elastic and in the total that
+  follows it, at most $3.4\cdot10^{-4}$ (Fe-58 at 3 MeV, 4.2 sigma) and down to 8.5 keV
+  (U-235, 3.2 sigma). On that kernel,
+  U-235 took 8 % more time on the rings than on the line (326 s to 351 s), and Fe-58 the
+  same within the timing's noise.
 - **Rings of 512 levels.** Where the levels of a sequence do not overlap, the ring size does
   not show: rings of 128, 256 and 512 levels give the same factors within their statistical
   error (ENDF/B-VIII.1 U-235 at 2.25 keV, Pu-239 at 5 keV and Xe-135 at 190 eV, 1 024
-  ladders: all $\lvert z\rvert \le 1.6$). Where they overlap, a small ring biases the factors,
-  with a sign that changes with the overlap. Against rings of 512 (1 024 ladders, 293.6 K,
-  same seed), rings of 128 give the elastic of ENDF/B-VIII.1 Fe-58 at 350 keV a factor at
-  10 b higher by $8.5\cdot10^{-4}$ (mean of three seeds), and the total of JEFF-4.0 Gd-161 at
+  ladders, single-level elastic: all $\lvert z\rvert \le 1.6$). Where they overlap, a small
+  ring biases the factors, with a sign that changes with the overlap (measured 2026-12-08
+  and 09, 1 024 ladders, 293.6 K, multilevel elastic, each pair of sizes on one shared
+  seed). Against rings of 512, rings of 128 give the elastic of ENDF/B-VIII.1 Fe-58 at
+  350 keV a factor at 10 b higher by $8.5\cdot10^{-4}$ (against the mean of three seeds of
+  512), and the total of JEFF-4.0 Gd-161 at
   71.2 keV and the elastic of JEFF-4.0 Pt-195m at 97.9 keV factors lower by
   $4.5(0.4)\cdot10^{-3}$ and $3.9(0.2)\cdot10^{-3}$, the size of the tables' error target.
   Those two have the largest mean neutron width over spacing of ENDF/B-VIII.1, JEFF-4.0 and
@@ -433,17 +478,23 @@ to one drawn with $n$ ladders.
   Rings of 1 024 give the factors of rings of 512 in both (32 differences, none beyond
   2 sigma). Against a reference that is not a ring (one sequence at 0 K, $\Gamma_n/D$ from 1 to
   2.94, its amplitude summed over $K$ GOE levels on each side of each sample, $K$ = 1 000,
-  2 000 and 4 000, and the limit taken as $1/K$), the total's factor of rings of 512 at the
-  lower dilution is $2.4(1.7)\cdot10^{-3}$, $1.4(1.2)\cdot10^{-3}$ and $1.1(0.9)\cdot10^{-3}$
-  below the limit (relative; $\Gamma_n/D$ = 1, 2 and 2.94), and rings of 1 024 and 2 048 are
-  as close. That resolution, about $2\cdot10^{-3}$, is what is measured, not exactness. Rings
-  of 512 cost 3.7 times rings of 128 in Fe-58 (106 s to 395 s at one temperature) and 2.8
-  times in U-235 (309-401 s to 853 s); the cotangent sum is $O(M^2)$ per ring of $M$ levels.
+  2 000 and 4 000, and the limit taken as $1/K$; measured 2026-12-09), the total's factor of
+  rings of 512 at the smaller background of the measurement ($\sigma_0 = 0.3$) is
+  $2.4(1.7)\cdot10^{-3}$, $1.4(1.2)\cdot10^{-3}$ and $1.1(0.9)\cdot10^{-3}$ below the limit
+  (relative; $\Gamma_n/D$ = 1, 2 and 2.94), and rings of 1 024 and 2 048 are as close; no
+  trend with the ring size is resolved (rings of 2 048 sit 2.3 sigma above rings of 512 at
+  $\Gamma_n/D = 1$). Each doubling of $K$ shrinks the step to 0.53-0.73 of the previous
+  one, so the $1/K$ limit is somewhat short; with $1/\sqrt K$, rings of 512 would sit
+  $2.3\cdot10^{-3}$ below it at $\Gamma_n/D = 2$. That resolution, about $2\cdot10^{-3}$,
+  is what is measured, not exactness. Rings of 512 cost 3.7 times rings of 128 in Fe-58
+  (106 s to 395 s at one temperature) and 2.8 times in U-235 (309-401 s to 853 s): the
+  cotangent sum grows as the square of the ring's level count.
 - **ENDF parameter tables are lin-lin.** ENDF-6 defines the INT of a $J$-state as the law
   of its cross-sections and leaves the parameters' law open. Leaving each interior node out
   and predicting it from its neighbours, lin-lin is the closer law for the evaluators' own
-  parameters (see the dilute page). NJOY's PURR (`intr2`), FRENDY's tables and FUDGE
-  interpolate the parameters with the INT. Only ranges with INT=5 differ: at the table
+  parameters ({doc}`unresolved-resonances`). NJOY's RECONR reads them lin-lin
+  (`csunr2`), as kika does; PURR (`intr2`), FRENDY's tables and FUDGE interpolate them with
+  the INT. Only ranges with INT=5 differ: at the table
   energies of the 514 such ranges of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, following the INT
   instead moves the dilute capture by more than $10^{-3}$ in 242 and more than $10^{-2}$ in
   109, up to 25 % (JENDL-5 Se-77; ENDF/B-VIII.1 Hf-182, 18.8 %).
@@ -470,10 +521,13 @@ Refused before any ladder is drawn (`UnsupportedResonanceError` or `ValueError`)
 refusal of the unresolved preparation ({doc}`unresolved-resonances`: no radius policy, a
 sector without a neutron width, a single-node parameter table that does not cover the
 range, and the others listed there). Also refused (`ValueError`):
-an `errorTarget` that is not positive, a `checkEvery` below 2, and smooth cross-sections
-for the OpenMC basis that are not finite, non-negative arrays of one row per energy. A
-`ProbabilityTables` whose array is not $(N, 6, M)$ over its $N$ energies is refused when
-it is built.
+an `errorTarget` that is not positive, a `checkEvery` or a `minimumLadders` below 2, and
+smooth cross-sections for the OpenMC basis that are not finite, non-negative arrays of one
+row per energy; a `KeyError` when those smooth cross-sections miss a requested temperature.
+The preparation raises `FloatingPointError` when a neutron width or a dilute cross-section
+is not finite, and GOE eigenvalues that do not converge raise `RuntimeError`. A
+`ProbabilityTables` whose array is not $(N_E, 6, M)$ over its $N_E$ energies is refused
+when it is built.
 
 Known limits of the method:
 
@@ -483,15 +537,23 @@ Known limits of the method:
   meant for $M \ge 11$; the options do not check $M$.
 - Capture and fission are single-level; the elastic interferes within a sector but not
   between sectors, and the competitive width is never a cross-section of its own.
+- The $\psi$ and $\chi$ terms of a resonance stop at its reach while the interference sum
+  of the ring does not, so a few samples of the multilevel elastic can fall below the
+  $10^{-6}$ b floor (17 and 81 of 640 000 samples for ENDF/B-VIII.1 Gd-157 at 307 eV and
+  Xe-135 at 5 keV, 64 ladders on rings of 128, minimum $-0.30$ b; measured 2026-12-08). A
+  longer reach removes them (Xe-135: 81, 29, 7 and 1 at 1, 4, 16 and 64 times the reach).
 - Interference with the resolved range is not represented.
 - The statistics are attached to the tables in memory; no file format kika writes
   carries them.
 
-In {py:func}`kika.endf.process_endf` the stage never raises: a material without an
-unresolved range is `skipped` (`urr-absent`), a plan without temperatures is `skipped`
-(`urr-no-temperature`), parameters the method does not support give `rejected`
-(`urr-unsupported`), and any other error `rejected` (`urr-failed`); every earlier result
-is kept. {py:func}`kika.hdf5.processing.processSuite` raises `HDF5FormatError` when the
+In {py:func}`kika.endf.process_endf` the stage raises only when a worker process dies: a
+material without an unresolved range is `skipped` (`urr-absent`), a plan without
+temperatures is `skipped` (`urr-no-temperature`), parameters the method does not support
+give `rejected` (`urr-unsupported`), tables whose statistical error misses the target
+within the cap give `rejected` (`urr-target-not-reached`, the energies in
+`details["missed_eV"]`), and any other error `rejected` (`urr-failed`); every earlier
+result is kept, and `write_pendf`, `write_ace` and `write_hdf5` then raise
+`ProcessingOutputError`. {py:func}`kika.hdf5.processing.processSuite` raises `HDF5FormatError` when the
 tables name an inelastic competitor of which the evaluation has no level, and
 `ValueError` when tables passed in miss a requested temperature. The GNDS output of
 {py:class}`kika.endf.EndfProcessing` omits the tables (GNDS 2.0, the schema kika writes,
@@ -499,9 +561,9 @@ has no element for them) and lists them under `omitted`.
 
 ## Validation
 
-The tests below passed on 2026-10-17, with the compiled kernel loaded; the four on a whole
-evaluation need the ENDF/B-VIII.1 Cf-252 tape and the `--deep` option, and were not run
-on that date.
+The tests below passed on 2026-12-09 with rings of 512, with the compiled kernel loaded,
+except those on a whole evaluation, which need the ENDF/B-VIII.1 Cf-252 tape and the
+`--deep` option.
 
 - **Line shapes.** The compiled ladder kernel against the exact NumPy reference
   ({eq}`eq-probability-tables-psi-chi` with `scipy.special.wofz`) at $\Delta = 0$, 0.05 and
@@ -553,9 +615,12 @@ on that date.
 - **OpenMC basis.** The shielding uses the partial factors times the smooth
   cross-sections and ignores the total row (`::test_transport_shielding_uses_partial_factors_and_ignores_the_total_row`);
   the basis leaves the table unchanged (`::test_transport_diagnostics_do_not_change_fixed_count_tables`);
-  redundant sums are not counted in the smooth absorption
-  (`::test_processed_transport_absorption_excludes_redundant_sums`); the report line
+  the transport columns take the leaf reactions and build the competing sum
+  (`::test_transport_columns_take_leaves_and_build_the_competing_sum`); the report line
   names only reactions with an average (`::test_report_line_names_only_reactions_with_an_average`).
+- **LSSF=0 scaling** (`kika/processing/tests/test_probability_lssf.py`). The tables
+  average to the exact dilute cross-section plus its background
+  (`::test_lssf_zero_tables_average_to_the_exact_dilute_cross_section_plus_background`).
 - **Backgrounds of a reconstructed MF 3 and a sample's cross-sections**
   (`kika/hdf5/tests/test_urr_lssf0_background.py`). With LRP=2 the ladders get MF 3 less
   the URR mean (`::test_an_lrp2_mf3_gives_the_ladders_its_background_less_the_urr_mean`);
@@ -573,63 +638,30 @@ on that date.
   broadening (`::test_urr_tables_without_broadening`); every PENDF material carries
   MF 2/MT 153 (`::test_pendf_carries_mt153_at_each_temperature`); the HDF5 written from
   the tables of the stage equals the one the HDF5 writer computes from scratch
-  (`::test_hdf5_equals_the_hdf5_writer_from_scratch`).
+  (`::test_hdf5_equals_the_hdf5_writer_from_scratch`); tables short of their error stop
+  the files (`::test_urr_tables_short_of_their_error_stop_the_files`). MT 153 states the
+  LSSF of its tables (`::test_mt153_states_the_lssf_of_its_tables`, no tape needed).
 
 No test in this repository compares the tables with an independent calculation of the
-same ladders' statistics on an evaluation; the comparison with PURR below is external.
+same ladders' statistics on an evaluation.
 
 ### Comparison with NJOY PURR
 
-This comparison is not a test of this repository: NJOY is neither a dependency of kika
-nor the truth. The bands cannot be compared one by one, since their boundaries come from a
-random ladder and no two tables share them; the comparison that does not depend on the
-bands is the Bondarenko factor {eq}`eq-probability-tables-bondarenko`. kika's tables (20
-bands, the default target, at 294 K) were compared with those of the OpenMC library of
-ENDF/B-VIII.1, processed by NJOY 2016.78 PURR (the version openmc.org states for the
-library),
-at every energy of the grid (measured 2026-10-17, one process, with kika's ladder at
-PURR's size, up to commit 9cc1fb9e; the ladder eight times longer moves kika's factors by
-the reach bias of the conventions, up to $5\cdot10^{-3}$, and this comparison has not been
-repeated). The grid and the competition flags are
-identical to the official file's: U-235 (19 energies, flags (4, 0)), U-238 (31, (4, 0)),
-Pu-239 (51, (51, −1)). The largest $\lvert f_\text{kika}/f_\text{PURR} - 1\rvert$ over the
-energies, at $\sigma_0$ = 1, 10 and 100 b:
-
-| Nuclide | MT | smallest $f$ of the official file at 1 b | 1 b | 10 b | 100 b |
-|---|---|---|---|---|---|
-| U-235 | 2 | 0.99 | 0.10 % | 0.08 % | 0.03 % |
-| U-235 | 18 | 0.90 | 0.29 % | 0.23 % | 0.08 % |
-| U-235 | 102 | 0.90 | 0.20 % | 0.16 % | 0.06 % |
-| U-238 | 2 | 0.85 | 0.50 % | 0.22 % | 0.08 % |
-| U-238 | 102 | 0.87 | 0.21 % | 0.10 % | 0.02 % |
-| Pu-239 | 2 | 0.93 | 0.48 % | 0.37 % | 0.13 % |
-| Pu-239 | 18 | 0.85 | 0.40 % | 0.30 % | 0.08 % |
-| Pu-239 | 102 | 0.80 | 0.61 % | 0.42 % | 0.10 % |
-
-The mean of $f_\text{kika}/f_\text{PURR} - 1$ at 1 b is where the exact $\chi^2$ shows:
-U-235 −0.05 % (elastic), −0.11 % (fission), −0.07 % (capture); U-238 −0.17 % (elastic),
-+0.02 % (capture). Those are the bias of PURR's table measured with the same ladders
-($1 - f$ times the understatement above), and nothing else. The factors were turned into
-barns with the smooth cross-sections of the official file. The time for U-235 at one
-temperature, both codes in one process on the same machine (measured 2026-10-20, with
-the machine otherwise loaded), is 41 s for kika with the AVX2 kernel against 121 s for
-NJOY 2016.78 PURR (Linux build, 20 bands, 64 ladders), unchanged by kika's target (all
-19 energies stop at 64 ladders; with the ladder eight times longer, 4.4 times as long).
-On the baseline instruction set kika takes about 2.5
-times as long as with AVX2 (71.6 s against 28.7 s, measured 2026-10-17).
+The tables of the method described here have not been compared with PURR's. A comparison made in October 2026, with an earlier kernel (Wigner spacings on one line, the single-level elastic and PURR's ladder size), does not carry over: the GOE levels alone move the factors at 10 b by up to $3.7\cdot10^{-3}$, more than the differences it found.
 
 ## Diagnostics
 
 - **Stage report** of {py:func}`kika.endf.process_endf` (`stage("urr")`): `status`
   (`done`, `skipped`, `rejected`), `category`, a one-line `summary` (bands, energies,
   range, temperatures, ladders drawn), and `details`: `temperatures`, `n_energies`, `bins`,
-  `ladders` (the cap), `ladders_drawn` (min, median, max per energy), `range_eV`, and
-  `error` when rejected.
+  `ladders` (the cap), `ladders_drawn` (min, median, max per energy), `range_eV`,
+  `missed_eV` when the target is missed, and `error` when rejected.
 - **`EndfProcessing.probability_tables`**: per temperature, `energies`, the six rows
   (`cdf`, `total`, `elastic`, `fission`, `capture`, `heating`) as $(N, M)$ arrays,
   `factors`, `interpolation`, `inelastic` and `absorption`.
 - **Statistics** (`ProbabilityTables.statistics`): `ladders` drawn per energy, the
-  jackknife errors `probabilitySigma`, `factorSigma` and `contributionSigma` (the band
+  jackknife errors `probabilitySigma`, `factorSigma`, `crossSectionSigma` and
+  `contributionSigma` (the band
   share $p_b\phi_{x,b}$, the statistic to watch: it is the band's error in units of the
   dilute average), `shielding` and `shieldingSigma` (the factors
   {eq}`eq-probability-tables-bondarenko` and their errors at each $\sigma_0$),
@@ -638,8 +670,8 @@ times as long as with AVX2 (71.6 s against 28.7 s, measured 2026-10-17).
   error of $f$ at each $\sigma_0$. A `converged` false means the target was not reached
   within the cap at that energy.
 - **Conversion report** of {py:func}`kika.hdf5.processing.processSuite`: one warning
-  stating that the tables are kika's (ladders, samples, bands, energies) and statistically
-  equal to PURR's, and one line per temperature with the worst relative error of
+  stating that the tables are kika's (ladders, samples, bands, energies) and not PURR's,
+  and one line per temperature with the worst relative error of
   $f(\sigma_0)$ at the smallest $\sigma_0$ and the worst band share per reaction, the
   ladders drawn, the basis, and whether the target was reached at every energy. Tables
   passed in from another suite (a perturbation run sharing the unperturbed tables) are
@@ -647,18 +679,34 @@ times as long as with AVX2 (71.6 s against 28.7 s, measured 2026-10-17).
 
 ## Implementation
 
-- Translated from NJOY2016: PURR's band boundaries (`bandBounds`), its energy grid
-  (`EGRIDU` and the gap filling of `unresolvedGrid`) and util's `sigfig`. The ladders, the
-  sampling and the jackknife are kika's own code. The licence page lists them with their notices ({doc}`/license`).
+- Translated from NJOY2016 (2016.78): PURR's band boundaries (`bandBounds`, `unrest`), its
+  energy grid (`EGRIDU` and the gap filling of `unresolvedGrid`, `rdf2un`) and util's
+  `sigfig`. Adapted from PURR: the sampled span (`_ladderSpan`), the constants `NERMAX`,
+  `NAVOID`, `REACH_WIDTHS` and `REACH_DOPPLER` (each eight times PURR's) and the 10 000
+  samples, the loop that samples the ladders within the reach (`_accumulate` and the C
+  kernel `urr_ladder` of `_urr_kernel.h`), the single-level line-shape coefficients of
+  `_coefficients` (capture, fission and the single-level part of the elastic), the
+  $10^{-6}$ b elastic floor (`unrest`), and the competition flags and MF 3 inputs
+  (`competitionFlags`, `probabilityTableInputs`, `rdf3un`). The kernel's `kexp` and
+  `ksincos` are adapted from fdlibm. The licence page lists them with their notices
+  ({doc}`/license`).
+- Following a routine, without its code: the threshold of a competing section (`_threshold`,
+  NJOY's `gety1`), the CDF to seven figures with a last 1 (ACER's `acefc`), the scaling of
+  LSSF=0 tables (`_scaledTo`, PURR after the ladders), the stopping rule every 10 ladders
+  (FRENDY's `ProbabilityTableCalculator`), the lin-lin parameter tables (RECONR's `csunr2`)
+  and the reach of a short parameter table (`terp1`).
+- kika's own, or from the literature: the GOE levels (Dumitriu and Edelman), the periodic
+  rings and the multilevel elastic on them, the widths from the exact $\chi^2$ with real
+  $\nu$, and the jackknife.
 - `kika.processing.resonances.probability_tables`: the grid (`unresolvedGrid`), the
   backgrounds and competition (`probabilityTableInputs`, {py:func}`kika.processing.resonances.probability_tables.competitionFlags`),
   the band boundaries ({py:func}`kika.processing.resonances.probability_tables.bandBounds`),
   the ladders, the sample cross-sections, the factors and the jackknife
   ({py:func}`kika.processing.resonances.probability_tables.probabilityTables`), energies in
   parallel processes when `workers` > 1.
-- `kika.processing.resonances._rm_native`: the compiled ladder kernel (`urr_ladder`),
-  with its own exponential, sine and cosine and Humlíček's W4; used when built and
-  `native` is true.
+- `kika.processing.resonances._rm_native`: the compiled ladder kernel (`urr_ladder`, from
+  `_urr_kernel.h`), with exponential, sine and cosine adapted from fdlibm and Humlíček's
+  W4; used when built and `native` is true.
 - `kika.processing.resonances.unresolved`: the preparation of the sectors, shared with the
   dilute average.
 - `kika.nuclear_data.model.processed_forms`: `ProbabilityTables` and
@@ -669,8 +717,9 @@ times as long as with AVX2 (71.6 s against 28.7 s, measured 2026-10-17).
 - `kika.endf.process`: the `urr` stage, and MF 2/MT 153 of the PENDF. MT 153 is placed
   after MF 2/MT 151 in each broadened material, in PURR's layout: a HEAD record with ZA,
   AWR, the two competition flags, the interpolation law and $M$; a LIST record with the
-  temperature, LSSF=1 and the number of energies; then, per energy, $E$, the band
-  probabilities (not cumulative), the total, elastic, fission and capture factors, and a
+  temperature, the LSSF of the tables (1 for factors, 0 for cross-sections, which ACER
+  copies into the ACE file) and the number of energies; then, per energy, $E$, the band
+  probabilities (not cumulative), the total, elastic, fission and capture rows, and a
   heating row of zeros (as PURR leaves it without HEATR), all to seven significant
   figures. The section is parsed back and compared with the table (relative $10^{-6}$)
   before the file is replaced, and the MF 1 directory is rebuilt.
