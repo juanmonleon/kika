@@ -36,8 +36,7 @@ changes. They are not the version of NJOY2016 available from LANL.
   rdf2un fills it) and sigfig (util.f90), translated. Adapted from PURR: the
   span the ladder is sampled over (unrest), the loop that samples it with the
   resonance reach, the single-level line-shape coefficients (capture, fission and
-  the single-level part of the elastic) and
-  the 1e-6 b elastic floor (unrest), the constants nermax, navoid and the reach
+  the single-level part of the elastic), the constants nermax, navoid and the reach
   in widths and Doppler widths, and the competition flags and MF3 inputs
   (rdf3un). kika draws GOE levels on periodic rings where PURR draws one line
   of Wigner spacings with margins, computes the multilevel elastic of each ring

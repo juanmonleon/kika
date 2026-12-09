@@ -41,6 +41,19 @@
 
 ### Changed results
 
+- Probability tables: the elastic of a sample is no longer floored at 1e-6 b. Each partial is
+  its resonance part plus its MF3 background, with its sign, and a table with a populated band
+  of a partial below zero, or of the total not above zero, is refused with the new
+  `NegativeBackgroundError`; `process_endf` then rejects the `urr` stage as
+  `urr-negative-background` and writes no PENDF, ACE or HDF5 file of the material. Of the 196
+  LSSF=0 ranges of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, this refuses Na-22, Nd-144, Ar-36 and
+  Cd-106 of ENDF/B-VIII.1, whose negative MF3 backgrounds gave bands down to -4.9 b (Na-22
+  elastic at 15 keV); those tables used to be written. The samples a negative background takes
+  below zero are counted (`ProbabilityTableStatistics.negativeSamples`, the stage's
+  `details["negative_samples"]`), and the processing report warns of them: ENDF/B-VIII.1 Cd-111
+  and Mo-95 and JEFF-4.0 Au-197 and Cm-250 are written with some. Of those, only Mo-95 and
+  Cm-250 had elastic samples under the floor; their factors move by at most 2.5e-5. A resonance
+  part below zero, which the sums cannot give, raises `RuntimeError` as a fault of kika.
 - Probability tables: beyond its reach (eight times PURR's) each resonance now adds its 0 K
   Lorentzian, summed in closed form over the whole ring of levels and all its images; the reach
   cut those tails, a fixed share of each line, in the elastic, capture and fission. The

@@ -222,15 +222,17 @@ $T = 0$, this is the multilevel elastic of the ring (below $10^{-11}$ relative,
 cross-sections are then
 
 $$
-\sigma_n = \max\big(\sigma_\text{pot} + \textstyle\sum_r(\ldots) + \sigma^\text{bg}_{2},\;10^{-6}\ \text{b}\big),\quad
+\sigma_n = \sigma_\text{pot} + \textstyle\sum_r(\ldots) + \sigma^\text{bg}_{2},\quad
 \sigma_\gamma = \textstyle\sum_r(\ldots) + \sigma^\text{bg}_{102},\quad
 \sigma_f = \textstyle\sum_r(\ldots) + \sigma^\text{bg}_{18},\quad
 \sigma_t = \sigma_n + \sigma_\gamma + \sigma_f + \sigma^\text{bg}_c ,
 $$ (eq-probability-tables-sample)
 
 with $\sigma^\text{bg}_{\text{MT}}$ the smooth backgrounds below and $\sigma^\text{bg}_c$
-the competition. The floor of $10^{-6}$ b on the elastic is PURR's (`unrest`); PURR
-applies it to a negative elastic only, kika to any value below it. All temperatures use the same ladders and the same sample energies, so
+the competition, each added with its sign. The resonance part of each partial cannot be
+negative, and a sample where it is raises an error; a negative MF 3 background can take a
+sample below zero, and such samples are counted and used as they are (*Conventions and
+choices*). All temperatures use the same ladders and the same sample energies, so
 the tables of different temperatures are correlated as PURR's are.
 
 ### Bands
@@ -395,6 +397,28 @@ to one drawn with $n$ ladders.
   reach alone (median over 675 tapes, one temperature; at most 1.96). NJOY keeps
   PURR's reach and FRENDY reaches $2 \times 31.83\max(\Gamma_r, \Delta)$, so kika's factors
   differ from theirs by this bias.
+- **No floor; a negative MF 3 background is used as stated, and an impossible band
+  refuses the table.** The resonance part of each sample cannot be negative: the elastic
+  is the square of one amplitude and capture and fission are sums of positive lines, and
+  with the tails beyond the reach summed none goes below zero (the smallest is
+  $1.3\cdot10^{-6}$ b over every ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 tape, at the lowest
+  energy of its range and at its largest $\bar\Gamma_n/D$; measured 2026-12-09), so a negative one is a fault of kika and raises. With
+  LSSF=0 a sample adds the smooth MF 3 backgrounds, and some evaluations state negative
+  ones (34 of the 196 LSSF=0 ranges somewhere in their range, 33 in the elastic and 6 in
+  the capture). kika adds them with their sign and counts the samples they take below
+  zero; it refuses a table only where a populated band holds a partial below zero or a
+  total not above zero, which a transport code cannot use. PURR and FRENDY floor the
+  elastic at $10^{-6}$ b and FUDGE clips it at zero. With every URR energy at 293.6, 600,
+  900, 1200 and 2500 K and the production stopping rule (measured 2026-12-09), the eight
+  ranges with samples below zero split in two. ENDF/B-VIII.1 Na-22, Nd-144, Ar-36 and
+  Cd-106 have negative bands (down to $-4.9$ b, Na-22 elastic at 15 keV; Ar-36 capture
+  $-3.7\cdot10^{-4}$ b at 46.5 keV at every temperature) and are refused; clipping their
+  samples at zero would move the capture factors of Ar-36 and Cd-106 by 3 % to 4 %, and
+  without it Na-22 and Nd-144 miss the error target at most energies. ENDF/B-VIII.1 Cd-111 and Mo-95 and JEFF-4.0 Au-197 and
+  Cm-250 have none and are written as the evaluation states them; clipping at zero would
+  move their factors by at most $7.0\cdot10^{-4}$ (Cd-111 capture at 40 keV). A sample
+  whose total is not above zero inside a positive band (83 in Mo-95, whose lowest total
+  band is 0.90 b) does not enter the factors, which are computed from the bands.
 - **LSSF=0 tables are scaled to the exact dilute average.** A table that holds cross-sections
   passes its mean to the transport code as the dilute cross-section. kika scales each partial
   row to the dilute average of {doc}`unresolved-resonances` at that energy plus its MF 3
@@ -550,7 +574,10 @@ row per energy; a `KeyError` when those smooth cross-sections miss a requested t
 The preparation raises `FloatingPointError` when a neutron width or a dilute cross-section
 is not finite, and GOE eigenvalues that do not converge raise `RuntimeError`. A
 `ProbabilityTables` whose array is not $(N_E, 6, M)$ over its $N_E$ energies is refused
-when it is built.
+when it is built. A table with a populated band whose partial is below zero, or whose
+total is not above zero, is refused with `NegativeBackgroundError` (a `ValueError`),
+naming the band, the energy, the temperature and the MF 3 background; a sample whose
+resonance part is below zero raises `RuntimeError`, a fault of kika.
 
 Known limits of the method:
 
@@ -571,9 +598,11 @@ material without an unresolved range is `skipped` (`urr-absent`), a plan without
 temperatures is `skipped` (`urr-no-temperature`), parameters the method does not support
 give `rejected` (`urr-unsupported`), tables whose statistical error misses the target
 within the cap give `rejected` (`urr-target-not-reached`, the energies in
-`details["missed_eV"]`), and any other error `rejected` (`urr-failed`); every earlier
-result is kept, and `write_pendf`, `write_ace` and `write_hdf5` then raise
-`ProcessingOutputError`. {py:func}`kika.hdf5.processing.processSuite` raises `HDF5FormatError` when the
+`details["missed_eV"]`), tables a negative MF 3 background makes impossible give
+`rejected` (`urr-negative-background`, also where the target is missed), and any other
+error `rejected` (`urr-failed`); every earlier
+result is kept, and after `urr-target-not-reached` or `urr-negative-background`
+`write_pendf`, `write_ace` and `write_hdf5` raise `ProcessingOutputError`. {py:func}`kika.hdf5.processing.processSuite` raises `HDF5FormatError` when the
 tables name an inelastic competitor of which the evaluation has no level, and
 `ValueError` when tables passed in miss a requested temperature. The GNDS output of
 {py:class}`kika.endf.EndfProcessing` omits the tables (GNDS 2.0, the schema kika writes,
@@ -642,6 +671,17 @@ except those on a whole evaluation, which need the ENDF/B-VIII.1 Cf-252 tape and
   the transport columns take the leaf reactions and build the competing sum
   (`::test_transport_columns_take_leaves_and_build_the_competing_sum`); the report line
   names only reactions with an average (`::test_report_line_names_only_reactions_with_an_average`).
+- **Negative backgrounds.** A capture background of $-0.02$ b moves the capture of every
+  sample by it, to $10^{-6}$ relative (float32 while the band bounds are drawn), and the
+  samples below zero are counted
+  (`::test_a_negative_background_is_added_with_its_sign_and_counted`); $-0.05$ b makes the
+  lowest capture band negative and refuses the table
+  (`::test_a_background_that_makes_a_band_negative_refuses_the_table`); a resonance part
+  below zero raises (`::test_a_negative_resonance_part_is_a_fault_of_kika`). In
+  `process_endf` such a refusal stops the files
+  (`kika/endf/tests/test_process_endf.py::test_urr_bands_a_negative_background_makes_impossible_stop_the_files`),
+  and the report warns of the counted samples
+  (`::test_the_report_warns_of_samples_a_negative_background_takes_below_zero`).
 - **LSSF=0 scaling** (`kika/processing/tests/test_probability_lssf.py`). The tables
   average to the exact dilute cross-section plus its background
   (`::test_lssf_zero_tables_average_to_the_exact_dilute_cross_section_plus_background`).
@@ -679,7 +719,10 @@ The tables of the method described here have not been compared with PURR's. A co
   (`done`, `skipped`, `rejected`), `category`, a one-line `summary` (bands, energies,
   range, temperatures, ladders drawn), and `details`: `temperatures`, `n_energies`, `bins`,
   `ladders` (the cap), `ladders_drawn` (min, median, max per energy), `range_eV`,
-  `missed_eV` when the target is missed, and `error` when rejected.
+  `missed_eV` when the target is missed, `negative_samples` (per temperature and energy,
+  the samples a negative MF 3 background takes below zero, by partial and total, out of
+  those drawn) when there are some, and `error` when rejected. The processing report
+  warns of such samples (check *Probability tables use the MF3 backgrounds as stated*).
 - **`EndfProcessing.probability_tables`**: per temperature, `energies`, the six rows
   (`cdf`, `total`, `elastic`, `fission`, `capture`, `heating`) as $(N, M)$ arrays,
   `factors`, `interpolation`, `inelastic` and `absorption`.
@@ -689,7 +732,9 @@ The tables of the method described here have not been compared with PURR's. A co
   share $p_b\phi_{x,b}$, the statistic to watch: it is the band's error in units of the
   dilute average), `shielding` and `shieldingSigma` (the factors
   {eq}`eq-probability-tables-bondarenko` and their errors at each $\sigma_0$),
-  `shieldingBasis`, and, with a target, `errorTarget` and `converged` per energy.
+  `shieldingBasis`, `negativeSamples` (per energy, the samples with a total not above
+  zero and with an elastic, fission or capture below zero), and, with a target,
+  `errorTarget` and `converged` per energy.
   `worst()` gives, per reaction, the largest band share error and the largest relative
   error of $f$ at each $\sigma_0$. A `converged` false means the target was not reached
   within the cap at that energy.
@@ -709,8 +754,8 @@ The tables of the method described here have not been compared with PURR's. A co
   `NAVOID`, `REACH_WIDTHS` and `REACH_DOPPLER` (each eight times PURR's) and the 10 000
   samples, the loop that samples the ladders within the reach (`_accumulate` and the C
   kernel `urr_ladder` of `_urr_kernel.h`), the single-level line-shape coefficients of
-  `_coefficients` (capture, fission and the single-level part of the elastic), the
-  $10^{-6}$ b elastic floor (`unrest`), and the competition flags and MF 3 inputs
+  `_coefficients` (capture, fission and the single-level part of the elastic), and the
+  competition flags and MF 3 inputs
   (`competitionFlags`, `probabilityTableInputs`, `rdf3un`). The kernel's `kexp` and
   `ksincos` are adapted from fdlibm. The licence page lists them with their notices
   ({doc}`/license`).

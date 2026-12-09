@@ -277,6 +277,43 @@ def _job(**opts):
     return (_fakePrepared(), 236.0, 20000.0, 0, [293.6], {2: 0.0, 18: 0.0, 102: 0.0}, 0.0, options)
 
 
+def _withCaptureBackground(capture, **opts):
+    job = list(_job(**opts))
+    job[5] = {2: 0.0, 18: 0.0, 102: capture}
+    return tuple(job)
+
+
+def test_a_negative_background_is_added_with_its_sign_and_counted():
+    from kika.processing.resonances.probability_tables import _tablesAt
+
+    _, plain, sums = _tablesAt(_job(ladders=8, errorTarget=None), keepLadders=True)
+    _, stats, shifted = _tablesAt(_withCaptureBackground(-0.02, ladders=8, errorTarget=None), keepLadders=True)
+    n = sums["counts"].sum()
+    # No floor: the capture of every sample moves by the background, below zero too.
+    assert shifted["totals"][..., 3].sum() == pytest.approx(sums["totals"][..., 3].sum() - 0.02 * n, rel=1e-6)
+    negative = stats[0]["negativeSamples"]
+    assert negative[3] > 0 and negative[0] == negative[1] == negative[2] == 0
+    assert plain[0]["negativeSamples"].sum() == 0
+
+
+def test_a_background_that_makes_a_band_negative_refuses_the_table():
+    from kika.processing.resonances.probability_tables import NegativeBackgroundError, _tablesAt
+
+    with pytest.raises(NegativeBackgroundError, match="capture band .* MF3 MT102 background"):
+        _tablesAt(_withCaptureBackground(-0.05, ladders=8, errorTarget=None))
+
+
+def test_a_negative_resonance_part_is_a_fault_of_kika(monkeypatch):
+    from kika.processing.resonances import probability_tables as pt
+
+    def below(es, er, gt, coefficients, period, native):
+        return np.vstack([np.full(len(es), -1.0e3), np.zeros(len(es)), np.zeros(len(es))])
+
+    monkeypatch.setattr(pt, "_farField", below)
+    with pytest.raises(RuntimeError, match="numerical fault of kika"):
+        pt._tablesAt(_job(ladders=2, errorTarget=None))
+
+
 def test_jackknife_of_a_mean_is_the_clt_error():
     from kika.processing.resonances.probability_tables import _ladderStatistics
 

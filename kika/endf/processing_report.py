@@ -93,6 +93,15 @@ CHECKS = (
           {PASS: "Every energy reached the target.",
            WARN: "Some energies stopped at the ladder limit before reaching the target. Their tables "
                  "are usable but less precise than the rest, by the amount shown."}),
+    Check("urr_background", "Probability tables use the MF3 backgrounds as stated",
+          "With absolute tables (LSSF=0) each sample adds the evaluation's smooth MF3 background to the "
+          "resonance cross sections, with its sign. A negative background can take samples below zero; "
+          "they are used as they are. If it makes a band impossible (a partial below zero, a total not "
+          "above zero), the stage is refused and no file of the material is written.",
+          {PASS: "No sampled cross section is below zero.",
+           WARN: "A negative MF3 background takes some sampled cross sections below zero. No band is "
+                 "negative, and the tables keep the evaluation's values; the background itself is "
+                 "worth reporting to the evaluators."}),
     Check("heating_sign", "Heating is not negative",
           "KERMA (MT301) is the energy left locally per reaction. A negative value means the "
           "evaluation gives the outgoing particles more energy than the reaction makes available.",
@@ -414,11 +423,11 @@ def _stage_checks(sid, run, record):
         n = sum(r["energies"] for r in rows)
         result = (f"{n} tables at {len(rows)} temperature{'s' if len(rows) > 1 else ''}; worst statistical "
                   f"error {_share(worst, 2)}" + (f" (target {_share(target, 1)})" if target else "") + ".")
-        if missed:
-            return [_check("urr_statistics", WARN, result,
-                           [f"{T:g} K, {_energy(e)}: stopped at the ladder limit before reaching the target."
-                            for T, e in missed], stage=sid)]
-        return [_check("urr_statistics", PASS, result, stage=sid)]
+        statistics = (_check("urr_statistics", WARN, result,
+                             [f"{T:g} K, {_energy(e)}: stopped at the ladder limit before reaching the target."
+                              for T, e in missed], stage=sid) if missed
+                      else _check("urr_statistics", PASS, result, stage=sid))
+        return [statistics, _urr_background_check(record, sid)]
     if sid == "heating":
         rows = _heating_rows(run)
         bad = [r for r in rows if r["negative_points"]]
@@ -450,6 +459,20 @@ def _stage_checks(sid, run, record):
                      f"{_energy(r['negative_from_eV'])} and {_energy(r['negative_to_eV'])}." for r in bad]
         return [_check("heating_sign", WARN if (material or not found) else NOTE, result, items, stage=sid)]
     return []
+
+
+def _urr_background_check(record, sid):
+    negative = (record.get("details") or {}).get("negative_samples") or {}
+    points = sorted(((float(T), p) for T, per in negative.items() for p in per), key=lambda x: (x[0], x[1]["energy_eV"]))
+    if not points:
+        return _check("urr_background", PASS, "No sampled cross section is below zero.", stage=sid)
+    worst = max(max(p["elastic"], p["fission"], p["capture"]) / p["drawn"] for _, p in points)
+    result = (f"Sampled cross sections below zero at {len(points)} energy-temperature point"
+              f"{'s' if len(points) != 1 else ''}, at most {_share(worst, 1)} of a point's samples.")
+    items = [f"{T:g} K, {_energy(p['energy_eV'])}: of {p['drawn']:,} samples, "
+             + ", ".join(f"{p[k]:,} {k}" for k in ("elastic", "fission", "capture", "total") if p[k])
+             + " below zero." for T, p in points]
+    return _check("urr_background", WARN, result, items, stage=sid)
 
 
 def _share(fraction, digits=0):

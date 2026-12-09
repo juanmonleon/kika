@@ -60,7 +60,9 @@ ladders' (one ladder's bounds move from seed to seed, which the jackknife cannot
 see), with the last bound infinite and a total on a bound in the lower band.
 PURR draws the ladders it is asked for; kika draws on at an energy until every
 error it checks is at most 5e-3 (at most 4096). PURR floors a negative elastic
-at 1e-6 b, kika any elastic below 1e-6 b. PURR scales each table to its own
+at 1e-6 b; kika adds each MF3 background with its sign, counts the samples it takes below
+zero, and refuses a table with an impossible band (:class:`NegativeBackgroundError`).
+PURR scales each table to its own
 dilute averages (``purr.f90:2509-2530``): for LSSF=1 kika's factors come to the
 same; kika scales each LSSF=0 row to the exact dilute average of the parameters
 plus its MF3 background, and moves each band's total by what its partials moved.
@@ -99,7 +101,7 @@ from typing import Dict, Optional, Sequence, Tuple
 
 import numpy as np
 
-__all__ = ["ProbabilityTableOptions", "probabilityTables", "competitionFlags", "bandBounds"]
+__all__ = ["NegativeBackgroundError", "ProbabilityTableOptions", "probabilityTables", "competitionFlags", "bandBounds"]
 
 #: Eight times PURR's constants (``purr.f90``): resonances per ladder and resonances
 #: kept clear of each end, which set the sampled span, and the reach of a resonance in
@@ -123,6 +125,11 @@ RING_LEVELS = GOE_BLOCK
 # lose 5.6 % of <x^2> for 1 degree of freedom, and the tables came out up to
 # 8 jackknife sigma short of self-shielding (U-235). FUDGE draws the
 # exact one too; NJOY keeps the table.
+
+
+class NegativeBackgroundError(ValueError):
+    """A written band is impossible (a partial below zero, a total not above
+    zero) because a smooth MF3 background is negative there."""
 
 
 @dataclass(frozen=True)
@@ -583,6 +590,22 @@ def _farField(es, er, gt, coefficients, period, native=None):
     return out
 
 
+_BACKGROUNDS = ("MF3 backgrounds", "MF3 MT2 background", "MF3 MT18 background", "MF3 MT102 background")
+
+
+def _refuseImpossibleBands(means, written, live, E, T):
+    """Raise :class:`NegativeBackgroundError` on a populated band whose cross
+    section or written value is a partial below zero or a total not above zero."""
+    for row, name in enumerate(("total", "elastic", "fission", "capture")):
+        for values in (means[row, live], written[row, live]):
+            bad = values <= 0 if row == 0 else values < 0
+            if np.any(bad):
+                raise NegativeBackgroundError(
+                    f"The {name} band of the probability table at {E:g} eV, {T:g} K is "
+                    f"{values[bad].min():.4g} ({'not positive' if row == 0 else 'negative'}): "
+                    f"the {_BACKGROUNDS[row]} of the evaluation is below zero there")
+
+
 def _tablesAt(job, keepLadders=False):
     """The tables of one energy at every temperature: ``(nT, 6, bins)``, with
     their statistics (one dict per temperature) and, with ``keepLadders``,
@@ -616,6 +639,8 @@ def _tablesAt(job, keepLadders=False):
     ls = np.zeros((nT, options.ladders, 4, bins))
     lt = np.zeros((nT, options.ladders, 4))
     used = options.ladders
+    # Per temperature, samples with total <= 0 and with elastic, fission, capture < 0.
+    negative = np.zeros((nT, 4), dtype=np.int64)
     # The band bounds come from the totals of the first ``pool`` ladders, not
     # PURR's first one: bounds drawn from one ladder move from seed to seed,
     # and the jackknife, which holds them fixed, does not see it (Eu-156
@@ -659,10 +684,20 @@ def _tablesAt(job, keepLadders=False):
                     el[it, lo:hi] += constant
         samples = []
         for it in range(nT):
-            elastic = np.maximum(potential + el[it] + bkg[2], 1.0e-6)
-            capture = ca[it] + bkg[102]
-            fission = fi[it] + bkg[18]
-            samples.append((elastic + capture + fission + competitionBkg, elastic, fission, capture))
+            resonant = dict(elastic=potential + el[it], fission=fi[it], capture=ca[it])
+            for name, values in resonant.items():
+                if np.any(values < 0):
+                    raise RuntimeError(f"The resonance {name} cross section of a ladder sample is "
+                                       f"{values.min():.4g} b at {E:g} eV, {temperatures[it]:g} K, which the "
+                                       "resonance sums cannot give: a numerical fault of kika")
+            # The MF3 backgrounds are added with their sign, as the evaluation states them.
+            elastic = resonant["elastic"] + bkg[2]
+            capture = resonant["capture"] + bkg[102]
+            fission = resonant["fission"] + bkg[18]
+            total = elastic + capture + fission + competitionBkg
+            negative[it] += [np.count_nonzero(total <= 0), np.count_nonzero(elastic < 0),
+                             np.count_nonzero(fission < 0), np.count_nonzero(capture < 0)]
+            samples.append((total, elastic, fission, capture))
         if bounds is None:
             # Held in float32 but the totals, which decide the band: 6e-8 per
             # sample against a 5e-3 target, and 40 % of the memory (64 ladders
@@ -688,8 +723,9 @@ def _tablesAt(job, keepLadders=False):
     lc, ls, lt = lc[:, :used], ls[:, :used], lt[:, :used]
     stats = [_ladderStatistics(lc[it], ls[it], lt[it], options.sigma0, transportXS[it], multiplySmooth) for it in range(nT)]
     converged = None if options.errorTarget is None else _converged(stats, options.errorTarget)
-    for st in stats:
+    for it, st in enumerate(stats):
         st["converged"] = converged
+        st["negativeSamples"] = negative[it]
     counts, sums, everything = lc.sum(1), ls.sum(1), lt.sum(1)
     for it in range(nT):
         n = counts[it].sum()
@@ -705,6 +741,7 @@ def _tablesAt(job, keepLadders=False):
             tables[it, 1:5] = factors
         else:
             tables[it, 1:5] = means if dilute is None else _scaledTo(dilute, means, overall)
+        _refuseImpossibleBands(means, tables[it, 1:5], counts[it] > 0, E, temperatures[it])
         # Placeholder, unused by OpenMC (nuclide.cpp:963-987). In ACE it is 1.0, a
         # unit factor for LSSF=1 but 1 MeV per collision for LSSF=0 (acefc.f90:5972).
         tables[it, 5] = 1.0e6
@@ -793,6 +830,11 @@ def probabilityTables(region, context, energies, temperatures, *,
         ``(len(energies), 4)``.
     KeyError
         If ``transportXS`` lacks one of the temperatures.
+    NegativeBackgroundError
+        If a negative MF3 background makes a band of a table a partial below zero or
+        a total not above zero (the first one found).
+    RuntimeError
+        If the resonance part of a sample is below zero, a numerical fault of kika.
     """
     from kika.nuclear_data.model import ProbabilityTables, ProbabilityTableStatistics
 
@@ -813,7 +855,8 @@ def probabilityTables(region, context, energies, temperatures, *,
             ladders=np.array([s["ladders"] for s in st]), sigma0=np.asarray(options.sigma0, dtype=float),
             probabilitySigma=stack("probabilitySigma"), factorSigma=stack("factorSigma"),
             contributionSigma=stack("contributionSigma"), shielding=stack("shielding"),
-            shieldingSigma=stack("shieldingSigma"), crossSectionSigma=stack("crossSectionSigma"), errorTarget=options.errorTarget,
+            shieldingSigma=stack("shieldingSigma"), crossSectionSigma=stack("crossSectionSigma"),
+            negativeSamples=stack("negativeSamples"), errorTarget=options.errorTarget,
             converged=None if options.errorTarget is None else np.array([s["converged"] for s in st]),
             shieldingBasis="openmc_transport" if transportXS is not None else "ladder_cross_sections")
         out[t] = ProbabilityTables(energies=energies, table=tables[it], interpolation=2,

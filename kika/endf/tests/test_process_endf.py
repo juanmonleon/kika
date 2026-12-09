@@ -297,6 +297,33 @@ def test_urr_tables_short_of_their_error_stop_the_files(cf252_b81_tape, monkeypa
         assert error.value.category == "urr-target-not-reached"
 
 
+def test_urr_bands_a_negative_background_makes_impossible_stop_the_files(cf252_b81_tape, monkeypatch, tmp_path):
+    from kika.hdf5 import processing as hp
+    from kika.processing.resonances.probability_tables import NegativeBackgroundError
+
+    def impossible(*args, **kwargs):
+        raise NegativeBackgroundError("The capture band of the probability table at 1e+04 eV, 293.6 K is -0.01")
+
+    monkeypatch.setattr(hp, "urrTablesOf", impossible)
+    result = process_endf(cf252_b81_tape, ProcessingPlan(temperatures=(293.6,)))
+    urr = result.stage("urr")
+    assert urr.status == "rejected" and urr.category == "urr-negative-background"
+    assert "capture band" in urr.summary
+    with pytest.raises(staged.ProcessingOutputError) as error:
+        result.write_ace(tmp_path)
+    assert error.value.category == "urr-negative-background"
+
+
+def test_the_report_warns_of_samples_a_negative_background_takes_below_zero():
+    from kika.endf.processing_report import WARN, PASS, _urr_background_check
+
+    point = dict(energy_eV=4.0e4, drawn=640000, total=0, elastic=0, fission=0, capture=3200)
+    check = _urr_background_check({"details": {"negative_samples": {293.6: [point]}}}, "urr")
+    assert check["status"] == WARN and "0.5 %" in check["result"]
+    assert len(check["items"]) == 1 and check["items"][0].startswith("293.6 K") and "3,200 capture" in check["items"][0]
+    assert _urr_background_check({"details": {}}, "urr")["status"] == PASS
+
+
 def test_urr_tables_without_broadening(cf252_b81_tape, few_ladders):
     result = process_endf(cf252_b81_tape, ProcessingPlan(temperatures=(293.6,), broaden=False))
     broaden = result.stage("broaden")

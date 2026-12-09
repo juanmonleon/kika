@@ -26,7 +26,8 @@ is nothing to show. The later stages raise only when a worker process dies
 not admit is ``rejected`` with a category of
 :data:`PROCESSING_REJECTION_CATEGORIES`, one that does not apply is
 ``skipped``, and every earlier result is kept. URR tables that miss their
-statistical error reject the stage (``urr-target-not-reached``) and stop
+statistical error (``urr-target-not-reached``), or that a negative MF3
+background makes impossible (``urr-negative-background``), reject the stage and stop
 :meth:`EndfProcessing.write_pendf`, ``write_ace`` and ``write_hdf5``: no file
 of the material goes out without them.
 
@@ -110,6 +111,10 @@ PROCESSING_REJECTION_CATEGORIES = {
     "urr-target-not-reached":
         "The probability tables did not reach their statistical error with the most ladders kika "
         "draws, so no PENDF, ACE or HDF5 file is written for this material.",
+    "urr-negative-background":
+        "A negative smooth background in the evaluation's MF3 makes a band of the probability tables "
+        "impossible (a partial cross section below zero or a total not above zero), so no PENDF, ACE "
+        "or HDF5 file is written for this material.",
     # heating (skipped / rejected)
     "heating-unsupported":
         "The evaluation lacks data the heating needs (a fission without MF1/458).",
@@ -287,8 +292,11 @@ class StageReport:
       ``n_points`` (``{T: union-grid points}``), ``engine_category`` and
       ``error`` when rejected.
     - ``urr``: ``temperatures``, ``n_energies``, ``bins``, ``ladders``,
-      ``range_eV``, ``ladders_drawn`` (``min``, ``median``, ``max``), ``error``
-      when rejected.
+      ``range_eV``, ``ladders_drawn`` (``min``, ``median``, ``max``),
+      ``negative_samples`` (``{T: [{energy_eV, drawn, total, elastic, fission,
+      capture}]}``: of the ``drawn`` ladder samples, those a negative MF3
+      background takes below zero, total at or below; only energies with some),
+      ``error`` when rejected.
     - ``heating``: ``temperatures`` (0 K included), ``mts``, ``local``,
       ``n_points``, ``notes``, ``error`` when rejected.
     - ``write`` (one stage per file written): ``format`` (``pendf``, ``hdf5``,
@@ -834,9 +842,9 @@ class EndfProcessing:
         return out
 
     def _refuse_without_urr_tables(self):
-        """The files that carry URR tables are not written when the tables missed their error."""
+        """The files that carry URR tables are not written when the tables missed their error or are impossible."""
         urr = next((s for s in self.stages if s.stage == "urr"), None)
-        if urr is not None and urr.category == "urr-target-not-reached":
+        if urr is not None and urr.category in ("urr-target-not-reached", "urr-negative-background"):
             raise ProcessingOutputError(urr.category, urr.summary)
 
     def _full_suite(self, progress=None, category="hdf5-failed"):
@@ -1926,7 +1934,7 @@ def _urr(rec, plan, unresolved, report, work=None, broadened=None):
                            summary=PROCESSING_REJECTION_CATEGORIES["urr-no-temperature"]), {}
     from kika.hdf5.processing import urrTablesOf, urrTransportXS
     from kika.processing.resonances import UnsupportedResonanceError
-    from kika.processing.resonances.probability_tables import ProbabilityTableOptions
+    from kika.processing.resonances.probability_tables import NegativeBackgroundError, ProbabilityTableOptions
     t0 = time.perf_counter()
     report("urr", None)
     options = ProbabilityTableOptions(bins=plan.urr_bins)
@@ -1940,7 +1948,8 @@ def _urr(rec, plan, unresolved, report, work=None, broadened=None):
                              transportXS=urrTransportXS(work, broadened, plan.temperatures))
     except Exception as error:
         _raise_run_fault(error)
-        category = "urr-unsupported" if isinstance(error, UnsupportedResonanceError) else "urr-failed"
+        category = ("urr-unsupported" if isinstance(error, UnsupportedResonanceError)
+                    else "urr-negative-background" if isinstance(error, NegativeBackgroundError) else "urr-failed")
         details["error"] = "".join(traceback.format_exception_only(type(error), error)).strip()
         return StageReport("urr", "rejected", time.perf_counter() - t0, category,
                            f"{PROCESSING_REJECTION_CATEGORIES[category]} ({error})", details), {}
@@ -1962,12 +1971,34 @@ def _urr(rec, plan, unresolved, report, work=None, broadened=None):
     lo, hi = unresolved["range_eV"]
     stopping = (f", drawn until the tables' statistical error reaches {options.errorTarget:.1%}"
                 if options.errorTarget else "")
+    negative = _negative_samples(tables, options.samples)
+    if negative:
+        details["negative_samples"] = negative
+        n = sum(p[k] for points in negative.values() for p in points for k in ("elastic", "fission", "capture"))
+        stopping += (f"; a negative MF3 background takes {n} sampled partial cross sections below zero, "
+                     "used as the evaluation states them (no band is negative)")
     return StageReport("urr", "done", time.perf_counter() - t0, None,
                        f"{plan.urr_bins} bands x {ne} energies ({lo:g}-{hi:g} eV) at "
                        f"{', '.join(f'{T:g}' for T in plan.temperatures)} K; "
                        f"{int(drawn.min())}-{int(drawn.max())} ladders per energy "
                        f"(median {np.median(drawn):g}){stopping}",
                        details), dict(tables)
+
+
+def _negative_samples(tables, samples):
+    """Per temperature, the energies where a negative MF3 background took ladder samples below zero."""
+    out = {}
+    for T, table in tables.items():
+        st = table.statistics
+        if st.negativeSamples is None:
+            continue
+        points = [dict(energy_eV=float(e), drawn=int(lad) * samples, total=int(n[0]), elastic=int(n[1]),
+                       fission=int(n[2]), capture=int(n[3]))
+                  for e, n, lad in zip(table.energies, np.asarray(st.negativeSamples),
+                                       np.atleast_1d(st.ladders)) if n.any()]
+        if points:
+            out[float(T)] = points
+    return out
 
 
 def dosimetry_ace(path, directory, *, extension: str | None = None, xsdir: bool = True,
