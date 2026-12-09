@@ -314,6 +314,22 @@ def test_urr_bands_a_negative_background_makes_impossible_stop_the_files(cf252_b
     assert error.value.category == "urr-negative-background"
 
 
+def test_a_negative_resonance_part_stops_the_files(cf252_b81_tape, monkeypatch, tmp_path):
+    from kika.hdf5 import processing as hp
+    from kika.processing.resonances.probability_tables import NegativeResonanceError
+
+    def fault(*args, **kwargs):
+        raise NegativeResonanceError("The resonance capture cross section of a ladder sample is -1 b")
+
+    monkeypatch.setattr(hp, "urrTablesOf", fault)
+    result = process_endf(cf252_b81_tape, ProcessingPlan(temperatures=(293.6,)))
+    assert result.stage("urr").category == "urr-negative-resonance"
+    for write in (result.write_pendf, result.write_ace, result.write_hdf5):
+        with pytest.raises(staged.ProcessingOutputError) as error:
+            write(tmp_path / "out")
+        assert error.value.category == "urr-negative-resonance"
+
+
 def test_the_report_warns_of_samples_a_negative_background_takes_below_zero():
     from kika.endf.processing_report import WARN, PASS, _urr_background_check
 

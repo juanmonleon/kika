@@ -594,7 +594,8 @@ is not finite, and GOE eigenvalues that do not converge raise `RuntimeError`. A
 when it is built. A table with a populated band whose partial is below zero, or whose
 total is not above zero, is refused with `NegativeBackgroundError` (a `ValueError`),
 naming the band, the energy, the temperature and the MF 3 background; a sample whose
-resonance part is below zero raises `RuntimeError`, a fault of kika.
+resonance part is below zero raises `NegativeResonanceError` (a `RuntimeError`), a fault
+of kika.
 
 Known limits of the method:
 
@@ -617,10 +618,11 @@ temperatures is `skipped` (`urr-no-temperature`), parameters the method does not
 give `rejected` (`urr-unsupported`), tables whose statistical error misses the target
 within the cap give `rejected` (`urr-target-not-reached`, the energies in
 `details["missed_eV"]`), tables a negative MF 3 background makes impossible give
-`rejected` (`urr-negative-background`, also where the target is missed), and any other
-error `rejected` (`urr-failed`); every earlier
-result is kept, and after `urr-target-not-reached` or `urr-negative-background`
-`write_pendf`, `write_ace` and `write_hdf5` raise `ProcessingOutputError`. {py:func}`kika.hdf5.processing.processSuite` raises `HDF5FormatError` when the
+`rejected` (`urr-negative-background`, also where the target is missed), a resonance part
+below zero `rejected` (`urr-negative-resonance`), and any other error `rejected`
+(`urr-failed`); every earlier result is kept, and after `urr-target-not-reached`,
+`urr-negative-background` or `urr-negative-resonance` `write_pendf`, `write_ace` and
+`write_hdf5` raise `ProcessingOutputError`. {py:func}`kika.hdf5.processing.processSuite` raises `HDF5FormatError` when the
 tables name an inelastic competitor of which the evaluation has no level, and
 `ValueError` when tables passed in miss a requested temperature. The GNDS output of
 {py:class}`kika.endf.EndfProcessing` omits the tables (GNDS 2.0, the schema kika writes,
@@ -699,7 +701,9 @@ except those on a whole evaluation, which need the ENDF/B-VIII.1 Cf-252 tape and
   resonance part below zero raises (`::test_a_negative_resonance_part_is_a_fault_of_kika`).
   In `process_endf` the refusal rejects the stage as `urr-negative-background` and
   `write_ace` raises (the same guard stops `write_pendf` and `write_hdf5`)
-  (`kika/endf/tests/test_process_endf.py::test_urr_bands_a_negative_background_makes_impossible_stop_the_files`),
+  (`kika/endf/tests/test_process_endf.py::test_urr_bands_a_negative_background_makes_impossible_stop_the_files`);
+  a resonance part below zero rejects it as `urr-negative-resonance` and all three writers
+  raise (`::test_a_negative_resonance_part_stops_the_files`);
   and the report warns of the counted samples
   (`::test_the_report_warns_of_samples_a_negative_background_takes_below_zero`).
 - **LSSF=0 scaling** (`kika/processing/tests/test_probability_lssf.py`). The tables

@@ -310,7 +310,7 @@ def test_a_negative_resonance_part_is_a_fault_of_kika(monkeypatch):
         return np.vstack([np.full(len(es), -1.0e3), np.zeros(len(es)), np.zeros(len(es))])
 
     monkeypatch.setattr(pt, "_farField", below)
-    with pytest.raises(RuntimeError, match="numerical fault of kika"):
+    with pytest.raises(pt.NegativeResonanceError, match="numerical fault of kika"):
         pt._tablesAt(_job(ladders=2, errorTarget=None))
 
 

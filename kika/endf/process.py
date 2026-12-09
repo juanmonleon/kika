@@ -26,8 +26,9 @@ is nothing to show. The later stages raise only when a worker process dies
 not admit is ``rejected`` with a category of
 :data:`PROCESSING_REJECTION_CATEGORIES`, one that does not apply is
 ``skipped``, and every earlier result is kept. URR tables that miss their
-statistical error (``urr-target-not-reached``), or that a negative MF3
-background makes impossible (``urr-negative-background``), reject the stage and stop
+statistical error (``urr-target-not-reached``), that a negative MF3
+background makes impossible (``urr-negative-background``), or whose resonance part
+goes below zero (``urr-negative-resonance``) reject the stage and stop
 :meth:`EndfProcessing.write_pendf`, ``write_ace`` and ``write_hdf5``: no file
 of the material goes out without them.
 
@@ -111,6 +112,9 @@ PROCESSING_REJECTION_CATEGORIES = {
     "urr-target-not-reached":
         "The probability tables did not reach their statistical error with the most ladders kika "
         "draws, so no PENDF, ACE or HDF5 file is written for this material.",
+    "urr-negative-resonance":
+        "A resonance part of the probability tables went below zero, a numerical fault of kika, so no "
+        "PENDF, ACE or HDF5 file is written for this material.",
     "urr-negative-background":
         "A negative smooth background in the evaluation's MF3 makes a band of the probability tables "
         "impossible (a partial cross section below zero or a total not above zero), so no PENDF, ACE "
@@ -844,7 +848,8 @@ class EndfProcessing:
     def _refuse_without_urr_tables(self):
         """The files that carry URR tables are not written when the tables missed their error or are impossible."""
         urr = next((s for s in self.stages if s.stage == "urr"), None)
-        if urr is not None and urr.category in ("urr-target-not-reached", "urr-negative-background"):
+        if urr is not None and urr.category in ("urr-target-not-reached", "urr-negative-background",
+                                                "urr-negative-resonance"):
             raise ProcessingOutputError(urr.category, urr.summary)
 
     def _full_suite(self, progress=None, category="hdf5-failed"):
@@ -1934,7 +1939,8 @@ def _urr(rec, plan, unresolved, report, work=None, broadened=None):
                            summary=PROCESSING_REJECTION_CATEGORIES["urr-no-temperature"]), {}
     from kika.hdf5.processing import urrTablesOf, urrTransportXS
     from kika.processing.resonances import UnsupportedResonanceError
-    from kika.processing.resonances.probability_tables import NegativeBackgroundError, ProbabilityTableOptions
+    from kika.processing.resonances.probability_tables import (NegativeBackgroundError, NegativeResonanceError,
+                                                               ProbabilityTableOptions)
     t0 = time.perf_counter()
     report("urr", None)
     options = ProbabilityTableOptions(bins=plan.urr_bins)
@@ -1949,7 +1955,8 @@ def _urr(rec, plan, unresolved, report, work=None, broadened=None):
     except Exception as error:
         _raise_run_fault(error)
         category = ("urr-unsupported" if isinstance(error, UnsupportedResonanceError)
-                    else "urr-negative-background" if isinstance(error, NegativeBackgroundError) else "urr-failed")
+                    else "urr-negative-background" if isinstance(error, NegativeBackgroundError)
+                    else "urr-negative-resonance" if isinstance(error, NegativeResonanceError) else "urr-failed")
         details["error"] = "".join(traceback.format_exception_only(type(error), error)).strip()
         return StageReport("urr", "rejected", time.perf_counter() - t0, category,
                            f"{PROCESSING_REJECTION_CATEGORIES[category]} ({error})", details), {}

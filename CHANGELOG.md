@@ -54,7 +54,9 @@
   `details["negative_samples"]`), and the processing report warns of them: ENDF/B-VIII.1 Cd-111
   and Mo-95 and JEFF-4.0 Au-197 and Cm-250 are written with some. Of those, only Mo-95 and
   Cm-250 had elastic samples under the floor; their factors move by at most 2.5e-5. A resonance
-  part below zero, which the sums cannot give, raises `RuntimeError` as a fault of kika.
+  part below zero, which the sums cannot give, raises the new `NegativeResonanceError` as a
+  fault of kika, and `process_endf` rejects the stage as `urr-negative-resonance`, again with
+  no file of the material.
 - Probability tables: beyond its reach (eight times PURR's) each resonance now adds its 0 K
   Lorentzian, summed in closed form over the whole ring of levels and all its images; the reach
   cut those tails, a fixed share of each line, in the elastic, capture and fission. The

@@ -101,7 +101,7 @@ from typing import Dict, Optional, Sequence, Tuple
 
 import numpy as np
 
-__all__ = ["NegativeBackgroundError", "ProbabilityTableOptions", "probabilityTables", "competitionFlags", "bandBounds"]
+__all__ = ["NegativeBackgroundError", "NegativeResonanceError", "ProbabilityTableOptions", "probabilityTables", "competitionFlags", "bandBounds"]
 
 #: Eight times PURR's constants (``purr.f90``): resonances per ladder and resonances
 #: kept clear of each end, which set the sampled span, and the reach of a resonance in
@@ -130,6 +130,11 @@ RING_LEVELS = GOE_BLOCK
 class NegativeBackgroundError(ValueError):
     """A written band is impossible (a partial below zero, a total not above
     zero) because a smooth MF3 background is negative there."""
+
+
+class NegativeResonanceError(RuntimeError):
+    """The resonance part of a sample is below zero: a numerical fault of kika,
+    since the resonance sums cannot give it."""
 
 
 @dataclass(frozen=True)
@@ -590,12 +595,12 @@ def _farField(es, er, gt, coefficients, period, native=None):
     return out
 
 
-_BACKGROUNDS = ("MF3 backgrounds", "MF3 MT2 background", "MF3 MT18 background", "MF3 MT102 background")
+_BACKGROUNDS = ("MF3 backgrounds, competition included, add up to", "MF3 MT2 background is",
+                "MF3 MT18 background is", "MF3 MT102 background is")
 
 
 def _refuseImpossibleBands(means, written, live, E, T):
-    """Raise :class:`NegativeBackgroundError` on a populated band whose cross
-    section or written value is a partial below zero or a total not above zero."""
+    """Raise :class:`NegativeBackgroundError` on a populated band of a partial below zero or a total not above zero."""
     for row, name in enumerate(("total", "elastic", "fission", "capture")):
         for values in (means[row, live], written[row, live]):
             bad = values <= 0 if row == 0 else values < 0
@@ -603,7 +608,7 @@ def _refuseImpossibleBands(means, written, live, E, T):
                 raise NegativeBackgroundError(
                     f"The {name} band of the probability table at {E:g} eV, {T:g} K is "
                     f"{values[bad].min():.4g} ({'not positive' if row == 0 else 'negative'}): "
-                    f"the {_BACKGROUNDS[row]} of the evaluation is below zero there")
+                    f"the evaluation's {_BACKGROUNDS[row]} below zero there")
 
 
 def _tablesAt(job, keepLadders=False):
@@ -687,7 +692,7 @@ def _tablesAt(job, keepLadders=False):
             resonant = dict(elastic=potential + el[it], fission=fi[it], capture=ca[it])
             for name, values in resonant.items():
                 if np.any(values < 0):
-                    raise RuntimeError(f"The resonance {name} cross section of a ladder sample is "
+                    raise NegativeResonanceError(f"The resonance {name} cross section of a ladder sample is "
                                        f"{values.min():.4g} b at {E:g} eV, {temperatures[it]:g} K, which the "
                                        "resonance sums cannot give: a numerical fault of kika")
             # The MF3 backgrounds are added with their sign, as the evaluation states them.
@@ -833,7 +838,7 @@ def probabilityTables(region, context, energies, temperatures, *,
     NegativeBackgroundError
         If a negative MF3 background makes a band of a table a partial below zero or
         a total not above zero (the first one found).
-    RuntimeError
+    NegativeResonanceError
         If the resonance part of a sample is below zero, a numerical fault of kika.
     """
     from kika.nuclear_data.model import ProbabilityTables, ProbabilityTableStatistics
