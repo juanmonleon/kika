@@ -46,8 +46,9 @@
   of a partial below zero, or of the total not above zero, is refused with the new
   `NegativeBackgroundError`; `process_endf` then rejects the `urr` stage as
   `urr-negative-background` and writes no PENDF, ACE or HDF5 file of the material. Of the 196
-  LSSF=0 ranges of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, this refuses Na-22, Nd-144, Ar-36 and
-  Cd-106 of ENDF/B-VIII.1, whose negative MF3 backgrounds gave bands down to -4.9 b (Na-22
+  LSSF=0 ranges of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, the eight with samples below zero in a
+  count with 16 ladders were run with the production stopping rule: this refuses Na-22,
+  Nd-144, Ar-36 and Cd-106 of ENDF/B-VIII.1, whose negative MF3 backgrounds gave bands down to -4.9 b (Na-22
   elastic at 15 keV); those tables used to be written. The samples a negative background takes
   below zero are counted (`ProbabilityTableStatistics.negativeSamples`, the stage's
   `details["negative_samples"]`), and the processing report warns of them: ENDF/B-VIII.1 Cd-111
@@ -57,14 +58,16 @@
 - Probability tables: beyond its reach (eight times PURR's) each resonance now adds its 0 K
   Lorentzian, summed in closed form over the whole ring of levels and all its images; the reach
   cut those tails, a fixed share of each line, in the elastic, capture and fission. The
-  self-shielding factors move up: by more than 5e-3 in 4 of the 1163 ENDF/B-VIII.1, JEFF-4.0
+  self-shielding factors move, mostly up (16 ladders, 293.6 K, against the cut tables with
+  the floor): by more than 5e-3 in 4 of the 1163 ENDF/B-VIII.1, JEFF-4.0
   and JENDL-5 tapes at their energy of largest neutron width over spacing (JEFF-4.0 Sm-146
   +1.07e-2) and in 9 at either end of the range (JEFF-4.0 Co-62m +1.83e-2 at 1.64 keV,
-  Gd-161 +1.25e-2 at 25 eV), by more than 1e-3 in 242 at either end. Against a reach sixteen
-  times longer they agree within 1.8e-4 (1.0 sigma), and halving the reach or making it four
-  times longer moves them by at most 4.5e-7. The resonance part of a sample no longer goes
+  Gd-161 +1.25e-2 at 25 eV; JEFF-4.0 Ni-66 -5.3e-3 at 10 keV), by more than 1e-3 in 242 at
+  either end. Against a reach sixteen times longer they agree within 2.5e-4 (1.0 sigma), and
+  halving the reach or making it four times longer moves them by at most 4.5e-7 in the three
+  cases measured. The resonance part of a sample no longer goes
   below zero (the smallest is 1.3e-6 b), so the 1e-6 b elastic floor acts only through a
-  negative MF3 background. A table takes 1.65 times as long (median over 675 tapes, at most
+  negative MF3 background. The tails cost a factor 1.65 in CPU time (median over 675 tapes, at most
   1.96).
 - PENDF MF2/MT153: the LIST record states the LSSF of its tables (0 when the bands hold
   cross-sections, 1 when they hold factors). It was always 1, so a reader such as ACER would

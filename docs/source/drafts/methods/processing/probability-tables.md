@@ -210,15 +210,17 @@ Doppler width no longer shapes the line, each resonance adds its 0 K Lorentzian.
 is summed over every resonance of the ring and all its images in closed form,
 
 $$
-\sum_{n}\frac{i\Gamma_r/2}{E - E_r - n\Lambda + i\Gamma_r/2}
-= \frac{i\Gamma_r}{2}\,\frac{\pi}{\Lambda}\cot\!\Big(\frac{\pi}{\Lambda}\big(E - E_r + \tfrac{i}{2}\Gamma_r\big)\Big) ,
+\sum_{j}\frac{i\Gamma_r/2}{\varepsilon - E_r - j\Lambda + i\Gamma_r/2}
+= \frac{i\Gamma_r}{2}\,\frac{\pi}{\Lambda}\cot\!\Big(\frac{\pi}{\Lambda}\big(\varepsilon - E_r + \tfrac{i}{2}\Gamma_r\big)\Big) ,
 $$ (eq-probability-tables-far)
 
 whose real and imaginary parts are the 0 K $\psi$ and $\chi$, taken with each resonance's
 elastic, capture and fission coefficients, less the 0 K
 Lorentzians of the images already broadened within reach. With every term summed, at
-$T = 0$, this is the multilevel elastic of the ring (below $10^{-11}$ relative,
-`test_the_multilevel_elastic_of_a_ring_is_its_periodic_amplitude_squared`). The sample's
+$T = 0$, this is the multilevel elastic of the ring: its coefficients give the periodic
+amplitude squared to below $10^{-11}$ relative
+(`test_the_multilevel_elastic_of_a_ring_is_its_periodic_amplitude_squared`; the test checks
+the coefficients, not the assembly of broadened terms and tails). The sample's
 cross-sections are then
 
 $$
@@ -229,8 +231,9 @@ $$
 $$ (eq-probability-tables-sample)
 
 with $\sigma^\text{bg}_{\text{MT}}$ the smooth backgrounds below and $\sigma^\text{bg}_c$
-the competition, each added with its sign. The resonance part of each partial cannot be
-negative, and a sample where it is raises an error; a negative MF 3 background can take a
+the competition, each added with its sign. The resonance part of each partial is not
+negative in any evaluation measured (*Conventions and choices*), and a sample where it is
+raises an error; a negative MF 3 background can take a
 sample below zero, and such samples are counted and used as they are (*Conventions and
 choices*). All temperatures use the same ladders and the same sample energies, so
 the tables of different temperatures are correlated as PURR's are.
@@ -385,46 +388,60 @@ to one drawn with $n$ ladders.
   and 10 b 5.4(0.3)e-3 low and Gd-157 capture at 307 eV 3.7(0.2)e-3 low, the order of the
   tables' $5\cdot10^{-3}$ error target, which does not include it. kika's four constants are
   eight times PURR's, and beyond that reach each resonance adds its 0 K Lorentzian
-  ({eq}`eq-probability-tables-far`). With the reach alone, on the rings, the factors were still
-  low where the reach spans few spacings: adding the tails raises them by more than
-  $5\cdot10^{-3}$ in 9 of the 1163 ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 tapes and by more
-  than $10^{-3}$ in 242, at the lowest energy of each range or at its largest
-  $\bar\Gamma_n/D$ (JEFF-4.0 Co-62m at 1.64 keV, $+1.83\cdot10^{-2}$; 16 ladders,
-  293.6 K, no MF 3 background; measured 2026-12-09). Against a reach sixteen times longer
-  and no tail, the tables with the tail agree within $1.8\cdot10^{-4}$ (1.0 sigma; the ten
-  worst of those tapes, 64 ladders), and halving the reach or making it four times longer
-  moves them by at most $4.5\cdot10^{-7}$. A table takes 1.65 times as long as with the
-  reach alone (median over 675 tapes, one temperature; at most 1.96). NJOY keeps
+  ({eq}`eq-probability-tables-far`). Cut at this reach, on the rings, the factors are off
+  where the reach spans few spacings: the tails move them (largest $\lvert\Delta f\rvert$ over
+  the four rows and the $\sigma_0$, mostly capture at 1 b) by more than $5\cdot10^{-3}$ in 9
+  of the 1163 ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 tapes, upward in all but one (JEFF-4.0
+  Ni-66 at 10 keV, $-5.3\cdot10^{-3}$), and by more than $10^{-3}$ in 242, at the lowest
+  energy of each range or at its largest $\bar\Gamma_n/D$ (JEFF-4.0 Co-62m at 1.64 keV,
+  $+1.83\cdot10^{-2}$; 16 ladders, 293.6 K, no MF 3 background, the cut tables with the
+  $10^{-6}$ b floor; measured 2026-12-09). Against a reach sixteen times longer and no tail,
+  the tables with the tail agree within $2.5\cdot10^{-4}$ (1.0 sigma of 64 ladders; eleven
+  energies of the nine tapes with most samples below zero when the tails are cut,
+  293.6 K). Halving the reach or making it four times longer moves them by at most
+  $4.5\cdot10^{-7}$ (JEFF-4.0 Sm-146 at 1.77 keV and Xe-133 at 509 eV, ENDF/B-VIII.1 U-235
+  at 2.25 keV; 32 ladders, 293.6 and 1200 K). The four constants stay eight times PURR's:
+  with the tails the reach only decides where a line stops being broadened, and reaches
+  below half of it are not measured. The tails cost a factor 1.65 in CPU time (median over
+  675 tapes, one energy each, 16 ladders, one temperature; at most 1.96). NJOY keeps
   PURR's reach and FRENDY reaches $2 \times 31.83\max(\Gamma_r, \Delta)$, so kika's factors
   differ from theirs by this bias.
 - **No floor; a negative MF 3 background is used as stated, and an impossible band
-  refuses the table.** The resonance part of each sample cannot be negative: the elastic
-  is the square of one amplitude and capture and fission are sums of positive lines, and
-  with the tails beyond the reach summed none goes below zero (the smallest is
-  $1.3\cdot10^{-6}$ b over every ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 tape, at the lowest
-  energy of its range and at its largest $\bar\Gamma_n/D$; measured 2026-12-09), so a negative one is a fault of kika and raises. With
+  refuses the table.** At 0 K the resonance part of each sample cannot be negative: the
+  elastic is the square of one amplitude and capture and fission are sums of positive
+  lines. With lines broadened within the reach and 0 K tails beyond it this is measured,
+  not guaranteed: no sample goes below zero in any evaluation measured (the smallest is
+  $1.3\cdot10^{-6}$ b over every ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 tape at the lowest
+  energy of its range and at its largest $\bar\Gamma_n/D$, 16 ladders, 293.6 K, no
+  background; none in 88 215 points of the 196 LSSF=0 ranges at every URR energy and five
+  temperatures; measured 2026-12-09), so a negative one is a fault of kika and raises. With
   LSSF=0 a sample adds the smooth MF 3 backgrounds, and some evaluations state negative
   ones (34 of the 196 LSSF=0 ranges somewhere in their range, 33 in the elastic and 6 in
   the capture). kika adds them with their sign and counts the samples they take below
   zero; it refuses a table only where a populated band holds a partial below zero or a
   total not above zero, which a transport code cannot use. PURR and FRENDY floor the
-  elastic at $10^{-6}$ b and FUDGE clips it at zero. With every URR energy at 293.6, 600,
-  900, 1200 and 2500 K and the production stopping rule (measured 2026-12-09), the eight
-  ranges with samples below zero split in two. ENDF/B-VIII.1 Na-22, Nd-144, Ar-36 and
-  Cd-106 have negative bands (down to $-4.9$ b, Na-22 elastic at 15 keV; Ar-36 capture
-  $-3.7\cdot10^{-4}$ b at 46.5 keV at every temperature) and are refused; clipping their
+  elastic at $10^{-6}$ b and FUDGE clips it at zero. Eight LSSF=0 ranges have samples below
+  zero in a count with 16 ladders at every URR energy and five temperatures; the other 26
+  ranges with a negative background have not been run with the production stopping rule.
+  With every URR energy at 293.6, 600, 900, 1200 and 2500 K and that rule (measured
+  2026-12-09), the eight split in two. ENDF/B-VIII.1 Na-22, Nd-144, Ar-36 and Cd-106 have
+  negative bands (down to $-4.9$ b, Na-22 elastic at 15 keV; Ar-36 capture
+  $-3.7\cdot10^{-4}$ b at 46.5 keV at every temperature), which kika refuses; clipping their
   samples at zero would move the capture factors of Ar-36 and Cd-106 by 3 % to 4 %, and
-  without it Na-22 and Nd-144 miss the error target at most energies. ENDF/B-VIII.1 Cd-111 and Mo-95 and JEFF-4.0 Au-197 and
+  without it Na-22 and Nd-144 miss the error target at 60 of 65 and 85 of 105 points
+  (energy, temperature). ENDF/B-VIII.1 Cd-111 and Mo-95 and JEFF-4.0 Au-197 and
   Cm-250 have none and are written as the evaluation states them; clipping at zero would
   move their factors by at most $7.0\cdot10^{-4}$ (Cd-111 capture at 40 keV). A sample
   whose total is not above zero inside a positive band (83 in Mo-95, whose lowest total
-  band is 0.90 b) does not enter the factors, which are computed from the bands.
+  band is 0.90 b) is averaged into its band; the factors weight the band means, so no
+  weight is taken at a total that is not positive.
 - **LSSF=0 tables are scaled to the exact dilute average.** A table that holds cross-sections
   passes its mean to the transport code as the dilute cross-section. kika scales each partial
   row to the dilute average of {doc}`unresolved-resonances` at that energy plus its MF 3
   background, and moves each band's total by what its partials moved, so the bands still sum.
-  Unscaled, the mean is the ladders' sample mean, which the reach bias and the ladder noise put
-  $-2.1$ % to $+2.3$ % off at single energies (ENDF/B-VIII.1 and JEFF-4.0, LSSF=0 materials).
+  Unscaled, the mean is the ladders' sample mean, which the ladder noise and the reach cut put
+  $-2.1$ % to $+2.3$ % off at single energies (ENDF/B-VIII.1 and JEFF-4.0, LSSF=0 materials;
+  measured 2026-12-07, before the tails were summed).
   NJOY and FRENDY scale to their own averages too ({eq}`eq-probability-tables-scaling`).
   The self-shielding factors move only through the total's weight, by at most
   $7\cdot10^{-4}$.
@@ -588,7 +605,8 @@ Known limits of the method:
 - Capture and fission are single-level; the elastic interferes within a sector but not
   between sectors, and the competitive width is never a cross-section of its own.
 - Beyond its reach a resonance adds its 0 K Lorentzian, not its broadened line; changing
-  the reach by a factor 0.5 or 4 moves the factors by at most $4.5\cdot10^{-7}$ (above).
+  the reach by a factor 0.5 or 4 moves the factors by at most $4.5\cdot10^{-7}$ in the
+  three cases measured (above); shorter reaches are not measured.
 - Interference with the resolved range is not represented.
 - The statistics are attached to the tables in memory; no file format kika writes
   carries them.
@@ -628,9 +646,10 @@ except those on a whole evaluation, which need the ENDF/B-VIII.1 Cf-252 tape and
   `::test_the_span_is_purrs_ladder_less_its_margins`); a ring adds every image of its
   levels within reach, against a direct sum over the images to $10^{-12}$
   (`::test_a_ring_adds_every_image_of_its_levels_within_reach`); the tail
-  {eq}`eq-probability-tables-far` against a direct sum over every level of a ring of 512 and
-  its images, in NumPy and in C, to $10^{-12}$ of the largest value, samples next to levels
-  included, and the 0 K Lorentzians taken off within reach the same in NumPy and in C to
+  {eq}`eq-probability-tables-far`, in NumPy and in C, against the cotangent evaluated in
+  complex arithmetic for every level of a ring of 512, to $10^{-12}$ of the smallest row
+  maximum, samples next to levels included (a direct sum over images to 40 digits agrees
+  to $6\cdot10^{-15}$ relative, outside this repository), and the 0 K Lorentzians taken off within reach the same in NumPy and in C to
   $10^{-13}$ (`::test_the_far_field_is_the_cot_sum_of_every_level_and_image`).
 - **Multilevel elastic.** The interference of a ring against its cotangent sum
   {eq}`eq-probability-tables-interference`, also for two resonances $10^{-7}$ eV apart, to
@@ -671,14 +690,15 @@ except those on a whole evaluation, which need the ENDF/B-VIII.1 Cf-252 tape and
   the transport columns take the leaf reactions and build the competing sum
   (`::test_transport_columns_take_leaves_and_build_the_competing_sum`); the report line
   names only reactions with an average (`::test_report_line_names_only_reactions_with_an_average`).
-- **Negative backgrounds.** A capture background of $-0.02$ b moves the capture of every
-  sample by it, to $10^{-6}$ relative (float32 while the band bounds are drawn), and the
-  samples below zero are counted
-  (`::test_a_negative_background_is_added_with_its_sign_and_counted`); $-0.05$ b makes the
-  lowest capture band negative and refuses the table
-  (`::test_a_background_that_makes_a_band_negative_refuses_the_table`); a resonance part
-  below zero raises (`::test_a_negative_resonance_part_is_a_fault_of_kika`). In
-  `process_endf` such a refusal stops the files
+- **Negative backgrounds.** A capture background of $-0.02$ b moves the summed capture of
+  all samples by $-0.02$ b times their number, to $10^{-6}$ relative (float32 while the band
+  bounds are drawn), so nothing is clipped, and some capture samples, and no other, are
+  counted below zero (`::test_a_negative_background_is_added_with_its_sign_and_counted`);
+  $-0.05$ b makes a capture band negative and refuses the table, naming the MF 3 MT 102
+  background (`::test_a_background_that_makes_a_band_negative_refuses_the_table`); a
+  resonance part below zero raises (`::test_a_negative_resonance_part_is_a_fault_of_kika`).
+  In `process_endf` the refusal rejects the stage as `urr-negative-background` and
+  `write_ace` raises (the same guard stops `write_pendf` and `write_hdf5`)
   (`kika/endf/tests/test_process_endf.py::test_urr_bands_a_negative_background_makes_impossible_stop_the_files`),
   and the report warns of the counted samples
   (`::test_the_report_warns_of_samples_a_negative_background_takes_below_zero`).
