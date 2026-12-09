@@ -431,6 +431,24 @@ def test_a_step_at_the_domains_last_energy_stays_one_ulp_wide():
     assert staged._steps_at_one_energy(inner)[4] == np.nextafter(top, 0)
 
 
+def test_mt153_states_the_lssf_of_its_tables(tmp_path):
+    import types
+
+    def card(text, mf, mt, seq):
+        return f"{text:<66}{9999:>4}{mf:>2}{mt:>3}{seq:>5}"
+
+    for multiply, lssf in ((True, 1), (False, 0)):
+        table = types.SimpleNamespace(
+            bands=2, energies=np.array([1.0e3]), inelastic=-1, absorption=-1, interpolation=2,
+            multiplySmooth=multiply,
+            row=lambda name: np.array([[0.5, 1.0]]) if name == "cdf" else np.array([[2.0, 3.0]]))
+        path = tmp_path / f"lssf{lssf}.pendf"
+        path.write_text("".join(c + "\n" for c in (card("", 1, 451, 1), card("", 2, 151, 1), card("", 2, 0, 99999))))
+        staged._insert_mt153(path, table, 293.6, za=26058.0, awr=57.4)
+        mt153 = [l for l in path.read_text().splitlines() if l[70:72] == " 2" and l[72:75] == "153"]
+        assert int(mt153[1][22:33]) == lssf
+
+
 def test_pendf_carries_mt153_at_each_temperature(cf252_b81_tape, tmp_path, few_ladders):
     result = process_endf(cf252_b81_tape, ProcessingPlan(temperatures=(293.6, 600.0)))
     path = result.write_pendf(tmp_path / "cf252.pendf", temperatures=[293.6, 600.0])

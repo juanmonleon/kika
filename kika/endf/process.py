@@ -1538,7 +1538,8 @@ def _add_heated(suite, label, T, tables, source, ownPoints=False):
 def _mt153_values(table, T):
     """PURR's MF2/MT153 numbers for one temperature: the HEAD and LIST fields
     and the body, per energy E, then each band's probability (not cumulative),
-    total, elastic, fission, capture factors and a zero heating row."""
+    total, elastic, fission and capture rows (factors with LSSF=1, cross
+    sections with LSSF=0) and a zero heating row."""
     from kika.processing.resonances.probability_tables import sigfig
     cdf = table.row("cdf")
     probability = np.diff(np.concatenate([np.zeros((cdf.shape[0], 1)), cdf], axis=1), axis=1)
@@ -1568,7 +1569,8 @@ def _insert_mt153(path, table, T, *, za, awr):
         return f"{int(n):>11}"
     new = [record([float(za), float(awr), integer(table.inelastic), integer(table.absorption),
                    integer(table.interpolation), integer(nbin)], 1),
-           record([float(T), 0.0, integer(1), integer(0), integer(len(body)), integer(nunr)], 2)]
+           record([float(T), 0.0, integer(1 if table.multiplySmooth else 0), integer(0),
+                   integer(len(body)), integer(nunr)], 2)]
     for i in range(0, len(body), 6):
         new.append(record([float(v) for v in body[i:i + 6]], len(new) + 1))
     new.append(f"{'':<66}{mat:>4}{2:>2}{0:>3}{99999:>5}")

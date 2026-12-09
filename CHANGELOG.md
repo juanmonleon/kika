@@ -41,6 +41,9 @@
 
 ### Changed results
 
+- PENDF MF2/MT153: the LIST record states the LSSF of its tables (0 when the bands hold
+  cross-sections, 1 when they hold factors). It was always 1, so a reader such as ACER would
+  multiply the LSSF=0 tables of kika's PENDF by the smooth cross-sections.
 - LSSF=0 unresolved ranges: a competitive width that is zero at one node and not at the next
   now opens at the lowest competing threshold of MF3 in the 0 K dilute cross-sections too (zero
   up to it, lin-lin from it), as the probability tables already read it; it opened at the zero
