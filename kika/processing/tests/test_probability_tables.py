@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 
 from kika.processing.resonances.probability_tables import (NAVOID, NERMAX, REACH_WIDTHS, RING_LEVELS,
-                                                           _accumulate, _coefficients, _goeSpacings,
-                                                           _interference, _ladderSpan, _nativeKernel,
+                                                           _accumulate, _coefficients, _farField, _goeSpacings,
+                                                           _interference, _ladderSpan, _nativeKernel, _nearLorentzians,
                                                            _periodicImages, _psiChi, _rings, _widths,
                                                            bandBounds, competitionFlags)
 
@@ -131,6 +131,32 @@ def test_the_multilevel_elastic_of_a_ring_is_its_periodic_amplitude_squared():
     exact = cg * np.abs(1 - np.exp(-2j * seq["phi"]) * (1 + amplitude)) ** 2
     assert elastic == pytest.approx(exact, rel=1e-11, abs=1e-11 * exact.max())
     assert shape.real @ ccap == pytest.approx(4 * cg * (shape.real * (gn * gg / gt ** 2)[None, :]).sum(1), rel=1e-12)
+
+
+
+def test_the_far_field_is_the_cot_sum_of_every_level_and_image():
+    rng = np.random.default_rng(9)
+    period, n = 512.0, 512
+    er = np.sort(rng.uniform(1000.0, 1000.0 + period, n))
+    gt = rng.uniform(0.002, 0.2, n)
+    coefficients = [rng.normal(size=n) for _ in range(4)]
+    near = er[::8] + gt[::8] * rng.normal(scale=0.3, size=n // 8)
+    es = np.sort(np.concatenate([near, rng.uniform(1000.0, 1000.0 + period, 200)]))
+    shape = 0.5j * gt[None, :] * (np.pi / period) / np.tan(np.pi * (es[:, None] - er[None, :] + 0.5j * gt[None, :]) / period)
+    cel, sel, ccap, cfis = coefficients
+    exact = np.array([shape.real @ cel + shape.imag @ sel, shape.real @ ccap, shape.real @ cfis])
+    scale = np.abs(exact).max(axis=1, keepdims=True)
+    assert np.abs(_farField(es, er, gt, coefficients, period) - exact).max() < 1e-12 * scale.min()
+    native = _nativeKernel()
+    if native is None or not hasattr(native, "urr_far_field"):
+        pytest.skip("native URR far field not built")
+    assert np.abs(_farField(es, er, gt, coefficients, period, native) - exact).max() < 1e-12 * scale.min()
+    images = _periodicImages(period, 40.0, er, gt, *coefficients)
+    for delta in (0.0, 0.05):
+        sums = [[np.zeros(len(es)) for _ in range(3)] for _ in range(2)]
+        _nearLorentzians(None, es, *images, delta, *sums[0])
+        _nearLorentzians(native, es, *images, delta, *sums[1])
+        assert np.allclose(sums[0], sums[1], rtol=1e-13, atol=1e-13 * np.abs(sums[0]).max())
 
 
 def test_the_competition_opens_at_the_lowest_competing_threshold():

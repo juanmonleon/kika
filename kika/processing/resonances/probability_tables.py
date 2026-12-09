@@ -35,8 +35,10 @@ kika's spacings are the GOE's, whose neighbours anticorrelate (-0.27 against 0),
 in blocks of :data:`GOE_BLOCK` levels. PURR's ladder has ``nermax = 1000``, ``navoid = 300``,
 ``a = 31.83`` and ``b = 20``; that reach cuts enough of the Lorentzian tails to
 bias the self-shielding factors by up to 5e-3 (ENDF/B-VIII.1 Xe-135 capture at
-190 eV and 10 b), and kika's four are eight times PURR's, which leaves less than
-1e-3 in the materials measured. PURR draws a width from a table of 20 slice means
+190 eV and 10 b). kika's four are eight times PURR's, and beyond its reach each
+level adds its 0 K Lorentzian, summed over the ring and its images in closed form
+(:func:`_farField`), so the reach no longer biases the factors.
+PURR draws a width from a table of 20 slice means
 of the chi-square with nu rounded to an integer, and never samples the capture width;
 kika draws from the chi-square itself with real nu (see the note below), the
 capture width too when its nu is positive. PURR's ladder of a sequence is a line
@@ -52,7 +54,7 @@ the sum of the levels' amplitudes), written level by level in the same psi/chi f
 Doppler broadening stays linear. On a ring they are exact: each level's coefficients carry its
 interference with every other level and image (:func:`_interference`) and with its own images
 (a factor ``y coth y``, ``y = pi Gamma / L``), and the ring adds ``-C g (pi sum Gn / L)^2``.
-The psi/chi terms are still summed only within each level's reach.
+The psi/chi terms are broadened within each level's reach and taken at 0 K beyond it.
 PURR places the band bounds on its first ladder's totals, kika on the first 64
 ladders' (one ladder's bounds move from seed to seed, which the jackknife cannot
 see), with the last bound infinite and a total on a bound in the lower band.
@@ -513,15 +515,9 @@ def _accumulate(native, es, er, gt, cel, sel, ccap, cfis, delta, el, ca, fi):
         native.urr_ladder(len(es), len(er), float(delta), REACH_WIDTHS, REACH_DOPPLER,
                           es, er, gt, cel, sel, ccap, cfis, el, ca, fi)
         return
-    reach = REACH_WIDTHS * gt + np.maximum(REACH_WIDTHS * gt, REACH_DOPPLER * delta)
-    lo = np.searchsorted(es, er - reach, side="left")
-    hi = np.searchsorted(es, er + reach, side="right")
-    counts = hi - lo
-    if counts.sum() == 0:
+    index, owner = _withinReach(es, er, gt, delta)
+    if index is None:
         return
-    owner = np.repeat(np.arange(len(er)), counts)
-    start = np.repeat(lo - np.concatenate([[0], np.cumsum(counts)[:-1]]), counts)
-    index = np.arange(counts.sum()) + start
     x = 2.0 * (es[index] - er[owner]) / gt[owner]
     if delta > 0:
         psi, chi = _psiChi(x, gt[owner] / delta)
@@ -530,6 +526,61 @@ def _accumulate(native, es, er, gt, cel, sel, ccap, cfis, delta, el, ca, fi):
     el += np.bincount(index, cel[owner] * psi + sel[owner] * chi, len(es))
     ca += np.bincount(index, ccap[owner] * psi, len(es))
     fi += np.bincount(index, cfis[owner] * psi, len(es))
+
+
+def _withinReach(es, er, gt, delta):
+    """The (sample, level) pairs within each level's reach, as sample and level indices."""
+    reach = REACH_WIDTHS * gt + np.maximum(REACH_WIDTHS * gt, REACH_DOPPLER * delta)
+    lo = np.searchsorted(es, er - reach, side="left")
+    hi = np.searchsorted(es, er + reach, side="right")
+    counts = hi - lo
+    if counts.sum() == 0:
+        return None, None
+    owner = np.repeat(np.arange(len(er)), counts)
+    start = np.repeat(lo - np.concatenate([[0], np.cumsum(counts)[:-1]]), counts)
+    return np.arange(counts.sum()) + start, owner
+
+
+def _nearLorentzians(native, es, er, gt, cel, sel, ccap, cfis, delta, el, ca, fi):
+    """Subtract the 0 K Lorentzians of the pairs :func:`_accumulate` broadens."""
+    if native is not None and hasattr(native, "urr_near_lorentzians"):
+        native.urr_near_lorentzians(len(es), len(er), float(delta), REACH_WIDTHS, REACH_DOPPLER,
+                                    es, er, gt, cel, sel, ccap, cfis, el, ca, fi)
+        return
+    index, owner = _withinReach(es, er, gt, delta)
+    if index is None:
+        return
+    x = 2.0 * (es[index] - er[owner]) / gt[owner]
+    psi, chi = 1.0 / (1.0 + x * x), x / (1.0 + x * x)
+    el -= np.bincount(index, cel[owner] * psi + sel[owner] * chi, len(es))
+    ca -= np.bincount(index, ccap[owner] * psi, len(es))
+    fi -= np.bincount(index, cfis[owner] * psi, len(es))
+
+
+def _farField(es, er, gt, coefficients, period, native=None):
+    """The ring's 0 K Lorentzians, all levels and images, at ``es``: rows elastic, capture, fission."""
+    cel, sel, ccap, cfis = (np.ascontiguousarray(v, dtype=float) for v in coefficients)
+    out = np.zeros((3, len(es)))
+    x, r = np.ascontiguousarray(es - es[0]), np.ascontiguousarray(er - es[0], dtype=float)
+    gt = np.ascontiguousarray(gt, dtype=float)
+    if native is not None and hasattr(native, "urr_far_field"):
+        native.urr_far_field(len(es), len(er), float(period), x, r, gt, cel, sel, ccap, cfis, out[0], out[1], out[2])
+        return out
+    # -(Γ/2)(π/L)(w+1)/(w-1), w = exp(2πi(e-E)/L - πΓ/L); w - 1 and |w|² - 1 from w itself would cancel.
+    a = -np.pi * gt / period
+    psiScale = -0.5 * gt * np.pi / period * np.expm1(2.0 * a)
+    for start in range(0, len(es), 2048):
+        part = slice(start, start + 2048)
+        phase = 2.0 * np.pi / period * (x[part, None] - r[None, :])
+        half = np.sin(0.5 * phase)
+        wi = np.exp(a) * np.sin(phase)
+        dr = np.expm1(a) * np.cos(phase) - 2.0 * half * half
+        d = dr * dr + wi * wi
+        psi, chi = psiScale / d, (gt * np.pi / period) * wi / d
+        out[0, part] = psi @ cel + chi @ sel
+        out[1, part] = psi @ ccap
+        out[2, part] = psi @ cfis
+    return out
 
 
 def _tablesAt(job, keepLadders=False):
@@ -597,8 +648,14 @@ def _tablesAt(job, keepLadders=False):
                 *coefficients, constant = _coefficients(s, er, gn, gg, gf, gt, period, native)
                 reach = REACH_WIDTHS * gt.max() + max(REACH_WIDTHS * gt.max(), REACH_DOPPLER * max(dopplers))
                 images = _periodicImages(period, reach, er, gt, *coefficients)
+                # Beyond each level's reach its tail is the 0 K Lorentzian, summed over the whole ring in closed form.
+                far = _farField(es[lo:hi], er, gt, coefficients, period, native)
                 for it, delta in enumerate(dopplers):
                     _accumulate(native, es[lo:hi], *images, delta, el[it, lo:hi], ca[it, lo:hi], fi[it, lo:hi])
+                    _nearLorentzians(native, es[lo:hi], *images, delta, el[it, lo:hi], ca[it, lo:hi], fi[it, lo:hi])
+                    el[it, lo:hi] += far[0]
+                    ca[it, lo:hi] += far[1]
+                    fi[it, lo:hi] += far[2]
                     el[it, lo:hi] += constant
         samples = []
         for it in range(nT):

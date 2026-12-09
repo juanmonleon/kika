@@ -42,8 +42,9 @@ changes. They are not the version of NJOY2016 available from LANL.
   (rdf3un). kika draws GOE levels on periodic rings where PURR draws one line
   of Wigner spacings with margins, computes the multilevel elastic of each ring
   where PURR takes the single-level one, draws widths from the exact
-  chi-square, with real nu, takes the four constants eight times larger, and
-  scales LSSF=0 tables to the exact dilute average.
+  chi-square, with real nu, takes the four constants eight times larger, adds
+  each resonance's 0 K Lorentzian beyond its reach, and scales LSSF=0 tables to
+  the exact dilute average.
 - kika/processing/resonances/_urr_kernel.h (urr_ladder, included by
   _rm_native.c): the same reach and accumulation in C, adapted from unrest.
 - kika/processing/resonances/unresolved.py: RECONR's filling of wide gaps in

@@ -204,8 +204,19 @@ $$ (eq-probability-tables-interference)
 the sum over the other resonances of the ring and all their images in closed form; a
 resonance's own images give the factor $y_r\coth y_r$. Together these leave a constant,
 $-(\pi/k^2)\,g_J\,(\pi\sum_s\Gamma_{n,s}/\Lambda)^2$, added to the elastic of every sample
-of the ring. The interference sum is closed over the ring and its images; the $\psi$ and
-$\chi$ terms of each resonance are added within its reach. With every term summed, at
+of the ring. The interference sum is closed over the ring and its images. The $\psi$ and
+$\chi$ terms of each resonance are broadened within its reach; beyond it, where the
+Doppler width no longer shapes the line, each resonance adds its 0 K Lorentzian. That tail
+is summed over every resonance of the ring and all its images in closed form,
+
+$$
+\sum_{n}\frac{i\Gamma_r/2}{E - E_r - n\Lambda + i\Gamma_r/2}
+= \frac{i\Gamma_r}{2}\,\frac{\pi}{\Lambda}\cot\!\Big(\frac{\pi}{\Lambda}\big(E - E_r + \tfrac{i}{2}\Gamma_r\big)\Big) ,
+$$ (eq-probability-tables-far)
+
+whose real and imaginary parts are the 0 K $\psi$ and $\chi$, taken with each resonance's
+elastic, capture and fission coefficients, less the 0 K
+Lorentzians of the images already broadened within reach. With every term summed, at
 $T = 0$, this is the multilevel elastic of the ring (below $10^{-11}$ relative,
 `test_the_multilevel_elastic_of_a_ring_is_its_periodic_amplitude_squared`). The sample's
 cross-sections are then
@@ -362,18 +373,26 @@ to one drawn with $n$ ladders.
   is divided by the mean of all samples, so the table carries no magnitude. The magnitude comes from
   the smooth cross-section the transport code already has, and a table computed with
   slightly different parameters cannot shift the dilute average.
-- **A ladder eight times PURR's.** PURR's ladder holds 1 000 resonances per sector, keeps
-  the samples 300 mean spacings from its ends and lets a resonance reach
+- **The tails beyond the reach are summed, not cut.** PURR's ladder holds 1 000 resonances
+  per sector, keeps the samples 300 mean spacings from its ends and lets a resonance reach
   $31.83\,\Gamma_r + \max(31.83\,\Gamma_r, 20\,\Delta)$. A Lorentzian line loses a fixed
   share of its area beyond any reach, so the cut biases the tables, not only their noise.
   Against a reach sixteen times PURR's, with the same random numbers (ten seeds of 64
   ladders, 293.6 K, ENDF/B-VIII.1; measured 2026-12-07 with Wigner spacings on one line
   and the single-level elastic, before the GOE rings), PURR's reach leaves the self-shielding factor of Xe-135 capture at 190 eV
   and 10 b 5.4(0.3)e-3 low and Gd-157 capture at 307 eV 3.7(0.2)e-3 low, the order of the
-  tables' $5\cdot10^{-3}$ error target, which does not include it. Four times leaves 1.5e-3
-  and 5e-4, eight times 6(3)e-4 and 0.4(1.7)e-4; Pu-239 and U-235 stay within 1.1e-3 with
-  PURR's reach. A table takes 3.3 to 4.4 times as long
-  (U-235: 30.5 s to 135.4 s at one temperature, one process, on that kernel). NJOY keeps
+  tables' $5\cdot10^{-3}$ error target, which does not include it. kika's four constants are
+  eight times PURR's, and beyond that reach each resonance adds its 0 K Lorentzian
+  ({eq}`eq-probability-tables-far`). With the reach alone, on the rings, the factors were still
+  low where the reach spans few spacings: adding the tails raises them by more than
+  $5\cdot10^{-3}$ in 9 of the 1163 ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 tapes and by more
+  than $10^{-3}$ in 242, at the lowest energy of each range or at its largest
+  $\bar\Gamma_n/D$ (JEFF-4.0 Co-62m at 1.64 keV, $+1.83\cdot10^{-2}$; 16 ladders,
+  293.6 K, no MF 3 background; measured 2026-12-09). Against a reach sixteen times longer
+  and no tail, the tables with the tail agree within $1.8\cdot10^{-4}$ (1.0 sigma; the ten
+  worst of those tapes, 64 ladders), and halving the reach or making it four times longer
+  moves them by at most $4.5\cdot10^{-7}$. A table takes 1.65 times as long as with the
+  reach alone (median over 675 tapes, one temperature; at most 1.96). NJOY keeps
   PURR's reach and FRENDY reaches $2 \times 31.83\max(\Gamma_r, \Delta)$, so kika's factors
   differ from theirs by this bias.
 - **LSSF=0 tables are scaled to the exact dilute average.** A table that holds cross-sections
@@ -541,11 +560,8 @@ Known limits of the method:
   meant for $M \ge 11$; the options do not check $M$.
 - Capture and fission are single-level; the elastic interferes within a sector but not
   between sectors, and the competitive width is never a cross-section of its own.
-- The $\psi$ and $\chi$ terms of a resonance stop at its reach while the interference sum
-  of the ring does not, so a few samples of the multilevel elastic can fall below the
-  $10^{-6}$ b floor (17 and 81 of 640 000 samples for ENDF/B-VIII.1 Gd-157 at 307 eV and
-  Xe-135 at 5 keV, 64 ladders on rings of 128, minimum $-0.30$ b; measured 2026-12-08). A
-  longer reach removes them (Xe-135: 81, 29, 7 and 1 at 1, 4, 16 and 64 times the reach).
+- Beyond its reach a resonance adds its 0 K Lorentzian, not its broadened line; changing
+  the reach by a factor 0.5 or 4 moves the factors by at most $4.5\cdot10^{-7}$ (above).
 - Interference with the resolved range is not represented.
 - The statistics are attached to the tables in memory; no file format kika writes
   carries them.
@@ -582,7 +598,11 @@ except those on a whole evaluation, which need the ENDF/B-VIII.1 Cf-252 tape and
   sampled span (`::test_a_sequence_is_drawn_as_whole_rings_over_the_span`,
   `::test_the_span_is_purrs_ladder_less_its_margins`); a ring adds every image of its
   levels within reach, against a direct sum over the images to $10^{-12}$
-  (`::test_a_ring_adds_every_image_of_its_levels_within_reach`).
+  (`::test_a_ring_adds_every_image_of_its_levels_within_reach`); the tail
+  {eq}`eq-probability-tables-far` against a direct sum over every level of a ring of 512 and
+  its images, in NumPy and in C, to $10^{-12}$ of the largest value, samples next to levels
+  included, and the 0 K Lorentzians taken off within reach the same in NumPy and in C to
+  $10^{-13}$ (`::test_the_far_field_is_the_cot_sum_of_every_level_and_image`).
 - **Multilevel elastic.** The interference of a ring against its cotangent sum
   {eq}`eq-probability-tables-interference`, also for two resonances $10^{-7}$ eV apart, to
   $10^{-12}$
@@ -700,7 +720,8 @@ The tables of the method described here have not been compared with PURR's. A co
   (FRENDY's `ProbabilityTableCalculator`), the lin-lin parameter tables (RECONR's `csunr2`)
   and the reach of a short parameter table (`terp1`).
 - kika's own, or from the literature: the GOE levels (Dumitriu and Edelman), the periodic
-  rings and the multilevel elastic on them, the widths from the exact $\chi^2$ with real
+  rings and the multilevel elastic on them, the 0 K tails beyond the reach (`_farField`,
+  `_nearLorentzians`, and `urr_far_field` and `urr_near_lorentzians` of `_rm_native.c`), the widths from the exact $\chi^2$ with real
   $\nu$, and the jackknife.
 - `kika.processing.resonances.probability_tables`: the grid (`unresolvedGrid`), the
   backgrounds and competition (`probabilityTableInputs`, {py:func}`kika.processing.resonances.probability_tables.competitionFlags`),

@@ -41,6 +41,18 @@
 
 ### Changed results
 
+- Probability tables: beyond its reach (eight times PURR's) each resonance now adds its 0 K
+  Lorentzian, summed in closed form over the whole ring of levels and all its images; the reach
+  cut those tails, a fixed share of each line, in the elastic, capture and fission. The
+  self-shielding factors move up: by more than 5e-3 in 4 of the 1163 ENDF/B-VIII.1, JEFF-4.0
+  and JENDL-5 tapes at their energy of largest neutron width over spacing (JEFF-4.0 Sm-146
+  +1.07e-2) and in 9 at either end of the range (JEFF-4.0 Co-62m +1.83e-2 at 1.64 keV,
+  Gd-161 +1.25e-2 at 25 eV), by more than 1e-3 in 242 at either end. Against a reach sixteen
+  times longer they agree within 1.8e-4 (1.0 sigma), and halving the reach or making it four
+  times longer moves them by at most 4.5e-7. The resonance part of a sample no longer goes
+  below zero (the smallest is 1.3e-6 b), so the 1e-6 b elastic floor acts only through a
+  negative MF3 background. A table takes 1.65 times as long (median over 675 tapes, at most
+  1.96).
 - PENDF MF2/MT153: the LIST record states the LSSF of its tables (0 when the bands hold
   cross-sections, 1 when they hold factors). It was always 1, so a reader such as ACER would
   multiply the LSSF=0 tables of kika's PENDF by the smooth cross-sections.

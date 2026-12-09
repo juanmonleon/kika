@@ -641,6 +641,75 @@ static PyObject *urr_interference(PyObject *self,PyObject *args) {
     Py_RETURN_NONE;
 }
 
+/* The ring's 0 K Lorentzians, -(G/2)(pi/L)(w+1)/(w-1), w = exp(2 pi i (e - E)/L - pi G/L). */
+static PyObject *urr_far_field(PyObject *self,PyObject *args) {
+    Py_ssize_t ns,nr;double period;PyObject *o[10];Py_buffer b[10]={0};int ok=1;
+    if (!PyArg_ParseTuple(args,"nnd" "OOOOOOOOOO",&ns,&nr,&period,&o[0],&o[1],&o[2],&o[3],&o[4],&o[5],&o[6],&o[7],&o[8],&o[9]))
+        return NULL;
+    if (ns<0 || nr<0 || !(period>0)) {PyErr_SetString(PyExc_ValueError,"invalid URR far-field arguments");return NULL;}
+    Py_ssize_t count[10]={ns,nr,nr,nr,nr,nr,nr,ns,ns,ns};
+    for (int i=0;i<10 && ok;i++) ok=buffer(o[i],&b[i],count[i],"d",i>=7);
+    if (!ok) {for (int j=0;j<10;j++) if (b[j].obj!=NULL) PyBuffer_Release(&b[j]);return NULL;}
+    const double *es=b[0].buf,*er=b[1].buf,*gt=b[2].buf,*cel=b[3].buf,*sel=b[4].buf,*ccap=b[5].buf,*cfis=b[6].buf;
+    double *el=b[7].buf,*ca=b[8].buf,*fi=b[9].buf;
+    double *lv=PyMem_RawMalloc(sizeof(double)*6*(size_t)(nr>0?nr:1));
+    if (lv==NULL) {for (int j=0;j<10;j++) PyBuffer_Release(&b[j]);return PyErr_NoMemory();}
+    const double pi=3.14159265358979323846,k=2.0*pi/period;
+    Py_BEGIN_ALLOW_THREADS
+    for (Py_ssize_t r=0;r<nr;r++) {
+        double a=-pi*gt[r]/period,ea=exp(a),*q=lv+6*r;
+        q[0]=ea*cos(k*er[r]);q[1]=-ea*sin(k*er[r]);
+        q[2]=-0.5*gt[r]*pi/period;q[3]=expm1(2.0*a);q[4]=ea;q[5]=expm1(a);
+    }
+    for (Py_ssize_t i=0;i<ns;i++) {
+        double ur=cos(k*es[i]),ui=sin(k*es[i]),se=0,sc=0,sf=0;
+        for (Py_ssize_t r=0;r<nr;r++) {
+            const double *q=lv+6*r;
+            double wi=ur*q[1]+ui*q[0],dr=ur*q[0]-ui*q[1]-1.0,d=dr*dr+wi*wi;
+            if (d<1.0e-2) {   /* w - 1 cancels near a level: from the phase difference instead */
+                double t=k*(es[i]-er[r]),h=sin(0.5*t);
+                wi=q[4]*sin(t);dr=q[5]*cos(t)-2.0*h*h;d=dr*dr+wi*wi;
+            }
+            double c=q[2]/d,psi=c*q[3],chi=-2.0*c*wi;
+            se+=cel[r]*psi+sel[r]*chi;sc+=ccap[r]*psi;sf+=cfis[r]*psi;
+        }
+        el[i]+=se;ca[i]+=sc;fi[i]+=sf;
+    }
+    Py_END_ALLOW_THREADS
+    PyMem_RawFree(lv);
+    for (int j=0;j<10;j++) PyBuffer_Release(&b[j]);
+    Py_RETURN_NONE;
+}
+
+/* Subtracts the 0 K Lorentzians of the levels within the reach urr_ladder uses (same reach, same search). */
+static PyObject *urr_near_lorentzians(PyObject *self,PyObject *args) {
+    Py_ssize_t ns,nr;double delta,reachw,reachd;PyObject *o[10];Py_buffer b[10]={0};int ok=1;
+    if (!PyArg_ParseTuple(args,"nnddd" "OOOOOOOOOO",&ns,&nr,&delta,&reachw,&reachd,
+                          &o[0],&o[1],&o[2],&o[3],&o[4],&o[5],&o[6],&o[7],&o[8],&o[9]))
+        return NULL;
+    if (ns<0 || nr<0) {PyErr_SetString(PyExc_ValueError,"invalid URR Lorentzian arguments");return NULL;}
+    Py_ssize_t count[10]={ns,nr,nr,nr,nr,nr,nr,ns,ns,ns};
+    for (int i=0;i<10 && ok;i++) ok=buffer(o[i],&b[i],count[i],"d",i>=7);
+    if (!ok) {for (int j=0;j<10;j++) if (b[j].obj!=NULL) PyBuffer_Release(&b[j]);return NULL;}
+    const double *es=b[0].buf,*er=b[1].buf,*gt=b[2].buf,*cel=b[3].buf,*sel=b[4].buf,*ccap=b[5].buf,*cfis=b[6].buf;
+    double *el=b[7].buf,*ca=b[8].buf,*fi=b[9].buf;
+    Py_BEGIN_ALLOW_THREADS
+    for (Py_ssize_t r=0;r<nr;r++) {
+        if (!(gt[r]>0)) continue;
+        double reach=reachw*gt[r]+fmax(reachw*gt[r],reachd*delta);
+        double lo=er[r]-reach,hi=er[r]+reach,i2=2.0/gt[r];
+        Py_ssize_t a=0,z=ns;
+        while (a<z) {Py_ssize_t m=(a+z)/2;if (es[m]<lo) a=m+1; else z=m;}
+        for (Py_ssize_t i=a;i<ns && es[i]<=hi;i++) {
+            double x=(es[i]-er[r])*i2,psi=1.0/(1.0+x*x),chi=x*psi;
+            el[i]-=cel[r]*psi+sel[r]*chi;ca[i]-=ccap[r]*psi;fi[i]-=cfis[r]*psi;
+        }
+    }
+    Py_END_ALLOW_THREADS
+    for (int j=0;j<10;j++) PyBuffer_Release(&b[j]);
+    Py_RETURN_NONE;
+}
+
 static PyObject *special_probe(PyObject *self,PyObject *args) {
     double x,y,sine,cosine,wr,wi;
     if(!PyArg_ParseTuple(args,"dd",&x,&y)) return NULL;
@@ -657,6 +726,8 @@ static PyMethodDef methods[]={
     {"absorption",absorption,METH_VARARGS,"Fill positive radiative probabilities using compensated level sums."},
     {"urr_ladder",urr_ladder,METH_VARARGS,"Accumulate Doppler-broadened URR ladder contributions, from per-level psi/chi coefficients, on sorted samples."},
     {"urr_interference",urr_interference,METH_VARARGS,"Each ring level's sum over the others of gn_s (w+1)/(w-1), w = u_s v_r."},
+    {"urr_far_field",urr_far_field,METH_VARARGS,"Add each ring sample's 0 K Lorentzian sum over all levels and images."},
+    {"urr_near_lorentzians",urr_near_lorentzians,METH_VARARGS,"Subtract the 0 K Lorentzians of the levels within urr_ladder's reach."},
     {NULL,NULL,0,NULL}
 };
 static struct PyModuleDef module={PyModuleDef_HEAD_INIT,"_rm_native",NULL,0,methods};
