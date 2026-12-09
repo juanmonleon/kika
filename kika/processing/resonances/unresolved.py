@@ -252,7 +252,9 @@ def _sigma_nodes(grid,low,high,reconr=True):
     grid=np.asarray(grid,dtype=float)
     if (grid.ndim!=1 or len(grid)<2 or not np.all(np.isfinite(grid))
             or grid[0]!=low or grid[-1]!=high or np.any(np.diff(grid)<=0)):
-        raise ValueError('URR sigma grid must span its domain in increasing order')
+        raise ValueError(f'URR sigma grid must run in increasing order from {low:g} to {high:g} eV; '
+                         f'got {len(grid)} node(s) from {grid[0] if len(grid) else float("nan"):g} '
+                         f'to {grid[-1] if len(grid) else float("nan"):g} eV')
     nodes=set(grid)
     for a,b in zip(grid[:-1],grid[1:]):
         if not reconr:
@@ -392,8 +394,14 @@ def prepare_unresolved(region,context,notes,*,check_grid=True):
                   sg.levelSpacingEnergies if sg.levelSpacingEnergies is not None else source.energyGrid)
             if grid is None:raise ValueError('URR cross-section interpolation requires a declared energy grid')
             grid=tuple(dict.fromkeys(map(float,grid)))   # a repeated node is one node (Th-229)
-            # A grid short of an edge gets the edge, as NJOY's rdf2un adds EL and EH (Pr-141).
-            grid=((low,) if grid and grid[0]>low else ())+grid+((high,) if grid and grid[-1]<high else ())
+            # Seeds are EL, the nodes inside and EH, as NJOY's rdf2un adds EL and EH and rdf2u2 skips the
+            # nodes outside (Pr-141 short of EH; ENDF/B-VII.1 U-239 and Zr-90 past EL and EH).
+            outside=[e for e in grid if not low<=e<=high]
+            if outside:
+                _say(notes,f'URR parameter table has {len(outside)} node(s) outside [{low:g}, {high:g}] eV '
+                           f'({", ".join(f"{e:g}" for e in outside)} eV): they interpolate the parameters '
+                           'but seed no energy')
+            grid=(low,)+tuple(e for e in grid if low<e<high)+(high,) if grid else grid
             grids.append(grid)
         elif sg.crossSectionEnergies is not None:raise ValueError('URR sigma grid requires an interpolation policy')
         policies.append((law,None if law is None else tuple(map(float,grid))))

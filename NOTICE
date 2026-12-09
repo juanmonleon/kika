@@ -46,10 +46,11 @@ changes. They are not the version of NJOY2016 available from LANL.
   the exact dilute average.
 - kika/processing/resonances/_urr_kernel.h (urr_ladder, included by
   _rm_native.c): the same reach and accumulation in C, adapted from unrest.
-- kika/processing/resonances/unresolved.py: RECONR's filling of wide gaps in
-  the unresolved range from its standard grid (rdf2u2 in reconr.f90), adapted:
-  kika uses it to seed the tabulation of the parameters' cross sections, and
-  adds ten points a decade where that grid does not reach.
+- kika/processing/resonances/unresolved.py: RECONR's seeding of the unresolved
+  range (rdf2u2 in reconr.f90: only the parameter nodes inside the range, and
+  wide gaps filled from its standard grid), adapted: kika uses it to seed the
+  tabulation of the parameters' cross sections, and adds ten points a decade
+  where that grid does not reach.
 - kika/processing/resonances/suite.py: RECONR's threshold rule (lunion in
   reconr.f90), translated. kika applies it to the leaf reactions only and
   rebuilds the sums from them.

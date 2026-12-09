@@ -85,7 +85,10 @@ reactions and the threshold of {doc}`probability-tables`) and lin-lin from there
 next node. A table that stops short of an edge of the range
 is carried to that edge by its outer interval read past its end, as NJOY does (`terp1` on
 the outer interval), and the energy grid of the cross-sections gains the edge as a node, as
-NJOY's `rdf2un` adds EL and EH; a preparation note says so. The physical average neutron
+NJOY's `rdf2un` adds EL and EH; a preparation note says so. A table with nodes outside the
+range is interpolated over all its nodes, and only EL, the nodes inside and EH seed the
+energy grid, as NJOY's `rdf2u2` keeps only the nodes in the range; a preparation note names
+the nodes left out. The physical average neutron
 width is
 
 $$
@@ -267,6 +270,15 @@ the resolved range the right-hand region owns the point and the jump is kept.
   and its law carry the table to the edge, which is what NJOY computes for the same file;
   FUDGE refuses it. The extension is the evaluator's last interval, not new physics, and
   the note in the report says where it was applied.
+- **Parameters past a range edge are used, not refused.** A node outside the range still
+  sets the parameters inside it by interpolation, as the evaluation states them; it only
+  stops being an energy of the grid. NJOY (`rdf2u2`), FUDGE (`generateEnergyGrid`) and
+  FRENDY keep only the nodes in the range too. Of the 1777 ENDF/B-VII.1, ENDF/B-VIII.0,
+  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 tapes with an unresolved range, three have such nodes,
+  all in ENDF/B-VII.1: U-239 (100 eV, below 102.5 eV), Zr-90 (200 and 300 keV, above
+  100 keV) and Sm-144 (540 keV, above 536 keV; census of 2026-12-10). Their dilute averages
+  agree with RECONR's MT152 (NJOY 2016.78) at its 21, 13 and 56 nodes within
+  $1.4\cdot10^{-4}$, $2.7\cdot10^{-3}$ and $1.9\cdot10^{-3}$, the largest in capture.
 
 ## Limits and failure modes
 
@@ -375,7 +387,10 @@ The tests below passed on 2026-12-08, with the compiled integrand loaded.
   a node stated twice with one value is one node
   (`kika/processing/tests/test_unresolved.py::test_a_repeated_node_with_one_value_is_one_node`);
   a table short of the region edge is carried there by its outer interval, whatever the INT
-  (`kika/processing/tests/test_unresolved.py::test_a_table_short_of_the_region_edge_is_carried_by_its_outer_interval`).
+  (`kika/processing/tests/test_unresolved.py::test_a_table_short_of_the_region_edge_is_carried_by_its_outer_interval`);
+  a table past both edges seeds the grid with EL, its inside nodes and EH, names the nodes
+  left out, and interpolates over all its nodes
+  (`kika/processing/tests/test_unresolved.py::test_a_table_past_the_region_edges_seeds_inside_and_interpolates_over_all_its_nodes`).
 - **Boundaries and publication.** The resolved/unresolved boundary keeps its jump, and the
   result is published and reloaded
   (`kika/processing/tests/test_unresolved.py::test_rrr_urr_boundaries_and_native_publication`).
@@ -421,8 +436,9 @@ were computed).
 - `kika.processing.resonances.unresolved`: preparation (radii, parameter functions,
   conventions, the seeds of the tabulation), the cross-sections of
   {eq}`eq-unresolved-resonances-sigma`, and, for per-sector policies, their tabulation on the
-  declared grids. The filling of wide panels with RECONR's standard grid (`_sigma_nodes`) is
-  adapted from RECONR's `rdf2u2` (NJOY 2016.78; see `NOTICE`); carrying a table to the range
+  declared grids. The seeds (only the parameter nodes inside the range) and the filling of
+  wide panels with RECONR's standard grid (`_sigma_nodes`) are adapted from RECONR's
+  `rdf2u2` (NJOY 2016.78; see `NOTICE`); carrying a table to the range
   edge follows NJOY's `terp1`, read with `kika.algebra.evaluate.panel_value`. `opened_at` and `with_competition_opened` open a competitive
   width at the competing threshold, which the reconstruction of a suite reads from MF 3
   (`kika.processing.resonances.suite`) and the probability tables share.

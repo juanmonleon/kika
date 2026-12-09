@@ -41,6 +41,15 @@
 
 ### Changed results
 
+- Unresolved resonances: a parameter table with nodes outside the range [EL, EH] is no longer
+  refused ("URR sigma grid must span its domain in increasing order"). Its nodes still set the
+  parameters inside the range by interpolation; only EL, the nodes inside and EH seed the
+  energy grid, and a preparation note names the nodes left out. ENDF/B-VII.1 Zr-90 and
+  Sm-144 are now reconstructed; ENDF/B-VII.1 U-239 gets past its unresolved range and stops
+  on its MF3 MT1 and MT18, which run to 30 MeV in a 20 MeV domain. No other ENDF/B-VII.1,
+  ENDF/B-VIII.0, ENDF/B-VIII.1, JEFF-4.0 or JENDL-5 tape has such nodes; the 0 K PENDF of
+  JENDL-5 Pr-141 and ENDF/B-VIII.1 Zr-90, Cd-111 and U-235 is unchanged byte for byte. The
+  grid error now gives the range and the grid's ends.
 - Probability tables: the elastic of a sample is no longer floored at 1e-6 b. Each partial is
   its resonance part plus its MF3 background, with its sign, and a table with a populated band
   of a partial below zero, or of the total not above zero, is refused with the new

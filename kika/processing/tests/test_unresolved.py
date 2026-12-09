@@ -224,6 +224,19 @@ def test_a_table_short_of_the_region_edge_is_carried_by_its_outer_interval(law):
     assert prepare_resonances(m,CONTEXT).regions[0].groups[0].spacing.constant==110.
 
 
+def test_a_table_past_the_region_edges_seeds_inside_and_interpolates_over_all_its_nodes():
+    # ENDF/B-VII.1 U-239 tabulates from 100 eV a region from 102.5 eV, and Zr-90 to 300 keV one to 100 keV.
+    m=model(law=Interpolation.linlin,grid=[90.,150.,250.])
+    g=m.unresolved.tabulatedWidths.spinGroups[0];g.levelSpacing=[100.,110.,130.]
+    past=prepare_resonances(m,CONTEXT)
+    assert sum('2 node(s) outside [100, 200] eV (90, 250 eV)' in n for n in past.preparation_notes)==1
+    region=past.regions[0]
+    seeds=region.unresolved.grid
+    assert seeds[0]==100. and seeds[-1]==200. and 90. not in seeds and 250. not in seeds
+    np.testing.assert_allclose(region.groups[0].spacing.evaluate(np.array([100.,200.])),
+                               [100.+10.*10./60.,110.+20.*50./100.],rtol=1e-14)
+
+
 def test_global_radius_is_never_a_urr_fallback():
     m=model();m.scatteringRadius=ScatteringRadius(constant=99.,unit='fm')
     prepared=prepare_resonances(m,CONTEXT)
