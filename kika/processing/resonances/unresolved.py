@@ -8,8 +8,9 @@ per decade where it leaves a gap above 3.
 Competition affects the width denominator only; its cross section is in MF3.
 """
 from dataclasses import dataclass,replace
+from functools import cached_property
 import numpy as np
-from kika.algebra import evaluate,join_pieces,split_at_discontinuities
+from kika.algebra import evaluate,join_pieces,pairs_from_laws,split_at_discontinuities
 from kika.algebra.evaluate import panel_value
 from .breit_wigner import Group
 from .radii import prepare_radius
@@ -33,14 +34,23 @@ class Average:
             if i and self.curves[i-1][1][-1]!=y[0]:result.add(x[0])
         return result
 
+    @cached_property
+    def table(self):return _joined(self.curves)
+
     def evaluate(self,energy):
         e=np.asarray(energy,dtype=float)
         if self.constant is not None:return np.full_like(e,self.constant)
-        values=np.zeros_like(e);covered=np.zeros(e.shape,dtype=bool)
-        for x,y,law in self.curves:
-            mask=(e>=x[0])&(e<=x[-1]);values[mask]=evaluate(x,y,law,e[mask]);covered|=mask
-        if not np.all(covered):raise ValueError('URR parameter function does not cover the evaluation domain')
-        return values
+        x,y,laws=self.table
+        if not np.all((e>=x[0])&(e<=x[-1])):raise ValueError('URR parameter function does not cover the evaluation domain')
+        return np.asarray(evaluate(x,y,laws,e),dtype=float).reshape(e.shape)
+
+
+def _joined(curves):
+    return join_pieces([(np.asarray(x,dtype=float),np.asarray(y,dtype=float),np.full(len(x)-1,law)) for x,y,law in curves])
+
+
+def _runs(laws):
+    return [0]+[end-1 for end,_ in pairs_from_laws(laws)]
 
 
 def opened_at(f,threshold):
@@ -125,7 +135,7 @@ def average(function,values,grid,constant,low,high,*,positive=False,reduced=Fals
             if any(a[0][-1]!=b[0][0] for a,b in zip(pieces[:-1],pieces[1:])):
                 raise ValueError('URR parameter regions overlap or have gaps')
             for x,y,laws in split_at_discontinuities(*join_pieces(pieces)):
-                cuts=np.r_[0,np.flatnonzero(np.diff(laws))+1,len(laws)]
+                cuts=_runs(laws)
                 for a,b in zip(cuts[:-1],cuts[1:]):
                     result.append((tuple(x[a:b+1]),tuple(y[a:b+1]),int(laws[a])))
             if not result:raise ValueError('URR parameter grid does not cover region')
@@ -161,7 +171,7 @@ def average(function,values,grid,constant,low,high,*,positive=False,reduced=Fals
             laws=np.full(len(x)-1,2)
             if x[0]>low or x[-1]<high:
                 x,values,laws=_reach(x,values,laws,low,high,notes,check);laws=np.asarray(laws)
-            cuts=np.r_[0,np.flatnonzero(np.diff(laws))+1,len(laws)]
+            cuts=_runs(laws)
             return Average(curves=tuple((tuple(x[a:b+1]),tuple(values[a:b+1]),int(laws[a]))
                                         for a,b in zip(cuts[:-1],cuts[1:])))
     check(constant)
@@ -284,11 +294,7 @@ def _sigma_curves(grid,breaks,law,low,high,calculate):
 
 
 def _curve_values(energies,curves):
-    values=np.zeros_like(energies)
-    for x,y,law in curves:
-        mask=(energies>=x[0])&(energies<=x[-1])
-        values[mask]=0. if all(v==0 for v in y) else evaluate(x,y,law,energies[mask])
-    return values
+    return np.asarray(evaluate(*_joined(curves),energies),dtype=float).reshape(np.shape(energies))
 
 
 def _group_breaks(group):
