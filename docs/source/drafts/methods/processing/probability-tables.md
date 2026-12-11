@@ -374,7 +374,11 @@ to one drawn with $n$ ladders.
   0.99-1.07) with a minimum of 16, 1.03 with 32 and 1.02 with 64, and no mean offset beyond
   3.0 standard errors. With 16 the tables stop at the target where 64 left them below it;
   over the LSSF=0 tapes of those three libraries the estimate, at one temperature, is about
-  1.6 times fewer ladders (kika `c5ef2dd0`, 2026-12-11). Stopping on the error does not bias the factors:
+  1.6 times fewer ladders (kika `c5ef2dd0`, 2026-12-11). Measured on four ENDF/B-VIII.1
+  tapes at 293.6 and 900 K on one core, a table (one energy and temperature) takes 2.9 s for
+  Ni-62, 4.8 s for Se-76, 8.1 s for Gd-157 and 2.9 s for U-238, 1.07 to 3.1 times NJOY 2016.78
+  with 100 PURR ladders (kika `a114723e`, 2026-12-11). With a minimum of 64 and the scalar
+  kernel (kika `0baf3264`) the same tables took 2.1 to 4.5 times longer. Stopping on the error does not bias the factors:
   against 2 048 fixed ladders, over eight seeds and 2 160 factors of Eu-156, the
   standardized difference has mean $\approx 0$ and standard deviation 0.97, with 4.0 %
   beyond 2 (expected 4.6 %). The ladders are shared by all temperatures. The rule, a
@@ -811,6 +815,9 @@ The tables of the method described here have not been compared with PURR's. A co
   `_urr_kernel.h`), with exponential, sine and cosine adapted from fdlibm and Humlíček's
   W4, and the ring's cotangent sum (`urr_interference`); used when built and `native` is
   true. `native=False` evaluates both in NumPy, the reference the kernel is tested against.
+  With AVX2 the far field runs four samples per vector and the cotangent sum four levels,
+  each lane with the scalar operations in their order, so the tables are the same to the
+  byte; `KIKA_RM_BASELINE=1` forces the scalar path.
 - `kika.processing.resonances.unresolved`: the preparation of the sectors, shared with the
   dilute average.
 - `kika.nuclear_data.model.processed_forms`: `ProbabilityTables` and
