@@ -689,10 +689,11 @@ def _choices(run, rd, outputs):
                             "and broadening does not change them."))
     if "urr" in ran:
         from kika.processing.resonances.probability_tables import ProbabilityTableOptions
-        cap = ProbabilityTableOptions().ladders
+        defaults = ProbabilityTableOptions()
+        cap = defaults.ladders
         out.append(dict(topic="Probability tables",
-                        choice=f"{plan.urr_bins} bands; at least 64 ladders per energy, more until the "
-                               f"statistical error is 0.5 % (at most {cap}); widths drawn from "
+                        choice=f"{plan.urr_bins} bands; at least {defaults.minimumLadders} ladders per energy, "
+                               f"more until the statistical error is 0.5 % (at most {cap}); widths drawn from "
                                "the exact chi-square distribution.",
                         why="A fixed number of ladders leaves some materials far less precise than others, "
                             "and NJOY's 20-value width table biases the self-shielding."))

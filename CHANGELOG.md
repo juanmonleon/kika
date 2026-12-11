@@ -41,6 +41,16 @@
 
 ### Changed results
 
+- Probability tables: the error target is first checked after 16 ladders, not 64
+  (`ProbabilityTableOptions.minimumLadders`), and the band bounds are placed on those 16
+  ladders' totals. Each kika ladder holds the levels of eight of PURR's, so 16 are 128 of
+  PURR's. A table that stopped at 64 now stops where the 5e-3 target is met, from 16 on; a
+  table that drew more than 64 is checked at other counts and its band bounds come from
+  fewer ladders, so its bands change too. Over 39 energies of ENDF/B-VIII.1, JEFF-4.0 and
+  JENDL-5 that stopped at 64 (16 seeds, 293.6 K, against 1 024 ladders), the difference of
+  f(σ0) from the reference over its stated error has rms 1.03 with a minimum of 16 and 1.02
+  with 64; the LSSF=0 tapes of the three libraries draw about 1.6 times fewer ladders
+  (estimate at one temperature).
 - Unresolved resonances: a parameter table with nodes outside the range [EL, EH] is no longer
   refused ("URR sigma grid must span its domain in increasing order"). Its nodes still set the
   parameters inside the range by interpolation; only EL, the nodes inside and EH seed the

@@ -1261,7 +1261,7 @@ def urrTablesOf(suite, temperatures, *, context=None, workers=None, report=None,
 
     The tables :func:`processSuite` writes. ``context`` is the target's
     NeutronContext (default: the model's mass and spin); ``options`` a
-    ``ProbabilityTableOptions`` (default: PURR's 20 bands, at least 64 ladders and
+    ``ProbabilityTableOptions`` (default: PURR's 20 bands, at least 16 ladders and
     more where the error exceeds 5e-3).
     """
     from kika.processing.resonances.probability_tables import (ProbabilityTableOptions,

@@ -154,7 +154,7 @@ its adaptive table built to $\varepsilon_\text{D}(E) = \varepsilon(E)/20$, and a
 
 **4. `urr`** (the work of PURR). When the evaluation has an unresolved range, its
 probability tables are computed at each temperature of the plan, with 20 bands, and at
-each energy at least 64 ladders, more (up to 4096) until the estimated error of the table
+each energy at least 16 ladders, more (up to 4096) until the estimated error of the table
 is $5\cdot10^{-3}$ ({doc}`probability-tables`). They are computed from the unresolved
 parameters, not from the broadened MF 3, so `broaden=False` with temperatures still gives
 them.

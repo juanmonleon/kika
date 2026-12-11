@@ -13,8 +13,8 @@ partial cross sections. The procedure is NJOY PURR's (``purr.f90``,
 - a ladder is abstract: the 10 000 sample energies cover ``0.9 nermax`` times
   the smallest mean spacing less ``navoid`` mean spacings at each end, and every
   spin sequence is drawn over that whole span;
-- at least the 64 ladders OpenMC's ``make_ace`` asks PURR for (``20 64``),
-  shared by every temperature so that the tables of different temperatures
+- at least 16 ladders (each with the levels of eight of PURR's), shared by
+  every temperature so that the tables of different temperatures
   are correlated as PURR's are, and more where those leave the table's error
   above 5e-3 (see below);
 - a resonance contributes within a reach of ``a Γ + max(a Γ, b Δ)`` of its
@@ -55,7 +55,7 @@ Doppler broadening stays linear. On a ring they are exact: each level's coeffici
 interference with every other level and image (:func:`_interference`) and with its own images
 (a factor ``y coth y``, ``y = pi Gamma / L``), and the ring adds ``-C g (pi sum Gn / L)^2``.
 The psi/chi terms are broadened within each level's reach and taken at 0 K beyond it.
-PURR places the band bounds on its first ladder's totals, kika on the first 64
+PURR places the band bounds on its first ladder's totals, kika on the first 16
 ladders' (one ladder's bounds move from seed to seed, which the jackknife cannot
 see), with the last bound infinite and a total on a bound in the lower band.
 PURR draws the ladders it is asked for; kika draws on at an energy until every
@@ -165,7 +165,7 @@ class ProbabilityTableOptions:
         Ladders between two checks of the target, at least 2. Default 10.
     minimumLadders : int
         Ladders drawn before the target is first checked, at least 2; the band
-        bounds are placed on their totals. Default 64.
+        bounds are placed on their totals. Default 16.
     sigma0 : tuple of float
         Background cross sections in barn of the self-shielding factors in the
         statistics. Default ``(1, 10, 100, 1000, 10000)``.
@@ -185,19 +185,16 @@ class ProbabilityTableOptions:
     #: ``False`` evaluates the Faddeeva function exactly in NumPy, the reference.
     native: bool = True
     #: Stop drawing ladders at an energy once every statistical error checked
-    #: is at most this (``None``: always draw :attr:`ladders`). 5e-3 leaves
-    #: U-235, U-238 and Pu-239 at 64 ladders and takes the tables 64
-    #: leave at 1-3 % (Eu-156, Pm-148, Hf-182) to 0.5 %. The
-    #: errors checked are each band's ``p_b · factor_b`` (its share of the
-    #: dilute average) and the relative error of ``f(σ0)`` at :attr:`sigma0`,
-    #: for every reaction with a nonzero average at every temperature.
+    #: is at most this (``None``: always draw :attr:`ladders`): each band's
+    #: ``p_b · factor_b`` (its share of the dilute average) and the relative
+    #: error of ``f(σ0)`` at :attr:`sigma0`, for every reaction with a nonzero
+    #: average at every temperature.
     errorTarget: Optional[float] = 5.0e-3
     #: How often, in ladders, the target is checked (FRENDY: 10).
     checkEvery: int = 10
-    #: The fewest ladders drawn before the target is first checked: the count
-    #: OpenMC asks PURR for, so a table that stops early is never noisier. The
-    #: band bounds are placed on these ladders' totals.
-    minimumLadders: int = 64
+    #: The fewest ladders drawn before the target is first checked; the band
+    #: bounds are placed on these ladders' totals.
+    minimumLadders: int = 16
     #: Background cross sections (b) of the Bondarenko factors in the statistics.
     sigma0: Tuple[float, ...] = (1.0, 10.0, 100.0, 1000.0, 10000.0)
 
@@ -647,11 +644,10 @@ def _tablesAt(job, keepLadders=False):
     # Per temperature, samples with total <= 0 and with elastic, fission, capture < 0.
     negative = np.zeros((nT, 4), dtype=np.int64)
     # The band bounds come from the totals of the first ``pool`` ladders, not
-    # PURR's first one: bounds drawn from one ladder move from seed to seed,
-    # and the jackknife, which holds them fixed, does not see it (Eu-156
-    # capture: seed scatter 1.39x the jackknife sigma with one ladder's
-    # bounds, 0.99 with 2000 bands). Those ladders' samples wait
-    # until the bounds exist.
+    # PURR's first one: bounds move from seed to seed and the jackknife, which
+    # holds them fixed, does not see it (on 16 ladders f(σ0) moves 0.06 of its
+    # sigma against bounds on 64). Those ladders' samples wait until the
+    # bounds exist.
     pool = min(options.minimumLadders, options.ladders)
     bounds = None
     waiting = []
@@ -800,7 +796,7 @@ def probabilityTables(region, context, energies, temperatures, *,
         MTs of the competing reactions, used only for the flags
         ``inelastic`` and ``absorption`` of the result.
     options : ProbabilityTableOptions
-        Default ``ProbabilityTableOptions()``: 20 bands, between 64 and 4096
+        Default ``ProbabilityTableOptions()``: 20 bands, between 16 and 4096
         ladders of 10000 samples each, stopping at a statistical error of 5e-3,
         seed 1.
     workers

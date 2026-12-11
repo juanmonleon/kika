@@ -109,7 +109,7 @@ What the plan controls:
   $10^{-3}$ by default (five times tighter below 0.4999 eV, as in NJOY), shared between
   the 0 K source, the broadening and the thinning so that the result stays within it;
   `None` keeps every point of the union grid.
-- `urr`, `urr_bins`: the probability tables (on by default, 20 bands; at least 64 ladders
+- `urr`, `urr_bins`: the probability tables (on by default, 20 bands; at least 16 ladders
   per energy and more, up to 4096, until the table's statistical error is
   $5\cdot10^{-3}$), computed at the same temperatures.
 - `broaden=False`: no broadening; the temperatures then serve the URR tables only.

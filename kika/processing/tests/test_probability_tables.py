@@ -348,11 +348,11 @@ def test_statistics_match_the_spread_of_independent_replicas():
     assert 0.5 < ratio < 1.6
 
 
-def test_the_default_stops_at_5e3_after_purrs_64_ladders_capped_at_4096():
+def test_the_default_stops_at_5e3_after_16_ladders_capped_at_4096():
     from kika.processing.resonances.probability_tables import ProbabilityTableOptions
 
     o = ProbabilityTableOptions()
-    assert (o.errorTarget, o.minimumLadders, o.ladders) == (5.0e-3, 64, 4096)
+    assert (o.errorTarget, o.minimumLadders, o.ladders) == (5.0e-3, 16, 4096)
 
 
 def test_without_a_target_every_ladder_is_drawn():
@@ -375,9 +375,9 @@ def test_an_error_target_stops_early_with_the_same_table_as_that_many_ladders():
     # An unreachable target runs to the cap and says so.
     _, capped = _tablesAt(_job(ladders=8, errorTarget=1e-9, checkEvery=4, minimumLadders=4))
     assert capped[0]["ladders"] == 8 and capped[0]["converged"] is False
-    # By default the target is first checked at PURR's 64 ladders, never before.
-    _, purr = _tablesAt(_job(ladders=100, errorTarget=0.5, checkEvery=4))
-    assert purr[0]["ladders"] == 64 and purr[0]["converged"] is True
+    # By default the target is first checked at 16 ladders, never before.
+    _, floor = _tablesAt(_job(ladders=100, errorTarget=0.5, checkEvery=4))
+    assert floor[0]["ladders"] == 16 and floor[0]["converged"] is True
 
 
 def test_error_target_must_be_positive():

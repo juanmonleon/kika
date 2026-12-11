@@ -240,7 +240,7 @@ the tables of different temperatures are correlated as PURR's are.
 
 ### Bands
 
-The band boundaries come from the totals of the first $L_\text{min} = 64$ ladders
+The band boundaries come from the totals of the first $L_\text{min} = 16$ ladders
 (`minimumLadders`), pooled and sorted, at each temperature; those ladders' samples are
 held until the boundaries exist. With $N_\text{pool}$ the pooled sample count and
 $n_e = \lfloor N_\text{pool}/(M - 8.24)\rfloor$, boundary $i = 1, \ldots, M-1$ is
@@ -344,7 +344,7 @@ smooth inelastic competition. That basis is meant for LSSF=1 tables, whose rows 
 factors. The basis changes only the statistics; the table is the same.
 
 The ladders are drawn to an error target $\tau$ (`errorTarget`, $5\cdot10^{-3}$ by
-default): the target is first checked after $L_\text{min} = 64$ ladders and then every
+default): the target is first checked after $L_\text{min} = 16$ ladders and then every
 `checkEvery` (10) ladders below the cap `ladders` (4096), and drawing stops at an energy
 once, at every temperature and for every reaction whose factors are not all exactly 1,
 every band's $s_{p\phi}$ is at most $\tau$ and every $f_x(\sigma_0)$ has a relative
@@ -361,12 +361,20 @@ to one drawn with $n$ ladders.
   numbers are NumPy's, seeded per energy by `(seed, energy index)` for the widths and the
   samples and `(seed, energy index, 1)` for the levels, so a table does not depend on how
   the energies are split among processes.
-- **20 bands, at least 64 ladders, and more where the error asks for them.** PURR draws
-  the 64 ladders OpenMC's `make_ace` asks for (`20 64`) everywhere, and their error
-  differs widely: the worst error checked is $2$-$4\cdot10^{-3}$ for U-235, U-238 and
-  Pu-239 but 1-3 % for Eu-156, Pm-148 or Hf-182 (ENDF/B-VIII.1, 294 K). With the
-  $5\cdot10^{-3}$ target the first keep PURR's 64 ladders and their cost, and the others
-  draw what they need (Eu-156 19 → 80 s). Stopping on the error does not bias the factors:
+- **20 bands, at least 16 ladders, and more where the error asks for them.** PURR draws
+  the ladders it is asked for everywhere (OpenMC's `make_ace` asks for 64, `20 64`), and at
+  a fixed count the error differs widely: with 64 ladders the worst error checked is
+  $2$-$4\cdot10^{-3}$ for U-235, U-238 and Pu-239 but 1-3 % for Eu-156, Pm-148 or Hf-182
+  (ENDF/B-VIII.1, 294 K). kika draws at least 16 ladders, each with the levels of eight of
+  PURR's, and then what the $5\cdot10^{-3}$ target asks for (Eu-156: 19 s with 64 fixed
+  ladders, 80 s to the target). The minimum is a cost and not an error choice: over 39
+  energies where every temperature stopped at a minimum of 64 (24 of ENDF/B-VIII.1, 10 of
+  JEFF-4.0, 5 of JENDL-5; 16 seeds, 293.6 K, against 1 024 ladders), the difference of
+  $f(\sigma_0)$ from the reference over its stated error has rms 1.03 (95 % interval
+  0.99-1.07) with a minimum of 16, 1.03 with 32 and 1.02 with 64, and no mean offset beyond
+  3.0 standard errors. With 16 the tables stop at the target where 64 left them below it;
+  over the LSSF=0 tapes of those three libraries the estimate, at one temperature, is about
+  1.6 times fewer ladders (kika `c5ef2dd0`, 2026-12-11). Stopping on the error does not bias the factors:
   against 2 048 fixed ladders, over eight seeds and 2 160 factors of Eu-156, the
   standardized difference has mean $\approx 0$ and standard deviation 0.97, with 4.0 %
   beyond 2 (expected 4.6 %). The ladders are shared by all temperatures. The rule, a
@@ -480,11 +488,12 @@ to one drawn with $n$ ladders.
   1.6 to 2.1 times as long as Wigner spacings (CPU time, 155-203 s to 326 s) and Fe-58 5.1
   to 7.1 times (11.5-16 s to 81.7 s). NJOY's PURR and FRENDY draw Wigner spacings; FUDGE draws
   GOE levels by default.
-- **Band boundaries on 64 ladders, not one.** Boundaries drawn from one ladder move from
-  seed to seed, and the jackknife, which holds them fixed, does not see it: for Eu-156
-  the spread of the capture factors over seeds is 1.39 times the stated error with
-  one-ladder boundaries, 0.99 with 2 000 bands and 0.98 with boundaries on 64 ladders.
-  PURR and FRENDY place the boundaries on their first ladder; FUDGE uses 50 equiprobable
+- **Band boundaries on the first 16 ladders, not one.** Boundaries move from seed to
+  seed, and the jackknife, which holds them fixed, does not see it. With 64 fixed ladders
+  and the same random numbers (nine energies of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, 16
+  seeds, 293.6 K), boundaries on 2, 16 or 32 ladders instead of 64 move $f(\sigma_0)$ by
+  0.18, 0.055 and 0.030 of its stated error (rms), and the spread over seeds is the same
+  with each, 1.08-1.09 times the stated error (kika `c5ef2dd0`, 2026-12-11). PURR and FRENDY place the boundaries on their first ladder; FUDGE uses 50 equiprobable
   bands.
 - **The multilevel elastic, not the single-level one.** PURR's elastic is single-level
   Breit-Wigner, which drops the interference between resonances and goes negative where
@@ -599,7 +608,7 @@ of kika.
 
 Known limits of the method:
 
-- The band boundaries come from 64 ladders, so they are still random; that variability,
+- The band boundaries come from 16 ladders, so they are still random; that variability,
   which the jackknife does not include, is measured negligible (above).
 - The band spacing {eq}`eq-probability-tables-bands` has $M - 10$ central bands and is
   meant for $M \ge 11$; the options do not check $M$.
@@ -674,12 +683,12 @@ except those on a whole evaluation, which need the ENDF/B-VIII.1 Cf-252 tape and
   independent replicas of 16 ladders, the spread of the elastic $f(1\ \text{b})$ over its
   mean jackknife error is between 0.5 and 1.6
   (`::test_statistics_match_the_spread_of_independent_replicas`); the default target is
-  $5\cdot10^{-3}$ after 64 ladders with a cap of 4 096
-  (`::test_the_default_stops_at_5e3_after_purrs_64_ladders_capped_at_4096`); without a
+  $5\cdot10^{-3}$ after 16 ladders with a cap of 4 096
+  (`::test_the_default_stops_at_5e3_after_16_ladders_capped_at_4096`); without a
   target every ladder is drawn (`::test_without_a_target_every_ladder_is_drawn`); a reached
   target gives the same table as that many ladders, and an unreachable one runs to the cap
   and says so (`::test_an_error_target_stops_early_with_the_same_table_as_that_many_ladders`);
-  by default the target is first checked at 64 ladders; invalid targets are refused
+  by default the target is first checked at 16 ladders; invalid targets are refused
   (`::test_error_target_must_be_positive`).
 - **Parameter interpolation** (`kika/processing/tests/test_unresolved.py`). ENDF
   tabulated widths are lin-lin whatever the INT, and a preparation note says so
