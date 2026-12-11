@@ -612,16 +612,8 @@ static PyObject *urr_ladder(PyObject *self,PyObject *args) {
     Py_RETURN_NONE;
 }
 
-static PyObject *urr_interference(PyObject *self,PyObject *args) {
-    Py_ssize_t n;PyObject *o[7];Py_buffer b[7]={0};
-    if (!PyArg_ParseTuple(args,"n" "OOOOOOO",&n,&o[0],&o[1],&o[2],&o[3],&o[4],&o[5],&o[6])) return NULL;
-    if (n<0) {PyErr_SetString(PyExc_ValueError,"invalid URR interference arguments");return NULL;}
-    for (int i=0;i<7;i++) {
-        if (!buffer(o[i],&b[i],n,"d",i>=5)) {release(b);return NULL;}
-    }
-    const double *ur=b[0].buf,*ui=b[1].buf,*vr=b[2].buf,*vi=b[3].buf,*gn=b[4].buf;
-    double *qr=b[5].buf,*qi=b[6].buf;
-    Py_BEGIN_ALLOW_THREADS
+static void interference_base(Py_ssize_t n,const double *ur,const double *ui,const double *vr,const double *vi,
+        const double *gn,double *qr,double *qi) {
     for (Py_ssize_t r=0;r<n;r++) {
         /* Four partial sums so the loop does not wait on one accumulator. */
         double sr[4]={0,0,0,0},si[4]={0,0,0,0};
@@ -636,10 +628,119 @@ static PyObject *urr_interference(PyObject *self,PyObject *args) {
         qr[r]=(sr[0]+sr[1])+(sr[2]+sr[3]);
         qi[r]=(si[0]+si[1])+(si[2]+si[3]);
     }
+}
+
+#ifdef RM_HAS_AVX2
+/* interference_base with its four partial sums as the lanes of a vector: the
+ * same sums in the same order. Level r's own lane keeps its sum unchanged. */
+__attribute__((target("avx2")))
+static void interference_avx2(Py_ssize_t n,const double *ur,const double *ui,const double *vr,const double *vi,
+        const double *gn,double *qr,double *qi) {
+    const rm_v4d one={1.,1.,1.,1.};
+    for (Py_ssize_t r=0;r<n;r++) {
+        rm_v4d sr={0.,0.,0.,0.},si={0.,0.,0.,0.};
+        rm_v4d br={vr[r],vr[r],vr[r],vr[r]},bi={vi[r],vi[r],vi[r],vi[r]};
+        Py_ssize_t s=0;
+        for (;s+4<=n;s+=4) {
+            rm_v4d us,vs,gs;
+            memcpy(&us,ur+s,sizeof us);memcpy(&vs,ui+s,sizeof vs);memcpy(&gs,gn+s,sizeof gs);
+            rm_v4d wr=us*br-vs*bi,wi=us*bi+vs*br;
+            rm_v4d dr=wr-one,d=dr*dr+wi*wi;
+            rm_v4d g=gs/d;
+            rm_v4d tr=sr+g*((wr+one)*dr+wi*wi),ti=si+g*(wi*dr-(wr+one)*wi);
+            if (r>=s && r<s+4) {tr[r-s]=sr[r-s];ti[r-s]=si[r-s];}
+            sr=tr;si=ti;
+        }
+        for (;s<n;s++) {
+            if (s==r) continue;
+            double wr=ur[s]*vr[r]-ui[s]*vi[r],wi=ur[s]*vi[r]+ui[s]*vr[r];
+            double dr=wr-1.0,d=dr*dr+wi*wi;
+            double g=gn[s]/d;
+            sr[s&3]+=g*((wr+1.0)*dr+wi*wi);
+            si[s&3]+=g*(wi*dr-(wr+1.0)*wi);
+        }
+        qr[r]=(sr[0]+sr[1])+(sr[2]+sr[3]);
+        qi[r]=(si[0]+si[1])+(si[2]+si[3]);
+    }
+}
+#endif
+
+static PyObject *urr_interference(PyObject *self,PyObject *args) {
+    Py_ssize_t n;PyObject *o[7];Py_buffer b[7]={0};
+    if (!PyArg_ParseTuple(args,"n" "OOOOOOO",&n,&o[0],&o[1],&o[2],&o[3],&o[4],&o[5],&o[6])) return NULL;
+    if (n<0) {PyErr_SetString(PyExc_ValueError,"invalid URR interference arguments");return NULL;}
+    for (int i=0;i<7;i++) {
+        if (!buffer(o[i],&b[i],n,"d",i>=5)) {release(b);return NULL;}
+    }
+    const double *ur=b[0].buf,*ui=b[1].buf,*vr=b[2].buf,*vi=b[3].buf,*gn=b[4].buf;
+    double *qr=b[5].buf,*qi=b[6].buf;
+    Py_BEGIN_ALLOW_THREADS
+#ifdef RM_HAS_AVX2
+    if (use_avx2) interference_avx2(n,ur,ui,vr,vi,gn,qr,qi);
+    else
+#endif
+    interference_base(n,ur,ui,vr,vi,gn,qr,qi);
     Py_END_ALLOW_THREADS
     release(b);
     Py_RETURN_NONE;
 }
+
+/* Samples [lo, hi) of urr_far_field, from its per-level terms lv. */
+static void far_rows(Py_ssize_t lo,Py_ssize_t hi,Py_ssize_t nr,double k,const double *es,const double *er,
+        const double *lv,const double *cel,const double *sel,const double *ccap,const double *cfis,
+        double *el,double *ca,double *fi) {
+    for (Py_ssize_t i=lo;i<hi;i++) {
+        double ur=cos(k*es[i]),ui=sin(k*es[i]),se=0,sc=0,sf=0;
+        for (Py_ssize_t r=0;r<nr;r++) {
+            const double *q=lv+6*r;
+            double wi=ur*q[1]+ui*q[0],dr=ur*q[0]-ui*q[1]-1.0,d=dr*dr+wi*wi;
+            if (d<1.0e-2) {   /* w - 1 cancels near a level: from the phase difference instead */
+                double t=k*(es[i]-er[r]),h=sin(0.5*t);
+                wi=q[4]*sin(t);dr=q[5]*cos(t)-2.0*h*h;d=dr*dr+wi*wi;
+            }
+            double c=q[2]/d,psi=c*q[3],chi=-2.0*c*wi;
+            se+=cel[r]*psi+sel[r]*chi;sc+=ccap[r]*psi;sf+=cfis[r]*psi;
+        }
+        el[i]+=se;ca[i]+=sc;fi[i]+=sf;
+    }
+}
+
+#ifdef RM_HAS_AVX2
+/* far_rows four samples per vector: each lane sums the levels in far_rows's
+ * order with its operations, so no result changes; a lane near a level takes
+ * far_rows's branch on its own. */
+__attribute__((target("avx2")))
+static void far_rows_avx2(Py_ssize_t ns,Py_ssize_t nr,double k,const double *es,const double *er,
+        const double *lv,const double *cel,const double *sel,const double *ccap,const double *cfis,
+        double *el,double *ca,double *fi) {
+    const rm_v4d zero={0.,0.,0.,0.},one={1.,1.,1.,1.},two={2.,2.,2.,2.},limit={1.0e-2,1.0e-2,1.0e-2,1.0e-2};
+    Py_ssize_t i=0;
+    for (;i+4<=ns;i+=4) {
+        rm_v4d ur,ui,se=zero,sc=zero,sf=zero;
+        for (int j=0;j<4;j++) {ur[j]=cos(k*es[i+j]);ui[j]=sin(k*es[i+j]);}
+        for (Py_ssize_t r=0;r<nr;r++) {
+            const double *q=lv+6*r;
+            rm_v4d q0={q[0],q[0],q[0],q[0]},q1={q[1],q[1],q[1],q[1]};
+            rm_v4d wi=ur*q1+ui*q0,dr=ur*q0-ui*q1-one,d=dr*dr+wi*wi;
+            rm_v4i onLevel=d<limit;
+            if (onLevel[0]|onLevel[1]|onLevel[2]|onLevel[3]) {
+                for (int j=0;j<4;j++) {
+                    if (!onLevel[j]) continue;
+                    double t=k*(es[i+j]-er[r]),h=sin(0.5*t);
+                    wi[j]=q[4]*sin(t);dr[j]=q[5]*cos(t)-2.0*h*h;d[j]=dr[j]*dr[j]+wi[j]*wi[j];
+                }
+            }
+            rm_v4d q2={q[2],q[2],q[2],q[2]},q3={q[3],q[3],q[3],q[3]};
+            rm_v4d c=q2/d,psi=c*q3,chi=-two*c*wi;
+            rm_v4d vel={cel[r],cel[r],cel[r],cel[r]},vsl={sel[r],sel[r],sel[r],sel[r]};
+            rm_v4d vca={ccap[r],ccap[r],ccap[r],ccap[r]},vfi={cfis[r],cfis[r],cfis[r],cfis[r]};
+            se+=vel*psi+vsl*chi;sc+=vca*psi;sf+=vfi*psi;
+        }
+        for (int j=0;j<4;j++) {el[i+j]+=se[j];ca[i+j]+=sc[j];fi[i+j]+=sf[j];}
+    }
+    far_rows(i,ns,nr,k,es,er,lv,cel,sel,ccap,cfis,el,ca,fi);
+}
+#endif
 
 /* The ring's 0 K Lorentzians, -(G/2)(pi/L)(w+1)/(w-1), w = exp(2 pi i (e - E)/L - pi G/L). */
 static PyObject *urr_far_field(PyObject *self,PyObject *args) {
@@ -661,20 +762,11 @@ static PyObject *urr_far_field(PyObject *self,PyObject *args) {
         q[0]=ea*cos(k*er[r]);q[1]=-ea*sin(k*er[r]);
         q[2]=-0.5*gt[r]*pi/period;q[3]=expm1(2.0*a);q[4]=ea;q[5]=expm1(a);
     }
-    for (Py_ssize_t i=0;i<ns;i++) {
-        double ur=cos(k*es[i]),ui=sin(k*es[i]),se=0,sc=0,sf=0;
-        for (Py_ssize_t r=0;r<nr;r++) {
-            const double *q=lv+6*r;
-            double wi=ur*q[1]+ui*q[0],dr=ur*q[0]-ui*q[1]-1.0,d=dr*dr+wi*wi;
-            if (d<1.0e-2) {   /* w - 1 cancels near a level: from the phase difference instead */
-                double t=k*(es[i]-er[r]),h=sin(0.5*t);
-                wi=q[4]*sin(t);dr=q[5]*cos(t)-2.0*h*h;d=dr*dr+wi*wi;
-            }
-            double c=q[2]/d,psi=c*q[3],chi=-2.0*c*wi;
-            se+=cel[r]*psi+sel[r]*chi;sc+=ccap[r]*psi;sf+=cfis[r]*psi;
-        }
-        el[i]+=se;ca[i]+=sc;fi[i]+=sf;
-    }
+#ifdef RM_HAS_AVX2
+    if (use_avx2) far_rows_avx2(ns,nr,k,es,er,lv,cel,sel,ccap,cfis,el,ca,fi);
+    else
+#endif
+    far_rows(0,ns,nr,k,es,er,lv,cel,sel,ccap,cfis,el,ca,fi);
     Py_END_ALLOW_THREADS
     PyMem_RawFree(lv);
     for (int j=0;j<10;j++) PyBuffer_Release(&b[j]);

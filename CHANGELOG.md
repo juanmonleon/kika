@@ -287,6 +287,11 @@
 
 ### Changed
 
+- Probability tables: with AVX2, the far field of each ring (`urr_far_field`) runs four samples
+  per vector and the cotangent sum (`urr_interference`) four levels per vector, each lane with the
+  scalar code's operations in its order, so every table is the same to the byte (ENDF/B-VIII.1
+  Ni-62, Gd-157 and U-238, JEFF-4.0 Sm-146 and Xe-133, three energies each at 293.6 and 900 K).
+  The two kernels take 1.75 and 2.9 times less time, a table 1.1 to 1.34 times less CPU.
 - Probability tables: the cotangent sum of each ring runs in the compiled kernel
   (`urr_interference`), 20 times faster than in NumPy; a table takes about a quarter of the
   time (Fe-58 at 350 keV, 95.5 s to 23.8 s of CPU). The tables agree with the NumPy sum to
