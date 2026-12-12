@@ -1904,11 +1904,13 @@ def _broaden(rec, plan, report):
         broadened = hp._broadenAll(work, list(temps), hp._ceiling(work, plan.thnmax),
                                    hp.dopplerOptions(plan.thinning), plan.workers,
                                    progress=lambda i, f: report(f"broaden:{temps[i]:g}", float(f)))
-        heated, shortened = {}, {}
+        heated, shortened, thinned = {}, {}, {}
         for T in temps:
             forms, hi = broadened[T]
             heated[T] = _heated_tables(work, label, forms, hi, plan.thinning)
             shortened[f"{T:g}"] = _short_steps(work, label, forms)
+            if plan.thinning is not None:
+                thinned[f"{T:g}"] = _thinning_check(work, label, forms, hi, heated[T], plan.thinning, T)
         thnmax = float(broadened[temps[0]][1])
         above = _kept_at_zero_kelvin(work, label, thnmax)
     except Exception as error:
@@ -1938,9 +1940,45 @@ def _broaden(rec, plan, report):
                     for T in temps}
     return StageReport("broaden", "done", time.perf_counter() - t0, None, summary,
                        dict(temperatures=list(temps), thnmax_eV=thnmax, n_points=points,
-                            zero_kelvin_above_thnmax=above,
+                            zero_kelvin_above_thnmax=above, thinning_check=thinned,
                             verification=verification, short_steps=shortened)), \
         heated, thnmax, work, broadened
+
+
+#: b: below it the after-thinning check measures the error against 1e-8 b, not the value.
+THINNING_CHECK_FLOOR = 1.0e-8
+
+
+def _thinning_check(work, label, forms, hi, tables, thinning, T):
+    """``{MT: worst ratio}`` of each delivered table against its broadened form, at every broadened
+    node from the table's first energy to ``hi``: |delivered - broadened| over the stated tolerance
+    times max(|broadened|, 1e-8 b). Raises above 1, so a thinned table that drifted is never delivered."""
+    from kika.hdf5 import processing as hp
+    from kika.processing.doppler import DopplerConvergenceError
+    from kika.processing.resonances.suite import _entries
+    from kika.processing.tolerances import thermalFactor
+    worst = {}
+    for k, r in _entries(work).items():
+        mt = int(r.ENDF_MT)
+        if k.label not in forms or mt not in tables:
+            continue
+        x, y = (np.asarray(a, dtype=float) for a in hp._flatten(forms[k.label]))
+        hx, hy = tables[mt]
+        selected = (x >= hx[0]) & (x <= min(hi, hx[-1]))
+        if not selected.any():
+            continue
+        e, reference = x[selected], y[selected]
+        right = np.clip(np.searchsorted(hx, e, side="right"), 1, len(hx) - 1)
+        x0, x1, y0, y1 = hx[right - 1], hx[right], hy[right - 1], hy[right]
+        delivered = y0 + np.where(x1 > x0, (e - x0) / np.where(x1 > x0, x1 - x0, 1.0), 0.0) * (y1 - y0)
+        tolerance = thinning / thermalFactor(e) * np.maximum(np.abs(reference), THINNING_CHECK_FLOOR)
+        ratio = np.abs(delivered - reference) / tolerance
+        worst[str(mt)] = float(ratio.max())
+        if worst[str(mt)] > 1:
+            i = int(np.argmax(ratio))
+            raise DopplerConvergenceError("thinning-check", f"MT{mt} at {T:g} K is {ratio[i]:.3g} times its "
+                                          f"tolerance at {e[i]:.6g} eV after thinning", energy=float(e[i]))
+    return worst
 
 
 def _kept_at_zero_kelvin(work, label, ceiling):

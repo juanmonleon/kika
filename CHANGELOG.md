@@ -4,6 +4,13 @@
 
 ### Added
 
+- After thinning, the broadening checks each heated table against its broadened form at every
+  node of that form, from the table's first energy to the top of the broadening: the difference
+  over the stated tolerance (1e-3, 2e-4 below 0.4999 eV) times max(|broadened|, 1e-8 b). A run
+  above 1 is refused (`doppler-verification-failed`), and the broaden stage keeps the worst ratio
+  per temperature and MT (`thinning_check`). On twelve evaluations of ENDF/B-VIII.1, JEFF-4.0 and
+  JENDL-5 the worst is 0.55; with the floors of before this release, ten (temperature, MT) pairs
+  in four of them failed it, up to 5.4 (U-238 fission). It costs under 0.5 s an evaluation.
 - An LSSF=0 unresolved range whose cross-section grid misses ENDF-102 section 2.4.2's 1 % is
   reported: at the geometric midpoint of each interval of the evaluation's grid, the
   cross-sections interpolated with the stated INT are compared with the parameters' own, and a

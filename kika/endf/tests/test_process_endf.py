@@ -124,6 +124,29 @@ def test_broadening_stops_at_thnmax(capped):
     assert y[window].max() < y0[window0].max()
 
 
+def test_the_thinned_tables_pass_the_check_against_the_broadened_ones(run):
+    result, _ = run
+    check = result.stage("broaden").details["thinning_check"]
+    assert set(check) == {f"{T:g}" for T in TEMPERATURES}
+    assert all(0 <= r <= 1 for table in check.values() for r in table.values())
+
+
+def test_a_thinned_table_that_drifts_is_refused(monkeypatch):
+    tables = staged._heated_tables
+
+    def drifted(*args, **kwargs):
+        out = tables(*args, **kwargs)
+        x, y = out[102]
+        y = y.copy()
+        y[len(y) // 2] *= 1.01
+        out[102] = (x, y)
+        return out
+
+    monkeypatch.setattr(staged, "_heated_tables", drifted)
+    broaden = process_endf(TAPE, ProcessingPlan(temperatures=(900.0,), urr=False, workers=2)).stage("broaden")
+    assert broaden.status == "rejected" and broaden.category == "doppler-verification-failed"
+
+
 def test_unknown_temperature_is_a_key_error(run):
     result, _ = run
     with pytest.raises(KeyError):
