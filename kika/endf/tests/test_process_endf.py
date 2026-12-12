@@ -147,6 +147,13 @@ def test_a_thinned_table_that_drifts_is_refused(monkeypatch):
     assert broaden.status == "rejected" and broaden.category == "doppler-verification-failed"
 
 
+def test_what_lies_below_each_threshold_is_recorded(run):
+    result, _ = run
+    below = result.stage("broaden").details["below_threshold_b"]
+    assert set(below) == {f"{T:g}" for T in TEMPERATURES}
+    assert all(v > 0 for table in below.values() for v in table.values())
+
+
 def test_unknown_temperature_is_a_key_error(run):
     result, _ = run
     with pytest.raises(KeyError):

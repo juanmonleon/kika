@@ -4,6 +4,10 @@
 
 ### Added
 
+- The broaden stage records, per temperature and MT, the largest broadened value below the
+  table's first energy (`below_threshold_b`). Broadening spreads a reaction below its threshold,
+  and that part is not delivered: each table starts where the evaluation's does. On twelve
+  evaluations it is at most 9.3e-3 b (ENDF/B-VIII.1 Fe-57).
 - After thinning, the broadening checks each heated table against its broadened form at every
   node of that form, from the table's first energy to the top of the broadening: the difference
   over the stated tolerance (1e-3, 2e-4 below 0.4999 eV) times max(|broadened|, 1e-8 b). A run

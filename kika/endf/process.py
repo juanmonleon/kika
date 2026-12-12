@@ -1904,11 +1904,12 @@ def _broaden(rec, plan, report):
         broadened = hp._broadenAll(work, list(temps), hp._ceiling(work, plan.thnmax),
                                    hp.dopplerOptions(plan.thinning), plan.workers,
                                    progress=lambda i, f: report(f"broaden:{temps[i]:g}", float(f)))
-        heated, shortened, thinned = {}, {}, {}
+        heated, shortened, thinned, below = {}, {}, {}, {}
         for T in temps:
             forms, hi = broadened[T]
             heated[T] = _heated_tables(work, label, forms, hi, plan.thinning)
             shortened[f"{T:g}"] = _short_steps(work, label, forms)
+            below[f"{T:g}"] = _below_threshold(work, label, forms, heated[T])
             if plan.thinning is not None:
                 thinned[f"{T:g}"] = _thinning_check(work, label, forms, hi, heated[T], plan.thinning, T)
         thnmax = float(broadened[temps[0]][1])
@@ -1940,7 +1941,7 @@ def _broaden(rec, plan, report):
                     for T in temps}
     return StageReport("broaden", "done", time.perf_counter() - t0, None, summary,
                        dict(temperatures=list(temps), thnmax_eV=thnmax, n_points=points,
-                            zero_kelvin_above_thnmax=above, thinning_check=thinned,
+                            zero_kelvin_above_thnmax=above, thinning_check=thinned, below_threshold_b=below,
                             verification=verification, short_steps=shortened)), \
         heated, thnmax, work, broadened
 
@@ -1979,6 +1980,23 @@ def _thinning_check(work, label, forms, hi, tables, thinning, T):
             raise DopplerConvergenceError("thinning-check", f"MT{mt} at {T:g} K is {ratio[i]:.3g} times its "
                                           f"tolerance at {e[i]:.6g} eV after thinning", energy=float(e[i]))
     return worst
+
+
+def _below_threshold(work, label, forms, tables):
+    """``{MT: b}``: the largest broadened value below the table's first energy, which is not delivered
+    (each table starts where the evaluation's starts); only the nonzero ones."""
+    from kika.hdf5 import processing as hp
+    from kika.processing.resonances.suite import _entries
+    out = {}
+    for k, r in _entries(work).items():
+        mt = int(r.ENDF_MT)
+        if k.label not in forms or mt not in tables:
+            continue
+        x, y = (np.asarray(a, dtype=float) for a in hp._flatten(forms[k.label]))
+        below = np.abs(y[x < tables[mt][0][0]])
+        if below.size and below.max() > 0:
+            out[str(mt)] = float(below.max())
+    return out
 
 
 def _kept_at_zero_kelvin(work, label, ceiling):
