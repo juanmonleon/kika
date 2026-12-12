@@ -614,7 +614,7 @@ def _broadenReduced(reduced, lo, hi, temperature, options, domain=None):
     from kika.processing.doppler import DopplerOptions, SupportPolicy, broaden_suite
     from kika.processing.resonances.suite import _entries
 
-    support = {k: SupportPolicy("one_over_v", "constant") for k in _entries(reduced)}
+    support = {k: SupportPolicy("two_point", "constant") for k in _entries(reduced)}
     opts = options or dopplerOptions(None)
     extra = {}
     if reduced.resonances is not None and reduced.resonances.unresolved is not None:

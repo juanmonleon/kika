@@ -132,9 +132,10 @@ class SupportPolicy:
 
     Attributes
     ----------
-    lower : {"zero", "constant", "one_over_v"}
-        Below the first energy: zero, the first value, or the first value times
-        ``sqrt(E0 / E)`` (1/v) with ``E0`` the first energy.
+    lower : {"zero", "constant", "one_over_v", "two_point"}
+        Below the first energy: zero, the first value, the first value times
+        ``sqrt(E0 / E)`` (1/v) with ``E0`` the first energy, or
+        ``c0 + c1 / sqrt(E)`` through the first two points (:func:`lower_law`).
     upper : {"zero", "constant"}
         Above the last energy: zero or the last value.
 
@@ -147,8 +148,25 @@ class SupportPolicy:
     upper: str
 
     def __post_init__(self):
-        if self.lower not in ("zero", "constant", "one_over_v") or self.upper not in ("zero", "constant"):
+        if self.lower not in ("zero", "constant", "one_over_v", "two_point") or self.upper not in ("zero", "constant"):
             raise UnsupportedDopplerError("invalid-support", "explicit support required")
+
+
+def lower_law(x, y):
+    """``(kind, c0, c1)``: ``c0 + c1 / sqrt(E)`` through the first two points of a table, as
+    ``"constant"`` (``c1 = 0``) when ``c1 < 0`` or the first value is not positive, as
+    ``"one_over_v"`` (``c0 = 0``) when ``c0 < 0``, and as ``"two_point"`` otherwise."""
+    s1 = float(y[0])
+    if len(x) < 2 or s1 <= 0:
+        return "constant", s1, 0.
+    r1, r2 = 1/math.sqrt(float(x[0])), 1/math.sqrt(float(x[1]))
+    c1 = (s1-float(y[1]))/(r1-r2) if r1 != r2 else 0.
+    if c1 < 0 or c1 == 0:
+        return "constant", s1, 0.
+    c0 = s1-c1*r1
+    if c0 < 0:
+        return "one_over_v", 0., s1/r1
+    return "two_point", c0, c1
 
 
 @dataclass(frozen=True)
@@ -331,9 +349,21 @@ class PreparedDopplerCurve:
         # Sorted intervals preserve both sides of discontinuities. Build once.
         panels = []
         x, y = result[0]
-        if x[0] > 0 and self.support.lower != "zero":
+        law = (self.support.lower, None, None)
+        if self.support.lower == "two_point":
+            law = lower_law(x, y) if x[0] > 0 else ("constant", None, None)
+            if law[0] != "two_point":
+                law = (law[0], None, None)
+        object.__setattr__(self, "_lower_law", law)
+        if x[0] > 0 and law[0] == "two_point":
+            _, c0, c1 = law
+            anchor = float(x[0])
+            panels.append((0., anchor, c0, c0, "constant", "lower", 0.))
+            panels.append((0., anchor, c1/math.sqrt(anchor), c1/math.sqrt(anchor), "one_over_v", "lower", anchor))
+        elif x[0] > 0 and law[0] != "zero":
             panels.append((0., float(x[0]), float(y[0]), float(y[0]),
-                           self.support.lower, "lower", float(x[0])))
+                           law[0], "lower", float(x[0])))
+        object.__setattr__(self, "_lower_panels", sum(p[5] == "lower" for p in panels))
         for n, (x, y) in enumerate(result):
             owner = f"region-{n}"
             panels.extend((float(x[i]), float(x[i+1]), float(y[i]), float(y[i+1]),
@@ -355,7 +385,8 @@ class PreparedDopplerCurve:
         object.__setattr__(self, "_ends", _immutable([p[1] for p in panels]))
         m = max(float(np.max(np.abs(y))) for _, y in result)
         x, y = result[0]
-        k = abs(float(y[0])) * math.sqrt(float(x[0])) if self.support.lower == "one_over_v" else 0.
+        k = (abs(float(y[0])) * math.sqrt(float(x[0])) if self._lower_law[0] == "one_over_v" else
+             self._lower_law[2] if self._lower_law[0] == "two_point" else 0.)
         object.__setattr__(self, "_envelope", (m, k))
 
     @cached_property
@@ -389,8 +420,10 @@ class PreparedDopplerCurve:
         """
         x, y = self.regions[0]
         if energy < x[0]:
-            if self.support.lower == "zero": return 0.
-            if self.support.lower == "constant": return float(y[0])
+            kind, c0, c1 = self._lower_law
+            if kind == "zero": return 0.
+            if kind == "constant": return float(y[0])
+            if kind == "two_point": return c0 + c1 / math.sqrt(energy)
             return float(y[0]) * math.sqrt(float(x[0]) / energy)
         x, y = self.regions[-1]
         if energy > x[-1]:
@@ -811,7 +844,7 @@ def evaluate_broadened(prepared, energies, *, temperature, options=None):
     block_size = options.block_size
     if native_blocks:
         # Account for buffer copies, row tuples, scalars and component dictionaries.
-        owners = len(prepared.regions) + int(prepared.regions[0][0][0] > 0 and prepared.support.lower != "zero") + int(prepared.support.upper != "zero")
+        owners = len(prepared.regions) + int(prepared._lower_panels > 0) + int(prepared.support.upper != "zero")
         active_moments=prepared._block_moment_cache.get((h,options.max_work_bytes))
         per_point = (4096+256*owners) if active_moments else (512+128*owners)
         base = 4096+options.max_series_terms*128+options.max_panels*128
@@ -854,7 +887,8 @@ def evaluate_broadened(prepared, energies, *, temperature, options=None):
                   delta_temperature=dt, atomic_weight_ratio=prepared.context.atomic_weight_ratio,
                   mass_origin=prepared.context.mass_origin, kB_eV_per_K=KB,
                   source_temperature_origin=prepared.source_temperature_origin,
-                  support=dict(lower=prepared.support.lower, upper=prepared.support.upper),
+                  support=dict(lower=prepared.support.lower, upper=prepared.support.upper,
+                               lower_law=prepared._lower_law),
                   accuracy_scope="input_table", empirical_verification=False, global_error_bound=False,
                   error_estimates_certified=False, options=asdict(options),
                   units=dict(energy="eV", cross_section="b", temperature="K"),

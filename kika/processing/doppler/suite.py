@@ -388,8 +388,10 @@ def _source_values(prepared, energies):
         covered|=selected
     x,y=prepared.regions[0]
     below=q<x[0]
-    if prepared.support.lower=='zero': values[below]=0.
-    elif prepared.support.lower=='constant': values[below]=y[0]
+    kind,c0,c1=prepared._lower_law
+    if kind=='zero': values[below]=0.
+    elif kind=='constant': values[below]=y[0]
+    elif kind=='two_point': values[below]=c0+c1/np.sqrt(q[below])
     else: values[below]=y[0]*np.sqrt(x[0]/q[below])
     x,y=prepared.regions[-1]
     above=q>x[-1]

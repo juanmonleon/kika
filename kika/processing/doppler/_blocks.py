@@ -20,7 +20,7 @@ class _BlockRows(list):
 
 def _prepare(curve,h,options):
     nodes,weights=np.polynomial.legendre.leggauss(11)
-    rows=[];offset=int(curve.regions[0][0][0]>0 and curve.support.lower!='zero')
+    rows=[];offset=curve._lower_panels
     limit=options.max_work_bytes//16//(8*(_ORDER+8))
     for x,y in curve.regions:
         if len(x)*8>options.max_work_bytes//4 or np.any(y<0):return None

@@ -33,7 +33,7 @@ def test_native_moments_against_quadrature(native,s,d,z,terms):
         assert used<80
 
 
-@pytest.mark.parametrize('support',[SupportPolicy('zero','zero'),SupportPolicy('constant','constant'),SupportPolicy('one_over_v','constant')])
+@pytest.mark.parametrize('support',[SupportPolicy('zero','zero'),SupportPolicy('constant','constant'),SupportPolicy('one_over_v','constant'),SupportPolicy('two_point','constant')])
 @pytest.mark.parametrize('terms',[32,80,81])
 def test_native_pointwise_preserves_values_diagnostics_and_jumps(native,support,terms):
     rng=np.random.default_rng(23)

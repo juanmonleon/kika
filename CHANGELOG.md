@@ -41,6 +41,12 @@
 
 ### Changed results
 
+- Heated cross sections: below each reaction's first energy the broadening continues the 0 K
+  table as c0 + c1/sqrt(E) through its first two points (`SupportPolicy(lower="two_point")`),
+  where it continued the first value as 1/v. It falls back to a constant when c1 < 0 or the first
+  value is not positive, and to 1/v when c0 < 0. Elastic scattering, nearly constant at the
+  lowest energies, was the reaction 1/v misplaced most: at 1e-5 eV and 293.6 K it moves by up to
+  1.3e-3 (Pu-239, U-238, U-235) in twelve evaluations; nothing else moves, and no grid changes.
 - Heated cross sections: the Doppler table and the thinning of each temperature's grid have an
   absolute floor of 1e-12 b (`kika.hdf5.processing.HEATED_FLOOR`), where the table had 1e-8 b
   and the thinning 1e-10 of each reaction's largest value. Small reactions, and the low parts of

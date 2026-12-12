@@ -7,6 +7,7 @@ from kika.processing.doppler import (
     DopplerContext, DopplerOptions, SupportPolicy, DopplerInputError,
     DopplerConvergenceError, prepare_curve, evaluate_broadened,
 )
+from kika.processing.doppler.core import lower_law
 from kika._constants import BOLTZMANN_CONSTANT
 
 KB = BOLTZMANN_CONSTANT*1e6
@@ -29,6 +30,30 @@ def test_inverse_velocity():
     p = prepared((([1e6, 2e6], [1e-3, 1/math.sqrt(2e6)]),), lower="one_over_v")
     e = np.array([1e-12, .01, 1., 100.])
     assert np.allclose(evaluate_broadened(p, e, temperature=1/KB).values, 1/np.sqrt(e), rtol=1e-12)
+
+
+@pytest.mark.parametrize("backend", ["python", "native"])
+def test_two_point_continuation_is_constant_plus_inverse_velocity(backend):
+    c0, c1 = 3., .5
+    x = np.geomspace(1., 50., 12)
+    two = prepared(((x, c0+c1/np.sqrt(x)),), lower="two_point")
+    flat = prepared(((x, np.full_like(x, c0)),), lower="constant")
+    inv = prepared(((x, c1/np.sqrt(x)),), lower="one_over_v")
+    e = np.geomspace(1e-5, 80., 40)
+    options = DopplerOptions(backend=backend)
+    rows = [evaluate_broadened(p, e, temperature=300., options=options).values for p in (two, flat, inv)]
+    assert np.allclose(rows[0], rows[1]+rows[2], rtol=1e-10)
+    assert two.evaluate_source(.01) == pytest.approx(c0+c1/.1, rel=1e-12)
+    assert two._lower_law[0] == "two_point"
+
+
+@pytest.mark.parametrize("y,kind", [([3., 2.], "two_point"), ([1., 2.], "constant"), ([0., 1.], "constant"),
+                                    ([-1., -2.], "constant"), ([2., .1], "one_over_v")])
+def test_lower_law_falls_back(y, kind):
+    law = lower_law([1., 4.], y)
+    assert law[0] == kind
+    if kind == "two_point":
+        assert law[1] + law[2] == pytest.approx(3.) and law[1] + law[2]/2 == pytest.approx(2.)
 
 
 def test_identity_discontinuity_and_immutable():
