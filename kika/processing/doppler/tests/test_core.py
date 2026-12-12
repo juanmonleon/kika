@@ -7,7 +7,7 @@ from kika.processing.doppler import (
     DopplerContext, DopplerOptions, SupportPolicy, DopplerInputError,
     DopplerConvergenceError, prepare_curve, evaluate_broadened,
 )
-from kika.processing.doppler.core import lower_law
+from kika.processing.doppler.core import _two_point_law
 from kika._constants import BOLTZMANN_CONSTANT
 
 KB = BOLTZMANN_CONSTANT*1e6
@@ -50,7 +50,7 @@ def test_two_point_continuation_is_constant_plus_inverse_velocity(backend):
 @pytest.mark.parametrize("y,kind", [([3., 2.], "two_point"), ([1., 2.], "constant"), ([0., 1.], "constant"),
                                     ([-1., -2.], "constant"), ([2., .1], "one_over_v")])
 def test_lower_law_falls_back(y, kind):
-    law = lower_law([1., 4.], y)
+    law = _two_point_law([1., 4.], y)
     assert law[0] == kind
     if kind == "two_point":
         assert law[1] + law[2] == pytest.approx(3.) and law[1] + law[2]/2 == pytest.approx(2.)

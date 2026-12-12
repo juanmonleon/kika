@@ -135,7 +135,8 @@ class SupportPolicy:
     lower : {"zero", "constant", "one_over_v", "two_point"}
         Below the first energy: zero, the first value, the first value times
         ``sqrt(E0 / E)`` (1/v) with ``E0`` the first energy, or
-        ``c0 + c1 / sqrt(E)`` through the first two points (:func:`lower_law`).
+        ``c0 + c1 / sqrt(E)`` through the first two points (a constant when
+        ``c1 < 0`` or the first value is not positive, 1/v when ``c0 < 0``).
     upper : {"zero", "constant"}
         Above the last energy: zero or the last value.
 
@@ -152,7 +153,7 @@ class SupportPolicy:
             raise UnsupportedDopplerError("invalid-support", "explicit support required")
 
 
-def lower_law(x, y):
+def _two_point_law(x, y):
     """``(kind, c0, c1)``: ``c0 + c1 / sqrt(E)`` through the first two points of a table, as
     ``"constant"`` (``c1 = 0``) when ``c1 < 0`` or the first value is not positive, as
     ``"one_over_v"`` (``c0 = 0``) when ``c0 < 0``, and as ``"two_point"`` otherwise."""
@@ -351,7 +352,7 @@ class PreparedDopplerCurve:
         x, y = result[0]
         law = (self.support.lower, None, None)
         if self.support.lower == "two_point":
-            law = lower_law(x, y) if x[0] > 0 else ("constant", None, None)
+            law = _two_point_law(x, y) if x[0] > 0 else ("constant", None, None)
             if law[0] != "two_point":
                 law = (law[0], None, None)
         object.__setattr__(self, "_lower_law", law)
