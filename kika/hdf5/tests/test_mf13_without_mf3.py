@@ -22,8 +22,9 @@ TAPE = Path(__file__).resolve().parents[2] / "endf/tests/data/micro_n14_photons.
 @pytest.fixture(scope="module")
 def processed():
     suite, _ = decodeReactionSuite(read_endf(str(TAPE)))
+    # 0 K values above 1 MeV, so the production at 16-20 MeV compares exactly.
     return suite, processSuite(suite, [293.6], endf=TAPE, omit=("urr", "kerma", "damage"),
-                               thinning=None, workers=1)
+                               thinning=None, workers=1, thnmax=1.0e6)
 
 
 def test_the_orphans_are_kept_with_their_photons(processed):
