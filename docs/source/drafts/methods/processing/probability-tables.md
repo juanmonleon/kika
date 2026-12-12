@@ -491,7 +491,8 @@ to one drawn with $n$ ladders.
   the eigenvalues of the tridiagonal matrices: one temperature of ENDF/B-VIII.1 U-235 took
   1.6 to 2.1 times as long as Wigner spacings (CPU time, 155-203 s to 326 s) and Fe-58 5.1
   to 7.1 times (11.5-16 s to 81.7 s). NJOY's PURR and FRENDY draw Wigner spacings; FUDGE draws
-  GOE levels by default.
+  GOE levels by default in its library (`generatePDFs`) and Wigner spacings by default in
+  its `processURR.py` script (FUDGE 6.14).
 - **Band boundaries on the first 16 ladders, not one.** Boundaries move from seed to
   seed, and the jackknife, which holds them fixed, does not see it. With 64 fixed ladders
   and the same random numbers (nine energies of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, 16
