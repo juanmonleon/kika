@@ -51,7 +51,9 @@ def test_every_stage_is_reported_in_order(run):
     assert result.stage("heating").category is None          # not requested
     broaden = result.stage("broaden")
     assert broaden.details["temperatures"] == list(TEMPERATURES)
-    assert broaden.details["thnmax_eV"] == result.thnmax == pytest.approx(850000.0)
+    top = max(x[-1] for x, _ in result.cross_sections().values())
+    assert broaden.details["thnmax_eV"] == result.thnmax == top
+    assert broaden.details["zero_kelvin_above_thnmax"] == []
     assert result.stage("reconstruct").details["n_resonances"] == 320
 
 
@@ -86,8 +88,28 @@ def test_heated_tables_keep_the_reactions_and_the_sum_rule(run):
         assert np.allclose(y1, parts, rtol=1e-12, atol=0.0)
 
 
-def test_broadening_stops_at_thnmax(run):
-    result, _ = run
+@pytest.fixture(scope="module")
+def capped():
+    return process_endf(TAPE, ProcessingPlan(temperatures=(900.0,), urr=False, thnmax=8.5e5, workers=2))
+
+
+def test_a_ceiling_is_a_number_or_none():
+    with pytest.raises(ValueError):
+        ProcessingPlan(thnmax="njoy")
+    with pytest.raises(ValueError):
+        ProcessingPlan(thnmax=0.0)
+    assert ProcessingPlan().thnmax is None
+
+
+def test_a_set_ceiling_names_the_reactions_left_at_zero_kelvin(capped):
+    broaden = capped.stage("broaden")
+    kept = broaden.details["zero_kelvin_above_thnmax"]
+    assert 2 in kept and 102 in kept
+    assert f"{len(kept)} reactions keep their 0 K values above 850000 eV" in broaden.summary
+
+
+def test_broadening_stops_at_thnmax(capped):
+    result = capped
     x0, y0 = result.cross_sections()[2]
     x, y = result.cross_sections(900)[2]
     above = x > result.thnmax

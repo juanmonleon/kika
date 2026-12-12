@@ -41,6 +41,20 @@
 
 ### Changed results
 
+- Heated cross sections: the broadening covers the whole range of the evaluation, where it
+  stopped at NJOY BROADR's default ceiling (the top of the resolved range, never above 6.5 MeV)
+  and kept the 0 K values above it. An evaluation's MF3 is at 0 K over its whole range, and
+  broadening changes it above the resonances too: under the old ceiling ENDF/B-VIII.1 Fe-57
+  elastic was 0.30 off an exact broadening, Fe-56 total 3.6e-2, U-235 fission 1.7e-2, and the
+  threshold rises of Fe-56 were not broadened at all. Now every table of twelve evaluations of
+  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 is within 6.8e-4 of the exact broadening up to 20 MeV
+  and 4.5e-4 above (save JEFF-4.0 Pd-105 capture above 30 MeV, which the 0 K reconstruction
+  already loses). The heated grids have 9.2 % more points in all (Fe-56 +45 %, O-16 +37 %),
+  and processing the twelve took 60 % longer (625 to 997 s on one machine; Fe-56 42 to 230 s).
+- PENDF: each reaction's first energy is a node of the heated grid, and a zero next to a nonzero
+  value is written at the 11-column field energy between the two. Broadened over the whole
+  range, eight of the twelve evaluations wrote a heated PENDF that did not read back: a first
+  point off the field was rounded on writing next to a steep rise from zero.
 - Heated cross sections: below each reaction's first energy the broadening continues the 0 K
   table as c0 + c1/sqrt(E) through its first two points (`SupportPolicy(lower="two_point")`),
   where it continued the first value as 1/v. It falls back to a constant when c1 < 0 or the first
@@ -385,6 +399,11 @@
 
 ### Removed
 
+- `thnmax="njoy"`, `kika.hdf5.processing.njoyThnmax` and `NJOY_THNMAX_CAP`: there is one
+  broadening range, the evaluation's. `thnmax` (in `ProcessingPlan`, `processSuite`,
+  `urrTablesFor` and the perturbation options) is a number in eV, for measuring what a ceiling
+  costs, or `None`, the default and the whole range. A run with a number names and counts in its
+  broaden stage the reactions that keep their 0 K values above it (`zero_kelvin_above_thnmax`).
 - `ProcessingPlan.urr_ladders`: with the stopping rule it was a cap, not a number of ladders, so
   it could not match another code's fixed count. `kika.hdf5.processing.urrTablesOf` with
   `ProbabilityTableOptions(ladders=N, errorTarget=None)` draws exactly N.

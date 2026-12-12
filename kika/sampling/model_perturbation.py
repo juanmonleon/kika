@@ -147,10 +147,9 @@ class HDF5Options:
         share. Each piece left out is recorded as lost in the conversion report,
         whose summary (counts per kind, as a string) is on
         ``samples[i]["files"]["hdf5"]["report"]``.
-    thnmax : float or str
-        Upper energy of the Doppler broadening in eV, or ``"njoy"`` to derive it
-        from the first threshold of the reactions with a negative Q value. Above it
-        the 0 K cross sections are used.
+    thnmax : float or None
+        Upper energy of the Doppler broadening in eV, above which the 0 K cross
+        sections are used; ``None`` broadens the whole range of the evaluation.
     thinning : float or None
         Relative tolerance every temperature's cross sections are stated to; see
         :func:`kika.hdf5.processing.processSuite`. ``None`` keeps the full union
@@ -160,7 +159,7 @@ class HDF5Options:
     temperatures: Tuple[float, ...] = (293.6,)
     baseLibrary: Optional[str] = None
     omit: Tuple[str, ...] = ()
-    thnmax: object = "njoy"
+    thnmax: Optional[float] = None
     thinning: Optional[float] = 1.0e-3
 
     def validate(self) -> None:
@@ -298,7 +297,7 @@ class AceOptions:
     fullAceListing: bool = False
     engine: str = "njoy"
     omit: Tuple[str, ...] = ()
-    thnmax: object = "njoy"
+    thnmax: Optional[float] = None
     thinning: Optional[float] = 1.0e-3
 
     def __post_init__(self) -> None:

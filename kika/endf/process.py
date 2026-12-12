@@ -33,8 +33,9 @@ goes below zero (``urr-negative-resonance``) reject the stage and stop
 of the material goes out without them.
 
 The pieces are kika's own and are the ones the OpenMC HDF5 writer uses
-(:mod:`kika.hdf5.processing`): free-gas broadening up to ``thnmax`` with the
-0 K values above it, as NJOY BROADR leaves them, and PURR's probability tables.
+(:mod:`kika.hdf5.processing`): free-gas broadening over the whole range of the
+evaluation (or up to ``thnmax``, with the 0 K values above it), and PURR's
+probability tables.
 Heating is HEATR's (``local = 0``): MT301 and MT444 at every temperature,
 when the plan asks for it (``heating=True``).
 
@@ -178,11 +179,10 @@ class ProcessingPlan:
 
     The defaults are what a user who touches nothing should get: the
     reconstruction as :func:`~kika.endf.reconstruct_endf` runs it, room
-    temperature, broadening up to the top of the resolved range, URR tables, no
+    temperature, broadening over the whole range of the evaluation, URR tables, no
     heating stage, and the KERMA and damage that the ACE and HDF5 files carry.
     The constructor raises ``ValueError`` for a temperature that is not finite
-    and positive, and for a ``thnmax`` that is neither ``"njoy"`` nor a number
-    above 0.
+    and positive, and for a ``thnmax`` that is not ``None`` or a number above 0.
 
     Attributes
     ----------
@@ -199,12 +199,11 @@ class ProcessingPlan:
         The options of the 0 K reconstruction, a ``ReconstructionOptions``;
         ``None`` takes its defaults (relative tolerance 1e-3, absolute 1e-12 b)
         with a budget of 4 000 000 stored points.
-    thnmax : float or "njoy"
-        Top of the broadening in eV; the 0 K values stand above it. ``"njoy"``
-        is the top of the resolved resonance range; with only an unresolved
-        range, its start; with no resonance parameters, the lesser of 6.5 MeV
-        and the lowest threshold of the reactions with a negative Q value. It is
-        never above 6.5 MeV.
+    thnmax : float or None
+        Top of the broadening in eV, for measuring what a ceiling costs; the 0 K
+        values stand above it, and the broaden stage names and counts the
+        reactions that keep them. ``None`` (the default) broadens the whole
+        range of the evaluation, which is at 0 K everywhere.
     thinning : float or None
         Relative tolerance (a fraction) that each temperature's cross sections
         are stated to; default 1e-3. It is shared between the 0 K source, the
@@ -240,7 +239,7 @@ class ProcessingPlan:
     temperatures: tuple = DEFAULT_TEMPERATURES
     broaden: bool = True
     reconstruction: object = None
-    thnmax: object = "njoy"
+    thnmax: float | None = None
     thinning: float | None = 1.0e-3
     urr: bool = True
     urr_bins: int = 20
@@ -252,8 +251,8 @@ class ProcessingPlan:
         if any(not np.isfinite(t) or t <= 0 for t in temps):
             raise ValueError("temperatures are kelvin > 0; 0 K is the reconstruction and always there")
         object.__setattr__(self, "temperatures", temps)
-        if self.thnmax != "njoy" and not float(self.thnmax) > 0:
-            raise ValueError('thnmax is an energy in eV > 0 or "njoy"')
+        if self.thnmax is not None and not float(self.thnmax) > 0:
+            raise ValueError("thnmax is an energy in eV > 0, or None for the whole range")
 
 
 @dataclass
@@ -913,7 +912,7 @@ class EndfProcessing:
         try:
             suite = processSuite(
                 work, temperatures=temps, report=report, urrTables=dict(self._urr) or None,
-                broadened={T: self._broadened[T] for T in temps}, thnmax=self.thnmax,
+                broadened={T: self._broadened[T] for T in temps}, thnmax=self.plan.thnmax,
                 context=self.reconstruction.context, thinning=self.plan.thinning,
                 workers=self.plan.workers, omit=omit, particles=ACE_PARTICLES)
         except Exception as error:
@@ -1395,7 +1394,10 @@ def _heated_tables(work, label, broadened, hi, thinning):
         return hp._strictly(x, y)[0]
     hot_grid = np.unique(np.concatenate([knots(broadened[k.label]) for k in leaves]))
     cold_grid = np.unique(np.concatenate([knots(f) for f in cold.values()]))
-    grid = np.unique(np.concatenate([hot_grid[hot_grid <= hi], cold_grid[cold_grid > hi]]))
+    # Off the grid, a threshold's first point is rounded to the 11-column field on writing and no longer reloads.
+    firsts = np.array([hp._reactionRange(entries[k])[0] for k in leaves], dtype=float)
+    grid = np.unique(np.concatenate([hot_grid[hot_grid <= hi], cold_grid[cold_grid > hi],
+                                     firsts[(firsts > hot_grid[0]) & (firsts <= hi)]]))
     # Each reaction starts where the evaluation's MF3 starts (its threshold),
     # as BROADR keeps it: a union-grid zero below it would put the first
     # energy under the kinematic threshold, which ACER flags. The leaves are
@@ -1508,6 +1510,23 @@ def _heated_suite(rec, T, tables):
 OWN_POINTS_RTOL = 1.0e-9
 
 
+def _zeros_on_field(x, y):
+    """``x`` with each zero next to a nonzero value moved to the 11-column field energy between the two,
+    when there is one: written there it reloads as zero, and nothing nonzero appears below a threshold."""
+    from kika.processing.resonances.grid import field_neighbours
+    x = np.array(x, dtype=float)
+    for i in np.flatnonzero(y == 0):
+        if i + 1 < len(x) and y[i + 1] != 0:
+            moved = field_neighbours(x[i])[1]
+            if moved < x[i + 1]:
+                x[i] = moved
+        elif i > 0 and y[i - 1] != 0:
+            moved = field_neighbours(x[i])[0]
+            if moved > x[i - 1]:
+                x[i] = moved
+    return x
+
+
 def _add_heated(suite, label, T, tables, source, ownPoints=False):
     """Add a ``heated`` style ``label`` at ``T`` (derived from ``source``) and every
     reaction's broadened table under it, on the common union grid, steps
@@ -1540,7 +1559,7 @@ def _add_heated(suite, label, T, tables, source, ownPoints=False):
             first = len(grid) - len(x)
             keep = thin_common_grid(xs, full[None, :], rtol=OWN_POINTS_RTOL, atol=0.0,
                                     keep=[first] if first > 0 else None)
-            form = hp._pieces(xs[keep], full[keep])
+            form = hp._pieces(_zeros_on_field(xs[keep], full[keep]), full[keep])
         else:
             form = hp._pieces(xs, full)
         form.label = label
@@ -1791,7 +1810,7 @@ def _heating(run, plan, report):
     details = dict(temperatures=temps, mts=list(HEATING_MTS), local=0)
     try:
         work = run._full_suite(category="heating-failed")
-        out = hp.processSuite(work, temperatures=list(run.temperatures), thnmax=run.thnmax or "njoy",
+        out = hp.processSuite(work, temperatures=list(run.temperatures), thnmax=run.plan.thnmax,
                               context=run.reconstruction.context, thinning=plan.thinning,
                               workers=plan.workers, omit=("urr", "kerma", "damage"),
                               broadened={T: run._broadened[T] for T in run.temperatures})
@@ -1873,7 +1892,6 @@ def _broaden(rec, plan, report):
     the suite with its 0 K forms and ``raw`` the broadened forms
     (``{T: (forms, ceiling)}``), both ``None`` on a rejection."""
     from kika.hdf5 import processing as hp
-    from kika.nuclear_data.model.endf_conversion import reactionQI
     temps = plan.temperatures
     t0 = time.perf_counter()
     for T in temps:
@@ -1883,13 +1901,8 @@ def _broaden(rec, plan, report):
         work, label = _working_suite(rec)
         if hp.RECON_LABEL != label:
             raise RuntimeError(f"the reconstruction label {label!r} is not the broadening's {hp.RECON_LABEL!r}")
-        if plan.thnmax == "njoy":
-            thresholds = [hp._reactionRange(r)[0] for r in list(work.reactions) + list(work.fissionComponents)
-                          if (reactionQI(r, work) or 0.0) < 0]
-            thnmax = float(hp.njoyThnmax(work, min(thresholds) if thresholds else None))
-        else:
-            thnmax = float(plan.thnmax)
-        broadened = hp._broadenAll(work, list(temps), thnmax, hp.dopplerOptions(plan.thinning), plan.workers,
+        broadened = hp._broadenAll(work, list(temps), hp._ceiling(work, plan.thnmax),
+                                   hp.dopplerOptions(plan.thinning), plan.workers,
                                    progress=lambda i, f: report(f"broaden:{temps[i]:g}", float(f)))
         heated, shortened = {}, {}
         for T in temps:
@@ -1897,6 +1910,7 @@ def _broaden(rec, plan, report):
             heated[T] = _heated_tables(work, label, forms, hi, plan.thinning)
             shortened[f"{T:g}"] = _short_steps(work, label, forms)
         thnmax = float(broadened[temps[0]][1])
+        above = _kept_at_zero_kelvin(work, label, thnmax)
     except Exception as error:
         _raise_run_fault(error)
         category, engine = _engine_category(error)
@@ -1906,9 +1920,11 @@ def _broaden(rec, plan, report):
                                 error="".join(traceback.format_exception_only(type(error), error)).strip())), \
             {}, thnmax, None, None
     points ={T: int(max(len(x) for x, _ in t.values())) for T, t in heated.items()}
-    summary = (f"broadened to {', '.join(f'{T:g}' for T in temps)} K below {thnmax:g} eV "
-               f"(0 K values above, as NJOY BROADR); "
+    summary = (f"broadened to {', '.join(f'{T:g}' for T in temps)} K up to {thnmax:g} eV; "
                + ", ".join(f"{n:,} points at {T:g} K" for T, n in points.items()))
+    if above:
+        summary += (f"; thnmax set: {len(above)} reactions keep their 0 K values above {thnmax:g} eV "
+                    f"(MT {', '.join(str(mt) for mt in above)})")
     n_short = sum(len(e) for steps in shortened.values() for e in steps.values())
     if n_short:
         summary += (f"; {n_short} step right faces put short of the 1e-12 nudge, the next point "
@@ -1922,8 +1938,17 @@ def _broaden(rec, plan, report):
                     for T in temps}
     return StageReport("broaden", "done", time.perf_counter() - t0, None, summary,
                        dict(temperatures=list(temps), thnmax_eV=thnmax, n_points=points,
+                            zero_kelvin_above_thnmax=above,
                             verification=verification, short_steps=shortened)), \
         heated, thnmax, work, broadened
+
+
+def _kept_at_zero_kelvin(work, label, ceiling):
+    """MTs of the reactions whose 0 K range goes past ``ceiling``: above it they stay at 0 K."""
+    from kika.hdf5 import processing as hp
+    from kika.processing.resonances.suite import _entries
+    return sorted({int(r.ENDF_MT) for r in _entries(work).values()
+                   if label in r.crossSection.forms and hp._reactionRange(r)[1] > ceiling})
 
 
 def _urr(rec, plan, unresolved, report, work=None, broadened=None):

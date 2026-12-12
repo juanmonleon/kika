@@ -30,8 +30,8 @@ def test_the_shared_tables_give_the_file_processsuite_writes(cf252_b81_tape, tmp
 
 def test_the_ace_emitter_reuses_the_hdf5_emitters_tables():
     suite = SimpleNamespace(resonances=SimpleNamespace(unresolved=object()))
-    options = SimpleNamespace(omit=(), temperatures=(293.6,), thnmax="njoy", thinning=1e-3)
-    computed = {"urr": object(), "key": ((293.6,), "njoy", 1e-3)}
+    options = SimpleNamespace(omit=(), temperatures=(293.6,), thnmax=None, thinning=1e-3)
+    computed = {"urr": object(), "key": ((293.6,), None, 1e-3)}
     assert _hdf5Pieces(options, suite, None, None, computed) is computed
     assert _hdf5Pieces(SimpleNamespace(**{**vars(options), "omit": ("urr",)}), suite,
                        None, None, computed) is None

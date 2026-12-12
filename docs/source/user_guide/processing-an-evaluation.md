@@ -102,9 +102,9 @@ What the plan controls:
 
 - `temperatures`: kelvin, each > 0. 0 K is the reconstruction and is always there;
   `temperatures=()` stops after it.
-- `thnmax`: the top of the broadening, in eV, or `"njoy"` (the default) for where NJOY
-  BROADR stops by default, the top of the resolved range. Above it the 0 K values are
-  used.
+- `thnmax`: the top of the broadening, in eV, to measure what a ceiling costs. Above it
+  the 0 K values are used, and the broaden stage names the reactions that keep them.
+  `None` (the default) broadens the whole range of the evaluation.
 - `thinning`: the relative tolerance each temperature's cross-sections are stated to,
   $10^{-3}$ by default (five times tighter below 0.4999 eV, as in NJOY), shared between
   the 0 K source, the broadening and the thinning so that the result stays within it;

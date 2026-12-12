@@ -683,10 +683,18 @@ def _choices(run, rd, outputs):
                         why="Half of it is used to build the grid; the other half is left for rounding the "
                             "values when a file is written."))
     if "broaden" in ran:
-        out.append(dict(topic="Broadening range",
-                        choice=f"Up to {_energy(run.thnmax)}; above it the 0 K cross sections are used.",
-                        why="As NJOY's BROADR: above the resolved resonances the cross sections are smooth, "
-                            "and broadening does not change them."))
+        if run.plan.thnmax is None:
+            out.append(dict(topic="Broadening range",
+                            choice=f"The whole range of the evaluation, up to {_energy(run.thnmax)}.",
+                            why="The evaluation is at 0 K over its whole range, and broadening changes it above "
+                                "the resonances too, most at the reaction thresholds."))
+        else:
+            kept = (run.stage("broaden").details or {}).get("zero_kelvin_above_thnmax") or []
+            out.append(dict(topic="Broadening range",
+                            choice=f"Up to {_energy(run.thnmax)}, set in the plan; above it {len(kept)} reactions "
+                                   "keep their 0 K cross sections.",
+                            why="A ceiling set by hand, to measure what it costs; the 0 K values above it are "
+                                "not the cross sections at the temperature."))
     if "urr" in ran:
         from kika.processing.resonances.probability_tables import ProbabilityTableOptions
         defaults = ProbabilityTableOptions()

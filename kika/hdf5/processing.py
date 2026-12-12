@@ -7,12 +7,10 @@ serialises, without editing the one it was given:
 1. **0 K** (``recon``): the suite's ``recon`` forms, or kika's resonance
    reconstruction (:func:`kika.processing.resonances.reconstruct_suite`).
 2. **Each temperature** (``heated_<T>``): kika's free-gas broadening
-   (:func:`kika.processing.doppler.broaden_suite`) up to ``thnmax`` -- by
-   default where NJOY BROADR stops when OpenMC's ``make_ace`` leaves it at its
-   default (:func:`njoyThnmax`: the top of the resolved region) -- and the 0 K
-   cross sections above it, as BROADR leaves them. Every reaction
-   is then on one grid per temperature, the union of the broadened grid
-   below ``thnmax`` and the 0 K one above, each from its threshold index.
+   (:func:`kika.processing.doppler.broaden_suite`) over the whole range of
+   the evaluation, or up to ``thnmax`` when one is given, with the 0 K cross
+   sections above it. Every reaction is then on one grid per temperature, each
+   from its threshold index.
 3. **Reactions**: every exclusive
    partial; the redundant sums 16, 103-107 -- rebuilt from their levels when
    the evaluation does not give them, as ``from_ace`` does for depletion -- and
@@ -50,13 +48,10 @@ from .exceptions import HDF5FormatError
 from .names import (EVAL_LABEL, FISSION_MTS, K_BOLTZMANN, MONTE_CARLO_LABEL, RECON_LABEL,
                     heatedLabel, temperatureName, urrLabel)
 
-__all__ = ["processSuite", "aceKT", "GAS_MTS", "gasMultiplicities", "DEFAULT_THNMAX", "njoyThnmax"]
+__all__ = ["processSuite", "aceKT", "GAS_MTS", "gasMultiplicities", "DEFAULT_THNMAX"]
 
-#: ``thnmax="njoy"``: BROADR's default upper limit (:func:`njoyThnmax`).
-DEFAULT_THNMAX = "njoy"
-
-#: BROADR never broadens above this, eV (``broadr.f90``, ``e6pt5``).
-NJOY_THNMAX_CAP = 6.5e6
+#: ``None``: broaden the whole range of the evaluation.
+DEFAULT_THNMAX = None
 
 #: Gas production MT → the light particle it counts (GASPR).
 GAS_MTS = {203: "H1", 204: "H2", 205: "H3", 206: "He3", 207: "He4"}
@@ -74,41 +69,6 @@ def _m():
     from kika.nuclear_data import model
 
     return model
-
-
-def njoyThnmax(suite, firstThreshold: Optional[float] = None) -> float:
-    """The upper energy NJOY BROADR broadens to when ``thnmax`` is left at 0.
-
-    That is what OpenMC's ``make_ace`` leaves it at, so it is what the official
-    libraries were broadened to. Since NJOY2012.75 (``broadr.f90:107-128``): the
-    top of the resolved resonance region; with only an unresolved region, its
-    start; with no resonance parameters, the lesser of 6.5 MeV and the first
-    threshold. Never above 6.5 MeV. Above it the 0 K cross sections are used.
-
-    Parameters
-    ----------
-    suite
-        The evaluation; only its resolved and unresolved resonance regions are read.
-    firstThreshold
-        Energy in eV of the lowest threshold among the reactions with a negative
-        QI. Used only when the suite has no resonance parameters; ``None`` or 0
-        counts as no threshold.
-
-    Returns
-    -------
-    float
-        The energy in eV.
-    """
-    resonances = suite.resonances
-    resolved = list(getattr(resonances, "resolved", None) or []) if resonances is not None else []
-    unresolved = getattr(resonances, "unresolved", None) if resonances is not None else None
-    if resolved:
-        limit = max(float(r.domainMax) for r in resolved)
-    elif unresolved is not None:
-        limit = float(unresolved.domainMin)
-    else:
-        limit = min(NJOY_THNMAX_CAP, firstThreshold if firstThreshold else NJOY_THNMAX_CAP)
-    return min(limit, NJOY_THNMAX_CAP)
 
 
 def aceKT(temperature: float) -> float:
@@ -743,10 +703,9 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
         A ``ConversionReport`` to fill; ``None`` makes a new one. It is set as the
         result's ``report``.
     thnmax
-        Upper energy of the Doppler broadening in eV: a number, or ``"njoy"`` (the
-        default), which is :func:`njoyThnmax` with the lowest first energy of the
-        reactions that have a negative QI as the first threshold. Above it the 0 K
-        cross sections are used, as BROADR leaves them.
+        Upper energy of the Doppler broadening in eV, above which the 0 K cross
+        sections are used; ``None`` (the default) broadens the whole range of the
+        evaluation.
     endf
         Path of the ENDF tape the suite was read from. When ``context`` is ``None``
         and the suite has no ``recon`` style, it supplies the target's mass ratio
@@ -969,7 +928,8 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
             grid, values = _thin(grid, values, heatedTolerances(thinning)[1])
             grids[T] = grid
         heated[T] = values
-        report.warn(f"{T}: broadened by kika below {hi:g} eV, 0 K above (NJOY BROADR's thnmax)")
+        if thnmax is not None and math.isfinite(float(thnmax)):
+            report.warn(f"{T}: broadened below thnmax = {hi:g} eV only; the 0 K cross sections stand above it")
 
     # --- the processed suite -----------------------------------------------
     out = m.ReactionSuite(evaluation=suite.evaluation or "", projectile="n", target=suite.target)
@@ -2176,13 +2136,8 @@ def _leafReactions(work) -> list:
 
 
 def _ceiling(work, thnmax):
-    """The broadening's ceiling: *thnmax*, or NJOY's rule from the thresholds MF3 states
-    (the 0 K forms may start lower, with zeros)."""
-    if thnmax != "njoy":
-        return thnmax
-    thresholds = [_reactionRange(reaction)[0] for _, reaction in _leafReactions(work)
-                  if (reactionQI(reaction, work) or 0.0) < 0]
-    return njoyThnmax(work, min(thresholds) if thresholds else None)
+    """The broadening's ceiling in eV: *thnmax*, or infinity (the whole range) for ``None``."""
+    return math.inf if thnmax is None else float(thnmax)
 
 
 def urrTablesFor(suite, temperatures, *, context=None, thnmax=DEFAULT_THNMAX,
