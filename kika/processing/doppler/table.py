@@ -10,6 +10,7 @@ from collections import OrderedDict
 from types import MappingProxyType
 import numpy as np
 
+from kika import algebra
 from kika.processing.tolerances import thermalFactor
 
 from .core import (PreparedDopplerCurve, DopplerOptions, DopplerInputError,
@@ -263,6 +264,7 @@ def _adaptive(evaluate, seeds, options, budget, keys):
             # node is inserted inside it, so it is verified once.
             passed=_reused_intervals(grid,verified)
             pending=np.flatnonzero(~passed)
+            chords={k:algebra.prepare_evaluator(grid,data[k],algebra.LINLIN) for k in keys} if len(pending) else {}
             for start in range(0,len(pending),batch):
                 rows=pending[start:start+batch]
                 left,right=grid[rows],grid[rows+1]
@@ -271,7 +273,7 @@ def _adaptive(evaluate, seeds, options, budget, keys):
                 actual,eta=evaluate(q.ravel());evaluations+=q.size
                 ratios=np.zeros(q.shape)
                 for k in keys:
-                    chord=np.interp(q.ravel(),grid,data[k]).reshape(q.shape)
+                    chord=chords[k](q.ravel(),outside='hold').reshape(q.shape)
                     ratios=np.maximum(ratios,_ratio(actual[k].reshape(q.shape),chord,eta[k].reshape(q.shape),options,
                                                     options.table_share,thermalFactor(left)[:,None]))
                 maxima=np.max(ratios,axis=1)
@@ -327,7 +329,7 @@ def _evaluate_curve(curve, q, temperature, options, left_boundary=None):
         indices=np.flatnonzero(q==left_boundary)
         for x,y in curve.regions:
             if x[0]<left_boundary<=x[-1]:
-                values[indices]=np.interp(left_boundary,x,y)
+                values[indices]=algebra.evaluate(x,y,algebra.LINLIN,left_boundary,outside='hold')
                 break
         if options.threshold_policy=='zero_below' and left_boundary<=options.threshold:
             values[indices]=0.
@@ -379,7 +381,7 @@ def _tabulate(curves, per_options, temperature, domain, options, evaluate, keys,
 def _verify_construction(forms, tables, diagnostics, label):
     """Check publication against nodes already checked by the adaptive solver.
 
-    Each final chord passed VERIFY with np.interp and the immutable source;
+    Each final chord passed VERIFY, read lin-lin, against the immutable source;
     nodes passed their numeric-error budget. These certificates apply only to
     the freshly constructed table. Public verification and attachment still
     evaluate the source afresh, including all nodes and reserved fractions.
@@ -435,13 +437,14 @@ def _verify(forms, tables, evaluate, options, *, share, label=None):
             knots.update(p.regions[0][0].tolist())
         mesh = np.array(sorted(knots))
         batch = max(1, min(options.block_size//5, options.max_work_bytes//(2048*(len(forms)+1))))
+        chords = {key: algebra.prepare_evaluator(x, y, algebra.LINLIN) for key, (x, y) in readers.items()}
         for start in range(0,len(mesh)-1,batch):
             left,right=mesh[start:start+batch],mesh[start+1:start+batch+1]
             left=left[:len(right)]
             q=np.unique(np.r_[left,right,(left[:,None]+(right-left)[:,None]*np.array(VERIFY)).ravel()])
             actual,eta=evaluate(q,left_boundary=hi if index<len(tables)-1 else None)
-            for key,(x,y) in readers.items():
-                ratio=_ratio(actual[key],np.interp(q,x,y),eta[key],options,share)
+            for key in readers:
+                ratio=_ratio(actual[key],chords[key](q, outside='hold'),eta[key],options,share)
                 maximum[key]=max(maximum[key],float(np.max(ratio)))
     if any(v>1 for v in maximum.values()):
         raise DopplerConvergenceError('table-verification-failed', f'table exceeds budget: {maximum}')
@@ -457,7 +460,7 @@ def _read_form(form,energies):
     if np.any(owner<0):raise DopplerInputError('invalid-domain','reference probes outside table')
     for i,c in enumerate(children):
         selected=owner==i
-        values[selected]=np.interp(energies[selected],c.xs,c.ys)
+        values[selected]=algebra.evaluate(c.xs,c.ys,algebra.LINLIN,energies[selected],outside='hold')
     return values
 
 

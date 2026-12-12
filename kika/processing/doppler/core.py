@@ -13,6 +13,7 @@ from functools import cached_property
 
 import numpy as np
 from scipy.special import erfc
+from kika import algebra
 from kika._constants import BOLTZMANN_CONSTANT
 
 KB = BOLTZMANN_CONSTANT * 1e6
@@ -396,7 +397,7 @@ class PreparedDopplerCurve:
             return float(y[-1]) if self.support.upper == "constant" else 0.
         for x, y in reversed(self.regions):
             if x[0] <= energy <= x[-1]:
-                return float(np.interp(energy, x, y))
+                return float(algebra.evaluate(x, y, algebra.LINLIN, energy, outside="hold"))
         raise DopplerInputError("invalid-domain", "uncovered energy")
 
 

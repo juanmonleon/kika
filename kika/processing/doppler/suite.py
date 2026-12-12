@@ -11,6 +11,7 @@ import math
 from types import MappingProxyType
 import numpy as np
 
+from kika import algebra
 from .core import (DopplerContext, DopplerInputError, UnsupportedDopplerError, KB,
                    DopplerConvergenceError, prepare_curve, evaluate_broadened,
                    _quantity, DopplerOptions)
@@ -286,7 +287,7 @@ class SuiteDopplerResult:
         for index in range(len(self._tables)):
             curves={k:(f.function1ds[index] if isinstance(f,Regions1d) else f) for k,f in forms.items()}
             grid=np.unique(np.concatenate([c.xs for c in curves.values()]))
-            v={k:np.interp(grid,c.xs,c.ys) for k,c in curves.items()}
+            v={k:algebra.evaluate(c.xs,c.ys,algebra.LINLIN,grid,outside='hold') for k,c in curves.items()}
             for key in self._order:
                 summed=np.array([math.fsum(row) for row in zip(*(v[c] for c in self._graph[key]))])
                 ratio=np.max(np.abs(v[key]-summed)/(self.options.atol+self.options.rtol*np.abs(summed)))
@@ -383,7 +384,7 @@ def _source_values(prepared, energies):
     covered=np.zeros(q.shape,dtype=bool)
     for x,y in prepared.regions:
         selected=(q>=x[0])&(q<=x[-1])
-        values[selected]=np.interp(q[selected],x,y)
+        values[selected]=algebra.evaluate(x,y,algebra.LINLIN,q[selected],outside='hold')
         covered|=selected
     x,y=prepared.regions[0]
     below=q<x[0]
