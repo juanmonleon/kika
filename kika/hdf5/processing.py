@@ -927,6 +927,9 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
         if thinning:
             grid, values = _thin(grid, values, heatedTolerances(thinning)[1])
             grids[T] = grid
+            _thinningCheck({leaf.mt: below[leaf.reaction.label] for leaf in leaves},
+                           {mt: (grid[i:], y[i:]) for mt, (y, i) in values.items()}, hi, thinning,
+                           temperature, clip=True)
         heated[T] = values
         if thnmax is not None and math.isfinite(float(thnmax)):
             report.warn(f"{T}: broadened below thnmax = {hi:g} eV only; the 0 K cross sections stand above it")
@@ -2135,9 +2138,51 @@ def _leafReactions(work) -> list:
     return leaves
 
 
+#: b: below it the after-thinning check measures the error against 1e-8 b, not the value.
+THINNING_CHECK_FLOOR = 1.0e-8
+
+
+def _thinningCheck(sources, tables, hi, thinning, temperature, clip=False):
+    """``{MT: worst ratio}`` of each delivered table ``tables[MT] = (E, sigma)`` against its broadened
+    form ``sources[MT]``, at every node of the form from the table's first energy to ``hi``: the
+    difference over ``thinning`` (tightened below 0.4999 eV) times max(|broadened|, 1e-8 b). Raises
+    above 1, so a thinned table that drifted is never delivered; ``clip`` compares with the form
+    clipped at 0, as the tables are."""
+    from kika.processing.doppler import DopplerConvergenceError
+    from kika.processing.tolerances import thermalFactor
+    worst = {}
+    for mt, form in sources.items():
+        if mt not in tables:
+            continue
+        x, y = (np.asarray(a, dtype=float) for a in _flatten(form))
+        hx, hy = (np.asarray(a, dtype=float) for a in tables[mt])
+        selected = (x >= hx[0]) & (x <= min(hi, hx[-1]))
+        if not selected.any():
+            continue
+        e, reference = x[selected], y[selected]
+        if clip:
+            reference = np.maximum(reference, 0.0)
+        right = np.clip(np.searchsorted(hx, e, side="right"), 1, len(hx) - 1)
+        x0, x1, y0, y1 = hx[right - 1], hx[right], hy[right - 1], hy[right]
+        delivered = y0 + np.where(x1 > x0, (e - x0) / np.where(x1 > x0, x1 - x0, 1.0), 0.0) * (y1 - y0)
+        tolerance = thinning / thermalFactor(e) * np.maximum(np.abs(reference), THINNING_CHECK_FLOOR)
+        ratio = np.abs(delivered - reference) / tolerance
+        worst[str(mt)] = float(ratio.max())
+        if worst[str(mt)] > 1:
+            i = int(np.argmax(ratio))
+            raise DopplerConvergenceError("thinning-check", f"MT{mt} at {temperature:g} K is {ratio[i]:.3g} "
+                                          f"times its tolerance at {e[i]:.6g} eV after thinning",
+                                          energy=float(e[i]))
+    return worst
+
+
 def _ceiling(work, thnmax):
     """The broadening's ceiling in eV: *thnmax*, or infinity (the whole range) for ``None``."""
-    return math.inf if thnmax is None else float(thnmax)
+    if thnmax is None:
+        return math.inf
+    if isinstance(thnmax, str) or not float(thnmax) > 0:
+        raise ValueError(f"thnmax is an energy in eV > 0, or None for the whole range; got {thnmax!r}")
+    return float(thnmax)
 
 
 def urrTablesFor(suite, temperatures, *, context=None, thnmax=DEFAULT_THNMAX,

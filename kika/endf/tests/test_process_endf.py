@@ -154,6 +154,31 @@ def test_what_lies_below_each_threshold_is_recorded(run):
     assert all(v > 0 for table in below.values() for v in table.values())
 
 
+def test_the_check_runs_on_any_delivered_table():
+    from kika.hdf5 import processing as hp
+    from kika.nuclear_data.model import XYs1d
+    from kika.processing.doppler import DopplerConvergenceError
+    x = np.linspace(1.0, 1.0e6, 201)
+    source = XYs1d(xs=x, ys=x * 1.0e-6 - 0.25)
+    table = (x, np.maximum(x * 1.0e-6 - 0.25, 0.0))
+    assert hp._thinningCheck({102: source}, {102: table}, 1.0e6, 1.0e-3, 900.0, clip=True) == {"102": 0.0}
+    with pytest.raises(DopplerConvergenceError):
+        hp._thinningCheck({102: source}, {102: table}, 1.0e6, 1.0e-3, 900.0)
+    with pytest.raises(DopplerConvergenceError, match="MT102 at 900 K"):
+        hp._thinningCheck({102: source}, {102: (table[0], table[1] * 1.01)}, 1.0e6, 1.0e-3, 900.0)
+
+
+def test_a_zero_next_to_a_rise_is_written_on_the_field():
+    from kika.processing.resonances.grid import _endf_field, field_neighbours
+    x = np.array([10.0, 1234567.89123, 1234569.0, 2.0e6, 2000123.45678])
+    y = np.array([0.0, 0.0, 1.0, 1.0, 0.0])
+    moved = staged._zeros_on_field(x, y)
+    assert moved[1] == field_neighbours(x[1])[1] and x[1] < moved[1] < x[2]
+    assert moved[4] == field_neighbours(x[4])[0] and x[3] < moved[4] < x[4]
+    assert _endf_field(moved[[1, 4]]).tolist() == moved[[1, 4]].tolist()
+    assert moved[0] == x[0] and moved[2] == x[2]
+
+
 def test_unknown_temperature_is_a_key_error(run):
     result, _ = run
     with pytest.raises(KeyError):
