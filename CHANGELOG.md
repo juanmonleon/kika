@@ -41,6 +41,15 @@
 
 ### Changed results
 
+- Heated cross sections: the Doppler table and the thinning of each temperature's grid have an
+  absolute floor of 1e-12 b (`kika.hdf5.processing.HEATED_FLOOR`), where the table had 1e-8 b
+  and the thinning 1e-10 of each reaction's largest value. Small reactions, and the low parts of
+  others, lost the stated 1e-3 under the old floors: against an exact broadening of the 0 K
+  table, ENDF/B-VIII.1 Cl-35 capture was 2.5e-3 off and U-235 MT4 1.3e-2, both now within it.
+  Over twelve evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 at 293.6 and 900 K, the
+  heated grids change by -2.1 % (O-16) to +21 % (Cl-35), +1.2 % for U-238. The delivered values
+  move by at most 4.7e-4 in seven of them, and by up to 0.2 in small reactions of the other five
+  (U-238 MT5 near 1 keV, relative to the value or to 1e-8 b).
 - Probability tables: the error target is first checked after 16 ladders, not 64
   (`ProbabilityTableOptions.minimumLadders`), and the band bounds are placed on those 16
   ladders' totals. Each kika ladder holds the levels of eight of PURR's, so 16 are 128 of

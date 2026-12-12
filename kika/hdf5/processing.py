@@ -593,11 +593,15 @@ def heatedTolerances(thinning):
     return heatedShares(float(thinning))
 
 
+#: b: the absolute floor of a heated table and of its thinning, far below any reaction transport uses.
+HEATED_FLOOR = 1.0e-12
+
+
 def dopplerOptions(thinning):
     """The Doppler table's options for a heated table stated to ``thinning``."""
     from kika.processing.doppler import DopplerOptions
 
-    return DopplerOptions(rtol=heatedTolerances(thinning)[0], max_points=400_000_000,
+    return DopplerOptions(rtol=heatedTolerances(thinning)[0], atol=HEATED_FLOOR, max_points=400_000_000,
                           max_work_bytes=4_000_000_000)
 
 
@@ -1223,9 +1227,7 @@ def _thin(grid, values, rtol):
 
     mts = list(values)
     rows = np.vstack([values[mt][0] for mt in mts])
-    # A floor per reaction far below anything transport sees, so a row that is
-    # zero over a stretch does not force every point of it to stay.
-    floors = 1.0e-10 * np.max(np.abs(rows), axis=1)
+    floors = np.full(len(mts), HEATED_FLOOR)
     keep = sorted({values[mt][1] for mt in mts})
     kept = thin_common_grid(grid, rows, rtol=float(rtol) / thermalFactor(grid), atol=floors, keep=keep)
     thinned = {mt: (values[mt][0][kept], int(np.searchsorted(kept, values[mt][1]))) for mt in mts}
