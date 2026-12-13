@@ -5,7 +5,7 @@
 **Computes:** pointwise and linear-table neutron cross-sections at a higher target temperature.
 **Applies to:** complete scalar neutron/laboratory-frame source tables for one nuclide.
 **Entry points:** {py:func}`kika.processing.doppler.evaluate_broadened`, {py:func}`kika.processing.doppler.broaden_curve`, {py:func}`kika.processing.doppler.broaden_suite`.
-**Status:** experimental — not yet in a release (after 0.4.0).
+**Status:** experimental — since 0.5.0.
 ```
 
 ## Background
@@ -67,9 +67,28 @@ $$ (eq-doppler-moments)
 
 The Python reference uses an immutable matrix $W_{jn}=1/(n+j+1)$ for the
 default 80 terms and scalar compensated sums for other requested counts.
-The compiled C kernel uses strict float64 arithmetic without fast-math. For
-the default term limit it first tries a complete source panel of thermal width
-at least one when $z\ge0.125$. Define the closed Gaussian moments
+The compiled C kernel uses strict float64 arithmetic without fast-math. It
+integrates each source panel by the first of three routes that applies.
+
+Node-shared tails come first. With the default 80 terms, where the reflected
+Gaussian underflows over the whole window ($2z+s_{\min}>27.3$, with $s_{\min}$ the
+lower end of the window in $s$), a panel at least $10^{-3}$ thermal widths wide is
+integrated in one piece from the upper tails of its two nodes,
+
+$$
+U_0(w)=\frac{\sqrt\pi}2\operatorname{erfc}w,\quad U_1(w)=\frac{e^{-w^2}}2,\quad
+U_k(w)=\frac{k-1}2U_{k-2}(w)+\frac{w^{k-1}e^{-w^2}}2,\quad k\le4,
+$$ (eq-doppler-node-tails)
+
+for $w=|s|\ge0$, with $\int_a^bt^ke^{-t^2}dt$ formed from $U_k(|a|)$ and $U_k(|b|)$ by
+reflection when a node is negative. Every term of the recurrence is positive, so each
+$U_k$ holds to a few ulps, and a node shared by two panels is computed once. The
+contraction with the panel polynomial is charged $64\epsilon$ of the coefficient
+scale and $16\epsilon$ of each term, plus the float64 position of the two nodes times
+the slope of the integrand there. Narrower panels keep the series.
+
+Next, for the default term limit, a complete panel of thermal width $d$ with
+$1\le d\le52$ is tried whole when $z\ge0.125$. Define the closed Gaussian moments
 
 $$
 G_j(a,d)=\int_0^1u^j e^{-(a+du)^2}du.
@@ -177,17 +196,16 @@ $N_a=\sum_{j=0}^{16}|a_j|$, each Gaussian charges
 $e^{-s^2}[(\mu_0+\eta_\mu)T_{16}+\eta_\mu N_a+
 512\epsilon\mu_0N_a]/(\sqrt\pi hE)$ to the kernel estimate. This float provision
 is empirical, not directed interval arithmetic. When the reflected
-Gaussian has $s_+-\delta>8$, it may be omitted with the bound
-$(\mu_0+\eta_\mu)e^{-(s_+-\delta)^2}(1+64\epsilon)/(\sqrt\pi hE)$.
+Gaussian has $s_--\delta>8$, it may be omitted with the bound
+$(\mu_0+\eta_\mu)e^{-(s_--\delta)^2}(1+64\epsilon)/(\sqrt\pi hE)$.
 
 Whole blocks intersecting the six-width thermal window cover that window and
-may also include part of its tails. The original support-tail envelope still
+may also include part of its tails. The support-tail envelope still
 bounds what is omitted and is never reduced to claim this overlap. Sparse gaps
-use the existing analytic panel evaluator. Poor conditioning, excessive error,
+use the analytic panel evaluator. Poor conditioning, excessive error,
 negative results, larger required radii or exhausted point resources return to
-the original point evaluator. Low scaled energies $\sqrt E/h<1$ use that
-fallback to retain its cancellation treatment. Signed sources use the original
-path throughout.
+the point evaluator. Low scaled energies $\sqrt E/h<1$ use that
+evaluator to retain its cancellation treatment. Signed sources use it throughout.
 
 Preparation is a performance choice: the native path requires the default
 80-term setting, radius allowance at least six, at least 64 MiB of work and
@@ -230,13 +248,29 @@ $$ (eq-doppler-geometry-estimate)
 
 This float64 sensitivity provision is tested against high-precision Gaussian
 integrals; it remains a diagnostic, not a directed-rounding certificate.
-It is charged to the existing kernel allocation, which is never enlarged.
+It is charged to the kernel allocation, which is never enlarged.
 
 
 ### Support and tails
 
-Use the input envelope $|\sigma_0(y^2)|\le M+K/y$, including an explicit lower
-$1/v$ continuation. With $I_q(R)=\int_R^\infty s^q e^{-s^2}ds$,
+Below the first energy $E_0$ of the table the source is one of four declared
+continuations: zero, the first value $\sigma_0(E_0)$, the $1/v$ law
+$\sigma_0(E_0)\sqrt{E_0/E}$, or the two-point law through the first two points
+$(E_0,s_0)$ and $(E_1,s_1)$,
+
+$$
+\sigma_0(E)=c_0+\frac{c_1}{\sqrt E},\qquad
+c_1=\frac{s_0-s_1}{E_0^{-1/2}-E_1^{-1/2}},\qquad c_0=s_0-\frac{c_1}{\sqrt{E_0}} .
+$$ (eq-doppler-two-point)
+
+The two-point law becomes the constant $s_0$ when $c_1\le0$ or $s_0\le0$, and the
+$1/v$ law when $c_0<0$, so it never goes negative or grows faster than $1/v$ as
+$E\to0$. It is integrated as a constant panel plus a $1/v$ panel on $[0,E_0]$. Above
+the last energy the source is zero or the last value.
+
+Use the input envelope $|\sigma_0(y^2)|\le M+K/y$, with $K$ the coefficient of the
+lower continuation ($\sigma_0(E_0)\sqrt{E_0}$ for $1/v$, $c_1$ for the two-point law,
+0 otherwise). With $I_q(R)=\int_R^\infty s^q e^{-s^2}ds$,
 $I_0=\sqrt\pi\operatorname{erfc}(R)/2$, $I_1=e^{-R^2}/2$, and
 $I_2=Re^{-R^2}/2+I_0/2$, the tail diagnostic is
 
@@ -289,9 +323,9 @@ the old chord. Off-grid values are not retained. Before returning, node
 uncertainties must also fit the table allocation and published arrays must
 match the checked nodes exactly. These checks reuse construction evidence;
 they are not a second independent source evaluation. The cache is discarded
-before returning. Subsequent `verify_table()` and attachment checks compute
-fresh source values at all nodes and reserved fractions, detecting mutable or
-reread output changes.
+before returning. Subsequent {py:meth}`verify_table` and attachment checks compute
+fresh source values at all nodes and reserved fractions, with $f_T=1$ in
+{eq}`eq-doppler-budget`, detecting mutable or reread output changes.
 
 For candidate table value $c$, reference $r$ and
 reference uncertainty estimate $\eta$, acceptance uses
@@ -301,7 +335,8 @@ $$
 $$ (eq-doppler-budget)
 
 where $a$ is the allocation of the check and $f_T$ is 5 for a table interval whose left
-node lies below 0.4999 eV and 1 otherwise (and for pointwise checks). Default
+node lies below 0.4999 eV while the table is built, and 1 otherwise (for pointwise
+checks and the later verification). Default
 allocations are kernel 0.15, tails 0.10, tabulation 0.45 and serialisation 0.20,
 leaving 0.10 unallocated. The table allocation includes evaluator uncertainty.
 Suites heat exclusive leaves on a common mesh and derive all declared aggregates
@@ -313,8 +348,9 @@ aggregate addition retains compensated `math.fsum` scaling.
 ## Conventions and choices
 
 - Internal arrays use eV and b, temperatures K; the mass ratio is target/neutron.
-- Source support is explicit: zero, constant or $1/v$ below the table; zero or
-  constant above it. Changing continuation changes the mathematical input.
+- Source support is explicit: zero, constant, $1/v$ or the two-point law
+  {eq}`eq-doppler-two-point` below the table; zero or constant above it. Changing
+  continuation changes the mathematical input.
 - Contiguous input regions preserve jumps. A boundary belongs to the right;
   a preceding region stores its left limit independently.
 - `zero_below` applies a declared output convention at a threshold and records
@@ -330,13 +366,16 @@ aggregate addition retains compensated `math.fsum` scaling.
   heating history as convolution-compatible merely by copying a style.
 - **The kernel is the same integral as BROADR's and FUDGE's, with its error
   accounted.** NJOY BROADR integrates each linear panel with the SIGMA1 analytic
-  moments of order 0 to 4, switching to a series where they lose precision; FUDGE
-  uses closed moments with a centred expansion for narrow panels. kika uses closed
-  moments where its error diagnostic accepts them and a local series otherwise,
-  and charges each error term to an explicit share of the budget
-  ({eq}`eq-doppler-budget`). This is a different route to the same operator
-  {eq}`eq-doppler-operator`: no gain in accuracy of the kernel over BROADR's is
-  claimed, only that its error is stated.
+  moments of order 0 to 4 (Cullen and Weisbin), computing the Gaussian tails once per
+  node for the two panels that share it and switching to a series where the
+  differences lose precision; FUDGE uses closed moments with a centred expansion for
+  narrow panels. kika uses closed moments where its error diagnostic accepts them,
+  the node-shared tails of BROADR's arrangement wherever the image term
+  $e^{-(y+x)^2/h^2}$ underflows to zero over the whole window (far enough above
+  $E=0$), and a local series otherwise, and charges each error term to an
+  explicit share of the budget ({eq}`eq-doppler-budget`). It computes the same
+  operator {eq}`eq-doppler-operator`: no gain in accuracy of the kernel over BROADR's
+  is claimed, only that its error is stated.
 - **Five times tighter below 0.4999 eV.** BROADR divides `errthn` by five below
   0.4999 eV, judged by the upper node of each interval (`broadr.f90` l. 1408-1411).
   kika's table judges by the lower node, which is stricter on the interval that
@@ -350,11 +389,15 @@ aggregate addition retains compensated `math.fsum` scaling.
   broadened, then thinned, and the three errors add. Of the tolerance the chain states
   ($10^{-3}$ by default, BROADR's `errthn`), half is left to the 0 K source, one
   twentieth goes to this table (`rtol` $=5\cdot10^{-5}$) and nine twentieths to the
-  thinning, so the delivered table stays within the stated tolerance. The share of this
+  thinning, so the delivered table stays within the stated tolerance. The absolute part
+  of the tolerance is $10^{-12}$ b, in the table and in the thinning: a floor near the
+  size of a small reaction (a threshold reaction of a few millibarns, a partial
+  inelastic level) would let that reaction miss its relative tolerance unseen, and
+  $10^{-12}$ b is far below any value a transport code uses. The share of this
   table costs only time, since the thinning decides the points that are written; a
-  larger share would leave the thinning less room and write more points. NJOY spends
-  the whole `errthn` on the broadening and again on the thinning, on top of RECONR's
-  `err`.
+  larger share would leave the thinning less room and write more points. NJOY's BROADR
+  spends `errthn` once, in the midpoint test that thins while it broadens (next bullet),
+  on top of RECONR's `err`.
 - **The mesh is not thinned here.** BROADR thins the heated table to `errthn` (and
   `thnmax`), and FUDGE to half its accuracy, by removing nodes that the chord of
   their neighbours reproduces. BROADR tests one point, the midpoint of each
@@ -368,15 +411,34 @@ aggregate addition retains compensated `math.fsum` scaling.
   at `rtol` $=10^{-3}$ and checked at interior points, gives $5\cdot10^{-4}$
   there, with no point above $10^{-3}$ (NJOY 2016.78, measured 2026-10-18). Thinning is
   a separate step of {doc}`processing-chain`, with its own share of the tolerance (the
-  previous bullet), and every removed node is checked against the table it leaves.
-- **The output window is the one asked for.** The upper limit given to BROADR is
-  not always the one it heats to: on ENDF/B-VIII.1 Zr-90 a run asked for a higher
-  limit heated only up to 200 keV, and H-1 up to 6.5 MeV, leaving the rest at the
-  cold values (NJOY 2016.78, measured 2026-10-11). kika has no automatic cut-off;
+  previous bullet), every removed node is checked against the table it leaves, and
+  the table delivered is compared with the broadened one at every node of the latter
+  after the thinning ({doc}`processing-chain`).
+- **The output window is the one asked for.** BROADR heats up to the smaller of a
+  positive `thnmax` and the top of the resolved range, and up to $|$`thnmax`$|$ for a
+  negative one (`broadr.f90` of NJOY 2016.78, l. 122-124, 357, 430, 564): on
+  ENDF/B-VIII.1 Zr-90 a run with a higher positive limit heated only up to 200 keV,
+  and H-1 up to 6.5 MeV, leaving the rest at the cold values (measured 2026-10-11). kika has no automatic cut-off;
   the window is an argument, and every node inside it is heated and checked.
+- **The processing chain broadens the whole domain.** The MF 3 of an evaluation is a
+  0 K cross-section over its whole range (TEMP $=0$ in MF 1), so a table that keeps its
+  0 K values above some energy states a temperature it does not have there. BROADR's
+  default stops at the top of the resolved resonance range (never above 6.5 MeV) and
+  keeps the 0 K values above it; the resonances of the light and intermediate nuclides
+  of the fast range, and the kink where a threshold reaction starts, are then not
+  broadened. FUDGE heats the whole domain. kika's processing chain broadens every
+  reaction from the first energy of the evaluation to its last ({doc}`processing-chain`),
+  at the price of more points and more time. A ceiling in eV (`thnmax`) is accepted, to
+  measure what a ceiling costs; above it the table is the 0 K one, and the stage report
+  names the reactions that keep 0 K values there.
 - **The source below its first energy is part of the input.** The integral
   {eq}`eq-doppler-operator` reaches below the first energy of the cold table, so
-  kika asks for the continuation (zero, constant or $1/v$) and integrates it. In
+  kika asks for the continuation (zero, constant, $1/v$ or two-point) and integrates
+  it. The processing chain uses the two-point law {eq}`eq-doppler-two-point` for every
+  reaction: at the lowest energies the elastic cross-section is nearly constant
+  (potential scattering) and capture and fission go as $1/v$, and the law through the
+  first two points follows whichever the table shows; a single $1/v$ continuation
+  bends the elastic upward below the table, a constant one flattens capture. In
   FUDGE, `lowerlimit='oneOverV'` shapes only the output below the first energy and
   does not add that contribution to the integral; to reproduce FUDGE, kika is run
   with `zero` support. Comparisons of the two codes that use $1/v$ in kika and
@@ -387,8 +449,9 @@ aggregate addition retains compensated `math.fsum` scaling.
   last, and cuts the integral at four Doppler widths (`broadr.f90` l. 1536,
   1583-1590, 1619-1624). It puts a threshold reaction on the grid of the total with
   zeros below the threshold, and writes zero at an output point unless that point
-  and the previous one lie above the laboratory threshold (l. 544-555, 1440-1446),
-  so its first node above a threshold is zero. Negative values are integrated with
+  lies above the laboratory threshold and the previous one at or above it
+  (l. 544-555, 1440-1446), so its first node above a threshold is zero unless the
+  threshold itself is a node. Negative values are integrated with
   their sign, and any broadened value below $10^{-15}$ b, negative ones included,
   is set to zero (l. 1537, 1664-1667).
 
@@ -414,7 +477,11 @@ distributions/covariances remain at their original treatment.
 checks the analytic constant-source expression,
 $\sigma_0[(1+1/(2z^2))\operatorname{erf}(z)+e^{-z^2}/(\sqrt\pi z)]$.
 The same file tests inverse-velocity behaviour, identity, narrow increments,
-sign/linearity and block invariance. Independent numerical quadrature checks
+sign/linearity and block invariance. The two-point continuation
+{eq}`eq-doppler-two-point` is checked to broaden as the sum of its constant and $1/v$
+parts, in both backends
+(`::test_two_point_continuation_is_constant_plus_inverse_velocity`), and to fall back
+to a constant or to $1/v$ where its coefficients say so (`::test_lower_law_falls_back`). Independent numerical quadrature checks
 local moments in
 `kika/processing/doppler/tests/test_moments.py::test_weighted_moments_against_independent_quadrature`.
 `kika/processing/doppler/tests/test_native.py` checks compiled moments against
@@ -468,8 +535,7 @@ on evaluations of ENDF/B-VIII.1.
 - **BROADR's own node values.** Over every BROADR node of Fe-56 below 850 keV (default
   input, $10^{-3}$), 97-99 % agree with the exact kernel to the seven written figures.
   The worst MT 2 nodes are the seven-figure rounding of their energies. The worst MT 102
-  nodes, up to $2.6\cdot10^{-3}$ at 121 020.4 eV, are a defect of BROADR, shown with a
-  traced build and a line-by-line replay. There `bsigma` is started from a panel above
+  nodes, up to $2.6\cdot10^{-3}$ at 121 020.4 eV, are a defect of BROADR. There `bsigma` is started from a panel above
   the node, which it can only move up, and its Taylor series `hnabb` mishandles the sign
   of the negative arguments that start produces. Either alone is harmless (measured
   2026-10-18).
@@ -492,21 +558,33 @@ ratio have different denominators and must not be conflated. The point report's
 `moment_blocks` distinguishes computed/accepted blocks, legacy fallbacks,
 query count and retained native cache bytes; cache preparation may have an
 upfront cost. `analytic_subpanels` includes accepted moment blocks as numerical
-integration units, so it is not the count of original source panels.
+integration units, so it is not the count of source panels.
 
 ## Implementation
 
+Three pieces are adapted from another program, and all three are listed in the
+licence page: the exponential `kexp` of `_doppler_native` takes the two-term split of
+$\ln 2$ from fdlibm's `e_exp.c`; its `kerfc` adapts W. J. Cody's rational
+approximations of erfc from SPECFUN's CALERF (Cody 1969); and the thermal factor of
+{mod}`kika.processing.tolerances` is adapted from RECONR and BROADR, as
+{doc}`resonance-reconstruction` states. One follows a published method without its
+code: the node-shared tails {eq}`eq-doppler-node-tails` take the arrangement of
+`funky` and `hunky` in NJOY 2016's BROADR (Cullen and Weisbin's SIGMA1), written anew
+with a signed coordinate, reflection for the lower tail and its own switch to the
+series.
+Every lin-lin read of a source or heated table (the source between its nodes, the
+values of a sum's leaves on the common mesh) is {py:func}`kika.algebra.evaluate` with
+the end values held, through an evaluator prepared once per table.
 `kika.processing.doppler.core` prepares immutable curves and dispatches analytic
 panel integration to `_doppler_native` or the Python reference. The package build
 compiles the C kernel without the NumPy C ABI. Immutable numeric panels own
 their source tuples and labels and prepare roots, slopes and panel kinds once.
 Each region shares one immutable owner label across its panels. Component
 diagnostics accumulate consecutive panel contributions in a native scalar,
-preserving the original order of floating-point additions. A Python float is
+preserving the order of floating-point additions. A Python float is
 materialised only when the label changes or integration ends. Revisited labels
 resume the prior stored contribution; Unicode subclasses retain per-panel
-dictionary updates. This avoids allocating an object per source panel without
-changing values, error estimates, budgets or verification samples.
+dictionary updates. This avoids allocating an object per source panel.
 Their byte count is reported separately from result arrays. Pickling and deep
 copying rebuild the process-local native storage from the canonical source.
 The native backend executes each bounded block in one call. It selects thermal
@@ -516,8 +594,8 @@ the failing point's energy/category without returning a partial block. Python
 then applies the publication threshold and accumulates diagnostics in point
 order. Integer-radius tail terms are prepared once with the reference special
 function and the same operation order; this preserves the scalar tail bounds.
-The scratch estimate reserves `512 + 128*n_owners` bytes per block point for
-buffer copies, tuples, scalars and component dictionaries. The effective block
+The scratch estimate reserves `512 + 128*n_owners` bytes per block point
+(`4096 + 256*n_owners` with the moment cache active) for buffer copies, tuples, scalars and component dictionaries. The effective block
 size shrinks to fit the remaining allowance. Each block's rows are released
 before the next block is allocated. The owner count follows from
 the region/support metadata without building a set over all source panels.
@@ -525,9 +603,9 @@ The source fingerprint is cached on the immutable prepared curve and hashes
 its contiguous buffers without temporary copies. Contiguous native float64 buffers
 include unaligned inputs, read with `memcpy`; strided inputs are copied within
 the bounded block. No NumPy C ABI is required. The scalar native controller and
-Python reference remain available as controls and compatibility fallbacks.
+Python reference remain available as controls and fallbacks.
 `_blocks` prepares temperature-local source moments and applies the same point
-budgets with the original evaluator as fallback. The native moment capsule owns
+budgets with the point evaluator as fallback. The native moment capsule owns
 its source panels and labels. Cache arrays are copied and validated once;
 subsequent queries cannot alter them. Preparation and working blocks are bounded
 separately from retained source/result arrays.
@@ -538,6 +616,12 @@ See {doc}`../../user_guide/doppler-broadening` for a worked API workflow and {do
 for generated contracts.
 
 ## References
+
+D. E. Cullen and C. R. Weisbin, *Exact Doppler broadening of tabulated cross
+sections*, Nucl. Sci. Eng. 60 (1976) 199-229.
+
+W. J. Cody, *Rational Chebyshev approximations for the error function*, Math. Comp.
+23 (1969) 631-637.
 
 Bret R. Beck, *Correcting a cross section for a thermal target*, Lawrence
 Livermore National Laboratory, FUDGE documentation, Theory (`rrEq`,
