@@ -65,7 +65,11 @@
 - PENDF: each reaction's first energy is a node of the heated grid, and a zero next to a nonzero
   value is written at the 11-column field energy between the two. Broadened over the whole
   range, eight of the twelve evaluations wrote a heated PENDF that did not read back: a first
-  point off the field was rounded on writing next to a steep rise from zero.
+  point off the field was rounded on writing next to a steep rise from zero. Where a sum jumps
+  at a reaction's first energy from a nonzero value (a level opening above a continuum that
+  starts lower, as MT4 does in many JENDL-5 evaluations), the field energy just below the first
+  energy is a node too: the jump was a ramp over the last interval, and rounding its left node
+  on writing moved the value read back, so those PENDFs did not read back either.
 - Heated cross sections: below each reaction's first energy the broadening continues the 0 K
   table as c0 + c1/sqrt(E) through its first two points (`SupportPolicy(lower="two_point")`),
   where it continued the first value as 1/v. It falls back to a constant when c1 < 0 or the first

@@ -1402,6 +1402,26 @@ def _heated_tables(work, label, broadened, hi, thinning):
     # broadened value: a union-grid zero below it would put the first
     # energy under the kinematic threshold, which ACER flags. The leaves are
     # cut there before the sums are built, so the sums stay exact.
+    values, starts = _heated_values(entries, graph, leaves, broadened, cold, grid, hi)
+    faces = _threshold_faces(graph, leaves, values, starts, grid)
+    if len(faces):
+        grid = np.unique(np.concatenate([grid, faces]))
+        values, starts = _heated_values(entries, graph, leaves, broadened, cold, grid, hi)
+    mts = {k: entries[k].ENDF_MT for k in values if entries[k].ENDF_MT is not None}
+    if thinning:
+        thinned_grid, thinned = hp._thin(grid, {k: (values[k], starts[k]) for k in mts},
+                                         hp.heatedTolerances(thinning)[1])
+        grid = thinned_grid
+        values = {k: v for k, (v, _) in thinned.items()}
+        starts = {k: s for k, (_, s) in thinned.items()}
+    grid = _contiguous(grid)
+    return {mts[k]: (grid[starts[k]:], _contiguous(values[k][starts[k]:])) for k in mts}
+
+
+def _heated_values(entries, graph, leaves, broadened, cold, grid, hi):
+    """``(values, starts)`` on ``grid``: each leaf zero below its first energy, each sum from its leaves."""
+    from kika.hdf5 import processing as hp
+
     def start(key):
         first = hp._reactionRange(entries[key])[0]
         return min(int(np.searchsorted(grid, first * (1 - 1e-12), side="left")), len(grid) - 1)
@@ -1418,15 +1438,27 @@ def _heated_tables(work, label, broadened, hi, thinning):
         return values[key]
     for key in graph:
         total(key)
-    mts = {k: entries[k].ENDF_MT for k in values if entries[k].ENDF_MT is not None}
-    if thinning:
-        thinned_grid, thinned = hp._thin(grid, {k: (values[k], starts[k]) for k in mts},
-                                         hp.heatedTolerances(thinning)[1])
-        grid = thinned_grid
-        values = {k: v for k, (v, _) in thinned.items()}
-        starts = {k: s for k, (_, s) in thinned.items()}
-    grid = _contiguous(grid)
-    return {mts[k]: (grid[starts[k]:], _contiguous(values[k][starts[k]:])) for k in mts}
+    return values, starts
+
+
+def _threshold_faces(graph, leaves, values, starts, grid):
+    """The 11-column field energy just below each leaf's first energy where a sum holding the leaf
+    jumps there from a nonzero value, when the grid has no node between the two: the left face of
+    the jump, written exactly. (A jump from zero is ``_zeros_on_field``'s.)"""
+    from kika.processing.resonances.grid import field_neighbours
+
+    def under(key):
+        return {key} if key not in graph else set().union(*(under(c) for c in graph[key]))
+    holders = {k: [s for s in graph if k in under(s)] for k in leaves}
+    faces = set()
+    for k in leaves:
+        s = starts[k]
+        if s == 0 or values[k][s] == 0 or not any(values[h][s - 1] != 0 for h in holders[k]):
+            continue
+        face = field_neighbours(np.nextafter(grid[s], -np.inf))[0]
+        if face > grid[s - 1]:
+            faces.add(face)
+    return np.array(sorted(faces), dtype=float)
 
 
 def _entries_of(suite):

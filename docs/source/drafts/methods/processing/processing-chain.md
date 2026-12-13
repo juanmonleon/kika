@@ -270,7 +270,10 @@ over the destination; an existing file is never left half-written.
   11-column field prints between its two neighbours: a value off the field is rounded on
   writing, and a zero rounded across its neighbour would put a nonzero value below the
   threshold of the table read back. A zero with no such energy between its neighbours
-  is left where it is.
+  is left where it is. Where a sum jumps at a reaction's first energy from a nonzero
+  value (a level opening above a continuum that starts lower), the field energy just
+  below the first energy is added as a node: without it the jump is a ramp over the last
+  interval, and rounding that interval's left node on writing moves the value read back.
 - **Sums from their leaves, never broadened on their own.** Broadening a sum and its
   partials separately does not keep the sum rule at a finite tolerance;
   {eq}`eq-processing-chain-sums` keeps it exactly.
@@ -363,7 +366,9 @@ marked, in `kika/endf/tests/test_process_endf.py`:
 - the broadened values below each threshold are recorded
   (`::test_what_lies_below_each_threshold_is_recorded`), and a zero next to a rise is
   moved onto the 11-column field between its neighbours
-  (`::test_a_zero_next_to_a_rise_is_written_on_the_field`);
+  (`::test_a_zero_next_to_a_rise_is_written_on_the_field`), and a sum that jumps from
+  a nonzero value gets the left face of the jump on the field
+  (`::test_a_level_opening_above_a_continuum_gets_its_left_face_on_the_field`);
 - a Doppler rejection keeps the 0 K result (`::test_a_doppler_rejection_keeps_the_0K_result`);
   0 K only (`::test_zero_kelvin_only`); a non-positive temperature is refused
   (`::test_plan_rejects_non_positive_temperatures`); the inspection reads MF 1 and MF 2 only

@@ -192,6 +192,22 @@ def test_a_zero_next_to_a_rise_is_written_on_the_field():
     assert moved[0] == x[0] and moved[2] == x[2]
 
 
+def test_a_level_opening_above_a_continuum_gets_its_left_face_on_the_field():
+    from kika.processing.resonances.grid import _endf_field
+    continuum, level, inelastic = "MT91", "MT51", "MT4"
+    graph = {inelastic: [continuum, level]}
+    grid = np.array([1.0e5, 150705.3522, 150705.4, 1.6e5])
+    values = {continuum: np.array([1e-12, 6.3e-12, 6.3e-12, 7e-12]), level: np.array([0.0, 0.0, 4.7e-7, 9e-5])}
+    values[inelastic] = values[continuum] + values[level]
+    starts = {continuum: 0, level: 2, inelastic: 0}
+    faces = staged._threshold_faces(graph, [continuum, level], values, starts, grid)
+    assert len(faces) == 1 and grid[1] < faces[0] < grid[2]
+    assert _endf_field(faces).tolist() == faces.tolist()
+    values[continuum][:] = 0.0
+    values[inelastic] = values[level].copy()
+    assert len(staged._threshold_faces(graph, [continuum, level], values, starts, grid)) == 0
+
+
 def test_unknown_temperature_is_a_key_error(run):
     result, _ = run
     with pytest.raises(KeyError):
