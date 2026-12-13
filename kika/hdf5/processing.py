@@ -2148,7 +2148,8 @@ THINNING_CHECK_FLOOR = 1.0e-8
 def _thinningCheck(sources, tables, hi, thinning, temperature, clip=False):
     """``{MT: worst ratio}`` of each delivered table ``tables[MT] = (E, sigma)`` against its broadened
     form ``sources[MT]``, at every node of the form from the table's first energy to ``hi``: the
-    difference over ``thinning`` (tightened below 0.4999 eV) times max(|broadened|, 1e-8 b). Raises
+    difference over ``thinning`` (tightened below 0.4999 eV) times max(|broadened|, 1e-8 b), plus the
+    thinning's own absolute floor, ``HEATED_FLOOR``. Raises
     above 1, so a thinned table that drifted is never delivered; ``clip`` compares with the form
     clipped at 0, as the tables are."""
     from kika.processing.doppler import DopplerConvergenceError
@@ -2166,7 +2167,8 @@ def _thinningCheck(sources, tables, hi, thinning, temperature, clip=False):
         if clip:
             reference = np.maximum(reference, 0.0)
         delivered = algebra.evaluate(hx, hy, algebra.LINLIN, e, outside="hold")
-        tolerance = thinning / thermalFactor(e) * np.maximum(np.abs(reference), THINNING_CHECK_FLOOR)
+        tolerance = (thinning / thermalFactor(e) * np.maximum(np.abs(reference), THINNING_CHECK_FLOOR)
+                     + HEATED_FLOOR)
         ratio = np.abs(delivered - reference) / tolerance
         worst[str(mt)] = float(ratio.max())
         if worst[str(mt)] > 1:

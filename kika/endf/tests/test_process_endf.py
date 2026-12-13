@@ -167,6 +167,20 @@ def test_the_check_runs_on_any_delivered_table():
         hp._thinningCheck({102: source}, {102: (table[0], table[1] * 1.01)}, 1.0e6, 1.0e-3, 900.0)
 
 
+def test_the_check_allows_the_thinnings_absolute_floor_and_no_more():
+    """At 1e-4 a table 1.2e-12 b off a 5e-9 b source is what the thinning allows (0.45 rtol |y| + 1e-12 b);
+    5e-12 b off is four times that."""
+    from kika.hdf5 import processing as hp
+    from kika.nuclear_data.model import XYs1d
+    from kika.processing.doppler import DopplerConvergenceError
+    x = np.linspace(1.0e3, 1.0e6, 51)
+    source = XYs1d(xs=x, ys=np.full_like(x, 5.0e-9))
+    within = hp._thinningCheck({107: source}, {107: (x, np.full_like(x, 5.0e-9 + 1.2e-12))}, 1.0e6, 1.0e-4, 293.6)
+    assert within["107"] == pytest.approx(0.6)
+    with pytest.raises(DopplerConvergenceError, match="MT107"):
+        hp._thinningCheck({107: source}, {107: (x, np.full_like(x, 5.0e-9 + 5.0e-12))}, 1.0e6, 1.0e-4, 293.6)
+
+
 def test_a_zero_next_to_a_rise_is_written_on_the_field():
     from kika.processing.resonances.grid import _endf_field, field_neighbours
     x = np.array([10.0, 1234567.89123, 1234569.0, 2.0e6, 2000123.45678])

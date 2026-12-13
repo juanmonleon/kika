@@ -147,10 +147,13 @@ its adaptive table built to $\varepsilon_\text{D}(E) = \varepsilon(E)/20$, and a
   $E_\text{max}$, for every broadened reaction:
 
   $$
-  \frac{\lvert \tilde y_r(E_j) - y_r(E_j) \rvert}{\varepsilon(E_j)\,\max(\lvert y_r(E_j)\rvert, 10^{-8}\ \text{b})} \le 1 ,
+  \frac{\lvert \tilde y_r(E_j) - y_r(E_j) \rvert}{\varepsilon(E_j)\,\max(\lvert y_r(E_j)\rvert, 10^{-8}\ \text{b}) + a_r} \le 1 ,
   $$ (eq-processing-chain-check)
 
-  with $\tilde y_r$ read lin-lin on the delivered table. A ratio above 1 rejects the
+  with $\tilde y_r$ read lin-lin on the delivered table and $a_r$ the thinning's absolute
+  floor, so a table within what {eq}`eq-processing-chain-thin` allows passes at any
+  tolerance; a table off by more than that, where the absolute floor decides, fails. A
+  ratio above 1 rejects the
   stage (category `doppler-verification-failed`, engine category `thinning-check`), so
   no temperature is delivered. The check runs on both thinned tables of the chain: the
   one of this stage (PENDF and GNDS) and the one
@@ -353,7 +356,10 @@ marked, in `kika/endf/tests/test_process_endf.py`:
   (`::test_the_thinned_tables_pass_the_check_against_the_broadened_ones`), a table moved
   by 1 % after thinning is refused (`::test_a_thinned_table_that_drifts_is_refused`), and
   the check on any delivered table accepts an exact one and refuses one compared with the
-  form not clipped at zero (`::test_the_check_runs_on_any_delivered_table`);
+  form not clipped at zero (`::test_the_check_runs_on_any_delivered_table`), and at
+  $\varepsilon=10^{-4}$ it accepts a table $1.2\cdot10^{-12}$ b off a $5\cdot10^{-9}$ b
+  source, what the thinning allows there, and refuses one $5\cdot10^{-12}$ b off
+  (`::test_the_check_allows_the_thinnings_absolute_floor_and_no_more`);
 - the broadened values below each threshold are recorded
   (`::test_what_lies_below_each_threshold_is_recorded`), and a zero next to a rise is
   moved onto the 11-column field between its neighbours
@@ -434,9 +440,9 @@ one per output written: `stage`, `status` (`done`, `skipped`, `rejected`), `seco
 - `broaden`: `temperatures`, `thnmax_eV` (the last energy of the evaluation by default),
   `n_points` per temperature, `zero_kelvin_above_thnmax` (the reactions that keep 0 K
   values above a ceiling set by hand; empty by default), `thinning_check` (per
-  temperature and MT, the worst ratio of {eq}`eq-processing-chain-check`; at most about
-  0.45 by construction, the thinning's share, plus the absolute floor's term for values
-  below $10^{-8}$ b), `verification` (per temperature and MT, the worst ratio of the
+  temperature and MT, the worst ratio of {eq}`eq-processing-chain-check`; below 1 by
+  construction at any tolerance, and at most about 0.5 at the default $10^{-3}$, the
+  thinning's share and its absolute floor), `verification` (per temperature and MT, the worst ratio of the
   Doppler table's own check on its reserved probes; 1 is its tolerance), `short_steps`
   (per temperature and reaction, the step right faces put short of the $10^{-12}$ nudge
   because the next point is closer),
