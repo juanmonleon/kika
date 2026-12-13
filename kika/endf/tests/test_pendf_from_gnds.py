@@ -131,7 +131,8 @@ def test_a_radius_only_gnds_evaluation_writes_its_own_range(tmp_path):
         from kika.endf.model_adapter import decodeMF3MT
         form = decodeMF3MT(back.mf[3].mt[mt])[0].crossSection["eval"]
         xs, ys, _ = form.toEndfRegions()
-        # ENDF's 7 significant digits; a threshold's 1e-13 b first point is noise
-        # at that scale, so the floor is the table's own.
-        np.testing.assert_allclose(np.interp(energies, xs, ys), values, rtol=1e-6,
+        # Read at each energy as the 11-column field prints it (a steep rise just under MT16's
+        # threshold moves with it); ENDF's 7 significant digits; the floor is the table's own.
+        from kika.processing.resonances.grid import _endf_field
+        np.testing.assert_allclose(np.interp(_endf_field(energies), xs, ys), values, rtol=1e-6,
                                    atol=1e-9 * np.abs(values).max())

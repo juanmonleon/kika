@@ -4,7 +4,7 @@ A sample is the unperturbed evaluation's processing with the realisation's
 forms in place of the evaluated ones (multiplied at 0 K, then broadened), so
 the unperturbed processing written from scratch has to be the table
 ``EndfProcessing.write_ace`` writes, word for word, and two samples have to be
-two different tables of the same layout.
+two different tables of the same reactions (each thinned on its own grid).
 """
 from functools import partial
 from pathlib import Path
@@ -42,9 +42,11 @@ def test_each_sample_is_a_table_and_no_njoy_ran(run):
         assert not (Path(record["ace"]).parent.parent / "njoy").exists()
 
 
-def test_two_samples_are_two_tables_of_one_layout(run):
+def test_two_samples_are_two_tables_of_the_same_reactions(run):
     a, b = (_table(s["ace"][0]) for s in run.samples)
-    assert list(a.header.nxs_array) == list(b.header.nxs_array)
+    # NXS(1) and NXS(3), the XSS length and the energy count, follow each sample's own grid.
+    same = [i for i in range(len(a.header.nxs_array)) if i not in (1, 3)]
+    assert [a.header.nxs_array[i] for i in same] == [b.header.nxs_array[i] for i in same]
     ea, eb = np.asarray(a.esz_block.elastic_xs), np.asarray(b.esz_block.elastic_xs)
     assert np.all(np.isfinite(ea)) and np.all(np.isfinite(eb))
     assert not np.array_equal(ea, eb)
