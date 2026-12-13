@@ -287,6 +287,20 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+SPECFUN (W. J. Cody, Argonne National Laboratory)
+--------------------------------------------------
+
+Source: https://netlib.org/specfun/ (CALERF); W. J. Cody, Rational Chebyshev
+approximations for the error function, Math. Comp. 23 (1969) 631-637.
+SPECFUN is distributed as public domain (NIST GAMS); credited here as the
+origin of the adapted code.
+
+- kika/processing/doppler/_doppler_native.c (kerfc): the coefficients of
+  CALERF's three rational approximations of erfc, its break points 0.46875
+  and 4, and the form of its evaluation loops, adapted: erfc only, y >= 0
+  only, and e^-(y^2) from a double-double square in place of CALERF's split
+  of y at sixteenths.
+
 fdlibm
 ------
 

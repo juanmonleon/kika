@@ -24,8 +24,9 @@ time. Measured against a reference at 2e-5: U-235 79 069
 points and 7.2e-4 at most (thermal 1.4e-4), against 126 313 with a quarter
 each and 59 976 (1.4e-3, over the tolerance) with the whole of it each; a
 tighter source (reconstruction at 2e-4) bought 62 438 points at 691 s against
-74 s. NJOY spends its whole ``errthn`` on the broadening and again on the
-thinning, on top of RECONR's ``err``.
+74 s. NJOY's BROADR spends ``errthn`` once, in the midpoint test that thins
+while it broadens and accepts up to ``errmax`` = 10 ``errthn``, on top of
+RECONR's ``err``.
 """
 from __future__ import annotations
 

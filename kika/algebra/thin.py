@@ -13,8 +13,9 @@ point is found by doubling the step and then bisecting, each candidate tested
 on all rows at once. Points named in ``keep`` (and the two ends) are never
 dropped, and no interval spans one.
 
-This is what NJOY's BROADR/RECONR thinning does with ``errthn``; the error
-here is measured at every dropped point of every row rather than estimated.
+It follows ``thinb`` of NJOY's BROADR (``broadr.f90``), which also tests every
+dropped point of every reaction; here the tolerance is relative per node and
+absolute per row.
 """
 from __future__ import annotations
 

@@ -777,8 +777,8 @@ def evaluate_broadened(prepared, energies, *, temperature, options=None):
     scratch, not retained inputs/results or process RSS. Fail without partial result.
     ``options.backend`` selects auto (compiled when available), native (required),
     or the Python reference. The report records the backend actually used.
-    Native integration uses the same Taylor recurrence with a coefficient-tail
-    stopping diagnostic charged to the kernel budget; no fast-math or thinning.
+    Native integration adds closed and node-shared moments, and uses the same Taylor
+    recurrence where they are not accepted; no fast-math or thinning.
 
     Parameters
     ----------

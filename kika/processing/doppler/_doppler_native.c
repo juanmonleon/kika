@@ -1,6 +1,6 @@
 /* Analytic Doppler panel integration, strict float64, no NumPy C ABI.
  * Conditioned closed Gaussian moments with local Taylor fallback.
- * No fast math, thinning, changed support or sampled integration.
+ * kexp adapted from fdlibm's e_exp.c and kerfc from SPECFUN's CALERF; see NOTICE.
  */
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
@@ -344,7 +344,8 @@ static PyObject *prepare_panels(PyObject *self,PyObject *source) {
     return Py_BuildValue("Nn",capsule,(Py_ssize_t)sizeof(PackedPanels)+(n?n:1)*(Py_ssize_t)sizeof(NumericPanel));
 }
 
-/* Node-shared Gaussian moments (the BROADR/SIGMA1 arrangement): the upper
+/* Node-shared Gaussian moments, arranged as funky and hunky in NJOY 2016's
+ * broadr.f90 (Cullen and Weisbin's SIGMA1) arrange them: the upper
  * tails U_k(w) = int_w^inf t^k e^-t^2 dt, w >= 0, k <= 4, from
  * U_0 = sqrt(pi)/2 erfc(w), U_1 = e^-w^2/2 and
  * U_k = (k-1)/2 U_(k-2) + w^(k-1) e^-w^2/2 -- every term positive, so each

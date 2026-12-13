@@ -1398,8 +1398,8 @@ def _heated_tables(work, label, broadened, hi, thinning):
     firsts = np.array([hp._reactionRange(entries[k])[0] for k in leaves], dtype=float)
     grid = np.unique(np.concatenate([hot_grid[hot_grid <= hi], cold_grid[cold_grid > hi],
                                      firsts[(firsts > hot_grid[0]) & (firsts <= hi)]]))
-    # Each reaction starts where the evaluation's MF3 starts (its threshold),
-    # as BROADR keeps it: a union-grid zero below it would put the first
+    # Each reaction starts where the evaluation's MF3 starts (its threshold), with its
+    # broadened value: a union-grid zero below it would put the first
     # energy under the kinematic threshold, which ACER flags. The leaves are
     # cut there before the sums are built, so the sums stay exact.
     def start(key):
@@ -1497,7 +1497,7 @@ def _lone_nudged_faces(x, xr, table):
 
 def _heated_suite(rec, T, tables):
     """The reconstruction's (MF1-MF3) suite with a ``heated`` style at ``T``,
-    each reaction on its own points (``ownPoints``), as BROADR writes a PENDF."""
+    each reaction on its own points (``ownPoints``)."""
     suite = copy.deepcopy(rec.suite)
     source = rec.result.label if rec.result.label in suite.styles.labels else "eval"
     return _add_heated(suite, HEATED_LABEL, T, tables, source, ownPoints=True)
