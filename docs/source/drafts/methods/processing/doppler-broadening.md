@@ -324,7 +324,7 @@ uncertainties must also fit the table allocation and published arrays must
 match the checked nodes exactly. These checks reuse construction evidence;
 they are not a second independent source evaluation. The cache is discarded
 before returning. Subsequent `verify_table()` and attachment checks compute
-fresh source values at all nodes and reserved fractions, with $f_T=1$ in
+fresh source values at all nodes and reserved fractions, with the same $f_T$ in
 {eq}`eq-doppler-budget`, detecting mutable or reread output changes.
 
 For candidate table value $c$, reference $r$ and
@@ -335,8 +335,8 @@ $$
 $$ (eq-doppler-budget)
 
 where $a$ is the allocation of the check and $f_T$ is 5 for a table interval whose left
-node lies below 0.4999 eV while the table is built, and 1 otherwise (for pointwise
-checks and the later verification). Default
+node lies below 0.4999 eV, when the table is built and when it is verified later, and 1
+otherwise and for pointwise checks. Default
 allocations are kernel 0.15, tails 0.10, tabulation 0.45 and serialisation 0.20,
 leaving 0.10 unallocated. The table allocation includes evaluator uncertainty.
 Suites heat exclusive leaves on a common mesh and derive all declared aggregates
