@@ -38,6 +38,19 @@ def test_certificate_rejects_mutable_publication_and_fresh_check_passes(temperat
     with pytest.raises(DopplerInputError,match='output form label changed'):
         _verify_construction({0:altered},result._tables,result.report['regions'],'heated')
 
+def test_fresh_check_holds_thermal_intervals_to_the_construction_rule():
+    p=prepare_curve((([.1,.8,1.,1.2,2.],[1.,1.,8.,1.,1.]),),
+        context=DopplerContext(56.),source_temperature=0.,support=SupportPolicy('zero','constant'))
+    result=broaden_curve(p,temperature=600.)
+    x=np.asarray(result.form.xs)
+    for energy,passes in ((.3,False),(1.6,True)):
+        altered=deepcopy(result.form);i=int(np.searchsorted(x,energy));altered.ys[i]*=1+1e-4
+        if passes:
+            assert result.verify_table(altered)<=1
+        else:
+            with pytest.raises(DopplerConvergenceError,match='table exceeds budget'):
+                result.verify_table(altered)
+
 def test_node_uncertainty_cannot_be_hidden_by_off_grid_probes():
     def evaluate(q):
         eta=np.where(q==1.,1.,0.)

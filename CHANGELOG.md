@@ -337,6 +337,12 @@
 
 ### Changed
 
+- `verify_table()` of a broadening result holds the intervals whose left node is below 0.4999 eV
+  to the thermal rule the table is built to: their interpolation error counts five times. It
+  checked a five times looser bound there before. On twelve evaluations of ENDF/B-VIII.1, JEFF-4.0
+  and JENDL-5 at 293.6 and 900 K it refuses no table, and the worst ratio of each is the same as
+  before (it lies above 0.4999 eV). `process_endf` does not call it; its check after thinning
+  already applied the rule.
 - Probability tables: with AVX2, the far field of each ring (`urr_far_field`) runs four samples
   per vector and the cotangent sum (`urr_interference`) four levels per vector, each lane with the
   scalar code's operations in its order, so every table is the same to the byte (ENDF/B-VIII.1

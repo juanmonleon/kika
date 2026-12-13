@@ -443,8 +443,9 @@ def _verify(forms, tables, evaluate, options, *, share, label=None):
             left=left[:len(right)]
             q=np.unique(np.r_[left,right,(left[:,None]+(right-left)[:,None]*np.array(VERIFY)).ravel()])
             actual,eta=evaluate(q,left_boundary=hi if index<len(tables)-1 else None)
+            factor=thermalFactor(mesh[np.searchsorted(mesh,q,'right')-1])
             for key in readers:
-                ratio=_ratio(actual[key],chords[key](q, outside='hold'),eta[key],options,share)
+                ratio=_ratio(actual[key],chords[key](q, outside='hold'),eta[key],options,share,factor)
                 maximum[key]=max(maximum[key],float(np.max(ratio)))
     if any(v>1 for v in maximum.values()):
         raise DopplerConvergenceError('table-verification-failed', f'table exceeds budget: {maximum}')
@@ -535,7 +536,9 @@ class DopplerResult:
 
         Each interval of the table is probed at its nodes and at four fractions of
         its width. The ratio is the error (interpolation plus the kernel's error
-        estimate) over the allowed ``atol + rtol * |sigma|``.
+        estimate) over the allowed ``atol + rtol * |sigma|``; the interpolation
+        error counts five times where the interval's left node is below 0.4999 eV,
+        the thermal rule the table was built to.
 
         Parameters
         ----------
