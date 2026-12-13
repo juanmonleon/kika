@@ -60,8 +60,7 @@
   elastic was 0.30 off an exact broadening, Fe-56 total 3.6e-2, U-235 fission 1.7e-2, and the
   threshold rises of Fe-56 were not broadened at all. Now every table of twelve evaluations of
   ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 is within 8.7e-4 of the exact broadening up to 20 MeV
-  and 4.5e-4 above (save JEFF-4.0 Pd-105 capture above 30 MeV, which the 0 K reconstruction
-  already loses). The heated grids have 9.2 % more points in all (Fe-56 +45 %, O-16 +37 %),
+  and 5.1e-4 above. The heated grids have 9.2 % more points in all (Fe-56 +45 %, O-16 +37 %),
   and processing the twelve took 60 % longer (625 to 997 s on one machine; Fe-56 49 to 230 s).
 - PENDF: each reaction's first energy is a node of the heated grid, and a zero next to a nonzero
   value is written at the 11-column field energy between the two. Broadened over the whole
