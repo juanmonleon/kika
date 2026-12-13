@@ -323,7 +323,7 @@ the old chord. Off-grid values are not retained. Before returning, node
 uncertainties must also fit the table allocation and published arrays must
 match the checked nodes exactly. These checks reuse construction evidence;
 they are not a second independent source evaluation. The cache is discarded
-before returning. Subsequent {py:meth}`verify_table` and attachment checks compute
+before returning. Subsequent `verify_table()` and attachment checks compute
 fresh source values at all nodes and reserved fractions, with $f_T=1$ in
 {eq}`eq-doppler-budget`, detecting mutable or reread output changes.
 
@@ -567,8 +567,8 @@ licence page: the exponential `kexp` of `_doppler_native` takes the two-term spl
 $\ln 2$ from fdlibm's `e_exp.c`; its `kerfc` adapts W. J. Cody's rational
 approximations of erfc from SPECFUN's CALERF (Cody 1969); and the thermal factor of
 {mod}`kika.processing.tolerances` is adapted from RECONR and BROADR, as
-{doc}`resonance-reconstruction` states. One follows a published method without its
-code: the node-shared tails {eq}`eq-doppler-node-tails` take the arrangement of
+{doc}`resonance-reconstruction` states. One follows an NJOY routine, read in its source,
+without its code: the node-shared tails {eq}`eq-doppler-node-tails` take the arrangement of
 `funky` and `hunky` in NJOY 2016's BROADR (Cullen and Weisbin's SIGMA1), written anew
 with a signed coordinate, reflection for the lower tail and its own switch to the
 series.

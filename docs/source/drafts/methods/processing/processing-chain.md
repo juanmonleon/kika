@@ -463,7 +463,8 @@ section, as text, HTML or a dictionary.
   the processing for the HDF5 and the heating stage.
 - `kika.processing.tolerances`: the thermal rule, adapted from RECONR and BROADR (listed
   in the licence page), and the shares of the heated budget.
-- `kika.algebra.thin`: the thinning, which follows BROADR's `thinb` without its code.
+- `kika.algebra.thin`: the thinning, which follows BROADR's `thinb`, read in its source,
+  without its code.
 - `kika.processing.resonances.probability_tables`, `kika.processing.heating`: the URR and
   heating stages.
 - `kika.endf.writers` and `kika.endf.model_adapter.pendf`: the PENDF materials;
