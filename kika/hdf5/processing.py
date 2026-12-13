@@ -42,6 +42,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from kika import algebra
 from kika.nuclear_data.model.endf_conversion import reactionQI
 
 from .exceptions import HDF5FormatError
@@ -159,7 +160,7 @@ def _shortSteps(x: np.ndarray) -> List[float]:
 def _onGrid(form, grid) -> np.ndarray:
     x, y = _flatten(form)
     x, y = _strictly(x, y)
-    return np.interp(grid, x, y, left=0.0, right=0.0)
+    return algebra.evaluate(x, y, algebra.LINLIN, grid, outside="zero")
 
 
 def _threshold(values: np.ndarray, firstEnergy: float, grid: np.ndarray) -> int:
@@ -343,7 +344,8 @@ def _dopplerSource(form, lo, top):
     keep = x <= top
     x, y = x[keep], y[keep]
     if x[-1] < top:
-        x, y = np.append(x, top), np.append(y, np.interp(top, *_flatten(form)))
+        x, y = np.append(x, top), np.append(y, algebra.evaluate(*_flatten(form), algebra.LINLIN, top,
+                                                                outside="hold"))
     if x[0] > lo:
         if y[0] != 0.0:
             x, y = np.concatenate([[lo, x[0]], x]), np.concatenate([[0.0, 0.0], y])
@@ -493,7 +495,8 @@ def _window(form, a, b):
     x, y = _flatten(form)
     keep = (x > a) & (x < b)
     return _pieces(np.concatenate([[a], x[keep], [b]]),
-                   np.concatenate([[np.interp(a, x, y)], y[keep], [np.interp(b, x, y)]]))
+                   np.concatenate([[algebra.evaluate(x, y, algebra.LINLIN, a, outside="hold")], y[keep],
+                                   [algebra.evaluate(x, y, algebra.LINLIN, b, outside="hold")]]))
 
 
 def _reducedSuite(suite, entries, keys, lo, window=None):
@@ -2162,9 +2165,7 @@ def _thinningCheck(sources, tables, hi, thinning, temperature, clip=False):
         e, reference = x[selected], y[selected]
         if clip:
             reference = np.maximum(reference, 0.0)
-        right = np.clip(np.searchsorted(hx, e, side="right"), 1, len(hx) - 1)
-        x0, x1, y0, y1 = hx[right - 1], hx[right], hy[right - 1], hy[right]
-        delivered = y0 + np.where(x1 > x0, (e - x0) / np.where(x1 > x0, x1 - x0, 1.0), 0.0) * (y1 - y0)
+        delivered = algebra.evaluate(hx, hy, algebra.LINLIN, e, outside="hold")
         tolerance = thinning / thermalFactor(e) * np.maximum(np.abs(reference), THINNING_CHECK_FLOOR)
         ratio = np.abs(delivered - reference) / tolerance
         worst[str(mt)] = float(ratio.max())
