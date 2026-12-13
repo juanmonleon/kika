@@ -208,6 +208,17 @@ def test_a_level_opening_above_a_continuum_gets_its_left_face_on_the_field():
     assert len(staged._threshold_faces(graph, [continuum, level], values, starts, grid)) == 0
 
 
+def test_broadened_nodes_sit_on_the_field_except_the_faces_of_a_step():
+    from kika.processing.resonances.grid import _endf_field
+    step = 3491.6
+    grid = np.array([step, step * (1 + 1e-12), 3516.6383840359013, 3516.661683190562, 3516.7])
+    out = staged._on_field(grid)
+    assert step in out and step * (1 + 1e-12) in out
+    rest = out[out != step * (1 + 1e-12)]
+    assert _endf_field(rest).tolist() == rest.tolist()
+    assert 3516.661683 in out and 3516.661683190562 not in out
+
+
 def test_unknown_temperature_is_a_key_error(run):
     result, _ = run
     with pytest.raises(KeyError):

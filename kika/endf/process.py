@@ -1396,7 +1396,7 @@ def _heated_tables(work, label, broadened, hi, thinning):
     cold_grid = np.unique(np.concatenate([knots(f) for f in cold.values()]))
     # Off the grid, a threshold's first point is rounded to the 11-column field on writing and no longer reloads.
     firsts = np.array([hp._reactionRange(entries[k])[0] for k in leaves], dtype=float)
-    grid = np.unique(np.concatenate([hot_grid[hot_grid <= hi], cold_grid[cold_grid > hi],
+    grid = np.unique(np.concatenate([_on_field(hot_grid[hot_grid <= hi]), cold_grid[cold_grid > hi],
                                      firsts[(firsts > hot_grid[0]) & (firsts <= hi)]]))
     # Each reaction starts where the evaluation's MF3 starts (its threshold), with its
     # broadened value: a union-grid zero below it would put the first
@@ -1416,6 +1416,19 @@ def _heated_tables(work, label, broadened, hi, thinning):
         starts = {k: s for k, (_, s) in thinned.items()}
     grid = _contiguous(grid)
     return {mts[k]: (grid[starts[k]:], _contiguous(values[k][starts[k]:])) for k in mts}
+
+
+def _on_field(grid):
+    """Each node moved to its 11-column field energy, the nudged faces of a step kept: off the field,
+    a node where a table crosses zero steeply reloads beyond the absolute floor."""
+    from kika.processing.resonances.grid import _endf_field
+    x = np.array(grid, dtype=float)
+    close = np.diff(x) <= 2e-12 * x[1:]
+    face = np.zeros(len(x), bool)
+    face[1:] |= close
+    face[:-1] |= close
+    x[~face] = _endf_field(x[~face])
+    return np.unique(x)
 
 
 def _heated_values(entries, graph, leaves, broadened, cold, grid, hi):

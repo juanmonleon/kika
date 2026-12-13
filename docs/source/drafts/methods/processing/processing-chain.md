@@ -274,6 +274,10 @@ over the destination; an existing file is never left half-written.
   value (a level opening above a continuum that starts lower), the field energy just
   below the first energy is added as a node: without it the jump is a ramp over the last
   interval, and rounding that interval's left node on writing moves the value read back.
+  The broadened nodes themselves are moved to their field energy before the leaves are
+  read onto the union grid (the nudged faces of a step excepted), so a PENDF holds the
+  energies its values were taken at: off the field, a node where a table crosses zero
+  steeply reloads beyond the absolute floor of $10^{-12}$ b.
 - **Sums from their leaves, never broadened on their own.** Broadening a sum and its
   partials separately does not keep the sum rule at a finite tolerance;
   {eq}`eq-processing-chain-sums` keeps it exactly.
@@ -368,7 +372,9 @@ marked, in `kika/endf/tests/test_process_endf.py`:
   moved onto the 11-column field between its neighbours
   (`::test_a_zero_next_to_a_rise_is_written_on_the_field`), and a sum that jumps from
   a nonzero value gets the left face of the jump on the field
-  (`::test_a_level_opening_above_a_continuum_gets_its_left_face_on_the_field`);
+  (`::test_a_level_opening_above_a_continuum_gets_its_left_face_on_the_field`), and the
+  broadened nodes sit on the field except a step's two faces
+  (`::test_broadened_nodes_sit_on_the_field_except_the_faces_of_a_step`);
 - a Doppler rejection keeps the 0 K result (`::test_a_doppler_rejection_keeps_the_0K_result`);
   0 K only (`::test_zero_kelvin_only`); a non-positive temperature is refused
   (`::test_plan_rejects_non_positive_temperatures`); the inspection reads MF 1 and MF 2 only

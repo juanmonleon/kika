@@ -69,7 +69,11 @@
   at a reaction's first energy from a nonzero value (a level opening above a continuum that
   starts lower, as MT4 does in many JENDL-5 evaluations), the field energy just below the first
   energy is a node too: the jump was a ramp over the last interval, and rounding its left node
-  on writing moved the value read back, so those PENDFs did not read back either.
+  on writing moved the value read back, so those PENDFs did not read back either. The broadened
+  nodes of the heated grid sit on the 11-column field as well (the nudged faces of a step
+  excepted), so the PENDF holds the energies its values were taken at: off the field, a node
+  where a table crosses zero steeply read back beyond the absolute floor (the elastic of
+  ENDF/B-VIII.1 Fe-54, negative near 3.5 keV through its MF3 background).
 - Heated cross sections: below each reaction's first energy the broadening continues the 0 K
   table as c0 + c1/sqrt(E) through its first two points (`SupportPolicy(lower="two_point")`),
   where it continued the first value as 1/v. It falls back to a constant when c1 < 0 or the first
