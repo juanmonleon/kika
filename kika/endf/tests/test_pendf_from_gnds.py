@@ -118,6 +118,9 @@ def test_both_doors_write_the_same_mf3(routes, temperature):
 def test_a_radius_only_gnds_evaluation_writes_its_own_range(tmp_path):
     """H-2 has no resonances, only a radius: the range is the radius' own domain."""
     run = kika.gnds.process_gnds(H2_GNDS, ProcessingPlan(temperatures=(600.0,), workers=2))
+    # MT16's broadened tail below its 3.339 MeV threshold is not delivered, only recorded.
+    below = run.stage("broaden").details["below_threshold_b"]["600"]
+    assert set(below) == {"16"} and 0 < below["16"] < 1.3e-6
     path = run.write_pendf(tmp_path / "h2.pendf")
     mf2 = _mf2Range(run.write_pendf(tmp_path / "h2_0K.pendf", temperatures=[0.0]))
     suite = kika.read(str(H2_GNDS), format="gnds", covariances=False)
