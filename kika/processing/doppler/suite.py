@@ -131,7 +131,7 @@ def _mass(suite, context):
     from kika.nuclear_data.model.pops import zaFromPid, Unorthodox
     try:
         za=zaFromPid(suite.target)
-        if za<1000 or za%1000==0: raise ValueError('not a single isotope')
+        if za%1000==0: raise ValueError('not a single isotope')
     except ValueError as exc:
         raise UnsupportedDopplerError('unsupported-target','single identified isotope required') from exc
     target=suite.PoPs.get(suite.target)

@@ -460,6 +460,8 @@ aggregate addition retains compensated `math.fsum` scaling.
 The processor refuses cooling, unrepresentable thermal scales, inconsistent
 temperatures/masses, unsupported interpolation/units, incomplete or overlapping
 reaction coverage, source sum imbalance and exhausted accuracy/resources.
+A free neutron target (the n + n evaluation, mass ratio 1) is a free target and is
+broadened like any other.
 Natural/mixture targets, non-neutron/non-laboratory projectiles, finite-dilution
 unresolved-resonance processing and physical-input error claims with no source
 envelope are unsupported. Unresolved resonances require a complete explicitly

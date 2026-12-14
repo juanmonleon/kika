@@ -19,8 +19,8 @@ def form(x,y,label='eval'):
     return XYs1d(x,y,axes=crossSectionAxes(),label=label)
 
 
-def fixture():
-    s=ReactionSuite('D3 unit','n','Fe56')
+def fixture(target='Fe56',mass=56.):
+    s=ReactionSuite('D3 unit','n',target)
     s.styles.add(Evaluated('eval',temperature=PhysicalQuantity(0.,'K'),
                            projectileEnergyDomain=RangeQuantity(.1,4.,'eV')))
     x=np.array([.1,1.,4.]); a=np.array([1.,1.,1.]); b=np.array([0.,2.,0.])
@@ -29,7 +29,7 @@ def fixture():
     s.sums.append(CrossSectionSum(ReactionId('total',ENDF_MT=1),CrossSection({'eval':form(x,a+b)}),
         summands=Summands([Add(f"/reactionSuite/reactions/reaction[@label='{v}']/crossSection") for v in ('elastic','capture')])))
     s.PoPs.add(Particle('n',mass=PhysicalQuantity(1.,'amu')))
-    s.PoPs.add(Particle('Fe56',mass=PhysicalQuantity(56.,'amu')))
+    if target!='n':s.PoPs.add(Particle(target,mass=PhysicalQuantity(mass,'amu')))
     return s
 
 
@@ -274,6 +274,11 @@ def test_unreconstructed_source_and_missing_mass():
     with pytest.raises(UnsupportedDopplerError):run(s)
     s=fixture();s.PoPs.particles.clear()
     with pytest.raises(DopplerInputError,match='DopplerContext'):run(s)
+
+
+def test_a_free_neutron_target_broadens_and_a_natural_element_does_not():
+    run(fixture('n',1.))
+    with pytest.raises(UnsupportedDopplerError,match='single identified isotope'):run(fixture('Fe0',55.845))
 
 
 def test_numpy_scalar_quantities_have_serializable_provenance():
