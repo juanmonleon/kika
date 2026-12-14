@@ -76,8 +76,8 @@
   ENDF/B-VIII.1 Fe-54, negative near 3.5 keV through its MF3 background).
 - Heated cross sections: a free neutron target (the n + n evaluation of ENDF/B-VIII.1, ZA 1) is
   broadened as a free target of mass ratio 1, where it was refused as
-  `doppler-unsupported-target`. Its heated tables are within 5.1e-4 of NJOY BROADR's at 293.6 and
-  900 K. Natural elements and bound targets are still refused.
+  `doppler-unsupported-target`. Its heated elastic is within 4.6e-4 of an exact broadening of the
+  0 K table at 293.6 and 900 K. Natural elements and bound targets are still refused.
 - Heated cross sections: below each reaction's first energy the broadening continues the 0 K
   table as c0 + c1/sqrt(E) through its first two points (`SupportPolicy(lower="two_point")`),
   where it continued the first value as 1/v. It falls back to a constant when c1 < 0 or the first
