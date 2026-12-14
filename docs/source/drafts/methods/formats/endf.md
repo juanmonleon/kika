@@ -248,8 +248,10 @@ measured 2026-10-13). A heated material carries, for each reaction, only the poi
 own table needs, and not every point of the temperature's common grid (which made the
 293.6 K material of Fe-56 nine times the size of BROADR's). Its energies are on the
 11-column field: each reaction's first energy, a zero next to a nonzero value and the
-broadened nodes are placed on field energies before the values are taken, so the material
-read back holds the values at the energies it prints.
+broadened nodes are placed on field energies before the values are taken (the two faces
+of a step, and a zero with no field energy between its neighbours, excepted:
+{doc}`../processing/processing-chain`), so the material read back holds the values at the
+energies it prints.
 
 On kika's PENDF of Fe-56 of ENDF/B-VIII.1, NJOY 2016.78 (Windows build) runs MODER to ACER
 (measured 2026-10-14). At 0 K the ACE file agrees with the RECONR chain's ($10^{-3}$) to
