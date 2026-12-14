@@ -123,11 +123,11 @@ with their cumulative; {doc}`../processing/tabulation` produces them).
 - **already processed** (read from an OpenMC file, or built by
   {py:func}`kika.hdf5.processing.processSuite`): serialised as it is;
 - **an evaluation** (from ENDF-6 or GNDS): processed first. kika reconstructs it at 0 K
-  unless it has a `recon` style, broadens it to each temperature up to where NJOY BROADR
-  stops by default, puts every reaction of a temperature on one grid, thinned so that
+  unless it has a `recon` style, broadens it to each temperature over its whole energy
+  range, puts every reaction of a temperature on one grid, thinned so that
   the table delivered stays within $10^{-3}$ ($2\cdot10^{-4}$ below 0.4999 eV), the 0 K
-  source, the broadening and the thinning sharing that tolerance
-  ({doc}`../processing/processing-chain`), keeps the 0 K elastic in `recon` for
+  source, the broadening and the thinning sharing that tolerance, and checks each thinned
+  table against the broadened one at every node ({doc}`../processing/processing-chain`), keeps the 0 K elastic in `recon` for
   resonance up-scattering, thinned to half the tolerance (with the same thermal factor),
   rebuilds the sums from their levels when the evaluation does not give them,
   computes gas production (MT 203-207, as GASPR does, {doc}`../processing/gas-production`),

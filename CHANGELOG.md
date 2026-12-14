@@ -15,7 +15,10 @@
   tolerance. A run above 1 is refused (`doppler-verification-failed`), and the broaden stage keeps
   the worst ratio per temperature and MT (`thinning_check`). On twelve evaluations of
   ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 the worst is 0.50; with the floors of before this release, ten (temperature, MT) pairs
-  in four of them failed it, up to 5.4 (U-238 fission). It costs under 0.5 s an evaluation.
+  in four of them failed it, up to 5.4 (U-238 fission). Over the whole of the three libraries
+  (1946 evaluations at 293.6 and 900 K) every evaluation passes and the worst is 0.63, on a value
+  of 1e-8 b where the absolute floor weighs as much as the relative part. It costs under 0.5 s an
+  evaluation.
 - An LSSF=0 unresolved range whose cross-section grid misses ENDF-102 section 2.4.2's 1 % is
   reported: at the geometric midpoint of each interval of the evaluation's grid, the
   cross-sections interpolated with the stated INT are compared with the parameters' own, and a

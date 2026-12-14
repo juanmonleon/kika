@@ -292,8 +292,9 @@ class StageReport:
       (list of str), ``resolved_range_eV`` and ``unresolved_range_eV``
       (``[lo, hi]`` or ``None``), ``native_kernel``.
     - ``broaden``: ``temperatures`` (K, broadened), ``thnmax_eV``,
-      ``n_points`` (``{T: union-grid points}``), ``engine_category`` and
-      ``error`` when rejected.
+      ``n_points`` (``{T: union-grid points}``), ``zero_kelvin_above_thnmax``,
+      ``thinning_check``, ``below_threshold_b``, ``verification``,
+      ``short_steps``, and ``engine_category`` and ``error`` when rejected.
     - ``urr``: ``temperatures``, ``n_energies``, ``bins``, ``ladders``,
       ``range_eV``, ``ladders_drawn`` (``min``, ``median``, ``max``),
       ``negative_samples`` (``{T: [{energy_eV, drawn, total, elastic, fission,

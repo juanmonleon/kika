@@ -787,8 +787,13 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
     ValueError
         If ``omit`` names anything other than the three pieces; ``heatingPartials``
         is not distinct integers, or is given with both ``"kerma"`` and
-        ``"damage"`` omitted; or ``broadened`` or ``urrTables`` lacks a requested
-        temperature.
+        ``"damage"`` omitted; ``thnmax`` is neither ``None`` nor a positive
+        number; or ``broadened`` or ``urrTables`` lacks a requested temperature.
+    UnsupportedDopplerError
+        If the target is not a single free nuclide.
+    DopplerConvergenceError
+        If a thinned table fails the check against its broadened form
+        (category ``thinning-check``).
 
     Notes
     -----

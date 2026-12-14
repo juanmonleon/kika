@@ -18,6 +18,13 @@ the stages, the whole tape for the outputs that need distributions) or from a GN
 **Status:** experimental — since 0.5.0.
 ```
 
+```{versionchanged} unreleased
+The whole range of the evaluation is broadened by default; the heated tables and the
+thinning have an absolute floor of $10^{-12}$ b; every delivered table is checked after the
+thinning; the heated PENDF puts the first energies, the left face of a jump in a sum and the
+broadened nodes on the 11-column field (`CHANGELOG.md`, *Unreleased*).
+```
+
 ## Background
 
 An evaluation is not what a transport code reads. It states resonance parameters where a
@@ -452,8 +459,9 @@ one per output written: `stage`, `status` (`done`, `skipped`, `rejected`), `seco
   `n_points` per temperature, `zero_kelvin_above_thnmax` (the reactions that keep 0 K
   values above a ceiling set by hand; empty by default), `thinning_check` (per
   temperature and MT, the worst ratio of {eq}`eq-processing-chain-check`; below 1 by
-  construction at any tolerance, and at most about 0.5 at the default $10^{-3}$, the
-  thinning's share and its absolute floor), `verification` (per temperature and MT, the worst ratio of the
+  construction at any tolerance; at the default $10^{-3}$ about 0.45 on large values, up
+  to 0.5 on values near $10^{-8}$ b and up to 0.63 there below 0.4999 eV, where the
+  absolute floor weighs as much as the relative part), `verification` (per temperature and MT, the worst ratio of the
   Doppler table's own check on its reserved probes; 1 is its tolerance), `short_steps`
   (per temperature and reaction, the step right faces put short of the $10^{-12}$ nudge
   because the next point is closer),

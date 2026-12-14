@@ -95,8 +95,8 @@ if __name__ == "__main__":
 The broadening and the URR tables run in several processes (up to eight; set
 `ProcessingPlan(workers=...)`). **On Windows and macOS, call `process_endf` from under an
 `if __name__ == "__main__":` guard**, as above: those platforms start a worker by
-importing the main script again, and without the guard the broadening stage is rejected
-with `doppler-failed`.
+importing the main script again, and without the guard the run stops with a
+`RuntimeError` that names the missing guard.
 
 What the plan controls:
 

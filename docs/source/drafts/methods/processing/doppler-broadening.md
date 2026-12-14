@@ -8,6 +8,13 @@
 **Status:** experimental — since 0.5.0.
 ```
 
+```{versionchanged} unreleased
+In the processing chain the table has an absolute floor of $10^{-12}$ b and the source below
+its first energy is continued by the two-point law {eq}`eq-doppler-two-point`; a later
+verification applies the thermal factor as the construction does; a free neutron target is
+broadened (`CHANGELOG.md`, *Unreleased*).
+```
+
 ## Background
 
 A Maxwellian free-gas target changes the reaction rate through the relative
@@ -460,9 +467,11 @@ aggregate addition retains compensated `math.fsum` scaling.
 The processor refuses cooling, unrepresentable thermal scales, inconsistent
 temperatures/masses, unsupported interpolation/units, incomplete or overlapping
 reaction coverage, source sum imbalance and exhausted accuracy/resources.
-A free neutron target (the n + n evaluation, mass ratio 1) is a free target and is
-broadened like any other.
-Natural/mixture targets, non-neutron/non-laboratory projectiles, finite-dilution
+The target must be one free nuclide with a mass: natural elements and mixtures are
+refused (`unsupported-target`), and so are bound targets, whose thermal motion is not a
+free gas (`bound-target`). A free neutron (the n + n evaluation, mass ratio 1) is a free
+target and is broadened like any other.
+Non-neutron/non-laboratory projectiles, finite-dilution
 unresolved-resonance processing and physical-input error claims with no source
 envelope are unsupported. Unresolved resonances require a complete explicitly
 declared infinite-dilution mean; it is not added a second time.
@@ -499,8 +508,13 @@ certificate invalidation and extrema across chunk boundaries.
 `test_source_moment_blocks.py` checks moment estimates against the panel path,
 component closure, signed/low-temperature fallback, capsule ownership, cache
 replacement, scaled-energy rejection and unaligned buffers.
+A later verification holds a thermal interval to the factor $f_T$ of the construction: a
+node moved by $10^{-4}$ relative below 0.4999 eV is refused, and the same move above it
+passes (`test_construction_certificates.py::test_fresh_check_holds_thermal_intervals_to_the_construction_rule`).
 Table/suite tests cover thresholds, graphs, freshness, temperature history,
-rejection and atomic attachment in `test_table_suite.py`.
+rejection and atomic attachment in `test_table_suite.py`, where a free neutron target is
+broadened and a natural element refused
+(`::test_a_free_neutron_target_broadens_and_a_natural_element_does_not`).
 
 `kika/processing/doppler/tests/test_component_runs.py` compares grouped
 component diagnostics with the ordered contributions of individual panels,
