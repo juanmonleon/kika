@@ -47,7 +47,7 @@ out/
 └── Fe56.html             the report
 ```
 
-The processing took 209 s and writing the two files 55 s on an 8-core desktop (measured
+The processing took 193 s and writing the two files 53 s on an 8-core desktop (measured
 2026-12-14). `kika.process("...", temperatures=[293.6, 600, 900])` processes several
 temperatures at once: the HDF5 file holds them all, and each ACE table is one temperature
 (`.02c`, `.06c`, `.09c`).
@@ -70,13 +70,13 @@ did not finish (and its files were not written). Then one line per stage:
            Stage                                Time        What was done
    ------  -----------------------------------  ----------  ----------------------------------------------------------
    [WARN]  Reading the evaluation               0.2 s       ENDF/B-VIII.1 evaluation of Fe-56 (MAT 2631), 77 reactions.
-   [NOTE]  Cross sections at 0 K                2.7 s       312 resolved resonances (Reich-Moore) up to 850 keV; ...
-   [ OK ]  Doppler broadening                   3 min 26 s  To 293.6 K, up to 150 MeV; 104,203 points at 293.6 K.
+   [NOTE]  Cross sections at 0 K                2.6 s       312 resolved resonances (Reich-Moore) up to 850 keV; ...
+   [ OK ]  Doppler broadening                   3 min 10 s  To 293.6 K, up to 150 MeV; 104,203 points at 293.6 K.
    [ -- ]  Unresolved-range probability tables  -           The file has no unresolved resonance range; ...
    [ -- ]  Heating and damage                   -           No stage of its own: the ACE and HDF5 files carry
                                                             KERMA (MT301) and damage (MT444), computed when they
                                                             are written.
-   [ OK ]  Files written                        55.2 s      Written and read back: ACE (26056.02c); OpenMC HDF5 (Fe56.h5).
+   [ OK ]  Files written                        53.3 s      Written and read back: ACE (26056.02c); OpenMC HDF5 (Fe56.h5).
 ```
 
 The checks under each stage say what was verified. For the 0 K cross-sections, for
