@@ -84,6 +84,14 @@ against cumulative.
 ```{kika-data-checks} decay
 ```
 
+## Radionuclide production (MF 9 and 10)
+
+MF 9 and 10 split a reaction of MF 3 among the final states of its residual: each needs
+its reaction in MF 3, and the multiplicities of MF 9 add to at most one.
+
+```{kika-data-checks} production
+```
+
 ## Photons (MF 12 to 15)
 
 Level schemes against the levels of MF 3, photon energies within their level, transition

@@ -207,11 +207,13 @@ def project_mf4_to_positive(
     """
     Project ENDF a_l to the L^2-nearest set producing f(mu) >= 0 on all of [-1, 1].
 
-    Minimizes ||a* - a||^2 subject to
+    Minimizes ``||a* - a||^2`` subject to::
+
         sum_l (2l+1) a*_l P_l(mu_j) >= PROJECTION_FLOOR  at the constraint cosines
         a*_0 = 1                                         (always pinned)
         a*_i = v                                         for (i, v) in frozen_indices
-    by SLSQP over the orders that are not pinned. The constraint cosines start as a
+
+    It runs SLSQP over the orders that are not pinned. The constraint cosines start as a
     Chebyshev-Lobatto grid of ``4L + 1`` points and the input's local minima
     below PROJECTION_NEAR on a grid of ``64L + 1``; after each solve the
     result's low minima are added (from that grid while it shows a negative

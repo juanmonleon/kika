@@ -1127,7 +1127,7 @@ reconstructed that day and NJOY's and FUDGE's produced on 2026-10-10. Counting t
 `atol` $=10^{-8}$ b moves NJOY's and FUDGE's only in the third figure; kika's Fe-56
 maximum becomes 0.49.
 
-```{table} Largest $r$ of each code's table against kika's exact physics, ENDF/B-VIII.1, relative tolerance $10^{-3}$ and `atol` $=10^{-12}$ b (1 uses the whole budget).
+~~~{table} Largest $r$ of each code's table against kika's exact physics, ENDF/B-VIII.1, relative tolerance $10^{-3}$ and `atol` $=10^{-12}$ b (1 uses the whole budget).
 :name: tab-resonance-reconstruction-accuracy
 
 | Material | kika | FUDGE | NJOY |
@@ -1138,7 +1138,7 @@ maximum becomes 0.49.
 | U-235 | 0.50 | 7.4 | 1.6 |
 | U-238 | 0.50 | 0.61 | 1.8 |
 | Zr-90 | 0.50 | 0.55 | 1.5 |
-```
+~~~
 
 kika's maxima sit at 0.5 because it tabulates to half the budget at its own probes;
 between them the ratio can pass it slightly (0.5002 on U-238). The reference is
