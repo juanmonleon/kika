@@ -47,8 +47,8 @@ out/
 └── Fe56.html             the report
 ```
 
-The processing took 38 s and writing the two files 98 s on a 12-core desktop (measured
-2026-10-26). `kika.process("...", temperatures=[293.6, 600, 900])` processes several
+The processing took 209 s and writing the two files 55 s on an 8-core desktop (measured
+2026-12-14). `kika.process("...", temperatures=[293.6, 600, 900])` processes several
 temperatures at once: the HDF5 file holds them all, and each ACE table is one temperature
 (`.02c`, `.06c`, `.09c`).
 
@@ -60,7 +60,7 @@ in plain text, which is what is quoted here. It opens with the answer:
 ```text
  [WARN] PROCESSED, WITH WARNINGS TO REVIEW
    Fe-56 (ENDF/B-VIII.1) at 293.6 K. Files written and read back: ACE (1 table), OpenMC HDF5. 1
-   warning, 1 note.
+   warning, 2 notes.
 ```
 
 `OK` means every check passed, `WARN` that something needs a look, and `FAIL` that a stage
@@ -69,14 +69,14 @@ did not finish (and its files were not written). Then one line per stage:
 ```text
            Stage                                Time        What was done
    ------  -----------------------------------  ----------  ----------------------------------------------------------
-   [WARN]  Reading the evaluation               1.1 s       ENDF/B-VIII.1 evaluation of Fe-56 (MAT 2631), 77 reactions.
-   [NOTE]  Cross sections at 0 K                3.4 s       312 resolved resonances (Reich-Moore) up to 850 keV; ...
-   [ OK ]  Doppler broadening                   30.7 s      To 293.6 K, up to 850 keV; 73,484 points at 293.6 K.
+   [WARN]  Reading the evaluation               0.2 s       ENDF/B-VIII.1 evaluation of Fe-56 (MAT 2631), 77 reactions.
+   [NOTE]  Cross sections at 0 K                2.7 s       312 resolved resonances (Reich-Moore) up to 850 keV; ...
+   [ OK ]  Doppler broadening                   3 min 26 s  To 293.6 K, up to 150 MeV; 104,203 points at 293.6 K.
    [ -- ]  Unresolved-range probability tables  -           The file has no unresolved resonance range; ...
    [ -- ]  Heating and damage                   -           No stage of its own: the ACE and HDF5 files carry
                                                             KERMA (MT301) and damage (MT444), computed when they
                                                             are written.
-   [ OK ]  Files written                        1 min 26 s  Written and read back: ACE (26056.02c); OpenMC HDF5 (Fe56.h5).
+   [ OK ]  Files written                        55.2 s      Written and read back: ACE (26056.02c); OpenMC HDF5 (Fe56.h5).
 ```
 
 The checks under each stage say what was verified. For the 0 K cross-sections, for
@@ -86,7 +86,7 @@ instance:
      [ OK ] Tables reproduce the reference cross sections: 77 reactions; worst difference 45.4 % of
             the tolerance (MT102 (n,g) at 671.2 keV).
      [NOTE] The evaluation's totals equal the sum of their parts: MT4 differs from the sum of its
-            parts, by up to 35x the tolerance.
+            parts, by up to 997x the tolerance.
      [ OK ] Integrals over energy are preserved: 77 reactions; worst relative difference 0.00325 %
             (MT102 (n,g)).
 ```
@@ -132,7 +132,9 @@ with its reason:
      broadening, the rest to thinning the grid.
      Why: NJOY applies its tolerance once in each module, so its errors add up; kika splits one
      tolerance between the stages, so the tables are within the one stated.
-   - Broadening range: Up to 850 keV; above it the 0 K cross sections are used.
+   - Broadening range: The whole range of the evaluation, up to 150 MeV.
+     Why: The evaluation is at 0 K over its whole range, and broadening changes it above the
+     resonances too, most at the reaction thresholds.
    - ACE tables: Named ZAID plus the suffix of the temperature (.02c at 293.6 K), legacy header, one
      xsdir line each.
 ```
