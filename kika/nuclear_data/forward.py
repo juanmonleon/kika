@@ -36,11 +36,13 @@ Energies are in eV, cross sections in barns, differential ones in b/sr.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Callable, List, Literal, Optional, Sequence, Tuple
 
 import numpy as np
 
 __all__ = [
+    "CircularDetector",
     "ElasticView",
     "ForwardSetup",
     "kernel_sigma_ev",
@@ -347,6 +349,85 @@ class ElasticView:
 # =============================================================================
 
 @dataclass(frozen=True)
+class CircularDetector:
+    """The scattering angles a round detector face sees, from a round beam spot.
+
+    Passed to :class:`ForwardSetup` as ``detector``. The face points at the centre of
+    the beam spot, which is uniform, flat and perpendicular to the beam; the thickness
+    of the sample and of the detector is not modelled.
+
+    Attributes
+    ----------
+    face_radius_cm, distance_cm : float
+        Radius of the face and its distance to the centre of the beam spot, in cm.
+    beam_radius_cm : float
+        Radius of the beam spot on the sample, in cm. 0 is a point source.
+    n_angular : int
+        Number of Gauss nodes the distribution of angles is reduced to.
+    """
+
+    face_radius_cm: float
+    distance_cm: float
+    beam_radius_cm: float = 0.0
+    n_angular: int = 7
+
+    def cosines(self, mu_lab: float) -> Tuple[np.ndarray, np.ndarray]:
+        """Quadrature over the angles seen by the detector centred at *mu_lab*.
+
+        Parameters
+        ----------
+        mu_lab
+            Cosine of the laboratory angle of the centre of the face.
+
+        Returns
+        -------
+        tuple of numpy.ndarray
+            Laboratory cosines and their weights, which sum to one.
+        """
+        return _circular_nodes(self, float(np.clip(mu_lab, -1.0, 1.0)))
+
+
+def _disc_points(radius: float, n_r: int, n_phi: int) -> np.ndarray:
+    """Equal-weight points ``(n_r * n_phi, 2)`` uniform over a disc."""
+    if not radius:
+        return np.zeros((1, 2))
+    r = radius * np.sqrt((np.arange(n_r) + 0.5) / n_r)
+    phi = 2 * np.pi * (np.arange(n_phi) + 0.5) / n_phi
+    return np.stack([np.outer(r, np.cos(phi)), np.outer(r, np.sin(phi))], -1).reshape(-1, 2)
+
+
+@lru_cache(maxsize=256)
+def _circular_nodes(det: CircularDetector, mu_lab: float):
+    s = np.sqrt(1.0 - mu_lab ** 2)
+    normal = np.array([s, 0.0, mu_lab])
+    face = _disc_points(det.face_radius_cm, 40, 48)
+    points = (det.distance_cm * normal + face[:, :1] * np.array([mu_lab, 0.0, -s])
+              + face[:, 1:] * np.array([0.0, 1.0, 0.0]))
+    spot = _disc_points(det.beam_radius_cm, 16, 24)
+    v = points[:, None, :] - np.column_stack([spot, np.zeros(len(spot))])[None, :, :]
+    r = np.linalg.norm(v, axis=-1)
+    theta = np.arccos(np.clip(v[..., 2] / r, -1, 1)).ravel()
+    w = ((v @ normal) / r ** 3).ravel()
+    w /= w.sum()
+    lo, half = theta.min(), 0.5 * np.ptp(theta)
+    if half < 1e-12:
+        return np.array([mu_lab]), np.array([1.0])
+    x = (theta - lo) / half - 1.0
+    # Gauss rule of the discrete distribution: Stieltjes recurrence, then Golub-Welsch.
+    n = int(det.n_angular)
+    alpha, beta = np.empty(n), np.empty(n)
+    p0, p1, norm = np.zeros_like(x), np.ones_like(x), 1.0
+    for k in range(n):
+        alpha[k] = np.sum(w * x * p1 ** 2) / norm
+        p0, p1 = p1, (x - alpha[k]) * p1 - (beta[k - 1] if k else 0.0) * p0
+        new = np.sum(w * p1 ** 2)
+        beta[k], norm = new / norm, new
+    off = np.sqrt(beta[:-1])
+    nodes, vectors = np.linalg.eigh(np.diag(alpha) + np.diag(off, 1) + np.diag(off, -1))
+    return np.cos(lo + half * (nodes + 1.0)), vectors[0] ** 2
+
+
+@dataclass(frozen=True)
 class ForwardSetup:
     """What the experiment does to the evaluation before it is compared.
 
@@ -364,6 +445,9 @@ class ForwardSetup:
         Half-width in degrees of each detector's acceptance in the laboratory
         angle, averaged over solid angle. The window ``[theta - half, theta + half]``
         is clipped to ``[0, 180]`` degrees. None (or 0) for a point detector.
+    detector : CircularDetector, optional
+        The geometry of a round detector and beam spot, in place of
+        *angular_half_width_deg*. Giving both raises ``ValueError``.
     n_angular : int
         Number of Gauss-Legendre points over the acceptance window (weighted by
         ``sin(theta)``). It does nothing for a point detector.
@@ -373,6 +457,11 @@ class ForwardSetup:
     temperature_k: Optional[float] = None
     angular_half_width_deg: Optional[float] = None
     n_angular: int = 5
+    detector: Optional[CircularDetector] = None
+
+    def __post_init__(self):
+        if self.detector is not None and self.angular_half_width_deg:
+            raise ValueError("give either detector or angular_half_width_deg, not both")
 
 
 def kernel_sigma_ev(setup: ForwardSetup, energy_ev: float, awr: float) -> float:
@@ -450,6 +539,8 @@ def _all_nodes(view, setup, energies_ev, bins_ev):
 
 def _detector_cosines(setup: ForwardSetup, mu_lab: float):
     """Solid-angle quadrature over the acceptance: ``(cosines, weights)``."""
+    if setup.detector is not None:
+        return setup.detector.cosines(mu_lab)
     if not setup.angular_half_width_deg:
         return np.array([float(mu_lab)]), np.array([1.0])
     theta = np.arccos(np.clip(mu_lab, -1, 1))

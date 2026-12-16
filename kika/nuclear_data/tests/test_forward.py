@@ -17,7 +17,7 @@ import pytest
 import kika
 from kika.endf.dcs import TofResolution
 from kika.nuclear_data.forward import (
-    ElasticView, ForwardSetup, forward_dcs, forward_sigma, kernel_sigma_ev,
+    CircularDetector, ElasticView, ForwardSetup, forward_dcs, forward_sigma, kernel_sigma_ev,
 )
 from kika.algebra import (
     box_gaussian_fold_nodes, gaussian_fold_nodes, group_averages,
@@ -239,3 +239,51 @@ def test_forward_sigma_is_the_dcs_integral(suite):
     dcs = forward_dcs(view, e, x, setup, bins)["dcs"]
     np.testing.assert_allclose(2 * np.pi * dcs @ w, forward_sigma(view, e, setup, bins),
                                rtol=1e-6)
+
+
+# ------------------------------------------------------------------ the detector's face
+
+def _spread(det, angle_deg):
+    c, w = det.cosines(np.cos(np.radians(angle_deg)))
+    t = np.degrees(np.arccos(c))
+    return w @ t, np.sqrt(w @ t ** 2 - (w @ t) ** 2), w
+
+
+@pytest.mark.parametrize("angle", [16.2, 58.3, 90.0, 163.8])
+def test_a_round_face_spreads_the_angle_by_half_its_radius(angle):
+    mean, sd, w = _spread(CircularDetector(1.0, 20.0), angle)
+    assert w.sum() == pytest.approx(1.0) and np.all(w > 0)
+    assert sd == pytest.approx(np.degrees(1.0 / 20.0) / 2, rel=0.01)
+    assert mean == pytest.approx(angle, abs=0.15)
+
+
+def test_the_beam_spot_adds_in_quadrature_projected_on_the_scattering_plane():
+    for angle in (30.0, 60.0):
+        _, face, _ = _spread(CircularDetector(1.0, 40.0), angle)
+        _, both, _ = _spread(CircularDetector(1.0, 40.0, beam_radius_cm=1.0), angle)
+        want = face * np.sqrt(1.0 + np.cos(np.radians(angle)) ** 2)
+        assert both == pytest.approx(want, rel=0.02)
+
+
+def test_a_vanishing_face_is_the_point_detector(suite):
+    view = ElasticView.from_suite(suite)
+    mu, e = np.array([-0.6, 0.2, 0.9]), np.array([2.0e6])
+    point = forward_dcs(view, e, mu, ForwardSetup())["dcs"]
+    tiny = forward_dcs(view, e, mu, ForwardSetup(detector=CircularDetector(1e-4, 30.0)))["dcs"]
+    assert tiny == pytest.approx(point, rel=1e-6)
+
+
+def test_the_reading_is_the_average_over_the_angles_of_the_face(suite):
+    view = ElasticView.from_suite(suite)
+    det, e, mu = CircularDetector(2.54, 12.0, beam_radius_cm=2.0), np.array([2.0e6]), 0.5
+    got = forward_dcs(view, e, np.array([mu]), ForwardSetup(detector=det))["dcs"][0, 0]
+    cosines, weights = det.cosines(mu)
+    want = weights @ forward_dcs(view, e, cosines, ForwardSetup())["dcs"][0]
+    point = forward_dcs(view, e, np.array([mu]), ForwardSetup())["dcs"][0, 0]
+    assert got == pytest.approx(want, rel=1e-12)
+    assert abs(got / point - 1.0) > 1e-3
+
+
+def test_the_detector_and_the_half_width_are_exclusive():
+    with pytest.raises(ValueError, match="not both"):
+        ForwardSetup(angular_half_width_deg=5.0, detector=CircularDetector(2.54, 28.0))
