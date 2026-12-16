@@ -376,6 +376,8 @@ def _writeLinkedPair(suite, path, format, report, writeReactionSuite,
 def _writeLoweredPair(suite, path, format, report, writeReactionSuite,
                       writeCovarianceSuite, serialise, sha1, ExternalFile,
                       externalPaths=None):
+    from kika.gnds import covariance_frames
+
     covariancePath = None
     flags, radii = [], []
     if suite.covarianceSuite is not None:
@@ -400,15 +402,16 @@ def _writeLoweredPair(suite, path, format, report, writeReactionSuite,
             if entry.label != "reactions"
         ] + [ExternalFile(label="reactions", path=f"../{path.name}")]
         layout, flags, radii = _fudgeParameterLayout(suite, report)
+        original = suite.covarianceSuite.parameterCovariances
         if layout is not None:
-            original = suite.covarianceSuite.parameterCovariances
             suite.covarianceSuite.parameterCovariances = layout
-            try:
-                tree, report = writeCovarianceSuite(suite.covarianceSuite, format, report)
-            finally:
-                suite.covarianceSuite.parameterCovariances = original
-        else:
+        frameFlags, unstate = covariance_frames.state(suite)
+        flags = [*(flags or ()), *frameFlags]
+        try:
             tree, report = writeCovarianceSuite(suite.covarianceSuite, format, report)
+        finally:
+            suite.covarianceSuite.parameterCovariances = original
+            unstate()
         covariancePath.parent.mkdir(parents=True, exist_ok=True)
         payload = serialise(tree)
         covariancePath.write_bytes(payload)

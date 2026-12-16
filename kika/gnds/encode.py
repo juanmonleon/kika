@@ -2163,9 +2163,12 @@ def _covarianceForm(parent: ET.Element, form, report, where: str) -> None:
 
 def _covarianceMatrix(parent: ET.Element, tag: str, form, report,
                       where: str) -> Optional[ET.Element]:
+    from .covariance_frames import gndsFrame
+
     element = ET.SubElement(parent, tag)
     _set(element, label=_formLabel(form, report, where),
-         type="relative" if form.isRelative else "absolute")
+         type="relative" if form.isRelative else "absolute",
+         productFrame=gndsFrame(form.productFrame))
     gridded = ET.SubElement(element, "gridded2d")
     axes = ET.SubElement(gridded, "axes")
     # §25.2.2: 2 is the row grid, 1 the column grid, 0 the matrix. Every

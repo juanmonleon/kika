@@ -692,6 +692,7 @@ def _faithfulMF34(sections, mt: int, report, mat):
     frame and NI = the components, each written by :func:`_niRecord`."""
     from kika.endf.classes.mf34.mf34 import (MF34MT, Subsection, SubSubsection,
                                              SubSubsectionRecord)
+    from kika.gnds.covariance_frames import lctOf
 
     provenance = sections[0].provenance
     rows, cols, blocks = [], [], []
@@ -702,8 +703,7 @@ def _faithfulMF34(sections, mt: int, report, mat):
         cols.append(l1)
         components = (covariance.form.components if isinstance(covariance.form, Mixed)
                       else [covariance.form])
-        frame = getattr(components[0], "productFrame", None)
-        lct = {"lab": 1, "centerOfMass": 2}.get(str(getattr(frame, "value", frame)), 1)
+        lct = lctOf(getattr(components[0], "productFrame", None))
         records = []
         for component in components:
             one = _niRecord(component, mt, report)
