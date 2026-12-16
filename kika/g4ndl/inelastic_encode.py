@@ -58,6 +58,7 @@ from kika.g4ndl.exceptions import G4NDLError, G4NDLFormatError, G4NDLUnsupported
 from kika.g4ndl.inelastic_decode import (
     EMITTED, INELASTIC_SUM_LABEL, LUMPED_MTS, isLumped, lumpOf,
 )
+from kika.g4ndl._linear import histogramSteps, linearTable, targetMassOf
 from kika.g4ndl.inelastic_format import formatInelasticFS, inelasticDifferences
 from kika.g4ndl.inelastic_parse import parse_inelastic_fs, parseSectionBody, photonSlot
 from kika.g4ndl.inelastic_records import (
@@ -113,8 +114,7 @@ def channelOf(reaction) -> Optional[str]:
 # ------------------------------------------------------------------ primitives
 
 def _tab1(function, what: str, declared=None) -> Tab1:
-    """A model table → ``Tab1``. A histogram in the model is refused: Geant4
-    would read the code 1 lin-lin.
+    """A model table → ``Tab1``, a histogram as lin-lin steps (:func:`histogramSteps`).
 
     ``declared`` is the ``(NBT, INT)`` the decoder read as lin-lin from a code 1
     (``code1`` in the provenance). It is written instead of the model's pairs
@@ -125,6 +125,8 @@ def _tab1(function, what: str, declared=None) -> Tab1:
         raise G4NDLUnsupportedError(f"{what}: a {type(function).__name__}; G4NDL holds a "
                                     f"pointwise table here")
     x, y, pairs = function.toEndfRegions()
+    if any(int(c) == 1 for _, c in pairs):
+        x, y, pairs = histogramSteps(x, y, pairs)
     codes = [int(c) for _, c in pairs]
     if 1 in codes or not set(codes) <= {2, 3, 4, 5}:
         raise G4NDLUnsupportedError(
@@ -444,8 +446,8 @@ def _modelledSections(channel, composite, reaction, entries, suite, targetMass, 
     if form is None and (products or any(e["dataType"] == DT_CROSS_SECTION for e in entries)):
         raise G4NDLUnsupportedError(
             f"{where} has no '{RECONSTRUCTED_LABEL}' cross section: G4NDL is pointwise "
-            f"sigma at 0 K, lin-lin. For an ENDF tape, add it with "
-            f"kika.endf.model_adapter.pendf.readReconstructed (NJOY RECONR, 0 K)")
+            f"sigma at 0 K, lin-lin. Add it with "
+            f"kika.processing.resonances.reconstruct_suite and attach_reconstruction")
     if not products:
         return out
     emitted = EMITTED[channel]
@@ -541,12 +543,10 @@ def _mass(carried, explicit, suite, where) -> float:
         return float(carried)
     if explicit is not None:
         return float(explicit)
-    for p in (getattr(suite, "provenance", None),):
-        for name in ("targetMass", "awr"):
-            v = getattr(p, name, None)
-            if v is not None:
-                return float(v)
-    raise G4NDLUnsupportedError(f"{where}: no targetMass to write; pass targetMass=")
+    mass = targetMassOf(suite)
+    if mass is None:
+        raise G4NDLUnsupportedError(f"{where}: no targetMass to write; pass targetMass=")
+    return mass
 
 
 # ------------------------------------------------------------------ MF4 / MF5
@@ -616,6 +616,10 @@ def _leaves(node):
 
 
 def _energy(energy, entry, where, report) -> EnergyBody:
+    if not isinstance(energy, (XYs2d, Regions2d)):
+        from kika.g4ndl.fission_model import _energyBody
+
+        return _energyBody(energy, entry, f"{where} MF5", report)
     functions, interp = _interp2(energy, where, (entry.get("code1") or {}).get("incident"))
     code1 = entry.get("code1") or {}
     spectra = tuple((float(f.outerDomainValue),
@@ -853,7 +857,10 @@ def _labAngleEnergy(xys3d, rec, tag, report) -> LabAngleEnergyBody:
 
 def _sigmaOf(reaction):
     form = reaction.crossSection.get(RECONSTRUCTED_LABEL) if reaction.crossSection else None
-    return form
+    if form is None or isinstance(form, XYs1d):
+        return form
+    x, y = linearTable(form, f"the '{RECONSTRUCTED_LABEL}' cross section of {reaction.id.label}")
+    return XYs1d(xs=x, ys=y, axes=form.axes, label=form.label)
 
 
 def _sumParts(suite) -> "OrderedDict[str, Tuple[object, List]]":

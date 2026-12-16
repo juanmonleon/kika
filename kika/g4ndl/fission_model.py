@@ -657,8 +657,8 @@ def _crossSection(reaction, provenance, header, bookkeeping, where) -> CrossSect
     if form is None:
         raise G4NDLUnsupportedError(
             f"{where} has no '{RECONSTRUCTED_LABEL}' cross section: G4NDL is pointwise "
-            f"sigma at 0 K, lin-lin. For an ENDF tape, add it with "
-            f"kika.endf.model_adapter.pendf.readReconstructed (NJOY RECONR, 0 K)")
+            f"sigma at 0 K, lin-lin. Add it with "
+            f"kika.processing.resonances.reconstruct_suite and attach_reconstruction")
     x, y, pairs = form.toEndfRegions()
     if {int(c) for _, c in pairs} != {2}:
         raise G4NDLUnsupportedError(
@@ -729,8 +729,12 @@ def _uniformProbability(energies) -> Tab1:
     return Tab1(Interpolation((2,), (2,)), e, np.array([1.0, 1.0]))
 
 
-def _lawOf(form, probability, partial: dict, code1: dict, k: int, where: str, report):
-    """A model spectrum -> one ``EnergyLaw`` (the inverse of :func:`_lawForm`)."""
+def _lawOf(form, probability, partial: dict, code1: dict, k: int, where: str, report,
+           weight=None):
+    """A model spectrum -> one ``EnergyLaw`` (the inverse of :func:`_lawForm`).
+
+    ``weight`` is the model function ``probability`` was made from.
+    """
     from kika.g4ndl.inelastic_encode import _interp2, _tab1
     from kika.nuclear_data.model import (
         Evaporation, GeneralEvaporation, MadlandNix, Regions2d, SimpleMaxwellianFission,
@@ -739,6 +743,23 @@ def _lawOf(form, probability, partial: dict, code1: dict, k: int, where: str, re
     from kika.nuclear_data.model.energy_spectra import _energyValue
 
     tag = f"{where} partial {k + 1}"
+    u = getattr(form, "U", None)
+    if not isinstance(form, (XYs2d, Regions2d)) and not partial.get("law"):
+        from kika.g4ndl._spectra import TABLE_TOLERANCE, geant4SamplesIt, tabulated
+
+        if not isinstance(form, (Evaporation, GeneralEvaporation, MadlandNix,
+                                 SimpleMaxwellianFission, Watt)):
+            raise G4NDLUnsupportedError(f"{tag}: a {type(form).__name__} has no G4NDL energy law")
+        name = type(form).__name__
+        cut = geant4SamplesIt(form, weight)
+        if cut is None:
+            form = tabulated(form)
+            report.approximated(f"{tag}: the {name} law is written as tables at "
+                                f"{len(form.function1ds)} incident energies, to "
+                                f"{TABLE_TOLERANCE:g}: Geant4 does not sample it as evaluated")
+        elif u is not None and _energyValue(u) != 0.0:
+            report.approximated(f"{tag}: U = {_energyValue(u):g} eV is dropped, as no G4NDL "
+                                f"energy law reads one; it cuts at most {cut:.1e} of the law")
     if isinstance(form, (XYs2d, Regions2d)):
         functions, interp = _interp2(form, tag, code1.get(f"{k}:incident"))
         spectra = tuple((float(f.outerDomainValue),
@@ -750,10 +771,6 @@ def _lawOf(form, probability, partial: dict, code1: dict, k: int, where: str, re
         prob = probability if probability is not None else _uniformProbability(
             [spectra[0][0], spectra[-1][0]])
         return EnergyLaw(1, prob, nDistFunc=nd, interpolation=interp, spectra=spectra)
-    u = getattr(form, "U", None)
-    if u is not None and _energyValue(u) != 0.0:
-        report.approximated(f"{tag}: U = {_energyValue(u):g} eV is dropped: no G4NDL energy "
-                            f"law reads one, and Geant4 samples the law up to its own cut")
 
     def tab(function, name):
         return _tab1(function, f"{tag} {name}", code1.get(f"{k}:{name}"))
@@ -788,7 +805,7 @@ def _energyBody(form, entry: dict, where: str, report) -> EnergyBody:
         laws = tuple(
             _lawOf(w.functional, _tab1(w.weight, f"{where} partial {k + 1} p(E)",
                                        code1.get(f"{k}:p")),
-                   partials[k], code1, k, where, report)
+                   partials[k], code1, k, where, report, weight=w.weight)
             for k, w in enumerate(form.weighted))
     else:
         prob = (_tab1FromDict(entry["probability"]) if entry.get("probability") is not None

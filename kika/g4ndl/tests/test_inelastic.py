@@ -269,14 +269,16 @@ def test_code_1_is_read_lin_lin_and_written_back(tmp_path):
                                 g4ndl.open(tmp_path).inelasticFinalState("Hg196", ch)) == []
 
 
-def test_a_histogram_in_the_model_is_not_written():
-    """The other half: Geant4 would read a written code 1 lin-lin."""
+def test_a_histogram_in_the_model_is_written_as_steps():
+    """The other half: Geant4 would sample a written code 1 lin-lin."""
     from kika.g4ndl.inelastic_encode import _tab1
     from kika.nuclear_data.model.enums import Interpolation
     f = XYs1d(xs=np.array([1.0, 2.0, 3.0]), ys=np.array([1.0, 2.0, 0.0]),
               interpolation=Interpolation.flat)
-    with pytest.raises(G4NDLUnsupportedError, match="code 1"):
-        _tab1(f, "a histogram")
+    table = _tab1(f, "a histogram")
+    assert table.interpolation.codes == (2,)
+    assert table.x.tolist() == pytest.approx([1.0, 2.0, 2.00002, 3.0], rel=1e-12)
+    assert table.y.tolist() == [1.0, 1.0, 2.0, 2.0]
 
 
 LAW7 = """\

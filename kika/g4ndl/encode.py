@@ -39,9 +39,10 @@ because writing it would make Geant4 read something else than the model says:
 
 * a histogram in the model (interpolation code 1), in μ or in incident
   energy. Geant4 evaluates code 1 lin-lin, so writing it would say something
-  else; by design the writer refuses it rather than rewrite the
-  step. A code 1 *read* from a file is held lin-lin and written back as it
-  was declared (``tabulatedCode1``);
+  else. (An outgoing spectrum, a yield or a probability is written as
+  lin-lin steps, :func:`kika.g4ndl._linear.histogramSteps`.) A code 1 *read*
+  from a file is held lin-lin and written back as it was declared
+  (``tabulatedCode1``);
 * any code outside 2-5, including unit-base and corresponding-point qualifiers;
 * a cross section that is not one pointwise lin-lin table. By default the
   ``recon`` form is written: G4NDL means σ at 0 K, pointwise, and an ENDF MF3
@@ -49,13 +50,14 @@ because writing it would make Geant4 read something else than the model says:
   ``crossSectionLabel='eval'`` is the caller saying it is, and a suite whose
   ``resonances`` has a resolved or unresolved region is refused even then,
   unless it was read from an ENDF tape with LRP=2 (MF3 complete, MF2 for
-  information), as the tapes :mod:`kika.sampling.resonance_region` builds. For
-  an ENDF tape, :func:`kika.endf.model_adapter.pendf.readReconstructed` adds
-  the ``recon`` form from NJOY RECONR;
+  information), as the tapes :mod:`kika.sampling.resonance_region` builds. The
+  ``recon`` form comes from kika's reconstruction
+  (:func:`kika.processing.resonances.reconstruct_suite`) or from NJOY RECONR
+  (:func:`kika.endf.model_adapter.pendf.readReconstructed`);
 * a Legendre expansion whose ``a_0`` is not 1 (the file stores ``a_1 … a_NL``
   and the consumer takes ``a_0 = 1``), and units other than eV and barn;
-* a suite with no ``targetMass`` to write: the AWR is physics (it sets the
-  centre-of-mass kinematics), so it is never defaulted.
+* a suite with no ``targetMass`` to write (no AWR and no target mass in its
+  PoPs): it sets the centre-of-mass kinematics, so it is never defaulted.
 """
 from __future__ import annotations
 
@@ -76,6 +78,7 @@ from kika.g4ndl.records import (
     LegendreRecord, TabulatedRecord,
 )
 from kika.g4ndl.tokens import HEADER_TAG, TokenStream
+from kika.g4ndl._linear import linearCrossSections, targetMassOf
 from kika.g4ndl.decode import ELASTIC_MT, EVALUATED_LABEL, RECONSTRUCTED_LABEL
 from kika.nuclear_data.model import (
     AngularTwoBody, ConversionReport, Frame, G4NDLProvenance, Isotropic2d,
@@ -216,8 +219,8 @@ def _crossSectionArrays(suite, reaction, label: Optional[str]) -> Tuple[np.ndarr
     if wanted not in labels:
         hint = ("" if label is not None else
                 f". G4NDL is pointwise sigma at 0 K, lin-lin, which is a "
-                f"'{RECONSTRUCTED_LABEL}' form. For an ENDF tape, add it with "
-                f"kika.endf.model_adapter.pendf.readReconstructed (NJOY RECONR, 0 K); "
+                f"'{RECONSTRUCTED_LABEL}' form. Add it with "
+                f"kika.processing.resonances.reconstruct_suite and attach_reconstruction; "
                 f"an ENDF 'eval' MF3 is pointwise sigma only without a resonance "
                 f"region, and then crossSectionLabel='eval' writes it")
         raise G4NDLUnsupportedError(
@@ -232,8 +235,8 @@ def _crossSectionArrays(suite, reaction, label: Optional[str]) -> Tuple[np.ndarr
         raise G4NDLUnsupportedError(
             f"MT{ELASTIC_MT} cross section {wanted!r}: the suite has a resonance region "
             f"({lo!r}-{hi!r} eV), so its MF3 there is only the background. Reconstruct "
-            f"it first (kika.endf.model_adapter.pendf.readReconstructed, NJOY RECONR at "
-            f"0 K) and write the 'recon' form")
+            f"it first (kika.processing.resonances.reconstruct_suite and "
+            f"attach_reconstruction) and write the 'recon' form")
     if isinstance(form, XYs1d):
         x, y, pairs = form.toEndfRegions()
         axes = form.axes
@@ -284,16 +287,11 @@ def _targetMass(explicit, suite, reaction, provenance) -> float:
     elif provenance is not None and provenance.targetMass is not None:
         mass = float(provenance.targetMass)
     else:
-        mass = None
-        for p in (getattr(reaction, "provenance", None), getattr(suite, "provenance", None)):
-            awr = getattr(p, "awr", None)
-            if awr is not None:
-                mass = float(awr)
-                break
+        mass = targetMassOf(suite, getattr(reaction, "provenance", None))
     if mass is None:
         raise G4NDLUnsupportedError(
-            "no targetMass to write: the suite carries no G4NDL targetMass and no "
-            "ENDF/ACE AWR. It sets the centre-of-mass kinematics, so pass "
+            "no targetMass to write: the suite carries no G4NDL targetMass, no "
+            "ENDF/ACE AWR and no target mass in its PoPs. It sets the centre-of-mass kinematics, so pass "
             "targetMass= rather than let kika guess it")
     if not np.isfinite(mass) or mass <= 0:
         raise G4NDLUnsupportedError(f"targetMass={mass!r} is not a positive number")
@@ -655,6 +653,9 @@ def writeElastic(suite, root, *, compressed: bool = False,
 
 # ------------------------------------------------------------------ the whole suite
 
+_SINGLE_MT = {102: "capture", 18: "fission"}
+
+
 def suiteProcesses(suite) -> List[str]:
     """The G4NDL processes ``suite`` holds data for: ``elastic`` (MT2), ``inelastic``,
     ``capture`` (MT102), ``fission`` (MT18)."""
@@ -670,10 +671,9 @@ def suiteProcesses(suite) -> List[str]:
     if any(channelOf(r) is not None for r in list(suite.reactions) + list(suite.sums)) or any(
             r.id.label == INELASTIC_SUM_LABEL and r.id.ENDF_MT is None for r in suite.sums):
         out.append("inelastic")
-    if suite.findReactionByENDF_MT(102) is not None:
-        out.append("capture")
-    if suite.findReactionByENDF_MT(18) is not None:
-        out.append("fission")
+    # Not ``findReactionByENDF_MT``: it also finds a radionuclide production.
+    stated = {r.id.ENDF_MT for r in list(suite.reactions) + list(suite.sums)}
+    out += [process for mt, process in _SINGLE_MT.items() if mt in stated]
     return out
 
 
@@ -703,18 +703,23 @@ def writeSuite(suite, root, *, processes: Optional[Sequence[str]] = None,
         raise ValueError(f"processes must be a non-empty subset of ('elastic', 'inelastic', "
                          f"'capture', 'fission'), got {wanted!r}")
     report = ConversionReport()
-    if "elastic" in wanted:
-        report.extend(writeElastic(suite, root, compressed=compressed,
-                                   crossSectionLabel=crossSectionLabel,
-                                   angularLabel=angularLabel, targetMass=targetMass,
-                                   header=header, elementName=elementName))
-    if "inelastic" in wanted:
-        report.extend(writeInelastic(suite, root, compressed=compressed, header=header,
-                                     targetMass=targetMass, elementName=elementName))
-    if "capture" in wanted:
-        report.extend(writeCapture(suite, root, compressed=compressed, header=header,
-                                   targetMass=targetMass, elementName=elementName))
-    if "fission" in wanted:
-        report.extend(writeFission(suite, root, compressed=compressed, header=header,
-                                   targetMass=targetMass, elementName=elementName))
+    from kika.g4ndl._gnds_source import asEndfRead, isGndsRead
+    if isGndsRead(suite):
+        suite, report = asEndfRead(suite, report)
+    if processes is None:
+        for mt, process in _SINGLE_MT.items():
+            if process not in wanted and suite.findReactionByENDF_MT(mt) is not None:
+                report.warn(f"MT{mt}: the suite has only a radionuclide production for it, no "
+                            f"reaction cross section, so no {process} is written")
+    with linearCrossSections(suite, crossSectionLabel or RECONSTRUCTED_LABEL, report):
+        if "elastic" in wanted:
+            report.extend(writeElastic(suite, root, compressed=compressed,
+                                       crossSectionLabel=crossSectionLabel,
+                                       angularLabel=angularLabel, targetMass=targetMass,
+                                       header=header, elementName=elementName))
+        for process, write in (("inelastic", writeInelastic), ("capture", writeCapture),
+                               ("fission", writeFission)):
+            if process in wanted:
+                report.extend(write(suite, root, compressed=compressed, header=header,
+                                    targetMass=targetMass, elementName=elementName))
     return report

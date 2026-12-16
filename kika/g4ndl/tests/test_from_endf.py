@@ -30,7 +30,7 @@ def _micro():
 
 def test_the_background_is_never_written_as_the_cross_section():
     suite = _micro()
-    with pytest.raises(G4NDLUnsupportedError, match="readReconstructed"):
+    with pytest.raises(G4NDLUnsupportedError, match="attach_reconstruction"):
         encodeElastic(suite)
     with pytest.raises(G4NDLUnsupportedError, match="resonance region"):
         encodeElastic(suite, crossSectionLabel="eval")

@@ -64,6 +64,6 @@ class G4NDLUnsupportedError(G4NDLError, NotImplementedError):
 
     Not a format error: the consumer accepts it. Raised where reading it into
     the model would require choosing between two meanings — today only an
-    interpolation code 1, which ENDF calls histogram and Geant4 evaluates as
-    lin-lin.
+    interpolation code 1 in μ or in incident energy, which ENDF calls histogram
+    and Geant4 evaluates as lin-lin.
     """
