@@ -476,7 +476,7 @@ def _constantMultiplicity(product: ET.Element, count: int, low: float, high: flo
     _set(ET.SubElement(axes, "axis"), index="0", label="multiplicity", unit="")
 
 
-def _levelEnergies(suite) -> dict:
+def levelEnergies(suite) -> dict:
     """``{pid: eV}`` of the levels the suite's reactions leave: their Q below the ground state's."""
     from kika.nuclear_data.model.endf_conversion import isomerLevel, levelSeries, reactionQI
     from kika.nuclear_data.model.pops import pidFromZA, zaFromPid
@@ -922,7 +922,7 @@ class _SuiteWriter:
             if za > 1000:
                 added[pid] = Nuclide(id=pid, Z=za // 1000, A=za % 1000,
                                      nuclearLevel=int(pid.partition("_e")[2] or 0))
-        energies = _levelEnergies(self.suite)
+        energies = levelEnergies(self.suite)
         particles = {}
         if known.get("photon") is None and any(p.get("pid") == "photon"
                                                for p in root.iter("product")):

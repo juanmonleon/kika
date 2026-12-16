@@ -24,9 +24,11 @@ def levelQms(suite, nodes=None) -> List[Tuple[str, object, float, float, str]]:
     rule, does not give MF3's QM. *nodes*: ``provenanceNodes(suite)``, when the caller has it."""
     from kika._records import format_endf_number
     from kika.nuclear_data.model.endf_conversion import reactionQI
+    from kika.gnds.encode import levelEnergies
     from .derive.reactions import _decayingResidual, _levelEnergy
 
     reactions = {id(reaction) for reaction in suite.reactions}
+    written = levelEnergies(suite)
     out = []
     for path, reaction in provenanceNodes(suite) if nodes is None else nodes:
         provenance = reaction.provenance
@@ -36,6 +38,8 @@ def levelQms(suite, nodes=None) -> List[Tuple[str, object, float, float, str]]:
             continue
         residual = _decayingResidual(reaction)
         level = _levelEnergy(suite, residual) if residual is not None else None
+        if level is None and residual is not None:
+            level = written.get(residual.pid)
         qi = reactionQI(reaction, suite)
         if level is None or qi is None:
             continue

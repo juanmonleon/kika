@@ -148,3 +148,34 @@ def test_the_notes_on_a_moved_reaction_follow_it(tmp_path):
             in (tmp_path / "cm.xml").read_text(encoding="utf-8"))
     back = kika.read(tmp_path / "cm.xml")
     assert EndfConversionFlags.of(back).qiFor(reactionHref(back.findReactionByENDF_MT(19))) == 1.0
+
+
+def test_a_level_qm_that_is_not_its_grounds_crosses_gnds(tmp_path):
+    """JEFF-4.0 Cl-35 states MT601's QM 301 eV off MT600's."""
+    lines = (DATA / "micro_s36_photons.endf").read_text().split("\n")
+    head = next(i for i, line in enumerate(lines) if line[70:75] == " 3 51")
+    lines[head + 1] = " 3.010000+2" + lines[head + 1][11:]
+    tape = tmp_path / "qm.endf"
+    tape.write_text("\n".join(lines))
+    kika.write(kika.read(tape, covariances=False), tmp_path / "qm.xml", format="gnds")
+    kika.write(kika.read(tmp_path / "qm.xml"), tmp_path / "back.endf", format="endf")
+    back = kika.read(tmp_path / "back.endf", covariances=False)
+    assert back.findReactionByENDF_MT(51).provenance.qm == 301.0
+
+
+def test_points_kept_by_position_count_the_nodes_as_written():
+    """JENDL-5 Pa-233 states one incident energy twice alike, and GNDS once: what is
+    kept of a later node must not land on the one before."""
+    import numpy as np
+
+    from kika.gnds.tape_data import functionTables
+    from kika.nuclear_data.model import XYs1d, XYs2d
+
+    def named(*energies):
+        table = XYs2d(function1ds=[
+            XYs1d(xs=np.array([0.0, e]), ys=np.array([1.0, 0.0]), outerDomainValue=e)
+            for e in energies])
+        return [(path, form.outerDomainValue) for path, form in functionTables(table, nodes=[])]
+
+    assert named(1.0, 2.0, 2.0, 3.0) == named(1.0, 2.0, 3.0)
+    assert len(named(1.0, 2.0, 3.0)) == 3
