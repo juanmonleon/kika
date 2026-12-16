@@ -273,9 +273,7 @@ def _law(form, frameOf):
     if isinstance(form, EnergyAngular):
         nodes, _ = toEndfTab3(form.xys3d)
         na = [max(len(f.coefficients) - 1 for f in node.function1ds) for node in nodes]
-        inner = nodes[0].function1ds[0] if nodes else None
-        return 1, {"lang": 1, "lep": 2 if inner is None else int(
-                       getattr(nodes[0], "interpolationCode", 2) or 2),
+        return 1, {"lang": 1, "lep": _code(nodes[0]) if nodes else 2,
                    "nd": [0] * len(nodes), "na": na}
     if isinstance(form, AngularTwoBody):
         if form.recoilHref is not None:

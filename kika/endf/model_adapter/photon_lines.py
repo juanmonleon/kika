@@ -720,7 +720,8 @@ def _shareSteps(total, multiplicities) -> set:
 
 
 def _outerPairs(energy, energies: List[float]) -> List[List[int]]:
-    """The TAB2 pairs of *energies* under the laws of the continuum *energy*, region by region."""
+    """The TAB2 pairs of *energies* under the laws of the continuum *energy*, region by region.
+    Where it has no node the law says nothing, and the one beside it goes on."""
     regions = [(float(r.function1ds[0].outerDomainValue), float(r.function1ds[-1].outerDomainValue),
                 int(getattr(r, "endfInterpolationCode", 2) or 2))
                for r in getattr(energy, "function2ds", [energy]) if len(r.function1ds)]
@@ -729,7 +730,7 @@ def _outerPairs(energy, energies: List[float]) -> List[List[int]]:
     for k in range(1, len(energies)):
         middle = 0.5 * (energies[k - 1] + energies[k])
         if energies[k] > energies[k - 1]:
-            code = next((c for low, high, c in regions if low <= middle <= high), 2)
+            code = next((c for low, high, c in regions if low <= middle <= high), code)
         if pairs and pairs[-1][1] == code:
             pairs[-1][0] = k + 1
         else:
