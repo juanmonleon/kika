@@ -101,6 +101,26 @@ def _close(ours, theirs, rtol, path="record"):
     return out
 
 
+def _stepped(record):
+    """*record* with each code-1 table as the lin-lin steps kika writes."""
+    import dataclasses
+
+    from kika.g4ndl._linear import histogramSteps
+
+    if isinstance(record, (tuple, list)):
+        return type(record)(map(_stepped, record))
+    if not dataclasses.is_dataclass(record):
+        return record
+    law = getattr(record, "interpolation", None)
+    if hasattr(record, "x") and law is not None and 1 in law.codes:
+        x, y, pairs = histogramSteps(record.x, record.y, list(zip(law.nbt, law.codes)))
+        nbt, codes = zip(*pairs)
+        return dataclasses.replace(record, x=x, y=y, interpolation=dataclasses.replace(
+            law, nbt=tuple(nbt), codes=tuple(codes)))
+    return dataclasses.replace(record, **{
+        f.name: _stepped(getattr(record, f.name)) for f in dataclasses.fields(record) if f.init})
+
+
 def test_an_endf_tapes_mf12_capture_photons_are_the_iaea_fs(fe56_jeff40_tape,
                                                             g4ndl_jeff40_library):
     """A JEFF-4.0 tape whose capture photons are MF12-15 gives the
@@ -109,6 +129,7 @@ def test_an_endf_tapes_mf12_capture_photons_are_the_iaea_fs(fe56_jeff40_tape,
     The translation prints six significant digits (the AWR, and on Li-7, B-10,
     F-19, Si-28, Cl-35 and Cl-37 the photon energies and grids too, where kika
     keeps the tape's seven), so the numbers agree to that and the rest exactly.
+    It keeps the histograms, which Geant4 samples lin-lin; kika writes their steps.
     """
     import re
 
@@ -126,7 +147,7 @@ def test_an_endf_tapes_mf12_capture_photons_are_the_iaea_fs(fe56_jeff40_tape,
         suite = kika.read(str(tape), format="endf", covariances=False)
         ours = captureFinalState(suite)
         assert isinstance(ours, CapturePhotonsRecord), key
-        assert _close(ours, theirs, rtol=5e-6) == [], key
+        assert _close(ours, _stepped(theirs), rtol=5e-6) == [], key
         seen += 1
     assert seen == 22
 

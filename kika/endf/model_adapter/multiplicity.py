@@ -405,6 +405,8 @@ def nubarNode(suite, mt: int):
     reaction = suite.findReactionByENDF_MT(FISSION_MT)
     if reaction is not None and mt in (452, 456):
         total = suite.sums.multiplicitySums.byENDF_MT(452) if mt == 456 else None
+        if mt == 456 and total is None:
+            return None  # one nu-bar alone is the total: its section is MT452
         named = {str(getattr(s, "href", "")) for s in (getattr(total, "summands", None) or [])}
         for product in reaction.outputChannel.products:
             multiplicity = product.multiplicity

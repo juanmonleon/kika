@@ -446,3 +446,27 @@ def test_the_front_door_reads_the_whole_thing(micro_nubar_tape):
     # The redirect notice must be gone: the door decoded MF31, so telling the
     # user to call `decodeCovarianceSuite` for it would be false.
     assert not any("MF31" in entry for entry in evaluation.report.unsupported)
+
+
+def test_a_tape_with_only_the_total_gains_no_prompt_section(micro_nubar_tape, tmp_path):
+    """ENDF/B-VIII.1 Ra-223 states MT452 alone."""
+    import kika
+    from kika.nuclear_data.model import MultiplicitySums
+
+    evaluation = kika.read(str(micro_nubar_tape), covariances=False)
+    evaluation.sums.multiplicitySums = MultiplicitySums()
+    assert nubarNode(evaluation, 456) is None
+    assert nubarNode(evaluation, 452) is not None
+
+
+def test_the_totals_summands_point_at_covariance_forms(micro_nubar_tape):
+    """As NNDC's ENDF/B-VIII.1 U-235 covarianceSuite does, and MF33's sums."""
+    import kika
+    from kika.nuclear_data.model import Sum
+
+    covariances = kika.read(str(micro_nubar_tape)).covarianceSuite
+    forms = [f for s in covariances.covarianceSections
+             for f in getattr(s.form, "components", [s.form]) if isinstance(f, Sum)]
+    hrefs = [t.href for f in forms for t in f.summands]
+    assert hrefs and all(h.rsplit("/", 1)[1].endswith("[@label='eval']") for h in hrefs)
+    assert all("covarianceSection[" not in h.rsplit("/", 1)[1] for h in hrefs)
