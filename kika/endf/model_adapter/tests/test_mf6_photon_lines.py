@@ -318,3 +318,38 @@ def test_a_step_of_the_yield_at_a_node_stated_once_is_a_step_of_every_line():
         assert len(at) == 2 and form.ys[at[0]] == 0.0
         assert not np.asarray(form.ys)[:at[1]].any()
     assert any(form.ys[np.flatnonzero(np.asarray(form.xs) == step)[1]] > 0 for form in lines)
+
+
+def test_a_step_of_the_lines_alone_keeps_its_node_and_the_continuums_laws():
+    """JENDL-5 Eu-156 MT102: a node stated twice with other shares and no step of the yield, INT=22."""
+    from types import SimpleNamespace
+
+    from kika.endf.model_adapter.photon_lines import deriveLineSpectrum
+    from kika.nuclear_data.model import Regions2d, XYs1d
+    from kika.nuclear_data.model.enums import InterpolationQualifier
+
+    def spectrum(outer, top):
+        return XYs1d(xs=np.array([0.0, top]), ys=np.array([1.0, 1.0]) / top, outerDomainValue=outer)
+
+    def region(*nodes):
+        return XYs2d(function1ds=[spectrum(*n) for n in nodes],
+                     interpolationQualifier=InterpolationQualifier.unitBase)
+
+    def piece(label, energy, xs, ys):
+        form = Uncorrelated(angular=Isotropic2d(), energy=energy)
+        return SimpleNamespace(label=label, pid="photon", distribution={EVAL_LABEL: form},
+                               multiplicity=SimpleNamespace(form=XYs1d(xs=np.array(xs),
+                                                                       ys=np.array(ys))))
+
+    energies = [1.0, 2.0, 2.0, 3.0]
+    continuum = Regions2d(function2ds=[region((1.0, 5.0), (2.0, 5.0)), region((2.0, 6.0), (3.0, 6.0))])
+    pieces = [piece("photon", continuum, energies, [1.5, 1.5, 1.0, 1.0]),
+              piece("photon__a", DiscreteGamma(value=4.0, domainMin=1.0, domainMax=3.0), energies, [0.5, 0.5, 1.0, 1.0])]
+    total = XYs1d(xs=np.array([1.0, 3.0]), ys=np.array([2.0, 2.0]))
+
+    fields = deriveLineSpectrum(pieces, total, 100.0, 0, 102, None)[LINES_KEY]
+
+    assert fields["energies"] == energies
+    assert [tuple(p) for p in fields["tab2"]] == [(4, 22)]
+    assert [row[1] for row in fields["values"]] == [0.25, 0.25, 0.5, 0.5]
+    assert [row[-2] for row in fields["values"]] == [5.0, 5.0, 6.0, 6.0]

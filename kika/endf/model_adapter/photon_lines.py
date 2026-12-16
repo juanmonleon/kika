@@ -704,10 +704,10 @@ def _sides(function, x: float) -> Tuple[float, float]:
 
 
 def _shareSteps(total, multiplicities) -> set:
-    """The steps of *total* across which a piece's share of it jumps: two nodes of the TAB2."""
-    xs = _points(total)[0]
+    """The energies across which a piece's share of *total* jumps: two nodes of the TAB2."""
+    grids = [_points(function)[0] for function in (total, *multiplicities)]
     out = set()
-    for x in np.unique(xs[1:][np.diff(xs) == 0]).tolist():
+    for x in np.unique(np.concatenate([xs[1:][np.diff(xs) == 0] for xs in grids])).tolist():
         below, above = _sides(total, x)
         for multiplicity in multiplicities:
             left, right = _sides(multiplicity, x)
@@ -717,6 +717,24 @@ def _shareSteps(total, multiplicities) -> set:
                 out.add(x)
                 break
     return out
+
+
+def _outerPairs(energy, energies: List[float]) -> List[List[int]]:
+    """The TAB2 pairs of *energies* under the laws of the continuum *energy*, region by region."""
+    regions = [(float(r.function1ds[0].outerDomainValue), float(r.function1ds[-1].outerDomainValue),
+                int(getattr(r, "endfInterpolationCode", 2) or 2))
+               for r in getattr(energy, "function2ds", [energy]) if len(r.function1ds)]
+    pairs: List[List[int]] = []
+    code = regions[0][2] if regions else 2
+    for k in range(1, len(energies)):
+        middle = 0.5 * (energies[k - 1] + energies[k])
+        if energies[k] > energies[k - 1]:
+            code = next((c for low, high, c in regions if low <= middle <= high), 2)
+        if pairs and pairs[-1][1] == code:
+            pairs[-1][0] = k + 1
+        else:
+            pairs.append([k + 1, code])
+    return pairs or [[len(energies), code]]
 
 
 def deriveLineSpectrum(pieces, total, awr: Optional[float], index: int, mt: int, report):
@@ -753,6 +771,8 @@ def deriveLineSpectrum(pieces, total, awr: Optional[float], index: int, mt: int,
         for node in forms[cont.label].energy.function1ds:
             contNodes.setdefault(float(node.outerDomainValue), []).append(node)
             nodes.setdefault(float(node.outerDomainValue), [])
+    yieldSteps = set(steps)
+    steps |= {e for e, stated in contNodes.items() if len(stated) > 1}
     energies, sides = [], []
     for e in sorted(nodes):
         for side in (0, 1) if e in steps else (None,):
@@ -786,7 +806,7 @@ def deriveLineSpectrum(pieces, total, awr: Optional[float], index: int, mt: int,
             if not np.any(xs == e):
                 continue
             m = at(multiplicities[p.label], e, side)
-            if side is not None and not m:
+            if e in yieldSteps and not m:
                 continue
             probability = m / whole if whole else (share if share is not None else m)
             energy = forms[p.label].energy
@@ -811,11 +831,9 @@ def deriveLineSpectrum(pieces, total, awr: Optional[float], index: int, mt: int,
                 row.extend([float(x), float(f) * scale])
         values.append(row)
 
-    outer = 2
     lep = 2
     if cont is not None:
         energy = forms[cont.label].energy
-        outer = int(getattr(energy, "endfInterpolationCode", 2) or 2)
         first = energy.function1ds[0]
         first = first.function1ds[0] if isinstance(first, Regions1d) else first
         lep = int(getattr(first, "endfInterpolationCode", 2) or 2)
@@ -824,7 +842,8 @@ def deriveLineSpectrum(pieces, total, awr: Optional[float], index: int, mt: int,
         "continuum": cont.label if cont is not None else None,
         "nodes": nodeLabels,
         "energies": energies,
-        "tab2": [[len(energies), outer]],
+        "tab2": (_outerPairs(forms[cont.label].energy, energies) if cont is not None
+                 else [[len(energies), 2]]),
         "values": values,
         "shift": True,
         "ratio": ratio,
