@@ -37,6 +37,7 @@ def _paths(root):
     def walk(element, path):
         out.add(path)
         for child in element:
+            # NNDC links a delayed family's neutron as ``.../product/multiplicity`` too.
             label = child.get("label")
             named = label and element.tag != "delayedNeutron"
             walk(child, f"{path}/{child.tag}" + (f"[@label='{label}']" if named else ""))

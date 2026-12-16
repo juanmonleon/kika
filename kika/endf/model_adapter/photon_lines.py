@@ -135,6 +135,27 @@ def _yieldAtNodes(y, energies: List[float]) -> List[float]:
     return out
 
 
+def _yieldSteps(y, energies: List[float]) -> Dict[float, float]:
+    """The yield just below each of its steps at a node stated once: JENDL-5 Na-23
+    MT91 gives no photon below 1 MeV and one from there on."""
+    xs = _points(y)[0]
+    steps = np.unique(xs[1:][np.diff(xs) == 0]).tolist()
+    return {e: _sides(y, e)[0] for e in steps if energies.count(e) == 1}
+
+
+def _shareOfYield(yAt, below, energies: List[float], nodes, shares):
+    """``share·y(E)`` at *nodes*, with both sides of the steps in *below*."""
+    xs, ys = [], []
+    for k, share in zip(nodes, shares):
+        e = energies[k]
+        if xs and e in below:
+            xs.append(e)
+            ys.append(share * below[e])
+        xs.append(e)
+        ys.append(share * yAt[k])
+    return xs, ys
+
+
 def _pointsByNode(meta) -> Dict[str, List[int]]:
     """The incident nodes each piece's multiplicity has a point at, in order.
 
@@ -235,6 +256,7 @@ def decodeLineSpectrum(product, index: int, mt: int, frame, awr: Optional[float]
     outer = int(body.tab2_interp[0][1]) if body.tab2_interp else 2
     y = _yieldOf(product)
     yAt = _yieldAtNodes(y, energies)
+    below = _yieldSteps(y, energies)
     ratio = float(awr) / (1.0 + float(awr)) if awr else 0.0
 
     discrete: Dict[Tuple[float, int], List[Tuple[int, float]]] = {}
@@ -279,7 +301,8 @@ def decodeLineSpectrum(product, index: int, mt: int, frame, awr: Optional[float]
         taken.add(name)
         return name
 
-    def multiplicity(xs, ys):
+    def multiplicity(nodes, shares):
+        xs, ys = _shareOfYield(yAt, below, energies, nodes, shares)
         return Multiplicity(form=XYs1d(xs=np.asarray(xs, dtype=float),
                                        ys=np.asarray(ys, dtype=float), axes=mAxes))
 
@@ -294,10 +317,10 @@ def decodeLineSpectrum(product, index: int, mt: int, frame, awr: Optional[float]
             ys = f / integral if integral > 0 else f
             functions.append(XYs1d(xs=x, ys=ys, interpolation=inner, axes=eAxes,
                                    outerDomainValue=energies[k], index=j))
-            scale.append(yAt[k] * integral)
+            scale.append(integral)
         energy = fromEndfTab2(functions, [(len(functions), outer)], axes=eAxes)
         name = label()
-        pieces.append((name, multiplicity([energies[k] for k, _ in continuum], scale),
+        pieces.append((name, multiplicity([k for k, _ in continuum], scale),
                        Uncorrelated(angular=isotropic(), energy=energy, productFrame=frame)))
         meta.append({"label": name, "kind": "continuum"})
 
@@ -305,24 +328,23 @@ def decodeLineSpectrum(product, index: int, mt: int, frame, awr: Optional[float]
     for key in sorted(discrete):
         listed = dict(discrete[key])
         # A line the tape leaves out at a node has probability 0 there (ACER does the same).
-        xs = list(energies)
-        ys = [listed[k] * yAt[k] if k in listed else 0.0 for k in range(len(energies))]
+        shares = [listed.get(k, 0.0) for k in range(len(energies))]
         name = label()
         line = DiscreteGamma(value=key[0], domainMin=energies[0],
                              domainMax=energies[-1], axes=energyAxes())
-        pieces.append((name, multiplicity(xs, ys),
+        pieces.append((name, multiplicity(range(len(energies)), shares),
                        Uncorrelated(angular=isotropic(), energy=line, productFrame=frame)))
         meta.append({"label": name, "kind": "discrete", "eg": key[0], "n": key[1]})
         keyLabel[("discrete",) + key] = name
 
     for j, value in enumerate(primaryValues):
         nodes = [k for k, (_, p) in enumerate(primaries) if p]
-        xs = [energies[k] for k in nodes]
-        ys = [_probabilityAt(body, k, j) * yAt[k] for k in nodes]
+        shares = [_probabilityAt(body, k, j) for k in nodes]
         name = label()
-        line = PrimaryGamma(value=float(value), domainMin=xs[0], domainMax=xs[-1],
+        line = PrimaryGamma(value=float(value), domainMin=energies[nodes[0]],
+                            domainMax=energies[nodes[-1]],
                             axes=energyAxes())
-        pieces.append((name, multiplicity(xs, ys),
+        pieces.append((name, multiplicity(nodes, shares),
                        Uncorrelated(angular=isotropic(), energy=line, productFrame=frame)))
         meta.append({"label": name, "kind": "primary", "position": j})
         keyLabel[("primary", j)] = name
@@ -689,6 +711,8 @@ def _shareSteps(total, multiplicities) -> set:
         below, above = _sides(total, x)
         for multiplicity in multiplicities:
             left, right = _sides(multiplicity, x)
+            if (not below and not left) or (not above and not right):
+                continue
             if not below or not above or abs(left / below - right / above) > 1.0e-6:
                 out.add(x)
                 break

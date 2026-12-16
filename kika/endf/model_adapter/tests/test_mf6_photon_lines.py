@@ -297,3 +297,24 @@ def test_a_repeated_incident_energy_takes_each_side_of_the_step():
     y = Regions1d.fromEndfRegions(np.array([1.0, 2.0, 2.0, 3.0]),
                                   np.array([1.0, 1.0, 4.0, 4.0]), [(2, 2), (4, 2)])
     assert _yieldAtNodes(y, [1.0, 2.0, 2.0, 3.0]) == pytest.approx([1.0, 1.0, 4.0, 4.0])
+
+
+def test_a_step_of_the_yield_at_a_node_stated_once_is_a_step_of_every_line():
+    """JENDL-5 Na-23 MT91: no photon below 1 MeV and one from there on."""
+    section = copy.deepcopy(_section(B11, 103))
+    (product,) = [p for p in section.products if p.zap == 0]
+    nodes = [float(e) for e in product.law_data.incident_energies]
+    step = nodes[len(nodes) // 2]
+    product.y_interp = [(4, 2)]
+    product.y_energies = np.array([nodes[0], step, step, nodes[-1]])
+    product.y_values = np.array([0.0, 0.0, 2.0, 2.0])
+
+    entries, *_ = decodeMF6MT(section)
+    lines = [m.form for _label, _p, m, d in entries
+             if isinstance(getattr(d, "energy", None), DiscreteGamma)]
+    assert lines
+    for form in lines:
+        at = np.flatnonzero(np.asarray(form.xs) == step)
+        assert len(at) == 2 and form.ys[at[0]] == 0.0
+        assert not np.asarray(form.ys)[:at[1]].any()
+    assert any(form.ys[np.flatnonzero(np.asarray(form.xs) == step)[1]] > 0 for form in lines)
