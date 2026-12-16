@@ -5,6 +5,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 import kika
 from kika.gnds.encode import _function
@@ -52,12 +53,17 @@ def test_an_identical_repeat_is_still_dropped_and_not_split():
     assert len(root.find("XYs2d").find("function1ds")) == 2
 
 
-def test_inside_a_regions_container_the_step_is_kept_and_reported():
+@pytest.mark.parametrize("how", [dict(nested=True, index=0), dict(nested=True),
+                                 dict(splitSteps=False)])
+def test_where_fudge_reads_no_regions_the_step_is_opened(how):
     axes = energyAxes()
     root, report = ET.Element("root"), ConversionReport()
-    _function(root, _stepped(axes), report, "test", nested=True, parentAxes=axes, index=0)
-    assert root.find("XYs2d") is not None
-    assert any("two different distributions" in message for message in report.warnings)
+    _function(root, _stepped(axes), report, "test", parentAxes=axes, **how)
+    outer = [float(node.attrib["outerDomainValue"]) for node in root.find("XYs2d/function1ds")]
+    assert np.all(np.diff(outer) > 0)
+    np.testing.assert_allclose(outer, [1.0e-5, 2.0e7, 2.0e7, 3.0e7], rtol=1e-10)
+    assert outer[2] == 2.0e7
+    assert any("a step in the energy is opened" in message for message in report.approximations)
 
 
 def test_the_pops_note_is_said_once_per_file(tmp_path):

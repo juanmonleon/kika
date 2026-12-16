@@ -45,6 +45,18 @@ def levelQms(suite, nodes=None) -> List[Tuple[str, object, float, float, str]]:
     return out
 
 
+def _undecayedBreakups(suite, nodes) -> List[Tuple[str, EndfProvenance]]:
+    """The reactions and sums whose LR the model states no residual decay for (LR=1, 39, 40)."""
+    from kika.nuclear_data.model import CrossSectionSum
+    from .derive.reactions import _decayingResidual
+
+    reactions = {id(reaction) for reaction in (*suite.reactions, *suite.sums)}
+    return [(path, node.provenance) for path, node in nodes
+            if id(node) in reactions and isinstance(node.provenance, EndfProvenance)
+            and node.provenance.lr
+            and (isinstance(node, CrossSectionSum) or _decayingResidual(node) is None)]
+
+
 def collect(suite) -> Optional[EndfTapeData]:
     """The tape data of a suite decoded from ENDF; ``None`` for any other suite."""
     if getattr(getattr(suite, "provenance", None), "sourceFormat", None) != "endf":
@@ -55,6 +67,8 @@ def collect(suite) -> Optional[EndfTapeData]:
     walked = list(provenanceNodes(suite))
     for path, _, qm, _, _ in levelQms(suite, walked):
         data.nodes.setdefault(path, {})["qm"] = qm
+    for path, provenance in _undecayedBreakups(suite, walked):
+        data.nodes.setdefault(path, {}).update(qm=provenance.qm, lr=int(provenance.lr))
     nodes = dict(walked)
     for path, awps in _mf6Awps(suite, nodes).items():
         data.nodes.setdefault(path, {})["mf6Awp"] = awps

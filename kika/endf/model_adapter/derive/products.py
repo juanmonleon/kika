@@ -26,6 +26,7 @@ region) is refused by name rather than given a header that would misdescribe it.
 """
 from __future__ import annotations
 
+from itertools import groupby
 from typing import Optional
 
 from . import DERIVED, DerivationContext, register
@@ -94,11 +95,13 @@ def angularHeader(form, mt: int) -> dict:
             return {"ltt": 1, "li": 0, "lct": lct, "nm": None}
         if all(p == {"tabulated"} for p in parts):
             return {"ltt": 2, "li": 0, "lct": lct, "nm": None}
-        if len(parts) == 2 and parts[0] == {"legendre"} and parts[1] == {"tabulated"}:
-            nm = max(len(f.coefficients) - 1 for f in angular.function2ds[0].function1ds)
+        kinds = [k for k, _ in groupby(parts)]
+        if kinds == [{"legendre"}, {"tabulated"}]:
+            nm = max(len(f.coefficients) - 1 for region, part in zip(angular.function2ds, parts)
+                     if part == {"legendre"} for f in region.function1ds)
             return {"ltt": 3, "li": 0, "lct": lct, "nm": int(nm)}
         raise ValueError(f"MT{mt}: a regions2d of {parts} is no MF4 LTT "
-                         f"(LTT=3 is one Legendre region then one tabulated)")
+                         f"(LTT=3 is its Legendre regions then its tabulated ones)")
     raise ValueError(f"MT{mt}: an angular {type(angular).__name__} is not an MF4 form")
 
 

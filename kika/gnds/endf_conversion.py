@@ -92,8 +92,18 @@ def _principalZA(suite) -> Optional[int]:
     return None
 
 
+def _matFlags(suite) -> Optional[EndfConversionFlags]:
+    """``MAT=`` for a tape whose MAT is not ENDF-6's table's (JENDL-5's Ge-77, Tc-99)."""
+    from kika.nuclear_data.model.endf_conversion import matFromTable
+
+    mat = getattr(getattr(suite, "provenance", None), "mat", None)
+    if mat is None or not int(mat) or matFromTable(suite) == int(mat):
+        return None
+    return EndfConversionFlags([(_SUITE_HREF, f"MAT={int(mat)}")])
+
+
 def _tslFlags(suite) -> Optional[EndfConversionFlags]:
-    """FUDGE's ``MAT=…,ZA=…`` note on ``/reactionSuite``, for a TSL suite read from ENDF.
+    """FUDGE's ``MAT=…,ZA=…`` note on ``/reactionSuite``, where nothing else spells the MAT.
 
     A thermal-scattering target is an ``unorthodox`` particle (``tnsl-…``), so
     nothing in GNDS spells its MAT and no table has one. FUDGE writes this note
@@ -106,7 +116,7 @@ def _tslFlags(suite) -> Optional[EndfConversionFlags]:
     from kika.nuclear_data.model.thermal_scattering import TNSL_INTERACTION
 
     if getattr(suite, "interaction", None) != TNSL_INTERACTION:
-        return None
+        return _matFlags(suite)
     mat = getattr(getattr(suite, "provenance", None), "mat", None)
     if mat is None:
         return None

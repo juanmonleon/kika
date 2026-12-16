@@ -223,11 +223,16 @@ def _qValues(reaction, mt: int, context: DerivationContext, report):
     stated = flags.flagsFor(reactionHref(reaction) + "/outputChannel/Q") if flags else {}
 
     lr = 0
+    residual = None if isinstance(reaction, CrossSectionSum) else _decayingResidual(reaction)
     if "QI" in stated and stated["QI"] is not None:
         qi, qm = float(stated["QI"]), q
+        if residual is not None:
+            try:
+                lr = _lr(residual, reaction.label, report)
+            except ValueError as error:
+                report.approximated(f"{error}; LR=0 is written")
     else:
         qi = q
-        residual = None if isinstance(reaction, CrossSectionSum) else _decayingResidual(reaction)
         if residual is not None:
             decayQ = _q(getattr(residual.outputChannel.Q, "value", None))
             lr = _lr(residual, reaction.label, report)

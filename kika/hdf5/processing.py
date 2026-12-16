@@ -1869,26 +1869,6 @@ _LIGHT_ZA = {"n": 1, "p": 1001, "d": 1002, "t": 1003, "h": 2003, "a": 2004}
 _PID_ZA = {"n": 1, "H1": 1001, "H2": 1002, "H3": 1003, "He3": 2003, "He4": 2004}
 GAS_BY_ZA = {1001: 203, 1002: 204, 1003: 205, 2003: 206, 2004: 207}
 
-#: The particles each ENDF-6 MT emits by its definition (ENDF-102 Appendix B;
-#: n, p, d, t, h = He-3, a = alpha), the list GASPR counts (``gaspr.f90``).
-#: MT102 emits none: its residual is the whole compound nucleus. MT51-91 are
-#: one neutron and what the level breaks up into (LR); MT600-849 one particle
-#: of their series. MT2, 4, 5, the fission MTs and the sums have no entry.
-EMITTED_BY_MT = {
-    11: "nnd", 16: "nn", 17: "nnn", 22: "na", 23: "naaa", 24: "nna", 25: "nnna",
-    28: "np", 29: "naa", 30: "nnaa", 32: "nd", 33: "nt", 34: "nh", 35: "ndaa", 36: "ntaa",
-    37: "nnnn", 41: "nnp", 42: "nnnp", 44: "npp", 45: "npa",
-    102: "", 103: "p", 104: "d", 105: "t", 106: "h", 107: "a", 108: "aa", 109: "aaa",
-    111: "pp", 112: "pa", 113: "taa", 114: "daa", 115: "pd", 116: "pt", 117: "da",
-    152: "nnnnn", 153: "nnnnnn", 154: "nnt", 155: "ta", 156: "nnnnp", 157: "nnnd", 158: "nda",
-    159: "nnpa", 160: "nnnnnnn", 161: "nnnnnnnn", 162: "nnnnnp", 163: "nnnnnnp",
-    164: "nnnnnnnp", 165: "nnnna", 166: "nnnnna", 167: "nnnnnna", 168: "nnnnnnna",
-    169: "nnnnd", 170: "nnnnnd", 171: "nnnnnnd", 172: "nnnt", 173: "nnnnt", 174: "nnnnnt",
-    175: "nnnnnnt", 176: "nnh", 177: "nnnh", 178: "nnnnh", 179: "nnnpp", 180: "nnnaa",
-    181: "nnnpa", 182: "dt", 183: "npd", 184: "npt", 185: "ndt", 186: "nph", 187: "ndh",
-    188: "nth", 189: "nta", 190: "nnpp", 191: "ph", 192: "dh", 193: "ha", 194: "nnnnpp",
-    195: "nnnnaa", 196: "nnnnpa", 197: "ppp", 198: "nppp", 199: "nnnppa", 200: "nnnnnpp",
-}
 #: The discrete-level series of charged-particle emission: MT600-649 (p) … 800-849 (α).
 GAS_SERIES = {600: "p", 650: "d", 700: "t", 750: "h", 800: "a"}
 
@@ -1920,6 +1900,8 @@ def _emitted(reaction) -> Optional[Dict[int, int]]:
     for start, letter in GAS_SERIES.items():
         if start <= mt < start + 50:
             return {_LIGHT_ZA[letter]: 1}
+    from kika.nuclear_data.model.endf_conversion import EMITTED_BY_MT
+
     letters = EMITTED_BY_MT.get(mt)
     if letters is None:
         return None

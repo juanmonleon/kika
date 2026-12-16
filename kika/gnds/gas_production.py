@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from .fission_chances import _rewrite
+from .fission_chances import _rewrite, undo
 
 GAS_MTS = range(201, 208)
 
@@ -28,8 +28,7 @@ def restore(lowered: Optional[tuple], suite) -> None:
     if lowered is None:
         return
     (reactions, incomplete), hrefs = lowered
-    for holder, href in reversed(hrefs):
-        holder.href = href
+    undo(hrefs)
     suite.reactions.reactions = reactions
     suite.incompleteReactions.reactions = incomplete
 

@@ -631,7 +631,10 @@ def test_a_suite_holding_a_mixed_can_be_written_at_all(gnds_data_dir, tmp_path):
 #: least one product in, and nothing kika could write there without inventing
 #: it. On a complete tape (ENDF/B-VIII.1 Fe-56, U-235) the count is zero.
 ENDF_SCHEMA_GAPS = (
-    "Element 'products': Missing child element",
+    # A fission with no MF5 and no MF6: no product is stated, and FUDGE's own
+    # files leave the element out too (NNDC's Os-191 MT18).
+    "Element 'outputChannel': Missing child element(s). Expected is ( products )",
+    "Element 'fissionFragmentData': This element is not expected. Expected is ( products )",
 )
 
 
@@ -648,9 +651,8 @@ def test_the_endf_decoded_suites_schema_errors_are_pinned(micro_tape, tmp_path):
     ``Isotropic2d`` -- so nothing ever validated a file written from an ENDF
     decode, which is the direction that had an invalid node in it.
 
-    One error survives and it is a known ENDF->GNDS gap
-    (:data:`ENDF_SCHEMA_GAPS`). Pinned by count and kind, the same shape as the
-    GNDS half: fixing one lowers the number and this test is what notices.
+    None survives on this tape; :data:`ENDF_SCHEMA_GAPS` is what a cut tape may
+    still show.
 
     **The count is not monotone downwards, and that is the interesting part.**
     An absent required child makes everything below it unreachable, so a fix can
@@ -659,10 +661,7 @@ def test_the_endf_decoded_suites_schema_errors_are_pinned(micro_tape, tmp_path):
     """
     _path, errors = _endfSchemaErrors(kika.read(micro_tape, covariances=False),
                                       tmp_path)
-    unknown = [e for e in errors
-               if not any(kind in e for kind in ENDF_SCHEMA_GAPS)]
-    assert unknown == [], unknown
-    assert len(errors) == 1
+    assert errors == []
 
 
 def test_an_endf_decoded_suite_is_written_the_way_fudge_reads_it(micro_tape, tmp_path):
@@ -1088,7 +1087,9 @@ def test_an_xys3d_writes_the_shape_the_schema_asks_for():
         "FUDGE's spelling, as for XYs2d")
 
     children = list(written.find("function2ds"))
-    assert [float(c.attrib["outerDomainValue"]) for c in children] == [1e6, 1e6, 2e6]
+    # FUDGE's reader takes no repeated outer value here, so the step is opened.
+    assert [float(c.attrib["outerDomainValue"]) for c in children] == [
+        1e6 * (1 - 1e-11), 1e6, 2e6]
     for child in children:
         # `function2ds` (gnds.xsd:2253) is a choice of xData_XYs2d and
         # xData_regions_2d; both require `outerDomainValue` and neither has an
@@ -1107,8 +1108,8 @@ def test_an_xys3d_survives_model_to_xml_to_model():
     """The honest gate for this node: our reader against our writer.
 
     What must survive is what a 3-d container is *for* — the outermost grid
-    including its repeat, the qualifier, and the one shared ``Axes`` object the
-    writer decides inheritance by.
+    (its step opened by 1e-11), the qualifier, and the one shared ``Axes`` object
+    the writer decides inheritance by.
     """
     from kika.gnds.primitives import readForm
     from kika.nuclear_data.model import ConversionReport, InterpolationQualifier
@@ -1118,7 +1119,8 @@ def test_an_xys3d_survives_model_to_xml_to_model():
     _function(root, before, ConversionReport(), "test")
     after = readForm(root.find("XYs3d"))
 
-    assert after.outerDomainValues == before.outerDomainValues == [1e6, 1e6, 2e6]
+    assert before.outerDomainValues == [1e6, 1e6, 2e6]
+    assert after.outerDomainValues == [1e6 * (1 - 1e-11), 1e6, 2e6]
     assert after.interpolationQualifier is InterpolationQualifier.unitBase
     assert after.axes == before.axes
     for child in after:

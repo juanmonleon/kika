@@ -17,8 +17,8 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 __all__ = ["ENDF_CONVERSION_INSTITUTION", "EndfConversionFlags", "EndfTapeData", "parseFlags",
-           "OMIT_FLAG", "QI_FLAGGED_MTS", "isOmitted", "isomerLevel", "levelSeries", "reactionHref", "reactionQI",
-           "MF32MT151_KEY"]
+           "EMITTED_BY_MT", "OMIT_FLAG", "QI_FLAGGED_MTS", "isOmitted", "isomerLevel", "levelSeries", "reactionHref", "reactionQI",
+           "MF32MT151_KEY", "matFromRule", "matFromTable"]
 
 #: The ``institution`` label FUDGE files the node under.
 ENDF_CONVERSION_INSTITUTION = "LLNL"
@@ -42,6 +42,27 @@ QI_FLAGGED_MTS = frozenset({91, 103, 104, 105, 106, 107, 649, 699, 749, 799, 849
 #: series (91, 649, 699, 749, 799, 849, 891) is its continuum and has no level.
 _SERIES = {50: 1, 600: 1001, 650: 1002, 700: 1003, 750: 2003, 800: 2004, 875: 2}
 _CONTINUUM = {91, 649, 699, 749, 799, 849, 891}
+
+#: The particles each ENDF-6 MT emits by its definition (ENDF-102 Appendix B;
+#: n, p, d, t, h = He-3, a = alpha), the list GASPR counts (``gaspr.f90``).
+#: MT102 emits none: its residual is the whole compound nucleus. MT51-91 are
+#: one neutron and what the level breaks up into (LR); MT600-849 one particle
+#: of their series. MT2, 4, 5, the fission MTs and the sums have no entry.
+EMITTED_BY_MT = {
+    11: "nnd", 16: "nn", 17: "nnn", 22: "na", 23: "naaa", 24: "nna", 25: "nnna",
+    28: "np", 29: "naa", 30: "nnaa", 32: "nd", 33: "nt", 34: "nh", 35: "ndaa", 36: "ntaa",
+    37: "nnnn", 41: "nnp", 42: "nnnp", 44: "npp", 45: "npa",
+    102: "", 103: "p", 104: "d", 105: "t", 106: "h", 107: "a", 108: "aa", 109: "aaa",
+    111: "pp", 112: "pa", 113: "taa", 114: "daa", 115: "pd", 116: "pt", 117: "da",
+    152: "nnnnn", 153: "nnnnnn", 154: "nnt", 155: "ta", 156: "nnnnp", 157: "nnnd", 158: "nda",
+    159: "nnpa", 160: "nnnnnnn", 161: "nnnnnnnn", 162: "nnnnnp", 163: "nnnnnnp",
+    164: "nnnnnnnp", 165: "nnnna", 166: "nnnnna", 167: "nnnnnna", 168: "nnnnnnna",
+    169: "nnnnd", 170: "nnnnnd", 171: "nnnnnnd", 172: "nnnt", 173: "nnnnt", 174: "nnnnnt",
+    175: "nnnnnnt", 176: "nnh", 177: "nnnh", 178: "nnnnh", 179: "nnnpp", 180: "nnnaa",
+    181: "nnnpa", 182: "dt", 183: "npd", 184: "npt", 185: "ndt", 186: "nph", 187: "ndh",
+    188: "nth", 189: "nta", 190: "nnpp", 191: "ph", 192: "dh", 193: "ha", 194: "nnnnpp",
+    195: "nnnnaa", 196: "nnnnpa", 197: "ppp", 198: "nppp", 199: "nnnppa", 200: "nnnnnpp",
+}
 
 
 def levelSeries(mt: int, targetLevel: int = 0) -> Optional[Tuple[int, int, int]]:
@@ -172,3 +193,49 @@ class EndfTapeData:
             if isinstance(entry, EndfTapeData):
                 return entry
         return None
+
+
+#: The neutron's MAT: 100 Z + 25 with Z = 0, ENDF-6's rule for a lightest isotope, and
+#: the one ENDF/B-VIII.1's n-000_n_001 carries. The table has no entry for it.
+NEUTRON_MAT = 25
+
+
+def matFromTable(suite) -> Optional[int]:
+    """The ENDF MAT of the target from ENDF-6's assignment table, or ``None``.
+
+    The ground state's MAT, or the isomer table's when the target is an excited
+    level (an ``_e<n>`` id, or a metastable alias of one).
+    """
+    from kika._constants import ZAID_TO_ENDF_MAT, ZAID_TO_ENDF_MAT_ISOMER
+    from kika.nuclear_data.model.pops import zaFromPid
+
+    target = str(getattr(suite, "target", "") or "")
+    if target == "n":
+        return NEUTRON_MAT
+    particle = suite.PoPs.get(target) if getattr(suite, "PoPs", None) is not None else None
+    target = str(getattr(particle, "id", None) or target)
+    try:
+        za = zaFromPid(target)
+    except ValueError:
+        return None
+    suffix = target.split("_e", 1)[1] if "_e" in target else ""
+    if suffix.isdigit() and int(suffix) > 0:
+        return ZAID_TO_ENDF_MAT_ISOMER.get(za) or ZAID_TO_ENDF_MAT.get(za)
+    return ZAID_TO_ENDF_MAT.get(za)
+
+
+def matFromRule(suite) -> Optional[int]:
+    """ENDF-6's numbering from the element's other isotopes: 3 per mass unit, below Z = 99."""
+    from kika._constants import ZAID_TO_ENDF_MAT
+    from kika.nuclear_data.model.pops import zaFromPid
+
+    target = str(getattr(suite, "target", "") or "")
+    try:
+        z, a = divmod(zaFromPid(target), 1000)
+    except ValueError:
+        return None
+    if z >= 99 or not a or "_" in target:
+        return None
+    mats = {mat + 3 * (a - za % 1000) for za, mat in ZAID_TO_ENDF_MAT.items()
+            if za // 1000 == z and za % 1000}
+    return mats.pop() if len(mats) == 1 else None

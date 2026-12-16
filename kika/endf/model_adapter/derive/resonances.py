@@ -143,12 +143,11 @@ def _radiusOnly(resonances, context, report):
 
 
 def _rangeSpin(formalism, context, where) -> float:
+    """SPI: the range's own target spin (Sm-153's two ranges differ), else the suite's."""
     suiteSpin = _targetSpin(context.suite)
     pops = formalism.PoPs
     particles = list(pops.particles.values()) if pops is not None else []
     rangeSpin = _spinOf(particles[0]) if len(particles) == 1 else None
-    if rangeSpin is not None and suiteSpin is not None and rangeSpin != suiteSpin:
-        raise ValueError(f"{where} states target spin {rangeSpin:g} and PoPs {suiteSpin:g}")
     spin = rangeSpin if rangeSpin is not None else suiteSpin
     if spin is None:
         raise ValueError(f"{where}: no target spin is stated, and SPI is not assumed")
@@ -370,7 +369,8 @@ def _particlePair(reaction, formalism, context, neutron, where) -> dict:
     columns = {}
     for suffix, pid in zip("ab", ids):
         particle = _pairParticle(formalism, suite, pid)
-        mass = _massAmu(particle)
+        mass = 0.0 if pid == "photon" else _massAmu(particle)
+        photon = pid == "photon" and getattr(particle, "spin", None) is None
         level = getattr(particle, "energy", None)
         if mass is None and level is not None and "_e" in pid:
             from kika.gnds.decode import _AMU_EV
@@ -381,13 +381,14 @@ def _particlePair(reaction, formalism, context, neutron, where) -> dict:
                 mass = ground + float(level.convertedTo("eV").value) / _AMU_EV
         if mass is None:
             raise ValueError(f"{here}: PoPs states no mass for {pid!r}")
-        spin = getattr(particle.spin, "value", particle.spin)
-        if spin is None or particle.parity is None:
+        spin = 1 if photon else getattr(particle.spin, "value", particle.spin)
+        parity = 1 if photon else particle.parity
+        if spin is None or parity is None:
             if not (suffix == "b" and mt == 102):
                 raise ValueError(f"{here}: PoPs states no spin and parity for {pid!r}")
             i, p = 0, 0
         else:
-            i, p = _endfSpin(float(spin), int(particle.parity), f"{here}, {pid!r}")
+            i, p = _endfSpin(float(spin), int(parity), f"{here}, {pid!r}")
         columns.update({f"m{suffix}": mass / neutron, f"z{suffix}": getattr(particle, "Z", None) or 0,
                         f"i{suffix}": i, f"p{suffix}": p})
     if mt in (18, 19, 102):

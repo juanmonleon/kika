@@ -200,17 +200,19 @@ class _SuiteReader:
         sums = root.find("sums")
         if sums is not None:
             suite.sums = self.readSums(sums, f"{path}/sums")
+        applicationData = root.find("applicationData")
+        if applicationData is not None:
+            from .endf_conversion import readConversionFlags
+            applicationData = readConversionFlags(applicationData, suite, self.report)
         from . import fission_chances, fission_production, gas_production
         fission_chances.raise_(suite)
         gas_production.raise_(suite)
         fission_production.raise_(suite)
 
-        applicationData = root.find("applicationData")
         if applicationData is not None:
-            from .endf_conversion import applyResonanceFlags, readConversionFlags
+            from .endf_conversion import applyResonanceFlags
             from .resonance_extensions import read
             from . import processed
-            applicationData = readConversionFlags(applicationData, suite, self.report)
             applyResonanceFlags(suite)
             applicationData = processed.read(applicationData, suite, self.report,
                                              lambda node: readForm(node, readAxes(node)))

@@ -910,7 +910,9 @@ def test_the_forms_survive_endf_to_gnds_and_back(micro_mf6_tape, tmp_path):
     fromXml = kika.read(out)
 
     (xmlForms, xmlRecoils), (tapeForms, tapeRecoils) = formsOf(fromXml), formsOf(fromTape)
-    assert xmlForms == tapeForms
+    # An ``Unspecified`` more is a particle the tape leaves to the MT, named in the file.
+    unstated = xmlForms - tapeForms
+    assert not tapeForms - xmlForms and set(unstated) <= {"Unspecified"}
     # The writer adds a two-body residual's recoil, as FUDGE does (U-235's MT800
     # has no Th232 in the tape); every recoil the tape states is still there.
     assert tapeRecoils <= xmlRecoils

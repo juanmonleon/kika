@@ -41,6 +41,7 @@ never written is worse than one with no ``externalFiles`` at all.
 from __future__ import annotations
 
 import hashlib
+import re
 import xml.etree.ElementTree as ET
 from typing import Dict, List, Optional, Tuple
 
@@ -206,7 +207,8 @@ def _interpolation(element: ET.Element, form) -> None:
 @writes("function3d", "XYs3d")
 def _function(parent: ET.Element, form, report: ConversionReport,
               where: str, nested: bool = False,
-              parentAxes=None, index: Optional[int] = None) -> Optional[ET.Element]:
+              parentAxes=None, index: Optional[int] = None,
+              splitSteps: bool = True) -> Optional[ET.Element]:
     """One functional → its node, or ``None`` plus a report entry.
 
     ``nested`` is what makes the difference between the schema's
@@ -346,7 +348,9 @@ def _function(parent: ET.Element, form, report: ConversionReport,
         for child in form.function1ds:
             _function(container, child, report, where, nested=True,
                       parentAxes=form.axes)
-        steps = _dropRepeatedOuter(container, report, where, warn=index is not None)
+        steps = _dropRepeatedOuter(container)
+        if steps and (nested or not splitSteps):
+            return _openSteps(element, container, steps, report, where)
         if steps:
             return _stepRegions2d(parent, element, container, steps)
         return element
@@ -370,7 +374,9 @@ def _function(parent: ET.Element, form, report: ConversionReport,
             # already handles one floor down.
             _function(container, child, report, where, nested=True,
                       parentAxes=form.axes)
-        _dropRepeatedOuter(container, report, where)
+        steps = _dropRepeatedOuter(container)
+        if steps:
+            return _openSteps(element, container, steps, report, where)
         return element
     if isinstance(form, Regions2d):
         element = ET.SubElement(parent, "regions2d")
@@ -457,6 +463,52 @@ def _residualPid(suite, mt: int, ejectile) -> Optional[str]:
     return pidFromZA(targetZA + projectileZA - ejectileZA, series[2])
 
 
+#: The letters of ``EMITTED_BY_MT``.
+_LETTER_ZA = {"n": 1, "p": 1001, "d": 1002, "t": 1003, "h": 2003, "a": 2004}
+_CONTINUUM_LETTERS = {91: "n", 649: "p", 699: "d", 749: "t", 799: "h", 849: "a", 891: "nn"}
+
+
+def _constantMultiplicity(product: ET.Element, count: int, low: float, high: float) -> None:
+    constant = ET.SubElement(ET.SubElement(product, "multiplicity"), "constant1d")
+    _set(constant, label="eval", value=str(count), domainMin=_number(low), domainMax=_number(high))
+    axes = ET.SubElement(constant, "axes")
+    _set(ET.SubElement(axes, "axis"), index="1", label="energy_in", unit="eV")
+    _set(ET.SubElement(axes, "axis"), index="0", label="multiplicity", unit="")
+
+
+def _levelEnergies(suite) -> dict:
+    """``{pid: eV}`` of the levels the suite's reactions leave: their Q below the ground state's."""
+    from kika.nuclear_data.model.endf_conversion import isomerLevel, levelSeries, reactionQI
+    from kika.nuclear_data.model.pops import pidFromZA, zaFromPid
+
+    try:
+        compound = zaFromPid(suite.target) + zaFromPid(suite.projectile or "n")
+    except (TypeError, ValueError):
+        return {}
+    target = getattr(suite.PoPs.get(suite.target), "energy", None)
+    ground = {50: 0.0 if target is None else float(target.value)}
+    levels = []
+    for reaction in suite.reactions:
+        mt = reaction.ENDF_MT
+        series = levelSeries(mt, isomerLevel(suite)) if mt is not None else None
+        q = None if series is None else reactionQI(reaction, suite)
+        if q is None:
+            continue
+        start, ejectile, level = series
+        if level:
+            levels.append((start, pidFromZA(compound - ejectile, level), q, reaction.provenance))
+        elif start != 50:
+            ground[start] = q
+    out = {}
+    for start, pid, q, provenance in levels:
+        base = ground.get(start)
+        if base is None and not getattr(provenance, "lr", 0):
+            base = getattr(provenance, "qm", None)
+        if base is not None and base > q:
+            out.setdefault(pid, float(f"{base - q:.10g}"))
+    return out
+
+
 def _endfGenre(mt: Optional[int]) -> Optional[str]:
     """FUDGE's ``genre`` for an ENDF MT that states none (``ENDF_ITYPE_0_Misc``):
     the two-body MTs (elastic, the discrete inelastic levels 50-90 and the
@@ -525,8 +577,7 @@ def _stepPieces(form, report: Optional[ConversionReport] = None) -> list:
     return pieces
 
 
-def _dropRepeatedOuter(container: ET.Element, report: ConversionReport,
-                       where: str, warn: bool = True) -> List[int]:
+def _dropRepeatedOuter(container: ET.Element) -> List[int]:
     """Drop a child that repeats the previous one's ``outerDomainValue`` and
     says exactly the same thing.
 
@@ -534,9 +585,8 @@ def _dropRepeatedOuter(container: ET.Element, report: ConversionReport,
     and kika's model keeps both as read. FUDGE's reader refuses an outer value
     that does not increase (``multiD_XYs.py:393``), and its ENDF→GNDS drops the
     repeat; nothing is lost by doing the same, since the two are the same
-    serialised node. A repeat that *differs* is a step in the incident energy,
-    which is not this case: it is left in place and its position returned, so
-    the caller can split there; with ``warn`` it is reported as well.
+    serialised node. A repeat that *differs* is a step: it is left in place and
+    its position returned, for the caller to split or open there.
     """
     previous = None
     steps = []
@@ -547,13 +597,43 @@ def _dropRepeatedOuter(container: ET.Element, report: ConversionReport,
                 container.remove(child)
                 continue
             steps.append(list(container).index(child))
-            if warn:
-                report.warn(
-                    f"{where}: two different distributions at outerDomainValue="
-                    f"{outer}; written both, which GNDS readers reject"
-                )
         previous = child
-    return [] if warn else steps
+    return steps
+
+
+#: How far, relatively, a step is opened where GNDS readers take no regions.
+_NUDGE = 1.0e-11
+
+
+def _openSteps(element: ET.Element, container: ET.Element, steps: List[int],
+               report: ConversionReport, where: str) -> ET.Element:
+    """Steps in the outer axis with their low side just below, as FUDGE writes them where it
+    reads neither regions nor a repeated outer value (inside an ``XYs3d``, Kalbach-Mann)."""
+    children = list(container)
+    for position in reversed(steps):
+        value = float(children[position].get("outerDomainValue"))
+        low = children[position - 1] if value else children[position]
+        low.set("outerDomainValue", _number(value - _NUDGE * abs(value) if value else 1e-5))
+    report.approximated(f"{where}: a step in the energy is opened by {_NUDGE:g} of it")
+    return element
+
+
+def _repointForms(root: ET.Element) -> None:
+    """Give each ``reference`` to a cross section the tag its target was written with:
+    a step turns a model ``XYs1d`` into ``regions1d``."""
+    tags = {}
+    for wrapper, child in (("reactions", "reaction"), ("sums/crossSectionSums", "crossSectionSum"),
+                           ("fissionComponents", "fissionComponent"),
+                           ("productions", "production"), ("orphanProducts", "orphanProduct")):
+        for node in root.iterfind(f"{wrapper}/{child}"):
+            owner = f"/reactionSuite/{wrapper}/{child}[@label='{node.get('label')}']/crossSection"
+            for form in node.iterfind("crossSection/*"):
+                tags[owner, form.get("label")] = form.tag
+    for node in root.iter("reference"):
+        match = re.fullmatch(r"(.*/crossSection)/\w+\[@label='([^']*)'\]", node.get("href") or "")
+        tag = match and tags.get(match.groups())
+        if tag:
+            node.set("href", f"{match[1]}/{tag}[@label='{match[2]}']")
 
 
 def _stepRegions2d(parent: ET.Element, element: ET.Element, container: ET.Element,
@@ -733,6 +813,9 @@ class _SuiteWriter:
         self.backgroundPlan = plan(suite)
         self.conversionFlags: List[Tuple[str, str]] = []
         self._backgroundDeclared = False
+        self._productsFromTheMT = []
+        self._processed = any(isinstance(style, (Heated, MonteCarlo_cdf))
+                              for style in getattr(suite, "styles", None) or ())
 
     def write(self, format: str) -> ET.Element:
         root = ET.Element("reactionSuite")
@@ -768,6 +851,8 @@ class _SuiteWriter:
                 element = ET.SubElement(root, wrapper)
                 for reaction in container:
                     self.reaction(element, reaction, child)
+        self.completePops(root)
+        _repointForms(root)
         self.declareWhatIsMissing()
         return root
 
@@ -813,6 +898,52 @@ class _SuiteWriter:
         from .encode_pops import writePoPs
         writePoPs(root, self.suite.PoPs, self.report)
 
+    def completePops(self, root: ET.Element) -> None:
+        """Level energies and the particles only the written products name, into ``PoPs``."""
+        from dataclasses import replace
+
+        from kika.nuclear_data.model import Nuclide, Particle, PhysicalQuantity
+        from kika.nuclear_data.model.pops import zaFromPid
+        from .encode_pops import writePoPs
+
+        written = root.find("PoPs")
+        if written is None:
+            return
+        known = self.suite.PoPs
+        added = {}
+        for product in root.iter("product"):
+            pid = product.get("pid")
+            if pid in added or known.get(pid) is not None:
+                continue
+            try:
+                za = zaFromPid(pid)
+            except ValueError:
+                continue
+            if za > 1000:
+                added[pid] = Nuclide(id=pid, Z=za // 1000, A=za % 1000,
+                                     nuclearLevel=int(pid.partition("_e")[2] or 0))
+        energies = _levelEnergies(self.suite)
+        particles = {}
+        if known.get("photon") is None and any(p.get("pid") == "photon"
+                                               for p in root.iter("product")):
+            added["photon"] = Particle(id="photon", mass=PhysicalQuantity(0.0, "amu"),
+                                       spin=PhysicalQuantity(1.0, "hbar"), parity=1, charge=0,
+                                       halflife="stable")
+        for pid, particle in {**known.particles, **added}.items():
+            if isinstance(particle, Nuclide) and particle.energy is None:
+                value = energies.get(pid) if particle.nuclearLevel else 0.0
+                if value is not None:
+                    particle = replace(particle, energy=PhysicalQuantity(value, "eV"))
+            particles[pid] = particle
+        holder = ET.Element("holder")
+        where = list(root).index(written)
+        root.remove(written)
+        root.insert(where, writePoPs(holder, replace(known, particles=particles), self.report))
+        if self._productsFromTheMT:
+            self.report.warn(f"MT{sorted(set(self._productsFromTheMT))}: the particles and the "
+                             f"residual the MT defines are named, with no distribution "
+                             f"(unspecified): the evaluation gives none")
+
     # -- reactions ---------------------------------------------------------
 
     def reaction(self, parent: ET.Element, reaction, tag: str) -> None:
@@ -823,8 +954,8 @@ class _SuiteWriter:
         # reconstruction asks of every fission channel's link.
         _set(element, label=reaction.label,
              ENDF_MT=None if reaction.ENDF_MT is None else str(reaction.ENDF_MT),
-             fissionGenre=(reaction.id.fissionGenre
-                           or _FISSION_GENRE.get(reaction.ENDF_MT)))
+             fissionGenre=None if tag == "orphanProduct" else (
+                 reaction.id.fissionGenre or _FISSION_GENRE.get(reaction.ENDF_MT)))
         # ReactionType's sequence puts doubleDifferentialCrossSection *before*
         # crossSection (gnds.xsd:888-896).
         from .thermal_scattering import writeDoubleDifferentialCrossSection
@@ -910,7 +1041,7 @@ class _SuiteWriter:
                     f"{where}: the model states no outputChannel genre; written "
                     f"{genre!r}, FUDGE's rule for MT{mt}")
         _set(element, genre=genre, process=channel.process)
-        self.Q(element, channel.Q, where)
+        self.Q(element, channel.Q, where, unstated=0.0 if parent.tag == "orphanProduct" else None)
         products = ET.SubElement(element, "products")
         written = []
         for product in channel.products:
@@ -919,6 +1050,10 @@ class _SuiteWriter:
             written.append((product, products[before] if len(products) > before else None))
         if mt is not None:
             self.twoBodyRecoil(products, channel, written, where, mt, domain)
+            if parent.tag == "reaction" and not self._processed:
+                self.unstatedProducts(products, mt, domain, parent.get("label"))
+        if not len(products):
+            element.remove(products)
         if channel.fissionFragmentData is not None:
             self.fissionFragmentData(element, channel.fissionFragmentData, where)
 
@@ -937,9 +1072,7 @@ class _SuiteWriter:
         """
         if (channel.genre or _endfGenre(mt)) != "twoBody":
             return
-        if any(isinstance(style, (Heated, MonteCarlo_cdf))
-               for style in getattr(self.suite, "styles", None) or ()) and (
-                mt != 2 or len(list(channel.products)) != 1):
+        if self._processed and (mt != 2 or len(list(channel.products)) != 1):
             # processed._oneTwoBodyNeutron is the one recoil it knows to undo.
             return
         ejectiles = [(p, e) for p, e in written
@@ -970,16 +1103,59 @@ class _SuiteWriter:
         element = ET.Element("product")
         products.insert(list(products).index(ejectileElement) + 1, element)
         _set(element, pid=pid, label=pid)
-        multiplicity = ET.SubElement(element, "multiplicity")
-        constant = ET.SubElement(multiplicity, "constant1d")
-        _set(constant, label="eval", value="1",
-             domainMin=_number(domain[0]), domainMax=_number(domain[1]))
-        axes = ET.SubElement(constant, "axes")
-        _set(ET.SubElement(axes, "axis"), index="1", label="energy_in", unit="eV")
-        _set(ET.SubElement(axes, "axis"), index="0", label="multiplicity", unit="")
+        _constantMultiplicity(element, 1, *domain)
         _recoilNode(ET.SubElement(element, "distribution"), label, href)
         self.report.warn(f"{where}: the residual's recoil is written as a product, "
                          f"as FUDGE writes it; the model has none")
+
+    def unstatedProducts(self, products: ET.Element, mt: int, domain, label: str) -> None:
+        """The particles the MT emits and their residual, which ENDF leaves to the MT when
+        no file gives them a distribution. GNDS names them, ``unspecified``, as FUDGE does,
+        with its ``implicitProduct`` flag to keep them out of MF6 on the way back."""
+        from kika.nuclear_data.model.endf_conversion import (EMITTED_BY_MT, isomerLevel,
+                                                             levelSeries)
+        from kika.nuclear_data.model.pops import pidFromZA, zaFromPid
+
+        letters = _CONTINUUM_LETTERS.get(mt, EMITTED_BY_MT.get(mt))
+        series = levelSeries(mt, isomerLevel(self.suite))
+        if letters is None and series is None:
+            return
+        emitted = {}
+        for letter in letters or ():
+            emitted[_LETTER_ZA[letter]] = emitted.get(_LETTER_ZA[letter], 0) + 1
+        if letters is None:
+            emitted = {1: 2} if series[1] == 2 else {series[1]: 1}
+        stated = set()
+        for product in products:
+            try:
+                stated.add(zaFromPid(product.get("pid")))
+            except ValueError:
+                return
+        try:
+            residualZA = (zaFromPid(self.suite.target) + zaFromPid(self.suite.projectile or "n")
+                          - sum(za * count for za, count in emitted.items()))
+        except (TypeError, ValueError):
+            return
+        missing = {za: count for za, count in emitted.items() if za not in stated}
+        brokenUp = stated - set(emitted) - {0, residualZA}
+        if residualZA > 1 and residualZA not in stated and not brokenUp:
+            missing[residualZA] = missing.get(residualZA, 0) + 1
+        at = next((i for i, product in enumerate(products) if product.get("pid") == "photon"),
+                  len(products))
+        low, high = domain or tuple(float(v) for v in self.domain)
+        for offset, (za, count) in enumerate(missing.items()):
+            pid = pidFromZA(za, series[2] if series and za == residualZA else 0)
+            element = ET.Element("product")
+            products.insert(at + offset, element)
+            _set(element, pid=pid, label=pid)
+            _constantMultiplicity(element, count, low, high)
+            _set(ET.SubElement(ET.SubElement(element, "distribution"), "unspecified"),
+                 label="eval", productFrame="lab")
+            self.conversionFlags.append((
+                f"/reactionSuite/reactions/reaction[@label='{label}']/outputChannel/products/"
+                f"product[@label='{pid}']", "implicitProduct"))
+        if missing:
+            self._productsFromTheMT.append(mt)
 
     def fissionFragmentData(self, parent: ET.Element, data, where: str) -> None:
         """§18.4, ``gnds.xsd:1296-1335``: delayed neutrons and the energy release.
@@ -1000,7 +1176,19 @@ class _SuiteWriter:
         element = ET.SubElement(parent, "fissionFragmentData")
 
         if len(data.delayedNeutrons):
+            from dataclasses import replace
+
+            from kika.nuclear_data.model import (Distribution, Multiplicity, Product, Unspecified,
+                                                 UnspecifiedMultiplicity)
+
             families = ET.SubElement(element, "delayedNeutrons")
+            # MF1/455 alone gives the rates and no split: FUDGE's file says unspecified too.
+            undivided = all(f.product is None or (f.product.multiplicity is None
+                                                  and f.product.distribution is None)
+                            for f in data.delayedNeutrons)
+            if undivided:
+                self.report.warn(f"{here}: the source gives the delayed families' rates and not "
+                                 f"their yields or spectra, which are written unspecified")
             for family in data.delayedNeutrons:
                 node = ET.SubElement(families, "delayedNeutron")
                 _set(node, label=family.label)
@@ -1012,8 +1200,10 @@ class _SuiteWriter:
                          value=_number(family.rate.value), unit=family.rate.unit)
                 product = family.product
                 if product is None:
-                    from kika.nuclear_data.model import Product
                     product = Product(pid="n", label="n")
+                if undivided:
+                    product = replace(product, multiplicity=Multiplicity(UnspecifiedMultiplicity("eval")),
+                                      distribution=Distribution({"eval": Unspecified()}))
                 self.product(node, product, f"{here} delayedNeutron {family.label!r}")
 
         if data.fissionEnergyReleases:
@@ -1043,9 +1233,11 @@ class _SuiteWriter:
         from .fission_yields import writeProductYields
         writeProductYields(element, data.productYields, self.report)
 
-    def Q(self, parent: ET.Element, q, where: str) -> None:
+    def Q(self, parent: ET.Element, q, where: str, unstated: Optional[float] = None) -> None:
+        """*unstated* stands for a Q the source lacks (0 for an orphan product, as FUDGE)."""
         element = ET.SubElement(parent, "Q")
-        if not q.isKnown:
+        value = q.value if q.isKnown else unstated
+        if value is None:
             self.report.lost(
                 f"{where}: the output channel's Q is not known, so the <Q> node "
                 f"is empty; §17.1.1 requires a value in it"
@@ -1061,7 +1253,7 @@ class _SuiteWriter:
         domainMin, domainMax = self.domain
         if q.domainMin is not None and q.domainMax is not None:
             domainMin, domainMax = _number(q.domainMin), _number(q.domainMax)
-        _set(constant, label=q.label or "eval", value=_number(q.value),
+        _set(constant, label=q.label or "eval", value=_number(value),
              domainMin=domainMin, domainMax=domainMax)
         axes = ET.SubElement(constant, "axes")
         _set(ET.SubElement(axes, "axis"), index="1", label="energy_in", unit="eV")
@@ -1372,7 +1564,7 @@ class _SuiteWriter:
             if function is None:
                 continue
             written = _function(ET.SubElement(element, name), function, self.report,
-                                where)
+                                where, splitSteps=False)
             if name != "f" and written is not None and \
                     written.attrib.get("interpolationQualifier") == "unitbase":
                 # FUDGE's spelling for r and a (primitives.KALBACH_UNSCALED).
@@ -1591,12 +1783,23 @@ class _SuiteWriter:
                           f"/reactionSuite/sums/crossSectionSums/crossSectionSum[@label='{entry.label}']")
 
     def multiplicitySum(self, parent: ET.Element, entry) -> None:
+        from kika.nuclear_data.model.endf_conversion import reactionHref
+
         element = ET.SubElement(parent, "multiplicitySum")
         _set(element, label=entry.label,
              ENDF_MT=None if entry.ENDF_MT is None else str(entry.ENDF_MT))
         summands = ET.SubElement(element, "summands")
         for add in entry.summands:
             _set(ET.SubElement(summands, "add"), href=add.href)
+        if not len(summands) and entry.ENDF_MT == 455:
+            # MF1/455 with no split: FUDGE links its one unspecified family.
+            for reaction in self.suite.reactions:
+                data = reaction.outputChannel.fissionFragmentData
+                for family in getattr(data, "delayedNeutrons", None) or ():
+                    _set(ET.SubElement(summands, "add"), href=(
+                        f"{reactionHref(reaction)}/outputChannel/fissionFragmentData/"
+                        f"delayedNeutrons/delayedNeutron[@label='{family.label}']"
+                        f"/product/multiplicity"))
         self.multiplicity(element, entry.multiplicity,
                           f"multiplicitySum {entry.label!r}")
 

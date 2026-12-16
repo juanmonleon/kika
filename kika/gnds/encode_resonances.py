@@ -397,7 +397,7 @@ def _rmGroupsForGNDS(formalism, report):
         l=neutron.L;buckets={}
         for i,aj in enumerate(source.spins):
             j=abs(aj);cs=abs(spin-.5) if aj<0 else spin+.5
-            if not abs(l-cs)<=j<=l+cs and aj>=0:cs=abs(spin-.5)
+            if not abs(l-cs)<=j<=l+cs:cs=abs(spin-.5) if aj>=0 else spin+.5
             buckets.setdefault((j,cs),[]).append(i)
         # FUDGE's columns: capture, then the entrance channel, then fission.
         order=sorted(range(len(source.channels)),key=lambda k:{'capture':0,'neutron':1}.get(roles.get(source.channels[k].resonanceReaction),2))

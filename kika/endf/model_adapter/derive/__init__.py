@@ -298,6 +298,13 @@ def _carriesData(node, nubars=frozenset()) -> bool:
         distribution = getattr(node, "distribution", None)
         forms = list(distribution.values()) if distribution is not None else []
         return any(not isinstance(form, Unspecified) for form in forms)
+    if type(node).__name__ == "DelayedNeutrons":
+        from .energy import statesSpectra
+
+        return statesSpectra(node)
+    # MF32 is derived whole by `mf32_from_gnds`, which reports what it cannot write.
+    if type(node).__name__ in ("ParameterCovariance", "AverageParameterCovariance"):
+        return False
     # A reaction suite's PoPs has no section of its own: its masses, spins and
     # levels reach the tape through AWR, SPI, Q and MF12 LO=2.
     return type(node).__name__ != "PoPs"

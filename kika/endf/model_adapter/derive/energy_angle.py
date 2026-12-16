@@ -199,6 +199,22 @@ def _awp(suite, pid: str, report=None) -> Optional[float]:
     return _endfFloat(ratioFromAtomic(zaFromPid(pid), float(mass.value)))
 
 
+def _twoBodyPhoton(reaction, suite, mt: int, report) -> float:
+    """The energy AWP states for a LAW=2 photon: Q less the recoil, for a capture at rest."""
+    from ..mf1_header import _massAmu
+
+    q = getattr(getattr(reaction.outputChannel, "Q", None), "value", None)
+    heavy = next((p.pid for p in reaction.outputChannel.products if p.pid != "photon"), None)
+    mass = _massAmu(suite.PoPs.get(heavy)) if heavy else None
+    if q is None or mass is None:
+        report.lost(f"MF6/MT{mt}: the energy of its two-body photon is not stated; AWP=0")
+        return 0.0
+    energy = _endfFloat(float(q) * (1.0 - float(q) / (2.0 * mass * 931.49410242e6)))
+    report.approximated(f"MF6/MT{mt}: the energy of its two-body photon (AWP) is derived from Q "
+                        f"and the recoil, {energy:g} eV")
+    return energy
+
+
 def _endfFloat(value: float) -> float:
     from kika._records import _format_endf_scientific, parse_number
 
@@ -306,6 +322,18 @@ def _lineRecord(group, reaction, context, index, mt, report) -> Optional[dict]:
             "law_fields": fields}
 
 
+def _isomerNumber(suite, mt: int, pid: str, level: int) -> int:
+    """MF6's LIP counts isomers: the level's place among MF8/MT's states of its nuclide, or
+    its metastable alias's index when the reaction has no productions (Fe52_e10 is LIP=1)."""
+    ground = pid.split("_")[0]
+    listed = {p.pid for production in suite.productions if production.ENDF_MT == mt
+              for p in production.outputChannel.products if p.pid.startswith(ground + "_e")}
+    if pid in listed:
+        return sorted(int(p.rsplit("_e", 1)[1]) for p in listed).index(level) + 1
+    alias = next((a for a in getattr(suite.PoPs, "aliases", {}).values() if a.pid == pid), None)
+    return int(alias.metaStableIndex) if alias is not None else level
+
+
 def lctOf(frames) -> Optional[int]:
     """The LCT that ``(light, frame)`` pairs state; 2 for none, ``None`` for a mix no LCT states."""
     from kika.nuclear_data.model import Frame
@@ -367,11 +395,7 @@ def mf6Fields(reaction, context, report) -> Optional[dict]:
                         f"MF6/MT{mt} is not written")
             return None
         za, lip = _zap(product.pid)
-        # MF6's LIP counts isomers: a level a metastable alias names (Fe52_e10 as Fe52_m1) is LIP=1
-        alias = next((a for a in getattr(context.suite.PoPs, "aliases", {}).values()
-                      if a.pid == product.pid), None)
-        if alias is not None:
-            lip = int(alias.metaStableIndex)
+        lip = _isomerNumber(context.suite, mt, product.pid, lip)
         # FUDGE's rule (gndsToENDF6.toENDF6_MF6): a level reaction's MT already
         # says which level the residual is left in, so LIP is 0 there.
         if 50 <= mt <= 91 or 600 <= mt <= 850:
@@ -393,6 +417,9 @@ def mf6Fields(reaction, context, report) -> Optional[dict]:
             from kika._constants import NEUTRON_MASS_AMU
 
             fields["apsx"] = float(mass.value) / NEUTRON_MASS_AMU
+        if lawNumber == 2 and product.pid == "photon" and not awp:
+            stated = getattr(getattr(form, "energy", None), "value", None)
+            awp = stated if stated is not None else _twoBodyPhoton(reaction, context.suite, mt, report)
         pairs, ex, ey = y
         records.append({
             "index": index, "zap": float(za), "awp": float(awp), "lip": int(lip),
@@ -401,8 +428,8 @@ def mf6Fields(reaction, context, report) -> Optional[dict]:
             "law_fields": fields,
         })
         frame = getattr(form, "productFrame", None)
-        # Phase space is centre of mass whatever LCT says, so it states nothing about LCT.
-        if frame is not None and lawNumber != 6:
+        # Phase space is centre of mass whatever LCT says, and LAW=0 has no frame.
+        if frame is not None and lawNumber not in (0, 6):
             # ENDF-6's LCT=3 split is on the mass number, A <= 4, a photon
             # included (``energy_angle.frameForProduct``).
             frames.append((int(za) % 1000 <= 4, frame))

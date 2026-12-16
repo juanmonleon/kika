@@ -819,13 +819,23 @@ def _encodeMF15(node, fields, mt, mat, host):
                   spectra=[spectrum], pad=_padStyle(fields))
 
 
-def _hasPhotons(channel) -> bool:
-    from kika.nuclear_data.model import UnspecifiedMultiplicity
+def _isPlaceholderPhoton(product) -> bool:
+    """GNDS's photon of a channel whose photons are not evaluated: an unspecified
+    multiplicity, or one photon with no distribution (N-15's capture)."""
+    from kika.nuclear_data.model import Constant1d, Unspecified, UnspecifiedMultiplicity
 
+    form = product.multiplicity.form
+    if isinstance(form, UnspecifiedMultiplicity):
+        return True
+    forms = list(product.distribution.values()) if product.distribution is not None else []
+    return (isinstance(form, Constant1d) and float(form.constant) == 1.0
+            and all(isinstance(f, Unspecified) for f in forms))
+
+
+def _hasPhotons(channel) -> bool:
     for product in getattr(channel, "products", None) or ():
         if product.pid == "photon" and product.multiplicity is not None:
-            # GNDS gives a residual's placeholder photon an unspecified multiplicity.
-            if not isinstance(product.multiplicity.form, UnspecifiedMultiplicity):
+            if not _isPlaceholderPhoton(product):
                 return True
         if product.outputChannel is not None and _hasPhotons(product.outputChannel):
             return True

@@ -208,10 +208,10 @@ def test_the_written_fission_fragment_data_is_schema_valid(micro_fission_energy_
     The delayedNeutron's product does not validate -- its multiplicity and
     distribution are MF5/455's per-family spectra, which the model does not
     carry yet -- and neither do several things outside §18.4 on a cut tape
-    (an MT18 with no MF5 has an empty distribution). Those are counted
+    (an MT18 with no MF5 has no product to state). Those are counted
     elsewhere; this asserts on the nodes the GNDS encoder writes.
     """
-    from kika.gnds.tests.test_encode import _schemaErrors
+    from kika.gnds.tests.test_encode import ENDF_SCHEMA_GAPS, _schemaErrors
 
     _before, _after, out = _through_gnds(micro_fission_energy_tape, tmp_path)
     errors = _schemaErrors(out)
@@ -222,7 +222,8 @@ def test_the_written_fission_fragment_data_is_schema_valid(micro_fission_energy_
             "double", "fissionEnergyReleases", "fissionEnergyRelease",
             "polynomial1d", "XYs1d", "uncertainty", "axes", "axis", "values",
             *FissionEnergyRelease.TERMS}
-    ours = [e for e in errors if e.split("'")[1] in tags]
+    ours = [e for e in errors if e.split("'")[1] in tags
+            and not any(gap in e for gap in ENDF_SCHEMA_GAPS)]
     assert ours == []
 
 
