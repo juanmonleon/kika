@@ -49,10 +49,13 @@ def decodeSums(section, report, xsSections, mf=33, separatePrompt=True):
                 continue
             if len(nc.ci) != len(nc.xmti):
                 raise ValueError(f"MF{mf}/MT{section.number}: unequal NC coefficients and targets")
+            wrong = [t for t in nc.xmti if float(t) != int(t)]
+            if wrong:
+                report.lost(f"MF{mf}/MT{section.number}: the NC sum over {nc.e1:g}-{nc.e2:g} eV names "
+                            f"MT {wrong[0]:g}, which is no MT; that sum is not read")
+                continue
             terms = []
             for coefficient, target in zip(nc.ci, nc.xmti):
-                if float(target) != int(target):
-                    raise ValueError(f"MF{mf}/MT{section.number}: nonintegral NC target {target}")
                 mt = int(target)
                 terms.append(Summand(
                     href=f"/covarianceSuite/covarianceSections/covarianceSection[@label='MF{mf}-MT{mt}']",

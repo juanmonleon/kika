@@ -707,6 +707,8 @@ def _faithfulMF34(sections, mt: int, report, mat):
         records = []
         for component in components:
             one = _niRecord(component, mt, report)
+            if one is None:
+                continue
             record = SubSubsectionRecord()
             for name in ("ls", "lb", "nt", "ne", "lt", "np", "energies", "matrix",
                          "e_table_k", "f_table_k", "row_energies", "col_energies",
@@ -783,7 +785,7 @@ def encodeMF34MT(source, mt: int, mat: Optional[int] = None,
 
 def _faithful(sections) -> bool:
     """Whether to write each component as its own record, not collapsed."""
-    return any(not isinstance(s.form, CovarianceMatrix)
+    return any(not isinstance(s.form, CovarianceMatrix) or not s.form.isRelative
                or getattr(s.provenance, "sourceFormat", None) == "derived"
                for s in sections)
 
@@ -811,9 +813,16 @@ def _niRecord(form, mt: int, report):
     rows = [float(v) for v in form.rowGrid]
     cols = [float(v) for v in form.columnGrid] if form.columnGrid is not None else rows
     storage = getattr(form, "arrayStorage", None)
+    square = matrix.shape[0] == matrix.shape[1] and rows == cols
+    diagonal = square and not (matrix - np.diag(np.diagonal(matrix))).any()
+    if not form.isRelative:
+        if not diagonal:
+            report.lost(f"MT{mt}: an absolute covariance with off-diagonal terms has no LB in "
+                        f"ENDF-6 (LB=0 is diagonal, LB=5 and 6 are relative); it is not written")
+            return None
+        storage = "diagonal"
     if storage is None:
-        offDiagonal = matrix - np.diag(np.diagonal(matrix)) if matrix.shape[0] == matrix.shape[1] else matrix
-        storage = ("diagonal" if rows == cols and not offDiagonal.any()
+        storage = ("diagonal" if diagonal
                    else "symmetric" if rows == cols and np.array_equal(matrix, matrix.T)
                    else "full")
     if storage == "diagonal":
@@ -886,7 +895,9 @@ def _faithfulSection(sections, mf: int, mt: int, za, awr, mat, report):
             if isinstance(component, Sum):
                 sub.nc_records.append(_ncRecord(component))
             else:
-                sub.ni_records.append(_niRecord(component, mt, report))
+                record = _niRecord(component, mt, report)
+                if record is not None:
+                    sub.ni_records.append(record)
         sub.nc, sub.ni = len(sub.nc_records), len(sub.ni_records)
         section._subsections.append(sub)
     section._nl = len(section._subsections)
@@ -923,13 +934,10 @@ def encodeMF33MT(source, mt: int, mat: Optional[int] = None,
         form = section.form
         colMT = _endfMT(section.columnData) if section.columnData is not None else mt
         if section.columnData is not None and section.columnData.otherEvaluation is not None:
-            external.append(_crossMaterialSubsection(section, mt, report))
+            block = _crossMaterialSubsection(section, mt, report)
+            if block is not None:
+                external.append(block)
             continue
-        if not form.isRelative:
-            report.approximated(
-                f"MF33/MT{mt}-MT{colMT}: the block is absolute and is written as "
-                f"LB=5/LB=6, which ENDF-6 reads as relative"
-            )
         one = create_mf33_from_covariance(
             cov_matrix=np.asarray(form.matrix, dtype=float),
             energy_grid_ev=np.asarray(form.rowGrid, dtype=float),
@@ -960,7 +968,10 @@ def _crossMaterialSubsection(section, mt: int, report):
 
     sub = Subsection(xmf1=0.0, xlfs1=0.0, mat1=_otherMaterial(section.columnData),
                      mt1=_endfMT(section.columnData))
-    sub.ni_records.append(_niRecord(section.form, mt, report))
+    record = _niRecord(section.form, mt, report)
+    if record is None:
+        return None
+    sub.ni_records.append(record)
     sub.nc, sub.ni = 0, 1
     return sub
 
@@ -998,11 +1009,6 @@ def encodeMF31MT(source, mt: int, mat: Optional[int] = None,
     for section in sections:
         form = section.form
         colMT = _endfMT(section.columnData) if section.columnData is not None else mt
-        if not form.isRelative:
-            report.approximated(
-                f"MF31/MT{mt}-MT{colMT}: the block is absolute and is written "
-                f"as LB=5/LB=6, which ENDF-6 reads as relative"
-            )
         one = create_mf33_from_covariance(
             cov_matrix=np.asarray(form.matrix, dtype=float),
             energy_grid_ev=np.asarray(form.rowGrid, dtype=float),
@@ -1311,7 +1317,10 @@ def encodeMF40MT(source, mt: int, mat: Optional[int] = None,
                                             lfs=header["lfs"], nl=0, subsections=[])
         colMT = _endfMT(section.columnData) if section.columnData is not None else mt
         sub = Subsection(xmf1=header["xmf1"], xlfs1=header["xlfs1"], mat1=0, mt1=colMT)
-        sub.ni_records.append(_niRecord(section.form, mt, report))
+        record = _niRecord(section.form, mt, report)
+        if record is None:
+            continue
+        sub.ni_records.append(record)
         sub.nc, sub.ni = 0, 1
         state.subsections.append(sub)
         state.nl = len(state.subsections)
