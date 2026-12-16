@@ -620,7 +620,23 @@ def deriveResonances(resonances, path, context: DerivationContext, report):
                            "; MF3 there is a background without its resonance part"))
     if not regions:
         return None
-    return _provenance(context, regions, lfw)
+    provenance = _provenance(context, regions, lfw)
+    unsigned = _unsignedAJ(resonances, context)
+    if unsigned:
+        from ..resonances import MF2_TAPE_KEY
+
+        provenance.headerFields[MF2_TAPE_KEY] = {"ranges": unsigned}
+    return provenance
+
+
+def _unsignedAJ(resonances, context) -> dict:
+    """The ranges FUDGE flags ``ignoreChannelSpin``, as ``mf2TapeOnly`` states them."""
+    from kika.gnds.endf_conversion import rMatrixHref
+    from kika.nuclear_data.model.resonances import RMatrix
+
+    return {index: {"ajUnsigned": True} for index, region in enumerate(resonances.resolved)
+            if isinstance(region.formalism, RMatrix) and "ignoreChannelSpin"
+            in context.conversionFlags.get(rMatrixHref(context.suite, index), "").split(",")}
 
 
 def _isResonances(node) -> bool:

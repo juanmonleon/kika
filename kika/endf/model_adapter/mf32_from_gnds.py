@@ -182,8 +182,8 @@ def _breitWigner(records, resonances, region, matrix, lcomp, sortByL, ndigit, aw
 
 
 def _reichMoore(records, resonances, region, groups, matrix, lcomp, sortByL, ndigit, awt, spi,
-                ignoreChannelSpin, dap, stated):
-    from .resonances import resolvedRangeRadius
+                unsignedAJ, dap, stated):
+    from .resonances import resolvedRangeRadius, tapeAJ
     from kika.gnds.encode_resonances import _rmRole
     from kika.nuclear_data.model.resonances import radiusToEndf
 
@@ -196,9 +196,7 @@ def _reichMoore(records, resonances, region, groups, matrix, lcomp, sortByL, ndi
         fission = [k for k, c in enumerate(group.channels)
                    if roles.get(c.resonanceReaction) == "fission"]
         entrance = group.channels[position["neutron"]]
-        J = float(group.spin)
-        if not ignoreChannelSpin and J != 0 and entrance.channelSpin < spi:
-            J *= -1
+        J = tapeAJ(entrance.L, float(group.spin), float(entrance.channelSpin), spi, unsignedAJ)
         for energy, widths in zip(group.energies, group.widths):
             table["Ls"].append(entrance.L)
             table["energies"].append(energy)
@@ -617,10 +615,12 @@ def _resolved(records, suite, covariance, conversions, awr, neutron, spi, mat, s
         from kika.gnds.encode_resonances import _rmGroupsForGNDS, _withoutEmptyFission
         models = _rmGroupsForGNDS(formalism, ConversionReport())
         _, models = _withoutEmptyFission(formalism, models, ConversionReport())
-        ignore = "ignoreChannelSpin" in (conversions.flagsFor(rMatrixHref(suite, 0))
-                                         if conversions else {})
+        from .resonances import MF2_TAPE_KEY
+        kept = (getattr(resonances.provenance, "headerFields", None) or {}).get(MF2_TAPE_KEY) or {}
+        unsigned = ("ignoreChannelSpin" in rmFlags
+                    or bool(((kept.get("ranges") or {}).get(0) or {}).get("ajUnsigned")))
         _reichMoore(records, resonances, region, models, matrix, lcomp, sortByL, ndigit,
-                    awt, spi, ignore, dap, stated)
+                    awt, spi, unsigned, dap, stated)
     else:
         if dap is not None:
             raise ValueError("a scattering-radius uncertainty on an LRF=7 range")
