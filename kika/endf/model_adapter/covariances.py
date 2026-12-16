@@ -1454,8 +1454,12 @@ def decodeCovarianceSuite(endf, report: Optional[ConversionReport] = None,
         for mt, section in getattr(mf40, "mt", {}).items():
             for s in section.states:
                 izapOf.setdefault((int(mt), int(s.lfs)), set()).add(int(s.izap))
-        mf10 = endf.mf.get(10)
+        mf10, mf9 = endf.mf.get(10), endf.mf.get(9)
         for mt in sorted(getattr(mf40, "mt", {})):
+            if not any(mt in getattr(mf, "mt", {}) for mf in (mf10, mf9) if mf is not None):
+                report.warn(f"MF40/MT{mt}: the evaluation has no MF9 or MF10 section for MT{mt}, so "
+                            f"this covariance is about a production it does not give; GNDS cannot "
+                            f"link it, and a tape written back from GNDS does not hold it")
             sections, report = decodeMF40MT(mf40.mt[mt], report, izapOf=izapOf,
                                             mf10mt=getattr(mf10, "mt", {}).get(mt) if mf10 is not None else None)
             suite.covarianceSections.extend(sections)

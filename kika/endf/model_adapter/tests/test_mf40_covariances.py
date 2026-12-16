@@ -94,6 +94,17 @@ def test_a_state_mf10_does_not_give_is_warned_about():
     assert any("MF10/MT4 has no state" in m for m in report.warnings)
 
 
+def test_a_section_with_no_production_at_all_is_warned_about():
+    """JEFF-4.0 Cl-35 states MF40/MT16 with no MF9 or MF10."""
+    endf = read_endf(str(NB93))
+    _, report = decodeCovarianceSuite(endf, checks=False, target="Nb93")
+    assert not any("no MF9 or MF10 section" in m for m in report.warnings)
+    for mf in (9, 10):
+        endf.mf.pop(mf, None)
+    _, report = decodeCovarianceSuite(endf, checks=False, target="Nb93")
+    assert any("no MF9 or MF10 section for MT4" in m for m in report.warnings)
+
+
 def test_a_section_without_its_ens_header_is_not_written():
     suite = kika.read(NB93)
     section = next(s for s in suite.covarianceSuite.covarianceSections if s.rowData.ENDF_MF == 40)
