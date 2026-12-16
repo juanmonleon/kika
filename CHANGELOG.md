@@ -7,6 +7,9 @@
 - `kika.nuclear_data.forward.CircularDetector`, passed to `ForwardSetup(detector=...)`: the angles
   a round detector face sees from a round beam spot, from the radii and the distance in cm, in
   place of the uniform band of `angular_half_width_deg`. The elastic adjustment uses it as well.
+- `kika.endf.dcs.differential_xs_vs_energy(detector_full_angle_deg=...)` averages a differential
+  cross section over a round detector face, given by the full angle it subtends in the laboratory.
+  `detector_cosines` is the quadrature and `detector_average` applies it to a curve against angle.
 - The broaden stage records, per temperature and MT, the largest broadened value below the
   table's first energy (`below_threshold_b`). Broadening spreads a reaction below its threshold,
   and that part is not delivered: each table starts where the evaluation's does. On twelve

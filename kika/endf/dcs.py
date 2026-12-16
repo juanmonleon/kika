@@ -68,6 +68,8 @@ __all__ = [
     "differential_xs_factor",
     "differential_xs_vs_angle",
     "differential_xs_vs_energy",
+    "detector_cosines",
+    "detector_average",
     "dsigma_vs_energy_grid",
 ]
 
@@ -1627,6 +1629,103 @@ def differential_xs_vs_angle(
     return mu, values
 
 
+# Nodes over a round detector face: Gauss-Legendre in the cosine from its axis,
+# midpoints over half a turn of azimuth (the other half is its mirror image).
+_DETECTOR_NODES_POLAR = 6
+_DETECTOR_NODES_AZIMUTH = 6
+
+
+def detector_cosines(mu_lab: float, full_angle_deg: float) -> Tuple[np.ndarray, np.ndarray]:
+    r"""Quadrature over the directions a round detector face accepts.
+
+    The face is seen from a point sample and weighted by solid angle: every
+    direction within ``full_angle_deg / 2`` of the direction of its centre counts
+    the same.  :class:`kika.nuclear_data.forward.CircularDetector` is the same face
+    given by its radius and distance, with a beam spot of finite size.
+
+    Parameters
+    ----------
+    mu_lab : float
+        Laboratory cosine of the scattering angle at the centre of the face.
+    full_angle_deg : float
+        Full angle the diameter of the face subtends at the sample, in degrees
+        (twice the half-angle: a detector of :math:`\pm 5^\circ` is 10).
+
+    Returns
+    -------
+    (numpy.ndarray, numpy.ndarray)
+        Laboratory cosines and their weights, which sum to 1.
+
+    Raises
+    ------
+    ValueError
+        If ``full_angle_deg`` is not in (0, 180].
+    """
+    cosines, weights = _detector_caps(np.array([float(mu_lab)]), full_angle_deg)
+    return cosines[0], weights
+
+
+def _detector_caps(centres: np.ndarray, full_angle_deg: float) -> Tuple[np.ndarray, np.ndarray]:
+    """:func:`detector_cosines` for an array of centres: one row of cosines each."""
+    full = float(full_angle_deg)
+    if not 0.0 < full <= 180.0:
+        raise ValueError(f"the full angle of a detector is in (0, 180] degrees, not {full_angle_deg}")
+    edge = np.cos(np.radians(full / 2.0))
+    x, w = np.polynomial.legendre.leggauss(_DETECTOR_NODES_POLAR)
+    polar = 0.5 * (1.0 - edge) * x + 0.5 * (1.0 + edge)
+    azimuth = np.pi * (np.arange(_DETECTOR_NODES_AZIMUTH) + 0.5) / _DETECTOR_NODES_AZIMUTH
+    across = np.sqrt(np.maximum(1.0 - centres ** 2, 0.0))
+    cosines = (polar[None, :, None] * centres[:, None, None]
+               + np.sqrt(1.0 - polar ** 2)[None, :, None] * across[:, None, None]
+               * np.cos(azimuth)[None, None, :])
+    weights = np.repeat(w / (2.0 * _DETECTOR_NODES_AZIMUTH), _DETECTOR_NODES_AZIMUTH)
+    return np.clip(cosines, -1.0, 1.0).reshape(len(centres), -1), weights
+
+
+def detector_average(
+    mu: Sequence[float], values: Sequence[float], full_angle_deg: Optional[float],
+    *, frame: Frame = "lab", alpha: float = 0.0,
+) -> np.ndarray:
+    r"""An angular curve as a round detector centred on each of its angles reads it.
+
+    Parameters
+    ----------
+    mu : sequence of float
+        Cosines in ``frame``, ascending.
+    values : sequence of float
+        A density per solid angle (or per unit cosine) at ``mu``. In the laboratory
+        it is read lin-lin in the cosine and held at the ends.
+    full_angle_deg : float or None
+        Full angle of the detector in degrees, as in :func:`detector_cosines`.
+        None or 0 is a point detector, which returns ``values`` unchanged.
+    frame : {"lab", "cm"}
+        The frame of the curve. The detector is always in the laboratory: a
+        centre-of-mass curve is taken there, averaged, and brought back.
+    alpha : float
+        Mass ratio from :func:`frame_alpha`, needed for ``"cm"`` (elastic only).
+
+    Returns
+    -------
+    numpy.ndarray
+        The averaged curve at ``mu``, in ``frame``.
+
+    Raises
+    ------
+    ValueError
+        As :func:`detector_cosines`, or for ``"cm"`` unless ``0 < alpha < 1``.
+    """
+    mu = np.asarray(mu, dtype=float)
+    y = np.asarray(values, dtype=float)
+    if not full_angle_deg:
+        return y
+    if frame == "cm":
+        _require_single_branch(alpha)
+        mu_lab, lab = transform_angular_curve(mu, y, alpha, "cm2lab")
+        return detector_average(mu_lab, lab, full_angle_deg) / jacobian_cm_to_lab(mu, alpha)
+    cosines, weights = _detector_caps(mu, full_angle_deg)
+    return np.interp(cosines, mu, y) @ weights
+
+
 def differential_xs_vs_energy(
     *,
     energies_ev: Sequence[float],
@@ -1646,6 +1745,7 @@ def differential_xs_vs_energy(
     max_order: Optional[int] = None,
     pdf_at_energies: Optional[Callable[[float, np.ndarray], np.ndarray]] = None,
     xs_interpolation: Optional[Sequence[Tuple[int, int]]] = None,
+    detector_full_angle_deg: Optional[float] = None,
 ) -> dict:
     r""":math:`d\sigma/d\Omega` at a **fixed angle**, against incident energy.
 
@@ -1708,6 +1808,11 @@ def differential_xs_vs_energy(
         The sigma table's ``(NBT, INT)`` pairs. None is one lin-lin region,
         which is what a PENDF or an ACE file states; pass an evaluation's MF3
         regions to read it under its own laws. A fold reads the table linearly.
+    detector_full_angle_deg : float, optional
+        Average over a round detector centred on ``mu``, of this full angle in the
+        laboratory (:func:`detector_cosines`), on top of any reading of the energy.
+        None or 0 is a point detector. ``mu_native`` and ``jacobian`` in the result
+        stay those of the centre.
 
     Returns
     -------
@@ -1725,8 +1830,9 @@ def differential_xs_vs_energy(
     ------
     ValueError
         If ``energies_ev`` is empty, ``pdf_at_energies`` returns a different
-        number of values from the energies, or a coefficient row does not have
-        one value per grid energy.
+        number of values from the energies, a coefficient row does not have
+        one value per grid energy, or a detector is given with a centre-of-mass
+        frame and no ``alpha``.
     """
     grid = np.asarray(energies_ev, dtype=float)
     if grid.size == 0:
@@ -1747,6 +1853,11 @@ def differential_xs_vs_energy(
             mu_native = float(cos_lab_from_cos_cm(mu, alpha))
             jacobian = 1.0 / float(jacobian_cm_to_lab(float(mu), alpha))
 
+    mu_nodes, mu_weights = np.array([mu_native]), np.array([1.0])
+    if detector_full_angle_deg:
+        mu_nodes, mu_weights = _detector_native_nodes(
+            float(mu), detector_full_angle_deg, mu_frame, native_frame, alpha)
+
     # 2. Output grid, clipped to where MF4 actually has data.
     if query_energies_ev is None:
         out_e = grid.copy()
@@ -1759,12 +1870,16 @@ def differential_xs_vs_energy(
         if pdf_at_energies is not None:
             # The section holds the distribution; ask it, and never build the
             # expansion at all.
-            values = np.asarray(pdf_at_energies(mu_native, energies), dtype=float).ravel()
-            if values.size != energies.size:
-                raise ValueError(
-                    f"pdf_at_energies returned {values.size} values for {energies.size} energies"
-                )
-            return values
+            total = None
+            for node, weight in zip(mu_nodes, mu_weights):
+                values = np.asarray(pdf_at_energies(float(node), energies), dtype=float).ravel()
+                if values.size != energies.size:
+                    raise ValueError(
+                        f"pdf_at_energies returned {values.size} values for {energies.size} energies"
+                    )
+                values = values if weight == 1.0 else weight * values
+                total = values if total is None else total + values
+            return total
         if on_grid:
             return pdf_on_grid()
         if linear_in_y:
@@ -1782,7 +1897,7 @@ def differential_xs_vs_energy(
 
     def legendre_sum(coeffs: np.ndarray) -> np.ndarray:
         # One Legendre basis, reused across the sweep.
-        basis = legendre_basis(np.array([mu_native]), coeffs.shape[0])[:, 0]
+        basis = legendre_basis(mu_nodes, coeffs.shape[0]) @ mu_weights
         orders = np.arange(1, coeffs.shape[0] + 1)
         return 0.5 * basis[0] + 0.5 * ((2 * orders + 1) * basis[1:]) @ coeffs
 
@@ -1855,6 +1970,27 @@ def differential_xs_vs_energy(
         "y_unit": y_unit,
         "xs_mode": xs_mode,
     }
+
+
+def _require_single_branch(alpha):
+    """Two centre-of-mass angles share each laboratory one when the target is no heavier than the neutron."""
+    if not 0 < alpha < 1:
+        raise ValueError("a detector is an angle in the laboratory: leaving the centre of mass needs "
+                         f"alpha between 0 and 1, got {alpha}")
+
+
+def _detector_native_nodes(mu, full_angle_deg, mu_frame, native_frame, alpha):
+    """Cosines in ``native_frame`` and weights, relative to the Jacobian at the centre."""
+    if "cm" in (mu_frame, native_frame):
+        _require_single_branch(alpha)
+    centre = float(cos_lab_from_cos_cm(mu, alpha)) if mu_frame == "cm" else mu
+    cosines, weights = detector_cosines(centre, full_angle_deg)
+    if native_frame == "lab":
+        return cosines, weights
+    native = np.asarray(cos_cm_from_cos_lab(cosines, alpha), dtype=float)
+    jacobian = np.asarray(jacobian_cm_to_lab(native, alpha), dtype=float)
+    centre_cm = mu if mu_frame == "cm" else float(cos_cm_from_cos_lab(mu, alpha))
+    return native, weights * jacobian / float(jacobian_cm_to_lab(centre_cm, alpha))
 
 
 def _sigma_weighted_average_at_mu(

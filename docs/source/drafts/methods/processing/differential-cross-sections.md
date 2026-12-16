@@ -91,6 +91,20 @@ $a_\ell^\text{eff} = \langle\sigma a_\ell\rangle / \langle\sigma\rangle$
 (`resolve_coefficients(mode="folded")`) is a different quantity, equal to it only where
 $\sigma$ is flat across the window.
 
+**6. A detector of finite size.** A round face that subtends a full angle $\Delta$ at the
+sample accepts every laboratory direction within $\Delta/2$ of its centre, and reads
+
+$$
+\left\langle\frac{d\sigma}{d\Omega}\right\rangle(\mu_0) =
+\frac{1}{\Omega_\Delta}\int_{\Omega_\Delta}\frac{d\sigma}{d\Omega}(\mu)\,d\Omega ,
+$$ (eq-differential-cross-sections-detector)
+
+on top of any of the readings of the energy ({py:func}`kika.endf.dcs.detector_cosines`:
+Gauss-Legendre in the cosine from the axis of the face, midpoints in azimuth). The angle is
+the full one, twice the $\pm$ value, and the sample is a point;
+{py:class}`kika.nuclear_data.forward.CircularDetector` adds a beam spot. On Fe-56 (JEFF-4.0)
+at 8 MeV, 10° fills the minimum at 62° by 19 %.
+
 ## Conventions and choices
 
 - **Energies in eV, $d\sigma/d\Omega$ in b/sr**; a name ending in `_mev` is in MeV.
