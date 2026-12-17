@@ -283,7 +283,8 @@ def _headAsMF2Differs(suite, energyRange) -> Dict[str, float]:
     stated = {"el": energyRange.el, "eh": energyRange.eh,
               "ap": getattr(getattr(body, "control", None), "c2", None)}
     if energyRange.lru == 1:
-        own = getattr(body, "counts", None) or getattr(body, "parameters", None)
+        own = (getattr(body, "counts", None) or getattr(body, "parameters", None)
+               or next(iter(getattr(body, "l_blocks", None) or ()), None))
         stated["awri"] = getattr(own, "c1", None)
     return {name: float(value) for name, value in stated.items()
             if value and float(value) != float(regions[0].get(name) or 0.0)}

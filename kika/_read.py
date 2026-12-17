@@ -530,6 +530,21 @@ def _readAce(path):
     return suite
 
 
+def _noteUnreadSections(lines, endf, report) -> None:
+    """Report each section on the tape whose parser refused it; until here it is only logged."""
+    onTape = {line[70:75] for line in lines if line[72:75].strip() not in ("", "0")}
+    for key in sorted(onTape):
+        if not (key[:2].strip().isdigit() and key[2:].strip().isdigit()):
+            continue
+        mf, mt = int(key[:2]), int(key[2:])
+        parsed = getattr(endf, "mf", {}).get(mf)
+        said = f"MF{mf}/MT{mt} is on the tape and could not be read"
+        if parsed is None or mt in parsed.mt or any(said in loss for loss in report.losses):
+            continue
+        why = (getattr(parsed, "parse_errors", None) or {}).get(mt)
+        report.lost(f"{said}{f' ({why})' if why else ''}; nothing in this suite reflects it")
+
+
 def _noteUnparsedMFs(path, endf, report) -> None:
     """Record MFs the *tape* carries that no parser touched.
 
@@ -543,10 +558,12 @@ def _noteUnparsedMFs(path, endf, report) -> None:
     try:
         from kika.endf.parsers.parse_endf import _scan_available_mf
         with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            onTape = set(_scan_available_mf(handle.readlines()))
+            lines = handle.readlines()
+        onTape = set(_scan_available_mf(lines))
     except Exception as exc:                                  # noqa: BLE001
         report.warn(f"could not rescan {path} for unparsed MF sections: {exc}")
         return
+    _noteUnreadSections(lines, endf, report)
     for mf in sorted(onTape - set(getattr(endf, "mf", {}))):
         # MF2 and MF3 have parsers whatever else is on the tape, so an unread
         # MF is never one that states a cross section kika reconstructs.

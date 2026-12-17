@@ -2028,7 +2028,19 @@ def _qualifyReactionSuiteLinks(root: ET.Element, externalFiles) -> None:
             element.attrib["href"] = f"${REACTIONS_LABEL}#{href}"
 
 
+def _statesNoInterval(form) -> bool:
+    """Whether *form* is a matrix over a single energy (Ni-59 JEFF-4.0 MT17's LB=8)."""
+    if isinstance(form, Mixed):
+        return all(_statesNoInterval(component) for component in form.components)
+    matrix = getattr(form, "matrix", None)
+    matrix = getattr(matrix, "matrix", matrix)
+    return matrix is not None and np.size(matrix) == 0
+
+
 def _covarianceSection(parent: ET.Element, section, report) -> None:
+    if _statesNoInterval(section.form):
+        report.lost(f"section {section.label!r} covers no energy interval; it is not written")
+        return
     element = ET.SubElement(parent, "covarianceSection")
     _set(element, label=section.label, crossTerm=_boolean(section.crossTerm))
     _dataLink(element, "rowData", section.rowData)
@@ -2148,6 +2160,10 @@ def _covarianceForm(parent: ET.Element, form, report, where: str) -> None:
         element = ET.SubElement(parent, "mixed")
         _set(element, label=_formLabel(form, report, where))
         for component in form.components:
+            if _statesNoInterval(component):
+                report.lost(f"{where}: a {type(component).__name__} over the single energy the "
+                            f"evaluation gives covers no interval; it is not written")
+                continue
             _covarianceForm(element, component, report, where)
     elif isinstance(form, Sum):
         element = ET.SubElement(parent, "sum")

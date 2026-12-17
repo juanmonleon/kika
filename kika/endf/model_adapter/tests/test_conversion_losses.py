@@ -12,7 +12,9 @@ from kika._nuclear_data import nuclear_data
 from kika.endf import read_endf
 from kika.endf.model_adapter.angular import _mixedParts, toEndfTab2
 from kika.endf.model_adapter.derive.products import angularHeader
-from kika.nuclear_data.model import AngularTwoBody, Legendre, Regions2d, XYs1d, XYs2d
+from kika._read import _noteUnreadSections
+from kika.nuclear_data.model import (AngularTwoBody, ConversionReport, Legendre, Regions2d, XYs1d,
+                                     XYs2d)
 
 
 
@@ -173,7 +175,8 @@ def test_mf32_with_rounded_parameters_crosses_gnds(name, tmp_path):
 
 @pytest.mark.parametrize("library, name", [
     ("jeff40", "n_71-Lu-175g.jeff"), ("jeff40", "n_45-Rh-103g.jeff"), ("jeff40", "n_29-Cu-063g.jeff"),
-    ("endfb81", "n-090_Th_229.endf"), ("endfb81", "n-078_Pt_192.endf")])
+    ("endfb81", "n-090_Th_229.endf"), ("endfb81", "n-078_Pt_192.endf"),
+    ("jendl5", "n_095-Am-241.dat")])
 def test_an_mf32_head_is_its_own_where_it_is_not_mf2s(library, name, tmp_path):
     """LFW, LAD, AP, EL, EH and AWRI: MF32 states other values than MF2 on these tapes."""
     source = _tape(library, name)
@@ -183,9 +186,24 @@ def test_an_mf32_head_is_its_own_where_it_is_not_mf2s(library, name, tmp_path):
         isotope = read_endf(str(path), mf_numbers=[32]).mf[32].mt[151].isotopes[0]
         ranges = []
         for r in isotope.energy_ranges:
-            own = getattr(r.body, "counts", None) or getattr(r.body, "parameters", None)
+            own = (getattr(r.body, "counts", None) or getattr(r.body, "parameters", None)
+                   or next(iter(getattr(r.body, "l_blocks", None) or ()), None))
             control = r.body.control
             ranges.append((r.el, r.eh, r.lrf, control.c2, control.l1, getattr(own, "c1", None)))
         return isotope.lfw, ranges
 
     assert heads(out) == heads(source)
+
+
+def test_a_section_the_parser_refuses_is_in_the_report():
+    """JEFF-4.0 Ni-59 MF33/MT42 is an LB=5 of one energy: it was only logged."""
+    source = Path(__file__).resolve().parents[2] / "tests" / "data" / "micro_nb93_b81_mf40.endf"
+    lines = source.read_text().splitlines(True)
+    endf, report = read_endf(str(source)), ConversionReport()
+    _noteUnreadSections(lines, endf, report)
+    assert not report.losses
+    del endf.mf[40].mt[4]
+    endf.mf[40].parse_errors[4] = "ValueError: why"
+    _noteUnreadSections(lines, endf, report)
+    assert [loss[:65] for loss in report.losses] == [
+        "MF40/MT4 is on the tape and could not be read (ValueError: why); "]
