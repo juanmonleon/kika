@@ -1426,6 +1426,11 @@ def decodeCovarianceSuite(endf, report: Optional[ConversionReport] = None,
         for mt in sorted(getattr(mf33, "mt", {})):
             if mt in retained:
                 continue  # represented by the companion lump's summands, not a member matrix
+            if reactionSuite is not None and reactionSuite.findReactionByENDF_MT(mt) is None and not any(
+                    loss.startswith(f"MF33/MT{mt}:") for loss in report.losses):
+                report.warn(f"MF33/MT{mt}: the evaluation gives no cross section for MT{mt}, so "
+                            f"this covariance is about a reaction it does not state; the GNDS "
+                            f"file names that reaction, and holds no reaction by that name")
             sections, report = decodeMF33MT(mf33.mt[mt], report)
             suite.covarianceSections.extend(sections)
 
