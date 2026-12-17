@@ -443,6 +443,7 @@ def _writeLoweredPair(suite, path, format, report, writeReactionSuite,
         report.warn(
             f"the covariances were written as a separate document, "
             f"{covariancePath.name}, which §25.1.1 requires; the evaluation's "
-            f"externalFile entry and its SHA-1 were rewritten to match it"
+            f"externalFile entry and its SHA-1 were rewritten to match it",
+            routine=True,
         )
     return report

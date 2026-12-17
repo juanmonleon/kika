@@ -33,6 +33,7 @@ _LAZY = {
     'sniff_format': '_read',
     'identify': '_identify',
     'write': '_write',
+    'convert': '_convert',
     'process': '_process',
     'check': '_check',
     'native_status': '_native',
@@ -82,7 +83,7 @@ def __dir__():
 
 
 __all__ = [
-    'read', 'write', 'process', 'check', 'sniff_format', 'identify',
+    'read', 'write', 'convert', 'process', 'check', 'sniff_format', 'identify',
     'native_status', 'NativeExtensionWarning',
     'read_mctal', 'read_meshtal',
     'read_mcnp', 'generate_pert_cards', 'generate_PERTcards', 'perturb_material', 'perturb_materials',

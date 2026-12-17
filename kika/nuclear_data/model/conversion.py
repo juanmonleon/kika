@@ -48,6 +48,10 @@ class ConversionReport:
         unsupported node declared with ``unaffectedScopes``, naming the consumers
         for which that entry is irrelevant. ``kind`` is ``"losses"``,
         ``"approximations"`` or ``"unsupported"``.
+    routine : list of str
+        The entries, of any kind, recorded with ``routine=True``: how the target
+        format records something, not what happened to the data. Each one is also in
+        its kind's list.
     """
 
     warnings: List[str] = field(default_factory=list)
@@ -55,18 +59,22 @@ class ConversionReport:
     approximations: List[str] = field(default_factory=list)
     unsupported: List[str] = field(default_factory=list)
     scopeExclusions: List[dict] = field(default_factory=list)
+    routine: List[str] = field(default_factory=list)
 
-    def warn(self, message: str) -> None:
+    def warn(self, message: str, *, routine: bool = False) -> None:
         """Record a warning (something odd, nothing lost).
 
         Parameters
         ----------
         message
             What looked odd.
+        routine
+            The entry is about how the format records something, not about the data.
         """
         self.warnings.append(message)
+        self._routine(message, routine)
 
-    def lost(self, message: str, *, unaffectedScopes=()) -> None:
+    def lost(self, message: str, *, unaffectedScopes=(), routine: bool = False) -> None:
         """Record data of the source that is missing from the result.
 
         Parameters
@@ -76,11 +84,14 @@ class ConversionReport:
         unaffectedScopes
             Names of the consumers for which this loss is irrelevant. Empty means
             it counts against every scope in :meth:`isCleanFor`.
+        routine
+            As in :meth:`warn`.
         """
         self.losses.append(message)
         self._exclude('losses', message, unaffectedScopes)
+        self._routine(message, routine)
 
-    def approximated(self, message: str, *, unaffectedScopes=()) -> None:
+    def approximated(self, message: str, *, unaffectedScopes=(), routine: bool = False) -> None:
         """Record data that is in the result but changed on the way.
 
         Parameters
@@ -89,9 +100,16 @@ class ConversionReport:
             What was approximated.
         unaffectedScopes
             As in :meth:`lost`.
+        routine
+            As in :meth:`warn`.
         """
         self.approximations.append(message)
         self._exclude('approximations', message, unaffectedScopes)
+        self._routine(message, routine)
+
+    def _routine(self, message: str, routine: bool) -> None:
+        if routine and message not in self.routine:
+            self.routine.append(message)
 
     def _exclude(self, kind: str, message: str, scopes) -> None:
         if scopes:
@@ -126,6 +144,7 @@ class ConversionReport:
         self.approximations.extend(other.approximations)
         self.unsupported.extend(other.unsupported)
         self.scopeExclusions.extend(other.scopeExclusions)
+        self.routine.extend(m for m in other.routine if m not in self.routine)
 
     def isCleanFor(self, scope: str) -> bool:
         """Whether every issue is absent or explicitly irrelevant to ``scope``.

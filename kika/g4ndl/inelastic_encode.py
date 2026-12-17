@@ -1100,7 +1100,8 @@ def _derivedSums(suite, report: ConversionReport):
     derived = copy.deepcopy(suite)
     rebuildInelasticSums(derived, create=bool(missing), only=set(rebuild) | set(missing))
     for name in missing:
-        report.warn(f"{name}: not in the suite; made from its parts, as G4NDL needs it")
+        report.warn(f"{name}: not in the suite; made from its parts, as G4NDL needs it",
+                    routine=True)
     return derived
 
 

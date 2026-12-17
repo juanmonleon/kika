@@ -111,7 +111,7 @@ def writePoPs(root: ET.Element, pops, report: ConversionReport) -> ET.Element:
             _decayData(node, particle.decayData)
 
     if len(pops) and _POPS_NOTE not in report.warnings:
-        report.warn(_POPS_NOTE)
+        report.warn(_POPS_NOTE, routine=True)
     return container
 
 

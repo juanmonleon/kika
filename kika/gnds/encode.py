@@ -619,7 +619,8 @@ def _openSteps(element: ET.Element, container: ET.Element, steps: List[int],
         value = float(children[position].get("outerDomainValue"))
         low = children[position - 1] if value else children[position]
         low.set("outerDomainValue", _number(_justBelow(value)))
-    report.approximated(f"{where}: a step in the energy is opened by one unit in the eleventh digit")
+    report.approximated(f"{where}: a step in the energy is opened by one unit in the eleventh digit",
+                        routine=True)
     return element
 
 
@@ -947,7 +948,7 @@ class _SuiteWriter:
         if self._productsFromTheMT:
             self.report.warn(f"MT{sorted(set(self._productsFromTheMT))}: the particles and the "
                              f"residual the MT defines are named, with no distribution "
-                             f"(unspecified): the evaluation gives none")
+                             f"(unspecified): the evaluation gives none", routine=True)
 
     # -- reactions ---------------------------------------------------------
 
@@ -1010,7 +1011,7 @@ class _SuiteWriter:
             self._backgroundDeclared = True
             self.report.warn("cross sections the resonances add to are written as "
                              "resonancesWithBackground over the MF3 background, as FUDGE writes "
-                             "them; the model keeps MF3 as a table")
+                             "them; the model keeps MF3 as a table", routine=True)
         return form
 
     def resonancesWithBackground(self, parent: ET.Element, form, label: str,
@@ -1044,7 +1045,7 @@ class _SuiteWriter:
             if genre is not None:
                 self.report.warn(
                     f"{where}: the model states no outputChannel genre; written "
-                    f"{genre!r}, FUDGE's rule for MT{mt}")
+                    f"{genre!r}, FUDGE's rule for MT{mt}", routine=True)
         _set(element, genre=genre, process=channel.process)
         self.Q(element, channel.Q, where, unstated=0.0 if parent.tag == "orphanProduct" else None)
         products = ET.SubElement(element, "products")
@@ -1098,7 +1099,8 @@ class _SuiteWriter:
                 distribution.remove(child)
             _recoilNode(distribution, label, href)
             self.report.warn(f"{where}: the residual's unspecified distribution is "
-                             f"written as the ejectile's recoil, as FUDGE writes it")
+                             f"written as the ejectile's recoil, as FUDGE writes it",
+                             routine=True)
             return
         pid = _residualPid(self.suite, mt, ejectile)
         if pid is None:
@@ -1111,7 +1113,7 @@ class _SuiteWriter:
         _constantMultiplicity(element, 1, *domain)
         _recoilNode(ET.SubElement(element, "distribution"), label, href)
         self.report.warn(f"{where}: the residual's recoil is written as a product, "
-                         f"as FUDGE writes it; the model has none")
+                         f"as FUDGE writes it; the model has none", routine=True)
 
     def unstatedProducts(self, products: ET.Element, mt: int, domain, label: str) -> None:
         """The particles the MT emits and their residual, which ENDF leaves to the MT when
@@ -1314,7 +1316,7 @@ class _SuiteWriter:
             _set(ET.SubElement(axes, "axis"), index="0", label="multiplicity", unit="")
             self.report.warn(
                 f"{where}: no multiplicity in the model; written {count}, the "
-                f"number MT{mt} emits")
+                f"number MT{mt} emits", routine=True)
             return
         forms = () if product.distribution is None else list(product.distribution.items())
         if forms and all(isinstance(form, Unspecified) for _, form in forms):
@@ -1907,7 +1909,7 @@ def writeReactionSuite(suite, format: Optional[str] = None,
         report.approximated(
             f"{dropped} table point(s) at a step on the edge of their domain were "
             f"dropped, as FUDGE does: GNDS holds no point beyond the domain, and "
-            f"the function on the domain is unchanged")
+            f"the function on the domain is unchanged", routine=True)
     return ET.ElementTree(root), report
 
 

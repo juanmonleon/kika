@@ -212,9 +212,12 @@ def test_a_section_the_parser_refuses_is_in_the_report():
 @pytest.mark.parametrize("library, name, orphans", [
     ("jeff40", "n_17-Cl-035g.jeff", {11, 17, 24, 33, 34, 41, 42, 45, 106, 115, 116, 117}),
     ("jeff40", "n_17-Cl-037g.jeff", {11, 24, 25, 33, 34, 41, 42, 45, 106, 112, 115, 116, 117}),
+    ("jeff40", "n_24-Cr-050g.jeff", {22}),
+    ("jeff40", "n_94-Pu-238g.jeff", {103, 107}),
     ("endfb81", "n-026_Fe_056.endf", set())])
 def test_a_covariance_of_a_reaction_the_tape_lacks_is_said(library, name, orphans):
-    """JEFF-4.0 Cl-35 and Cl-37 give MF33 for MTs with no MF3; Fe-56's MT103 is a sum kika builds."""
+    """MF33 about MTs with no MF3: as sections (Cl-35, Cl-37), a production only (Cr-50 MT22),
+    or only as the other reaction of a block (Pu-238); Fe-56's MT103 is a sum kika builds."""
     report = kika.read(_tape(library, name)).report
     said = {int(m.split(":")[0][7:]) for m in report.warnings + report.losses
             if m.startswith("MF33/MT") and ("reaction it does not state" in m or "no MF3 for it" in m)}

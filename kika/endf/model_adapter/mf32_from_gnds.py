@@ -522,7 +522,7 @@ def encodeMF32FromGnds(suite, mat: Optional[int], report: ConversionReport):
     section = parse_mf32_mt151(lines, 151)
     section._mat = mat
     report.approximated("MF32/MT151 is written from the GNDS parameter covariance as FUDGE's "
-                        "toENDF6 writes it")
+                        "toENDF6 writes it", routine=True)
     return section, report
 
 

@@ -281,7 +281,8 @@ def _withoutEmptyFission(formalism, groups, report):
         pruned.append(group)
     report.warn(
         f"RMatrix: {sorted(empty)} carry no non-zero width in any resonance and "
-        f"are not written, as FUDGE does not write them"
+        f"are not written, as FUDGE does not write them",
+        routine=True,
     )
     return [r for r in formalism.resonanceReactions if r.label not in empty], pruned
 

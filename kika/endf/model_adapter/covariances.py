@@ -778,9 +778,32 @@ def encodeMF34MT(source, mt: int, mat: Optional[int] = None,
     report.approximated(
         f"MF34/MT{mt}: written through kika/cov, so NI>1 sub-subsections are "
         f"collapsed to one LB=5/LB=6 record on the stored grid. The numbers are "
-        f"preserved; the file's original per-record split is not."
+        f"preserved; the file's original per-record split is not.",
+        routine=True,
     )
     return section, report
+
+
+def _warnCovariancesOfUnstatedReactions(mf33, reactionSuite, retained, report) -> None:
+    """MTs a covariance block is about, as section or as MT1 of this material, with no cross section."""
+    stated = {int(r.ENDF_MT) for container in (reactionSuite.reactions, reactionSuite.sums,
+                                               reactionSuite.fissionComponents,
+                                               reactionSuite.incompleteReactions)
+              for r in container if r.ENDF_MT is not None}
+    own = None
+    named = set()
+    for mt, section in getattr(mf33, "mt", {}).items():
+        if mt in retained:
+            continue
+        own = int(getattr(section, "_mat", 0) or 0)
+        named.add(int(mt))
+        named.update(int(sub.mt1) for sub in (getattr(section, "subsections", None) or ())
+                     if int(getattr(sub, "mat1", 0) or 0) in (0, own))
+    for mt in sorted(named - stated - set(retained)):
+        if not any(loss.startswith(f"MF33/MT{mt}:") for loss in report.losses):
+            report.warn(f"MF33/MT{mt}: the evaluation gives no cross section for MT{mt}, so the "
+                        f"covariances with it are about a reaction it does not state; the GNDS "
+                        f"file names that reaction, and holds no reaction by that name")
 
 
 def _faithful(sections) -> bool:
@@ -1423,14 +1446,11 @@ def decodeCovarianceSuite(endf, report: Optional[ConversionReport] = None,
             from .mf33_structure import attachCovarianceSums, attachLumps
             retained = attachLumps(endf, reactionSuite, report)
             attachCovarianceSums(endf, reactionSuite, report)
+        if reactionSuite is not None:
+            _warnCovariancesOfUnstatedReactions(mf33, reactionSuite, retained, report)
         for mt in sorted(getattr(mf33, "mt", {})):
             if mt in retained:
                 continue  # represented by the companion lump's summands, not a member matrix
-            if reactionSuite is not None and reactionSuite.findReactionByENDF_MT(mt) is None and not any(
-                    loss.startswith(f"MF33/MT{mt}:") for loss in report.losses):
-                report.warn(f"MF33/MT{mt}: the evaluation gives no cross section for MT{mt}, so "
-                            f"this covariance is about a reaction it does not state; the GNDS "
-                            f"file names that reaction, and holds no reaction by that name")
             sections, report = decodeMF33MT(mf33.mt[mt], report)
             suite.covarianceSections.extend(sections)
 

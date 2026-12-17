@@ -736,7 +736,7 @@ class _ResonanceReader:
             self.report.warn(
                 f"{here}: no calculateChannelRadius; GNDS before 2.2 did not "
                 f"store it for the URR, and it is read as true (NAPS=0) as "
-                f"FUDGE reads it")
+                f"FUDGE reads it", routine=True)
         policy = RadiusPolicy(
             channelMode="mass" if stated is None or _isTrue(element, "calculateChannelRadius") else "phase",
             phaseRadius=table)
