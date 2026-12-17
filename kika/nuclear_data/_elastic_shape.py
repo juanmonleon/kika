@@ -13,12 +13,15 @@ and are applied in proportion to the evaluation's own :math:`f_0(\mu, E)`:
 node's hat, so inside a resonance region the correction keeps the fluctuations of
 :math:`f_0`, and where :math:`f_0` is smooth it is the plain sum
 :math:`f_0 + \delta f`.  :math:`\varphi > 0` keeps f positive and :math:`Z(E)` keeps
-it normalised.  Where the cut of its series at order 64 takes f below zero, an
-isotropic part below 1e-3 restores it; a larger cut is an error.
+it normalised.  A Legendre series cut at order 64 can still dip below zero; from the
+record before the first that does, every record is written as a table of f, as an
+ENDF LTT=3 section is (Legendre below, tables above).
 """
 from __future__ import annotations
 
-from typing import List
+import copy
+import dataclasses
+from typing import List, Optional
 
 import numpy as np
 from numpy.polynomial.legendre import leggauss, legvander
@@ -32,9 +35,8 @@ LIMIT = 0.2
 #: Highest order ENDF MF4 can state.
 MAX_LEGENDRE = 64
 _TRIM = 1e-9
-#: Largest isotropic part that undoes the cut at MAX_LEGENDRE, the size of the error the cut itself makes.
-_CUT = 1e-3
 _N_QUADRATURE = 200
+_TABLE_START = 2 * MAX_LEGENDRE + 1
 
 
 def factor(u: np.ndarray, limit: float):
@@ -84,7 +86,7 @@ class AngularShape:
                                        if isinstance(f, Legendre) else np.zeros(n) for f in self.records])
         self._tables = np.array([not isinstance(f, Legendre) for f in self.records])
         self.weights = self._average_weights(view, hats)
-        self.cut: List[tuple] = []
+        self.switch: Optional[tuple] = None
 
     def _average_weights(self, view, hats) -> np.ndarray:
         """``(n_nodes, n_records)``, rows summing to 1: the average over each node's hat."""
@@ -147,21 +149,52 @@ class AngularShape:
         phi, slope = factor(delta / reference, self.limit)
         return f0[self.active], phi, slope, reference
 
+    def _pointwise(self, y):
+        """``f(r, q)``: record *r*'s corrected f at cosines *q*, not normalised."""
+        n = self._coefficients.shape[1]
+        legendre, tables = np.flatnonzero(~self._tables), np.flatnonzero(self._tables)
+        node_coefficients = self.weights[:, legendre] @ self._coefficients[legendre]
+        place = {int(r): k for k, r in enumerate(self.active)}
+
+        def f(r, q):
+            q = np.atleast_1d(np.asarray(q, float))
+            p = legvander(q, n - 1) * (2 * np.arange(n) + 1) / 2.0
+            f0 = self.records[r].evaluate(q) if self._tables[r] else self._coefficients[r] @ p.T
+            if r not in place:
+                return np.asarray(f0, float)
+            node = node_coefficients @ p.T
+            if tables.size:
+                node = node + self.weights[:, tables] @ np.array([self.records[t].evaluate(q) for t in tables])
+            delta = self.hats[r] @ y.T @ _series(q, self.max_order).T
+            return f0 * factor(delta / (self.between[r] @ node), self.limit)[0]
+
+        return f
+
+    def _table(self, rec, mu, f, tolerance: float):
+        """*f* tabulated lin-lin in the cosine from the nodes *mu* and normalised."""
+        from kika.algebra import integral, refine
+        from kika.nuclear_data.model.functions import XYs1d
+
+        res = refine(mu, f(mu), lambda q, owner: f(q),
+                     lambda act, ch: np.abs(act - ch) / (tolerance * np.abs(act) + 1e-12))
+        norm = float(integral(res.x, res.y, np.full(res.x.size - 1, 2)))
+        return XYs1d(res.x, res.y / norm, axes=rec.axes if not isinstance(rec, Legendre) else None,
+                     label=rec.label, outerDomainValue=rec.outerDomainValue)
+
     def corrected(self, y, table_tolerance: float, points: int):
         """``(records, problems, inherited)`` for the parameters *y*, ``(max_order, n_nodes)``.
 
         *problems* are ``(E, min f)`` the correction made negative; *inherited*,
-        ``(E, min f before, min f after)`` the evaluation already had negative.  ``cut``
-        keeps the ``(E, isotropic part)`` added where the cut of the series needed one.
+        ``(E, min f before, min f after)`` the evaluation already had negative.  When a
+        series cut at order 64 dips below zero, ``switch`` is ``(first, tables)``: the
+        record from which the distribution is written as *tables* (record index → table).
         """
-        from kika.algebra import integral, refine
-        from kika.nuclear_data.model.functions import XYs1d
-
         mu, w = leggauss(_N_QUADRATURE)
         f0, phi, _, _ = self._factor(y, mu)
         f = f0 * phi
         a = (f * w) @ legvander(mu, MAX_LEGENDRE) / (f @ w)[:, None]
-        records, self.cut = list(self.records), []
+        records, self.switch = list(self.records), None
+        pointwise = self._pointwise(y)
         check = np.linspace(-1.0, 1.0, points)
         before = self.values(check)[self.active].min(axis=1)
         after = np.empty(self.active.size)
@@ -169,30 +202,29 @@ class AngularShape:
         for k, r in enumerate(self.active):
             rec = self.records[r]
             if self._tables[r]:
-                def total(q, owner, r=r, k=k):
-                    g0, p, _, _ = self._factor(y, q)
-                    return g0[k] * p[k]
-
-                xs = np.asarray(rec.toEndfRegions()[0], float)
-                res = refine(xs, total(xs, None), total,
-                             lambda act, ch: np.abs(act - ch) / (table_tolerance * np.abs(act) + 1e-12))
-                norm = float(integral(res.x, res.y, np.full(res.x.size - 1, 2)))
-                records[r] = XYs1d(res.x, res.y / norm, axes=rec.axes, label=rec.label,
-                                   outerDomainValue=rec.outerDomainValue)
+                records[r] = self._table(rec, np.asarray(rec.toEndfRegions()[0], float),
+                                         lambda q, r=r: pointwise(r, q), table_tolerance)
                 after[k] = float(np.min(records[r].ys))
                 continue
             size = max(int(np.flatnonzero(np.abs(a[k]) > _TRIM)[-1]) + 1, rec.coefficients.size)
             c = a[k, :size].copy()
             c[0] = 1.0
-            # f is positive, its series cut at MAX_LEGENDRE may not be: an isotropic part the size of the cut restores it
-            low = (c @ series[:size]).min()
-            mix = (1e-9 - low) / (0.5 - low)
-            if before[k] >= 0.0 and 0.0 < mix < _CUT:
-                c[1:] *= 1.0 - mix
-                self.cut.append((float(self.energies[r]), float(mix)))
             records[r] = Legendre(c, axes=rec.axes, label=rec.label,
                                   outerDomainValue=rec.outerDomainValue)
             after[k] = (c @ series[:size]).min()
+        dips = [k for k in range(self.active.size) if before[k] >= 0.0 > after[k]]
+        if dips:
+            if len(self.parts) != 1 or self._tables.any():
+                raise NotImplementedError("a series that dips below zero is switched to tables only in "
+                                          "a distribution that is one Legendre region")
+            start = int(self.active[min(dips)]) - 1
+            mesh = np.linspace(-1.0, 1.0, _TABLE_START)
+            tables = {r: self._table(self.records[r], mesh, lambda q, r=r: pointwise(r, q), table_tolerance)
+                      for r in range(start, len(records))}
+            for k, r in enumerate(self.active):
+                if r >= start:
+                    after[k] = float(np.min(tables[int(r)].ys))
+            self.switch = (start, tables)
         negative = np.flatnonzero(after < 0.0)
         kept = [k for k in negative if before[k] < 0.0 and after[k] >= before[k]]
         energy = self.energies[self.active]
@@ -200,9 +232,27 @@ class AngularShape:
         return records, problems, [(float(energy[k]), float(before[k]), float(after[k])) for k in kept]
 
     def write(self, suite, records) -> None:
-        """Put *records* in *suite*'s elastic distribution, region by region."""
-        for leaf, part in zip(_rc._leaves(_rc._angular_form(suite).angular), self.parts):
-            leaf.function1ds = records[part]
+        """Put *records* in *suite*'s elastic distribution; after a switch, as a Legendre
+        region and a table region that share the switch energy (ENDF LTT=3)."""
+        from kika.nuclear_data.model.functions import Regions2d
+
+        form = _rc._angular_form(suite)
+        if self.switch is None:
+            for leaf, part in zip(_rc._leaves(form.angular), self.parts):
+                leaf.function1ds = records[part]
+            return
+        start, tables = self.switch
+        leaf = _rc._leaves(form.angular)[0]
+        form.angular = Regions2d(function2ds=[
+            dataclasses.replace(leaf, function1ds=records[:start + 1]),
+            dataclasses.replace(leaf, function1ds=[tables[r] for r in sorted(tables)])], axes=leaf.axes)
+        product = suite.reactions[_rc.ELASTIC_MT].outputChannel.products.byPid("n")[0]
+        provenance = getattr(product, "provenance", None)
+        if provenance is not None and getattr(provenance, "headerFields", None) is not None:
+            provenance = copy.deepcopy(provenance)
+            provenance.headerFields["ltt"] = 3
+            provenance.headerFields["nm"] = max(f.coefficients.size for f in records[:start + 1]) - 1
+            product.provenance = provenance
 
     def derivative(self, y, mu) -> np.ndarray:
         """``(n_records, n_mu, max_order)``: :math:`\\partial f/\\partial(\\sum_j y_{lj} g_j)` at *y*."""

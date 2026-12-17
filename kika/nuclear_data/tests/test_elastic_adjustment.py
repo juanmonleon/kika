@@ -361,26 +361,39 @@ def test_a_correction_no_sum_could_take_stays_positive_and_normalised():
     assert min(plain) < -0.02
 
 
-def test_the_cut_of_the_series_at_endf_order_does_not_make_f_negative():
-    shape, _ = _shape(_fluctuating(), NODES, max_order=12)
+def test_a_series_that_dips_below_zero_switches_to_tables_from_there_up():
+    from types import SimpleNamespace as NS
+
+    from kika.nuclear_data.model.distributions import AngularTwoBody
+    from kika.nuclear_data.model.functions import Legendre, Regions2d, XYs1d
+
+    shape, leaf = _shape(_fluctuating(), NODES, max_order=12)
     y = np.zeros((12, NODES.size))
     y[0], y[11] = -0.53, 0.01
     records, problems, _ = shape.corrected(y, 1e-4, 2001)
-    assert not problems
+    assert not problems and shape.switch is not None
+    start, tables = shape.switch
+    assert sorted(tables) == list(range(start, len(records)))
+    check = np.linspace(-1, 1, 2001)
+    assert all(records[r].evaluate(check).min() >= 0 for r in range(start))
     mu, w = np.polynomial.legendre.leggauss(200)
     f0, phi, _, _ = shape._factor(y, mu)
-    norm = ((f0 * phi) @ w)[:, None]
-    exact = f0 * phi / norm
-    series = ((exact * w) @ np.polynomial.legendre.legvander(mu, 64) * (2 * np.arange(65) + 1) / 2
-              @ np.polynomial.legendre.legvander(np.linspace(-1, 1, 2001), 64).T)
-    assert series.min() < -5e-6
-    f0, phi, _, _ = shape._factor(y, np.linspace(-1, 1, 2001))
-    exact_check = f0 * phi / norm
-    cut = np.array([records[r].evaluate(mu) for r in shape.active])
-    low = np.array([records[r].evaluate(np.linspace(-1, 1, 2001)).min() for r in shape.active])
-    assert exact.min() > 0 and low.min() >= 0
-    assert np.abs(cut - exact).max() < 1e-3
-    assert shape.cut and max(mix for _, mix in shape.cut) < 2 * np.abs(series - exact_check).max()
+    exact = f0 * phi / ((f0 * phi) @ w)[:, None]
+    for k, r in enumerate(shape.active):
+        if r >= start:
+            t = tables[int(r)]
+            assert t.ys.min() > 0
+            assert abs(np.trapezoid(t.ys, t.xs) - 1.0) < 1e-12
+            assert np.abs(t.evaluate(mu) - exact[k]).max() < 1e-3 * exact[k].max()
+    form = AngularTwoBody(leaf)
+    product = NS(distribution={"eval": form}, provenance=None)
+    suite = NS(reactions={2: NS(outputChannel=NS(products=NS(byPid=lambda pid: [product])))})
+    shape.write(suite, records)
+    low, high = form.angular.function2ds
+    assert isinstance(form.angular, Regions2d)
+    assert all(isinstance(f, Legendre) for f in low.function1ds)
+    assert all(isinstance(f, XYs1d) for f in high.function1ds)
+    assert low.function1ds[-1].outerDomainValue == high.function1ds[0].outerDomainValue
 
 
 def test_the_derivative_holds_on_the_exponential_side_too():

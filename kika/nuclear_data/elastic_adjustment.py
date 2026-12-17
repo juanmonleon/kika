@@ -1217,10 +1217,10 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
     if inherited:
         notes.append(f"{len(inherited)} records the evaluation already had negative were "
                      "not deepened")
-    if model.shape.cut:
-        energy, part = max(model.shape.cut, key=lambda q: q[1])
-        notes.append(f"{len(model.shape.cut)} records carry an isotropic part that undoes the cut of their "
-                     f"series at order 64 (largest {part:.2g}, at {energy:.6g} eV)")
+    if model.shape.switch is not None:
+        start, tables = model.shape.switch
+        notes.append(f"from {model.shape.energies[start]:.6g} eV the angular distribution is written as "
+                     f"{len(tables)} tables (ENDF LTT=3): above it a series cut at order 64 dips below zero")
     chi2_post = _chi2(d - reduced(read(corrected, x))[0], v)
     return corrected, ElasticAdjustment(
         sigma_nodes=sn, legendre_nodes=ln, max_order=max_order, mean=x,

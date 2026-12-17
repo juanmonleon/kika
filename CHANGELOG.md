@@ -361,9 +361,9 @@
 - `adjust_elastic` keeps the angular distribution positive. The change of the Legendre coefficients is
   applied in proportion to the evaluation's own distribution: the plain sum where the correction is
   small, exponential where the sum would approach zero. A fit can now start in a resonance region
-  where the evaluation nearly vanishes (Pb-208 from 1 MeV). Where the cut of the series at order 64
-  leaves the distribution below zero, an isotropic part of at most 1e-3 restores it and the notes
-  say so. `ElasticAdjustment.shape_limit` states where the correction turns exponential.
+  where the evaluation nearly vanishes (Pb-208 from 1 MeV). Where the series cut at order 64
+  dips below zero, the distribution is written as tables from the record before, with Legendre
+  below, as an ENDF LTT=3 section; the notes give the energy. `ElasticAdjustment.shape_limit` states where the correction turns exponential.
 - `verify_table()` of a broadening result holds the intervals whose left node is below 0.4999 eV
   to the thermal rule the table is built to: their interpolation error counts five times. It
   checked a five times looser bound there before. On twelve evaluations of ENDF/B-VIII.1, JEFF-4.0
