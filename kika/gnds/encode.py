@@ -41,6 +41,7 @@ never written is worse than one with no ``externalFiles`` at all.
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import xml.etree.ElementTree as ET
 from typing import Dict, List, Optional, Tuple
@@ -601,8 +602,12 @@ def _dropRepeatedOuter(container: ET.Element) -> List[int]:
     return steps
 
 
-#: How far, relatively, a step is opened where GNDS readers take no regions.
-_NUDGE = 1.0e-11
+def _justBelow(value: float) -> float:
+    """One unit less in the eleventh digit, where NNDC's files open a step (ENDF holds ten)."""
+    if not value:
+        return 1e-5
+    below = value - 1e-12 * abs(value)
+    return float(f"{value - 10.0 ** (math.floor(math.log10(abs(below))) - 10):.10e}")
 
 
 def _openSteps(element: ET.Element, container: ET.Element, steps: List[int],
@@ -613,8 +618,8 @@ def _openSteps(element: ET.Element, container: ET.Element, steps: List[int],
     for position in reversed(steps):
         value = float(children[position].get("outerDomainValue"))
         low = children[position - 1] if value else children[position]
-        low.set("outerDomainValue", _number(value - _NUDGE * abs(value) if value else 1e-5))
-    report.approximated(f"{where}: a step in the energy is opened by {_NUDGE:g} of it")
+        low.set("outerDomainValue", _number(_justBelow(value)))
+    report.approximated(f"{where}: a step in the energy is opened by one unit in the eleventh digit")
     return element
 
 

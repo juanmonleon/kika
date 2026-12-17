@@ -44,6 +44,14 @@ def test_a_step_becomes_two_regions_that_share_the_outer_value():
     assert not report.warnings
 
 
+@pytest.mark.parametrize("value, below", [
+    (13981.53, 13981.529999), (53815.54, 53815.539999), (183276.1, 183276.09999), (2e7, 19999999.999),
+    (1e6, 999999.99999), (-0.5, -0.50000000001)])
+def test_a_step_is_opened_where_nndcs_files_open_it(value, below):
+    from kika.gnds.encode import _justBelow
+    assert _justBelow(value) == below
+
+
 def test_an_identical_repeat_is_still_dropped_and_not_split():
     axes = energyAxes()
     form = XYs2d(axes=axes, function1ds=[
