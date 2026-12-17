@@ -225,9 +225,9 @@ def _mf6Lcts(nodes) -> Dict[str, int]:
 def _mf32(suite) -> Dict[str, object]:
     """MF32's head fields GNDS's parameter covariance has no place for, by range kind.
 
-    NAPS of each range, NLS of an LCOMP=1 or 2 head, L2 of an LRF=7 particle-pair LIST, the
-    AWRI of each unresolved L block, the HEAD's AWR where it is not MF1's, and where they
-    differ from MF2's the resolved range's EL/EH and a Breit-Wigner resonance's GT."""
+    LFW, NAPS of each range, NLS and LAD of an LCOMP=1 or 2 head, L2 of an LRF=7
+    particle-pair LIST, the AWRI of each unresolved L block, the HEAD's AWR where it is not
+    MF1's, and where they differ from MF2's EL/EH, AP, AWRI and a Breit-Wigner resonance's GT."""
     from kika.endf.classes.mf32.mf32mt151 import (LCOMP1Body, LCOMP2Body, LCOMP2RMLBody,
                                                   UnresolvedBody)
     from kika.endf.parsers.parse_mf32 import parse_mf32_mt151
@@ -244,7 +244,7 @@ def _mf32(suite) -> Dict[str, object]:
     section = parse_mf32_mt151(lines, 151)
     if len(section.isotopes) != 1:
         return {}
-    out: Dict[str, object] = {}
+    out: Dict[str, object] = {"lfw": int(section.isotopes[0].lfw or 0)}
     mf1 = getattr(getattr(suite, "provenance", None), "awr", None)
     if section._awr is not None and mf1 is not None and float(section._awr) != float(mf1):
         out["awr"] = float(section._awr)
@@ -257,8 +257,10 @@ def _mf32(suite) -> Dict[str, object]:
         entry = out[kind] = {"naps": int(energyRange.naps)}
         if isinstance(body, (LCOMP1Body, LCOMP2Body)) and body.control is not None:
             entry["nls"] = int(body.control.n1)
+            entry["lad"] = int(body.control.l1)
         if isinstance(body, LCOMP2RMLBody) and body.particle_pairs is not None:
             entry["pairsL2"] = int(body.particle_pairs.l2)
+        entry.update(_headAsMF2Differs(suite, energyRange))
         if kind == "resolved":
             entry.update(_resolvedAsMF2Differs(suite, energyRange))
         if isinstance(body, UnresolvedBody):
@@ -269,9 +271,27 @@ def _mf32(suite) -> Dict[str, object]:
     return out
 
 
+def _headAsMF2Differs(suite, energyRange) -> Dict[str, float]:
+    """``el``, ``eh``, ``ap`` and ``awri`` where MF32 states other values than MF2, which the
+    GNDS covariance takes them from (JEFF-4.0 Rh-103's unresolved EL, Nb-93's AP)."""
+    provenance = getattr(suite.resonances, "provenance", None)
+    regions = [r for r in (getattr(provenance, "headerFields", None) or {}).get("regions") or ()
+               if r.get("lru") == energyRange.lru]
+    if len(regions) != 1:
+        return {}
+    body = energyRange.body
+    stated = {"el": energyRange.el, "eh": energyRange.eh,
+              "ap": getattr(getattr(body, "control", None), "c2", None)}
+    if energyRange.lru == 1:
+        own = getattr(body, "counts", None) or getattr(body, "parameters", None)
+        stated["awri"] = getattr(own, "c1", None)
+    return {name: float(value) for name, value in stated.items()
+            if value and float(value) != float(regions[0].get(name) or 0.0)}
+
+
 def _resolvedAsMF2Differs(suite, energyRange) -> Dict[str, object]:
-    """``el``/``eh`` and ``gt`` (``[[ER, AJ, GT], ...]``) where MF32 states other values than
-    MF2, which the GNDS covariance takes them from (JEFF-4.0 Tc-98's EH, Ac-227's GT)."""
+    """``gt``, ``[[ER, AJ, GT], ...]``, where MF32 states other values than MF2, which the
+    GNDS covariance takes them from (JEFF-4.0 Ac-227)."""
     from kika.endf.classes.mf32.mf32mt151 import LCOMP0Body, LCOMP1Body, LCOMP2Body
     from kika.nuclear_data.model.resonances import BreitWigner
 
@@ -279,10 +299,6 @@ def _resolvedAsMF2Differs(suite, energyRange) -> Dict[str, object]:
     if len(regions) != 1:
         return {}
     region, out = regions[0], {}
-    for name, stated, mf2 in (("el", energyRange.el, region.domainMin),
-                              ("eh", energyRange.eh, region.domainMax)):
-        if float(stated) != float(mf2):
-            out[name] = float(stated)
     body = energyRange.body
     if isinstance(region.formalism, BreitWigner):
         if isinstance(body, LCOMP0Body):

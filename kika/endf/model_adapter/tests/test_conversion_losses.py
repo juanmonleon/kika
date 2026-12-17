@@ -169,3 +169,23 @@ def test_mf32_with_rounded_parameters_crosses_gnds(name, tmp_path):
     assert before.size == after.size
     np.testing.assert_allclose(after, before, rtol=1e-2)
     assert not any("MF32" in loss for loss in report.losses)
+
+
+@pytest.mark.parametrize("library, name", [
+    ("jeff40", "n_71-Lu-175g.jeff"), ("jeff40", "n_45-Rh-103g.jeff"), ("jeff40", "n_29-Cu-063g.jeff"),
+    ("endfb81", "n-090_Th_229.endf"), ("endfb81", "n-078_Pt_192.endf")])
+def test_an_mf32_head_is_its_own_where_it_is_not_mf2s(library, name, tmp_path):
+    """LFW, LAD, AP, EL, EH and AWRI: MF32 states other values than MF2 on these tapes."""
+    source = _tape(library, name)
+    _, out, _ = _viaGnds(source, tmp_path, covariances=True)
+
+    def heads(path):
+        isotope = read_endf(str(path), mf_numbers=[32]).mf[32].mt[151].isotopes[0]
+        ranges = []
+        for r in isotope.energy_ranges:
+            own = getattr(r.body, "counts", None) or getattr(r.body, "parameters", None)
+            control = r.body.control
+            ranges.append((r.el, r.eh, r.lrf, control.c2, control.l1, getattr(own, "c1", None)))
+        return isotope.lfw, ranges
+
+    assert heads(out) == heads(source)
