@@ -66,7 +66,7 @@ def test_no_correction_is_the_evaluation(suite):
     out, _ = m.apply(np.zeros(n))
     v0, v1 = ElasticView.from_suite(suite), ElasticView.from_suite(out)
     assert np.array_equal(v0.xs_values, v1.xs_values)
-    dcs = m.read(out)[0]
+    dcs = m.read(out, np.zeros(n))[0]
     assert np.allclose(dcs, forward_dcs(v0, E, MU, SETUP, BINS)["dcs"], rtol=1e-12)
 
 
@@ -79,14 +79,14 @@ def test_the_sensitivities_are_the_derivatives_of_the_reading(suite, at_zero):
     if not at_zero:
         x[SIGMA_NODES.size:] *= 0.3
     here, _ = m.apply(x)
-    _, g, _, _ = m.read(here)
+    _, g = m.read(here, x)
     k = SIGMA_NODES.size
     for col in (3, 10, k + 2, k + LEG_NODES.size + 5, k + 3 * LEG_NODES.size + 7):
         h = 1e-3
         up, dn = x.copy(), x.copy()
         up[col] += h
         dn[col] -= h
-        fd = (m.read(m.apply(up)[0])[0] - m.read(m.apply(dn)[0])[0]).ravel() / (2 * h)
+        fd = (m.read(m.apply(up)[0], up)[0] - m.read(m.apply(dn)[0], dn)[0]).ravel() / (2 * h)
         scale = np.max(np.abs(fd)) + 1e-30
         assert np.max(np.abs(g[:, col] - fd)) / scale < 2e-4, col
 
@@ -98,7 +98,7 @@ def test_a_linear_problem_gives_the_linear_update(suite):
     m = _model(suite)
     k = SIGMA_NODES.size
     n = k + MAX_ORDER * LEG_NODES.size
-    dcs0, g0, _, _ = m.read(suite)
+    dcs0, g0 = m.read(suite, np.zeros(n))
     rng = np.random.default_rng(2)
     err = 0.02 * dcs0
     data = dcs0 * (1.0 + 0.02 * rng.standard_normal(dcs0.shape))
@@ -288,8 +288,127 @@ def test_narrow_groups_give_the_pointwise_posterior(suite):
     assert np.allclose(gc["sigma_ratio"][::2], r, rtol=1e-6)
     # relative to the corrected group cross section, as an ENDF file pairs them
     assert np.allclose(rel, rep.ratio_covariance(centres) / np.outer(r, r), rtol=1e-3)
-    point = rep.legendre_covariance(np.array([2.7e6]))[0, :, 0, :]
+    k = SIGMA_NODES.size
+
+    def coefficients(x):
+        leaves = ea._rc._leaves(ea._rc._angular_form(rep.apply(suite, x)).angular)
+        leaf, = [f for f in leaves if f.function1ds[0].outerDomainValue <= 2.7e6
+                 < f.function1ds[-1].outerDomainValue]
+        return ea._rc._record_at(leaf, 2.7e6).coefficients[1:MAX_ORDER + 1]
+
+    jac = np.zeros((MAX_ORDER, rep.mean.size - k))
+    for col in range(jac.shape[1]):
+        step = np.zeros(rep.mean.size)
+        step[k + col] = 1e-3
+        jac[:, col] = (coefficients(rep.mean + step) - coefficients(rep.mean - step)) / 2e-3
+    point = jac @ rep.covariance[k:, k:] @ jac.T
     assert np.allclose(gc["legendre_absolute"], point, rtol=1e-3, atol=1e-14)
+
+
+# -- the angular correction ------------------------------------------------------
+
+def _shape(records, nodes, max_order=4):
+    """The correction on a suite-like stand-in: Legendre records and a flat cross section."""
+    from types import SimpleNamespace as NS
+
+    from kika.nuclear_data.model.distributions import AngularTwoBody
+    from kika.nuclear_data.model.functions import Legendre, XYs2d
+
+    leaf = XYs2d([Legendre(np.r_[1.0, a], outerDomainValue=e) for e, a in records])
+    dist = AngularTwoBody(leaf)
+    product = NS(distribution={"eval": dist})
+    reaction = NS(outputChannel=NS(products=NS(byPid=lambda pid: [product])))
+    view = NS(xs_energies=np.linspace(0.5e6, 4e6, 50), sigma=lambda e: np.ones(np.size(e)))
+    return ea.AngularShape(NS(reactions={2: reaction}), view, nodes, ea._extended(nodes),
+                           lambda q: ea._hats(nodes, q), max_order), leaf
+
+
+def _fluctuating(n=60):
+    """f ∝ 1 + P_1 cos φ(E): it touches zero at one end of the cosine again and again."""
+    e = np.linspace(0.8e6, 2.2e6, n)
+    return [(x, np.array([0.333 * np.cos(i), 0.0, 0.0, 0.0])) for i, x in enumerate(e)]
+
+
+NODES = np.linspace(1.0e6, 2.0e6, 6)
+
+
+def test_an_evaluation_constant_in_energy_gets_the_plain_sum():
+    a0 = np.array([0.2, 0.1, 0.05, 0.0])
+    shape, _ = _shape([(e, a0) for e in np.linspace(0.8e6, 2.2e6, 15)], NODES)
+    y = 0.01 * np.random.default_rng(0).standard_normal((4, NODES.size))
+    records, problems, _ = shape.corrected(y, 1e-6, 501)
+    assert not problems
+    delta = ea._hats(NODES, shape.energies) @ y.T
+    for rec, d in zip(records, delta):
+        c = np.pad(rec.coefficients, (0, max(0, 5 - rec.coefficients.size)))
+        assert np.allclose(c[1:5], a0 + d, atol=1e-12)
+        assert np.allclose(c[5:], 0.0, atol=1e-12)
+
+
+def test_a_correction_no_sum_could_take_stays_positive_and_normalised():
+    shape, _ = _shape(_fluctuating(), NODES)
+    y = np.zeros((4, NODES.size))
+    y[0], y[1] = 0.15, -0.1
+    records, problems, _ = shape.corrected(y, 1e-6, 2001)
+    assert not problems
+    mu, w = np.polynomial.legendre.leggauss(64)
+    plain = []
+    for rec, old, h in zip(records, shape.records, shape.hats):
+        assert rec.evaluate(np.linspace(-1, 1, 2001)).min() >= 0
+        assert rec.evaluate(mu) @ w == pytest.approx(1.0, abs=1e-12)
+        delta = np.polynomial.legendre.legval(mu, np.r_[0.0, (y @ h) * (2 * np.arange(1, 5) + 1) / 2])
+        plain.append((old.evaluate(mu) + delta).min())
+    assert min(plain) < -0.02
+
+
+def test_the_cut_of_the_series_at_endf_order_does_not_make_f_negative():
+    shape, _ = _shape(_fluctuating(), NODES, max_order=12)
+    y = np.zeros((12, NODES.size))
+    y[0], y[11] = -0.53, 0.01
+    records, problems, _ = shape.corrected(y, 1e-4, 2001)
+    assert not problems
+    mu, w = np.polynomial.legendre.leggauss(200)
+    f0, phi, _, _ = shape._factor(y, mu)
+    norm = ((f0 * phi) @ w)[:, None]
+    exact = f0 * phi / norm
+    series = ((exact * w) @ np.polynomial.legendre.legvander(mu, 64) * (2 * np.arange(65) + 1) / 2
+              @ np.polynomial.legendre.legvander(np.linspace(-1, 1, 2001), 64).T)
+    assert series.min() < -5e-6
+    f0, phi, _, _ = shape._factor(y, np.linspace(-1, 1, 2001))
+    exact_check = f0 * phi / norm
+    cut = np.array([records[r].evaluate(mu) for r in shape.active])
+    low = np.array([records[r].evaluate(np.linspace(-1, 1, 2001)).min() for r in shape.active])
+    assert exact.min() > 0 and low.min() >= 0
+    assert np.abs(cut - exact).max() < 1e-3
+    assert shape.cut and max(mix for _, mix in shape.cut) < 2 * np.abs(series - exact_check).max()
+
+
+def test_the_derivative_holds_on_the_exponential_side_too():
+    shape, _ = _shape(_fluctuating(), NODES)
+    y = np.zeros((4, NODES.size))
+    y[0], y[1] = -0.45, -0.15
+    mu = np.linspace(-0.95, 0.95, 9)
+    gl, w = np.polynomial.legendre.leggauss(200)
+
+    def f(y):
+        num, den = shape._factor(y, mu), shape._factor(y, gl)
+        return num[0] * num[1] / ((den[0] * den[1]) @ w)[:, None]
+
+    _, slope = shape._factor(y, mu)[1:3]
+    assert slope.min() < 0.9
+    d = shape.derivative(y, mu)[shape.active]
+    for l, j in ((0, 2), (1, 3), (3, 0)):
+        step = np.zeros_like(y)
+        step[l, j] = 1e-5
+        fd = (f(y + step) - f(y - step)) / 2e-5
+        assert np.allclose(d[:, :, l] * shape.hats[shape.active, j, None], fd, atol=1e-6)
+
+
+def test_the_reference_is_the_average_over_each_hat():
+    shape, _ = _shape([(e, np.array([1e-7 * (e - 1.5e6)])) for e in np.linspace(0.8e6, 2.2e6, 29)],
+                      NODES, max_order=1)
+    assert np.allclose(shape.weights.sum(axis=1), 1.0)
+    assert np.allclose(shape.reference_coefficients(1)[:, 0], 1e-7 * (NODES - 1.5e6), atol=1e-5)
 
 
 @pytest.mark.tape

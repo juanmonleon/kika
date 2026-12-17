@@ -5,18 +5,21 @@ data, with its own; the forward operator (:mod:`kika.nuclear_data.forward`) link
 the two.  The result is a corrected evaluation and the covariance of that
 correction: a posterior, not a fit to the data alone.
 
-**Parameters.**  Two corrections, both linear in their parameters:
+**Parameters.**  Two corrections:
 
 * the cross section, relative: :math:`\sigma(E) = \sigma_0(E)\,(1 + \sum_k x_k h_k(E))`;
 * every Legendre coefficient up to ``max_order``, absolute, in the ENDF convention
-  :math:`f = \sum_l \tfrac{2l+1}{2} a_l P_l`:
-  :math:`a_l(E) = a_{l,0}(E) + \sum_j y_{lj} g_j(E)`.
+  :math:`f = \sum_l \tfrac{2l+1}{2} a_l P_l`: :math:`\delta a_l(E) = \sum_j y_{lj} g_j(E)`.
+  The change of f they add up to is applied in proportion to the evaluation's own
+  f at each energy, with a factor that stays positive: where the evaluation is
+  smooth in energy that is the plain sum, and inside a resonance region f keeps its
+  fluctuations and its minima (``kika/nuclear_data/_elastic_shape.py``).
 
 :math:`h_k` and :math:`g_j` are hat functions on two node grids; a correction is
 zero one node spacing past either end of its grid.  The coefficients are absolute
 because a relative covariance of a coefficient that crosses zero is undefined
 (ENDF MF34 states relative ones; they are converted with the evaluation's own
-coefficients).
+coefficients, averaged over each node's hat).
 
 **Prior.**  The evaluation's MF33 for MT2 (relative, with the part an ENDF file
 states as a sum of other reactions, NC LTY=0, resolved here) and its MF34 for MT2,
@@ -40,10 +43,9 @@ Optionally, bin averages of the cross section measured apart from the table
 (:class:`SigmaData`), such as a total cross section less the other channels.
 
 **Solution.**  :func:`kika.algebra.linear_update`, iterated as Gauss-Newton,
-because :math:`\sigma f` is bilinear in the two corrections; a step that would make
-:math:`f` negative is halved.  The sensitivities are those of the model as written
-(the fold of each reading is a sum over its nodes, and the corrections are linear
-between their nodes), exact up to the lin-lin tolerances with which a corrected
+because the reading is not linear in the corrections; a step that would make
+:math:`\sigma` or :math:`f` negative is halved.  The sensitivities are those of the model as written
+(the fold of each reading is a sum over its nodes), exact up to the lin-lin tolerances with which a corrected
 cross section and a corrected angular table are re-gridded.
 
 **Not included.**  Correlations between the corrected range and the energies
@@ -66,6 +68,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from kika.nuclear_data import ratio_correction as _rc
+from kika.nuclear_data._elastic_shape import LIMIT, AngularShape
 from kika.nuclear_data.forward import (
     ElasticView, ForwardSetup, _all_nodes, _detector_cosines, forward_dcs,
 )
@@ -468,6 +471,9 @@ class ElasticAdjustment:
         Gauss-Newton steps taken.
     converged : bool
         Whether the last step moved every prediction by less than the tolerance.
+    shape_limit : float
+        Factor on the evaluation's f below which the angular correction turns from
+        linear to exponential, so that f stays positive.
     prior_repair : dict
         Per block, the most negative eigenvalue and the fraction of the trace
         removed when negative eigenvalues were set to zero.
@@ -492,6 +498,7 @@ class ElasticAdjustment:
     n_data: int
     iterations: int
     converged: bool
+    shape_limit: float
     prior_repair: Dict[str, Dict[str, float]] = field(default_factory=dict)
     notes: List[str] = field(default_factory=list)
     table_tolerance: float = 1e-4
@@ -517,12 +524,13 @@ class ElasticAdjustment:
         return h @ p @ h.T
 
     def legendre_delta(self, energies) -> np.ndarray:
-        """Posterior-mean change of ``a_1..a_L`` at *energies* [eV], ``(n, L)``."""
+        """Posterior-mean change of ``a_1..a_L`` at *energies* [eV], ``(n, L)``, for the
+        evaluation averaged over the node spacing."""
         _, y = self._split(self.mean)
         return _hats(self.legendre_nodes, energies) @ y.T
 
     def legendre_covariance(self, energies) -> np.ndarray:
-        """Posterior covariance of ``a_1..a_L`` at *energies* [eV], ``(n, L, n, L)``, absolute."""
+        """Posterior covariance of :meth:`legendre_delta`, ``(n, L, n, L)``, absolute."""
         g = _hats(self.legendre_nodes, energies)
         k, j, lmax = self._k, self.legendre_nodes.size, self.max_order
         p = self.covariance[k:, k:].reshape(lmax, j, lmax, j)
@@ -530,7 +538,8 @@ class ElasticAdjustment:
 
     def pdf_covariance(self, energies, mu) -> np.ndarray:
         """Posterior covariance of :math:`f(\\mu, E)` [1/unit cosine]², ``(n, n_mu, n, n_mu)``,
-        with *mu* in the distribution's own frame."""
+        for the evaluation averaged over the node spacing, with *mu* in the
+        distribution's own frame."""
         mu = np.atleast_1d(np.asarray(mu, float))
         l = np.arange(1, self.max_order + 1)
         q = np.polynomial.legendre.legvander(mu, self.max_order)[:, 1:] * (2 * l + 1) / 2.0
@@ -581,7 +590,8 @@ class ElasticAdjustment:
         gt = self.grid_tolerance if grid_tolerance is None else grid_tolerance
         pp = self.positivity_points if positivity_points is None else positivity_points
         model = _Model(suite, label, np.zeros(1), np.zeros(1), None, ForwardSetup(),
-                       self.sigma_nodes, self.legendre_nodes, self.max_order, tt, gt, pp)
+                       self.sigma_nodes, self.legendre_nodes, self.max_order, tt, gt, pp,
+                       self.shape_limit)
         return model.apply(x)[0]
 
     def group_covariances(self, suite, sigma_edges, legendre_edges, *,
@@ -637,19 +647,30 @@ class ElasticAdjustment:
         scale = 1.0 + c @ self.mean[:k]
         sig_rel = c @ self.covariance[:k, :k] @ c.T / np.outer(scale, scale)
         ga = le.size - 1
-        dmat = np.zeros((ga, j))
-        abar = np.zeros((ga, lmax))
+        y = self._split(self.mean)[1]
+        shape = AngularShape(suite, view, self.legendre_nodes, _extended(self.legendre_nodes),
+                             lambda q: _hats(self.legendre_nodes, q), lmax, self.shape_limit)
+        post = ElasticView.from_suite(self.apply(suite, cross_section_label=label),
+                                      cross_section_label=label)
+        average = np.zeros((ga, shape.energies.size))
+        points, means = [], []
         for g in range(ga):
-            x = np.unique(np.concatenate([np.linspace(le[g], le[g + 1], 33),
-                                          _extended(self.legendre_nodes)]))
+            x = np.unique(np.concatenate([np.linspace(le[g], le[g + 1], 33), shape.energies]))
             x = x[(x >= le[g]) & (x <= le[g + 1])]
-            width = le[g + 1] - le[g]
-            dmat[g] = np.trapezoid(_hats(self.legendre_nodes, x), x, axis=0) / width
-            a = legendre_coefficients(view, x, lmax) + _hats(self.legendre_nodes, x) @ \
-                self._split(self.mean)[1].T
-            abar[g] = np.trapezoid(a, x, axis=0) / width
-        p = self.covariance[k:, k:].reshape(lmax, j, lmax, j)
-        absolute = np.einsum("gj,ljmi,hi->glhm", dmat, p, dmat).reshape(ga * lmax, ga * lmax)
+            w = np.zeros(x.size)
+            w[:-1] += 0.5 * np.diff(x)
+            w[1:] += 0.5 * np.diff(x)
+            w /= le[g + 1] - le[g]
+            row, rec, v = shape.locate(x)
+            np.add.at(average[g], rec, w[row] * v)
+            points.append(x)
+            means.append(w)
+        a = legendre_coefficients(post, np.concatenate(points), lmax)
+        cuts = np.cumsum([x.size for x in points])[:-1]
+        abar = np.array([w @ part for w, part in zip(means, np.split(a, cuts))])
+        jac = np.einsum("gr,rlk,rj->glkj", average, shape.coefficient_derivative(y), shape.hats,
+                        optimize=True).reshape(ga * lmax, lmax * j)
+        absolute = jac @ self.covariance[k:, k:] @ jac.T
         flat = abar.ravel()
         small = np.abs(flat) < 1e-6
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -819,12 +840,15 @@ class _Model:
     """The forward reading and its exact sensitivities, for one linearisation point."""
 
     def __init__(self, base, label, energies, mus, bins, setup, sigma_nodes, legendre_nodes,
-                 max_order, table_tolerance, grid_tolerance, positivity_points):
+                 max_order, table_tolerance, grid_tolerance, positivity_points,
+                 shape_limit=LIMIT):
         self.base, self.label = base, label
         self.e, self.mus, self.bins, self.setup = energies, mus, bins, setup
         self.sn, self.ln, self.lmax = sigma_nodes, legendre_nodes, max_order
         self.tt, self.gt, self.pp = table_tolerance, grid_tolerance, positivity_points
         self.view0 = ElasticView.from_suite(base, cross_section_label=label)
+        self.shape = AngularShape(base, self.view0, legendre_nodes, _extended(legendre_nodes),
+                                  lambda q: _hats(legendre_nodes, q), max_order, shape_limit)
 
     def apply(self, x):
         """The evaluation with the corrections ``x``; raises if f goes negative."""
@@ -841,8 +865,8 @@ class _Model:
                                         _extended(self.sn), self.gt)
         problems, inherited = [], []
         if np.any(y):
-            problems, inherited, _ = _rc._add_angular(
-                out, lambda q: _hats(self.ln, q) @ y.T, _extended(self.ln), self.tt, self.pp)
+            records, problems, inherited = self.shape.corrected(y, self.tt, self.pp)
+            self.shape.write(out, records)
         if problems:
             worst = min(problems, key=lambda q: q[1])
             raise NegativeCorrection(
@@ -850,37 +874,39 @@ class _Model:
                 f"(worst f = {worst[1]:.3g} at E = {worst[0]:.6g} eV). Not clipped")
         return out, inherited
 
-    def read(self, suite):
-        """``(dcs (n_E, n_mu), G (n_E * n_mu, n_parameters))`` at *suite*."""
+    def read(self, suite, x):
+        """``(dcs (n_E, n_mu), G (n_E * n_mu, n_parameters))`` at *suite*, which is ``apply(x)``."""
+        from scipy.sparse import csr_matrix
+
         view = ElasticView.from_suite(suite, cross_section_label=self.label)
         nodes, w, starts = _all_nodes(view, self.setup, self.e, self.bins)
         reading = np.repeat(np.arange(self.e.size), np.diff(np.r_[starts, nodes.size]))
         sig0, sig = self.view0.sigma(nodes), view.sigma(nodes)
         n_e, n_mu = self.e.size, self.mus.size
         k, j, lmax = self.sn.size, self.ln.size, self.lmax
-        l = np.arange(1, lmax + 1)
+        y = x[k:].reshape(lmax, j)
         dcs = np.zeros((n_e, n_mu))
         gs = np.zeros((n_e, n_mu, k))
-        q = np.zeros((n_mu, lmax))
+        ga = np.zeros((n_e, n_mu, lmax, j))
         rs, cs, vs = _hat_terms(self.sn, nodes)
+        rr, cr, vr = self.shape.locate(nodes)
+        fold = csr_matrix(((w * sig)[rr] * vr / (2 * np.pi), (reading[rr], cr)),
+                          shape=(n_e, self.shape.energies.size))
         for a, mu in enumerate(self.mus):
+            cosines, weights = _detector_cosines(self.setup, mu)
+            native, jac = np.array([view.native_cosine(m) for m in cosines]).T
             amp = np.zeros(nodes.size)
-            for m, wm in zip(*_detector_cosines(self.setup, mu)):
-                mu_n, jac = view.native_cosine(m)
-                amp += wm * jac * view.pdf_native(mu_n)(nodes)
-                q[a] += wm * jac * (2 * l + 1) / 2.0 * np.polynomial.legendre.legvander(
-                    np.array([mu_n]), lmax)[0, 1:]
+            for mu_n, wj in zip(native, weights * jac):
+                amp += wj * view.pdf_native(mu_n)(nodes)
             amp /= 2 * np.pi
             dcs[:, a] = np.add.reduceat(w * sig * amp, starts)
             contrib = (w * sig0 * amp)[rs] * vs
             np.add.at(gs[:, a, :], (reading[rs], cs), contrib)
-        q /= 2 * np.pi
-        b = np.zeros((n_e, j))
-        rl, cl, vl = _hat_terms(self.ln, nodes)
-        np.add.at(b, (reading[rl], cl), (w * sig)[rl] * vl)
-        ga = np.einsum("al,ij->ialj", q, b)
-        g = np.concatenate([gs.reshape(n_e * n_mu, k), ga.reshape(n_e * n_mu, lmax * j)], axis=1)
-        return dcs, g, b, q
+            slope = np.einsum("m,rml->rl", weights * jac, self.shape.derivative(y, native))
+            for l in range(lmax):
+                ga[:, a, l, :] = fold @ (slope[:, l, None] * self.shape.hats)
+        return dcs, np.concatenate([gs.reshape(n_e * n_mu, k),
+                                    ga.reshape(n_e * n_mu, lmax * j)], axis=1)
 
     def read_sigma(self, suite, data: SigmaData):
         """``(sigma (n,), G (n, n_parameters))``: *data*'s bins read at *suite*."""
@@ -975,7 +1001,10 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
     prior : ElasticPrior
         The evaluation's covariance (:func:`elastic_prior`).
     bins_ev : sequence of tuple, optional
-        ``(lo, hi)`` per row [eV]; None reads the energies as points.
+        ``(lo, hi)`` per row [eV]; None reads the energies as points.  Average the table
+        first over bins wider than the resonances the evaluation may misplace: with
+        fully correlated *systematics*, what varies from bin to bin weighs the most,
+        and misplaced resonances there bias the smooth corrections.
     systematics : sequence of array_like
         Fully correlated components, each ``(n_E, n_mu)`` [b/sr]: the data
         covariance gains ``u u^T`` for each.
@@ -1080,7 +1109,6 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
         used = np.nonzero(np.any(np.abs(a_probe) > 1e-12, axis=0))[0]
         present = int(used.max() + 1) if used.size else 1
         max_order = max(present, max(prior.legendre_orders, default=0))
-    a0 = legendre_coefficients(view0, ln, max_order)
 
     t = _shape_free_rows(e, mus, mask2, ln[0] if shape_emin_ev is None else float(shape_emin_ev))
     d = t @ y.ravel()[mask]
@@ -1092,10 +1120,11 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
 
     model = _Model(base, label, e, mus, bins_ev, setup, sn, ln, max_order,
                    table_tolerance, grid_tolerance, positivity_points)
+    a0 = model.shape.reference_coefficients(max_order)
 
-    def read(suite_now):
-        """The model's reading at *suite_now*: the table's, then *sigma_data*'s."""
-        dcs_now, g_now, _b, _q = model.read(suite_now)
+    def read(suite_now, x_now):
+        """The model's reading at *suite_now*, ``apply(x_now)``: the table's, then *sigma_data*'s."""
+        dcs_now, g_now = model.read(suite_now, x_now)
         if sigma_data is None:
             return dcs_now, g_now, None, None
         return (dcs_now, g_now) + model.read_sigma(suite_now, sigma_data)
@@ -1133,7 +1162,7 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
         return _fit_defect(r, fixed_part, gm[:, :k], sn, start, bounds)
 
     x = np.zeros(n)
-    reading0 = read(base)
+    reading0 = read(base, x)
     chi2_prior = _chi2(d - reduced(reading0)[0], v)
     names = ("sigma_amplitude", "sigma_length", "legendre_amplitude", "legendre_length", "legendre_mu_length")
     zero = sn[np.diag(stated)[:k] == 0]
@@ -1166,7 +1195,7 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
                 notes.append(f"Gauss-Newton step {it} halved {halving} times to keep f >= 0")
             step = gm @ (trial - x)
             x = trial
-            reading = read(cur)
+            reading = read(cur, x)
             if halving == 0 and np.max(np.abs(step) / np.sqrt(np.diag(v))) < tolerance:
                 converged = True
                 break
@@ -1188,11 +1217,15 @@ def adjust_elastic(suite, energies_ev, mu_lab, values, errors, setup: ForwardSet
     if inherited:
         notes.append(f"{len(inherited)} records the evaluation already had negative were "
                      "not deepened")
-    chi2_post = _chi2(d - reduced(read(corrected))[0], v)
+    if model.shape.cut:
+        energy, part = max(model.shape.cut, key=lambda q: q[1])
+        notes.append(f"{len(model.shape.cut)} records carry an isotropic part that undoes the cut of their "
+                     f"series at order 64 (largest {part:.2g}, at {energy:.6g} eV)")
+    chi2_post = _chi2(d - reduced(read(corrected, x))[0], v)
     return corrected, ElasticAdjustment(
         sigma_nodes=sn, legendre_nodes=ln, max_order=max_order, mean=x,
         covariance=final.covariance, prior_covariance=c, model_defect=defect,
         chi2_prior=chi2_prior, chi2_posterior=chi2_post, chi2_predictive=float(final.chi2),
-        n_data=int(d.size), iterations=iters, converged=converged, prior_repair=repair,
+        n_data=int(d.size), iterations=iters, converged=converged, shape_limit=LIMIT, prior_repair=repair,
         notes=notes, table_tolerance=table_tolerance, grid_tolerance=grid_tolerance,
         positivity_points=positivity_points)
