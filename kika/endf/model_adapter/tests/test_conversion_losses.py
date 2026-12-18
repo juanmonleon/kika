@@ -207,6 +207,10 @@ def test_a_section_the_parser_refuses_is_in_the_report():
     _noteUnreadSections(lines, endf, report)
     assert [loss[:65] for loss in report.losses] == [
         "MF40/MT4 is on the tape and could not be read (ValueError: why); "]
+    assert report.isCleanFor("cross-sections"), "a lost covariance does not stop a 0 K reconstruction"
+    del endf.mf[3].mt[4]
+    _noteUnreadSections(lines, endf, report)
+    assert len(report.losses) == 2 and not report.isCleanFor("cross-sections")
 
 
 @pytest.mark.parametrize("library, name, orphans", [

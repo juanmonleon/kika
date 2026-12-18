@@ -542,7 +542,8 @@ def _noteUnreadSections(lines, endf, report) -> None:
         if parsed is None or mt in parsed.mt or any(said in loss for loss in report.losses):
             continue
         why = (getattr(parsed, "parse_errors", None) or {}).get(mt)
-        report.lost(f"{said}{f' ({why})' if why else ''}; nothing in this suite reflects it")
+        report.lost(f"{said}{f' ({why})' if why else ''}; nothing in this suite reflects it",
+                    unaffectedScopes=("cross-sections",) if mf not in (2, 3) else ())
 
 
 def _noteUnparsedMFs(path, endf, report) -> None:
