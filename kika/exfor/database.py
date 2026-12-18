@@ -414,6 +414,11 @@ def _is_resolution_header(header: Any) -> bool:
     return str(header or "").upper().startswith(_RESOLUTION_HEADINGS)
 
 
+def _is_angle_width_header(header: Any) -> bool:
+    """Whether an angle-family column holds a width or an error instead of angles (``ANG-RSL*``, ``COS-ERR*``...)."""
+    return re.match(r"[+-]?(ANG|COS)-(RSL|ERR)", str(header or "").upper()) is not None
+
+
 def _read_declared_resolution(var: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Read one EN-RSL* column into a normalised record, or None.
 
@@ -672,6 +677,9 @@ def _parse_x4data_json(jx5z: Dict[str, Any]) -> Dict[str, Any]:
             declared = _read_declared_resolution(var)
             if declared is not None:
                 result["energy_resolution"] = declared
+        elif fam in ("ANG", "COS") and _is_angle_width_header(var.get("header")):
+            # Same family as the angles: read as angles, it would replace them.
+            continue
         elif fam == "ANG":
             # Angle in degrees
             result["angles"] = dat0
