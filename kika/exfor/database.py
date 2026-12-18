@@ -281,6 +281,11 @@ class X4ProDataset:
         (``fwhm_fraction`` of the energy) or ``"per_flight_path"``
         (``fwhm_ns_per_m``). The key ``convention`` records whether the entry said
         full width, half width or nothing.
+    angular_resolution : dict or None
+        The angular resolution the authors declare (ANG-RSL), read as the full
+        angle of the detector in degrees (``full_angle_deg``), or None when there
+        is none. The keys ``convention`` and ``assumed_full_angle`` record whether
+        the entry said so.
     """
 
     dataset_id: str
@@ -323,6 +328,7 @@ class X4ProDataset:
     # normalised to a FWHM. None when the dataset declares none — which is the
     # majority: see _read_declared_resolution.
     energy_resolution: Optional[Dict[str, Any]] = None
+    angular_resolution: Optional[Dict[str, Any]] = None
 
 
 def _zaid_to_target_pattern(zaid: int) -> str:
@@ -417,6 +423,55 @@ def _is_resolution_header(header: Any) -> bool:
 def _is_angle_width_header(header: Any) -> bool:
     """Whether an angle-family column holds a width or an error instead of angles (``ANG-RSL*``, ``COS-ERR*``...)."""
     return re.match(r"[+-]?(ANG|COS)-(RSL|ERR)", str(header or "").upper()) is not None
+
+
+def _read_angular_resolution(var: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Read one ANG-RSL* column as the full angle of the detector, or None.
+
+    EXFOR leaves a bare ANG-RSL as unspecified as a bare EN-RSL. It is read as a full
+    angle and flagged ``assumed_full_angle``; a half width (``-HW``) is doubled.
+
+    Returns ``heading``, ``convention``, ``assumed_full_angle``, ``declared`` (the value
+    as compiled, with its unit) and ``full_angle_deg``: the one full angle, or the median of a
+    column that changes from point to point, whose ends are ``full_angle_range_deg``. A
+    width given as a percentage has no single full angle: both are None.
+    """
+    header = str(var.get("header", "") or "").upper()
+    convention = {
+        "ANG-RSL": "unspecified", "ANG-RSL-FW": "full_width", "ANG-RSL-HW": "half_width",
+    }.get(header)
+    if convention is None:
+        return None
+
+    units = str(var.get("units", "") or "").upper()
+    basic = str(var.get("basicUnits", "") or "").upper()
+    if basic not in ("ADEG", "PER-CENT"):
+        return None
+
+    def column(common: str, points: str) -> List[float]:
+        raw = [var.get(common)] if var.get("ifComm") else var.get(points) or []
+        return sorted(float(v) for v in raw if v is not None and float(v) > 0)
+
+    values = column("com1", "dat1") or (column("com0", "dat0") if units == basic else [])
+    if not values:
+        return None
+
+    unit = "%" if basic == "PER-CENT" else "deg"
+    ends = sorted({values[0], values[-1]})
+    record: Dict[str, Any] = {
+        "heading": header,
+        "convention": convention,
+        "assumed_full_angle": convention == "unspecified",
+        "declared": f"{' to '.join(f'{v:g}' for v in ends)} {unit}",
+        "full_angle_deg": None,
+        "full_angle_range_deg": None,
+    }
+    if basic == "ADEG":
+        scale = 2.0 if convention == "half_width" else 1.0
+        record["full_angle_deg"] = values[len(values) // 2] * scale
+        if len(ends) > 1:
+            record["full_angle_range_deg"] = [values[0] * scale, values[-1] * scale]
+    return record
 
 
 def _read_declared_resolution(var: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -653,6 +708,8 @@ def _parse_x4data_json(jx5z: Dict[str, Any]) -> Dict[str, Any]:
         # The author's own declared incident-energy resolution (EN-RSL*), or
         # None. See _read_declared_resolution.
         "energy_resolution": None,
+        # The declared angular resolution (ANG-RSL*), or None. See _read_angular_resolution.
+        "angular_resolution": None,
     }
 
     for var in x4data:
@@ -679,7 +736,8 @@ def _parse_x4data_json(jx5z: Dict[str, Any]) -> Dict[str, Any]:
                 result["energy_resolution"] = declared
         elif fam in ("ANG", "COS") and _is_angle_width_header(var.get("header")):
             # Same family as the angles: read as angles, it would replace them.
-            continue
+            if result["angular_resolution"] is None:
+                result["angular_resolution"] = _read_angular_resolution(var)
         elif fam == "ANG":
             # Angle in degrees
             result["angles"] = dat0
@@ -1762,6 +1820,7 @@ class X4ProDatabase:
             # the beam's declared resolution, so there is no c5 equivalent to
             # prefer here the way there is for values and uncertainties.
             energy_resolution=x4_parsed.get("energy_resolution"),
+            angular_resolution=x4_parsed.get("angular_resolution"),
         )
 
     def query_angular_distributions(
@@ -2068,6 +2127,8 @@ class X4ProDatabase:
             "type": "TOF",
             "energy_resolution_input": energy_resolution_input,
         }
+        if dataset.angular_resolution is not None:
+            method["angular_resolution"] = dict(dataset.angular_resolution)
 
         ad = ExforAngularDistribution(
             entry=entry,
