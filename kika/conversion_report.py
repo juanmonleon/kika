@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import List, Optional, Sequence
 
 from kika.endf.reconstruction_report import (
-    _CSS, FAIL, NOTE, PASS, WARN, _badge, _e, _html_table, _MARK, _Raw, file_sha256)
+    _CHECK, _CSS, FAIL, NOTE, PASS, SKIP, WARN, _badge, _e, _html_table, _MARK, _range_rows, _Raw, file_sha256)
 from kika.nuclear_data.model.conversion import ConversionReport, _foldMessages
 
 __all__ = ["SCHEMA", "ConversionRecord", "ConversionRunReport"]
@@ -24,13 +24,20 @@ SCHEMA = "kika-conversion-report/1"
 #: The format names as people write them.
 FORMAT_NAMES = {"endf": "ENDF-6", "gnds": "GNDS", "g4ndl": "G4NDL", "hdf5": "OpenMC HDF5", "ace": "ACE"}
 
+#: The reconstruction report's checks this one shows. Its "conversion" check is the reading stage's
+#: entries, and its PENDF is not written here.
+RECONSTRUCTION_CHECKS = ("parameters", "tables", "tabulation", "source_sums", "negatives", "grid", "integrals")
+
 #: Each stage's entries, by what they mean for the result; every entry is in exactly one.
 GROUPS = (("lost", "Lost"), ("changed", "Changed"), ("notes", "Notes"), ("routine", "How the format records it"))
 
 
 @dataclass
 class ConversionRecord:
-    """One file through a conversion: its two reports, or why it stopped (``error``)."""
+    """One file through a conversion: its two reports, or why it stopped (``error``).
+
+    ``reconstruction`` is ``{"by": "kika", "report": <reconstruction report>}``, or
+    ``{"by": "file", "style": <label>}`` when the file already held its 0 K cross sections."""
 
     source: str
     target: Optional[str]
@@ -40,6 +47,7 @@ class ConversionRecord:
     write: Optional[ConversionReport] = None
     error: Optional[str] = None
     material: Optional[dict] = None
+    reconstruction: Optional[dict] = None
 
 
 def stage(report: Optional[ConversionReport]) -> Optional[dict]:
@@ -55,13 +63,32 @@ def stage(report: Optional[ConversionReport]) -> Optional[dict]:
     return out
 
 
+def _reconstruction(given: Optional[dict]) -> Optional[dict]:
+    """The 0 K stage: its sentence, its checks and the reconstruction report they come from."""
+    if given is None:
+        return None
+    if given["by"] != "kika":
+        return dict(by="file", style=given["style"], seconds=None, checks=[], report=None,
+                    summary=f"The file already holds its 0 K cross sections (style {given['style']}); "
+                            "they were written as they are.")
+    from kika.endf.processing_report import _stage_line
+    rd = given["report"]
+    return dict(by="kika", style=None, seconds=rd["summary"]["total_time_s"],
+                summary=_stage_line("reconstruct", {"status": "done"}, None, rd),
+                checks=[c for c in rd["checks"] if c["id"] in RECONSTRUCTION_CHECKS], report=rd)
+
+
+def _flagged(entry, *statuses) -> list:
+    return [c for c in (entry["reconstruction"] or {}).get("checks", ()) if c["status"] in statuses]
+
+
 def _status(entry) -> str:
     if entry["error"] is not None:
         return FAIL
     stages = [s for s in entry["stages"].values() if s]
     if any(s["lost"] for s in stages):
         return WARN
-    if any(s["changed"] or s["notes"] for s in stages):
+    if any(s["changed"] or s["notes"] for s in stages) or _flagged(entry, NOTE, WARN, FAIL):
         return NOTE
     return PASS
 
@@ -74,6 +101,7 @@ def _entry(record: ConversionRecord) -> dict:
         target=dict(path=None if record.target is None else str(record.target), format=record.format),
         material=record.material or {},
         error=record.error,
+        reconstruction=_reconstruction(record.reconstruction),
         stages=dict(read=stage(record.read), write=stage(record.write)))
     entry["status"] = _status(entry)
     return entry
@@ -169,7 +197,7 @@ def _headline(d):
         if f["error"]:
             return FAIL, _HEADLINE[FAIL], f["error"]
         c = _counts(f)
-        return f["status"], _HEADLINE[f["status"]], _tally_sentence(c)
+        return f["status"], _HEADLINE[f["status"]], _tally_sentence(c) + _reconstruction_sentence(f)
     by = {s: sum(1 for f in files if f["status"] == s) for s in (PASS, NOTE, WARN, FAIL)}
     parts = [f"{n} {text}" for s, n, text in (
         (PASS, by[PASS], "without loss"), (NOTE, by[NOTE], "with changes or notes"),
@@ -188,6 +216,24 @@ def _tally_sentence(c) -> str:
     if c["routine"]:
         text += f" {c['routine']} entr{'y' if c['routine'] == 1 else 'ies'} on how the format records it."
     return text
+
+
+def _reconstruction_sentence(entry) -> str:
+    r = entry["reconstruction"]
+    if r is None or r["by"] != "kika":
+        return ""
+    ran = [c for c in r["checks"] if c["status"] != SKIP]
+    parts = [f"{n} {w}{'s' if n != 1 else ''}" for w, n in (
+        ("failure", len(_flagged(entry, FAIL))), ("warning", len(_flagged(entry, WARN))),
+        ("note", len(_flagged(entry, NOTE)))) if n]
+    return f" Reconstructed at 0 K: {len(ran)} check{'s' if len(ran) != 1 else ''}, {', '.join(parts) or 'all passed'}."
+
+
+def _reconstruction_status(entry):
+    r = entry["reconstruction"]
+    if r is None:
+        return None
+    return next((s for s in (FAIL, WARN, NOTE) if _flagged(entry, s)), PASS)
 
 
 def _stage_title(entry, key) -> str:
@@ -229,11 +275,14 @@ def _render_html(d, fragment=False):
         out.append('<h2 id="kc-files">Files</h2>')
         out.append('<p class="lead">One row per file. The counts add both stages, reading and writing; '
                    "each file's section below says which stage each entry comes from.</p>")
+        zeroKelvin = any(f["reconstruction"] for f in files)
         out.append(_html_table(
-            ("Status", "File", "Material", "Lost", "Changed", "Notes", "Written to"),
+            ("Status", "File", "Material", "Lost", "Changed", "Notes", *(("0 K",) if zeroKelvin else ()),
+             "Written to"),
             [(_Raw(_badge(f["status"])),
               _Raw(f'<a href="#kc-file-{k}">{_e(f["source"]["name"])}</a>'),
               _who(f), *(_count_cell(f, g) for g in ("lost", "changed", "notes")),
+              *((_zero_kelvin_cell(f, k),) if zeroKelvin else ()),
               f["error"] and "not written" or Path(f["target"]["path"] or "").name)
              for k, f in enumerate(files)],
             numeric=(3, 4, 5), nowrap=(0, 1), tall=len(files) > 12))
@@ -242,6 +291,7 @@ def _render_html(d, fragment=False):
     out.append('<h2 id="kc-about">About the entries</h2>')
     for key, name in GROUPS:
         out.append(f'<div class="tol"><strong>{_e(name)}.</strong> {_e(_GROUP_MEANING[key])}</div>')
+    out.extend(_reconstruction_legend_html(files))
     out.append("</div>")
     content = "<style>" + _CSS + "</style>" + "\n".join(out)
     if fragment:
@@ -251,6 +301,58 @@ def _render_html(d, fragment=False):
             '<meta name="color-scheme" content="light dark">'
             f"<title>Conversion: {_e(title)}</title></head>"
             '<body style="margin:0;background:Canvas">' + content + "</body></html>")
+
+
+def _zero_kelvin_cell(f, k):
+    r = f["reconstruction"]
+    if r is None:
+        return "-"
+    if r["by"] != "kika":
+        return "in the file"
+    return _Raw(f'<a href="#kc-recon-{k}">{_badge(_reconstruction_status(f))}</a>')
+
+
+def _reconstruction_html(f, k):
+    """The 0 K stage, with the checks, cases and tables of kika's reconstruction report."""
+    from kika.endf.processing_report import _finding_html, _zero_kelvin_details_html
+    r = f["reconstruction"]
+    when = f' <span class="muted">{r["seconds"]:.1f} s</span>' if r["seconds"] else ""
+    out = [f'<h3 id="kc-recon-{k}">{_RECONSTRUCTION_TITLE}{when}</h3>', f"<p>{_e(r['summary'])}</p>"]
+    if r["by"] != "kika":
+        return out
+    rows = []
+    for c in r["checks"]:
+        n = len(c["items"])
+        cases = f' <a href="#kc-find-{k}-{c["id"]}">{n} case{"s" if n != 1 else ""} &rarr;</a>' if n else ""
+        rows.append((_Raw(_badge(c["status"])), _Raw(f'<a href="#kc-check-{c["id"]}">{_e(c["title"])}</a>'),
+                     _Raw(_e(c["result"]) + cases)))
+    out.append(_html_table(("Status", "Check", "Result"), rows, nowrap=(0,)))
+    for c in r["checks"]:
+        if c["items"]:
+            out += _finding_html(c, f"kc-find-{k}-{c['id']}", _CHECK[c["id"]].levels.get(c["status"]))
+    rd = r["report"]
+    if rd["resonance_ranges"]:
+        out.append("<details><summary>Resonance ranges</summary>" + _html_table(
+            ("Energy range", "Kind", "Model", "Content", "How it was used"),
+            [row[:5] for row in _range_rows(rd)], nowrap=(0,)) + "</details>")
+    return out + _zero_kelvin_details_html(rd)
+
+
+def _reconstruction_legend_html(files):
+    used = {c["id"] for f in files for c in (f["reconstruction"] or {}).get("checks", ())}
+    if not used:
+        return []
+    out = ['<h2 id="kc-checks">About the checks at 0 K</h2>']
+    for cid in RECONSTRUCTION_CHECKS:
+        if cid in used:
+            c = _CHECK[cid]
+            out.append(f'<div class="entry" id="kc-check-{cid}"><div><h3>{_e(c.title)}</h3><p>{_e(c.what)}</p></div>'
+                       "<ul>" + "".join(f"<li>{_badge(s)}<span>{_e(c.levels[s])}</span></li>"
+                                        for s in (PASS, NOTE, WARN, FAIL, SKIP) if s in c.levels) + "</ul></div>")
+    return out
+
+
+_RECONSTRUCTION_TITLE = "Cross sections at 0 K"
 
 
 def _verdict_class(status) -> str:
@@ -275,6 +377,8 @@ def _file_html(f, k, one):
         out.append(f'<div class="group"><div class="ghead">{_badge(FAIL)}<span class="ttl">Stopped</span></div>'
                    f"<p>{_e(f['error'])}</p></div>")
     for key in ("read", "write"):
+        if key == "write" and f["reconstruction"]:
+            out += _reconstruction_html(f, k)
         s = f["stages"][key]
         if s is None:
             continue
@@ -317,6 +421,16 @@ def _message(text) -> str:
     return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", _e(text))
 
 
+def _reconstruction_text(r):
+    lines = [f"  {_RECONSTRUCTION_TITLE}", f"    {r['summary']}"]
+    for c in r["checks"]:
+        lines.append(f"    [{c['status']}] {c['title']}: {c['result']}")
+        lines += [f"      - {x}" for x in c["items"][:8]]
+        if len(c["items"]) > 8:
+            lines.append(f"      ... and {len(c['items']) - 8} more (all of them in the JSON)")
+    return lines
+
+
 def _render_text(d) -> str:
     status, headline, detail = _headline(d)
     files = d["files"]
@@ -328,6 +442,8 @@ def _render_text(d) -> str:
         if f["error"]:
             lines.append(f"   stopped: {f['error']}")
         for key in ("read", "write"):
+            if key == "write" and f["reconstruction"]:
+                lines += _reconstruction_text(f["reconstruction"])
             s = f["stages"][key]
             if s is None:
                 continue

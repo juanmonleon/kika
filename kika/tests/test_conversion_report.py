@@ -1,11 +1,13 @@
 """kika.convert and its report: both stages kept apart, every entry in exactly one group."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
 
 import kika
+from kika._convert import _readForG4ndl
 from kika._nuclear_data import nuclear_data
 from kika.conversion_report import GROUPS, ConversionRecord, ConversionRunReport, stage
 from kika.nuclear_data.model import ConversionReport
@@ -78,10 +80,94 @@ def test_a_batch_goes_on_past_a_file_it_cannot_read(tmp_path):
 
 
 def test_a_refused_write_is_a_row_with_its_reason(tmp_path):
-    report = kika.convert([H1], tmp_path / "g4", format="g4ndl")
-    entry, = report.files
-    assert entry["status"] == "failed" and entry["error"].startswith("not written: G4NDLUnsupportedError")
+    decay = Path(kika.__file__).parent / "endf" / "tests" / "data" / "dec-026_Fe_056.endf"
+    entry, = kika.convert([decay], tmp_path / "g4", format="g4ndl").files
+    assert entry["status"] == "failed" and entry["error"].startswith("not written: ValueError: a decay evaluation")
+    assert entry["reconstruction"] is None
     assert entry["stages"]["read"] is not None and entry["stages"]["write"] is None
+
+
+def _above_zero_kelvin(tmp_path) -> Path:
+    """The H-1 micro tape with TEMP = 293.6 K in its fourth MF1/451 control record."""
+    lines = H1.read_bytes().decode("ascii").splitlines(True)
+    at = [i for i, line in enumerate(lines) if line[70:75] == " 1451"][3]
+    lines[at] = " 2.936000+2" + lines[at][11:]
+    out = tmp_path / "warm.endf"
+    out.write_bytes("".join(lines).encode("ascii"))
+    return out
+
+
+def test_an_evaluation_above_zero_kelvin_is_a_row_with_its_reason(tmp_path):
+    report = kika.convert([_above_zero_kelvin(tmp_path)], tmp_path / "g4", format="g4ndl")
+    entry, = report.files
+    assert entry["status"] == "failed" and entry["reconstruction"] is None
+    assert entry["error"] == ("not reconstructed at 0 K: ValueError: the evaluation is at 293.6 K, and "
+                              "G4NDL holds cross sections at 0 K")
+    assert entry["stages"]["read"] is not None and entry["stages"]["write"] is None
+    assert not (tmp_path / "g4").exists()
+
+
+def test_an_evaluation_is_reconstructed_at_zero_kelvin_before_g4ndl(tmp_path):
+    report = kika.convert([H1, H1], tmp_path / "g4", format="g4ndl")
+    entry = report.files[1]
+    assert entry["error"] is None and (tmp_path / "g4" / "Elastic").is_dir()
+    zeroKelvin = entry["reconstruction"]
+    assert zeroKelvin["by"] == "kika" and zeroKelvin["report"]["schema"] == "kika-reconstruction-report/1"
+    assert [c["id"] for c in zeroKelvin["checks"]] == [
+        c["id"] for c in zeroKelvin["report"]["checks"] if c["id"] not in ("pendf", "conversion")]
+    page, text = report.to_html(), report.to_text()
+    assert "Tables reproduce the reference cross sections" in page and "Cross sections at 0 K" in text
+    ids = re.findall(r' id="([^"]+)"', page)
+    assert len(ids) == len(set(ids)), "every anchor is one place, whatever the number of files"
+    assert set(re.findall(r'href="#([^"]+)"', page)) <= set(ids)
+
+
+def test_the_gnds_and_endf_routes_write_the_same_g4ndl(tmp_path):
+    kika.convert(H1, tmp_path / "h1.gnds.xml", format="gnds")
+    kika.convert(H1, tmp_path / "endf", format="g4ndl")
+    report = kika.convert(tmp_path / "h1.gnds.xml", tmp_path / "gnds", format="g4ndl")
+    assert report.files[0]["reconstruction"]["by"] == "kika"
+    written = [{p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+               for root in (tmp_path / "endf", tmp_path / "gnds")]
+    assert written[0] and written[0] == written[1]
+
+
+def test_zero_kelvin_cross_sections_of_the_file_are_written_as_they_are(tmp_path):
+    from kika.endf.process import _add_zero_kelvin_forms
+    from kika.endf.reconstruction import reconstruct_endf
+    suite = kika.read(H1)
+    _add_zero_kelvin_forms(reconstruct_endf(H1), suite)
+    kika.write(suite, tmp_path / "recon.gnds.xml", format="gnds")
+    report = kika.convert(tmp_path / "recon.gnds.xml", tmp_path / "g4", format="g4ndl")
+    zeroKelvin = report.files[0]["reconstruction"]
+    assert zeroKelvin["by"] == "file" and "style recon" in report.to_text()
+
+
+def test_covariances_are_said_to_have_no_place_in_g4ndl(tmp_path):
+    source = Path(kika.__file__).parent / "endf" / "tests" / "data" / "micro_nb93_b81_mf40.endf"
+    suite = _readForG4ndl(source, None)
+    assert [loss for loss in suite.report.losses if loss.startswith("covariances")] == [
+        "covariances (MF40): G4NDL has no place for them, so they were not read"]
+    assert not any("decodeCovarianceSuite" in entry for entry in suite.report.unsupported)
+
+
+@pytest.mark.parametrize("library, name", [("jeff40", "n_28-Ni-059g.jeff"), ("endfb81", "n-026_Fe_056.endf")])
+def test_a_real_tape_goes_to_g4ndl(tmp_path, library, name):
+    """Ni-59: a covariance that cannot be read. Fe-56: covariances that add a sum MF3 lacks."""
+    entry, = kika.convert(_tape(library, name), tmp_path, format="g4ndl").files
+    assert entry["reconstruction"]["by"] == "kika" and entry["stages"]["write"]["lost"] == []
+    assert not any(c["status"] == "failed" for c in entry["reconstruction"]["checks"])
+
+
+def test_a_reconstruction_warning_is_not_lost_data():
+    report = dict(checks=[dict(id="negatives", title="No negative cross sections", status="warning",
+                               result="3 negative values", items=["MT2"])],
+                  summary=dict(total_time_s=1.0), resonance_ranges=[], points=dict(stored=10))
+    built = ConversionRunReport.build([ConversionRecord(
+        source="a.endf", target="lib", format="g4ndl", sourceFormat="endf", read=ConversionReport(),
+        write=ConversionReport(), reconstruction=dict(by="kika", report=report))])
+    assert built.status == "note"
+    assert "Reconstructed at 0 K: 1 check, 1 warning." in built.to_text()
 
 
 @pytest.mark.parametrize("library, name, lostWhen", [

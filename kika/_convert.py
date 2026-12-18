@@ -17,6 +17,12 @@ def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str]
             **options) -> ConversionRunReport:
     """Read *source*, write it to *target* as *format*, and report what each stage lost or changed.
 
+    G4NDL holds cross sections at 0 K. A neutron evaluation in ENDF-6 or GNDS is
+    reconstructed first, as :func:`kika.endf.process_endf` does it, and the report
+    carries that reconstruction's checks; 0 K cross sections already in a GNDS
+    file (a ``recon`` style) are written as they are. An evaluation stated above
+    0 K is refused.
+
     Parameters
     ----------
     source
@@ -63,11 +69,54 @@ def _name(source: Path, fmt: str) -> str:
     return name + _EXTENSION.get(fmt, "")
 
 
+def _readForG4ndl(source: Path, sourceFormat):
+    """Without the covariances, which G4NDL has no place for: reading them can add sums MF3 does not state."""
+    import kika
+    from kika._read import COVARIANCE_MF, _dropRedirectsWeActedOn
+    suite = kika.read(source, format=sourceFormat, covariances=False)
+    report = getattr(suite, "report", None)
+    if report is None:
+        return suite
+    files = [f"MF{mf}" for mf in COVARIANCE_MF
+             if any(m.startswith(f"MF{mf} is present and parsed;") for m in report.unsupported)]
+    files += [entry.path for entry in getattr(suite, "externalFiles", None) or ()
+              if "covariance" in entry.label.lower()]
+    if files:
+        _dropRedirectsWeActedOn(report, COVARIANCE_MF)
+        report.lost(f"covariances ({', '.join(files)}): G4NDL has no place for them, so they "
+                    "were not read", unaffectedScopes=("cross-sections",))
+    return suite
+
+
+def _zeroKelvin(suite, source: Path) -> Optional[dict]:
+    """Give *suite* its 0 K cross sections; what did it, for the report, or ``None`` when G4NDL needs nothing.
+
+    The file is read again for it: what its covariances or distributions lost does not stop it."""
+    from kika.nuclear_data.model import Evaluated, ReactionSuite
+    sourceFormat = getattr(getattr(suite, "provenance", None), "sourceFormat", None)
+    if (not isinstance(suite, ReactionSuite) or sourceFormat not in ("endf", "gnds")
+            or suite.projectile != "n" or suite.interaction == "thermalNeutronScatteringLaw"):
+        return None
+    if "recon" in suite.styles.labels:
+        return dict(by="file", style="recon")
+    for style in suite.styles:
+        temperature = getattr(style, "temperature", None) if isinstance(style, Evaluated) else None
+        if temperature is not None and temperature.convertedTo("K").value > 0:
+            raise ValueError(f"the evaluation is at {temperature.convertedTo('K').value:g} K, and G4NDL "
+                             f"holds cross sections at 0 K")
+    from kika.endf.process import _add_zero_kelvin_forms, _reconstruct_gnds
+    from kika.endf.reconstruction import reconstruct_endf
+    reconstruction = reconstruct_endf(source) if sourceFormat == "endf" else _reconstruct_gnds(source)[0]
+    _add_zero_kelvin_forms(reconstruction, suite)
+    return dict(by="kika", report=reconstruction.report_document().to_dict())
+
+
 def _one(source: Path, target: Path, fmt: str, sourceFormat, options, *, raises: bool) -> ConversionRecord:
     import kika
     record = ConversionRecord(source=str(source), target=str(target), format=fmt, sourceFormat=sourceFormat)
     try:
-        suite = kika.read(source, format=sourceFormat)
+        suite = (_readForG4ndl(source, sourceFormat) if fmt == "g4ndl"
+                 else kika.read(source, format=sourceFormat))
     except Exception as exc:
         if raises:
             raise
@@ -81,6 +130,15 @@ def _one(source: Path, target: Path, fmt: str, sourceFormat, options, *, raises:
         target=getattr(suite, "target", None), projectile=getattr(suite, "projectile", None),
         evaluation=getattr(suite, "evaluation", None), mat=getattr(provenance, "mat", None)).items()
         if value is not None}
+    if fmt == "g4ndl":
+        try:
+            record.reconstruction = _zeroKelvin(suite, source)
+        except Exception as exc:
+            if raises:
+                raise
+            record.error = f"not reconstructed at 0 K: {type(exc).__name__}: {exc}"
+            record.target = None
+            return record
     try:
         record.write = kika.write(suite, target, format=fmt, **options)
     except Exception as exc:
