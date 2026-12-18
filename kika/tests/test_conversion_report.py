@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 import kika
-from kika._convert import _readForG4ndl
+from kika._convert import _readWithoutCovariances
 from kika._nuclear_data import nuclear_data
 from kika.conversion_report import GROUPS, ConversionRecord, ConversionRunReport, stage
 from kika.nuclear_data.model import ConversionReport
@@ -141,13 +141,45 @@ def test_zero_kelvin_cross_sections_of_the_file_are_written_as_they_are(tmp_path
     report = kika.convert(tmp_path / "recon.gnds.xml", tmp_path / "g4", format="g4ndl")
     zeroKelvin = report.files[0]["reconstruction"]
     assert zeroKelvin["by"] == "file" and "style recon" in report.to_text()
+    redone = kika.convert(tmp_path / "recon.gnds.xml", tmp_path / "redone", format="g4ndl",
+                          redoReconstruction=True).files[0]["reconstruction"]
+    assert redone["by"] == "kika" and redone["style"] == "recon" and redone["checks"]
+    assert "They replace the 0 K cross sections the file held" in redone["summary"]
 
 
-def test_covariances_are_said_to_have_no_place_in_g4ndl(tmp_path):
+def test_redoing_the_reconstruction_replaces_what_the_file_holds(tmp_path):
+    from kika._convert import _zeroKelvin
+    from kika.endf.process import _add_zero_kelvin_forms
+    from kika.endf.reconstruction import reconstruct_endf
+    suite = kika.read(H1)
+    _add_zero_kelvin_forms(reconstruct_endf(H1), suite)
+    form = suite.reactions[2].crossSection["recon"]
+    kikas = form.ys.copy()
+    form.ys = kikas * 2
+    _zeroKelvin(suite, H1, False)
+    assert (suite.reactions[2].crossSection["recon"].ys == kikas * 2).all()
+    _zeroKelvin(suite, H1, True)
+    assert (suite.reactions[2].crossSection["recon"].ys == kikas).all()
+
+
+def test_redoing_the_reconstruction_is_only_for_g4ndl(tmp_path):
+    with pytest.raises(ValueError, match="g4ndl"):
+        kika.convert(H1, tmp_path / "a.gnds.xml", format="gnds", redoReconstruction=True)
+
+
+@pytest.mark.parametrize("fmt, named, options", [("g4ndl", "G4NDL", {}),
+                                                 ("hdf5", "OpenMC HDF5", {"temperatures": [293.6]})])
+def test_a_format_without_covariances_notes_those_of_the_source(tmp_path, fmt, named, options):
+    entry, = kika.convert(_tape("endfb81", "n-001_H_001.endf"), tmp_path / "out", format=fmt, **options).files
+    assert entry["stages"]["write"]["notes"][-1] == (
+        f"the source has covariances (MF33); {named} files do not hold any, so they are not included")
+    assert not entry["stages"]["read"]["lost"] and entry["status"] == "note"
+
+
+def test_unread_covariances_leave_no_redirect_in_the_report():
     source = Path(kika.__file__).parent / "endf" / "tests" / "data" / "micro_nb93_b81_mf40.endf"
-    suite = _readForG4ndl(source, None)
-    assert [loss for loss in suite.report.losses if loss.startswith("covariances")] == [
-        "covariances (MF40): G4NDL has no place for them, so they were not read"]
+    suite, covariances = _readWithoutCovariances(source, None)
+    assert covariances == ["MF40"]
     assert not any("decodeCovarianceSuite" in entry for entry in suite.report.unsupported)
 
 

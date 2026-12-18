@@ -37,7 +37,8 @@ class ConversionRecord:
     """One file through a conversion: its two reports, or why it stopped (``error``).
 
     ``reconstruction`` is ``{"by": "kika", "report": <reconstruction report>}``, or
-    ``{"by": "file", "style": <label>}`` when the file already held its 0 K cross sections."""
+    ``{"by": "file", "style": <label>}`` when those the file held were written; by kika, a
+    ``style`` is the file's own set that the reconstruction replaced."""
 
     source: str
     target: Optional[str]
@@ -70,11 +71,13 @@ def _reconstruction(given: Optional[dict]) -> Optional[dict]:
     if given["by"] != "kika":
         return dict(by="file", style=given["style"], seconds=None, checks=[], report=None,
                     summary=f"The file already holds its 0 K cross sections (style {given['style']}); "
-                            "they were written as they are.")
+                            "they were written as they are, without kika's checks.")
     from kika.endf.processing_report import _stage_line
     rd = given["report"]
-    return dict(by="kika", style=None, seconds=rd["summary"]["total_time_s"],
-                summary=_stage_line("reconstruct", {"status": "done"}, None, rd),
+    style = given.get("style")
+    return dict(by="kika", style=style, seconds=rd["summary"]["total_time_s"],
+                summary=_stage_line("reconstruct", {"status": "done"}, None, rd)
+                + (f" They replace the 0 K cross sections the file held (style {style})." if style else ""),
                 checks=[c for c in rd["checks"] if c["id"] in RECONSTRUCTION_CHECKS], report=rd)
 
 
@@ -171,7 +174,8 @@ _GROUP_MEANING = {
     "lost": "Data in the source that is not in the result, or a construct the reader could not handle.",
     "changed": "Data that is in the result but changed on the way. It looks like data, so it is listed.",
     "notes": "Something looked odd in the source, or a choice was made where the source said nothing. "
-             "Nothing was lost.",
+             "Nothing was lost, except a kind of data the target format does not hold (covariances), "
+             "which is said here.",
     "routine": "How the target format records something that is there: a layout, a required label, "
                "a link rewritten. Nothing was lost or changed in the data.",
 }
