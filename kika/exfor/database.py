@@ -1993,7 +1993,7 @@ class X4ProDatabase:
         try:
             rows = self._get_connection().execute(
                 "SELECT FreeText FROM KEYWORD WHERE Entry = ? AND SubAccNum IN (1, ?) "
-                "AND KeyWord NOT IN ('HISTORY', 'TITLE', 'REFERENCE') ORDER BY SubAccNum, iKeyword",
+                "AND KeyWord NOT IN ('HISTORY', 'TITLE', 'REFERENCE', 'ERR-ANALYS') ORDER BY SubAccNum, iKeyword",
                 (dataset_id[:5], int(dataset_id[5:8])),
             ).fetchall()
         except (sqlite3.Error, ValueError):
