@@ -9,6 +9,9 @@
   moved part was compared with the unmoved total, and the report blamed the evaluation for a gap of
   up to 1000 times the tolerance next to the threshold (ENDF/B-VIII.1 Fe-56 MT4 at 862 keV). The
   tables do not change.
+- `ProcessingPlan(thnmax=...)` refuses a string and a boolean, which it accepted (`True` was read
+  as 1 eV). The documentation and the processing report give the smallest
+  number of ladders drawn at each unresolved energy as it is, 16.
 
 ## 0.6.0 (2026-12-17)
 

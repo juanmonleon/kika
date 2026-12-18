@@ -54,6 +54,7 @@ import copy
 import time
 import traceback
 from dataclasses import asdict, dataclass, field
+from numbers import Real
 from pathlib import Path
 from typing import Callable
 
@@ -217,7 +218,7 @@ class ProcessingPlan:
     urr_bins : int
         Probability bands per table. Default 20. The number of resonance
         ladders is not an option: at each energy they are drawn until the
-        table's statistical error is 5e-3 (at least 64, at most 4096).
+        table's statistical error is 5e-3 (at least 16, at most 4096).
     heating : bool or None
         Where the KERMA (MT301) and damage (MT444) go. ``None`` (the default):
         only into the ACE and HDF5 files, computed when they are written.
@@ -251,8 +252,10 @@ class ProcessingPlan:
         if any(not np.isfinite(t) or t <= 0 for t in temps):
             raise ValueError("temperatures are kelvin > 0; 0 K is the reconstruction and always there")
         object.__setattr__(self, "temperatures", temps)
-        if self.thnmax is not None and not float(self.thnmax) > 0:
-            raise ValueError("thnmax is an energy in eV > 0, or None for the whole range")
+        if self.thnmax is not None:
+            if isinstance(self.thnmax, (bool, np.bool_)) or not isinstance(self.thnmax, Real) or not self.thnmax > 0:
+                raise ValueError("thnmax is an energy in eV > 0, or None for the whole range")
+            object.__setattr__(self, "thnmax", float(self.thnmax))
 
 
 @dataclass

@@ -93,12 +93,15 @@ def capped():
     return process_endf(TAPE, ProcessingPlan(temperatures=(900.0,), urr=False, thnmax=8.5e5, workers=2))
 
 
+@pytest.mark.parametrize("value", ["njoy", "1e6", True, 0.0, float("nan")])
+def test_a_ceiling_that_is_not_an_energy_is_refused(value):
+    with pytest.raises(ValueError):
+        ProcessingPlan(thnmax=value)
+
+
 def test_a_ceiling_is_a_number_or_none():
-    with pytest.raises(ValueError):
-        ProcessingPlan(thnmax="njoy")
-    with pytest.raises(ValueError):
-        ProcessingPlan(thnmax=0.0)
     assert ProcessingPlan().thnmax is None
+    assert ProcessingPlan(thnmax=np.int64(850000)).thnmax == 8.5e5
 
 
 def test_a_set_ceiling_names_the_reactions_left_at_zero_kelvin(capped):

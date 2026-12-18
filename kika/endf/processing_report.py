@@ -88,7 +88,7 @@ CHECKS = (
     Check("urr_statistics", "Probability tables reach their statistical target",
           "The tables average over random resonance ladders. Ladders are drawn until the statistical "
           "error of every band's share and of every self-shielding factor is below the target "
-          "(0.5 %), with at least 64 and at most 4096 ladders per energy. The error is estimated by "
+          "(0.5 %), with at least 16 and at most 4096 ladders per energy. The error is estimated by "
           "leaving one ladder out at a time (jackknife).",
           {PASS: "Every energy reached the target.",
            WARN: "Some energies stopped at the ladder limit before reaching the target. Their tables "
