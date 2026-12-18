@@ -425,6 +425,34 @@ def _is_angle_width_header(header: Any) -> bool:
     return re.match(r"[+-]?(ANG|COS)-(RSL|ERR)", str(header or "").upper()) is not None
 
 
+_FLIGHT_PATH_MENTION = re.compile(
+    r"flight[\s-]*paths?(?!\s+direction)|path[\s-]*length|flight[\s-]*distance", re.IGNORECASE)
+_QUOTE_REACH = 160
+
+
+def _flight_path_statements(texts: Iterable[str]) -> List[str]:
+    """
+    The sentences of an entry's free text that speak of a flight path, as written
+    (cut around the mention when the text runs on without a stop).
+
+    They are quoted and not parsed: a sentence can give a range, one path per
+    energy, or the sample-to-detector path of a monoenergetic measurement,
+    which says nothing about the incident-energy resolution.
+    """
+    found: List[str] = []
+    for text in texts:
+        for sentence in re.split(r"(?<=[.;])\s+(?=[^a-z\d])", re.sub(r"\s+", " ", text or "").strip()):
+            mention = _FLIGHT_PATH_MENTION.search(sentence)
+            if not mention:
+                continue
+            start, end = mention.start() - _QUOTE_REACH, mention.end() + _QUOTE_REACH
+            quote = sentence[max(start, 0):end].strip(" .;")
+            quote = f"{'…' if start > 0 else ''}{quote}{'…' if end < len(sentence) else ''}"
+            if quote not in found:
+                found.append(quote)
+    return found
+
+
 def _read_angular_resolution(var: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Read one ANG-RSL* column as the full angle of the detector, or None.
 
@@ -1960,6 +1988,18 @@ class X4ProDatabase:
         # Fallback to generic ExforExperiment for other quantities
         return self._convert_to_experiment_generic(dataset)
 
+    def _flight_path_text(self, dataset_id: str) -> List[str]:
+        """What the entry's common subentry and the dataset's own say of a flight path."""
+        try:
+            rows = self._get_connection().execute(
+                "SELECT FreeText FROM KEYWORD WHERE Entry = ? AND SubAccNum IN (1, ?) "
+                "AND KeyWord NOT IN ('HISTORY', 'TITLE', 'REFERENCE') ORDER BY SubAccNum, iKeyword",
+                (dataset_id[:5], int(dataset_id[5:8])),
+            ).fetchall()
+        except (sqlite3.Error, ValueError):
+            return []
+        return _flight_path_statements(row[0] for row in rows)
+
     def _convert_to_angular_distribution(
         self, dataset: X4ProDataset
     ) -> "ExforAngularDistribution":
@@ -2129,6 +2169,9 @@ class X4ProDatabase:
         }
         if dataset.angular_resolution is not None:
             method["angular_resolution"] = dict(dataset.angular_resolution)
+        flight_path_text = self._flight_path_text(dataset.dataset_id)
+        if flight_path_text:
+            method["flight_path_text"] = flight_path_text
 
         ad = ExforAngularDistribution(
             entry=entry,
