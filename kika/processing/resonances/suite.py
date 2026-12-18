@@ -1389,6 +1389,12 @@ def _raise_thresholds(curves,entries,graph,awr,suite=None):
     return changed
 
 
+def _stated_opening(stated,raised):
+    """A raised table as the evaluation states it, and the energies between which the two differ."""
+    same=next((i for i,(a,b) in enumerate(zip(stated.x,raised.x)) if a==b),len(stated.x)-1)
+    return stated,float(stated.x[0]),float(max(stated.x[same],raised.x[same]))
+
+
 def _clip_tails(curves,declared):
     """What a table carries past the evaluated domain's (MF1/451's) end, dropped where that
     end is a node, with a warning if nonzero: ``{key: (old end, new end, largest |value|)}``."""
@@ -1617,7 +1623,9 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
             raise UnsupportedResonanceError('resonance backgrounds require modeled resonance regions',category='missing-resonance-regions')
     graph,order=_graph(entries,source_style)
     curves=_curves(_tapeBackgrounds(snapshot,entries,forms))
+    stated=dict(curves)
     raised=_raise_thresholds(curves,entries,graph,_target_awr(suite,context),suite)
+    stated_openings={key:_stated_opening(stated[key][0],curves[key][0]) for key in raised}
     mt_keys={}
     for key,r in entries.items():
         if r.ENDF_MT is not None and key.container!='orphanProducts':
@@ -1853,6 +1861,12 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
         its request and reads +0.0 there; adding it changes nothing, exactly
         (a sum starts at +0.0, so it is never -0.0, and x+0.0 is x)."""
         ends=np.cumsum([len(p) for p in probes]);starts=np.r_[0,ends[:-1]]
+        energies=np.concatenate(probes);bottom,top=energies.min(),energies.max()
+        for leaf,(curve,low,high) in stated_openings.items():
+            if high<=bottom or low>top:continue
+            at=(energies>=low)&(energies<high)
+            original[leaf]=original[leaf].copy() if leaf in original else np.zeros(len(energies))
+            original[leaf][at]=curve.evaluate(energies[at])
         for key in order:
             summed=sum((original[part] for part in graph[key] if part in original),np.zeros(int(ends[-1])))
             ratio=error_ratio(original[key],summed,options)

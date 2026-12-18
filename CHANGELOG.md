@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The check that an evaluation's totals equal the sum of their parts compares them as the
+  evaluation states them. Where reconstruction had moved a threshold up to its kinematic value, the
+  moved part was compared with the unmoved total, and the report blamed the evaluation for a gap of
+  up to 1000 times the tolerance next to the threshold (ENDF/B-VIII.1 Fe-56 MT4 at 862 keV). The
+  tables do not change.
+
 ## 0.6.0 (2026-12-17)
 
 ### Added
