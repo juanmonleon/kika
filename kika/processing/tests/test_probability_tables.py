@@ -58,6 +58,40 @@ def test_spacings_have_the_goe_statistics():
     assert np.corrcoef(s[:-1], s[1:])[0, 1] == pytest.approx(-0.27, abs=0.01)
 
 
+@pytest.mark.parametrize("width", [0.1, 1.0])
+def test_the_goe_block_does_not_move_the_self_shielding(monkeypatch, width):
+    # One s-wave sequence at 0 K, spacing 1: f at 3 b of rings of four blocks against rings of one block.
+    from kika.processing.resonances import probability_tables as pt
+
+    seq = dict(D=1.0, means=np.array([width, 0.1, 0.0, 0.0]), degrees=np.array([1.0, 0, 0, 0]),
+               k2=0.01 * np.pi, g=1.0, phi=0.6)
+    potential, native, rings = 4 * np.sin(0.6) ** 2, _nativeKernel(), 250
+
+    def ringSums(block, k):
+        monkeypatch.setattr(pt, "GOE_BLOCK", block)
+        rng = np.random.default_rng([1, k])
+        (start, period, er, (gn, gg, gf, _)), = _rings(np.random.default_rng([1, k, block]), rng, seq, 0.0, RING_LEVELS)
+        gt = gn + gg
+        es = np.sort(rng.uniform(start, start + period, 4096))
+        *c, constant = _coefficients(seq, er, gn, gg, gf, gt, period, native)
+        el, ca, _ = _farField(es, er, gt, c, period, native)
+        total = potential + constant + el + ca
+        w = 1.0 / (total + 3.0)
+        return np.array([total.sum(), (total * w).sum(), w.sum()]) / len(es)
+
+    def f(sums):
+        t, tw, w = sums.T
+        return tw / w / t
+
+    sums = {block: np.array([ringSums(block, k) for k in range(rings)]) for block in (128, RING_LEVELS)}
+    whole = {block: s.sum(0) for block, s in sums.items()}
+    ratio = f(whole[128]) / f(whole[RING_LEVELS]) - 1
+    left = f(whole[128] - sums[128]) / f(whole[RING_LEVELS] - sums[RING_LEVELS]) - 1
+    sigma = np.sqrt((rings - 1) / rings * ((left - left.mean()) ** 2).sum())
+    assert sigma < 2e-3
+    assert abs(ratio) < 1e-3 + 3 * sigma
+
+
 def test_a_sequence_is_drawn_as_whole_rings_over_the_span():
     seq = dict(D=2.0, means=np.array([0.01, 0.03, 0.0, 0.0]), degrees=np.array([1.0, 0, 0, 0]))
     rings = _rings(np.random.default_rng(1), np.random.default_rng(2), seq, 10.0, 2010.0)

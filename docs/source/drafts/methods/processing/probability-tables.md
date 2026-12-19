@@ -134,17 +134,18 @@ $n_\text{avoid} = 2400$, $D_\text{min}$ the smallest spacing of the sectors at $
 $\rho = \sum 1/D$ the total level density. Every sector covers that span with its own row
 of rings: ring $k$ holds the energies $[E_\text{low} + k\Lambda, E_\text{low} + (k+1)\Lambda)$,
 with $\Lambda = 512\,D$, and its levels repeat with period $\Lambda$ on both sides of it. A ring's 512
-levels are GOE eigenvalues. The eigenvalues
+levels come from four blocks of 128 GOE eigenvalues. The eigenvalues
 $\lambda_1 < \ldots < \lambda_n$ of the $n \times n$ symmetric tridiagonal matrix with
 diagonal $a_i \sim N(0, 1)$ and off-diagonal $b_k \sim \chi_{n-k}/\sqrt{2}$,
 $k = 1, \ldots, n-1$, have the joint distribution of the GOE (Dumitriu and Edelman 2002).
-With $n = 640$, each is unfolded by the semicircle law's level count,
+With $n = 160$, each is unfolded by the semicircle law's level count,
 
 $$
 u(\lambda) = \frac{\lambda\sqrt{2n - \lambda^2} + 2n \arcsin\!\big(\lambda/\sqrt{2n}\big)}{2\pi} ,
 $$ (eq-probability-tables-goe)
 
-and the 513 central values give 512 spacings $s_1, \ldots, s_{512}$. The ring's levels are
+and the 129 central values give the 128 spacings of a block, scaled to a mean of one. Four independent
+blocks in a row are the ring's spacings $s_1, \ldots, s_{512}$, and its levels are
 at $E_\text{low} + k\Lambda + \Lambda\,\{u_0 + (s_1 + \ldots + s_{j-1})/\sum_i s_i\}$,
 $j = 1, \ldots, 512$, with $u_0$ uniform on $(0, 1)$ and $\{\cdot\}$ the fractional part,
 so the spacing that closes the ring is $s_{512}$. Rings are drawn independently, and each
@@ -500,12 +501,24 @@ to one drawn with $n$ ladders.
   over five seeds. Blocks from a matrix a
   quarter larger than the block keep the unfolded density flat and have the GOE's spacing
   variance and neighbour correlation (`test_spacings_have_the_goe_statistics`).
-  With blocks of 128 (matrices of 160), drawing GOE levels cost time, nine tenths of it in
+  Drawing GOE levels costs time, nine tenths of it in
   the eigenvalues of the tridiagonal matrices: one temperature of ENDF/B-VIII.1 U-235 took
   1.6 to 2.1 times as long as Wigner spacings (CPU time, 155-203 s to 326 s) and Fe-58 5.1
   to 7.1 times (11.5-16 s to 81.7 s). NJOY's PURR and FRENDY draw Wigner spacings; FUDGE draws
   GOE levels by default in its library (`generatePDFs`) and Wigner spacings by default in
   its `processURR.py` script (FUDGE 6.14).
+- **Four blocks of 128 levels on a ring, not one of 512.** The eigenvalues cost the square of
+  the matrix order: the spacings of a ring take 1.7 ms from four matrices of 160 and 5.4 ms
+  from one of 640. Levels of different blocks are independent, so the number of levels in 50 to 100
+  mean spacings varies 10 % more than with one block, and the factors do not see it. For one
+  sequence at 0 K with $\Gamma_n/D$ of 0.1, 0.3, 1 and 2.94 (measured 2026-12-19, 1 148 to 57 441 rings),
+  the total's factor at $\sigma_0 = 0.3$ b moves by $-0.06(0.04)$, $-0.16(0.14)$, $0.07(0.26)$ and
+  $0.10(0.48)$ in $10^{-3}$, relative; in JEFF-4.0 Gd-161 at 71.2 keV and Pt-195m at 97.9 keV, the
+  strongest overlaps, the factors move by at most $1.4(0.8)\cdot10^{-4}$ and $1.0(0.5)\cdot10^{-4}$. Value
+  and two standard errors stay within about $10^{-3}$ in all of them, a fifth of the tables' error target
+  (`test_the_goe_block_does_not_move_the_self_shielding` repeats two of the cases on
+  250 rings). The tables of ENDF/B-VIII.1 U-238, JENDL-5 Gd-157 and JEFF-4.0 Fe-58 take 1.33, 1.35 and
+  1.49 times less CPU time per ladder than with one block (293.6 and 900 K, one process).
 - **Band boundaries on the first 16 ladders, not one.** Boundaries move from seed to
   seed, and the jackknife, which holds them fixed, does not see it. With 64 fixed ladders
   and the same random numbers (nine energies of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, 16
@@ -670,7 +683,9 @@ except those on a whole evaluation, which need the ENDF/B-VIII.1 Cf-252 tape and
   $-20 \le x \le 20$, $10^{-6} \le y \le 20$ (`::test_ladder_special_functions`).
 - **GOE levels and rings.** Spacings of mean 1 with the GOE's variance (0.2856 within
   0.003) and neighbour correlation ($-0.27$ within 0.01)
-  (`::test_spacings_have_the_goe_statistics`); a sequence is drawn as whole rings over PURR's
+  (`::test_spacings_have_the_goe_statistics`); the total's self-shielding factor with four blocks
+  of 128 levels on a ring against one of 512, within $10^{-3}$ plus three standard errors
+  (`::test_the_goe_block_does_not_move_the_self_shielding`); a sequence is drawn as whole rings over PURR's
   sampled span (`::test_a_sequence_is_drawn_as_whole_rings_over_the_span`,
   `::test_the_span_is_purrs_ladder_less_its_margins`); a ring adds every image of its
   levels within reach, against a direct sum over the images to $10^{-12}$

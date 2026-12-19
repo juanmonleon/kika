@@ -24,9 +24,13 @@
   tables still go on one common grid afterwards and are thinned and checked to the same tolerance, so
   they move within it and their number of points by about 1 %. The broadening is faster, most where
   an evaluation splits a reaction into many partials (JENDL-5 Te-124 at 293.6 and 900 K, one
-  process: 10 802 s to 886 s); an evaluation whose time is in one or two resonant reactions gains
+  process: three hours to about fifteen minutes); an evaluation whose time is in one or two resonant reactions gains
   little. The absolute floor of the broadened tables, 1e-12 b, is shared among the reactions, so a sum
   of many tiny partials keeps it too.
+- Probability tables: the 512 levels of a ring come from four matrices of the Gaussian orthogonal
+  ensemble, 128 levels each, in place of one matrix of 512. Every table is another draw within its
+  statistical error; the self-shielding factors move by about 1e-3 at most on average, against an
+  error target of 5e-3. A ladder takes 1.3 to 1.5 times less CPU time.
 
 ### Fixed
 
