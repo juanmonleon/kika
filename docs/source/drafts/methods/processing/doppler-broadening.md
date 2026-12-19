@@ -400,7 +400,9 @@ aggregate addition retains compensated `math.fsum` scaling.
   of the tolerance is $10^{-12}$ b, in the table and in the thinning: a floor near the
   size of a small reaction (a threshold reaction of a few millibarns, a partial
   inelastic level) would let that reaction miss its relative tolerance unseen, and
-  $10^{-12}$ b is far below any value a transport code uses. The share of this
+  $10^{-12}$ b is far below any value a transport code uses. The table's is divided by the
+  number of reactions broadened, so it also holds for a sum, where the errors of the partials
+  add up. The share of this
   table costs only time, since the thinning decides the points that are written; a
   larger share would leave the thinning less room and write more points. NJOY's BROADR
   spends `errthn` once, in the midpoint test that thins while it broadens (next bullet),

@@ -19,6 +19,14 @@
   tails explain; further below, the table is still refused. The samples computed again are counted in
   `ProbabilityTables.statistics.recomputedSamples` and in the processing report. JENDL-5 Ce-144 gets
   its tables (two samples at 100 eV, down to -2.3e-6 b). No other table changes.
+- The processing chain broadens each reaction on the energies that reaction needs, where it broadened
+  the reactions with comparable 0 K grids together, every one at every energy any of them needed. The
+  tables still go on one common grid afterwards and are thinned and checked to the same tolerance, so
+  they move within it and their number of points by about 1 %. The broadening is faster, most where
+  an evaluation splits a reaction into many partials (JENDL-5 Te-124 at 293.6 and 900 K, one
+  process: 10 802 s to 886 s); an evaluation whose time is in one or two resonant reactions gains
+  little. The absolute floor of the broadened tables, 1e-12 b, is shared among the reactions, so a sum
+  of many tiny partials keeps it too.
 
 ### Fixed
 

@@ -116,7 +116,12 @@ cross-sections nothing later has a source.
 **3. `broaden`** (the work of BROADR): every temperature, in parallel processes.
 Each leaf is broadened from 0 K to $T$ below $E_\text{max}$ ({doc}`doppler-broadening`),
 its adaptive table built to $\varepsilon_\text{D}(E) = \varepsilon(E)/20$, and assembled by
-{eq}`eq-processing-chain-heated`:
+{eq}`eq-processing-chain-heated`. Each leaf is tabulated alone, on the nodes its own curve
+needs: tabulating several on one grid would evaluate and verify every one of them at every
+node any of them asks for. Its absolute floor is $10^{-12}\ \text{b}/N$, with $N$ the number of
+leaves broadened: where every partial of a sum is so small that the floor decides, their
+errors add up in the sum, and so shared they stay within $10^{-12}$ b in any sum. The common
+grid comes afterwards:
 
 - **The grid.** The temperature has one grid: the union of the broadened grids at or below
   $E_\text{max}$ and of the 0 K grids above it. A step (a repeated energy) is moved up by
@@ -374,6 +379,9 @@ marked, in `kika/endf/tests/test_process_endf.py`:
   $\varepsilon=10^{-4}$ it accepts a table $1.2\cdot10^{-12}$ b off a $5\cdot10^{-9}$ b
   source, what the thinning allows there, and refuses one $5\cdot10^{-12}$ b off
   (`::test_the_check_allows_the_thinnings_absolute_floor_and_no_more`);
+- a sum of 40 partials of about $10^{-9}$ b stays within the broadened table's relative share
+  plus $10^{-12}$ b, and goes out of it with the floor given whole to each partial
+  (`kika/hdf5/tests/test_dense_doppler_plan.py::test_a_sum_of_many_tiny_partials_stays_within_the_absolute_floor`);
 - the broadened values below each threshold are recorded
   (`::test_what_lies_below_each_threshold_is_recorded`), and a zero next to a rise is
   moved onto the 11-column field between its neighbours
