@@ -159,6 +159,49 @@ def test_the_far_field_is_the_cot_sum_of_every_level_and_image():
         assert np.allclose(sums[0], sums[1], rtol=1e-13, atol=1e-13 * np.abs(sums[0]).max())
 
 
+def test_a_sample_between_interfering_levels_is_recomputed_with_heated_tails():
+    """Between levels the elastic nearly vanishes: with some levels heated and the rest cold it comes out
+    below zero (JENDL-5 Ce-144 at 100 eV); recomputed, it is the heated square of the ring's amplitude."""
+    from scipy.optimize import minimize_scalar
+    from kika.processing.resonances.probability_tables import _sampleAgain
+
+    rng = np.random.default_rng(13)
+    period, n, delta = 450.0 * 128, 128, 0.2663
+    seq = dict(k2=4.76e-6, g=1.0, phi=0.0087)
+    er = np.sort(rng.uniform(0.0, period, n))
+    gn = 0.5 * rng.chisquare(1, n)
+    gg = np.full(n, 0.02)
+    gt = gn + gg
+    *coefficients, constant = _coefficients(seq, er, gn, gg, np.zeros(n), gt, period)
+    images = _periodicImages(period, 2 * REACH_WIDTHS * gt.max(), er, gt, *coefficients)
+    cg = np.pi * 0.01 / seq["k2"] * seq["g"]
+    potential = 4 * cg * np.sin(seq["phi"]) ** 2
+    nodes, weights = np.polynomial.hermite.hermgauss(40)
+
+    def cold(e):
+        z = np.pi * (er[None, :] - np.atleast_1d(e)[:, None] - 0.5j * gt[None, :]) / period
+        amplitude = (1j * gn[None, :] * (np.pi / period) / np.tan(z)).sum(1)
+        return cg * np.abs(1 - np.exp(-2j * seq["phi"]) * (1 + amplitude)) ** 2
+
+    wide = np.flatnonzero(np.diff(er) > 250 * delta)
+    es = np.array([minimize_scalar(lambda e: cold(e)[0], bounds=(er[i] + 80 * delta, er[i + 1] - 80 * delta),
+                                   method="bounded", options=dict(xatol=1e-6)).x for i in wide])
+    mixed = np.zeros((3, len(es)))
+    _accumulate(None, es, *images, delta, *mixed)
+    _nearLorentzians(None, es, *images, delta, *mixed)
+    mixed[0] += potential + constant + _farField(es, er, gt, coefficients, period)[0]
+    low = np.argsort(mixed[0])[:20]
+    exact = np.array([weights @ cold(es[j] + delta * nodes) / np.sqrt(np.pi) for j in low])
+    ring = (er, gt, coefficients, period, constant, images)
+    values, errors = zip(*(_sampleAgain(es[j], [ring], delta) for j in low))
+    again, bound = potential + np.array(values)[:, 0], np.array(errors)[:, 0]
+    assert np.any(mixed[0, low] < 0) and np.all(exact > 0)
+    assert np.abs(again - exact).max() < 1e-4 * np.abs(mixed[0, low] - exact).max()
+    assert np.all(again > 0)
+    assert np.all(np.abs(mixed[0, low] - exact) < bound)
+    assert np.any(np.abs(mixed[0, low] - exact) > 0.1 * bound)
+
+
 def test_the_competition_opens_at_the_lowest_competing_threshold():
     from types import SimpleNamespace as NS
     from kika.nuclear_data.model import XYs1d
@@ -310,6 +353,20 @@ def test_a_negative_resonance_part_is_a_fault_of_kika(monkeypatch):
         return np.vstack([np.full(len(es), -1.0e3), np.zeros(len(es)), np.zeros(len(es))])
 
     monkeypatch.setattr(pt, "_farField", below)
+    with pytest.raises(pt.NegativeResonanceError, match="numerical fault of kika"):
+        pt._tablesAt(_job(ladders=2, errorTarget=None))
+
+
+def test_a_sample_further_below_zero_than_cold_tails_explain_is_refused_not_recomputed(monkeypatch):
+    from kika.processing.resonances import probability_tables as pt
+
+    sound = pt._farField
+
+    def wrong(es, er, gt, coefficients, period, native=None):
+        # Wrong only where the ladder is summed: computed again, the sample would come out positive.
+        return sound(es, er, gt, coefficients, period, native) - (1.0e3 if len(es) > 1 else 0.0)
+
+    monkeypatch.setattr(pt, "_farField", wrong)
     with pytest.raises(pt.NegativeResonanceError, match="numerical fault of kika"):
         pt._tablesAt(_job(ladders=2, errorTarget=None))
 

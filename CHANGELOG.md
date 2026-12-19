@@ -11,6 +11,13 @@
   JENDL-5 (13); the largest loss is 0.069 b at 20 MeV, 1 % of the total (ENDF/B-VIII.1 Ra-224
   MT37). With a `thnmax` given, any reaction that starts to rise in the interval `thnmax` cuts
   was lost the same way. The 0 K tables were right.
+- Probability tables: a ladder sample between interfering resonances, where the elastic nearly
+  vanishes, can come out just below zero, because the resonances beyond their reach are summed at
+  0 K. Version 0.6.0 refused the whole table (`urr-negative-resonance`). Such a sample is
+  now computed again with every resonance broadened, if it is no further below zero than those 0 K
+  tails explain; further below, the table is still refused. The samples computed again are counted in
+  `ProbabilityTables.statistics.recomputedSamples` and in the processing report. JENDL-5 Ce-144 gets
+  its tables (two samples at 100 eV, down to -2.3e-6 b). No other table changes.
 
 ### Fixed
 

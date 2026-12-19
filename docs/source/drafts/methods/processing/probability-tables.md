@@ -231,9 +231,9 @@ $$
 $$ (eq-probability-tables-sample)
 
 with $\sigma^\text{bg}_{\text{MT}}$ the smooth backgrounds below and $\sigma^\text{bg}_c$
-the competition, each added with its sign. The resonance part of each partial is not
-negative in any evaluation measured (*Conventions and choices*), and a sample where it is
-raises an error; a negative MF 3 background can take a
+the competition, each added with its sign. A sample whose resonance part comes out below
+zero by no more than the 0 K tails can explain is computed again with every level broadened,
+and one further below raises an error (*Conventions and choices*); a negative MF 3 background can take a
 sample below zero, and such samples are counted and used as they are (*Conventions and
 choices*). All temperatures use the same ladders and the same sample energies, so
 the tables of different temperatures are correlated as PURR's are.
@@ -421,12 +421,25 @@ to one drawn with $n$ ladders.
 - **No floor; a negative MF 3 background is used as stated, and an impossible band
   refuses the table.** At 0 K the resonance part of each sample cannot be negative: the
   elastic is the square of one amplitude and capture and fission are sums of positive
-  lines. With lines broadened within the reach and 0 K tails beyond it this is measured,
-  not guaranteed: no sample goes below zero in any evaluation measured (the smallest is
+  lines. With lines broadened within the reach and 0 K tails beyond it this can fail at the
+  minimum between two interfering levels, where the elastic is a difference of terms of
+  several barns: the curvature that broadening gives each tail,
+  $\tfrac{\Delta^2}{4}\sigma''$, is missing from the levels taken at 0 K and no longer cancels.
+  kika computes such a sample again with every level broadened, the far ones as the mean of
+  their 0 K Lorentzians at $E \pm \Delta/\sqrt{2}$, which is exact up to terms in $\Delta^4$. It
+  does so only when the sample is no further below zero than
+  $\tfrac{\Delta^2}{4}\sum_r\left(6(\Gamma_r/2)^2|c_{\psi,r}|/d_r^4 + \Gamma_r|c_{\chi,r}|/d_r^3\right)$,
+  the missing curvature of every 0 K tail in absolute value ($d_r$ the distance to the level,
+  $c_\psi$ and $c_\chi$ the factors of its symmetric and interference lines), and counts it in
+  `recomputedSamples`. A sample further below, or still below zero when computed again, is a
+  fault of kika and raises. In JENDL-5 Ce-144 at 100 eV two samples are computed again, from
+  $-7.91\cdot10^{-7}$ and $-2.32\cdot10^{-6}$ b to $+1.22\cdot10^{-6}$ and $+3.51\cdot10^{-6}$ b at
+  293.6 and 900 K, the exact values to five figures (measured 2026-12-19). No other sample
+  goes below zero in any evaluation measured (the smallest is
   $1.3\cdot10^{-6}$ b over every ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 tape at the lowest
   energy of its range and at its largest $\bar\Gamma_n/D$, 16 ladders, 293.6 K, no
   background; none in 88 215 points of the 196 LSSF=0 ranges at every URR energy and five
-  temperatures; measured 2026-12-09), so a negative one is a fault of kika and raises. With
+  temperatures; measured 2026-12-09). With
   LSSF=0 a sample adds the smooth MF 3 backgrounds, and some evaluations state negative
   ones (34 of the 196 LSSF=0 ranges somewhere in their range, 33 in the elastic and 6 in
   the capture). kika adds them with their sign and counts the samples they take below
@@ -608,7 +621,7 @@ is not finite, and GOE eigenvalues that do not converge raise `RuntimeError`. A
 when it is built. A table with a populated band whose partial is below zero, or whose
 total is not above zero, is refused with `NegativeBackgroundError` (a `ValueError`),
 naming the band, the energy, the temperature and the MF 3 background; a sample whose
-resonance part is below zero raises `NegativeResonanceError` (a `RuntimeError`), a fault
+resonance part is further below zero than the 0 K tails explain raises `NegativeResonanceError` (a `RuntimeError`), a fault
 of kika.
 
 Known limits of the method:
@@ -712,7 +725,12 @@ except those on a whole evaluation, which need the ENDF/B-VIII.1 Cf-252 tape and
   counted below zero (`::test_a_negative_background_is_added_with_its_sign_and_counted`);
   $-0.05$ b makes a capture band negative and refuses the table, naming the MF 3 MT 102
   background (`::test_a_background_that_makes_a_band_negative_refuses_the_table`); a
-  resonance part below zero raises (`::test_a_negative_resonance_part_is_a_fault_of_kika`).
+  resonance part below zero raises (`::test_a_negative_resonance_part_is_a_fault_of_kika`),
+  also when only the sum over the ladder is wrong and the sample computed again would be right
+  (`::test_a_sample_further_below_zero_than_cold_tails_explain_is_refused_not_recomputed`); at
+  the interference minima of a ring of 128 levels the samples computed again are within
+  $10^{-4}$ of the error they correct
+  (`::test_a_sample_between_interfering_levels_is_recomputed_with_heated_tails`).
   In `process_endf` the refusal rejects the stage as `urr-negative-background` and
   `write_ace` raises (the same guard stops `write_pendf` and `write_hdf5`)
   (`kika/endf/tests/test_process_endf.py::test_urr_bands_a_negative_background_makes_impossible_stop_the_files`);
@@ -771,7 +789,8 @@ The tables of the method described here have not been compared with PURR's. A co
   dilute average), `shielding` and `shieldingSigma` (the factors
   {eq}`eq-probability-tables-bondarenko` and their errors at each $\sigma_0$),
   `shieldingBasis`, `negativeSamples` (per energy, the samples with a total not above
-  zero and with an elastic, fission or capture below zero), and, with a target,
+  zero and with an elastic, fission or capture below zero), `recomputedSamples` (per energy,
+  the samples computed again with every level broadened), and, with a target,
   `errorTarget` and `converged` per energy.
   `worst()` gives, per reaction, the largest band share error and the largest relative
   error of $f$ at each $\sigma_0$. A `converged` false means the target was not reached
@@ -803,7 +822,7 @@ The tables of the method described here have not been compared with PURR's. A co
   (FRENDY's `ProbabilityTableCalculator`), the lin-lin parameter tables (RECONR's `csunr2`)
   and the reach of a short parameter table (`terp1`).
 - kika's own, or from the literature: the GOE levels (Dumitriu and Edelman), the periodic
-  rings and the multilevel elastic on them, the 0 K tails beyond the reach (`_farField`,
+  rings and the multilevel elastic on them, the samples computed again (`_sampleAgain`), the 0 K tails beyond the reach (`_farField`,
   `_nearLorentzians`, and `urr_far_field` and `urr_near_lorentzians` of `_rm_native.c`), the widths from the exact $\chi^2$ with real
   $\nu$, and the jackknife.
 - `kika.processing.resonances.probability_tables`: the grid (`unresolvedGrid`), the

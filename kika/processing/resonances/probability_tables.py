@@ -133,8 +133,8 @@ class NegativeBackgroundError(ValueError):
 
 
 class NegativeResonanceError(RuntimeError):
-    """The resonance part of a sample is below zero: a numerical fault of kika,
-    since the resonance sums cannot give it."""
+    """The resonance part of a sample is further below zero than its 0 K tails explain:
+    a numerical fault of kika, since the resonance sums cannot give it."""
 
 
 @dataclass(frozen=True)
@@ -592,6 +592,35 @@ def _farField(es, er, gt, coefficients, period, native=None):
     return out
 
 
+def _sampleAgain(e, rings, delta):
+    """Elastic, capture and fission at the sample ``e`` with the tails beyond the reach heated too, and how far
+    (b) below zero their being cold can take each: their ``Δ²/4`` times second derivative, all in absolute value.
+
+    The mean of a 0 K Lorentzian at ``e ± Δ/√2`` is the heated one up to terms in ``Δ⁴``.
+    """
+    at, out, explained = np.array([e]), np.zeros(3), np.zeros(3)
+    for er, gt, coefficients, period, constant, images in rings:
+        near = np.zeros((3, 1))
+        _accumulate(None, at, *images, delta, *near)
+        out += near[:, 0]
+        out[0] += constant
+        _, owner = _withinReach(at, images[0], images[1], delta)
+        for shifted in (at - delta / np.sqrt(2.0), at + delta / np.sqrt(2.0)):
+            out += 0.5 * _farField(shifted, er, gt, coefficients, period, None)[:, 0]
+            if owner is not None:
+                levels, widths, cel, sel, ccap, cfis = (v[owner] for v in images)
+                x = 2.0 * (shifted - levels) / widths
+                psi, chi = 1.0 / (1.0 + x * x), x / (1.0 + x * x)
+                out -= 0.5 * np.array([cel @ psi + sel @ chi, ccap @ psi, cfis @ psi])
+        away = np.abs(e - er + period * np.arange(-2, 3)[:, None])
+        cold = away > REACH_WIDTHS * gt + np.maximum(REACH_WIDTHS * gt, REACH_DOPPLER * delta)
+        symmetric = np.where(cold, 6.0 * (0.5 * gt) ** 2 / away ** 4, 0.0).sum(0)
+        interference = np.where(cold, gt / away ** 3, 0.0).sum(0)
+        cel, sel, ccap, cfis = np.abs(coefficients)
+        explained += 0.25 * delta ** 2 * np.array([cel @ symmetric + sel @ interference, ccap @ symmetric, cfis @ symmetric])
+    return out, explained
+
+
 _BACKGROUNDS = ("MF3 backgrounds, competition included, add up to", "MF3 MT2 background is",
                 "MF3 MT18 background is", "MF3 MT102 background is")
 
@@ -643,6 +672,7 @@ def _tablesAt(job, keepLadders=False):
     used = options.ladders
     # Per temperature, samples with total <= 0 and with elastic, fission, capture < 0.
     negative = np.zeros((nT, 4), dtype=np.int64)
+    recomputed = np.zeros(nT, dtype=np.int64)
     # The band bounds come from the totals of the first ``pool`` ladders, not
     # PURR's first one: bounds move from seed to seed and the jackknife, which
     # holds them fixed, does not see it (on 16 ladders f(σ0) moves 0.06 of its
@@ -663,6 +693,7 @@ def _tablesAt(job, keepLadders=False):
         el = np.zeros((nT, len(es)))
         ca = np.zeros((nT, len(es)))
         fi = np.zeros((nT, len(es)))
+        drawn = []
         for s in sequences:
             for start, period, er, (gn, gg, gf, gx) in _rings(levels, rng, s, emin, emax):
                 gt = gn + gg + gf + gx
@@ -674,6 +705,7 @@ def _tablesAt(job, keepLadders=False):
                 *coefficients, constant = _coefficients(s, er, gn, gg, gf, gt, period, native)
                 reach = REACH_WIDTHS * gt.max() + max(REACH_WIDTHS * gt.max(), REACH_DOPPLER * max(dopplers))
                 images = _periodicImages(period, reach, er, gt, *coefficients)
+                drawn.append((lo, hi, (er, gt, coefficients, period, constant, images)))
                 # Beyond each level's reach its tail is the 0 K Lorentzian, summed over the whole ring in closed form.
                 far = _farField(es[lo:hi], er, gt, coefficients, period, native)
                 for it, delta in enumerate(dopplers):
@@ -685,6 +717,13 @@ def _tablesAt(job, keepLadders=False):
                     el[it, lo:hi] += constant
         samples = []
         for it in range(nT):
+            # Where the levels nearly cancel, cold tails beyond heated ones can leave a sample just below zero; one
+            # further below than they explain stays as it is and is refused.
+            for j in np.flatnonzero((potential + el[it] < 0) | (ca[it] < 0) | (fi[it] < 0)):
+                again, explained = _sampleAgain(es[j], [ring for lo, hi, ring in drawn if lo <= j < hi], dopplers[it])
+                if np.all(np.array([potential + el[it, j], ca[it, j], fi[it, j]]) >= -explained):
+                    el[it, j], ca[it, j], fi[it, j] = again
+                    recomputed[it] += 1
             resonant = dict(elastic=potential + el[it], fission=fi[it], capture=ca[it])
             for name, values in resonant.items():
                 if np.any(values < 0):
@@ -727,6 +766,7 @@ def _tablesAt(job, keepLadders=False):
     for it, st in enumerate(stats):
         st["converged"] = converged
         st["negativeSamples"] = negative[it]
+        st["recomputedSamples"] = recomputed[it]
     counts, sums, everything = lc.sum(1), ls.sum(1), lt.sum(1)
     for it in range(nT):
         n = counts[it].sum()
@@ -857,7 +897,7 @@ def probabilityTables(region, context, energies, temperatures, *,
             probabilitySigma=stack("probabilitySigma"), factorSigma=stack("factorSigma"),
             contributionSigma=stack("contributionSigma"), shielding=stack("shielding"),
             shieldingSigma=stack("shieldingSigma"), crossSectionSigma=stack("crossSectionSigma"),
-            negativeSamples=stack("negativeSamples"), errorTarget=options.errorTarget,
+            negativeSamples=stack("negativeSamples"), recomputedSamples=stack("recomputedSamples"), errorTarget=options.errorTarget,
             converged=None if options.errorTarget is None else np.array([s["converged"] for s in st]),
             shieldingBasis="openmc_transport" if transportXS is not None else "ladder_cross_sections")
         out[t] = ProbabilityTables(energies=energies, table=tables[it], interpolation=2,

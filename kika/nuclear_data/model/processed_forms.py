@@ -166,6 +166,9 @@ class ProbabilityTableStatistics:
     #: Over all ladders drawn, the samples with a total at or below zero and with an
     #: elastic, fission or capture below zero (a negative MF3 background), (N, 4).
     negativeSamples: Optional[np.ndarray] = None
+    #: Over all ladders drawn, the samples that broadening the near levels only left below
+    #: zero, computed again with every level broadened, (N,).
+    recomputedSamples: Optional[np.ndarray] = None
 
     def worst(self) -> dict:
         """The largest errors over energies and bands, per row: the band share
