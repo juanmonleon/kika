@@ -10,7 +10,8 @@
   out of the total. It affects 41 of the 1946 evaluations of ENDF/B-VIII.1 (25), JEFF-4.0 (3) and
   JENDL-5 (13); the largest loss is 0.069 b at 20 MeV, 1 % of the total (ENDF/B-VIII.1 Ra-224
   MT37). With a `thnmax` given, any reaction that starts to rise in the interval `thnmax` cuts
-  was lost the same way. The 0 K tables were right.
+  was lost the same way. The 0 K tables were right. Every reaction is now broadened, whatever its
+  values: with a `thnmax` given, the other tables can move within their tolerance.
 - Probability tables: a ladder sample between interfering resonances, where the elastic nearly
   vanishes, can come out just below zero, because the resonances beyond their reach are summed at
   0 K. Version 0.6.0 refused the whole table (`urr-negative-resonance`). Such a sample is

@@ -374,20 +374,13 @@ def _broadenPlan(suite, thnmax, options=None):
     lo = float(min(lows))
     domainHi = float(max(_flatten(entries[k].crossSection[RECON_LABEL])[0][-1] for k in leaves))
     hi = min(float(thnmax), domainHi)
-    # Only the leaves that are not zero below the ceiling are broadened: a
-    # threshold reaction above it is zero over the whole broadened domain, and
-    # above the ceiling every reaction keeps its 0 K values, as BROADR does.
-    # The redundant sums are left out too -- the writer rebuilds the ones it
-    # writes from the partials -- which spares broaden_suite's check of each
-    # source sum, a point-by-point Python loop that dominated the cost.
-    active, counts, knots = [], {}, {}
+    # Every leaf is broadened, and no redundant sum: the writer rebuilds the ones
+    # it writes from the partials.
+    knots = {}
     for key in leaves:
-        x, y = _flatten(entries[key].crossSection[RECON_LABEL])
-        # The interval the ceiling ends or cuts counts: its upper knot may be the only nonzero one.
-        if np.any(y[:np.searchsorted(x, hi) + 1] != 0):
-            active.append(key)
-            counts[key] = int(np.count_nonzero(x < hi))
-            knots[key] = x[x < hi]
+        x = _flatten(entries[key].crossSection[RECON_LABEL])[0]
+        knots[key] = x[x < hi]
+    counts = {key: len(x) for key, x in knots.items()}
     # Broadened in two groups, each on its own adaptive grid. broaden_suite
     # puts all the curves it is given on one output grid; a smooth MF3
     # reaction given with the resonant ones is evaluated, probes and all, at
@@ -395,45 +388,44 @@ def _broadenPlan(suite, thnmax, options=None):
     # points). Apart, it converges on the few points it needs, and the writer
     # puts every reaction on the union grid afterwards.
     tasks = []
-    if active:
-        dense = max(counts.values())
-        resonant = [k for k in active if counts[k] >= 0.2 * dense]
-        smooth = [k for k in active if counts[k] < 0.2 * dense]
-        # Preserve dense sources for the moment-block kernel. Small energy
-        # windows fall below its eligibility threshold and lose that speedup.
-        # Parallelize these independent leaves instead; every table retains
-        # the same kernel and interpolation verification budgets.
-        from kika.processing.doppler import core as dopplerCore, _blocks
-        native = (dopplerCore._native is not None
-                  and hasattr(dopplerCore._native, "prepare_blocks")
-                  and (options is None or (options.backend != "python"
-                       and options.max_series_terms == 80 and options.max_radius >= 6
-                       and options.max_work_bytes >= 64*1024*1024)))
-        full = [k for k in resonant if native and counts[k] >= _blocks._DENSE_SOURCE
-                and np.all(_flatten(entries[k].crossSection[RECON_LABEL])[1] >= 0)]
-        tasks.extend(([key], (lo, hi)) for key in full)
-        resonant = [k for k in resonant if k not in full]
-        if resonant:
-            # The resonant group is cut into energy chunks of CHUNK_KNOTS source
-            # knots, broadened independently (in parallel by _broadenAll). Each
-            # chunk sees the whole 0 K source, so its thermal neighbourhood is
-            # complete; only the output domain is the chunk's. The refinement
-            # accepts every interval on its own verification, so a chunked table
-            # meets the same tolerance, and the shared boundary is one exact
-            # evaluation of the same point in both chunks. The cuts depend on the
-            # data alone, never on the number of workers, so the result does not.
-            grid = np.unique(np.concatenate([knots[k] for k in resonant]))
-            grid = grid[(grid > lo) & (grid < hi)]
-            pieces = max(1, len(grid) // CHUNK_KNOTS)
-            cuts = [lo]
-            for i in range(1, pieces):
-                j = i * len(grid) // pieces
-                # Between two distinct knots, never on a discontinuity.
-                cuts.append(float(np.sqrt(grid[j - 1] * grid[j])))
-            cuts.append(hi)
-            tasks += [(resonant, (a, b)) for a, b in zip(cuts[:-1], cuts[1:]) if b > a]
-        if smooth:
-            tasks.append((smooth, (lo, hi)))
+    dense = max(counts.values())
+    resonant = [k for k in leaves if counts[k] >= 0.2 * dense]
+    smooth = [k for k in leaves if counts[k] < 0.2 * dense]
+    # Preserve dense sources for the moment-block kernel. Small energy
+    # windows fall below its eligibility threshold and lose that speedup.
+    # Parallelize these independent leaves instead; every table retains
+    # the same kernel and interpolation verification budgets.
+    from kika.processing.doppler import core as dopplerCore, _blocks
+    native = (dopplerCore._native is not None
+              and hasattr(dopplerCore._native, "prepare_blocks")
+              and (options is None or (options.backend != "python"
+                   and options.max_series_terms == 80 and options.max_radius >= 6
+                   and options.max_work_bytes >= 64*1024*1024)))
+    full = [k for k in resonant if native and counts[k] >= _blocks._DENSE_SOURCE
+            and np.all(_flatten(entries[k].crossSection[RECON_LABEL])[1] >= 0)]
+    tasks.extend(([key], (lo, hi)) for key in full)
+    resonant = [k for k in resonant if k not in full]
+    if resonant:
+        # The resonant group is cut into energy chunks of CHUNK_KNOTS source
+        # knots, broadened independently (in parallel by _broadenAll). Each
+        # chunk sees the whole 0 K source, so its thermal neighbourhood is
+        # complete; only the output domain is the chunk's. The refinement
+        # accepts every interval on its own verification, so a chunked table
+        # meets the same tolerance, and the shared boundary is one exact
+        # evaluation of the same point in both chunks. The cuts depend on the
+        # data alone, never on the number of workers, so the result does not.
+        grid = np.unique(np.concatenate([knots[k] for k in resonant]))
+        grid = grid[(grid > lo) & (grid < hi)]
+        pieces = max(1, len(grid) // CHUNK_KNOTS)
+        cuts = [lo]
+        for i in range(1, pieces):
+            j = i * len(grid) // pieces
+            # Between two distinct knots, never on a discontinuity.
+            cuts.append(float(np.sqrt(grid[j - 1] * grid[j])))
+        cuts.append(hi)
+        tasks += [(resonant, (a, b)) for a, b in zip(cuts[:-1], cuts[1:]) if b > a]
+    if smooth:
+        tasks.append((smooth, (lo, hi)))
     return entries, leaves, lo, hi, tasks
 
 
@@ -461,7 +453,7 @@ class HeatedForms(dict):
         self.verification = dict(verification or {})
 
 
-def _assembled(leaves, hi, tasks, results):
+def _assembled(hi, tasks, results):
     """``({label: heated form}, hi)`` from the results of ``_broadenPlan``'s tasks."""
     byLabel, verification = {}, {}
     for (_, domain), result in zip(tasks, results):
@@ -469,17 +461,9 @@ def _assembled(leaves, hi, tasks, results):
             byLabel.setdefault(label, []).append((domain[0], form))
         for label, ratio in getattr(result, "verification", {}).items():
             verification[label] = max(verification.get(label, 0.0), float(ratio))
-    out = HeatedForms({label: parts[0][1] if len(parts) == 1
-                       else _joined([form for _, form in sorted(parts, key=lambda p: p[0])])
-                       for label, parts in byLabel.items()}, verification)
-    zero = None
-    for key in leaves:
-        if key.label not in out:
-            if zero is None:
-                grid = _flatten(next(iter(out.values())))[0]
-                zero = _m().XYs1d(xs=grid, ys=np.zeros_like(grid))
-            out[key.label] = zero
-    return out, hi
+    return HeatedForms({label: parts[0][1] if len(parts) == 1
+                        else _joined([form for _, form in sorted(parts, key=lambda p: p[0])])
+                        for label, parts in byLabel.items()}, verification), hi
 
 
 def _broadened(suite, temperature, thnmax, options):
@@ -658,7 +642,7 @@ def _broadenAll(suite, temperatures, thnmax, options, workers, progress=None):
             for future in as_completed(futures):
                 results[futures[future]] = future.result()
                 finished(futures[future])
-    return {t: _assembled(leaves, hi, tasks, results[i * n:(i + 1) * n])
+    return {t: _assembled(hi, tasks, results[i * n:(i + 1) * n])
             for i, t in enumerate(temperatures)}
 
 
