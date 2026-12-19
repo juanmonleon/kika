@@ -69,12 +69,15 @@ def _entries(suite):
 
 def _fingerprint(suite,style):
     h=hashlib.sha256()
+    names={}  # the fields of each dataclass met: fields() walks them at every call
     def add(value):
         h.update(type(value).__qualname__.encode()+b':')
         if isinstance(value,np.ndarray):
             h.update(str(value.dtype).encode()+repr(value.shape).encode()+value.tobytes())
         elif is_dataclass(value):
-            for f in fields(value):h.update(f.name.encode()+b'=');add(getattr(value,f.name))
+            known=names.get(type(value))
+            if known is None:known=names[type(value)]=[(f.name,f.name.encode()+b'=') for f in fields(value)]
+            for name,written in known:h.update(written);add(getattr(value,name))
         elif isinstance(value,dict):
             for key in sorted(value,key=repr):add(key);add(value[key])
         elif isinstance(value,(tuple,list)):

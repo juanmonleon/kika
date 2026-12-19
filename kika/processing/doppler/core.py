@@ -871,17 +871,21 @@ def evaluate_broadened(prepared, energies, *, temperature, options=None):
                     moment_diagnostics[key]+=diagnostics[key]
                 for key in ('source_blocks','numeric_cache_bytes'):
                     moment_diagnostics[key]=max(moment_diagnostics[key],diagnostics[key])
-        for energy, (v, err, tail, comp, n, radius) in zip(block, rows):
-            drop = v if options.threshold_policy == "zero_below" and energy < options.threshold else 0.
-            values.append(0. if options.threshold_policy == "zero_below" and energy < options.threshold else v)
-            forced = options.threshold_policy == "zero_below" and energy < options.threshold
-            # Uncertainty belongs to the published function. An imposed exact
-            # zero has no convolution error; retain the discarded uncertainty.
-            errors.append(0. if forced else err); tails.append(0. if forced else tail); removed.append(drop)
-            removed_errors.append(err if forced else 0.); removed_tails.append(tail if forced else 0.)
-            count += n; maxradius = max(maxradius, radius)
-            for owner, contribution in comp.items(): totals[owner] = totals.get(owner, 0.)+contribution
-        del rows, comp  # Release the previous block before allocating the next.
+        v, err, tail, components, panels, radii = zip(*rows)
+        del rows  # Release the previous block before allocating the next.
+        v, err, tail = np.array(v, dtype=float), np.array(err, dtype=float), np.array(tail, dtype=float)
+        # Uncertainty belongs to the published function. An imposed exact
+        # zero has no convolution error; retain the discarded uncertainty.
+        forced = block < options.threshold if options.threshold_policy == "zero_below" else np.zeros(len(block), bool)
+        for kept, dropped, a in ((values, removed, v), (errors, removed_errors, err), (tails, removed_tails, tail)):
+            kept.append(np.where(forced, 0., a)); dropped.append(np.where(forced, a, 0.))
+        count += sum(panels); maxradius = max(maxradius, *radii)
+        for owner in dict.fromkeys(name for c in components for name in c):
+            # cumsum adds left to right, so the total does not depend on the block size.
+            totals[owner] = float(np.cumsum([totals.get(owner, 0.), *(c[owner] for c in components if owner in c)])[-1])
+        del components
+    values, errors, tails, removed, removed_errors, removed_tails = map(
+        np.concatenate, (values, errors, tails, removed, removed_errors, removed_tails))
     report = dict(engine=ENGINE_VERSION, backend=backend,
                   native_method="conditioned-closed-local-series" if backend=="native" else None, source_hash=prepared.source_hash,
                   temperature_source=prepared.source_temperature, temperature_final=temperature,
@@ -902,8 +906,8 @@ def evaluate_broadened(prepared, energies, *, temperature, options=None):
                   moment_blocks=moment_diagnostics,
                   retained_result_bytes=len(energies)*5*8, components_sum_over_probes=totals,
                   source_minimum=min(float(np.min(y)) for _, y in prepared.regions),
-                  result_minimum=min(values),
-                  max_removed_kernel_error=max(removed_errors),
-                  max_removed_tail_bound=max(removed_tails),
+                  result_minimum=float(np.min(values)),
+                  max_removed_kernel_error=float(np.max(removed_errors)),
+                  max_removed_tail_bound=float(np.max(removed_tails)),
                   distribution_temperature_treatment="not-processed")
     return DopplerEvaluation(*(_immutable(a) for a in (energies, values, errors, tails, removed)), report)
