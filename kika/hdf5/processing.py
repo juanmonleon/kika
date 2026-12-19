@@ -383,7 +383,8 @@ def _broadenPlan(suite, thnmax, options=None):
     active, counts, knots = [], {}, {}
     for key in leaves:
         x, y = _flatten(entries[key].crossSection[RECON_LABEL])
-        if np.any(y[x < hi] != 0):
+        # The interval the ceiling ends or cuts counts: its upper knot may be the only nonzero one.
+        if np.any(y[:np.searchsorted(x, hi) + 1] != 0):
             active.append(key)
             counts[key] = int(np.count_nonzero(x < hi))
             knots[key] = x[x < hi]

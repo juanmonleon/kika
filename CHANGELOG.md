@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed results
+
+- A reaction whose table is zero at every point but the last, such as an (n,3n) that is zero at
+  18.5 MeV and 0.0143 b at 20 MeV, is Doppler broadened. Versions
+  0.5.0 to 0.6.0 gave it as 0 b at every temperature, over the whole energy range, and left it
+  out of the total. It affects 41 of the 1946 evaluations of ENDF/B-VIII.1 (25), JEFF-4.0 (3) and
+  JENDL-5 (13); the largest loss is 0.069 b at 20 MeV, 1 % of the total (ENDF/B-VIII.1 Ra-224
+  MT37). With a `thnmax` given, any reaction that starts to rise in the interval `thnmax` cuts
+  was lost the same way. The 0 K tables were right.
+
 ### Fixed
 
 - The check that an evaluation's totals equal the sum of their parts compares them as the
