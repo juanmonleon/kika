@@ -290,10 +290,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 SPECFUN (W. J. Cody, Argonne National Laboratory)
 --------------------------------------------------
 
-Source: https://netlib.org/specfun/ (CALERF); W. J. Cody, Rational Chebyshev
-approximations for the error function, Math. Comp. 23 (1969) 631-637.
-SPECFUN is distributed as public domain (NIST GAMS); credited here as the
-origin of the adapted code.
+Source: https://netlib.org/specfun/erf (CALERF, latest modification March 19,
+1990); W. J. Cody, Rational Chebyshev approximations for the error function,
+Math. Comp. 23 (1969) 631-637. The file names its author and states no licence;
+NIST's GAMS listed SPECFUN as public domain. Credited here as the origin of the
+adapted code.
 
 - kika/processing/doppler/_doppler_native.c (kerfc): the coefficients of
   CALERF's three rational approximations of erfc, its break points 0.46875
