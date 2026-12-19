@@ -370,7 +370,8 @@ def _accept_written_jumps(points,ratio,reference,values,energies,left,options,re
     """At an energy the written TAB1 repeats, the reference may be its left value: a
     one-sided limit kika keeps one ULP from that energy has no other place in the field."""
     if not len(energies):return ratio
-    at=np.flatnonzero((ratio>1)&np.isin(points,energies))
+    at=np.flatnonzero(ratio>1)
+    at=at[np.isin(points[at],energies)]
     if not len(at):return ratio
     side=error_ratio(reference[at],left[np.searchsorted(energies,points[at])],options)*thermalFactor(points[at])
     held=at[side<=1]
