@@ -850,7 +850,9 @@ The tables of the method described here have not been compared with PURR's. A co
   `_urr_kernel.h`), with exponential, sine and cosine adapted from fdlibm and Humlíček's
   W4, and the ring's cotangent sum (`urr_interference`); used when built and `native` is
   true. `native=False` evaluates both in NumPy, the reference the kernel is tested against.
-  With AVX2 the far field runs four samples per vector and the cotangent sum four levels,
+  Next to a level ($|w-1|^2 < 0.01$), where $w - 1$ cancels, the far field takes the sine and
+  versine of the reduced phase from their Taylor series. With AVX2 the far field and the 0 K
+  Lorentzians taken off within reach run four samples per vector and the cotangent sum four levels,
   each lane with the scalar operations in their order, so the tables are the same to the
   byte; `KIKA_RM_BASELINE=1` forces the scalar path.
 - `kika.processing.resonances.unresolved`: the preparation of the sectors, shared with the
