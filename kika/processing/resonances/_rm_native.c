@@ -685,6 +685,12 @@ static PyObject *urr_interference(PyObject *self,PyObject *args) {
     Py_RETURN_NONE;
 }
 
+/* sin t and 2 sin^2(t/2) by their series, for |t| < 0.15 (the first term left out is below 1e-18 of the sum). */
+#define SMALL_SINE(t,t2) ((t)*(1.+(t2)*(-1./6+(t2)*(1./120+(t2)*(-1./5040+(t2)*(1./362880+(t2)*(-1./39916800)))))))
+#define SMALL_VERSINE(t2) ((t2)*(1./2+(t2)*(-1./24+(t2)*(1./720+(t2)*(-1./40320+(t2)*(1./3628800+(t2)*(-1./479001600)))))))
+#define TWO_PI 6.28318530717958647693
+#define TO_INTEGER 6755399441055744.0   /* 1.5 * 2^52: adding and subtracting it rounds to an integer */
+
 /* Samples [lo, hi) of urr_far_field, from its per-level terms lv. */
 static void far_rows(Py_ssize_t lo,Py_ssize_t hi,Py_ssize_t nr,double k,const double *es,const double *er,
         const double *lv,const double *cel,const double *sel,const double *ccap,const double *cfis,
@@ -695,8 +701,9 @@ static void far_rows(Py_ssize_t lo,Py_ssize_t hi,Py_ssize_t nr,double k,const do
             const double *q=lv+6*r;
             double wi=ur*q[1]+ui*q[0],dr=ur*q[0]-ui*q[1]-1.0,d=dr*dr+wi*wi;
             if (d<1.0e-2) {   /* w - 1 cancels near a level: from the phase difference instead */
-                double t=k*(es[i]-er[r]),h=sin(0.5*t);
-                wi=q[4]*sin(t);dr=q[5]*cos(t)-2.0*h*h;d=dr*dr+wi*wi;
+                double x=es[i]-er[r],turns=(x*(k/TWO_PI)+TO_INTEGER)-TO_INTEGER,t=k*(x-turns*(TWO_PI/k)),t2=t*t;
+                double versine=SMALL_VERSINE(t2);
+                wi=q[4]*SMALL_SINE(t,t2);dr=q[5]*(1.0-versine)-versine;d=dr*dr+wi*wi;
             }
             double c=q[2]/d,psi=c*q[3],chi=-2.0*c*wi;
             se+=cel[r]*psi+sel[r]*chi;sc+=ccap[r]*psi;sf+=cfis[r]*psi;
@@ -707,8 +714,8 @@ static void far_rows(Py_ssize_t lo,Py_ssize_t hi,Py_ssize_t nr,double k,const do
 
 #ifdef RM_HAS_AVX2
 /* far_rows four samples per vector: each lane sums the levels in far_rows's
- * order with its operations, so no result changes; a lane near a level takes
- * far_rows's branch on its own. */
+ * order with its operations, so no result changes; near a level far_rows's
+ * branch is taken lane by lane. */
 __attribute__((target("avx2")))
 static void far_rows_avx2(Py_ssize_t ns,Py_ssize_t nr,double k,const double *es,const double *er,
         const double *lv,const double *cel,const double *sel,const double *ccap,const double *cfis,
@@ -724,11 +731,11 @@ static void far_rows_avx2(Py_ssize_t ns,Py_ssize_t nr,double k,const double *es,
             rm_v4d wi=ur*q1+ui*q0,dr=ur*q0-ui*q1-one,d=dr*dr+wi*wi;
             rm_v4i onLevel=d<limit;
             if (onLevel[0]|onLevel[1]|onLevel[2]|onLevel[3]) {
-                for (int j=0;j<4;j++) {
-                    if (!onLevel[j]) continue;
-                    double t=k*(es[i+j]-er[r]),h=sin(0.5*t);
-                    wi[j]=q[4]*sin(t);dr[j]=q[5]*cos(t)-2.0*h*h;d[j]=dr[j]*dr[j]+wi[j]*wi[j];
-                }
+                rm_v4d e={es[i],es[i+1],es[i+2],es[i+3]},x=e-er[r],turns=(x*(k/TWO_PI)+TO_INTEGER)-TO_INTEGER;
+                rm_v4d t=k*(x-turns*(TWO_PI/k)),t2=t*t,versine=SMALL_VERSINE(t2);
+                rm_v4d wl=q[4]*SMALL_SINE(t,t2),dl=q[5]*(1.0-versine)-versine,d2=dl*dl+wl*wl;
+                wi=(rm_v4d)(((rm_v4i)wl&onLevel)|((rm_v4i)wi&~onLevel));
+                d=(rm_v4d)(((rm_v4i)d2&onLevel)|((rm_v4i)d&~onLevel));
             }
             rm_v4d q2={q[2],q[2],q[2],q[2]},q3={q[3],q[3],q[3],q[3]};
             rm_v4d c=q2/d,psi=c*q3,chi=-two*c*wi;

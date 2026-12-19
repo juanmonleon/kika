@@ -31,6 +31,11 @@
   ensemble, 128 levels each, in place of one matrix of 512. Every table is another draw within its
   statistical error; the self-shielding factors move by about 1e-3 at most on average, against an
   error target of 5e-3. A ladder takes 1.3 to 1.5 times less CPU time.
+- Probability tables: the compiled kernel sums the 0 K tails of a ring's levels with a short series
+  for the phase next to a level, where it called the C library's sine and cosine, and with AVX2 it
+  takes the near levels' 0 K Lorentzians off four samples at a time. The tables move by rounding
+  only (7.5e-16 relative at most in Fe-58, Gd-157, U-235 and U-238 of ENDF/B-VIII.1) and take 1.4 to
+  1.5 times less CPU time.
 
 ### Fixed
 

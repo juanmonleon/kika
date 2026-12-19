@@ -168,14 +168,15 @@ def test_the_multilevel_elastic_of_a_ring_is_its_periodic_amplitude_squared():
 
 
 
-def test_the_far_field_is_the_cot_sum_of_every_level_and_image():
+@pytest.mark.parametrize("uniform", [10, 200, 1400])
+def test_the_far_field_is_the_cot_sum_of_every_level_and_image(uniform):
     rng = np.random.default_rng(9)
     period, n = 512.0, 512
     er = np.sort(rng.uniform(1000.0, 1000.0 + period, n))
     gt = rng.uniform(0.002, 0.2, n)
     coefficients = [rng.normal(size=n) for _ in range(4)]
     near = er[::8] + gt[::8] * rng.normal(scale=0.3, size=n // 8)
-    es = np.sort(np.concatenate([near, rng.uniform(1000.0, 1000.0 + period, 200)]))
+    es = np.sort(np.concatenate([near, rng.uniform(1000.0, 1000.0 + period, uniform)]))
     shape = 0.5j * gt[None, :] * (np.pi / period) / np.tan(np.pi * (es[:, None] - er[None, :] + 0.5j * gt[None, :]) / period)
     cel, sel, ccap, cfis = coefficients
     exact = np.array([shape.real @ cel + shape.imag @ sel, shape.real @ ccap, shape.real @ cfis])
