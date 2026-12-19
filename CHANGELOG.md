@@ -19,6 +19,10 @@
   tails explain; further below, the table is still refused. The samples computed again are counted in
   `ProbabilityTables.statistics.recomputedSamples` and in the processing report. JENDL-5 Ce-144 gets
   its tables (two samples at 100 eV, down to -2.3e-6 b). No other table changes.
+- Probability tables: the 512 levels of a ring come from four matrices of the Gaussian orthogonal
+  ensemble, 128 levels each, in place of one matrix of 512. Every table is another draw within its
+  statistical error; the self-shielding factors move by about 1e-3 at most on average, against an
+  error target of 5e-3. A ladder takes 1.3 to 1.5 times less CPU time.
 
 ### Fixed
 
