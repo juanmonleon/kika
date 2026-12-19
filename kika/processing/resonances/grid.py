@@ -320,6 +320,10 @@ def field_steps(x):
     x=np.asarray(x,dtype=float)
     c=np.flatnonzero(x[1:]>x[:-1])
     if not len(c):return c
+    if x[0]>=1e-9 and x[-1]<1e10:
+        # The field keeps at least seven digits here: a wider panel holds one.
+        c=c[x[c+1]-x[c]<=1e-5*x[c+1]]
+        if not len(c):return c
     a,b=x[c],x[c+1]
     # If any field value lies inside, the one nearest the midpoint does.
     middle=_endf_field(a+(b-a)/2)
