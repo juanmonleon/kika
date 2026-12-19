@@ -792,10 +792,12 @@ static PyObject *urr_near_lorentzians(PyObject *self,PyObject *args) {
         double lo=er[r]-reach,hi=er[r]+reach,i2=2.0/gt[r];
         Py_ssize_t a=0,z=ns;
         while (a<z) {Py_ssize_t m=(a+z)/2;if (es[m]<lo) a=m+1; else z=m;}
-        for (Py_ssize_t i=a;i<ns && es[i]<=hi;i++) {
-            double x=(es[i]-er[r])*i2,psi=1.0/(1.0+x*x),chi=x*psi;
-            el[i]-=cel[r]*psi+sel[r]*chi;ca[i]-=ccap[r]*psi;fi[i]-=cfis[r]*psi;
-        }
+        z=a;while (z<ns && es[z]<=hi) z++;
+#ifdef RM_HAS_AVX2
+        if (use_avx2) urr_lorentzian_avx2(a,z,es,er[r],i2,cel[r],sel[r],ccap[r],cfis[r],el,ca,fi);
+        else
+#endif
+        urr_lorentzian_base(a,z,es,er[r],i2,cel[r],sel[r],ccap[r],cfis[r],el,ca,fi);
     }
     Py_END_ALLOW_THREADS
     for (int j=0;j<10;j++) PyBuffer_Release(&b[j]);

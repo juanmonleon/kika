@@ -168,3 +168,14 @@ static void URR_NAME(ladder)(Py_ssize_t ns,Py_ssize_t nr,double delta,double rea
 }
 #undef URR_ACCUMULATE
 #undef URR_REGION_ARGS
+
+/* Subtracts one level's 0 K Lorentzian from samples [a, b). */
+static void URR_NAME(lorentzian)(Py_ssize_t a,Py_ssize_t b,const double *restrict es,double er,double i2,
+        double cel,double sel,double ccap,double cfis,double *restrict el,double *restrict ca,double *restrict fi) URR_TARGET;
+static void URR_NAME(lorentzian)(Py_ssize_t a,Py_ssize_t b,const double *restrict es,double er,double i2,
+        double cel,double sel,double ccap,double cfis,double *restrict el,double *restrict ca,double *restrict fi) {
+    for (Py_ssize_t i=a;i<b;i++) {
+        double x=(es[i]-er)*i2,psi=1.0/(1.0+x*x),chi=x*psi;
+        el[i]-=cel*psi+sel*chi;ca[i]-=ccap*psi;fi[i]-=cfis*psi;
+    }
+}
