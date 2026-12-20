@@ -296,8 +296,8 @@ class StageReport:
       (``[lo, hi]`` or ``None``), ``native_kernel``.
     - ``broaden``: ``temperatures`` (K, broadened), ``thnmax_eV``,
       ``n_points`` (``{T: union-grid points}``), ``zero_kelvin_above_thnmax``,
-      ``thinning_check``, ``below_threshold_b``, ``verification``,
-      ``short_steps``, and ``engine_category`` and ``error`` when rejected.
+      ``thinning_check``, ``below_threshold_b``, ``sums_below_threshold``,
+      ``verification``, ``short_steps``, and ``engine_category`` and ``error`` when rejected.
     - ``urr``: ``temperatures``, ``n_energies``, ``bins``, ``ladders``,
       ``range_eV``, ``ladders_drawn`` (``min``, ``median``, ``max``),
       ``recomputed_samples`` (``{T: n}``: the samples left below zero by the approximations
@@ -1955,12 +1955,13 @@ def _broaden(rec, plan, report):
         broadened = hp._broadenAll(work, list(temps), hp._ceiling(work, plan.thnmax),
                                    hp.dopplerOptions(plan.thinning), plan.workers,
                                    progress=lambda i, f: report(f"broaden:{temps[i]:g}", float(f)))
-        heated, shortened, thinned, below = {}, {}, {}, {}
+        heated, shortened, thinned, below, short_sums = {}, {}, {}, {}, {}
         for T in temps:
             forms, hi = broadened[T]
             heated[T] = _heated_tables(work, label, forms, hi, plan.thinning)
             shortened[f"{T:g}"] = _short_steps(work, label, forms)
             below[f"{T:g}"] = _below_threshold(work, label, forms, heated[T])
+            short_sums[f"{T:g}"] = _sums_below_threshold(work, label, forms, heated[T], hi, plan.thinning)
             if plan.thinning is not None:
                 thinned[f"{T:g}"] = _thinning_check(work, label, forms, hi, heated[T], plan.thinning, T)
         thnmax = float(broadened[temps[0]][1])
@@ -1993,6 +1994,7 @@ def _broaden(rec, plan, report):
     return StageReport("broaden", "done", time.perf_counter() - t0, None, summary,
                        dict(temperatures=list(temps), thnmax_eV=thnmax, n_points=points,
                             zero_kelvin_above_thnmax=above, thinning_check=thinned, below_threshold_b=below,
+                            sums_below_threshold=short_sums,
                             verification=verification, short_steps=shortened)), \
         heated, thnmax, work, broadened
 
@@ -2019,6 +2021,41 @@ def _below_threshold(work, label, forms, tables):
         below = np.abs(y[x < tables[mt][0][0]])
         if below.size and below.max() > 0:
             out[str(mt)] = float(below.max())
+    return out
+
+
+def _sums_below_threshold(work, label, forms, tables, hi, thinning):
+    """``{MT of a sum: {thresholds, missing_b, share, partial, energy_eV}}``: the thresholds under which
+    the broadened values no partial delivers take the sum out of its tolerance, and the largest."""
+    from kika.hdf5 import processing as hp
+    from kika.processing.resonances.suite import _entries, _graph
+    from kika.processing.tolerances import thermalFactor
+    entries = {k: r for k, r in _entries(work).items() if label in r.crossSection.forms}
+    graph, _ = _graph(entries, label)
+
+    def under(key):
+        return {key} if key not in graph else set().union(*(under(c) for c in graph[key]))
+    first = {k: float(tables[int(entries[k].ENDF_MT)][0][0]) for k in entries
+             if k not in graph and k.label in forms and entries[k].ENDF_MT is not None
+             and int(entries[k].ENDF_MT) in tables}
+    out = {}
+    for key in graph:
+        mt = entries[key].ENDF_MT
+        if mt is None or int(mt) not in tables:
+            continue
+        x, y = tables[int(mt)]
+        leaves = [k for k in under(key) if k in first and x[0] < first[k] <= hi]
+        rows = []
+        for at in sorted({first[k] for k in leaves}):
+            tails = {k: abs(float(hp._onGrid(forms[k.label], np.array([at]))[0])) for k in leaves if first[k] >= at}
+            missing = sum(tails.values())
+            true = missing + abs(float(y[np.searchsorted(x, at) - 1]))
+            if missing > (thinning or 1.0e-3) / float(thermalFactor(np.array([at]))[0]) * true + hp.HEATED_FLOOR:
+                rows.append((missing, missing / true, int(entries[max(tails, key=tails.get)].ENDF_MT), at))
+        if rows:
+            worst = max(rows)
+            out[str(int(mt))] = dict(thresholds=len(rows), missing_b=worst[0], share=worst[1],
+                                     partial=worst[2], energy_eV=worst[3])
     return out
 
 
