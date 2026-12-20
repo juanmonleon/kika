@@ -295,6 +295,43 @@ increase the radius up to the configured maximum (26 by default) if it fails.
 No output-energy by input-panel matrix is formed: sorted prepared edges select
 relevant panels, and output evaluation proceeds in blocks.
 
+### Local polynomials
+
+A table asks for far more values than the heated curve has structure. The operator
+{eq}`eq-doppler-operator` smooths on the scale $h$ in $x=\sqrt E$ whatever the source is, so
+$x\,\sigma_{T_1}$ (constant for a $1/v$ cross-section) is a smooth function on an interval of a
+few $h$, and a polynomial through a few kernel values gives the rest.
+
+The $x$ axis is cut into cells of width $4h$, at multiples of that width. Before a refinement step
+and before the reserved check, the energies about to be asked for are counted by cell. A cell with
+at least 34 of them gets a panel: the kernel is evaluated at the 12 Chebyshev points of the cell,
+$x_j$, and at five held-out positions $\hat x_m$, and
+
+$$
+\tilde\sigma(x)=\frac1x\sum_{j=1}^{12}\ell_j(x)\,x_j\sigma_{T_1}(x_j^2),
+$$ (eq-doppler-panel)
+
+with $\ell_j$ the Lagrange basis of the points. With
+$B=a\,[\mathrm{atol}+\mathrm{rtol}\min|\sigma_{T_1}|]$ the table allocation at the smallest of the 17
+values, $\delta=\max_m|\tilde\sigma(\hat x_m)-\sigma_{T_1}(\hat x_m^2)|$, and $\eta$ the kernel's own
+error estimate, the panel is accepted if
+
+$$
+4\delta+\max_m\frac1{\hat x_m}\sum_j|\ell_j(\hat x_m)|\,x_j\eta_j\;\le\;0.05\,B+\min\eta .
+$$ (eq-doppler-panel-acceptance)
+
+Otherwise it is halved, up to seven times, and what is still refused then is left to the kernel.
+An accepted panel declares the uncertainty
+
+$$
+\tilde\eta(x)=\max(4\delta,\,0.05\,B)+\frac1x\sum_j|\ell_j(x)|\,x_j\eta_j ,
+$$ (eq-doppler-panel-error)
+
+which takes the place of $\eta$ in {eq}`eq-doppler-budget`. Every panel is charged its whole share
+of the allocation, however small its measured difference. The starting nodes, the two ends of every
+region, and every energy in a cell without a panel come from the kernel. With several reactions on
+one mesh, a panel must be accepted for all of them.
+
 ### Tables and sums
 
 Heated tables start from a coarse lethargy mesh and thermal flanks of every
@@ -320,7 +357,8 @@ concern. Intervals whose predicted error exceeds their table allocation receive
 $\lceil1.1\sqrt{e_{pred}/b}\rceil$ equal subdivisions, capped at 64 per
 iteration, where $b$ is the available table budget. This is an insertion
 heuristic; it does not certify an interval. A separate family of four reserved
-fractions must pass against the immutable source before acceptance. A failing
+fractions must pass before acceptance, with the values and uncertainties of the
+local polynomials where a cell has a panel and of the kernel elsewhere. A failing
 reserved check inserts its worst probe and repeats refinement.
 
 Accepted intervals retain numeric endpoint pairs in a bounded certificate
@@ -464,6 +502,14 @@ aggregate addition retains compensated `math.fsum` scaling.
   their sign, and any broadened value below $10^{-15}$ b, negative ones included,
   is set to zero (l. 1537, 1664-1667).
 
+- **The kernel is evaluated where the curve needs it, and the table is read from
+  polynomials.** A lin-lin table built to $5\cdot10^{-5}$ needs a node wherever the chord
+  fails, and four checks per interval; a polynomial of degree 11 needs a few points per
+  thermal width for the same curve. The nodes of the table, their number and their
+  tolerance are those a table evaluated with the kernel throughout would have; the
+  kernel is evaluated less often the more nodes a thermal width holds. BROADR, FUDGE and FRENDY evaluate their
+  kernel at every node and every test point of the lin-lin table they build.
+
 ## Limits and failure modes
 
 The processor refuses cooling, unrepresentable thermal scales, inconsistent
@@ -528,6 +574,17 @@ and budget, in `kika/processing/doppler/tests/test_blocks.py`. Additional checks
 cover strided/reversed/unaligned queries, constrained scratch, failed buffer
 exports, late failures without partial results, and ordered prepared edges.
 
+`test_panels.py` checks the local polynomials on a source with lines from far below to far above
+the thermal width: the declared uncertainty {eq}`eq-doppler-panel-error` covers the difference
+from the kernel at 30 000 random energies, a discontinuous function gets no panel over its jump, and
+a table built from panels passes `verify_table()`, which evaluates the kernel afresh.
+`kika/algebra/tests/test_chebyshev.py` checks the basis.
+
+The sharpest curves broadening can give, lines of zero width broadened, are tried at random places
+with strengths over twelve decades: no value read from a panel differs from the curve by more than its
+declared uncertainty, and with one held-out position in place of five some exceed the table
+allocation.
+
 ### Comparison with FUDGE and NJOY
 
 These comparisons are not tests of this repository: FUDGE and NJOY are neither
@@ -568,7 +625,9 @@ on evaluations of ENDF/B-VIII.1.
 
 Pointwise reports distinguish kernel estimates and tail bounds. Pointwise, table
 and suite reports identify the resolved `backend` and core engine version. Table reports
-give points, regions, evaluations/iterations and acceptance ratios. Suite reports
+give points, regions, evaluations/iterations and acceptance ratios. In each region
+`evaluations` counts the values asked for, `kernel_evaluations` those computed with the kernel,
+and `polynomial_panels` the panels. Suite reports
 add source hashes, mass/temperature origins, graph, source balance and unresolved
 resonance semantics. `global_error_bound=False` always distinguishes these checks
 from certification. Fractions of the full accuracy budget and the table-specific
@@ -593,6 +652,9 @@ series.
 Every lin-lin read of a source or heated table (the source between its nodes, the
 values of a sum's leaves on the common mesh) is {py:func}`kika.algebra.evaluate` with
 the end values held, through an evaluator prepared once per table.
+The points and the basis of the local polynomials are {py:func}`kika.algebra.chebyshev_points` and
+{py:func}`kika.algebra.chebyshev_basis` (the barycentric formula); the cells, the acceptance and the
+declared uncertainty are in `kika.processing.doppler._panels`, kika's own.
 `kika.processing.doppler.core` prepares immutable curves and dispatches analytic
 panel integration to `_doppler_native` or the Python reference. The package build
 compiles the C kernel without the NumPy C ABI. Immutable numeric panels own

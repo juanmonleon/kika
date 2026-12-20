@@ -16,6 +16,7 @@ from kika.processing.tolerances import thermalFactor
 from .core import (PreparedDopplerCurve, DopplerOptions, DopplerInputError,
                    DopplerConvergenceError, evaluate_broadened, _immutable,
                    _quantity, KB, ENGINE_VERSION, _selected_backend)
+from ._panels import PanelSamples
 
 REFINE = (.25, .5, .75)
 CHECK = (.1127016653792583, .276393202250021, .723606797749979, .8872983346207417)
@@ -197,12 +198,14 @@ def _retain_intervals(grid, passed, limit):
     return np.column_stack((grid[rows],grid[rows+1]))
 
 
-def _adaptive(evaluate, seeds, options, budget, keys):
+def _adaptive(evaluate, seeds, options, budget, keys, h=None):
     if len(seeds)*len(keys) > budget:
         raise DopplerConvergenceError('resources', 'initial table exceeds max_points')
-    def sample(q):
+    def kernel(q):
         values, errors = evaluate(q)
         return np.array([values[k] for k in keys]), np.array([errors[k] for k in keys])
+    panels = None if h is None else PanelSamples(kernel, float(seeds[0]), float(seeds[-1]), h, options, len(keys))
+    sample = kernel if panels is None else panels
     # Retain only table nodes; successful off-grid probes are not cached.
     grid = np.asarray(seeds, dtype=float)
     values, errors = sample(grid)
@@ -254,6 +257,7 @@ def _adaptive(evaluate, seeds, options, budget, keys):
                 points = points[(points > grid[0]) & (points < grid[-1])]
                 if (len(grid)+len(points))*len(keys) > budget:
                     raise DopplerConvergenceError('resources', 'refinement exceeds max_points')
+                if panels is not None: panels.prepare(points)
                 for start in range(0, len(points), batch*7):
                     chunk = points[start:start+batch*7]
                     additions.append((chunk, *sample(chunk))); evaluations += len(chunk)
@@ -267,6 +271,8 @@ def _adaptive(evaluate, seeds, options, budget, keys):
             passed=_reused_intervals(grid,verified)
             pending=np.flatnonzero(~passed)
             chords={k:algebra.prepare_evaluator(grid,data[k],algebra.LINLIN) for k in keys} if len(pending) else {}
+            if panels is not None and len(pending):
+                panels.prepare((grid[pending][:,None]+np.diff(grid)[pending][:,None]*np.array(VERIFY)).ravel())
             for start in range(0,len(pending),batch):
                 rows=pending[start:start+batch]
                 left,right=grid[rows],grid[rows+1]
@@ -304,6 +310,8 @@ def _adaptive(evaluate, seeds, options, budget, keys):
                 return grid,data,dict(iterations=iteration+1,evaluations=evaluations,
                                       refinement_ratio=maxrefine,check_ratio=maxcheck,
                                       reserved_verification_ratio=reserved_maximum,
+                                      kernel_evaluations=evaluations if panels is None else panels.kernel_points,
+                                      polynomial_panels=0 if panels is None else len(panels.lefts),
                                       certificate_cache=dict(maximum_entries=maximum_certificates,
                                           capacity=cache_limit,retained_numeric_bytes=verified.nbytes,
                                           allowance_bytes=cache_limit*16))
@@ -361,7 +369,8 @@ def _tabulate(curves, per_options, temperature, domain, options, evaluate, keys,
                 raise DopplerConvergenceError('resources', 'identity exceeds max_points')
         else:
             seeds = _seeds(curves, temperature, low, high, options.max_points//len(keys),options.max_work_bytes)
-            seeds, y, check = _adaptive(segment, seeds, options, options.max_points-used, keys)
+            h = min(math.sqrt(KB*(temperature-c.source_temperature)/c.context.atomic_weight_ratio) for c in curves)
+            seeds, y, check = _adaptive(segment, seeds, options, options.max_points-used, keys, h)
         tables.append((seeds, y)); diagnostics.append(check)
         used += len(seeds)*len(keys)
         if progress is not None: progress((i+1)/(len(bounds)-1))
