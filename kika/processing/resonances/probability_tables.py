@@ -339,8 +339,14 @@ def _goeMatrix(rng):
     return rng.standard_normal(size), rng.chisquare(np.arange(size - 1, 0, -1)) / 2.0
 
 
-def _eigenvalues(diagonals, squared):
+def _eigenvalues(diagonals, squared, native=None):
     """The sorted eigenvalues of symmetric tridiagonal matrices, one per row."""
+    if native is not None and hasattr(native, "urr_eigenvalues"):
+        # Last row first: the QL iteration converges in fewer sweeps with the small off-diagonals at the top.
+        values = diagonals[:, ::-1].copy()
+        if not native.urr_eigenvalues(*values.shape, values.reshape(-1), squared[:, ::-1].ravel()):
+            raise RuntimeError("GOE eigenvalues did not converge")
+        return np.sort(values, axis=1)
     from scipy.linalg.lapack import dsterf
 
     values = np.empty_like(diagonals)
@@ -351,9 +357,9 @@ def _eigenvalues(diagonals, squared):
     return np.sort(values, axis=1)
 
 
-def _goeSpacings(matrices):
+def _goeSpacings(matrices, native=None):
     """The level spacings of :func:`_goeMatrix` matrices, of unit mean: a row of :data:`GOE_BLOCK` for each."""
-    eigenvalues = _eigenvalues(*(np.array(v) for v in zip(*matrices)))
+    eigenvalues = _eigenvalues(*(np.array(v) for v in zip(*matrices)), native)
     size = eigenvalues.shape[1]
     radius2 = 2.0 * size
     first = (size - GOE_BLOCK) // 2
@@ -379,7 +385,7 @@ def _widths(rng, seq, n):
     return widths
 
 
-def _rings(levels, rng, seq, emin, emax):
+def _rings(levels, rng, seq, emin, emax, native=None):
     """A sequence's ladder over ``[emin, emax)``: independent periodic rings of
     :data:`RING_LEVELS` levels, each ``(start, period, energies, widths)``.
 
@@ -393,7 +399,7 @@ def _rings(levels, rng, seq, emin, emax):
         matrices += [_goeMatrix(levels) for _ in range(RING_LEVELS // GOE_BLOCK)]
         origins.append(levels.uniform())
     rings = []
-    for start, origin, spacings in zip(starts, origins, _goeSpacings(matrices).reshape(-1, RING_LEVELS)):
+    for start, origin, spacings in zip(starts, origins, _goeSpacings(matrices, native).reshape(-1, RING_LEVELS)):
         offsets = np.concatenate([[0.0], np.cumsum(spacings[:-1])]) / spacings.sum()
         rings.append((start, period, start + period * np.sort((origin + offsets) % 1.0), _widths(rng, seq, RING_LEVELS)))
     return rings
@@ -709,7 +715,7 @@ def _tablesAt(job, keepLadders=False):
         fi = np.zeros((nT, len(es)))
         drawn = []
         for s in sequences:
-            for start, period, er, (gn, gg, gf, gx) in _rings(levels, rng, s, emin, emax):
+            for start, period, er, (gn, gg, gf, gx) in _rings(levels, rng, s, emin, emax, native):
                 gt = gn + gg + gf + gx
                 keep = gt > 0
                 lo, hi = np.searchsorted(es, [start, start + period])

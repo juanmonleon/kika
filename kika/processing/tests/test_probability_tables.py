@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from kika.processing.resonances.probability_tables import (NAVOID, NERMAX, REACH_WIDTHS, RING_LEVELS,
-                                                           _accumulate, _coefficients, _farField,
+                                                           _accumulate, _coefficients, _eigenvalues, _farField,
                                                            _goeMatrix, _goeSpacings,
                                                            _interference, _ladderSpan, _nativeKernel, _nearLorentzians,
                                                            _periodicImages, _psiChi, _rings, _widths,
@@ -54,10 +54,36 @@ def test_widths_carry_the_whole_porter_thomas_spread():
 def test_spacings_have_the_goe_statistics():
     # GOE: variance 0.286 and neighbour correlation -0.27; Wigner's surmise, 0.273 and 0.
     rng = np.random.default_rng(5)
-    s = _goeSpacings([_goeMatrix(rng) for _ in range(1600)]).ravel()
+    s = _goeSpacings([_goeMatrix(rng) for _ in range(1600)], _nativeKernel()).ravel()
     assert s.mean() == pytest.approx(1.0, abs=1e-12)
     assert s.var() == pytest.approx(0.2856, abs=0.003)
     assert np.corrcoef(s[:-1], s[1:])[0, 1] == pytest.approx(-0.27, abs=0.01)
+
+
+def test_native_eigenvalues_match_lapack_and_do_not_depend_on_the_batch():
+    native = _nativeKernel()
+    if native is None or not hasattr(native, "urr_eigenvalues"):
+        pytest.skip("native URR eigenvalues not built")
+    rng = np.random.default_rng(8)
+    diagonals, squared = (np.array(v) for v in zip(*(_goeMatrix(rng) for _ in range(15))))
+    values = _eigenvalues(diagonals, squared, native)
+    assert np.abs(values - _eigenvalues(diagonals, squared)).max() < 1e-12
+    alone = [_eigenvalues(diagonals[i:i + 1], squared[i:i + 1], native)[0] for i in range(15)]
+    assert values.tobytes() == np.array(alone).tobytes()
+
+
+def test_native_eigenvalues_of_matrices_that_split_repeat_or_vanish():
+    native = _nativeKernel()
+    if native is None or not hasattr(native, "urr_eigenvalues"):
+        pytest.skip("native URR eigenvalues not built")
+    hostile = [([3.0], []), ([1.0, 1.0], [0.0]), ([0.0] * 5, [1.0] * 4), ([1.0, 1, 1, 2, 2, 2], [0.0, 1e-40, 1, 0, 1e-300]),
+               ([1e-8, 1e-4, 1.0, 1e4, 1e8, 1e12], [1e-12, 1e-4, 1e4, 1e12, 1e20])]
+    for diagonal, squared in hostile:
+        d, e = np.array(diagonal), np.array(squared)
+        exact = np.linalg.eigvalsh(np.diag(d) + np.diag(np.sqrt(e), 1) + np.diag(np.sqrt(e), -1))
+        for rows in (1, 4, 8):
+            got = _eigenvalues(np.tile(d, (rows, 1)), np.tile(e, (rows, 1)), native)
+            assert np.abs(got - exact).max() <= 1e-13 * max(1.0, np.abs(exact).max())
 
 
 @pytest.mark.parametrize("width", [0.1, 1.0])

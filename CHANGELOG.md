@@ -36,6 +36,11 @@
   takes the near levels' 0 K Lorentzians off four samples at a time. The tables move by rounding
   only (7.5e-16 relative at most in Fe-58, Gd-157, U-235 and U-238 of ENDF/B-VIII.1) and take 1.4 to
   1.5 times less CPU time.
+- Probability tables: the compiled kernel computes the eigenvalues of the matrices behind the levels,
+  eight matrices at a time where it is built with GCC or clang, in place of one LAPACK call for each.
+  The random numbers are the same; the eigenvalues differ by 2.3e-13 at most, the tables by 3.8e-10
+  relative and the self-shielding factors by 9e-12, in Fe-58, Gd-157, U-235 and U-238 of
+  ENDF/B-VIII.1, which take 1.49, 1.45, 1.07 and 1.28 times less CPU time.
 
 ### Fixed
 

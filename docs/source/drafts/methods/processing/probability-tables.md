@@ -501,15 +501,24 @@ to one drawn with $n$ ladders.
   over five seeds. Blocks from a matrix a
   quarter larger than the block keep the unfolded density flat and have the GOE's spacing
   variance and neighbour correlation (`test_spacings_have_the_goe_statistics`).
-  Drawing GOE levels costs time, nine tenths of it in
+  Drawing GOE levels costs time, nine tenths of it, with `dsterf`, in
   the eigenvalues of the tridiagonal matrices: one temperature of ENDF/B-VIII.1 U-235 took
   1.6 to 2.1 times as long as Wigner spacings (CPU time, 155-203 s to 326 s) and Fe-58 5.1
   to 7.1 times (11.5-16 s to 81.7 s). NJOY's PURR and FRENDY draw Wigner spacings; FUDGE draws
   GOE levels by default in its library (`generatePDFs`) and Wigner spacings by default in
   its `processURR.py` script (FUDGE 6.14).
+- **Eigenvalues of eight matrices at a time.** The eigenvalues come from the QL iteration
+  without square roots of Pal, Walker and Kahan, as LAPACK's `dsterf` computes them. Each of its
+  steps waits for the one before, so one matrix gains nothing from vector instructions; kika
+  runs eight matrices at once, one in each vector lane, each with its own shifts. A matrix of
+  160 takes 43 µs (59 µs without AVX2) against 310 to 320 µs with `dsterf`, gives the same
+  bytes whatever matrices it shares a batch with, and differs from `dsterf` by at most
+  $2.3\cdot10^{-13}$; the factors of ENDF/B-VIII.1 Fe-58, Gd-157, U-235 and U-238 move by at
+  most $9\cdot10^{-12}$ (measured 2026-12-20). A build with MSVC, which has no vector
+  extensions, runs them one by one, in 300 µs each, to the same bytes.
 - **Four blocks of 128 levels on a ring, not one of 512.** The eigenvalues cost the square of
-  the matrix order: the spacings of a ring take 1.7 ms from four matrices of 160 and 5.4 ms
-  from one of 640. Levels of different blocks are independent, so the number of levels in 50 to 100
+  the matrix order: with `dsterf`, the spacings of a ring take 1.7 ms from four matrices of 160
+  and 5.4 ms from one of 640. Levels of different blocks are independent, so the number of levels in 50 to 100
   mean spacings varies 10 % more than with one block, and the factors do not see it. For one
   sequence at 0 K with $\Gamma_n/D$ of 0.1, 0.3, 1 and 2.94 (measured 2026-12-19, 1 148 to 57 441 rings),
   the total's factor at $\sigma_0 = 0.3$ b moves by $-0.06(0.04)$, $-0.16(0.14)$, $0.07(0.26)$ and
@@ -683,7 +692,11 @@ except those on a whole evaluation, which need the ENDF/B-VIII.1 Cf-252 tape and
   $-20 \le x \le 20$, $10^{-6} \le y \le 20$ (`::test_ladder_special_functions`).
 - **GOE levels and rings.** Spacings of mean 1 with the GOE's variance (0.2856 within
   0.003) and neighbour correlation ($-0.27$ within 0.01)
-  (`::test_spacings_have_the_goe_statistics`); the total's self-shielding factor with four blocks
+  (`::test_spacings_have_the_goe_statistics`); the kernel's eigenvalues against LAPACK's, to
+  $10^{-12}$ and to the same bytes in batches of any size
+  (`::test_native_eigenvalues_match_lapack_and_do_not_depend_on_the_batch`), and for matrices
+  that split, repeat eigenvalues or span 20 orders of magnitude, to $10^{-13}$ of the largest
+  (`::test_native_eigenvalues_of_matrices_that_split_repeat_or_vanish`); the total's self-shielding factor with four blocks
   of 128 levels on a ring against one of 512, within $10^{-3}$ plus three standard errors
   (`::test_the_goe_block_does_not_move_the_self_shielding`); a sequence is drawn as whole rings over PURR's
   sampled span (`::test_a_sequence_is_drawn_as_whole_rings_over_the_span`,
@@ -829,7 +842,8 @@ The tables of the method described here have not been compared with PURR's. A co
   `_coefficients` (capture, fission and the single-level part of the elastic), and the
   competition flags and MF 3 inputs
   (`competitionFlags`, `probabilityTableInputs`, `rdf3un`). The kernel's `kexp` and
-  `ksincos` are adapted from fdlibm. The licence page lists them with their notices
+  `ksincos` are adapted from fdlibm, and its eigenvalues (`urr_eigenvalues`) from the QL branch
+  of LAPACK's `dsterf` (3.12.1). The licence page lists them with their notices
   ({doc}`/license`).
 - Following a routine, without its code: the threshold of a competing section (`_threshold`,
   NJOY's `gety1`), the CDF to seven figures with a last 1 (ACER's `acefc`), the scaling of
@@ -848,8 +862,9 @@ The tables of the method described here have not been compared with PURR's. A co
   parallel processes when `workers` > 1.
 - `kika.processing.resonances._rm_native`: the compiled ladder kernel (`urr_ladder`, from
   `_urr_kernel.h`), with exponential, sine and cosine adapted from fdlibm and Humlíček's
-  W4, and the ring's cotangent sum (`urr_interference`); used when built and `native` is
-  true. `native=False` evaluates both in NumPy, the reference the kernel is tested against.
+  W4, the ring's cotangent sum (`urr_interference`) and the eigenvalues of the GOE matrices
+  (`urr_eigenvalues`); used when built and `native` is
+  true. `native=False` evaluates them in NumPy and LAPACK, the reference the kernel is tested against.
   Next to a level ($|w-1|^2 < 0.01$), where $w - 1$ cancels, the far field takes the sine and
   versine of the reduced phase from their Taylor series. With AVX2 the far field and the 0 K
   Lorentzians taken off within reach run four samples per vector and the cotangent sum four levels,

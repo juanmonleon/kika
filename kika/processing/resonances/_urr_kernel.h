@@ -1,6 +1,7 @@
 /* The URR ladder kernel (urr_ladder), included once per instruction set. Its
  * reach and its accumulation of elastic, capture and fission are adapted from
- * PURR (unrest in purr.f90), and kexp and ksincos from fdlibm; see NOTICE.
+ * PURR (unrest in purr.f90), kexp and ksincos from fdlibm, and ql_lanes from
+ * LAPACK's dsterf; see NOTICE.
  *
  * URR_NAME(x) names this copy's functions; URR_TARGET is its target
  * attribute (empty for the baseline). The arithmetic is humlicek's W4, region
@@ -179,3 +180,76 @@ static void URR_NAME(lorentzian)(Py_ssize_t a,Py_ssize_t b,const double *restric
         el[i]-=cel*psi+sel*chi;ca[i]-=ccap*psi;fi[i]-=cfis*psi;
     }
 }
+
+#ifdef URR_VECTORS
+/* Eigenvalues of 4 or 8 symmetric tridiagonal matrices at once, a matrix per vector lane: urr_ql's
+ * steps, each lane with its own shift and first unreduced row, so no lane's result depends on the
+ * others. d and e hold row i of group g at [g*n + i]; two groups interleave because each step of one
+ * waits for the last. Returns 0, or -1 without convergence. */
+typedef struct {rm_v4d sigma,c,s,gamma,p;} URR_NAME(ql_state);
+#define URR_SELECT(m,a,b) ((rm_v4d)(((rm_v4i)(a)&(m))|((rm_v4i)(b)&~(m))))
+#define URR_QL_STEP(q,d,e,STORE) { \
+    rm_v4d bb=e[i],r=q.p+bb,inv=1./(r*q.p),c=q.p*q.p*inv,s=bb*q.p*inv,alpha=d[i]; \
+    rm_v4i tiny=r*q.p<1e-280;int any=(tiny[0]|tiny[1]|tiny[2]|tiny[3])!=0; \
+    if (any) {c=URR_SELECT(tiny,0.*r,c);s=URR_SELECT(tiny,0.*r+1.,s);} \
+    rm_v4d gamma=c*(alpha-q.sigma)-s*q.gamma,below=q.gamma+(alpha-gamma),p=gamma*gamma*r*r*inv,off=q.s*r; \
+    if (any) p=URR_SELECT(tiny,q.c*bb,p); \
+    STORE }
+#define URR_QL_ALL(q,d,e) URR_QL_STEP(q,d,e,if (i!=n-2) e[i+1]=off;d[i+1]=below;q.c=c;q.s=s;q.gamma=gamma;q.p=p;)
+static int URR_NAME(ql_lanes)(Py_ssize_t n,int groups,rm_v4u *dd,rm_v4u *ee) URR_TARGET;
+static int URR_NAME(ql_lanes)(Py_ssize_t n,int groups,rm_v4u *dd,rm_v4u *ee) {
+    Py_ssize_t first[2][4]={{0}},lo[2]={0},hi[2]={0};int on[2]={1,groups>1};
+    URR_NAME(ql_state) state[2];
+    for (Py_ssize_t sweep=0;sweep<=30*n;sweep++) {
+        Py_ssize_t top=0;
+        for (int g=0;g<groups;g++) {
+            if (!on[g]) continue;
+            rm_v4u *d=dd+g*n,*e=ee+g*n;
+            rm_v4d sigma;
+            lo[g]=n;hi[g]=0;
+            for (int j=0;j<4;j++) {
+                Py_ssize_t l=first[g][j];
+                while (l<n-1 && e[l][j]<=QL_EPS2*fabs(d[l][j]*d[l+1][j])) {e[l][j]=0.;l++;}
+                first[g][j]=l;
+                if (l>=n-1) {sigma[j]=0.;hi[g]=n-1;continue;}
+                sigma[j]=ql_shift(d[l][j],d[l+1][j],e[l][j]);
+                if (l<lo[g]) lo[g]=l;
+                if (l>hi[g]) hi[g]=l;
+            }
+            if (lo[g]==n) {on[g]=0;continue;}
+            if (hi[g]>top) top=hi[g];
+            state[g].sigma=sigma;state[g].c=0.*sigma+1.;state[g].s=0.*sigma;
+            state[g].gamma=d[n-1]-sigma;state[g].p=state[g].gamma*state[g].gamma;
+        }
+        if (!on[0] && !on[1]) return 0;
+        Py_ssize_t i=n-2;
+        if (on[0] && on[1]) {
+            URR_NAME(ql_state) a=state[0],b=state[1];
+            rm_v4u *d0=dd,*e0=ee,*d1=dd+n,*e1=ee+n;
+            for (;i>=top;i--) {URR_QL_ALL(a,d0,e0) URR_QL_ALL(b,d1,e1)}
+            state[0]=a;state[1]=b;
+        }
+        Py_ssize_t from=i;
+        for (int g=0;g<groups;g++) {
+            if (!on[g]) continue;
+            rm_v4u *d=dd+g*n,*e=ee+g*n;
+            URR_NAME(ql_state) q=state[g];
+            for (i=from;i>=hi[g];i--) URR_QL_ALL(q,d,e)
+            for (;i>=lo[g];i--) {
+                rm_v4i in;
+                for (int j=0;j<4;j++) in[j]=first[g][j]<=i?-1:0;
+                URR_QL_STEP(q,d,e,if (i!=n-2) e[i+1]=URR_SELECT(in,off,e[i+1]);d[i+1]=URR_SELECT(in,below,d[i+1]);
+                    q.c=URR_SELECT(in,c,q.c);q.s=URR_SELECT(in,s,q.s);q.gamma=URR_SELECT(in,gamma,q.gamma);q.p=URR_SELECT(in,p,q.p);)
+            }
+            for (int j=0;j<4;j++) {
+                Py_ssize_t l=first[g][j];
+                if (l<n-1) {e[l][j]=q.s[j]*q.p[j];d[l][j]=q.sigma[j]+q.gamma[j];}
+            }
+        }
+    }
+    return -1;
+}
+#undef URR_QL_ALL
+#undef URR_QL_STEP
+#undef URR_SELECT
+#endif

@@ -2,7 +2,7 @@
  * Float64 only: no fast-math, artificial widths or resonance windows.
  * Rows flagged by matrices must be solved by the Python reference kernel.
  * Includes the URR ladder kernel of _urr_kernel.h, adapted from PURR; kexp and
- * ksincos are adapted from fdlibm. See NOTICE.
+ * ksincos are adapted from fdlibm, and urr_ql from LAPACK. See NOTICE.
  */
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
@@ -26,6 +26,7 @@ typedef char rm_requires_ieee_float64[
  * energies per vector (RM_VECTOR in _rm_kernel.h). */
 typedef double rm_v4d __attribute__((vector_size(32)));
 typedef long long rm_v4i __attribute__((vector_size(32)));
+typedef double rm_v4u __attribute__((vector_size(32),aligned(8)));   /* rm_v4d in memory of any alignment */
 #else
 #define RM_INLINE static __forceinline
 #endif
@@ -563,11 +564,44 @@ static void humlicek(double x,double y,double *wr,double *wi) {
 #if defined(_MSC_VER) && !defined(restrict)
 #define restrict __restrict
 #endif
+/* The shift of a QL sweep: the eigenvalue of the leading 2 x 2 block nearer its first diagonal. */
+#define QL_EPS2 1.2325951644078309e-32   /* 2^-106 */
+static double ql_shift(double d0,double d1,double squared) {
+    double root=sqrt(squared),t=(d1-d0)/(2.*root),r=sqrt(1.+t*t);
+    return d0-root/(t+(t>=0?r:-r));
+}
+
+/* Eigenvalues, into d and unsorted, of the symmetric tridiagonal matrix of diagonal d and squared
+ * off-diagonals e, by the QL iteration without square roots of Pal, Walker and Kahan; adapted from
+ * LAPACK's dsterf (its QL branch; see NOTICE). Returns 0, or -1 without convergence. */
+static int urr_ql(Py_ssize_t n,double *d,double *e) {
+    Py_ssize_t l=0;
+    for (Py_ssize_t sweep=0;sweep<=30*n;sweep++) {
+        while (l<n-1 && e[l]<=QL_EPS2*fabs(d[l]*d[l+1])) {e[l]=0.;l++;}
+        if (l>=n-1) return 0;
+        double sigma=ql_shift(d[l],d[l+1],e[l]),c=1.,s=0.,gamma=d[n-1]-sigma,p=gamma*gamma;
+        for (Py_ssize_t i=n-2;i>=l;i--) {
+            double bb=e[i],r=p+bb,inv=1./(r*p),alpha=d[i],previous=gamma,before=c;
+            int tiny=r*p<1e-280;   /* p = gamma^2 / c underflowed */
+            if (i!=n-2) e[i+1]=s*r;
+            c=tiny?0.:p*p*inv;s=tiny?1.:bb*p*inv;
+            gamma=c*(alpha-sigma)-s*previous;
+            d[i+1]=previous+(alpha-gamma);
+            p=tiny?before*bb:gamma*gamma*r*r*inv;
+        }
+        e[l]=s*p;d[l]=sigma+gamma;
+    }
+    return -1;
+}
+
 /* The URR ladder kernel, baseline and AVX2 (see _urr_kernel.h). No result of
  * it depends on traps, so the compiler may if-convert and vectorize. */
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC push_options
 #pragma GCC optimize ("no-trapping-math")
+#endif
+#if defined(__GNUC__) || defined(__clang__)
+#define URR_VECTORS 1
 #endif
 #define URR_NAME(x) urr_##x##_base
 #define URR_TARGET
@@ -610,6 +644,44 @@ static PyObject *urr_ladder(PyObject *self,PyObject *args) {
     Py_END_ALLOW_THREADS
     for (int j=0;j<10;j++) if (b[j].obj!=NULL) PyBuffer_Release(&b[j]);
     Py_RETURN_NONE;
+}
+
+/* The eigenvalues of m symmetric tridiagonal matrices of size n, given by rows: diagonals (overwritten with
+ * them, unsorted) and squared off-diagonals (n - 1 each). A matrix gives the same bytes in any batch. */
+static PyObject *urr_eigenvalues(PyObject *self,PyObject *args) {
+    Py_ssize_t m,n;PyObject *o[2];Py_buffer b[7]={0};
+    if (!PyArg_ParseTuple(args,"nnOO",&m,&n,&o[0],&o[1])) return NULL;
+    if (m<0 || n<1 || n>100000 || m>PY_SSIZE_T_MAX/(8*n)) {PyErr_SetString(PyExc_ValueError,"invalid URR eigenvalue arguments");return NULL;}
+    if (!buffer(o[0],&b[0],m*n,"d",1) || !buffer(o[1],&b[1],m*(n-1),"d",0)) {release(b);return NULL;}
+    double *diagonal=b[0].buf;const double *squared=b[1].buf;
+    double *work=PyMem_RawMalloc(sizeof(double)*16*(size_t)n);
+    if (work==NULL) {release(b);return PyErr_NoMemory();}
+    int failed=0;Py_ssize_t k=0;
+    Py_BEGIN_ALLOW_THREADS
+#ifdef URR_VECTORS
+    while (m-k>=4 && !failed) {
+        int groups=m-k>=8?2:1;double *d=work,*e=work+4*groups*n;
+        for (int g=0;g<groups;g++) for (int j=0;j<4;j++) for (Py_ssize_t i=0;i<n;i++) {
+            d[4*(g*n+i)+j]=diagonal[(k+4*g+j)*n+i];
+            e[4*(g*n+i)+j]=i<n-1?squared[(k+4*g+j)*(n-1)+i]:0.;
+        }
+#ifdef RM_HAS_AVX2
+        if (use_avx2) failed=urr_ql_lanes_avx2(n,groups,(rm_v4u *)d,(rm_v4u *)e);
+        else
+#endif
+        failed=urr_ql_lanes_base(n,groups,(rm_v4u *)d,(rm_v4u *)e);
+        for (int g=0;g<groups;g++) for (int j=0;j<4;j++) for (Py_ssize_t i=0;i<n;i++)
+            diagonal[(k+4*g+j)*n+i]=d[4*(g*n+i)+j];
+        k+=4*groups;
+    }
+#endif
+    for (;k<m && !failed;k++) {
+        memcpy(work,squared+k*(n-1),sizeof(double)*(size_t)(n-1));
+        failed=urr_ql(n,diagonal+k*n,work);
+    }
+    Py_END_ALLOW_THREADS
+    PyMem_RawFree(work);release(b);
+    return PyBool_FromLong(!failed);
 }
 
 static void interference_base(Py_ssize_t n,const double *ur,const double *ui,const double *vr,const double *vi,
@@ -826,6 +898,7 @@ static PyMethodDef methods[]={
     {"matrices",matrices,METH_VARARGS,"Fill all-level collision sums and reference-fallback flags."},
     {"absorption",absorption,METH_VARARGS,"Fill positive radiative probabilities using compensated level sums."},
     {"urr_ladder",urr_ladder,METH_VARARGS,"Accumulate Doppler-broadened URR ladder contributions, from per-level psi/chi coefficients, on sorted samples."},
+    {"urr_eigenvalues",urr_eigenvalues,METH_VARARGS,"Eigenvalues of symmetric tridiagonal matrices given by rows; false without convergence."},
     {"urr_interference",urr_interference,METH_VARARGS,"Each ring level's sum over the others of gn_s (w+1)/(w-1), w = u_s v_r."},
     {"urr_far_field",urr_far_field,METH_VARARGS,"Add each ring sample's 0 K Lorentzian sum over all levels and images."},
     {"urr_near_lorentzians",urr_near_lorentzians,METH_VARARGS,"Subtract the 0 K Lorentzians of the levels within urr_ladder's reach."},
