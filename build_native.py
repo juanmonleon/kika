@@ -75,6 +75,8 @@ def _run(compiler=None):
     command=StrictBuild(distribution)
     command.inplace=True
     command.clang_cl=compiler=='clang-cl'
+    # Binaries of another compiler look up to date to build_ext.
+    command.force=bool(compiler)
     if compiler:command.compiler='msvc' if command.clang_cl else compiler
     command.ensure_finalized()
     command.run()
