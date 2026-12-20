@@ -537,16 +537,19 @@ class DopplerEvaluation:
         return np.array(self.values, dtype=dtype, copy=True) if copy else np.asarray(self.values, dtype=dtype)
 
 
-def _tail(z, h, m, k, radius):
-    e = math.exp(-radius * radius)
-    i0 = math.sqrt(math.pi) * float(erfc(radius)) / 2
-    i1 = e / 2
-    i2 = radius * e / 2 + i0 / 2
+def _tails(z, h, m, k, radius):
+    """Bounds on what lies beyond *radius* Doppler widths; *z* a float or an array, not finite where the envelope overflows."""
+    i0, i1, i2 = _tail_terms(radius)
     # Algebra scaled to avoid z² overflow and improve large-z behaviour.
     value = 2 / math.sqrt(math.pi) * (m * (i2/z/z + 2*i1/z + i0) + (k/h/z)*(i0+i1/z))
+    return np.where(np.isfinite(value), np.maximum(np.nextafter(0., 1.), value * (1+64*EPS)), value)
+
+
+def _tail(z, h, m, k, radius):
+    value = float(_tails(z, h, m, k, radius))
     if not math.isfinite(value):
         raise DopplerConvergenceError("unresolvable-scale", "tail envelope overflow")
-    return max(np.nextafter(0., 1.), value * (1+64*EPS))
+    return value
 
 
 def _moments(s, d, z, terms):

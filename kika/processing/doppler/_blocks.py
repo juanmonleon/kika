@@ -117,32 +117,37 @@ def try_evaluate(curve,energies,h,options):
         raise core.DopplerConvergenceError('unresolvable-scale','tail envelope overflow',energy=float(energies[0]))
     rows=core._native.block_values_cached(capsule,np.ascontiguousarray(energies))
     result=_BlockRows();computed=accepted=fallbacks=0
-    for energy,(value,error,spans,components,used) in zip(energies,rows):
+    x=np.sqrt(energies);z=x/h
+    low,high=np.maximum(0.,x-6*h)**2,(x+6*h)**2
+    firsts=np.searchsorted(curve._ends,low,side='left').tolist()
+    lasts=np.searchsorted(curve._starts,high,side='right').tolist()
+    with np.errstate(over='ignore',invalid='ignore',divide='ignore'):
+        regular=((z>=1)&np.isfinite(z*z)).tolist()
+        tails=core._tails(z,h,*curve._envelope,6).tolist()
+    for energy,z,tail,first,last,usable,(value,error,spans,components,used) in zip(
+            energies.tolist(),z.tolist(),tails,firsts,lasts,regular,rows):
         computed+=used
-        x=math.sqrt(energy);z=x/h
-        if z<1 or not math.isfinite(z*z) or not math.isfinite(value) or not math.isfinite(error):
-            result.append(core._point(curve,float(energy),h,options));fallbacks+=1;continue
-        tail=core._tail(z,h,*curve._envelope,6)
-        low,high=max(0.,x-6*h)**2,(x+6*h)**2
-        first=int(np.searchsorted(curve._ends,low,side='left'))
-        last=int(np.searchsorted(curve._starts,high,side='right'))
+        if not usable or not math.isfinite(value) or not math.isfinite(error):
+            result.append(core._point(curve,energy,h,options));fallbacks+=1;continue
+        if not math.isfinite(tail):
+            raise core.DopplerConvergenceError('unresolvable-scale','tail envelope overflow')
         parts=[value];estimates=[error];count=used;cursor=first
         try:
             for a,b in [*spans,(last,last)]:
                 if a>cursor:
                     v,eta,component,n=core._native.integrate(curve._native_panels,cursor,a,
-                        float(energy),h,max(-z,-6.),6.,options.max_series_terms,options.max_panels)
+                        energy,h,max(-z,-6.),6.,options.max_series_terms,options.max_panels)
                     count+=n;parts.append(v);estimates.append(eta)
                     for owner,contribution in component.items():components[owner]=components.get(owner,0.)+contribution
                 cursor=b
         except (ArithmeticError,OverflowError):
-            result.append(core._point(curve,float(energy),h,options));fallbacks+=1;continue
+            result.append(core._point(curve,energy,h,options));fallbacks+=1;continue
         value=math.fsum(parts)
         error=math.fsum(estimates)+64*core.EPS*math.fsum(map(abs,parts))
         if (count>options.max_panels or value<0 or not math.isfinite(value) or not math.isfinite(error) or
             error>options.kernel_share*(options.atol+options.rtol*abs(value)) or
             tail>options.tail_share*(options.atol+options.rtol*max(abs(value)-tail,0.))):
-            result.append(core._point(curve,float(energy),h,options));fallbacks+=1;continue
+            result.append(core._point(curve,energy,h,options));fallbacks+=1;continue
         result.append((value,error,tail,components,count,6));accepted+=used
     result.moment_diagnostics=dict(metadata,computed_blocks=computed,accepted_blocks=accepted,
                                   queries=len(energies),legacy_fallbacks=fallbacks)
