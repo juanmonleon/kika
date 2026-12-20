@@ -49,8 +49,13 @@ jobs:
           CIBW_BUILD: "cp312-* cp313-* cp314-*"
           CIBW_SKIP: "*-musllinux_* *_i686 *-win32"
           CIBW_ARCHS_MACOS: "native"
+          # The wheels of every Python are built in one tree and take any
+          # *_native binary in it: without this, cp314 carried cp312's and cp313's.
+          CIBW_BEFORE_BUILD: >-
+            python -c "import pathlib;
+            [p.unlink() for p in pathlib.Path('kika').rglob('*_native*') if p.suffix in ('.pyd', '.so')]"
           # MSVC cannot compile the vector and AVX2 kernels. Naming the compiler
-          # also turns off build_native.py's fallback to the runner's gcc.
+          # also turns off build_native.py's fallback to the other two.
           CIBW_ENVIRONMENT_WINDOWS: "KIKA_NATIVE_COMPILER=clang-cl"
           # Runs in a clean venv with only the wheel installed, outside the
           # source tree: a kernel missing from the wheel fails here, where the

@@ -3,11 +3,12 @@
 The app and generated scripts reconstruct with it; without it the NumPy
 reference path is correct but too slow for whole actinides, and a silent
 fallback is how a package ships without it. ``KIKA_BUILD_NATIVE=0`` skips the
-build explicitly (pure-Python development only). ``KIKA_NATIVE_COMPILER``
-forces a compiler; on Windows without Visual Studio, MinGW ``gcc`` on PATH is
-tried automatically. ``KIKA_NATIVE_COMPILER=clang-cl`` compiles with clang and
-links with Visual Studio: the DLLs of an MSVC build, with the vector and AVX2
-kernels that MSVC cannot compile. The Windows wheels are built this way.
+build explicitly (pure-Python development only).
+
+On Windows three compilers are tried in order: ``clang-cl``, which links with
+Visual Studio (the DLLs of an MSVC build, with the vector and AVX2 kernels that
+MSVC cannot compile); ``msvc``; and MinGW ``gcc`` on PATH (``mingw32``).
+``KIKA_NATIVE_COMPILER`` names the only one to use, as the wheels do.
 """
 import os
 import shutil
@@ -23,6 +24,8 @@ def _find_clang_cl():
         os.environ.get('ProgramFiles',''),'LLVM','bin'))
     if not found:raise PlatformError('clang-cl is neither on PATH nor in Program Files/LLVM')
     return found
+
+CLANG_TARGETS={'win-amd64':'x86_64-pc-windows-msvc','win-arm64':'aarch64-pc-windows-msvc'}
 
 def _clang_builtins(clang):
     """compiler-rt's static library: __builtin_cpu_supports needs it and link.exe does not add it."""
@@ -53,9 +56,9 @@ class StrictBuild(build_ext):
         if self.plat_name=='win-amd64':
             for extension in self.extensions:extension.extra_objects=[_clang_builtins(compiler.cc)]
         # /fp:strict would keep clang from vectorizing; its default already forbids reassociation.
-        return ['/clang:-O3','/clang:-ffp-contract=off']
+        return [f'--target={CLANG_TARGETS[self.plat_name]}','/clang:-O3','/clang:-ffp-contract=off']
 
-def _run(compiler=None):
+def _run(compiler=None,force=False):
     distribution=Distribution({'ext_modules':[Extension(
         'kika.processing.resonances._rm_native',
         ['kika/processing/resonances/_rm_native.c'],depends=['kika/processing/resonances/_rm_kernel.h',
@@ -76,21 +79,32 @@ def _run(compiler=None):
     command.inplace=True
     command.clang_cl=compiler=='clang-cl'
     # Binaries of another compiler look up to date to build_ext.
-    command.force=bool(compiler)
+    command.force=force
     if compiler:command.compiler='msvc' if command.clang_cl else compiler
     command.ensure_finalized()
     command.run()
 
+def _add_vswhere_to_path():
+    """Without it vcvarsall.bat prints an error that, on a non-English Windows, hides Visual Studio from setuptools."""
+    installer=os.path.join(os.environ.get('ProgramFiles(x86)',''),'Microsoft Visual Studio','Installer')
+    if os.path.isdir(installer):os.environ['PATH']+=os.pathsep+installer
+
 def build():
     if os.environ.get('KIKA_BUILD_NATIVE')=='0':return
     forced=os.environ.get('KIKA_NATIVE_COMPILER')
-    try:
-        _run(forced)
-    except (FileNotFoundError,PlatformError,CCompilerError) as error:
-        if forced or sys.platform!='win32' or not shutil.which('gcc'):
-            raise RuntimeError('kika requires its compiled numerical kernels and they did not build: '
-                f'{error}. Install a C compiler (MSVC, gcc or clang), or set '
-                'KIKA_BUILD_NATIVE=0 to skip it knowingly.') from error
-        _run('mingw32')
+    compilers=[forced]
+    if sys.platform=='win32':
+        _add_vswhere_to_path()
+        if not forced:compilers=['clang-cl','msvc']+['mingw32']*bool(shutil.which('gcc'))
+    failures=[]
+    for compiler in compilers:
+        try:
+            return _run(compiler,force=bool(forced))
+        except (FileNotFoundError,PlatformError,CCompilerError) as error:
+            failures.append(f'{compiler or "default compiler"}: {error}')
+            print(f'kika: the compiled kernels did not build with {failures[-1]}',file=sys.stderr)
+    raise RuntimeError('kika requires its compiled numerical kernels and they did not build: '
+        f'{"; ".join(failures)}. Install a C compiler (on Windows, Visual Studio Build Tools, '
+        'better with LLVM; elsewhere gcc or clang), or set KIKA_BUILD_NATIVE=0 to skip it knowingly.')
 
 if __name__=='__main__':build()

@@ -49,8 +49,18 @@
   self-shielding factors by 6.8e-7, 1.4e-3 of their statistical error, in Fe-58, Gd-157, U-235 and
   U-238 of ENDF/B-VIII.1, which take 1.59, 1.33, 3.26 and 1.62 times less CPU time.
 
+### Changed
+
+- The Windows wheels compile the C kernels with clang, where MSVC left out their vector and AVX2
+  versions. Against the same code built with MSVC, the probability tables of Fe-58 and U-238 of
+  ENDF/B-VIII.1 take about three times less time and their values move by rounding only (6.3e-16
+  relative at most). On Windows, `build_native.py` tries `clang-cl` first, then MSVC, then MinGW GCC,
+  and says so when one of them fails.
+
 ### Fixed
 
+- The wheels for Python 3.13 and 3.14 no longer carry the compiled extensions of the older Python
+  versions.
 - The check that an evaluation's totals equal the sum of their parts compares them as the
   evaluation states them. Where reconstruction had moved a threshold up to its kinematic value, the
   moved part was compared with the unmoved total, and the report blamed the evaluation for a gap of
