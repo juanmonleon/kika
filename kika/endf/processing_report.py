@@ -628,7 +628,8 @@ def _stage_line(sid, record, run, rd):
     if sid == "broaden":
         points = d.get("n_points") or {}
         return (f"To {_temps(d.get('temperatures') or run.temperatures)}, up to {_energy(d.get('thnmax_eV'))}; "
-                + ", ".join(f"{_count(n)} points at {float(T):g} K" for T, n in points.items()) + ".")
+                + ", ".join(f"{_count(n)} points at {float(T):g} K" for T, n in points.items()) + "."
+                + _sums_text(d.get("sums_below_threshold") or {}))
     if sid == "urr":
         rows = _urr_rows(run)
         if rows:
@@ -641,6 +642,22 @@ def _stage_line(sid, record, run, rd):
         return (f"KERMA (MT301) and damage energy (MT444) at {_temps(temps)}"
                 + (f"; displacements per atom ({', '.join(dpa)})" if dpa else "") + ".")
     return record.get("summary") or ""
+
+
+def _sums_text(by_temperature):
+    """The sums that miss a partial's heated tail just below its threshold, each at its worst temperature."""
+    worst = {}
+    for T, sums in by_temperature.items():
+        for mt, row in sums.items():
+            if mt not in worst or row["missing_b"] > worst[mt][1]["missing_b"]:
+                worst[mt] = T, row
+    if not worst:
+        return ""
+    return (" Heating gives a threshold reaction a tail below its threshold, which no table holds. Just below a "
+            "threshold it takes these sums out of their tolerance: "
+            + "; ".join(f"MT{mt} misses up to {row['missing_b']:.2g} b ({_share(row['share'], 1)} of it there), under "
+                        f"MT{row['partial']} at {_energy(row['energy_eV'])} and {float(T):g} K"
+                        for mt, (T, row) in sorted(worst.items(), key=lambda x: int(x[0]))) + ".")
 
 
 def _detail(rd, run, outputs, counts):

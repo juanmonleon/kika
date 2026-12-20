@@ -156,6 +156,61 @@ def test_nothing_is_recorded_below_tables_that_start_at_the_first_energy(run):
     assert below == {f"{T:g}": {} for T in TEMPERATURES}
 
 
+def test_no_sum_is_listed_below_tables_that_start_at_the_first_energy(run):
+    result, _ = run
+    assert result.stage("broaden").details["sums_below_threshold"] == {f"{T:g}": {} for T in TEMPERATURES}
+
+
+def test_a_sum_out_of_tolerance_below_a_threshold_is_listed(monkeypatch):
+    """MT51 opens at 200 keV on MT91's 1 b with 0.02 b, MT52 at 250 keV with 1e-5 b, inside the tolerance."""
+    from types import SimpleNamespace as NS
+
+    from kika.nuclear_data.model import XYs1d
+    from kika.processing.resonances import suite as engine
+
+    def reaction(mt):
+        return NS(ENDF_MT=mt, crossSection=NS(forms={"eval": None}))
+    keys = {mt: type("Key", (), dict(label=f"MT{mt}"))() for mt in (4, 51, 52, 91)}
+    monkeypatch.setattr(engine, "_entries", lambda work: {k: reaction(mt) for mt, k in keys.items()})
+    monkeypatch.setattr(engine, "_graph", lambda entries, label: ({keys[4]: (keys[51], keys[52], keys[91])}, None))
+    forms = {"MT91": XYs1d(xs=[1.0e5, 3.0e5], ys=[1.0, 1.0]),
+             "MT51": XYs1d(xs=[1.0e5, 1.9e5, 2.0e5, 3.0e5], ys=[0.0, 0.0, 0.02, 0.02]),
+             "MT52": XYs1d(xs=[1.0e5, 2.4e5, 2.5e5, 3.0e5], ys=[0.0, 0.0, 1.0e-5, 1.0e-5])}
+    below51, below52 = np.nextafter(2.0e5, 0), np.nextafter(2.5e5, 0)
+    tables = {91: (np.array([1.0e5, 3.0e5]), np.ones(2)), 51: (np.array([2.0e5, 3.0e5]), np.full(2, 0.02)),
+              52: (np.array([2.5e5, 3.0e5]), np.full(2, 1.0e-5)),
+              4: (np.array([1.0e5, below51, 2.0e5, below52, 2.5e5, 3.0e5]),
+                  np.array([1.0, 1.0, 1.02, 1.02, 1.02001, 1.02001]))}
+    listed = staged._sums_below_threshold(None, "eval", forms, tables, 2.0e7, 1.0e-3)
+    assert listed == {"4": dict(thresholds=1, missing_b=pytest.approx(0.02), share=pytest.approx(0.02 / 1.02),
+                                partial=51, energy_eV=2.0e5)}
+    assert staged._sums_below_threshold(None, "eval", forms, tables, 2.0e7, 3.0e-2) == {}
+
+    from kika.endf.processing_report import _sums_text
+    text = _sums_text({"293.6": listed, "900": {}})
+    assert "MT4 misses up to 0.02 b (2.0 % of it there), under MT51" in text and text.isascii()
+    assert _sums_text({"293.6": {}}) == ""
+
+
+LI7 = nuclear_data("endf", "jendl5", "n_003-Li-007.dat") or Path("missing")
+
+
+@pytest.mark.skipif(not LI7.exists(), reason="JENDL-5 Li-7 not on this machine")
+def test_the_listed_tail_is_the_free_gas_integral_at_the_threshold():
+    """The reference is the integral over the target's velocity done by quadrature, without the Doppler engine."""
+    from scipy.integrate import quad
+    T = 900.0
+    result = process_endf(LI7, ProcessingPlan(temperatures=(T,), urr=False, workers=1))
+    row = result.stage("broaden").details["sums_below_threshold"]["900"]["3"]
+    assert row["partial"] == 51 and row["thresholds"] == 1
+    E, sigma = result.cross_sections()[51]
+    alpha = result.reconstruction.evaluation["awr"] / (8.617333262e-5 * T)
+    u = np.sqrt(alpha * row["energy_eV"])
+    exact = quad(lambda x: x * x * np.interp(x * x / alpha, E, sigma) * np.exp(-(x - u) ** 2), u, u + 8,
+                 epsabs=0, epsrel=1e-9, limit=400)[0] / (u * u * np.sqrt(np.pi))
+    assert row["missing_b"] == pytest.approx(exact, rel=1.0e-3)
+
+
 def test_the_check_runs_on_any_delivered_table():
     from kika.hdf5 import processing as hp
     from kika.nuclear_data.model import XYs1d

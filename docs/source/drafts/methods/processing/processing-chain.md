@@ -137,7 +137,10 @@ grid comes afterwards:
   energy is a node of the temperature's grid. The leaves are set to zero below that
   point before the sums are built. The broadened values left below it are recorded
   (`below_threshold_b`): the operator gives a threshold reaction a small tail under its
-  first energy, which the table does not carry.
+  first energy, which the table does not carry. No sum that holds the reaction carries it
+  either, so just below the threshold such a sum is lower than the heated one by that tail.
+  Where the gap is larger than the tolerance, the run lists the sum
+  (`sums_below_threshold`).
 - **Thinning.** The grid is then thinned once for all reactions together (BROADR's
   `errthn`): a point is dropped only if every reaction, read lin-lin between the points
   kept, still reproduces its value at that point,
@@ -293,6 +296,17 @@ over the destination; an existing file is never left half-written.
 - **Sums from their leaves, never broadened on their own.** Broadening a sum and its
   partials separately does not keep the sum rule at a finite tolerance;
   {eq}`eq-processing-chain-sums` keeps it exactly.
+- **The tail below a threshold is declared, not delivered.** At a finite temperature a reaction
+  happens slightly below its threshold, because the target's motion brings the missing energy.
+  ENDF-6 starts a threshold reaction's table at the threshold (section 3.3.1) and asks a sum
+  to be consistent with its partials (section 0.4.3.11); it has no separate rule for heated
+  files. The outgoing distributions also start at the threshold, so a partial that started
+  lower would give a transport code a reaction with no outgoing energy to sample, and a tail
+  only in the sum would leave part of the total with no reaction behind it. The sums
+  therefore stay the sums of the partials delivered, and the report states where that costs
+  more than the tolerance. BROADR also sets each reaction to zero below its threshold and
+  adds the sums up from those values. FUDGE heats each sum on its own and, by default, each
+  reaction from below its threshold, so its tables carry the tail.
 - **URR tables from the parameters, at the plan's temperatures.** PURR also reads only
   the unresolved parameters and the smooth cross-sections; the tables of different
   temperatures share their ladders, so they are correlated as PURR's are
@@ -383,8 +397,13 @@ marked, in `kika/endf/tests/test_process_endf.py`:
   plus $10^{-12}$ b, and goes out of it with the floor given whole to each partial
   (`kika/hdf5/tests/test_dense_doppler_plan.py::test_a_sum_of_many_tiny_partials_stays_within_the_absolute_floor`);
 - the broadened values below each threshold are recorded
-  (`::test_what_lies_below_each_threshold_is_recorded`), and a zero next to a rise is
-  moved onto the 11-column field between its neighbours
+  (`kika/endf/tests/test_pendf_from_gnds.py::test_a_radius_only_gnds_evaluation_writes_its_own_range`),
+  a threshold where they take a sum out of its tolerance is listed and one where they do not
+  is left out (`::test_a_sum_out_of_tolerance_below_a_threshold_is_listed`), and the gap
+  listed for JENDL-5 Li-7 at 900 K is that of a direct quadrature of the free-gas integral
+  to $10^{-3}$ (`::test_the_listed_tail_is_the_free_gas_integral_at_the_threshold`; skipped
+  without the file);
+- a zero next to a rise is moved onto the 11-column field between its neighbours
   (`::test_a_zero_next_to_a_rise_is_written_on_the_field`), and a sum that jumps from
   a nonzero value gets the left face of the jump on the field
   (`::test_a_level_opening_above_a_continuum_gets_its_left_face_on_the_field`), and the
@@ -474,7 +493,11 @@ one per output written: `stage`, `status` (`done`, `skipped`, `rejected`), `seco
   (per temperature and reaction, the step right faces put short of the $10^{-12}$ nudge
   because the next point is closer),
   `below_threshold_b` (per temperature and MT, the largest broadened value in b left
-  below the table's first energy), and on a rejection `engine_category` (the Doppler
+  below the table's first energy), `sums_below_threshold` (per temperature and
+  MT of a sum, only those out of tolerance just below a threshold of their partials above
+  the sum's own first energy: `thresholds`, how many, and for the one with the largest gap
+  `missing_b`, the gap at the threshold in b, `share`, its part of the heated sum there,
+  `partial`, the MT with most of it, and `energy_eV`), and on a rejection `engine_category` (the Doppler
   engine's own category) and `error`;
 - `urr`: `temperatures`, `n_energies`, `bins`, `ladders`, `range_eV`;
 - `heating`: `temperatures`, `mts`, `local`, `n_points`, `notes`;

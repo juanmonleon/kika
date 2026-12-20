@@ -106,6 +106,12 @@
   table's first energy (`below_threshold_b`). Broadening spreads a reaction below its threshold,
   and that part is not delivered: each table starts where the evaluation's does. On twelve
   evaluations it is at most 9.3e-3 b (ENDF/B-VIII.1 Fe-57).
+- The processing report lists the sums (MT1, 3, 4, 103 and so on) that fall out of their tolerance
+  just below the threshold of one of their partials, because the heated tail of that partial is in
+  no table (`sums_below_threshold`): how many thresholds, the gap in b and as a part of the sum,
+  and where the largest is. No value changes. It happens in about 780 of the 1946 evaluations of
+  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 at 293.6 and 900 K, mostly in MT3 and MT4, and in MT1 in
+  about a dozen.
 - After thinning, the broadening checks each heated table against its broadened form at every
   node of that form, from the table's first energy to the top of the broadening: the difference
   over the stated tolerance (1e-3, 2e-4 below 0.4999 eV) times max(|broadened|, 1e-8 b), plus the
