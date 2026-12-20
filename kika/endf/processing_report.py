@@ -644,6 +644,10 @@ def _stage_line(sid, record, run, rd):
     return record.get("summary") or ""
 
 
+def _thresholds(n):
+    return "1 threshold" if n == 1 else f"{n} thresholds"
+
+
 def _sums_text(by_temperature):
     """The sums that miss a partial's heated tail just below its threshold, each at its worst temperature."""
     worst = {}
@@ -653,10 +657,11 @@ def _sums_text(by_temperature):
                 worst[mt] = T, row
     if not worst:
         return ""
-    return (" Heating gives a threshold reaction a tail below its threshold, which no table holds. Just below a "
-            "threshold it takes these sums out of their tolerance: "
-            + "; ".join(f"MT{mt} misses up to {row['missing_b']:.2g} b ({_share(row['share'], 1)} of it there), under "
-                        f"MT{row['partial']} at {_energy(row['energy_eV'])} and {float(T):g} K"
+    return (" Heating gives a threshold reaction a tail below its threshold, which no table holds. Just below "
+            "some thresholds it takes these sums out of their tolerance: "
+            + "; ".join(f"MT{mt} below {_thresholds(row['thresholds'])}, where it misses up to {row['missing_b']:.2g} b "
+                        f"({_share(row['share'], 1)} of it), under MT{row['partial']} at "
+                        f"{_energy(row['energy_eV'])} and {float(T):g} K"
                         for mt, (T, row) in sorted(worst.items(), key=lambda x: int(x[0]))) + ".")
 
 

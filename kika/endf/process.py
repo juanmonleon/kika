@@ -2038,6 +2038,9 @@ def _sums_below_threshold(work, label, forms, tables, hi, thinning):
     first = {k: float(tables[int(entries[k].ENDF_MT)][0][0]) for k in entries
              if k not in graph and k.label in forms and entries[k].ENDF_MT is not None
              and int(entries[k].ENDF_MT) in tables}
+    opening = np.array(sorted(set(first.values())))
+    tail = {k: np.abs(hp._onGrid(forms[k.label], opening[opening <= at])) for k, at in first.items()}
+    tolerance = (thinning or 1.0e-3) / thermalFactor(opening)
     out = {}
     for key in graph:
         mt = entries[key].ENDF_MT
@@ -2046,11 +2049,12 @@ def _sums_below_threshold(work, label, forms, tables, hi, thinning):
         x, y = tables[int(mt)]
         leaves = [k for k in under(key) if k in first and x[0] < first[k] <= hi]
         rows = []
-        for at in sorted({first[k] for k in leaves}):
-            tails = {k: abs(float(hp._onGrid(forms[k.label], np.array([at]))[0])) for k in leaves if first[k] >= at}
+        for i in sorted({int(np.searchsorted(opening, first[k])) for k in leaves}):
+            at = float(opening[i])
+            tails = {k: float(tail[k][i]) for k in leaves if first[k] >= at}
             missing = sum(tails.values())
             true = missing + abs(float(y[np.searchsorted(x, at) - 1]))
-            if missing > (thinning or 1.0e-3) / float(thermalFactor(np.array([at]))[0]) * true + hp.HEATED_FLOOR:
+            if missing > float(tolerance[i]) * true + hp.HEATED_FLOOR:
                 rows.append((missing, missing / true, int(entries[max(tails, key=tails.get)].ENDF_MT), at))
         if rows:
             worst = max(rows)

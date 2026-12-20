@@ -188,7 +188,7 @@ def test_a_sum_out_of_tolerance_below_a_threshold_is_listed(monkeypatch):
 
     from kika.endf.processing_report import _sums_text
     text = _sums_text({"293.6": listed, "900": {}})
-    assert "MT4 misses up to 0.02 b (2.0 % of it there), under MT51" in text and text.isascii()
+    assert "MT4 below 1 threshold, where it misses up to 0.02 b (2.0 % of it), under MT51" in text and text.isascii()
     assert _sums_text({"293.6": {}}) == ""
 
 
