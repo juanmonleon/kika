@@ -28,6 +28,17 @@
   process: three hours to about fifteen minutes); an evaluation whose time is in one or two resonant reactions gains
   little. The absolute floor of the broadened tables, 1e-12 b, is shared among the reactions, so a sum
   of many tiny partials keeps it too.
+- The Doppler table is read from local polynomials. The broadened curve is smooth on the scale of the
+  Doppler width, so where a table asks for many energies within a few widths, the kernel is evaluated
+  at 12 of them and the polynomial through those is checked against the kernel at five more; it is
+  used if it misses by less than a twentieth of the table's tolerance allocation, all of which it
+  declares as uncertainty. Elsewhere, and where a polynomial is refused, the kernel is evaluated as
+  before. The tolerance, the nodes and the four checks of every interval stay; the checks read the
+  polynomials too. In 24 evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 at 293.6 and 900 K the
+  worst error of each reaction against the exact integral moves by 0.1 of the tolerance at most, and the
+  tables have the same number of points (26 more in 97.9 million). The broadening stage takes about
+  four times less CPU time there, with what is under *Changed*; estimated over the three libraries, 16 hours
+  for 63, and the whole chain 38 for 88.
 - Probability tables: the 512 levels of a ring come from four matrices of the Gaussian orthogonal
   ensemble, 128 levels each, in place of one matrix of 512. Every table is another draw within its
   statistical error; the self-shielding factors move by about 1e-3 at most on average, against an
@@ -49,6 +60,12 @@
   self-shielding factors by 6.8e-7, 1.4e-3 of their statistical error, in Fe-58, Gd-157, U-235 and
   U-238 of ENDF/B-VIII.1, which take 1.59, 1.33, 3.26 and 1.62 times less CPU time.
 
+### Added
+
+- `kika.algebra.chebyshev_points` and `chebyshev_basis`: the Chebyshev points of an interval and the
+  Lagrange basis through them, for interpolating a smooth function and bounding what the errors of its
+  values do to the polynomial.
+
 ### Changed
 
 - The Windows wheels compile the C kernels with clang, where MSVC left out their vector and AVX2
@@ -56,6 +73,10 @@
   ENDF/B-VIII.1 take about three times less time and their values move by rounding only (6.3e-16
   relative at most). On Windows, `build_native.py` tries `clang-cl` first, then MSVC, then MinGW GCC,
   and says so when one of them fails.
+- The broadening stage does less work around the kernel, with the same tables bit for bit: a
+  reaction goes to it without the evaluation's other particles and conversion report, which were
+  fingerprinted twice for every reaction; the refinement evaluates its energies in larger batches;
+  and `kika.algebra.thin_common_grid` tests a chord on the tables that have started.
 
 ### Fixed
 

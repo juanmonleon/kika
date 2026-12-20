@@ -41,3 +41,16 @@ def test_a_per_point_tolerance_is_the_tolerance_of_the_chord_that_starts_there()
     assert np.all(error <= rtol[left])
     # the loose chords use more than the tight tolerance, so the tight one is what holds
     assert error[x[left] >= 1.0].max() > 2e-4
+
+
+def test_rows_that_start_late_thin_as_if_every_row_were_tested():
+    """Rows at zero are left out of the test of a chord; the points kept are those of the rows with a floor under them."""
+    x = np.linspace(0.0, 10.0, 4001)
+    rows = np.array([np.sin(x) + 2, *(np.where(x > s, (x - s) ** 2, 0.0) for s in (1.0, 4.0, 4.0005, 9.9)), 0 * x])
+    kept = thin_common_grid(x, rows, rtol=1e-3, atol=1e-6)
+    for i, j in zip(kept[:-1], kept[1:]):
+        t = (x[i:j + 1] - x[i]) / (x[j] - x[i])
+        chord = rows[:, i:i + 1] + (rows[:, j:j + 1] - rows[:, i:i + 1]) * t
+        assert np.all(np.abs(chord - rows[:, i:j + 1]) <= 1e-3 * np.abs(rows[:, i:j + 1]) + 1e-6)
+    order = [5, 3, 0, 4, 2, 1]
+    assert np.array_equal(kept, thin_common_grid(x, rows[order], rtol=1e-3, atol=1e-6))

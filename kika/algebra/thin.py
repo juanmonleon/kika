@@ -19,6 +19,7 @@ absolute per row.
 """
 from __future__ import annotations
 
+from bisect import bisect_right
 from typing import Iterable, Optional
 
 import numpy as np
@@ -26,7 +27,7 @@ import numpy as np
 __all__ = ["thin_common_grid"]
 
 
-def _fits(x, ys, i, j, rtol, atol):
+def _fits(x, ys, i, j, rtol, atol, order, starts):
     """Rows read lin-lin from ``i`` to ``j`` reproduce every point strictly between."""
     if j <= i + 1:
         return True
@@ -35,9 +36,12 @@ def _fits(x, ys, i, j, rtol, atol):
     if xj == xi:
         return False
     t = (inner - xi) / (xj - xi)
-    chord = ys[:, i:i + 1] + (ys[:, j:j + 1] - ys[:, i:i + 1]) * t
-    actual = ys[:, i + 1:j]
-    return bool(np.all(np.abs(chord - actual) <= rtol[i] * np.abs(actual) + atol))
+    # A row that is still zero at j reproduces its zeros, whatever the tolerance.
+    active = order[:bisect_right(starts, j)]
+    window = ys[active, i:j + 1]
+    left, actual = window[:, :1], window[:, 1:-1]
+    chord = left + (window[:, -1:] - left) * t
+    return bool(np.all(np.abs(chord - actual) <= rtol[i] * np.abs(actual) + atol[active]))
 
 
 def thin_common_grid(x, ys, rtol: float = 1e-3, atol: float = 0.0,
@@ -77,8 +81,7 @@ def thin_common_grid(x, ys, rtol: float = 1e-3, atol: float = 0.0,
     if ys.shape[1] != n:
         raise ValueError(f"rows have {ys.shape[1]} points and the grid {n}")
     atol = np.asarray(atol, dtype=float)
-    if atol.ndim == 1:
-        atol = atol[:, None]
+    atol = np.broadcast_to(atol[:, None] if atol.ndim == 1 else atol, (len(ys), 1))
     rtol = np.broadcast_to(np.asarray(rtol, dtype=float), (n,))
     if n <= 2:
         return np.arange(n)
@@ -92,6 +95,11 @@ def thin_common_grid(x, ys, rtol: float = 1e-3, atol: float = 0.0,
         nextMandatory[k] = upcoming
         if mandatory[k]:
             upcoming = k
+    nonzero = ys != 0
+    first = np.where(nonzero.any(axis=1), nonzero.argmax(axis=1), n)
+    del nonzero
+    order = np.argsort(first, kind="stable")
+    starts = first[order].tolist()
     kept = [0]
     i = 0
     while i < n - 1:
@@ -102,7 +110,7 @@ def thin_common_grid(x, ys, rtol: float = 1e-3, atol: float = 0.0,
             candidate = min(i + 2 * step, limit)
             if candidate <= good:
                 break
-            if _fits(x, ys, i, candidate, rtol, atol):
+            if _fits(x, ys, i, candidate, rtol, atol, order, starts):
                 good = candidate
                 if candidate == limit:
                     break
@@ -111,7 +119,7 @@ def thin_common_grid(x, ys, rtol: float = 1e-3, atol: float = 0.0,
                 lo, hi = good, candidate
                 while hi - lo > 1:
                     mid = (lo + hi) // 2
-                    if _fits(x, ys, i, mid, rtol, atol):
+                    if _fits(x, ys, i, mid, rtol, atol, order, starts):
                         lo = mid
                     else:
                         hi = mid
