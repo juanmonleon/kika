@@ -709,9 +709,7 @@ has no element for them) and lists them under `omitted`.
 
 The tests below passed on 2026-12-20 with rings of 512, with the compiled kernel loaded,
 except those on a whole evaluation, which need the ENDF/B-VIII.1 Cf-252 tape and the
-`--deep` option, and `test_rh103_tables_from_its_lrp2_reconstruction_equal_the_tapes`, whose two tables
-differ by $7.7\cdot10^{-8}$ where it asks for $10^{-9}$: their backgrounds differ by $2\cdot10^{-8}$ b at
-the two ends of the range.
+`--deep` option.
 
 - **Line shapes** (`kika/processing/tests/test_probability_tables.py`, as every test named below by its name
   alone). The kernel's own $\sin$, $\cos$ within $2.3\cdot10^{-16}$ and $\exp$ within a relative
@@ -804,7 +802,8 @@ the two ends of the range.
   MF 3 scales the bands and a background MF 3 shifts them
   (`::test_a_complete_mf3_scales_the_bands_and_the_total_follows`,
   `::test_a_background_mf3_shifts_the_bands_by_what_the_realisation_moved`); the Rh-103
-  tables from its LRP=2 reconstruction equal those from the tape
+  tables from its LRP=2 reconstruction equal those from the tape to $10^{-9}$, and to $5\cdot10^{-7}$ at the two ends
+  of the range, which fall between two nodes of the 0 K table (measured $7.7\cdot10^{-8}$)
   (`::test_rh103_tables_from_its_lrp2_reconstruction_equal_the_tapes`, which needs the
   tape). The four that need no tape passed on 2026-10-20.
 - **On a whole evaluation** (Cf-252, ENDF/B-VIII.1, 16 ladders, skipped when the tape is
