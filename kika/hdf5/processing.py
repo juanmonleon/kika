@@ -502,6 +502,14 @@ def _reducedSuite(suite, entries, keys, lo, window=None):
         # the resolved parameters are not sent with every chunk.
         reduced.resonances = copy.copy(suite.resonances)
         reduced.resonances.resolved = []
+        reduced.resonances.provenance = None
+    # broaden_suite fingerprints what it is given, twice for every leaf: of the
+    # particles it reads two masses, of the report whether it is clean.
+    reduced.PoPs = copy.copy(suite.PoPs)
+    reduced.PoPs.particles = {p.id: p for p in map(suite.PoPs.get, (suite.target, "n")) if p is not None}
+    reduced.provenance = None
+    if suite.report is not None and suite.report.isCleanFor("cross-sections"):
+        reduced.report = None
     for name in ("sums", "productions", "orphanProducts", "incompleteReactions"):
         setattr(reduced, name, type(getattr(suite, name))())
     reduced.sums.multiplicitySums = suite.sums.multiplicitySums
