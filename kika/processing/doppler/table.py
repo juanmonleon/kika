@@ -663,7 +663,7 @@ def broaden_curve(prepared, *, temperature, options=None, output_domain=None, la
     warm(prepared,temperature,options,domain)
     construction=_ConstructionSamples(evaluate,(0,),options)
     forms,tables,report=_tabulate((prepared,),(options,),temperature,domain,options,construction,(0,),label,progress)
-    report.update(engine='doppler-table-2',core_engine=ENGINE_VERSION,backend=_selected_backend(options),source_hash=prepared.source_hash,temperature_source=prepared.source_temperature,
+    report.update(engine='doppler-table-3',core_engine=ENGINE_VERSION,backend=_selected_backend(options),source_hash=prepared.source_hash,temperature_source=prepared.source_temperature,
                   temperature_final=temperature,options=asdict(options),accuracy_scope='input_table',
                   delta_temperature=temperature-prepared.source_temperature,mass=asdict(prepared.context),
                   source_temperature_origin=prepared.source_temperature_origin,kB_eV_per_K=KB,
@@ -677,6 +677,6 @@ def broaden_curve(prepared, *, temperature, options=None, output_domain=None, la
     ratio=_verify_construction({0:result.form},tables,report['regions'],label)[0]
     report['construction_samples']=construction.finish()
     report['verification_ratio']=ratio
-    report['table_verification']='reserved-fractions-and-node-error-against-production'
+    report['table_verification']='reserved-fractions-and-node-error-against-local-polynomials-or-kernel'
     report['construction_verification']='adaptive-certificates-and-exact-publication'
     return result

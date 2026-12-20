@@ -31,10 +31,11 @@
 - The Doppler table is read from local polynomials. The broadened curve is smooth on the scale of the
   Doppler width, so where a table asks for many energies within a few widths, the kernel is evaluated
   at 12 of them and the polynomial through those is checked against the kernel at five more; it is
-  used if it misses by less than a twentieth of the table's tolerance allocation, all of which it
-  declares as uncertainty. Elsewhere, and where a polynomial is refused, the kernel is evaluated as
-  before. The tolerance, the nodes and the four checks of every interval stay; the checks read the
-  polynomials too. In 24 evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 at 293.6 and 900 K the
+  used if four times its largest difference there stays within a twentieth of the table's tolerance
+  allocation, and it declares that whole twentieth as uncertainty. Elsewhere, and where a polynomial is
+  refused, the kernel is evaluated as before. The tolerance and the four checks of every interval
+  stay, but the nodes and those checks read the polynomials: the comparison with the kernel is the one
+  at the five energies. `verify_table()` still evaluates the kernel afresh. In 24 evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 at 293.6 and 900 K the
   worst error of each reaction against the exact integral moves by 0.1 of the tolerance at most, and the
   tables have the same number of points (26 more in 97.9 million). The broadening stage takes about
   four times less CPU time there, with what is under *Changed*; estimated over the three libraries, 16 hours

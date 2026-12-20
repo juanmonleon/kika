@@ -505,9 +505,12 @@ aggregate addition retains compensated `math.fsum` scaling.
 - **The kernel is evaluated where the curve needs it, and the table is read from
   polynomials.** A lin-lin table built to $5\cdot10^{-5}$ needs a node wherever the chord
   fails, and four checks per interval; a polynomial of degree 11 needs a few points per
-  thermal width for the same curve. The nodes of the table, their number and their
-  tolerance are those a table evaluated with the kernel throughout would have; the
-  kernel is evaluated less often the more nodes a thermal width holds. BROADR, FUDGE and FRENDY evaluate their
+  thermal width for the same curve. The tolerance and the placement of the nodes follow the
+  same rules as with the kernel alone, and the number of nodes differs by a few. The
+  kernel is evaluated less often the more nodes a thermal width holds. The four checks
+  of an interval are not independent evaluations of the kernel where a cell has a
+  panel: what compares the panel with the kernel is its five held-out positions, and
+  `verify_table()` is the check that evaluates the kernel afresh. BROADR, FUDGE and FRENDY evaluate their
   kernel at every node and every test point of the lin-lin table they build.
 
 ## Limits and failure modes
