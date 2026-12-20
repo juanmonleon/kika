@@ -165,8 +165,7 @@ $N = 10\,000$ sample energies are drawn uniformly over the span. A sample in a r
 sector sees that ring's resonances and their images $E_r + j\Lambda$, $j \in \mathbb{Z}$, and no
 other ring of the sector, so no sample sees the end of a ladder. With the Doppler width
 $\Delta = \sqrt{4 k_B T E/A}$ (at the table energy $E$), each image of a resonance $r$ adds,
-at every sample of its ring within $254.64\,\Gamma_r + \max(254.64\,\Gamma_r, 160\,\Delta)$
-of it,
+at every sample $\varepsilon$ of its ring,
 
 $$
 \begin{aligned}
@@ -205,23 +204,45 @@ $$ (eq-probability-tables-interference)
 the sum over the other resonances of the ring and all their images in closed form; a
 resonance's own images give the factor $y_r\coth y_r$. Together these leave a constant,
 $-(\pi/k^2)\,g_J\,(\pi\sum_s\Gamma_{n,s}/\Lambda)^2$, added to the elastic of every sample
-of the ring. The interference sum is closed over the ring and its images. The $\psi$ and
-$\chi$ terms of each resonance are broadened within its reach; beyond it, where the
-Doppler width no longer shapes the line, each resonance adds its 0 K Lorentzian. That tail
-is summed over every resonance of the ring and all its images in closed form,
+of the ring. The interference sum is closed over the ring and its images, and so is the sum of
+a resonance's 0 K lines over its images,
 
 $$
-\sum_{j}\frac{i\Gamma_r/2}{\varepsilon - E_r - j\Lambda + i\Gamma_r/2}
-= \frac{i\Gamma_r}{2}\,\frac{\pi}{\Lambda}\cot\!\Big(\frac{\pi}{\Lambda}\big(\varepsilon - E_r + \tfrac{i}{2}\Gamma_r\big)\Big) ,
+C_r(\varepsilon) = \sum_{j}\frac{\Gamma_r/2}{z_r - j\Lambda}
+= \frac{\Gamma_r}{2}\,\kappa\cot(\kappa z_r) ,\qquad
+z_r = \varepsilon - E_r + \tfrac{i}{2}\Gamma_r ,\quad \kappa = \frac{\pi}{\Lambda} ,
 $$ (eq-probability-tables-far)
 
-whose real and imaginary parts are the 0 K $\psi$ and $\chi$, taken with each resonance's
-elastic, capture and fission coefficients, less the 0 K
-Lorentzians of the images already broadened within reach. With every term summed, at
-$T = 0$, this is the multilevel elastic of the ring: its coefficients give the periodic
-amplitude squared to below $10^{-11}$ relative
-(`test_the_multilevel_elastic_of_a_ring_is_its_periodic_amplitude_squared`; the test checks
-the coefficients, not the assembly of broadened terms and tails). The sample's
+with $C_r = \chi - i\psi$ at 0 K. Broadening takes one of two forms, by the Doppler width.
+
+- **$\Delta < 2D$ ($\Lambda/256$): lines and tails.** With $\Delta_\text{max}$ the largest width below
+  $2D$ among the temperatures, the image of a resonance within $20\,\Delta_\text{max}$ of a sample adds
+  its broadened line {eq}`eq-probability-tables-psi-chi`, and the other images of that resonance their
+  0 K sum, $C_r$ less the 0 K line of that image. A resonance farther away adds $C_r$ and, up to
+  $300\,\Delta_\text{max}$, the first term that broadening gives it,
+
+  $$
+  \frac{\Delta^2}{4}\,\frac{d^2 C_r}{d\varepsilon^2}
+  = \frac{\Delta^2}{2}\,C_r\left(\kappa^2 + \frac{C_r^2}{(\Gamma_r/2)^2}\right) .
+  $$ (eq-probability-tables-curvature)
+
+  These sums are the same for every temperature, the last one up to its factor $\Delta^2$, so each
+  further temperature costs its near lines only.
+- **$\Delta \ge 2D$: the Fourier series of the ring.** The sum is periodic in $\varepsilon$ with period
+  $\Lambda$, and broadening multiplies each of its harmonics by a Gaussian factor,
+
+  $$
+  C_r(\varepsilon) = -\,i\,\frac{\Gamma_r}{2}\,\kappa\Big(1 + 2\sum_{n \ge 1}
+  e^{-(n\kappa\Delta)^2}\,e^{2in\kappa z_r}\Big) .
+  $$ (eq-probability-tables-fourier)
+
+  The sums over the resonances, $\sum_r c_r\,\Gamma_r e^{-2in\kappa(E_r - i\Gamma_r/2)}$ with $c_r$ each
+  reaction's coefficients, are computed once for all samples and temperatures. The series stops at the
+  harmonic whose factor is $e^{-36}$: 489 harmonics at $\Delta = 2D$, 17 at $60D$.
+
+With every term summed, at $T = 0$, this is the multilevel elastic of the ring: its coefficients
+give the periodic amplitude squared to below $10^{-11}$ relative
+(`test_the_multilevel_elastic_of_a_ring_is_its_periodic_amplitude_squared`). The sample's
 cross-sections are then
 
 $$
@@ -233,8 +254,8 @@ $$ (eq-probability-tables-sample)
 
 with $\sigma^\text{bg}_{\text{MT}}$ the smooth backgrounds below and $\sigma^\text{bg}_c$
 the competition, each added with its sign. A sample whose resonance part comes out below
-zero by no more than the 0 K tails can explain is computed again with every level broadened,
-and one further below raises an error (*Conventions and choices*); a negative MF 3 background can take a
+zero is computed again with the exact line of every level if the approximations of the sum can
+explain the difference, and raises an error (*Conventions and choices*); a negative MF 3 background can take a
 sample below zero, and such samples are counted and used as they are (*Conventions and
 choices*). All temperatures use the same ladders and the same sample energies, so
 the tables of different temperatures are correlated as PURR's are.
@@ -356,8 +377,8 @@ to one drawn with $n$ ladders.
 ## Conventions and choices
 
 - **PURR's procedure, kika's random numbers.** The sample count, band spacing,
-  competition rule and energy grid are PURR's, and the sampled span and the reach of a
-  resonance are eight times PURR's; the departures are listed below, and each moves the
+  competition rule and energy grid are PURR's, and the sampled span is eight times PURR's;
+  the departures are listed below, and each moves the
   factors by $10^{-3}$ to $10^{-2}$ somewhere, so kika's tables are not PURR's. The random
   numbers are NumPy's, seeded per energy by `(seed, energy index)` for the widths and the
   samples and `(seed, energy index, 1)` for the levels, so a table does not depend on how
@@ -391,52 +412,54 @@ to one drawn with $n$ ladders.
   is divided by the mean of all samples, so the table carries no magnitude. The magnitude comes from
   the smooth cross-section the transport code already has, and a table computed with
   slightly different parameters cannot shift the dilute average.
-- **The tails beyond the reach are summed, not cut.** PURR's ladder holds 1 000 resonances
+- **Every line is summed over the whole ring, not cut.** PURR's ladder holds 1 000 resonances
   per sector, keeps the samples 300 mean spacings from its ends and lets a resonance reach
   $31.83\,\Gamma_r + \max(31.83\,\Gamma_r, 20\,\Delta)$. A Lorentzian line loses a fixed
   share of its area beyond any reach, so the cut biases the tables, not only their noise.
   Against a reach sixteen times PURR's, with the same random numbers (ten seeds of 64
   ladders, 293.6 K, ENDF/B-VIII.1; measured 2026-12-07 with Wigner spacings on one line
-  and the single-level elastic, before the GOE rings), PURR's reach leaves the self-shielding factor of Xe-135 capture at 190 eV
+  and the single-level elastic), PURR's reach leaves the self-shielding factor of Xe-135 capture at 190 eV
   and 10 b 5.4(0.3)e-3 low and Gd-157 capture at 307 eV 3.7(0.2)e-3 low, the order of the
-  tables' $5\cdot10^{-3}$ error target, which does not include it. kika's four constants are
-  eight times PURR's, and beyond that reach each resonance adds its 0 K Lorentzian
-  ({eq}`eq-probability-tables-far`). Cut at this reach, on the rings, the factors are off
-  where the reach spans few spacings: the tails move them (largest $\lvert\Delta f\rvert$ over
+  tables' $5\cdot10^{-3}$ error target, which does not include it. On the rings, a cut at eight
+  times PURR's reach still moves the factors (largest $\lvert\Delta f\rvert$ over
   the four rows and the $\sigma_0$, mostly capture at 1 b) by more than $5\cdot10^{-3}$ in 9
-  of the 1163 ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 tapes, upward in all but one (JEFF-4.0
-  Ni-66 at 10 keV, $-5.3\cdot10^{-3}$), and by more than $10^{-3}$ in 242, at the lowest
+  of the 1163 ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 tapes and by more than $10^{-3}$ in 242, at the lowest
   energy of each range or at its largest $\bar\Gamma_n/D$ (JEFF-4.0 Co-62m at 1.64 keV,
-  $+1.83\cdot10^{-2}$; 16 ladders, 293.6 K, no MF 3 background, the cut tables with the
-  $10^{-6}$ b floor; measured 2026-12-09). Against a reach sixteen times longer and no tail,
-  the tables with the tail agree within $2.5\cdot10^{-4}$ (1.0 sigma of 64 ladders; eleven
-  energies of the nine tapes with most samples below zero when the tails are cut,
-  293.6 K). Halving the reach or making it four times longer moves them by at most
-  $4.5\cdot10^{-7}$ (JEFF-4.0 Sm-146 at 1.77 keV and Xe-133 at 509 eV, ENDF/B-VIII.1 U-235
-  at 2.25 keV; 32 ladders, 293.6 and 1200 K). The four constants stay eight times PURR's:
-  with the tails the reach only decides where a line stops being broadened, and reaches
-  below half of it are not measured. The tails cost a factor 1.65 in CPU time (median over
-  675 tapes, one energy each, 16 ladders, one temperature; at most 1.96). NJOY keeps
+  $1.83\cdot10^{-2}$; 16 ladders, 293.6 K, no MF 3 background; measured 2026-12-09). NJOY keeps
   PURR's reach and FRENDY reaches $2 \times 31.83\max(\Gamma_r, \Delta)$, so kika's factors
   differ from theirs by this bias.
+- **Lines and tails below two spacings, a Fourier series above.** The error of both forms is
+  measured on rings of 512 levels against a sum that evaluates the Faddeeva function at the 35
+  nearest images of every level ($\Gamma/D$ from $10^{-3}$ to 5, $\Delta/D$ from 0.002 to 140, 1 240
+  samples; measured 2026-12-20). Lines and tails are within $8.9\cdot10^{-5}$, the error of the W4
+  approximation of the line; with the exact line, within $2.2\cdot10^{-5}$. Broadening the lines up to
+  $15\,\Delta$ leaves $6.2\cdot10^{-5}$ and up to $10\,\Delta$ $3.4\cdot10^{-4}$, for the same time. The
+  series is within $1.4\cdot10^{-10}$ at $\Delta = 2D$; above, what is left is the reference's own cut at 35
+  images, and falls as more are added. It costs less the wider the line: a ring takes
+  2.9 ms with it and 1.8 ms with lines at $\Delta = D$, 1.5 and 2.0 ms at $2D$, 0.8 and 2.4 ms at $4D$,
+  and 0.2 ms at $60D$. Widths of $2D$ and more are 9 % of the rings of the 1163 tapes at 293.6, 600, 900,
+  1 200 and 2 500 K, and in 53 tapes $20\,\Delta$ on each side can exceed the ring (up to $\Delta = 140D$,
+  JEFF-4.0 Pt-195m). Broadening each line to $254.64\,\Gamma_r + \max(254.64\,\Gamma_r, 160\,\Delta)$
+  instead, with 0 K tails beyond (kika `6840d78c`), takes 1.3 to 3.3 times the CPU time for the tables of
+  ENDF/B-VIII.1 Fe-58, Gd-157, U-235 and U-238 at 293.6 and 900 K, and moves their factors by at
+  most $6.8\cdot10^{-7}$ ($1.4\cdot10^{-3}$ of their statistical error).
 - **No floor; a negative MF 3 background is used as stated, and an impossible band
   refuses the table.** At 0 K the resonance part of each sample cannot be negative: the
   elastic is the square of one amplitude and capture and fission are sums of positive
-  lines. With lines broadened within the reach and 0 K tails beyond it this can fail at the
+  lines, and broadening keeps it so. The sums of kika can still fail at the
   minimum between two interfering levels, where the elastic is a difference of terms of
-  several barns: the curvature that broadening gives each tail,
-  $\tfrac{\Delta^2}{4}\sigma''$, is missing from the levels taken at 0 K and no longer cancels.
-  kika computes such a sample again with every level broadened, the far ones as the mean of
-  their 0 K Lorentzians at $E \pm \Delta/\sqrt{2}$, which is exact up to terms in $\Delta^4$. It
-  does so only when the sample is no further below zero than
-  $\tfrac{\Delta^2}{4}\sum_r\left(6(\Gamma_r/2)^2|c_{\psi,r}|/d_r^4 + \Gamma_r|c_{\chi,r}|/d_r^3\right)$,
-  the missing curvature of every 0 K tail in absolute value ($d_r$ the distance to the level,
-  $c_\psi$ and $c_\chi$ the factors of its symmetric and interference lines), and counts it in
-  `recomputedSamples`. A sample further below, or still below zero when computed again, is a
-  fault of kika and raises. In JENDL-5 Ce-144 at 100 eV two samples are computed again, from
-  $-7.91\cdot10^{-7}$ and $-2.32\cdot10^{-6}$ b to $+1.22\cdot10^{-6}$ and $+3.51\cdot10^{-6}$ b at
-  293.6 and 900 K, the exact values to five figures (measured 2026-12-19). No other sample
-  goes below zero in any evaluation measured (the smallest is
+  several barns, by the error of their approximations. kika computes a sample below zero again with
+  the exact line of every level, and uses that value if it differs from the sum by no more
+  than those approximations explain: $10^{-4}$ of each line broadened with W4, and the first term left
+  out of each tail, $\tfrac{15}{4}(\Delta/\lvert z_r\rvert)^4$ of $\psi$ and
+  $\tfrac34(\Delta/\lvert z_r\rvert)^4$ of $\chi$ up to $300\,\Delta$ and
+  $\tfrac32(\Delta/\lvert z_r\rvert)^2$ and $\tfrac12(\Delta/\lvert z_r\rvert)^2$ beyond, in absolute
+  value and doubled. Over 9 600 samples of 32 rings the real error reaches 0.50 of that bound
+  (measured 2026-12-20). `recomputedSamples` counts these samples. A sample further from its exact value,
+  or still below zero when computed again, is a fault of kika and raises. With the tails at 0 K, as in
+  kika `6840d78c`, JENDL-5 Ce-144 at 100 eV needs it; with their curvature
+  {eq}`eq-probability-tables-curvature` the same 400 ladders at 293.6 and 900 K give no sample below
+  zero. No other sample went below zero in any evaluation measured with 0 K tails (the smallest was
   $1.3\cdot10^{-6}$ b over every ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 tape at the lowest
   energy of its range and at its largest $\bar\Gamma_n/D$, 16 ladders, 293.6 K, no
   background; none in 88 215 points of the 196 LSSF=0 ranges at every URR energy and five
@@ -558,9 +581,9 @@ to one drawn with $n$ ladders.
   30 % to Fe-58 (80 s to 105 s). FUDGE's probability tables use the single-level elastic
   too.
 - **Periodic rings, not one line with margins.** PURR samples one line of resonances and
-  keeps the samples 300 spacings from its ends. That margin is shorter than the reach of a
+  keeps the samples 300 spacings from its ends. That margin is shorter than its reach of a
   resonance at high temperature; a sample near an end then sees resonances on one side
-  only, and the $1/x$ interference term of the elastic can tilt it. On rings repeated as far as a resonance reaches, no sample sees
+  only, and the $1/x$ interference term of the elastic can tilt it. On rings repeated without end no sample sees
   an end at any temperature, and for a fixed number of ladders a table does not depend on
   the other temperatures asked with it. The multilevel elastic needs the rings as well
   (above). Against the line with margins that cover the reach (256 ladders each, 293.6 K,
@@ -643,7 +666,7 @@ is not finite, and GOE eigenvalues that do not converge raise `RuntimeError`. A
 when it is built. A table with a populated band whose partial is below zero, or whose
 total is not above zero, is refused with `NegativeBackgroundError` (a `ValueError`),
 naming the band, the energy, the temperature and the MF 3 background; a sample whose
-resonance part is further below zero than the 0 K tails explain raises `NegativeResonanceError` (a `RuntimeError`), a fault
+resonance part is below zero by more than the approximations of the sum explain raises `NegativeResonanceError` (a `RuntimeError`), a fault
 of kika.
 
 Known limits of the method:
@@ -654,9 +677,8 @@ Known limits of the method:
   meant for $M \ge 11$; the options do not check $M$.
 - Capture and fission are single-level; the elastic interferes within a sector but not
   between sectors, and the competitive width is never a cross-section of its own.
-- Beyond its reach a resonance adds its 0 K Lorentzian, not its broadened line; changing
-  the reach by a factor 0.5 or 4 moves the factors by at most $4.5\cdot10^{-7}$ in the
-  three cases measured (above); shorter reaches are not measured.
+- Below $\Delta = 2D$ a line farther than 20 Doppler widths is broadened to second order in $\Delta$, and
+  farther than 300 taken at 0 K; the error is below that of the line shape (above).
 - Interference with the resolved range is not represented.
 - The statistics are attached to the tables in memory; no file format kika writes
   carries them.
@@ -700,14 +722,15 @@ except those on a whole evaluation, which need the ENDF/B-VIII.1 Cf-252 tape and
   of 128 levels on a ring against one of 512, within $10^{-3}$ plus three standard errors
   (`::test_the_goe_block_does_not_move_the_self_shielding`); a sequence is drawn as whole rings over PURR's
   sampled span (`::test_a_sequence_is_drawn_as_whole_rings_over_the_span`,
-  `::test_the_span_is_purrs_ladder_less_its_margins`); a ring adds every image of its
-  levels within reach, against a direct sum over the images to $10^{-12}$
-  (`::test_a_ring_adds_every_image_of_its_levels_within_reach`); the tail
-  {eq}`eq-probability-tables-far`, in NumPy and in C, against the cotangent evaluated in
-  complex arithmetic for every level of a ring of 512, to $10^{-12}$ of the smallest row
-  maximum, samples next to levels included (a direct sum over images to 40 digits agrees
-  to $6\cdot10^{-15}$ relative, outside this repository), and the 0 K Lorentzians taken off within reach the same in NumPy and in C to
-  $10^{-13}$ (`::test_the_far_field_is_the_cot_sum_of_every_level_and_image`).
+  `::test_the_span_is_purrs_ladder_less_its_margins`).
+- **Sums over a ring.** In NumPy and in C, against the Faddeeva function at the 35 nearest images of
+  every level and the 0 K cotangent beyond, for four level widths from $10^{-3}$ to 8 spacings and seven
+  Doppler widths from 0 to 40, together and one by one: within $1.5\cdot10^{-4}$ of the largest value
+  below two spacings, $10^{-7}$ at 0 K and with the series
+  (`::test_a_ring_is_the_sum_of_every_level_and_image_at_every_doppler_width`); NumPy and C against
+  each other, to $10^{-12}$ with the series
+  (`::test_the_kernel_and_numpy_split_a_ring_alike`); and the same with every energy moved by
+  4 096 spacings (`::test_a_ring_sum_does_not_depend_on_where_its_zero_is`).
 - **Multilevel elastic.** The interference of a ring against its cotangent sum
   {eq}`eq-probability-tables-interference`, also for two resonances $10^{-7}$ eV apart, to
   $10^{-12}$
@@ -755,10 +778,10 @@ except those on a whole evaluation, which need the ENDF/B-VIII.1 Cf-252 tape and
   background (`::test_a_background_that_makes_a_band_negative_refuses_the_table`); a
   resonance part below zero raises (`::test_a_negative_resonance_part_is_a_fault_of_kika`),
   also when only the sum over the ladder is wrong and the sample computed again would be right
-  (`::test_a_sample_further_below_zero_than_cold_tails_explain_is_refused_not_recomputed`); at
-  the interference minima of a ring of 128 levels the samples computed again are within
-  $10^{-4}$ of the error they correct
-  (`::test_a_sample_between_interfering_levels_is_recomputed_with_heated_tails`).
+  (`::test_a_sample_further_below_zero_than_the_kernel_explains_is_refused_not_recomputed`); at
+  the interference minima of a ring of 128 levels the elastic stays positive, within the bound of
+  its exact value, and the sample computed again is exact to $10^{-10}$ b
+  (`::test_the_elastic_between_interfering_levels_stays_positive`).
   In `process_endf` the refusal rejects the stage as `urr-negative-background` and
   `write_ace` raises (the same guard stops `write_pendf` and `write_hdf5`)
   (`kika/endf/tests/test_process_endf.py::test_urr_bands_a_negative_background_makes_impossible_stop_the_files`);
@@ -818,7 +841,7 @@ The tables of the method described here have not been compared with PURR's. A co
   {eq}`eq-probability-tables-bondarenko` and their errors at each $\sigma_0$),
   `shieldingBasis`, `negativeSamples` (per energy, the samples with a total not above
   zero and with an elastic, fission or capture below zero), `recomputedSamples` (per energy,
-  the samples computed again with every level broadened), and, with a target,
+  the samples computed again with the exact line of every level), and, with a target,
   `errorTarget` and `converged` per energy.
   `worst()` gives, per reaction, the largest band share error and the largest relative
   error of $f$ at each $\sigma_0$. A `converged` false means the target was not reached
@@ -835,10 +858,10 @@ The tables of the method described here have not been compared with PURR's. A co
 
 - Translated from NJOY2016 (2016.78): PURR's band boundaries (`bandBounds`, `unrest`), its
   energy grid (`EGRIDU` and the gap filling of `unresolvedGrid`, `rdf2un`) and util's
-  `sigfig`. Adapted from PURR: the sampled span (`_ladderSpan`), the constants `NERMAX`,
-  `NAVOID`, `REACH_WIDTHS` and `REACH_DOPPLER` (each eight times PURR's) and the 10 000
-  samples, the loop that samples the ladders within the reach (`_accumulate` and the C
-  kernel `urr_ladder` of `_urr_kernel.h`), the single-level line-shape coefficients of
+  `sigfig`. Adapted from PURR: the sampled span (`_ladderSpan`), the constants `NERMAX` and
+  `NAVOID` (each eight times PURR's) and the 10 000
+  samples, the accumulation of elastic, capture and fission from $\psi$ and $\chi$ (`_ringSums` and the C
+  kernel's `line` in `_urr_kernel.h`), the single-level line-shape coefficients of
   `_coefficients` (capture, fission and the single-level part of the elastic), and the
   competition flags and MF 3 inputs
   (`competitionFlags`, `probabilityTableInputs`, `rdf3un`). The kernel's `kexp` and
@@ -851,8 +874,9 @@ The tables of the method described here have not been compared with PURR's. A co
   (FRENDY's `ProbabilityTableCalculator`), the lin-lin parameter tables (RECONR's `csunr2`)
   and the reach of a short parameter table (`terp1`).
 - kika's own, or from the literature: the GOE levels (Dumitriu and Edelman), the periodic
-  rings and the multilevel elastic on them, the samples computed again (`_sampleAgain`), the 0 K tails beyond the reach (`_farField`,
-  `_nearLorentzians`, and `urr_far_field` and `urr_near_lorentzians` of `_rm_native.c`), the widths from the exact $\chi^2$ with real
+  rings and the multilevel elastic on them, the sums over a ring as lines, curved tails or a Fourier
+  series (`_ringSums`, and `urr_ring` of `_rm_native.c`), the samples computed again
+  (`_sampleAgain`), the widths from the exact $\chi^2$ with real
   $\nu$, and the jackknife.
 - `kika.processing.resonances.probability_tables`: the grid (`unresolvedGrid`), the
   backgrounds and competition (`probabilityTableInputs`, {py:func}`kika.processing.resonances.probability_tables.competitionFlags`),
@@ -860,16 +884,16 @@ The tables of the method described here have not been compared with PURR's. A co
   the ladders, the sample cross-sections, the factors and the jackknife
   ({py:func}`kika.processing.resonances.probability_tables.probabilityTables`), energies in
   parallel processes when `workers` > 1.
-- `kika.processing.resonances._rm_native`: the compiled ladder kernel (`urr_ladder`, from
-  `_urr_kernel.h`), with exponential, sine and cosine adapted from fdlibm and Humlíček's
+- `kika.processing.resonances._rm_native`: the compiled sums of a ring (`urr_ring`, with the
+  loops of `_urr_kernel.h`), with exponential, sine and cosine adapted from fdlibm and Humlíček's
   W4, the ring's cotangent sum (`urr_interference`) and the eigenvalues of the GOE matrices
   (`urr_eigenvalues`); used when built and `native` is
-  true. `native=False` evaluates them in NumPy and LAPACK, the reference the kernel is tested against.
-  Next to a level ($|w-1|^2 < 0.01$), where $w - 1$ cancels, the far field takes the sine and
-  versine of the reduced phase from their Taylor series. With AVX2 the far field and the 0 K
-  Lorentzians taken off within reach run four samples per vector and the cotangent sum four levels,
-  each lane with the scalar operations in their order, so the tables are the same to the
-  byte; `KIKA_RM_BASELINE=1` forces the scalar path.
+  true. `native=False` evaluates them in NumPy and LAPACK, with the exact Faddeeva function and
+  the same split into lines, tails and series; the kernel is tested against it and both against the
+  sum over every image.
+  With AVX2 the loops run four samples or four levels per vector, each lane with the scalar
+  operations in their order, so the tables are the same to the byte; `KIKA_RM_BASELINE=1` forces
+  the scalar path.
 - `kika.processing.resonances.unresolved`: the preparation of the sectors, shared with the
   dilute average.
 - `kika.nuclear_data.model.processed_forms`: `ProbabilityTables` and

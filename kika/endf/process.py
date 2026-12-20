@@ -300,8 +300,8 @@ class StageReport:
       ``short_steps``, and ``engine_category`` and ``error`` when rejected.
     - ``urr``: ``temperatures``, ``n_energies``, ``bins``, ``ladders``,
       ``range_eV``, ``ladders_drawn`` (``min``, ``median``, ``max``),
-      ``recomputed_samples`` (``{T: n}``: the samples left below zero by broadening only the
-      levels near them, computed again with every level broadened),
+      ``recomputed_samples`` (``{T: n}``: the samples left below zero by the approximations
+      of their sums, computed again with the exact line of every level),
       ``negative_samples`` (``{T: [{energy_eV, drawn, total, elastic, fission,
       capture}]}``: of the ``drawn`` ladder samples, those a negative MF3
       background takes below zero, total at or below; only energies with some),
@@ -2091,8 +2091,8 @@ def _urr(rec, plan, unresolved, report, work=None, broadened=None):
     again = {T: int(np.sum(t.statistics.recomputedSamples)) for T, t in tables.items()}
     if any(again.values()):
         details["recomputed_samples"] = {float(T): n for T, n in again.items() if n}
-        stopping += (f"; {sum(again.values())} samples between interfering levels were computed again with every "
-                     "level broadened")
+        stopping += (f"; {sum(again.values())} samples between interfering levels were computed again with the exact "
+                     "line of every level")
     return StageReport("urr", "done", time.perf_counter() - t0, None,
                        f"{plan.urr_bins} bands x {ne} energies ({lo:g}-{hi:g} eV) at "
                        f"{', '.join(f'{T:g}' for T in plan.temperatures)} K; "

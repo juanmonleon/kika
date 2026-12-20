@@ -481,10 +481,7 @@ static double urr_integrand(double s,void *context) {
 
 
 /* URR probability-table ladders (kika.processing.resonances.probability_tables).
- * For each resonance, the sample energies inside its reach are found by binary
- * search on the sorted sample grid and its Doppler-broadened elastic, capture
- * and fission contributions added from its psi/chi coefficients. The Doppler
- * line shapes use Humlicek's W4 approximation of the Faddeeva function
+ * Doppler line shapes use Humlicek's W4 approximation of the Faddeeva function
  * (relative error about 1e-4). */
 /* exp, sin and cos for the Faddeeva function below. The MinGW-w64 UCRT
  * libm takes ~35 ns per exp and ~30 per sin or cos, and the fourth region of
@@ -619,33 +616,6 @@ static int urr_ql(Py_ssize_t n,double *d,double *e) {
 #pragma GCC pop_options
 #endif
 
-static PyObject *urr_ladder(PyObject *self,PyObject *args) {
-    Py_ssize_t ns,nr;double delta,reachw,reachd;PyObject *o[10];Py_buffer b[10]={0};
-    if (!PyArg_ParseTuple(args,"nnddd" "OOOOOOOOOO",&ns,&nr,&delta,&reachw,&reachd,
-                          &o[0],&o[1],&o[2],&o[3],&o[4],&o[5],&o[6],&o[7],&o[8],&o[9])) return NULL;
-    if (ns<0 || nr<0 || !(delta>=0) || !isfinite(delta)) {
-        PyErr_SetString(PyExc_ValueError,"invalid URR ladder arguments");return NULL;
-    }
-    Py_ssize_t sizes[10]={ns,nr,nr,nr,nr,nr,nr,ns,ns,ns};
-    for (int i=0;i<10;i++) {
-        if (!buffer(o[i],&b[i],sizes[i],"d",i>=7)) {
-            for (int j=0;j<10;j++) if (b[j].obj!=NULL) PyBuffer_Release(&b[j]);
-            return NULL;
-        }
-    }
-    const double *es=b[0].buf,*er=b[1].buf,*gt=b[2].buf,*cel=b[3].buf,*sel=b[4].buf,*ccap=b[5].buf,*cfis=b[6].buf;
-    double *el=b[7].buf,*ca=b[8].buf,*fi=b[9].buf;
-    Py_BEGIN_ALLOW_THREADS
-#ifdef RM_HAS_AVX2
-    if (use_avx2) urr_ladder_avx2(ns,nr,delta,reachw,reachd,es,er,gt,cel,sel,ccap,cfis,el,ca,fi);
-    else
-#endif
-    urr_ladder_base(ns,nr,delta,reachw,reachd,es,er,gt,cel,sel,ccap,cfis,el,ca,fi);
-    Py_END_ALLOW_THREADS
-    for (int j=0;j<10;j++) if (b[j].obj!=NULL) PyBuffer_Release(&b[j]);
-    Py_RETURN_NONE;
-}
-
 /* The eigenvalues of m symmetric tridiagonal matrices of size n, given by rows: diagonals (overwritten with
  * them, unsorted) and squared off-diagonals (n - 1 each). A matrix gives the same bytes in any batch. */
 static PyObject *urr_eigenvalues(PyObject *self,PyObject *args) {
@@ -757,129 +727,99 @@ static PyObject *urr_interference(PyObject *self,PyObject *args) {
     Py_RETURN_NONE;
 }
 
-/* sin t and 2 sin^2(t/2) by their series, for |t| < 0.15 (the first term left out is below 1e-18 of the sum). */
-#define SMALL_SINE(t,t2) ((t)*(1.+(t2)*(-1./6+(t2)*(1./120+(t2)*(-1./5040+(t2)*(1./362880+(t2)*(-1./39916800)))))))
-#define SMALL_VERSINE(t2) ((t2)*(1./2+(t2)*(-1./24+(t2)*(1./720+(t2)*(-1./40320+(t2)*(1./3628800+(t2)*(-1./479001600)))))))
-#define TWO_PI 6.28318530717958647693
-#define TO_INTEGER 6755399441055744.0   /* 1.5 * 2^52: adding and subtracting it rounds to an integer */
-
-/* Samples [lo, hi) of urr_far_field, from its per-level terms lv. */
-static void far_rows(Py_ssize_t lo,Py_ssize_t hi,Py_ssize_t nr,double k,const double *es,const double *er,
-        const double *lv,const double *cel,const double *sel,const double *ccap,const double *cfis,
-        double *el,double *ca,double *fi) {
-    for (Py_ssize_t i=lo;i<hi;i++) {
-        double ur=cos(k*es[i]),ui=sin(k*es[i]),se=0,sc=0,sf=0;
-        for (Py_ssize_t r=0;r<nr;r++) {
-            const double *q=lv+6*r;
-            double wi=ur*q[1]+ui*q[0],dr=ur*q[0]-ui*q[1]-1.0,d=dr*dr+wi*wi;
-            if (d<1.0e-2) {   /* w - 1 cancels near a level: from the phase difference instead */
-                double x=es[i]-er[r],turns=(x*(k/TWO_PI)+TO_INTEGER)-TO_INTEGER,t=k*(x-turns*(TWO_PI/k)),t2=t*t;
-                double versine=SMALL_VERSINE(t2);
-                wi=q[4]*SMALL_SINE(t,t2);dr=q[5]*(1.0-versine)-versine;d=dr*dr+wi*wi;
-            }
-            double c=q[2]/d,psi=c*q[3],chi=-2.0*c*wi;
-            se+=cel[r]*psi+sel[r]*chi;sc+=ccap[r]*psi;sf+=cfis[r]*psi;
-        }
-        el[i]+=se;ca[i]+=sc;fi[i]+=sf;
-    }
+/* First sample at or above value, or above it. */
+static Py_ssize_t first_from(const double *es,Py_ssize_t ns,double value,int above) {
+    Py_ssize_t a=0,z=ns;
+    while (a<z) {Py_ssize_t m=(a+z)/2;if (es[m]<value || (above && es[m]==value)) a=m+1; else z=m;}
+    return a;
 }
 
+/* A ring's levels and all their images, heated at each of nt Doppler widths, at sorted samples spanning less than a
+ * period: out[t] has rows elastic, capture, fission. Widths of wide periods or more take the Fourier series up to the
+ * mode damped by exp(-cut^2). Narrower ones take each pair within near of the widest as a heated line plus the level's
+ * other images at 0 K, and farther pairs at 0 K plus, up to far widths, their delta^2 term. */
+static PyObject *urr_ring(PyObject *self,PyObject *args) {
+    Py_ssize_t nt,ns,nr;double period,heated,tails,wide,cut;PyObject *o[9];Py_buffer b[9]={0};int ok=1;
+    if (!PyArg_ParseTuple(args,"nnnddddd" "OOOOOOOOO",&nt,&ns,&nr,&period,&heated,&tails,&wide,&cut,
+                          &o[0],&o[1],&o[2],&o[3],&o[4],&o[5],&o[6],&o[7],&o[8])) return NULL;
+    if (nt<0 || ns<0 || nr<0 || !(period>0) || !(wide>0) || !(heated>=0) || !(tails>=heated) || !(cut>0) || !(2*heated*wide<1)) {
+        PyErr_SetString(PyExc_ValueError,"invalid URR ring arguments");return NULL;
+    }
+    Py_ssize_t count[9]={nt,ns,nr,nr,nr,nr,nr,nr,3*nt*ns};
+    for (int i=0;i<9 && ok;i++) ok=buffer(o[i],&b[i],count[i],"d",i==8);
+    if (!ok) {for (int j=0;j<9;j++) if (b[j].obj!=NULL) PyBuffer_Release(&b[j]);return NULL;}
+    const double *deltas=b[0].buf,*es=b[1].buf,*er=b[2].buf,*gt=b[3].buf,*cel=b[4].buf,*sel=b[5].buf,*ccap=b[6].buf,*cfis=b[7].buf;
+    double *out=b[8].buf;
+    const double pi=3.14159265358979323846,k=pi/period;
+    double widest=-1.,narrowest=INFINITY;int fissile=0;
+    for (Py_ssize_t t=0;t<nt;t++) {
+        if (deltas[t]<wide*period) widest=fmax(widest,deltas[t]);
+        else narrowest=fmin(narrowest,deltas[t]);
+    }
+    for (Py_ssize_t r=0;r<nr;r++) if (cfis[r]!=0) fissile=1;
+    Py_ssize_t modes=narrowest<INFINITY?(Py_ssize_t)ceil(cut/(k*narrowest)):0;
+    double *work=PyMem_RawMalloc(sizeof(double)*(size_t)(8*ns+12*(nr+4)+6*modes+1));
+    if (work==NULL) {for (int j=0;j<9;j++) PyBuffer_Release(&b[j]);return PyErr_NoMemory();}
+    double *ur=work,*ui=work+ns,*sum=work+2*ns,*curve=work+5*ns,*lv=work+8*ns,*rows=lv+4*nr,*s=rows+8*(nr+3);
 #ifdef RM_HAS_AVX2
-/* far_rows four samples per vector: each lane sums the levels in far_rows's
- * order with its operations, so no result changes; near a level far_rows's
- * branch is taken lane by lane. */
-__attribute__((target("avx2")))
-static void far_rows_avx2(Py_ssize_t ns,Py_ssize_t nr,double k,const double *es,const double *er,
-        const double *lv,const double *cel,const double *sel,const double *ccap,const double *cfis,
-        double *el,double *ca,double *fi) {
-    const rm_v4d zero={0.,0.,0.,0.},one={1.,1.,1.,1.},two={2.,2.,2.,2.},limit={1.0e-2,1.0e-2,1.0e-2,1.0e-2};
-    Py_ssize_t i=0;
-    for (;i+4<=ns;i+=4) {
-        rm_v4d ur,ui,se=zero,sc=zero,sf=zero;
-        for (int j=0;j<4;j++) {ur[j]=cos(k*es[i+j]);ui[j]=sin(k*es[i+j]);}
-        for (Py_ssize_t r=0;r<nr;r++) {
-            const double *q=lv+6*r;
-            rm_v4d q0={q[0],q[0],q[0],q[0]},q1={q[1],q[1],q[1],q[1]};
-            rm_v4d wi=ur*q1+ui*q0,dr=ur*q0-ui*q1-one,d=dr*dr+wi*wi;
-            rm_v4i onLevel=d<limit;
-            if (onLevel[0]|onLevel[1]|onLevel[2]|onLevel[3]) {
-                rm_v4d e={es[i],es[i+1],es[i+2],es[i+3]},x=e-er[r],turns=(x*(k/TWO_PI)+TO_INTEGER)-TO_INTEGER;
-                rm_v4d t=k*(x-turns*(TWO_PI/k)),t2=t*t,versine=SMALL_VERSINE(t2);
-                rm_v4d wl=q[4]*SMALL_SINE(t,t2),dl=q[5]*(1.0-versine)-versine,d2=dl*dl+wl*wl;
-                wi=(rm_v4d)(((rm_v4i)wl&onLevel)|((rm_v4i)wi&~onLevel));
-                d=(rm_v4d)(((rm_v4i)d2&onLevel)|((rm_v4i)d&~onLevel));
-            }
-            rm_v4d q2={q[2],q[2],q[2],q[2]},q3={q[3],q[3],q[3],q[3]};
-            rm_v4d c=q2/d,psi=c*q3,chi=-two*c*wi;
-            rm_v4d vel={cel[r],cel[r],cel[r],cel[r]},vsl={sel[r],sel[r],sel[r],sel[r]};
-            rm_v4d vca={ccap[r],ccap[r],ccap[r],ccap[r]},vfi={cfis[r],cfis[r],cfis[r],cfis[r]};
-            se+=vel*psi+vsl*chi;sc+=vca*psi;sf+=vfi*psi;
-        }
-        for (int j=0;j<4;j++) {el[i+j]+=se[j];ca[i+j]+=sc[j];fi[i+j]+=sf[j];}
-    }
-    far_rows(i,ns,nr,k,es,er,lv,cel,sel,ccap,cfis,el,ca,fi);
-}
+#define URR_CALL(name,...) do {if (use_avx2) urr_##name##_avx2(__VA_ARGS__); else urr_##name##_base(__VA_ARGS__);} while (0)
+#else
+#define URR_CALL(name,...) urr_##name##_base(__VA_ARGS__)
 #endif
-
-/* The ring's 0 K Lorentzians, -(G/2)(pi/L)(w+1)/(w-1), w = exp(2 pi i (e - E)/L - pi G/L). */
-static PyObject *urr_far_field(PyObject *self,PyObject *args) {
-    Py_ssize_t ns,nr;double period;PyObject *o[10];Py_buffer b[10]={0};int ok=1;
-    if (!PyArg_ParseTuple(args,"nnd" "OOOOOOOOOO",&ns,&nr,&period,&o[0],&o[1],&o[2],&o[3],&o[4],&o[5],&o[6],&o[7],&o[8],&o[9]))
-        return NULL;
-    if (ns<0 || nr<0 || !(period>0)) {PyErr_SetString(PyExc_ValueError,"invalid URR far-field arguments");return NULL;}
-    Py_ssize_t count[10]={ns,nr,nr,nr,nr,nr,nr,ns,ns,ns};
-    for (int i=0;i<10 && ok;i++) ok=buffer(o[i],&b[i],count[i],"d",i>=7);
-    if (!ok) {for (int j=0;j<10;j++) if (b[j].obj!=NULL) PyBuffer_Release(&b[j]);return NULL;}
-    const double *es=b[0].buf,*er=b[1].buf,*gt=b[2].buf,*cel=b[3].buf,*sel=b[4].buf,*ccap=b[5].buf,*cfis=b[6].buf;
-    double *el=b[7].buf,*ca=b[8].buf,*fi=b[9].buf;
-    double *lv=PyMem_RawMalloc(sizeof(double)*6*(size_t)(nr>0?nr:1));
-    if (lv==NULL) {for (int j=0;j<10;j++) PyBuffer_Release(&b[j]);return PyErr_NoMemory();}
-    const double pi=3.14159265358979323846,k=2.0*pi/period;
     Py_BEGIN_ALLOW_THREADS
+    for (Py_ssize_t i=0;i<ns;i++) {ur[i]=cos(2*k*es[i]);ui[i]=sin(2*k*es[i]);}
     for (Py_ssize_t r=0;r<nr;r++) {
-        double a=-pi*gt[r]/period,ea=exp(a),*q=lv+6*r;
-        q[0]=ea*cos(k*er[r]);q[1]=-ea*sin(k*er[r]);
-        q[2]=-0.5*gt[r]*pi/period;q[3]=expm1(2.0*a);q[4]=ea;q[5]=expm1(a);
+        double a=-k*gt[r],ea=exp(a),*q=lv+4*r;
+        q[0]=ea*cos(2*k*er[r]);q[1]=-ea*sin(2*k*er[r]);q[2]=.5*a;q[3]=expm1(2*a);
     }
-#ifdef RM_HAS_AVX2
-    if (use_avx2) far_rows_avx2(ns,nr,k,es,er,lv,cel,sel,ccap,cfis,el,ca,fi);
-    else
-#endif
-    far_rows(0,ns,nr,k,es,er,lv,cel,sel,ccap,cfis,el,ca,fi);
-    Py_END_ALLOW_THREADS
-    PyMem_RawFree(lv);
-    for (int j=0;j<10;j++) PyBuffer_Release(&b[j]);
-    Py_RETURN_NONE;
-}
-
-/* Subtracts the 0 K Lorentzians of the levels within the reach urr_ladder uses (same reach, same search). */
-static PyObject *urr_near_lorentzians(PyObject *self,PyObject *args) {
-    Py_ssize_t ns,nr;double delta,reachw,reachd;PyObject *o[10];Py_buffer b[10]={0};int ok=1;
-    if (!PyArg_ParseTuple(args,"nnddd" "OOOOOOOOOO",&ns,&nr,&delta,&reachw,&reachd,
-                          &o[0],&o[1],&o[2],&o[3],&o[4],&o[5],&o[6],&o[7],&o[8],&o[9]))
-        return NULL;
-    if (ns<0 || nr<0) {PyErr_SetString(PyExc_ValueError,"invalid URR Lorentzian arguments");return NULL;}
-    Py_ssize_t count[10]={ns,nr,nr,nr,nr,nr,nr,ns,ns,ns};
-    for (int i=0;i<10 && ok;i++) ok=buffer(o[i],&b[i],count[i],"d",i>=7);
-    if (!ok) {for (int j=0;j<10;j++) if (b[j].obj!=NULL) PyBuffer_Release(&b[j]);return NULL;}
-    const double *es=b[0].buf,*er=b[1].buf,*gt=b[2].buf,*cel=b[3].buf,*sel=b[4].buf,*ccap=b[5].buf,*cfis=b[6].buf;
-    double *el=b[7].buf,*ca=b[8].buf,*fi=b[9].buf;
-    Py_BEGIN_ALLOW_THREADS
-    for (Py_ssize_t r=0;r<nr;r++) {
-        if (!(gt[r]>0)) continue;
-        double reach=reachw*gt[r]+fmax(reachw*gt[r],reachd*delta);
-        double lo=er[r]-reach,hi=er[r]+reach,i2=2.0/gt[r];
-        Py_ssize_t a=0,z=ns;
-        while (a<z) {Py_ssize_t m=(a+z)/2;if (es[m]<lo) a=m+1; else z=m;}
-        z=a;while (z<ns && es[z]<=hi) z++;
-#ifdef RM_HAS_AVX2
-        if (use_avx2) urr_lorentzian_avx2(a,z,es,er[r],i2,cel[r],sel[r],ccap[r],cfis[r],el,ca,fi);
-        else
-#endif
-        urr_lorentzian_base(a,z,es,er[r],i2,cel[r],sel[r],ccap[r],cfis[r],el,ca,fi);
+    if (modes>0) {
+        double mean[3];
+        URR_CALL(structure,nr,modes,k,lv,gt,cel,sel,ccap,cfis,rows,s,mean);
+        for (Py_ssize_t t=0;t<nt;t++) if (!(deltas[t]<wide*period)) {
+            Py_ssize_t n=(Py_ssize_t)ceil(cut/(k*deltas[t]));
+            URR_CALL(series,ns,n,fissile,k,deltas[t],ur,ui,s,mean,out+3*ns*t);
+        }
+    }
+    if (widest>=0) {
+        const double inner=heated*widest,outer=fmin(tails*widest,.5*period);
+        memset(sum,0,sizeof(double)*(size_t)(6*ns));
+        for (Py_ssize_t t=0;t<nt;t++) if (deltas[t]<wide*period) memset(out+3*ns*t,0,sizeof(double)*(size_t)(3*ns));
+        for (Py_ssize_t r=0;r<nr;r++) {
+            const double *q=lv+4*r,v=.5*k*gt[r];
+            const int series=v*v+k*k*inner*inner<.0625;
+            Py_ssize_t done=0;
+#define URR_TAIL(from,to,curved) if ((to)>(from)) \
+    URR_CALL(tail,from,to,ns,curved,fissile,ur,ui,q,k,gt[r],cel[r],sel[r],ccap[r],cfis[r],sum,curve)
+            for (int image=-1;image<=1;image++) {
+                double at=er[r]+image*period;
+                Py_ssize_t from=first_from(es,ns,at-outer,0),to=first_from(es,ns,at+outer,1);
+                if (from<done) from=done;
+                if (to<=from) continue;
+                Py_ssize_t lo=first_from(es,ns,at-inner,0),hi=first_from(es,ns,at+inner,1);
+                URR_TAIL(done,from,0);
+                URR_TAIL(from,lo,1);
+                if (hi>lo) {
+                    URR_CALL(images,lo,hi,ns,series,es,ur,ui,q,at,k,gt[r],cel[r],sel[r],ccap[r],cfis[r],sum);
+                    for (Py_ssize_t t=0;t<nt;t++) if (deltas[t]<wide*period) {
+                        double *row=out+3*ns*t;
+                        URR_CALL(line,lo,hi,deltas[t],es,at,gt[r],cel[r],sel[r],ccap[r],cfis[r],row,row+ns,row+2*ns);
+                    }
+                }
+                URR_TAIL(hi,to,1);
+                done=to;
+            }
+            URR_TAIL(done,ns,0);
+#undef URR_TAIL
+        }
+        for (Py_ssize_t t=0;t<nt;t++) if (deltas[t]<wide*period) {
+            double *row=out+3*ns*t,d2=deltas[t]*deltas[t];
+            for (Py_ssize_t i=0;i<3*ns;i++) row[i]+=sum[i]+d2*curve[i];
+        }
     }
     Py_END_ALLOW_THREADS
-    for (int j=0;j<10;j++) PyBuffer_Release(&b[j]);
+#undef URR_CALL
+    PyMem_RawFree(work);
+    for (int j=0;j<9;j++) PyBuffer_Release(&b[j]);
     Py_RETURN_NONE;
 }
 
@@ -897,11 +837,9 @@ static PyMethodDef methods[]={
     {"breit_wigner",breit_wigner,METH_VARARGS,"Accumulate all constant-radius BW levels in source order."},
     {"matrices",matrices,METH_VARARGS,"Fill all-level collision sums and reference-fallback flags."},
     {"absorption",absorption,METH_VARARGS,"Fill positive radiative probabilities using compensated level sums."},
-    {"urr_ladder",urr_ladder,METH_VARARGS,"Accumulate Doppler-broadened URR ladder contributions, from per-level psi/chi coefficients, on sorted samples."},
     {"urr_eigenvalues",urr_eigenvalues,METH_VARARGS,"Eigenvalues of symmetric tridiagonal matrices given by rows; false without convergence."},
+    {"urr_ring",urr_ring,METH_VARARGS,"Doppler-broadened sums of a periodic ring of levels, from per-level psi/chi coefficients, at sorted samples."},
     {"urr_interference",urr_interference,METH_VARARGS,"Each ring level's sum over the others of gn_s (w+1)/(w-1), w = u_s v_r."},
-    {"urr_far_field",urr_far_field,METH_VARARGS,"Add each ring sample's 0 K Lorentzian sum over all levels and images."},
-    {"urr_near_lorentzians",urr_near_lorentzians,METH_VARARGS,"Subtract the 0 K Lorentzians of the levels within urr_ladder's reach."},
     {NULL,NULL,0,NULL}
 };
 static struct PyModuleDef module={PyModuleDef_HEAD_INIT,"_rm_native",NULL,0,methods};

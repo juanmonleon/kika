@@ -1,5 +1,5 @@
-/* The URR ladder kernel (urr_ladder), included once per instruction set. Its
- * reach and its accumulation of elastic, capture and fission are adapted from
+/* The loops of urr_ring, included once per instruction set. The
+ * accumulation of elastic, capture and fission of line is adapted from
  * PURR (unrest in purr.f90), kexp and ksincos from fdlibm, and ql_lanes from
  * LAPACK's dsterf; see NOTICE.
  *
@@ -123,63 +123,156 @@ static void URR_NAME(region4)(URR_REGION_ARGS) {
 }
 #undef URR_HORNER
 
-static void URR_NAME(ladder)(Py_ssize_t ns,Py_ssize_t nr,double delta,double reachw,double reachd,
-        const double *es,const double *er,const double *gt,const double *celv,const double *selv,const double *ccapv,
-        const double *cfisv,double *el,double *ca,double *fi) URR_TARGET;
-static void URR_NAME(ladder)(Py_ssize_t ns,Py_ssize_t nr,double delta,double reachw,double reachd,
-        const double *es,const double *er,const double *gt,const double *celv,const double *selv,const double *ccapv,
-        const double *cfisv,double *el,double *ca,double *fi) {
-    const double rpi=1.7724538509055160273;
-    double invdelta=delta>0?1./delta:0.;
-    for (Py_ssize_t r=0;r<nr;r++) {
-        if (!(gt[r]>0)) continue;
-        double reach=reachw*gt[r]+fmax(reachw*gt[r],reachd*delta);
-        double lo=er[r]-reach,hi=er[r]+reach;
-        Py_ssize_t a=0,z=ns;
-        while (a<z) {Py_ssize_t m=(a+z)/2;if (es[m]<lo) a=m+1; else z=m;}
-        z=a;while (z<ns && es[z]<=hi) z++;
-        double cel=celv[r],sel=selv[r],ccap=ccapv[r],cfis=cfisv[r];
-        if (!(delta>0)) {
-            double i2=2./gt[r];
-            for (Py_ssize_t i=a;i<z;i++) {
-                double x=(es[i]-er[r])*i2,psi=1./(1.+x*x),chi=x*psi;
-                el[i]+=cel*psi+sel*chi;ca[i]+=ccap*psi;fi[i]+=cfis*psi;
-            }
-            continue;
+/* Adds one level's Doppler-broadened line (delta = 0: its 0 K line) to samples [a, b). */
+static void URR_NAME(line)(Py_ssize_t a,Py_ssize_t b,double delta,const double *restrict es,double er,double gt,
+        double cel,double sel,double ccap,double cfis,double *restrict el,double *restrict ca,double *restrict fi) URR_TARGET;
+static void URR_NAME(line)(Py_ssize_t a,Py_ssize_t b,double delta,const double *restrict es,double er,double gt,
+        double cel,double sel,double ccap,double cfis,double *restrict el,double *restrict ca,double *restrict fi) {
+    if (!(delta>0)) {
+        double i2=2./gt;
+        for (Py_ssize_t i=a;i<b;i++) {
+            double x=(es[i]-er)*i2,psi=1./(1.+x*x),chi=x*psi;
+            el[i]+=cel*psi+sel*chi;ca[i]+=ccap*psi;fi[i]+=cfis*psi;
         }
-        double y=0.5*gt[r]*invdelta,k=rpi*y;   /* psi = sqrt(pi)/2 xi Re w, xi = 2y */
-        double cp=cel*k,sp=sel*k,gp=ccap*k,fp=cfis*k,e0=er[r];
-        Py_ssize_t i=a;
-        while (i<z) {
-            double x=(es[i]-e0)*invdelta,s=fabs(x)+y;
-            int region=s>=15.?1:(s>=5.5?2:(y>=0.195*fabs(x)-0.176?3:4));
-            Py_ssize_t j=i+1;
-            for (;j<z;j++) {
-                double xj=(es[j]-e0)*invdelta,sj=fabs(xj)+y;
-                int rj=sj>=15.?1:(sj>=5.5?2:(y>=0.195*fabs(xj)-0.176?3:4));
-                if (rj!=region) break;
-            }
-            if (region==1) URR_NAME(region1)(i,j,es,e0,invdelta,y,cp,sp,gp,fp,el,ca,fi);
-            else if (region==2) URR_NAME(region2)(i,j,es,e0,invdelta,y,cp,sp,gp,fp,el,ca,fi);
-            else if (region==3) URR_NAME(region3)(i,j,es,e0,invdelta,y,cp,sp,gp,fp,el,ca,fi);
-            else URR_NAME(region4)(i,j,es,e0,invdelta,y,cp,sp,gp,fp,el,ca,fi);
-            i=j;
+        return;
+    }
+    double invdelta=1./delta,y=0.5*gt*invdelta,k=1.7724538509055160273*y;   /* psi = sqrt(pi)/2 xi Re w, xi = 2y */
+    double cp=cel*k,sp=sel*k,gp=ccap*k,fp=cfis*k;
+    Py_ssize_t i=a;
+    while (i<b) {
+        double x=(es[i]-er)*invdelta,s=fabs(x)+y;
+        int region=s>=15.?1:(s>=5.5?2:(y>=0.195*fabs(x)-0.176?3:4));
+        Py_ssize_t j=i+1;
+        for (;j<b;j++) {
+            double xj=(es[j]-er)*invdelta,sj=fabs(xj)+y;
+            int rj=sj>=15.?1:(sj>=5.5?2:(y>=0.195*fabs(xj)-0.176?3:4));
+            if (rj!=region) break;
         }
+        if (region==1) URR_NAME(region1)(i,j,es,er,invdelta,y,cp,sp,gp,fp,el,ca,fi);
+        else if (region==2) URR_NAME(region2)(i,j,es,er,invdelta,y,cp,sp,gp,fp,el,ca,fi);
+        else if (region==3) URR_NAME(region3)(i,j,es,er,invdelta,y,cp,sp,gp,fp,el,ca,fi);
+        else URR_NAME(region4)(i,j,es,er,invdelta,y,cp,sp,gp,fp,el,ca,fi);
+        i=j;
     }
 }
 #undef URR_ACCUMULATE
 #undef URR_REGION_ARGS
 
-/* Subtracts one level's 0 K Lorentzian from samples [a, b). */
-static void URR_NAME(lorentzian)(Py_ssize_t a,Py_ssize_t b,const double *restrict es,double er,double i2,
-        double cel,double sel,double ccap,double cfis,double *restrict el,double *restrict ca,double *restrict fi) URR_TARGET;
-static void URR_NAME(lorentzian)(Py_ssize_t a,Py_ssize_t b,const double *restrict es,double er,double i2,
-        double cel,double sel,double ccap,double cfis,double *restrict el,double *restrict ca,double *restrict fi) {
+/* chi - i psi = C = (G/2) k cot(k z) of a level and all its images, z = e - E + i G/2, k = pi/L, from
+ * u = exp(2 i k e): w = u q01, psi = q2 q3 / |w - 1|^2, chi = -2 q2 Im w / |w - 1|^2. */
+#define URR_COT \
+    double wi=ur[i]*q[1]+ui[i]*q[0],dr=ur[i]*q[0]-ui[i]*q[1]-1.,c=q[2]/(dr*dr+wi*wi),psi=c*q[3],chi=-2.*c*wi;
+/* A level's tail on samples [a, b): at 0 K into sum and, if curved, the coefficient of delta^2, C (k^2 + (C/(G/2))^2) / 2,
+ * into curve (elastic, capture, fission in rows of ns). */
+static void URR_NAME(tail)(Py_ssize_t a,Py_ssize_t b,Py_ssize_t ns,int curved,int fissile,const double *restrict ur,
+        const double *restrict ui,const double *q,double k,double gt,double cel,double sel,double ccap,double cfis,
+        double *restrict sum,double *restrict curve) URR_TARGET;
+static void URR_NAME(tail)(Py_ssize_t a,Py_ssize_t b,Py_ssize_t ns,int curved,int fissile,const double *restrict ur,
+        const double *restrict ui,const double *q,double k,double gt,double cel,double sel,double ccap,double cfis,
+        double *restrict sum,double *restrict curve) {
+    double half=.5*k*k,g=2./(gt*gt);
+    if (!curved) {
+        for (Py_ssize_t i=a;i<b;i++) {URR_COT sum[i]+=cel*psi+sel*chi;sum[ns+i]+=ccap*psi;}
+        if (fissile) for (Py_ssize_t i=a;i<b;i++) {URR_COT (void)chi;sum[2*ns+i]+=cfis*psi;}
+        return;
+    }
+#define URR_CURVE double p=half+g*(chi*chi-psi*psi),t=2.*g*chi*psi,psi2=psi*p+chi*t,chi2=chi*p-psi*t;
     for (Py_ssize_t i=a;i<b;i++) {
-        double x=(es[i]-er)*i2,psi=1.0/(1.0+x*x),chi=x*psi;
-        el[i]-=cel*psi+sel*chi;ca[i]-=ccap*psi;fi[i]-=cfis*psi;
+        URR_COT URR_CURVE
+        sum[i]+=cel*psi+sel*chi;sum[ns+i]+=ccap*psi;curve[i]+=cel*psi2+sel*chi2;curve[ns+i]+=ccap*psi2;
+    }
+    if (fissile) for (Py_ssize_t i=a;i<b;i++) {
+        URR_COT URR_CURVE
+        (void)chi2;sum[2*ns+i]+=cfis*psi;curve[2*ns+i]+=cfis*psi2;
+    }
+#undef URR_CURVE
+}
+
+/* The other images of a level near one of them: (G/2)(k cot(k z) - 1/z), by its series where k z is small (the first
+ * term left out is below 1e-11 of the sum). */
+static void URR_NAME(images)(Py_ssize_t a,Py_ssize_t b,Py_ssize_t ns,int series,const double *restrict es,const double *restrict ur,
+        const double *restrict ui,const double *q,double er,double k,double gt,double cel,double sel,double ccap,double cfis,
+        double *restrict sum) URR_TARGET;
+static void URR_NAME(images)(Py_ssize_t a,Py_ssize_t b,Py_ssize_t ns,int series,const double *restrict es,const double *restrict ur,
+        const double *restrict ui,const double *q,double er,double k,double gt,double cel,double sel,double ccap,double cfis,
+        double *restrict sum) {
+    double h=.5*gt;
+    if (series) {
+        double v=k*h;
+        for (Py_ssize_t i=a;i<b;i++) {
+            double u=k*(es[i]-er),tr=u*u-v*v,ti=2.*u*v,sr=2./93555,si=0.,m;
+#define URR_HORNER(c) m=sr*tr-si*ti+(c);si=sr*ti+si*tr;sr=m;
+            URR_HORNER(1./4725) URR_HORNER(2./945) URR_HORNER(1./45) URR_HORNER(1./3)
+#undef URR_HORNER
+            double chi=-v*(u*sr-v*si),psi=v*(u*si+v*sr);
+            sum[i]+=cel*psi+sel*chi;sum[ns+i]+=ccap*psi;sum[2*ns+i]+=cfis*psi;
+        }
+        return;
+    }
+    for (Py_ssize_t i=a;i<b;i++) {
+        URR_COT
+        double x=es[i]-er,d=h/(x*x+h*h);
+        psi-=h*d;chi-=x*d;
+        sum[i]+=cel*psi+sel*chi;sum[ns+i]+=ccap*psi;sum[2*ns+i]+=cfis*psi;
     }
 }
+#undef URR_COT
+
+/* The Fourier coefficients of a ring's 0 K sum: C = -i (G/2) k (1 + 2 sum_n exp(2 i n k z)), mode n = 1..modes in s
+ * (elastic, capture, fission, real and imaginary) and the mean in mean. work holds 8 rows of nr rounded up to 4. */
+static void URR_NAME(structure)(Py_ssize_t nr,Py_ssize_t modes,double k,const double *restrict lv,const double *restrict gt,
+        const double *cel,const double *sel,const double *ccap,const double *cfis,double *restrict work,double *restrict s,double *mean) URR_TARGET;
+static void URR_NAME(structure)(Py_ssize_t nr,Py_ssize_t modes,double k,const double *restrict lv,const double *restrict gt,
+        const double *cel,const double *sel,const double *ccap,const double *cfis,double *restrict work,double *restrict s,double *mean) {
+    Py_ssize_t m=(nr+3)/4*4;
+    double *restrict pr=work,*restrict pi=work+m,*restrict wr=work+2*m,*restrict wi=work+3*m;
+    double *restrict a=work+4*m,*restrict b=work+5*m,*restrict c=work+6*m,*restrict f=work+7*m;
+    mean[0]=mean[1]=mean[2]=0.;
+    for (Py_ssize_t r=0;r<m;r++) {
+        int in=r<nr;double h=in?gt[r]*k:0.;
+        pr[r]=in?lv[4*r]:0.;pi[r]=in?lv[4*r+1]:0.;wr[r]=1.;wi[r]=0.;
+        a[r]=in?h*cel[r]:0.;b[r]=in?-h*sel[r]:0.;c[r]=in?h*ccap[r]:0.;f[r]=in?h*cfis[r]:0.;
+        mean[0]+=.5*a[r];mean[1]+=.5*c[r];mean[2]+=.5*f[r];
+    }
+    for (Py_ssize_t n=0;n<modes;n++) {
+        for (Py_ssize_t r=0;r<m;r++) {
+            double x=wr[r]*pr[r]-wi[r]*pi[r],y=wr[r]*pi[r]+wi[r]*pr[r];
+            wr[r]=x;wi[r]=y;
+        }
+        double t[6][4]={{0.}};
+        for (Py_ssize_t r=0;r<m;r+=4) for (int j=0;j<4;j++) {
+            double x=wr[r+j],y=wi[r+j];
+            t[0][j]+=a[r+j]*x-b[r+j]*y;t[1][j]+=a[r+j]*y+b[r+j]*x;
+            t[2][j]+=c[r+j]*x;t[3][j]+=c[r+j]*y;t[4][j]+=f[r+j]*x;t[5][j]+=f[r+j]*y;
+        }
+        for (int i=0;i<6;i++) s[6*n+i]=(t[i][0]+t[i][1])+(t[i][2]+t[i][3]);
+    }
+}
+
+/* The ring's sum heated at delta from those coefficients, mode n times exp(-(n k delta)^2), into out (rows of ns). */
+#define URR_LANES 64
+static void URR_NAME(series)(Py_ssize_t ns,Py_ssize_t modes,int fissile,double k,double delta,const double *restrict ur,
+        const double *restrict ui,const double *restrict s,const double *mean,double *restrict out) URR_TARGET;
+static void URR_NAME(series)(Py_ssize_t ns,Py_ssize_t modes,int fissile,double k,double delta,const double *restrict ur,
+        const double *restrict ui,const double *restrict s,const double *mean,double *restrict out) {
+    for (Py_ssize_t a=0;a<ns;a+=URR_LANES) {
+        Py_ssize_t m=ns-a<URR_LANES?ns-a:URR_LANES;
+        double c[URR_LANES]={0.},d[URR_LANES]={0.},v[6][URR_LANES]={{0.}};
+        memcpy(c,ur+a,sizeof(double)*(size_t)m);memcpy(d,ui+a,sizeof(double)*(size_t)m);
+        for (Py_ssize_t n=modes;n>=1;n--) {
+            double g=(double)n*k*delta,damp=exp(-g*g);
+            for (int q=0;q<(fissile?3:2);q++) {
+                double *restrict x=v[2*q],*restrict y=v[2*q+1],sr=damp*s[6*(n-1)+2*q],si=damp*s[6*(n-1)+2*q+1];
+                for (int i=0;i<URR_LANES;i++) {
+                    double t=x[i]+sr,w=y[i]+si;
+                    x[i]=t*c[i]-w*d[i];y[i]=t*d[i]+w*c[i];
+                }
+            }
+        }
+        for (int q=0;q<3;q++) for (Py_ssize_t i=0;i<m;i++) out[q*ns+a+i]=mean[q]+v[2*q][i];
+    }
+}
+#undef URR_LANES
 
 #ifdef URR_VECTORS
 /* Eigenvalues of 4 or 8 symmetric tridiagonal matrices at once, a matrix per vector lane: urr_ql's

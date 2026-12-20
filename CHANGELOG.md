@@ -13,12 +13,13 @@
   was lost the same way. The 0 K tables were right. Every reaction is now broadened, whatever its
   values: with a `thnmax` given, the other tables can move within their tolerance.
 - Probability tables: a ladder sample between interfering resonances, where the elastic nearly
-  vanishes, can come out just below zero, because the resonances beyond their reach are summed at
-  0 K. Version 0.6.0 refused the whole table (`urr-negative-resonance`). Such a sample is
-  now computed again with every resonance broadened, if it is no further below zero than those 0 K
-  tails explain; further below, the table is still refused. The samples computed again are counted in
+  vanishes, can come out just below zero, because far resonances were summed at
+  0 K. Version 0.6.0 refused the whole table (`urr-negative-resonance`). Far resonances are now
+  broadened too (below), and a sample that still comes out below zero is
+  computed again with the exact line of every resonance, if the approximations of its sum explain the
+  difference; otherwise the table is still refused. The samples computed again are counted in
   `ProbabilityTables.statistics.recomputedSamples` and in the processing report. JENDL-5 Ce-144 gets
-  its tables (two samples at 100 eV, down to -2.3e-6 b). No other table changes.
+  its tables.
 - The processing chain broadens each reaction on the energies that reaction needs, where it broadened
   the reactions with comparable 0 K grids together, every one at every energy any of them needed. The
   tables still go on one common grid afterwards and are thinned and checked to the same tolerance, so
@@ -41,6 +42,12 @@
   The random numbers are the same; the eigenvalues differ by 2.3e-13 at most, the tables by 3.8e-10
   relative and the self-shielding factors by 9e-12, in Fe-58, Gd-157, U-235 and U-238 of
   ENDF/B-VIII.1, which take 1.49, 1.45, 1.07 and 1.28 times less CPU time.
+- Probability tables: a resonance is broadened exactly within 20 Doppler widths of a sample and to
+  second order in the width beyond, where it was broadened out to 160 and taken at 0 K beyond. Where
+  the Doppler width is two level spacings or more, the sums of a ring come from its Fourier series,
+  without the approximation of the line shape. The table values move by 1e-4 relative at most and the
+  self-shielding factors by 6.8e-7, 1.4e-3 of their statistical error, in Fe-58, Gd-157, U-235 and
+  U-238 of ENDF/B-VIII.1, which take 1.59, 1.33, 3.26 and 1.62 times less CPU time.
 
 ### Fixed
 

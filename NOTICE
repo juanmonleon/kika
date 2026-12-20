@@ -34,18 +34,18 @@ changes. They are not the version of NJOY2016 available from LANL.
 - kika/processing/resonances/probability_tables.py: PURR's probability-band
   boundaries (unrest in purr.f90), its unresolved-range energy grid (egridu, as
   rdf2un fills it) and sigfig (util.f90), translated. Adapted from PURR: the
-  span the ladder is sampled over (unrest), the loop that samples it with the
-  resonance reach, the single-level line-shape coefficients (capture, fission and
-  the single-level part of the elastic), the constants nermax, navoid and the reach
-  in widths and Doppler widths, and the competition flags and MF3 inputs
+  span the ladder is sampled over (unrest), the accumulation of elastic, capture
+  and fission from psi and chi, the single-level line-shape coefficients
+  (capture, fission and the single-level part of the elastic), the constants
+  nermax and navoid, and the competition flags and MF3 inputs
   (rdf3un). kika draws GOE levels on periodic rings where PURR draws one line
   of Wigner spacings with margins, computes the multilevel elastic of each ring
   where PURR takes the single-level one, draws widths from the exact
-  chi-square, with real nu, takes the four constants eight times larger, adds
-  each resonance's 0 K Lorentzian beyond its reach, and scales LSSF=0 tables to
-  the exact dilute average.
-- kika/processing/resonances/_urr_kernel.h (urr_ladder, included by
-  _rm_native.c): the same reach and accumulation in C, adapted from unrest.
+  chi-square, with real nu, takes the two constants eight times larger, sums
+  each resonance over the whole ring and all its images where PURR cuts it at a
+  reach, and scales LSSF=0 tables to the exact dilute average.
+- kika/processing/resonances/_urr_kernel.h (line, included by _rm_native.c):
+  the same accumulation in C, adapted from unrest.
 - kika/processing/resonances/unresolved.py: RECONR's seeding of the unresolved
   range (rdf2u2 in reconr.f90: only the parameter nodes inside the range, and
   wide gaps filled from its standard grid), adapted: kika uses it to seed the
