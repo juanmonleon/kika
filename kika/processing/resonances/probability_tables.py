@@ -618,7 +618,7 @@ def _sampleAgain(e, rings, delta):
             size, ratio = np.hypot(psi, chi), delta ** 2 / (d * d + 0.25 * gt ** 2)
             lined, curved = np.abs(d) <= LINE_DOPPLER * delta, np.abs(d) <= TAIL_DOPPLER * delta
             psi = np.where(lined, W4_ERROR * size, np.where(curved, 3.75 * ratio ** 2, 1.5 * ratio) * psi)
-            chi = np.where(lined, W4_ERROR * size, np.where(curved, 0.75 * ratio ** 2, 0.5 * ratio) * chi)
+            chi = np.where(lined, W4_ERROR * size, np.where(curved, 0.75 * ratio ** 2, 0.5 * ratio) * size)
             cel, sel, ccap, cfis = np.abs(coefficients)
             explained += 2.0 * np.array([cel @ psi + sel @ chi, ccap @ psi, cfis @ psi])
     return out, explained

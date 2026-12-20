@@ -19,7 +19,13 @@ with {py:class}`kika.processing.resonances.probability_tables.ProbabilityTableOp
 through {py:func}`kika.endf.process_endf` (the `urr` stage of a
 {py:class}`kika.endf.ProcessingPlan`) and {py:func}`kika.hdf5.processing.processSuite`.
 
-**Status:** experimental — not yet in a release (after 0.4.0).
+**Status:** experimental — since 0.5.0.
+```
+
+```{versionchanged} unreleased
+The lines of a ring are summed without a cut: broadened near a sample, to second order in the Doppler
+width beyond, and from a Fourier series where the width is two level spacings or more. A sample that
+comes out below zero is computed again (`CHANGELOG.md`, *Unreleased*).
 ```
 
 ## Background
@@ -229,10 +235,10 @@ with $C_r = \chi - i\psi$ at 0 K. Broadening takes one of two forms, by the Dopp
   These sums are the same for every temperature, the last one up to its factor $\Delta^2$, so each
   further temperature costs its near lines only.
 - **$\Delta \ge 2D$: the Fourier series of the ring.** The sum is periodic in $\varepsilon$ with period
-  $\Lambda$, and broadening multiplies each of its harmonics by a Gaussian factor,
+  $\Lambda$, and broadening multiplies each of its harmonics by a Gaussian factor. Broadened, $C_r$ becomes
 
   $$
-  C_r(\varepsilon) = -\,i\,\frac{\Gamma_r}{2}\,\kappa\Big(1 + 2\sum_{n \ge 1}
+  C_r^{\Delta}(\varepsilon) = -\,i\,\frac{\Gamma_r}{2}\,\kappa\Big(1 + 2\sum_{n \ge 1}
   e^{-(n\kappa\Delta)^2}\,e^{2in\kappa z_r}\Big) .
   $$ (eq-probability-tables-fourier)
 
@@ -254,8 +260,8 @@ $$ (eq-probability-tables-sample)
 
 with $\sigma^\text{bg}_{\text{MT}}$ the smooth backgrounds below and $\sigma^\text{bg}_c$
 the competition, each added with its sign. A sample whose resonance part comes out below
-zero is computed again with the exact line of every level if the approximations of the sum can
-explain the difference, and raises an error (*Conventions and choices*); a negative MF 3 background can take a
+zero is computed again without the approximations of the sum. The new value is used if they explain the
+difference; otherwise the calculation raises an error (*Conventions and choices*). A negative MF 3 background can take a
 sample below zero, and such samples are counted and used as they are (*Conventions and
 choices*). All temperatures use the same ladders and the same sample energies, so
 the tables of different temperatures are correlated as PURR's are.
@@ -396,11 +402,10 @@ to one drawn with $n$ ladders.
   0.99-1.07) with a minimum of 16, 1.03 with 32 and 1.02 with 64, and no mean offset beyond
   3.0 standard errors. With 16 the tables stop at the target where 64 left them below it;
   over the LSSF=0 tapes of those three libraries the estimate, at one temperature, is about
-  1.6 times fewer ladders (kika `c5ef2dd0`, 2026-12-11). Measured on four ENDF/B-VIII.1
-  tapes at 293.6 and 900 K on one core, a table (one energy and temperature) takes 2.9 s for
-  Ni-62, 4.8 s for Se-76, 8.1 s for Gd-157 and 2.9 s for U-238, 1.07 to 3.1 times NJOY 2016.78
-  with 100 PURR ladders (kika `a114723e`, 2026-12-11). With a minimum of 64 and the scalar
-  kernel (kika `0baf3264`) the same tables took 2.1 to 4.5 times longer. Stopping on the error does not bias the factors:
+  1.6 times fewer ladders (measured 2026-12-11). Measured on four ENDF/B-VIII.1
+  tapes at 293.6 and 900 K on one core, a table (one energy and temperature) takes 0.52 s of CPU for
+  Ni-62, 0.85 s for Se-76, 1.70 s for Gd-157 and 0.71 s for U-238 (2026-12-20), against 2.1, 1.9, 2.6 and
+  2.7 s of NJOY 2016.78 with 100 ladders of PURR's size (2026-12-11). Stopping on the error does not bias the factors:
   against 2 048 fixed ladders, over eight seeds and 2 160 factors of Eu-156, the
   standardized difference has mean $\approx 0$ and standard deviation 0.97, with 4.0 %
   beyond 2 (expected 4.6 %). The ladders are shared by all temperatures. The rule, a
@@ -425,7 +430,8 @@ to one drawn with $n$ ladders.
   the four rows and the $\sigma_0$, mostly capture at 1 b) by more than $5\cdot10^{-3}$ in 9
   of the 1163 ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 tapes and by more than $10^{-3}$ in 242, at the lowest
   energy of each range or at its largest $\bar\Gamma_n/D$ (JEFF-4.0 Co-62m at 1.64 keV,
-  $1.83\cdot10^{-2}$; 16 ladders, 293.6 K, no MF 3 background; measured 2026-12-09). NJOY keeps
+  $1.83\cdot10^{-2}$; 16 ladders, 293.6 K, no MF 3 background, the cut tables with
+  the elastic floored at $10^{-6}$ b; measured 2026-12-09). NJOY keeps
   PURR's reach and FRENDY reaches $2 \times 31.83\max(\Gamma_r, \Delta)$, so kika's factors
   differ from theirs by this bias.
 - **Lines and tails below two spacings, a Fourier series above.** The error of both forms is
@@ -438,9 +444,9 @@ to one drawn with $n$ ladders.
   images, and falls as more are added. It costs less the wider the line: a ring takes
   2.9 ms with it and 1.8 ms with lines at $\Delta = D$, 1.5 and 2.0 ms at $2D$, 0.8 and 2.4 ms at $4D$,
   and 0.2 ms at $60D$. Widths of $2D$ and more are 9 % of the rings of the 1163 tapes at 293.6, 600, 900,
-  1 200 and 2 500 K, and in 53 tapes $20\,\Delta$ on each side can exceed the ring (up to $\Delta = 140D$,
+  1 200 and 2 500 K, and in 94 tapes $20\,\Delta$ on each side is wider than the ring at some energy and temperature (up to $\Delta = 140D$,
   JEFF-4.0 Pt-195m). Broadening each line to $254.64\,\Gamma_r + \max(254.64\,\Gamma_r, 160\,\Delta)$
-  instead, with 0 K tails beyond (kika `6840d78c`), takes 1.3 to 3.3 times the CPU time for the tables of
+  instead, with 0 K tails beyond, takes 1.3 to 3.3 times the CPU time for the tables of
   ENDF/B-VIII.1 Fe-58, Gd-157, U-235 and U-238 at 293.6 and 900 K, and moves their factors by at
   most $6.8\cdot10^{-7}$ ($1.4\cdot10^{-3}$ of their statistical error).
 - **No floor; a negative MF 3 background is used as stated, and an impossible band
@@ -449,21 +455,19 @@ to one drawn with $n$ ladders.
   lines, and broadening keeps it so. The sums of kika can still fail at the
   minimum between two interfering levels, where the elastic is a difference of terms of
   several barns, by the error of their approximations. kika computes a sample below zero again with
-  the exact line of every level, and uses that value if it differs from the sum by no more
+  the Faddeeva function at the nearest image of every level (from $\Delta = 2D$ up, with the series in
+  NumPy, which has no approximation), and uses that value if it differs from the sum by no more
   than those approximations explain: $10^{-4}$ of each line broadened with W4, and the first term left
-  out of each tail, $\tfrac{15}{4}(\Delta/\lvert z_r\rvert)^4$ of $\psi$ and
-  $\tfrac34(\Delta/\lvert z_r\rvert)^4$ of $\chi$ up to $300\,\Delta$ and
-  $\tfrac32(\Delta/\lvert z_r\rvert)^2$ and $\tfrac12(\Delta/\lvert z_r\rvert)^2$ beyond, in absolute
-  value and doubled. Over 9 600 samples of 32 rings the real error reaches 0.50 of that bound
+  out of each tail. With $x = \Delta/\lvert z_r\rvert$, that term is at most $\tfrac{15}{4}x^4\psi$ in $\psi$ and
+  $\tfrac34x^4\lvert C_r\rvert$ in $\chi$ up to $300\,\Delta$, and $\tfrac32x^2\psi$ and
+  $\tfrac12x^2\lvert C_r\rvert$ beyond; the bound adds them in absolute value and doubles the sum. On rings of
+  four level widths ($\Gamma/D$ from $10^{-3}$ to 5) and eight Doppler widths ($\Delta/D$ from 0.002 to 60), 300
+  samples each, the sum differs from the recomputed value by at most 0.50 of that bound
   (measured 2026-12-20). `recomputedSamples` counts these samples. A sample further from its exact value,
-  or still below zero when computed again, is a fault of kika and raises. With the tails at 0 K, as in
-  kika `6840d78c`, JENDL-5 Ce-144 at 100 eV needs it; with their curvature
-  {eq}`eq-probability-tables-curvature` the same 400 ladders at 293.6 and 900 K give no sample below
-  zero. No other sample went below zero in any evaluation measured with 0 K tails (the smallest was
-  $1.3\cdot10^{-6}$ b over every ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 tape at the lowest
-  energy of its range and at its largest $\bar\Gamma_n/D$, 16 ladders, 293.6 K, no
-  background; none in 88 215 points of the 196 LSSF=0 ranges at every URR energy and five
-  temperatures; measured 2026-12-09). With
+  or still below zero when computed again, is a fault of kika and raises. No evaluation measured
+  needs it: 400 ladders of JENDL-5 Ce-144 at 100 eV, where leaving the tails at 0 K takes one sample below
+  zero, and the tables of ENDF/B-VIII.1 Fe-58, Gd-157, U-235 and U-238 and of three tapes with wide lines,
+  at 293.6 and 900 K, give none (measured 2026-12-20; the three libraries have not been run whole). With
   LSSF=0 a sample adds the smooth MF 3 backgrounds, and some evaluations state negative
   ones (34 of the 196 LSSF=0 ranges somewhere in their range, 33 in the elastic and 6 in
   the capture). kika adds them with their sign and counts the samples they take below
@@ -488,9 +492,9 @@ to one drawn with $n$ ladders.
   passes its mean to the transport code as the dilute cross-section. kika scales each partial
   row to the dilute average of {doc}`unresolved-resonances` at that energy plus its MF 3
   background, and moves each band's total by what its partials moved, so the bands still sum.
-  Unscaled, the mean is the ladders' sample mean, which the ladder noise and the reach cut put
-  $-2.1$ % to $+2.3$ % off at single energies (ENDF/B-VIII.1 and JEFF-4.0, LSSF=0 materials;
-  measured 2026-12-07, before the tails were summed).
+  Unscaled, the mean is the ladders' sample mean, which the ladder noise puts off the average; with
+  each line cut at a reach as well, it was $-2.1$ % to $+2.3$ % off at single energies (ENDF/B-VIII.1
+  and JEFF-4.0, LSSF=0 materials; measured 2026-12-07).
   NJOY and FRENDY scale to their own averages too ({eq}`eq-probability-tables-scaling`).
   The self-shielding factors move only through the total's weight, by at most
   $7\cdot10^{-4}$.
@@ -524,8 +528,8 @@ to one drawn with $n$ ladders.
   over five seeds. Blocks from a matrix a
   quarter larger than the block keep the unfolded density flat and have the GOE's spacing
   variance and neighbour correlation (`test_spacings_have_the_goe_statistics`).
-  Drawing GOE levels costs time, nine tenths of it, with `dsterf`, in
-  the eigenvalues of the tridiagonal matrices: one temperature of ENDF/B-VIII.1 U-235 took
+  Drawing GOE levels costs time. With LAPACK's `dsterf` nine tenths of it went to
+  the eigenvalues of the tridiagonal matrices, which the next choice makes seven times faster; with it, one temperature of ENDF/B-VIII.1 U-235 took
   1.6 to 2.1 times as long as Wigner spacings (CPU time, 155-203 s to 326 s) and Fe-58 5.1
   to 7.1 times (11.5-16 s to 81.7 s). NJOY's PURR and FRENDY draw Wigner spacings; FUDGE draws
   GOE levels by default in its library (`generatePDFs`) and Wigner spacings by default in
@@ -533,14 +537,15 @@ to one drawn with $n$ ladders.
 - **Eigenvalues of eight matrices at a time.** The eigenvalues come from the QL iteration
   without square roots of Pal, Walker and Kahan, as LAPACK's `dsterf` computes them. Each of its
   steps waits for the one before, so one matrix gains nothing from vector instructions; kika
-  runs eight matrices at once, one in each vector lane, each with its own shifts. A matrix of
+  runs eight matrices at once, in two vectors of four lanes, each matrix with its own shifts. A matrix of
   160 takes 43 µs (59 µs without AVX2) against 310 to 320 µs with `dsterf`, gives the same
   bytes whatever matrices it shares a batch with, and differs from `dsterf` by at most
   $2.3\cdot10^{-13}$; the factors of ENDF/B-VIII.1 Fe-58, Gd-157, U-235 and U-238 move by at
-  most $9\cdot10^{-12}$ (measured 2026-12-20). A build with MSVC, which has no vector
-  extensions, runs them one by one, in 300 µs each, to the same bytes.
+  most $9\cdot10^{-12}$ (measured 2026-12-20). Built with MSVC, which lacks these vector
+  types, the kernel runs them one by one; that path takes 300 µs a matrix in a GCC build, with the same
+  bytes.
 - **Four blocks of 128 levels on a ring, not one of 512.** The eigenvalues cost the square of
-  the matrix order: with `dsterf`, the spacings of a ring take 1.7 ms from four matrices of 160
+  the matrix order: with `dsterf`, the spacings of a ring take 1.7 ms (random numbers included) from four matrices of 160
   and 5.4 ms from one of 640. Levels of different blocks are independent, so the number of levels in 50 to 100
   mean spacings varies 10 % more than with one block, and the factors do not see it. For one
   sequence at 0 K with $\Gamma_n/D$ of 0.1, 0.3, 1 and 2.94 (measured 2026-12-19, 1 148 to 57 441 rings),
@@ -550,13 +555,14 @@ to one drawn with $n$ ladders.
   and two standard errors stay within about $10^{-3}$ in all of them, a fifth of the tables' error target
   (`test_the_goe_block_does_not_move_the_self_shielding` repeats two of the cases on
   250 rings). The tables of ENDF/B-VIII.1 U-238, JENDL-5 Gd-157 and JEFF-4.0 Fe-58 take 1.33, 1.35 and
-  1.49 times less CPU time per ladder than with one block (293.6 and 900 K, one process).
+  1.49 times less CPU time per ladder than with one block (293.6 and 900 K, one process, eigenvalues with
+  `dsterf`).
 - **Band boundaries on the first 16 ladders, not one.** Boundaries move from seed to
   seed, and the jackknife, which holds them fixed, does not see it. With 64 fixed ladders
   and the same random numbers (nine energies of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, 16
   seeds, 293.6 K), boundaries on 2, 16 or 32 ladders instead of 64 move $f(\sigma_0)$ by
   0.18, 0.055 and 0.030 of its stated error (rms), and the spread over seeds is the same
-  with each, 1.08-1.09 times the stated error (kika `c5ef2dd0`, 2026-12-11). PURR and FRENDY place the boundaries on their first ladder; FUDGE uses 50 equiprobable
+  with each, 1.08-1.09 times the stated error (measured 2026-12-11). PURR and FRENDY place the boundaries on their first ladder; FUDGE uses 50 equiprobable
   bands.
 - **The multilevel elastic, not the single-level one.** PURR's elastic is single-level
   Breit-Wigner, which drops the interference between resonances and goes negative where
@@ -564,7 +570,7 @@ to one drawn with $n$ ladders.
   (ENDF/B-VIII.1 Fe-58 at 350 keV: 4.6 % of the samples of kika's ladders below
   $10^{-6}$ b with that elastic). The multilevel elastic is the square of one amplitude
   and the form ENDF-6 gives for resolved resonances. Its sum over pairs of resonances converges only
-  conditionally: cut at a window of $K$ neighbours or at the reach, it misses a constant
+  conditionally: cut at a window of $K$ neighbours or at a reach, it misses a constant
   $-(\pi/k^2)\,g_J\,\pi^2(\bar\Gamma_n/D)^2$ and a remainder that falls as $1/\sqrt K$ and
   breaks the minima. On a ring the sum is closed
   ({eq}`eq-probability-tables-interference`). With LSSF=0 the tables are scaled to the exact
@@ -581,7 +587,7 @@ to one drawn with $n$ ladders.
   30 % to Fe-58 (80 s to 105 s). FUDGE's probability tables use the single-level elastic
   too.
 - **Periodic rings, not one line with margins.** PURR samples one line of resonances and
-  keeps the samples 300 spacings from its ends. That margin is shorter than its reach of a
+  keeps the samples 300 spacings from its ends. That margin is shorter than the reach it gives a
   resonance at high temperature; a sample near an end then sees resonances on one side
   only, and the $1/x$ interference term of the elastic can tilt it. On rings repeated without end no sample sees
   an end at any temperature, and for a fixed number of ladders a table does not depend on
@@ -621,7 +627,7 @@ to one drawn with $n$ ladders.
   is what is measured, not exactness. Rings of 512 cost 3.7 times rings of 128 in Fe-58
   (106 s to 395 s at one temperature) and 2.8 times in U-235 (309-401 s to 853 s), with the
   cotangent sum in NumPy: it grows as the square of the ring's level count. In the compiled
-  kernel the sum of one ring of 512 takes 1.4 ms against 27.9 ms, and a table at one energy
+  kernel the interference sum of one ring of 512 takes 1.4 ms against 27.9 ms, and a table at one energy
   and one temperature (64 ladders) 23.8 s of CPU time against 95.5 s for Fe-58 at 350 keV and
   37.5 s against 130 s for U-235 at 2.25 keV (measured 2026-12-09, machine loaded); the
   tables agree to $4.5\cdot10^{-15}$ relative.
@@ -639,12 +645,10 @@ to one drawn with $n$ ladders.
   wherever the evaluation's MF 3 is not that average.
 - **Approximate line shapes by default.** The compiled kernel (`_urr_kernel.h`, AVX2 where
   the processor has it) evaluates the Faddeeva
-  function with Humlíček's W4 approximation (Humlíček 1982), relative error of order
+  function of the near lines, below $\Delta = 2D$, with Humlíček's W4 approximation (Humlíček 1982), relative error of order
   $10^{-4}$, the precision class of PURR's own rational approximations;
   `native=False` evaluates it exactly in NumPy, the reference the kernel is tested
-  against. Measured on U-235 at 294 and 1 200 K and U-238 at 294 K with the same ladders,
-  the factors differ by at most $6\cdot10^{-7}$, a thousandth of their statistical error;
-  the exact function costs 10-12 times as much.
+  against. On rings the two differ by at most $8.9\cdot10^{-5}$ of the largest value (above).
 - **The statistics follow the ladder.** A per-sample error would treat the
   $N$ correlated samples of a ladder as independent and understate the error. The
   jackknife holds the band boundaries fixed. FRENDY estimates the same statistical
@@ -666,7 +670,8 @@ is not finite, and GOE eigenvalues that do not converge raise `RuntimeError`. A
 when it is built. A table with a populated band whose partial is below zero, or whose
 total is not above zero, is refused with `NegativeBackgroundError` (a `ValueError`),
 naming the band, the energy, the temperature and the MF 3 background; a sample whose
-resonance part is below zero by more than the approximations of the sum explain raises `NegativeResonanceError` (a `RuntimeError`), a fault
+resonance part is below zero, and stays so or differs from its recomputed value by more than the
+approximations of the sum explain, raises `NegativeResonanceError` (a `RuntimeError`), a fault
 of kika.
 
 Known limits of the method:
@@ -677,8 +682,9 @@ Known limits of the method:
   meant for $M \ge 11$; the options do not check $M$.
 - Capture and fission are single-level; the elastic interferes within a sector but not
   between sectors, and the competitive width is never a cross-section of its own.
-- Below $\Delta = 2D$ a line farther than 20 Doppler widths is broadened to second order in $\Delta$, and
-  farther than 300 taken at 0 K; the error is below that of the line shape (above).
+- Below $\Delta = 2D$ a line farther than 20 Doppler widths (of the hottest temperature below $2D$) is
+  broadened to second order in $\Delta$, and farther than 300 taken at 0 K. The tails' error is at most
+  $2.2\cdot10^{-5}$ of the largest value (above).
 - Interference with the resolved range is not represented.
 - The statistics are attached to the tables in memory; no file format kika writes
   carries them.
@@ -701,21 +707,20 @@ has no element for them) and lists them under `omitted`.
 
 ## Validation
 
-The tests below passed on 2026-12-09 with rings of 512, with the compiled kernel loaded,
+The tests below passed on 2026-12-20 with rings of 512, with the compiled kernel loaded,
 except those on a whole evaluation, which need the ENDF/B-VIII.1 Cf-252 tape and the
-`--deep` option.
+`--deep` option, and `test_rh103_tables_from_its_lrp2_reconstruction_equal_the_tapes`, whose two tables
+differ by $7.7\cdot10^{-8}$ where it asks for $10^{-9}$: their backgrounds differ by $2\cdot10^{-8}$ b at
+the two ends of the range.
 
-- **Line shapes.** The compiled ladder kernel against the exact NumPy reference
-  ({eq}`eq-probability-tables-psi-chi` with `scipy.special.wofz`) at $\Delta = 0$, 0.05 and
-  1, relative to the largest value, below $2\cdot10^{-4}$
-  (`kika/processing/tests/test_probability_tables.py::test_native_ladder_matches_the_exact_reference`);
-  the kernel's own $\sin$, $\cos$ within $2.3\cdot10^{-16}$ and $\exp$ within a relative
+- **Line shapes** (`kika/processing/tests/test_probability_tables.py`, as every test named below by its name
+  alone). The kernel's own $\sin$, $\cos$ within $2.3\cdot10^{-16}$ and $\exp$ within a relative
   $4.5\cdot10^{-16}$, and its W4 within a relative $10^{-4}$ of `wofz` over
   $-20 \le x \le 20$, $10^{-6} \le y \le 20$ (`::test_ladder_special_functions`).
 - **GOE levels and rings.** Spacings of mean 1 with the GOE's variance (0.2856 within
   0.003) and neighbour correlation ($-0.27$ within 0.01)
   (`::test_spacings_have_the_goe_statistics`); the kernel's eigenvalues against LAPACK's, to
-  $10^{-12}$ and to the same bytes in batches of any size
+  $10^{-12}$ and to the same bytes alone and in a batch of 15
   (`::test_native_eigenvalues_match_lapack_and_do_not_depend_on_the_batch`), and for matrices
   that split, repeat eigenvalues or span 20 orders of magnitude, to $10^{-13}$ of the largest
   (`::test_native_eigenvalues_of_matrices_that_split_repeat_or_vanish`); the total's self-shielding factor with four blocks
@@ -729,8 +734,8 @@ except those on a whole evaluation, which need the ENDF/B-VIII.1 Cf-252 tape and
   below two spacings, $10^{-7}$ at 0 K and with the series
   (`::test_a_ring_is_the_sum_of_every_level_and_image_at_every_doppler_width`); NumPy and C against
   each other, to $10^{-12}$ with the series
-  (`::test_the_kernel_and_numpy_split_a_ring_alike`); and the same with every energy moved by
-  4 096 spacings (`::test_a_ring_sum_does_not_depend_on_where_its_zero_is`).
+  (`::test_the_kernel_and_numpy_split_a_ring_alike`); and one ring in C against itself with every
+  energy moved by 4 096 spacings, to $10^{-8}$ (`::test_a_ring_sum_does_not_depend_on_where_its_zero_is`).
 - **Multilevel elastic.** The interference of a ring against its cotangent sum
   {eq}`eq-probability-tables-interference`, also for two resonances $10^{-7}$ eV apart, to
   $10^{-12}$
@@ -818,7 +823,14 @@ same ladders' statistics on an evaluation.
 
 ### Comparison with NJOY PURR
 
-The tables of the method described here have not been compared with PURR's. A comparison made in October 2026, with an earlier kernel (Wigner spacings on one line, the single-level elastic and PURR's ladder size), does not carry over: the GOE levels alone move the factors at 10 b by up to $3.7\cdot10^{-3}$, more than the differences it found.
+The comparison takes 1159 of the 1163 tapes of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 with an unresolved range, at
+every energy of it and at 293.6 and 900 K, with the factors $f_x(\sigma_0)$ of the four rows at $\sigma_0$ from
+10 to $10^4$ b (NJOY 2016.78 and FRENDY with 100 ladders of PURR's size; kika with its target; measured 2026-12-19,
+before the sums of *Method* moved the factors by up to $6.8\cdot10^{-7}$). The other four tapes are refused for their
+negative backgrounds. The root-mean-square difference of a tape has a median of
+0.0022 between kika and NJOY, 0.0030 between kika and FRENDY, and 0.0025 between NJOY and FRENDY. In 53 tapes kika stands
+apart from both. In 51 of them the multilevel elastic is the cause; in the other two (JEFF-4.0 Gd-161 and Pt-195m, with widths
+of up to three spacings), the ends of PURR's finite ladder.
 
 ## Diagnostics
 
@@ -865,7 +877,7 @@ The tables of the method described here have not been compared with PURR's. A co
   `_coefficients` (capture, fission and the single-level part of the elastic), and the
   competition flags and MF 3 inputs
   (`competitionFlags`, `probabilityTableInputs`, `rdf3un`). The kernel's `kexp` and
-  `ksincos` are adapted from fdlibm, and its eigenvalues (`urr_eigenvalues`) from the QL branch
+  `ksincos` are adapted from fdlibm, and its eigenvalues (`urr_ql`, `ql_shift` and `ql_lanes`) from the QL branch
   of LAPACK's `dsterf` (3.12.1). The licence page lists them with their notices
   ({doc}`/license`).
 - Following a routine, without its code: the threshold of a competing section (`_threshold`,
