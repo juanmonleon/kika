@@ -333,25 +333,35 @@ def _sequence(group, energy):
                 g=(2 * group.spin + 1) / (2 * (2 * ctx.target_spin + 1)))
 
 
-def _goeSpacings(rng, n):
-    """``n`` GOE level spacings of unit mean, :data:`GOE_BLOCK` at a time."""
+def _goeMatrix(rng):
+    """The diagonal and the squared off-diagonal of one tridiagonal GOE matrix."""
+    size = GOE_BLOCK + GOE_BLOCK // 4
+    return rng.standard_normal(size), rng.chisquare(np.arange(size - 1, 0, -1)) / 2.0
+
+
+def _eigenvalues(diagonals, squared):
+    """The sorted eigenvalues of symmetric tridiagonal matrices, one per row."""
     from scipy.linalg.lapack import dsterf
 
-    size = GOE_BLOCK + GOE_BLOCK // 4
-    radius2 = 2.0 * size
-    first = (size - GOE_BLOCK) // 2
-    blocks = []
-    for _ in range(-(-n // GOE_BLOCK)):
-        eigenvalues, info = dsterf(rng.standard_normal(size),
-                                   np.sqrt(rng.chisquare(np.arange(size - 1, 0, -1)) / 2.0))
+    values = np.empty_like(diagonals)
+    for row, (diagonal, square) in enumerate(zip(diagonals, squared)):
+        values[row], info = dsterf(diagonal, np.sqrt(square))
         if info != 0:
             raise RuntimeError(f"GOE eigenvalues did not converge (dsterf info {info})")
-        lam = np.clip(np.sort(eigenvalues), -np.sqrt(radius2), np.sqrt(radius2))
-        unfolded = (lam * np.sqrt(np.maximum(radius2 - lam * lam, 0.0))
-                    + radius2 * np.arcsin(lam / np.sqrt(radius2))) / (2 * np.pi)
-        s = np.diff(unfolded[first:first + GOE_BLOCK + 1])
-        blocks.append(s * (GOE_BLOCK / s.sum()))
-    return np.concatenate(blocks)[:n]
+    return np.sort(values, axis=1)
+
+
+def _goeSpacings(matrices):
+    """The level spacings of :func:`_goeMatrix` matrices, of unit mean: a row of :data:`GOE_BLOCK` for each."""
+    eigenvalues = _eigenvalues(*(np.array(v) for v in zip(*matrices)))
+    size = eigenvalues.shape[1]
+    radius2 = 2.0 * size
+    first = (size - GOE_BLOCK) // 2
+    lam = np.clip(eigenvalues[:, first:first + GOE_BLOCK + 1], -np.sqrt(radius2), np.sqrt(radius2))
+    unfolded = (lam * np.sqrt(np.maximum(radius2 - lam * lam, 0.0))
+                + radius2 * np.arcsin(lam / np.sqrt(radius2))) / (2 * np.pi)
+    spacings = np.diff(unfolded, axis=1)
+    return spacings * (GOE_BLOCK / spacings.sum(axis=1))[:, None]
 
 
 def _widths(rng, seq, n):
@@ -377,12 +387,15 @@ def _rings(levels, rng, seq, emin, emax):
     on the same widths and samples.
     """
     period = RING_LEVELS * seq["D"]
+    starts = emin + period * np.arange(np.ceil((emax - emin) / period))
+    matrices, origins = [], []
+    for _ in starts:
+        matrices += [_goeMatrix(levels) for _ in range(RING_LEVELS // GOE_BLOCK)]
+        origins.append(levels.uniform())
     rings = []
-    for start in emin + period * np.arange(np.ceil((emax - emin) / period)):
-        spacings = _goeSpacings(levels, RING_LEVELS)
+    for start, origin, spacings in zip(starts, origins, _goeSpacings(matrices).reshape(-1, RING_LEVELS)):
         offsets = np.concatenate([[0.0], np.cumsum(spacings[:-1])]) / spacings.sum()
-        er = start + period * np.sort((levels.uniform() + offsets) % 1.0)
-        rings.append((start, period, er, _widths(rng, seq, RING_LEVELS)))
+        rings.append((start, period, start + period * np.sort((origin + offsets) % 1.0), _widths(rng, seq, RING_LEVELS)))
     return rings
 
 

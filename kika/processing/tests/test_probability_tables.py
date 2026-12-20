@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 
 from kika.processing.resonances.probability_tables import (NAVOID, NERMAX, REACH_WIDTHS, RING_LEVELS,
-                                                           _accumulate, _coefficients, _farField, _goeSpacings,
+                                                           _accumulate, _coefficients, _farField,
+                                                           _goeMatrix, _goeSpacings,
                                                            _interference, _ladderSpan, _nativeKernel, _nearLorentzians,
                                                            _periodicImages, _psiChi, _rings, _widths,
                                                            bandBounds, competitionFlags)
@@ -52,7 +53,8 @@ def test_widths_carry_the_whole_porter_thomas_spread():
 
 def test_spacings_have_the_goe_statistics():
     # GOE: variance 0.286 and neighbour correlation -0.27; Wigner's surmise, 0.273 and 0.
-    s = _goeSpacings(np.random.default_rng(5), 1600 * 128)
+    rng = np.random.default_rng(5)
+    s = _goeSpacings([_goeMatrix(rng) for _ in range(1600)]).ravel()
     assert s.mean() == pytest.approx(1.0, abs=1e-12)
     assert s.var() == pytest.approx(0.2856, abs=0.003)
     assert np.corrcoef(s[:-1], s[1:])[0, 1] == pytest.approx(-0.27, abs=0.01)
