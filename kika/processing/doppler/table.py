@@ -206,7 +206,7 @@ def _adaptive(evaluate, seeds, options, budget, keys):
     # Retain only table nodes; successful off-grid probes are not cached.
     grid = np.asarray(seeds, dtype=float)
     values, errors = sample(grid)
-    batch = max(1, min(options.block_size//7, options.max_work_bytes//(2048*(len(keys)+1))))
+    batch = max(1, min(16384, options.max_work_bytes//(2048*(len(keys)+1))))
     if 2048*(len(keys)+1) > options.max_work_bytes:
         raise DopplerConvergenceError('resources', 'table scratch exceeds max_work_bytes')
     # Numeric endpoint pairs retain certificates in one eighth of the work
