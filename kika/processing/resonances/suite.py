@@ -1149,7 +1149,7 @@ class SuiteReconstructionResult:
         report=(lambda f:progress(float(1-share+share*f))) if progress is not None else None
         limited={}
         for i,(segment,grid) in enumerate(zip(self._segments,grids)):
-            evaluators={};crossings={};tables={};zero=set()
+            evaluators={};crossings={};tables={};zero=set();steps_of={}
             thresholds=sorted({t for g in getattr(segment.region,'groups',()) for t in group_thresholds(g)})
             for key,curves in checked.items():
                 curve=curves[i]
@@ -1162,7 +1162,10 @@ class SuiteReconstructionResult:
                 # +0 throughout reads +0 everywhere, and against a zero reference its ratio is 0.
                 if self.options.atol>0 and not np.any(tables[key][1]) and not np.signbit(tables[key][1]).any():
                     zero.add(key)
-                steps=field_steps(tables[key][0])
+                # Most reactions of a segment share one grid.
+                grid_bytes=tables[key][0].tobytes()
+                steps=steps_of.get(grid_bytes)
+                if steps is None:steps=steps_of[grid_bytes]=field_steps(tables[key][0])
                 if len(steps):
                     ys=tables[key][1];crossing=steps[ys[steps]*ys[steps+1]<0]
                     opening=threshold_steps(tables[key][0],np.setdiff1d(steps,crossing),thresholds)

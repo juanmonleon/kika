@@ -355,23 +355,29 @@ def accept_field_limited(points, ratio, reference, values, x, y, panels, options
     of the range between the two end values. *record* gathers those over the whole
     budget: their panels (by left energy), largest ratio, and largest absolute error
     with its energy."""
+    panels=np.asarray(panels,dtype=np.intp);steps=np.asarray(steps,dtype=np.intp)
+    if not len(panels) and not len(steps):return ratio
     points=np.asarray(points,dtype=float)
     p=np.clip(np.searchsorted(x,points,'right')-1,0,len(x)-2)
-    error=np.abs(np.asarray(reference,dtype=float)-values)
+    kind=np.zeros(len(x)-1,dtype=np.int8);kind[panels]=1;kind[steps]|=2
+    c=np.flatnonzero(kind[p])
+    if not len(c):return ratio
+    p,q,kind=p[c],points[c],kind[p[c]]
+    reference=np.asarray(reference,dtype=float)[c]
+    error=np.abs(reference-np.asarray(values)[c])
     scale=np.maximum(np.abs(y[p]),np.abs(y[p+1]))
-    inside=(points>x[p])&(points<x[p+1])
-    budget=(options.atol+options.rtol*scale)/thermalFactor(points)
-    reference=np.asarray(reference,dtype=float)
+    inside=(q>x[p])&(q<x[p+1])
+    budget=(options.atol+options.rtol*scale)/thermalFactor(q)
     beyond=np.maximum(np.minimum(y[p],y[p+1])-reference,reference-np.maximum(y[p],y[p+1]))
-    accept=inside&((np.isin(p,panels)&(error<=budget))|(np.isin(p,steps)&(beyond<=budget)))
+    accept=inside&((((kind&1)>0)&(error<=budget))|(((kind&2)>0)&(beyond<=budget)))
     if not accept.any():return ratio
-    over=accept&(ratio>1)
+    over=accept&(np.asarray(ratio)[c]>1)
     if over.any():
         record.setdefault('panels',set()).update(x[p[over]].tolist())
-        record['ratio']=max(record.get('ratio',0.),float(np.max(ratio[over])))
+        record['ratio']=max(record.get('ratio',0.),float(np.max(np.asarray(ratio)[c][over])))
         at=np.flatnonzero(over)[int(np.argmax(error[over]))]
-        if error[at]>record.get('error',-1.):record['error'],record['energy']=float(error[at]),float(points[at])
-    ratio=np.array(ratio,dtype=float);ratio[accept]=0.
+        if error[at]>record.get('error',-1.):record['error'],record['energy']=float(error[at]),float(q[at])
+    ratio=np.array(ratio,dtype=float);ratio[c[accept]]=0.
     return ratio
 
 
