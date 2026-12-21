@@ -247,6 +247,21 @@ def test_charged_particle_level_mts_have_names():
         "(n,p0)", "(n,p1)", "(n,pc)", "(n,α0)", "(n,αc)", "(n,³He0)"]
 
 
+def test_a_second_file_of_the_same_material_reuses_both_verifications(monkeypatch, tmp_path):
+    import kika.processing.resonances.suite as suite
+    rec = reconstruct_endf(TAPE)
+    rec.write_pendf(tmp_path / "first.endf")
+    first = rec.result.last_verification
+    calls = []
+    original = suite.SuiteReconstructionResult._evaluate_segment
+    monkeypatch.setattr(suite.SuiteReconstructionResult, "_evaluate_segment",
+                        lambda self, *a, **k: calls.append(1) or original(self, *a, **k))
+    rec.write_pendf(tmp_path / "second.endf")
+    assert not calls
+    assert rec.result.last_verification == first
+    assert (tmp_path / "second.endf").read_bytes() == (tmp_path / "first.endf").read_bytes()
+
+
 def _serially_attached():
     from kika.processing.resonances import attach_reconstruction
     rec = reconstruct_endf(TAPE)

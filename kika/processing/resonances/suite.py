@@ -366,11 +366,16 @@ def _own_knots(curve,segments,positions):
     return positions[keep],count.astype(np.int64),nodes,read
 
 
+#: Verifications kept by content: a material written to two files reuses both of its own.
+VERIFICATION_ENTRIES=4
+
+
 def _accept_written_jumps(points,ratio,reference,values,energies,left,options,record):
     """At an energy the written TAB1 repeats, the reference may be its left value: a
     one-sided limit kika keeps one ULP from that energy has no other place in the field."""
     if not len(energies):return ratio
     at=np.flatnonzero(ratio>1)
+    if not len(at):return ratio
     at=at[np.isin(points[at],energies)]
     if not len(at):return ratio
     side=error_ratio(reference[at],left[np.searchsorted(energies,points[at])],options)*thermalFactor(points[at])
@@ -1116,9 +1121,9 @@ class SuiteReconstructionResult:
                     curve.endfInterpolationCode,curve.domainMin,curve.domainMax)).encode())
                 array(curve.xs);array(curve.ys)
         signature=digest.digest()
-        cached=self._verification_cache.get('entry')
-        if cached is not None and cached[0]==signature:
-            return self._accept(cached[1],cached[2],limit,cached[3])
+        cached=self._verification_cache.setdefault('entries',{}).get(signature)
+        if cached is not None:
+            return self._accept(cached[0],cached[1],limit,cached[2])
         total=sum(len(g)+4*max(0,len(g)-1) for g in grids);done=0
         fractions=np.array([.1732050807568877,.3819660112501051,.6180339887498949,.8267949192431123])
         # Sized by the reconstruction, not by what the tape kept: the physical
@@ -1157,12 +1162,13 @@ class SuiteReconstructionResult:
                 witness=witnesses[1].setdefault((i,batch),{})
                 reference=self._evaluate_segment(segment,points,physical_witness=witness)
                 serialized={}
+                thermal=thermalFactor(points)
                 for key,evaluator in evaluators.items():
                     values=np.asarray(evaluator(points))
                     if values.shape!=points.shape or np.any(~np.isfinite(values)):
                         raise ReconstructionConvergenceError('invalid serialized values')
                     serialized[key]=values
-                    ratio=error_ratio(reference[key],values,self.options)*thermalFactor(points)
+                    ratio=error_ratio(reference[key],values,self.options)*thermal
                     if key in crossings:
                         xs,ys,crossing,other=crossings[key]
                         ratio=accept_field_limited(points,ratio,reference[key],values,xs,ys,crossing,
@@ -1214,7 +1220,9 @@ class SuiteReconstructionResult:
                       **{k:v[k] for k in ('closure_points','closure_gap','closure_energy',
                                           'jump_points','jump_energy','jump_error') if k in v}}
                  for key,v in limited.items() if v.get('panels') or 'closure_points' in v or 'jump_points' in v}
-        self._verification_cache['entry']=(signature,dict(maxima),dict(worst),limited)
+        entries=self._verification_cache['entries']
+        if len(entries)>=VERIFICATION_ENTRIES:entries.pop(next(iter(entries)))
+        entries[signature]=(dict(maxima),dict(worst),limited)
         return self._accept(maxima,worst,limit,limited)
 
     def _accept(self,maxima,worst,limit,limited=None):
