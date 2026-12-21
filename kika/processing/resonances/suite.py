@@ -69,29 +69,37 @@ def _entries(suite):
 
 def _fingerprint(suite,style):
     h=hashlib.sha256()
+    # One update per array and one per run of small pieces hash the same bytes as one per piece.
+    pending=[];put=pending.append
     names={}  # the fields of each dataclass met: fields() walks them at every call
     def add(value):
-        h.update(type(value).__qualname__.encode()+b':')
+        kind=type(value)
+        put(_QUALIFIED.get(kind) or _QUALIFIED.setdefault(kind,kind.__qualname__.encode()+b':'))
         if isinstance(value,np.ndarray):
-            h.update(str(value.dtype).encode()+repr(value.shape).encode()+value.tobytes())
+            put(str(value.dtype).encode()+repr(value.shape).encode())
+            h.update(b''.join(pending));pending.clear();h.update(value.tobytes())
         elif is_dataclass(value):
-            known=names.get(type(value))
-            if known is None:known=names[type(value)]=[(f.name,f.name.encode()+b'=') for f in fields(value)]
-            for name,written in known:h.update(written);add(getattr(value,name))
+            known=names.get(kind)
+            if known is None:known=names[kind]=[(f.name,f.name.encode()+b'=') for f in fields(value)]
+            for name,written in known:put(written);add(getattr(value,name))
         elif isinstance(value,dict):
             for key in sorted(value,key=repr):add(key);add(value[key])
         elif isinstance(value,(tuple,list)):
             for child in value:add(child)
         elif isinstance(value,Enum):add(value.value)
         elif isinstance(value,np.generic):add(value.item())
-        elif isinstance(value,(str,int,float,bool,type(None))):h.update(repr(value).encode())
+        elif isinstance(value,(str,int,float,bool,type(None))):put(repr(value).encode())
         else:raise TypeError(f'cannot hash reconstruction input {type(value).__name__}')
-        h.update(b';')
+        put(b';')
     add((suite.projectile,suite.target,suite.projectileFrame,suite.resonances,suite.PoPs,suite.styles.styles,
          getattr(suite.provenance,'headerFields',None),suite.report))
     for key,reaction in _entries(suite).items():
         add((key,reaction.id,reaction.crossSection.get(style),getattr(reaction,'summands',None),reaction.outputChannel.Q))
+    h.update(b''.join(pending))
     return h.hexdigest()
+
+
+_QUALIFIED={}
 
 
 def _path(key):
