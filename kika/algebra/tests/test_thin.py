@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 
 from kika.algebra import thin_common_grid
+import kika.algebra.thin as thin
 
 
 def test_every_row_is_reproduced_at_every_dropped_point():
@@ -54,3 +55,27 @@ def test_rows_that_start_late_thin_as_if_every_row_were_tested():
         assert np.all(np.abs(chord - rows[:, i:j + 1]) <= 1e-3 * np.abs(rows[:, i:j + 1]) + 1e-6)
     order = [5, 3, 0, 4, 2, 1]
     assert np.array_equal(kept, thin_common_grid(x, rows[order], rtol=1e-3, atol=1e-6))
+
+
+@pytest.mark.skipif(thin._native is None, reason="compiled thinning kernel not built")
+def test_the_compiled_sweep_keeps_the_points_the_python_one_keeps(monkeypatch):
+    rng = np.random.default_rng(1)
+    for trial in range(600):
+        n, rows = int(rng.integers(3, 300)), int(rng.integers(1, 6))
+        x = np.sort(rng.uniform(0, 10, n))
+        if trial % 3 == 0:
+            x[rng.integers(1, n - 1, 3)] = x[rng.integers(1, n - 1, 3)]
+            x.sort()
+        ys = np.cumsum(rng.normal(0, 1, (rows, n)), axis=1) + rng.uniform(-1, 5, (rows, 1))
+        if trial % 4 == 0:
+            ys[:, :rng.integers(0, n)] = 0.0
+        if trial % 7 == 0:
+            ys[0, rng.integers(0, n)] = np.nan
+        rtol = rng.uniform(1e-4, 1e-1, n) if trial % 2 else 1e-2
+        atol = rng.uniform(0, 1e-2, rows) if trial % 5 else 0.0
+        keep = rng.integers(0, n, 2).tolist() if trial % 3 else None
+        compiled = thin_common_grid(x, ys, rtol=rtol, atol=atol, keep=keep)
+        with monkeypatch.context() as m:
+            m.setattr(thin, "_native", None)
+            python = thin_common_grid(x, ys, rtol=rtol, atol=atol, keep=keep)
+        assert compiled.dtype == python.dtype and np.array_equal(compiled, python)

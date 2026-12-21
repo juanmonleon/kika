@@ -21,6 +21,8 @@ ENGINE_VERSION = "doppler-analytic-8"
 EPS = np.finfo(float).eps
 from kika._native import load as _load_native
 _native = _load_native(__package__ + '._doppler_native')
+# kika.algebra.thin imports its kernel itself; loading it here says when it is missing.
+_load_native('kika.algebra._thin_native', 1)
 
 
 class DopplerInputError(ValueError):

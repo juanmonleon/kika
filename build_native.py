@@ -73,6 +73,8 @@ def _run(compiler=None,force=False):
         ['kika/processing/_heating_native.c']), Extension(
         'kika.algebra._polynomial_native',
         ['kika/algebra/_polynomial_native.c']), Extension(
+        'kika.algebra._thin_native',
+        ['kika/algebra/_thin_native.c']), Extension(
         'kika._records_native',
         ['kika/_records_native.c'])]})
     command=StrictBuild(distribution)

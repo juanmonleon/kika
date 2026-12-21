@@ -24,6 +24,13 @@ from typing import Iterable, Optional
 
 import numpy as np
 
+try:
+    from . import _thin_native as _native
+except ImportError:
+    _native = None
+if getattr(_native, "API_VERSION", None) != 1:
+    _native = None
+
 __all__ = ["thin_common_grid"]
 
 
@@ -89,16 +96,23 @@ def thin_common_grid(x, ys, rtol: float = 1e-3, atol: float = 0.0,
     mandatory[[0, n - 1]] = True
     if keep is not None:
         mandatory[np.asarray(list(keep), dtype=int)] = True
+    nonzero = ys != 0
+    first = np.where(nonzero.any(axis=1), nonzero.argmax(axis=1), n)
+    del nonzero
+    order = np.argsort(first, kind="stable")
+    if _native is not None:
+        kept = np.empty(n, dtype=np.int64)
+        count = _native.thin(np.ascontiguousarray(x), np.ascontiguousarray(ys),
+                             np.ascontiguousarray(rtol), np.ascontiguousarray(atol[:, 0]),
+                             mandatory.view(np.uint8), order.astype(np.int64),
+                             first[order].astype(np.int64), np.empty(n, dtype=np.int64), kept)
+        return kept[:count].astype(int)
     nextMandatory = np.empty(n, dtype=int)
     upcoming = n - 1
     for k in range(n - 1, -1, -1):
         nextMandatory[k] = upcoming
         if mandatory[k]:
             upcoming = k
-    nonzero = ys != 0
-    first = np.where(nonzero.any(axis=1), nonzero.argmax(axis=1), n)
-    del nonzero
-    order = np.argsort(first, kind="stable")
     starts = first[order].tolist()
     kept = [0]
     i = 0
