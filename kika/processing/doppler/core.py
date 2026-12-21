@@ -886,9 +886,13 @@ def evaluate_broadened(prepared, energies, *, temperature, options=None):
         for kept, dropped, a in ((values, removed, v), (errors, removed_errors, err), (tails, removed_tails, tail)):
             kept.append(np.where(forced, 0., a)); dropped.append(np.where(forced, a, 0.))
         count += sum(panels); maxradius = max(maxradius, *radii)
-        for owner in dict.fromkeys(name for c in components for name in c):
+        by_owner = {}
+        for c in components:
+            for name, value in c.items():
+                by_owner.setdefault(name, []).append(value)
+        for owner, parts in by_owner.items():
             # cumsum adds left to right, so the total does not depend on the block size.
-            totals[owner] = float(np.cumsum([totals.get(owner, 0.), *(c[owner] for c in components if owner in c)])[-1])
+            totals[owner] = float(np.cumsum([totals.get(owner, 0.), *parts])[-1])
         del components
     values, errors, tails, removed, removed_errors, removed_tails = map(
         np.concatenate, (values, errors, tails, removed, removed_errors, removed_tails))
