@@ -27,7 +27,9 @@
   an evaluation splits a reaction into many partials (JENDL-5 Te-124 at 293.6 and 900 K, one
   process: three hours to about fifteen minutes); an evaluation whose time is in one or two resonant reactions gains
   little. The absolute floor of the broadened tables, 1e-12 b, is shared among the reactions, so a sum
-  of many tiny partials keeps it too.
+  of many tiny partials keeps it too. With that floor a tiny partial on a coarse source can need more
+  refinement passes, up to 66 in JENDL-5, so `DopplerOptions.max_iterations` defaults to 200 (it was 40);
+  a table that converged within 40 passes is unchanged.
 - The Doppler table is read from local polynomials. The broadened curve is smooth on the scale of the
   Doppler width, so where a table asks for many energies within a few widths, the kernel is evaluated
   at 12 of them and the polynomial through those is checked against the kernel at five more; it is

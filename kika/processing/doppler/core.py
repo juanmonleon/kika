@@ -202,7 +202,7 @@ class DopplerOptions:
         Most table nodes (nodes times reactions, counted over all regions), at
         least 2. Default 200000.
     max_iterations : int
-        Most refinement passes of the adaptive table. Default 40.
+        Most refinement passes of the adaptive table. Default 200.
     block_size : int
         Energies evaluated per batch. Default 2048. It sets speed and memory, not
         the values.
@@ -245,7 +245,7 @@ class DopplerOptions:
     table_share: float = .45
     serialization_share: float = .20
     max_points: int = 200000
-    max_iterations: int = 40
+    max_iterations: int = 200
     block_size: int = 2048
     max_work_bytes: int = 64 * 1024 * 1024
     max_panels: int = 200000
