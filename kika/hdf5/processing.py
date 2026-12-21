@@ -332,20 +332,20 @@ def _pieces(x, y):
     return m.Regions1d(function1ds=forms, axes=m.crossSectionAxes(), label=RECON_LABEL)
 
 
-def _dopplerSource(form, lo, top):
+def _dopplerSource(form, lo, top, flat=None):
     """``form`` on exactly ``[lo, top]``, zero-padded below its start, cut at steps.
 
     ``broaden_suite`` asks every leaf to cover one common domain; only the
     region below the broadening ceiling matters, so each leaf is cut at the
     shortest leaf's end (above the ceiling) and, if it starts late, padded with
-    zeros from ``lo`` -- what it is there.
+    zeros from ``lo`` -- what it is there. ``flat`` is ``_flatten(form)``, when known.
     """
-    x, y = _flatten(form)
+    flat = _flatten(form) if flat is None else flat
+    x, y = flat
     keep = x <= top
     x, y = x[keep], y[keep]
     if x[-1] < top:
-        x, y = np.append(x, top), np.append(y, algebra.evaluate(*_flatten(form), algebra.LINLIN, top,
-                                                                outside="hold"))
+        x, y = np.append(x, top), np.append(y, algebra.evaluate(*flat, algebra.LINLIN, top, outside="hold"))
     if x[0] > lo:
         if y[0] != 0.0:
             x, y = np.concatenate([[lo, x[0]], x]), np.concatenate([[0.0, 0.0], y])
@@ -455,16 +455,22 @@ THERMAL_REACH = 27.0
 """Doppler widths of 0 K source a chunk keeps on each side of its output domain."""
 
 
-def _window(form, a, b):
-    """``form`` restricted to ``a``..``b`` (end values read lin-lin)."""
-    x, y = _flatten(form)
-    keep = (x > a) & (x < b)
+def _window(x, y, evaluator, a, b):
+    """The table ``x``, ``y`` restricted to ``a``..``b`` (end values read lin-lin by ``evaluator``)."""
+    keep = slice(np.searchsorted(x, a, "right"), np.searchsorted(x, b, "left"))
     return _pieces(np.concatenate([[a], x[keep], [b]]),
-                   np.concatenate([[algebra.evaluate(x, y, algebra.LINLIN, a, outside="hold")], y[keep],
-                                   [algebra.evaluate(x, y, algebra.LINLIN, b, outside="hold")]]))
+                   np.concatenate([[evaluator(a, outside="hold")], y[keep], [evaluator(b, outside="hold")]]))
 
 
-def _reducedSuite(suite, entries, keys, lo, window=None):
+def _flattenedOnce(cache, form):
+    """``_flatten(form)``, kept in ``cache`` with the form, so that its id stays its own."""
+    key = ("flat", id(form))
+    if key not in cache:
+        cache[key] = (form, _flatten(form))
+    return cache[key][1]
+
+
+def _reducedSuite(suite, entries, keys, lo, window=None, sources=None):
     """The suite broaden_suite is given for the leaves ``keys``: those leaves alone,
     their 0 K forms cut and padded by ``_dopplerSource``, no sums.
 
@@ -475,15 +481,23 @@ def _reducedSuite(suite, entries, keys, lo, window=None):
     integrals, and spares broaden_suite the preparation and fingerprint of
     the whole tape for every chunk (U-235: 127 chunks of a 500 000-point source).
     The tail envelope is then the window's max |sigma|, a bound of everything
-    the kernel weighs.
+    the kernel weighs. ``sources``, a dict the caller keeps while it builds the
+    jobs of one plan, lets the chunks of a leaf cut its source once.
     """
-    top = min(float(_flatten(entries[k].crossSection[RECON_LABEL])[0][-1]) for k in keys)
+    cache = {} if sources is None else sources
+    top = min(float(_flattenedOnce(cache, entries[k].crossSection[RECON_LABEL])[0][-1]) for k in keys)
     def sourced(reaction):
         clone = copy.copy(reaction)
         clone.crossSection = copy.copy(reaction.crossSection)
-        form = _dopplerSource(reaction.crossSection[RECON_LABEL], lo, top)
-        if window is not None:
-            form = _window(form, *window)
+        zero = reaction.crossSection[RECON_LABEL]
+        if window is None:
+            form = _dopplerSource(zero, lo, top, _flattenedOnce(cache, zero))
+        else:
+            key = ("source", id(zero), lo, top)
+            if key not in cache:
+                x, y = _flatten(_dopplerSource(zero, lo, top, _flattenedOnce(cache, zero)))
+                cache[key] = (x, y, algebra.prepare_evaluator(x, y, algebra.LINLIN))
+            form = _window(*cache[key], *window)
         clone.crossSection.forms = {RECON_LABEL: form}
         return clone
     reduced = copy.copy(suite)
@@ -597,7 +611,9 @@ def _broadenAll(suite, temperatures, thnmax, options, workers, progress=None):
     options = options or dopplerOptions(None)
     options = replace(options, atol=options.atol / max(1, len({key for (key,), _ in tasks})))
     awr = _mass(suite, None).atomic_weight_ratio
-    top = {id(keys): min(float(_flatten(entries[k].crossSection[RECON_LABEL])[0][-1]) for k in keys)
+    sources = {}
+    top = {id(keys): min(float(_flattenedOnce(sources, entries[k].crossSection[RECON_LABEL])[0][-1])
+                         for k in keys)
            for keys, _ in tasks}
     jobs = []
     for t in temperatures:
@@ -610,7 +626,7 @@ def _broadenAll(suite, temperatures, thnmax, options, workers, progress=None):
                           min(top[id(keys)], (math.sqrt(b) + THERMAL_REACH * h) ** 2))
                 if window == (lo, top[id(keys)]):
                     window = None
-            jobs.append((_reducedSuite(suite, entries, keys, lo, window), lo, hi, t, options, domain))
+            jobs.append((_reducedSuite(suite, entries, keys, lo, window, sources), lo, hi, t, options, domain))
     workers = _poolWorkers(workers, len(jobs))
     n = len(tasks)
     done = [0] * len(temperatures)
