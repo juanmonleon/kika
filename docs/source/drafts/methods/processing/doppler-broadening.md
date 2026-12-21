@@ -313,7 +313,7 @@ $$ (eq-doppler-panel)
 
 with $\ell_j$ the Lagrange basis of the points. With
 $B=a\,[\mathrm{atol}+\mathrm{rtol}\min|\sigma_{T_1}|]$ the table allocation at the smallest of the 17
-values, $\delta=\max_m|\tilde\sigma(\hat x_m)-\sigma_{T_1}(\hat x_m^2)|$, and $\eta$ the kernel's own
+values (at $\sigma=0$, $B=a\,\mathrm{atol}$, when they change sign: the curve crosses zero between them), $\delta=\max_m|\tilde\sigma(\hat x_m)-\sigma_{T_1}(\hat x_m^2)|$, and $\eta$ the kernel's own
 error estimate, the panel is accepted if
 
 $$
