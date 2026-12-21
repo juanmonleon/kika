@@ -10,6 +10,7 @@ from hashlib import sha256
 import math
 import numbers
 from functools import cached_property
+from itertools import repeat
 
 import numpy as np
 from scipy.special import erfc
@@ -368,9 +369,9 @@ class PreparedDopplerCurve:
                            law[0], "lower", float(x[0])))
         object.__setattr__(self, "_lower_panels", sum(p[5] == "lower" for p in panels))
         for n, (x, y) in enumerate(result):
-            owner = f"region-{n}"
-            panels.extend((float(x[i]), float(x[i+1]), float(y[i]), float(y[i+1]),
-                           "linlin", owner, 0.) for i in range(len(x)-1))
+            owner, count, xs, ys = f"region-{n}", len(x) - 1, x.tolist(), y.tolist()
+            panels.extend(zip(xs[:-1], xs[1:], ys[:-1], ys[1:], repeat("linlin", count),
+                              repeat(owner, count), repeat(0., count)))
         x, y = result[-1]
         if self.support.upper == "constant":
             panels.append((float(x[-1]), math.inf, float(y[-1]), float(y[-1]), "constant", "upper", 0.))
