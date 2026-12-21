@@ -32,7 +32,8 @@
   Doppler width, so where a table asks for many energies within a few widths, the kernel is evaluated
   at 12 of them and the polynomial through those is checked against the kernel at five more; it is
   used if four times its largest difference there stays within a twentieth of the table's tolerance
-  allocation, and it declares that whole twentieth as uncertainty. Elsewhere, and where a polynomial is
+  allocation, and it declares that whole twentieth as uncertainty. A polynomial over values that change
+  sign takes the allocation at zero, since the curve crosses it between those values. Elsewhere, and where a polynomial is
   refused, the kernel is evaluated as before. The tolerance and the four checks of every interval
   stay, but the nodes and those checks read the polynomials: the comparison with the kernel is the one
   at the five energies. `verify_table()` still evaluates the kernel afresh. In 24 evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 at 293.6 and 900 K the

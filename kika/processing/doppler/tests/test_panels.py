@@ -61,6 +61,18 @@ def test_a_panel_declares_its_whole_share_however_well_it_fits():
     assert np.all(declared > 0.95 * P.SHARE * budget)
 
 
+def test_a_panel_over_a_zero_crossing_fits_the_budget_at_the_zero():
+    def evaluate(q):
+        return (1e-3 * (np.sqrt(q) - 3.0))[None], np.zeros((1, len(q)))
+    samples = _samples(evaluate, 4.0, 16.0)
+    q = np.sort(np.r_[np.linspace(2.5, 3.5, 40000) ** 2, 9.0])
+    samples.prepare(q)
+    values, declared = samples(q)
+    true = evaluate(q)[0]
+    assert samples.panel_points > 0
+    assert np.all(declared <= OPTIONS.table_share * (OPTIONS.atol + OPTIONS.rtol * np.abs(true)))
+
+
 def test_a_few_energies_are_left_to_the_kernel():
     evaluate = _kernel(_curve())
     samples = _samples(evaluate)

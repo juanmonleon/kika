@@ -73,7 +73,9 @@ class PanelSamples:
             scaled, root = values*u[:, None, :], u[:, None, NODES:]
             missed = np.abs(scaled[:, :, :NODES] @ basis.T/root-values[:, :, NODES:])
             carried = errors[:, :, :NODES]*u[:, None, :NODES] @ np.abs(basis.T)/root
-            available = self.options.table_share*(self.options.atol+self.options.rtol*np.min(np.abs(values), axis=2, keepdims=True))
+            crossing = np.min(values, axis=2, keepdims=True)*np.max(values, axis=2, keepdims=True) <= 0
+            lowest = np.where(crossing, 0., np.min(np.abs(values), axis=2, keepdims=True))
+            available = self.options.table_share*(self.options.atol+self.options.rtol*lowest)
             good = np.all(np.max(SAFETY*missed+carried, axis=2) <= SHARE*available[:, :, 0]+np.min(errors, axis=2), axis=1)
             room -= int(np.sum(good))
             built.append((left[good], right[good], scaled[good][:, :, :NODES], (errors*u[:, None, :])[good][:, :, :NODES],
