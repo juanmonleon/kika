@@ -148,8 +148,51 @@ static int dtos(double v, char code, int prec, char *buf, size_t size)
     return 0;
 }
 
+/* Clinger's fast path: a decimal of at most 2^53 in its digits and a power of ten
+   up to 22 is one correctly rounded IEEE product or quotient of two exact doubles,
+   the double PyOS_string_to_double reads. 1 when it applies. */
+static int fast_stod(const char *s, double *out)
+{
+    static const double ten[23] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
+                                   1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
+    int negative = *s == '-';
+    if (*s == '-' || *s == '+') s++;
+    unsigned long long digits = 0;
+    int any = 0, point = 0, decimals = 0;
+    for (;; s++) {
+        if (*s >= '0' && *s <= '9') {
+            if (digits > (1ULL << 53) / 10) return 0;
+            digits = digits * 10 + (unsigned)(*s - '0');
+            any = 1;
+            if (point) decimals++;
+        } else if (*s == '.' && !point) point = 1;
+        else break;
+    }
+    if (!any) return 0;
+    int exponent = 0;
+    if (*s == 'e' || *s == 'E') {
+        s++;
+        int minus = *s == '-';
+        if (*s == '-' || *s == '+') s++;
+        if (!(*s >= '0' && *s <= '9')) return 0;
+        for (; *s >= '0' && *s <= '9'; s++) {
+            if (exponent > 1000) return 0;
+            exponent = exponent * 10 + (*s - '0');
+        }
+        if (minus) exponent = -exponent;
+    }
+    if (*s != '\0' || digits > (1ULL << 53)) return 0;
+    int power = exponent - decimals;
+    if (power < -22 || power > 22) return 0;
+    double v = (double)digits;
+    v = power < 0 ? v / ten[-power] : v * ten[power];
+    *out = negative ? -v : v;
+    return 1;
+}
+
 static int stod(const char *s, double *out)
 {
+    if (fast_stod(s, out)) return 0;
     char *end = NULL;
     double v = PyOS_string_to_double(s, &end, NULL);
     if (v == -1.0 && PyErr_Occurred()) return -1;
@@ -248,6 +291,14 @@ static int format_one(double value, char *out)
                 double named;
                 if (stod(fixed, &named)) return -1;
                 while (places > 0) {
+                    /* One place fewer reads the same number only if the last digit is 0: no conversion needed. */
+                    size_t len = strlen(fixed);
+                    if (fixed[len - 1] != '0') break;
+                    if (places > 1) {
+                        fixed[len - 1] = '\0';
+                        places--;
+                        continue;
+                    }
                     if (dtos(value, 'f', places - 1, shorter, sizeof shorter)) return -1;
                     if (drop) without_leading_zero(shorter);
                     double v2;
