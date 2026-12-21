@@ -1149,7 +1149,7 @@ class SuiteReconstructionResult:
         report=(lambda f:progress(float(1-share+share*f))) if progress is not None else None
         limited={}
         for i,(segment,grid) in enumerate(zip(self._segments,grids)):
-            evaluators={};crossings={};tables={}
+            evaluators={};crossings={};tables={};zero=set()
             thresholds=sorted({t for g in getattr(segment.region,'groups',()) for t in group_thresholds(g)})
             for key,curves in checked.items():
                 curve=curves[i]
@@ -1159,6 +1159,9 @@ class SuiteReconstructionResult:
                 try:evaluators[key]=prepare_evaluator(curve.xs,curve.ys,2)
                 except ValueError as exc:raise ReconstructionConvergenceError('invalid serialized table') from exc
                 tables[key]=(np.asarray(curve.xs,dtype=float),np.asarray(curve.ys,dtype=float))
+                # +0 throughout reads +0 everywhere, and against a zero reference its ratio is 0.
+                if self.options.atol>0 and not np.any(tables[key][1]) and not np.signbit(tables[key][1]).any():
+                    zero.add(key)
                 steps=field_steps(tables[key][0])
                 if len(steps):
                     ys=tables[key][1];crossing=steps[ys[steps]*ys[steps+1]<0]
@@ -1172,6 +1175,9 @@ class SuiteReconstructionResult:
                 serialized={}
                 thermal=thermalFactor(points)
                 for key,evaluator in evaluators.items():
+                    if key in zero and not np.any(reference[key]):
+                        serialized[key]=np.zeros(len(points))
+                        continue
                     values=np.asarray(evaluator(points))
                     if values.shape!=points.shape or np.any(~np.isfinite(values)):
                         raise ReconstructionConvergenceError('invalid serialized values')
