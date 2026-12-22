@@ -91,6 +91,22 @@ so the sum has the step there and not a ramp. The sum is exact up to the lineari
 tolerance. Summing log-log tables point by point and reading the result lin-lin would be
 right at the nodes and wrong between them.
 
+**Products** (`multiply`). On a panel where both tables are lin-lin the product is a
+quadratic, and with $t$ the fraction of the panel its chord misses it by
+
+$$
+f g - \text{chord} = -\,\Delta f\,\Delta g\; t\,(1-t),
+\qquad \max \lvert f g - \text{chord} \rvert = \tfrac14 \lvert \Delta f\,\Delta g \rvert .
+$$ (eq-tabulated-functions-product)
+
+A panel is halved until that maximum is within $\varepsilon\,\lvert f g \rvert + a$ at its
+smaller end, where the relative error is largest, so the tolerance holds everywhere without
+sampling. A constant factor adds no point. Where both tables vanish at the same abscissa the
+product starts as a parabola, whose chord has an unbounded relative error at that end however
+fine the grid; the absolute tolerance $a$ decides how close to it the points go. A table with
+a log law is linearised first with a quarter of $\varepsilon$. The result covers the range
+the two tables share.
+
 **6. Gaussian fold.** On a lin-lin panel $y = p + q\,t$, and with
 $\alpha = (x_1 - x_0)/\sigma$, $\beta = (x_2 - x_0)/\sigma$,
 
@@ -188,6 +204,8 @@ integrals cut panels and cross steps (`::test_group_integrals_cut_panels_and_ign
 `::test_group_integrals_across_a_step`); `to_linlin` meets its tolerance and keeps every
 point (`::test_to_linlin_meets_its_tolerance_and_keeps_every_point`); a sum of log-log
 partials is right between the nodes (`::test_sum_of_loglog_partials_is_right_between_nodes`);
+a product of two tables is within its tolerance at 32 points inside every panel
+(`test_multiply.py::test_the_product_of_two_linlin_tables_is_within_its_tolerance_everywhere`);
 Legendre moments are exact on a lin-lin table with a step
 (`::test_legendre_moments_are_exact_on_a_linlin_table_with_a_step`); the fold of a flat
 table is the identity and of a quadratic matches its analytic second moment
@@ -213,7 +231,8 @@ of panels accepted unresolved.
 `kika/algebra/`: `laws.py` (the codes, (NBT, INT) translation, validation), `evaluate.py`
 ({eq}`eq-tabulated-functions-laws`, one-sided limits), `grid.py` (unions that keep steps),
 `integrate.py` ({eq}`eq-tabulated-functions-integrals`, groups, windows, Legendre moments),
-`refine.py` (refinement, `to_linlin`), `arithmetic.py` (sums), `thin.py`
+`refine.py` (refinement, `to_linlin`), `arithmetic.py` (sums, and products by
+{eq}`eq-tabulated-functions-product`), `thin.py`
 ({eq}`eq-tabulated-functions-thin`), `fold.py`
 ({eq}`eq-tabulated-functions-fold`), `compare.py` (differences of tables), `prepared.py`
 (validated read-only snapshots for repeated evaluation).

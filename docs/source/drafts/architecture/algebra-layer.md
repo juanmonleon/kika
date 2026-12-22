@@ -41,7 +41,7 @@ submodules:
 | `grid` | Unions of grids that keep steps; finding and splitting at discontinuities. |
 | `integrate` | Closed-form integrals under each law; group and interval averages (weight 1 or $1/x$); averages in logarithmic windows; Legendre moments. |
 | `refine` | Adaptive refinement, and the lin-lin form of any table to a stated tolerance (`to_linlin`). |
-| `arithmetic` | Sums of tables, exact between the nodes and at every step; tables read on one common grid. |
+| `arithmetic` | Sums of tables and products of two, right between the nodes and at every step; tables read on one common grid. |
 | `fold` | Gaussian folds of a tabulated function, in closed form. |
 | `compare` | Differences of two tables, and of a table against its own window or group averages. |
 | `thin` | Thinning several tables that share one grid to a stated tolerance, keeping a subset of the points. |

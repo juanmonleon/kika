@@ -49,7 +49,7 @@ Submodules: ``laws`` (law codes and their ENDF ``(NBT, INT)`` spelling),
 ``evaluate`` (values, one-sided limits and the lin-lin chord), ``grid`` (unions of grids,
 discontinuities, regions, flat runs and continuing pieces), ``integrate`` (closed-form integrals, group
 integrals, 1/x weight, group integrals of a product of two tables, the three-point Gauss rule), ``refine`` (the adaptive refinement engine and
-:func:`to_linlin`), ``arithmetic`` (sums, and tables read on one common
+:func:`to_linlin`), ``arithmetic`` (sums and products, and tables read on one common
 grid to compare them), ``fold`` (Gaussian folds), ``chebyshev`` (polynomials
 through Chebyshev points), ``compare``
 (differences of two tables, of a table against its own window or group
@@ -71,7 +71,7 @@ from .integrate import (GAUSS3_FRACTIONS, GAUSS3_WEIGHTS, cumulative_integral, g
 from .chebyshev import chebyshev_basis, chebyshev_points
 from .fold import box_gaussian_fold_nodes, fold_tabulated, gaussian_fold_nodes
 from .refine import RefinementError, RefineResult, drive, refine, refine_steps, to_linlin
-from .arithmetic import add, on_common_grid
+from .arithmetic import add, multiply, on_common_grid
 from .prepared import prepare_evaluator
 from .thin import thin_common_grid
 from .compare import (difference, interpolate_to_grid, mixed_error_ratio, read_pair,
@@ -90,7 +90,7 @@ __all__ = [
     "chebyshev_basis", "chebyshev_points",
     "box_gaussian_fold_nodes", "fold_tabulated", "gaussian_fold_nodes",
     "RefinementError", "RefineResult", "drive", "refine", "refine_steps", "to_linlin",
-    "add", "on_common_grid", "prepare_evaluator",
+    "add", "multiply", "on_common_grid", "prepare_evaluator",
     "difference", "interpolate_to_grid", "mixed_error_ratio", "read_pair", "steps_difference", "window_difference",
     "thin_common_grid",
     "LinearUpdate", "linear_update",
