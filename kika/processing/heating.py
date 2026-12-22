@@ -438,6 +438,9 @@ class HeatingResult:
     photonEnergy : dict
         ``mt -> array`` of photon energy per reaction in eV, including photons
         declared on redundant sums, which are in ``kermaLocal``.
+    photonCross : dict
+        ``mt -> array`` in b: the cross section of each sum, or reaction without one of its
+        own, on which the evaluation states photons.
     kinematicUpper : dict
         ``mt -> array`` in eV: HEATR's diagnostic upper energy per collision.
         Empty unless ``kinematic=True`` was asked, and absent for MTs whose recoil
@@ -478,6 +481,8 @@ class HeatingResult:
     perReaction: Dict[int, tuple] = field(default_factory=dict)
     #: Photon energy per reaction, including photons declared on redundant sums.
     photonEnergy: Dict[int, np.ndarray] = field(default_factory=dict)
+    #: Cross section (b) of each sum, or reaction without one, that states photons.
+    photonCross: Dict[int, np.ndarray] = field(default_factory=dict)
 
     #: HEATR diagnostic upper energy per collision; absent for unresolved recoils.
     kinematicUpper: Dict[int, np.ndarray] = field(default_factory=dict)
@@ -514,8 +519,7 @@ class HeatingResult:
         ----------
         sigma
             Mapping from MT to the cross section in barn on ``grid`` (finite, not
-            negative, same shape). It must hold every MT of ``perReaction`` and of
-            ``photonEnergy``.
+            negative, same shape). It must hold every MT of ``perReaction``.
         requested
             Response identifiers, integers without repeats: 301, 303 (non-elastic),
             304 (inelastic, MT 51 to 91), 318 (fission), 401 (capture, MT 102 to 120
@@ -563,6 +567,9 @@ class HeatingResult:
             raise ValueError(f"unsupported partial responses: {sorted(unknown)}")
         cross = {}
         for mt in set(self.perReaction) | set(self.photonEnergy):
+            if mt in self.photonCross:
+                cross[mt] = self.photonCross[mt]
+                continue
             if mt not in sigma:
                 raise ValueError(f"missing cross section for MT{mt}")
             values = np.asarray(sigma[mt], dtype=float)
@@ -4131,5 +4138,6 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             report.warn(note)
     return HeatingResult(grid=grid, kerma=kerma, kermaLocal=local, damage=damage, notes=notes,
                          perReaction=perReaction, photonEnergy=photonEnergy, kinematicUpper=kinematicUpper,
+                         photonCross={mt: crossOf[mt] for mt in lumps},
                          displacements=displacements, displacementsPerReaction=displacementsPerReaction,
                          defect=defect, ways=ways, photonless=photonless, ed=ed or None)

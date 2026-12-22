@@ -219,3 +219,7 @@ def test_a_level_that_breaks_up_leaves_its_energy_in_the_fragments(photons):
     np.testing.assert_allclose(result.kermaLocal, fragments, rtol=1e-9)
     np.testing.assert_allclose(result.kerma, fragments - (.5 * line if photons else 0.), rtol=1e-9)
     assert result.photonless == ()
+    partials = result.partialsOf({60: np.ones(2)}, (301, 901, 442))
+    np.testing.assert_allclose(partials[301], result.kerma, rtol=1e-12)
+    np.testing.assert_allclose(partials[901], result.kermaLocal, rtol=1e-12)
+    np.testing.assert_allclose(partials[442], .5 * line if photons else 0., rtol=1e-12)
