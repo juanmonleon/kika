@@ -21,12 +21,17 @@ Source: https://github.com/njoy/NJOY2016 (versions 2016.78 to 2016.80)
 The files below are modified software: translations into C or Python, with
 changes. They are not the version of NJOY2016 available from LANL.
 
-- kika/processing/_thermal_native.c: THERMR (calcem, sigl, sig and terpq in
-  thermr.f90), sigfig (util.f90) and ACER's thermal-table thinning (acesix in
-  aceth.f90), translated into C. It adds a closed-form free-gas integration that
-  is not NJOY's, and it continues where THERMR stops with an error.
-- kika/processing/thermal.py: THERMR's incident-energy grid, free-gas beta
-  grid and cut of ln S at -225 (thermr.f90).
+- kika/processing/_thermal_native.c: THERMR (calcem, sigl, sig, terpq and the
+  rounding of tpend in thermr.f90), sigfig (util.f90), terp1 and a11 (endf.f90)
+  and ACER's thermal-table thinning (acesix in aceth.f90), translated into C. It
+  adds a closed-form free-gas integration that is not NJOY's, it continues where
+  THERMR stops with an error, and it decides a missing S by the bound of kika's
+  own where THERMR takes the short-collision-time law.
+- kika/processing/thermal.py: THERMR's incident-energy grid, free-gas beta grid
+  and cut of ln S at -225, copied; the inputs calcem prepares from MF7 (ln S,
+  the bound cross sections, the effective temperatures and the diffusion
+  constant; thermr.f90) and ACER's last incident energy (acesix in aceth.f90),
+  adapted to kika's model.
 - kika/tsl/ace_writer.py: THERMR's equiprobable cosines for incoherent elastic
   scattering (the iel branch of thermr.f90).
 - kika/processing/resonances/probability_tables.py: PURR's probability-band
@@ -99,6 +104,9 @@ Source: https://github.com/LLNL/fudge (versions 6.10 to 6.14)
 - kika/endf/model_adapter/derive/reactions.py: the interpolation-region rule of
   brownies/legacy/toENDF6/reactionData/crossSection.py (Regions1d.toENDF6Data).
 
+- kika/endf/model_adapter/thermal_scattering.py: the MF7 read of
+  brownies/legacy/converting/ENDFToGNDS/ENDF_ITYPE_2.py (readMF7), adapted.
+
 The rest of kika's ENDF-6 and GNDS code is kika's own. Where it reproduces a
 conversion convention of FUDGE, so that the two produce the same file, the module
 says so and cites the FUDGE file.
@@ -169,6 +177,11 @@ Source: https://github.com/openmc-dev/openmc (version 0.16.0)
   photon.py and __init__.py, copied.
 - kika/hdf5/ace_thermal.py: the thermal ACE reader of openmc/data/thermal.py
   (ThermalScattering.from_ace), translated.
+- kika/hdf5/thermal_processing.py: the order of work of openmc/data/thermal.py
+  (ThermalScattering.from_njoy) and its reading of the elastic part of an
+  evaluation, adapted.
+- kika/processing/thermal.py: the point at zero outgoing energy and the order of
+  the cosines of openmc/data/thermal.py (ThermalScattering.from_ace), adapted.
 - kika/hdf5/fission_energy.py: the fission energy release processing of
   openmc/data/fission_energy.py (from_endf) and openmc/data/function.py
   (sum_functions), translated.
