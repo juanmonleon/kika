@@ -36,6 +36,7 @@ import contextvars
 import copy
 import math
 import os
+import re
 from dataclasses import dataclass, field, replace
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -1546,6 +1547,7 @@ def _products(reaction, channel, mt, awr, zaTarget, options, report, pops=None, 
             if new is not None:
                 channel.products.products.append(new)
                 explicitPhotons = True
+    _primaryPhotonBound(channel, mt, awr, report)
     if not explicitPhotons:
         for photon in _cascadePhotons(pops, reaction, awr, targetLevel):
             channel.products.products.append(photon)
@@ -1673,6 +1675,26 @@ def _cascadePhotons(pops, reaction, awr, targetLevel=0):
     return out
 
 
+def _primaryPhotonBound(channel, mt, awr, report):
+    """Say how far the primary lines of ``channel`` are from relativistic kinematics."""
+    from kika.processing.tabulation.two_body import primaryPhotonError
+
+    worst = None
+    for product in channel.products.products:
+        form = product.distribution.forms.get(MONTE_CARLO_LABEL)
+        energy = getattr(form, "energy", None)
+        if getattr(energy, "primaryFlag", 0) != 2:
+            continue
+        incident = form.angular.outerDomainValues
+        found = primaryPhotonError(energy.energy, awr, np.linspace(incident[0], incident[-1], 65))
+        worst = found if worst is None else max(worst, found)
+    if worst is not None:
+        error, E, doppler = worst
+        report.approximated(f"MT{mt}: primary photons are written as lines that move by A/(A+1) of the incident "
+                            f"energy; their mean laboratory energy is off by up to {error:.1e} at {E:.3g} eV, "
+                            f"and the lines leave out a Doppler half width of {doppler:.1%} there")
+
+
 def _statedMassRatio(product, record, pops):
     """The product's mass in neutron masses: its MF6 subsection's AWP, else the particle's in PoPs."""
     from kika.endf.model_adapter.light_masses import ratioFromAtomic
@@ -1683,7 +1705,20 @@ def _statedMassRatio(product, record, pops):
     return ratioFromAtomic(_zaOf(product.pid), mass.convertedTo("amu").value) if mass is not None else None
 
 
-def _productContext(product, reaction, mt, awr, zaTarget, options, report, qi=None, pops=None):
+def _twoBodyPartner(product, reaction):
+    """``(pid, evaluated form)`` of the product a recoil's distribution points at, or ``None``."""
+    form = _evaluated(product.distribution)
+    if not getattr(form, "isRecoil", False):
+        return None
+    found = re.search(r"product\[@label='([^']+)'\]", form.recoilHref)
+    for other in reaction.outputChannel.products:
+        if found and other.label == found.group(1):
+            return other.pid, _evaluated(other.distribution)
+    return None
+
+
+def _productContext(product, reaction, mt, awr, zaTarget, options, report, qi=None, pops=None,
+                    flags=None):
     """The TabulationContext :func:`_tabulatedProduct` tabulates a product with."""
     from kika.processing.tabulation import TabulationContext
 
@@ -1697,7 +1732,10 @@ def _productContext(product, reaction, mt, awr, zaTarget, options, report, qi=No
                              zaEmitted=_zaOf(product.pid) if product.pid != "photon" else 0,
                              discrete=discrete, options=options, report=report,
                              awp=_statedMassRatio(product, record, pops)
-                             if product.pid not in ("n", "photon") else None)
+                             if product.pid not in ("n", "photon") else None,
+                             partner=_twoBodyPartner(product, reaction),
+                             bindingEnergy=product.pid == "photon"
+                             and _photonFile(reaction, record, product, flags) in (12, 13))
 
 
 #: The products' tabulations started on the processing's pool: key -> (form, future).
@@ -1776,7 +1814,7 @@ def _startPrefetch(work, leaves, awr, zaTarget, options, particles, workers, omi
             if form is None or isinstance(form, m.Isotropic2d):
                 continue
             context = _productContext(product, reaction, leaf.mt, awr, zaTarget, options, None,
-                                      qi=reactionQI(reaction, work), pops=work.PoPs)
+                                      qi=reactionQI(reaction, work), pops=work.PoPs, flags=flags)
             jobs.append((form, context))
     heavy = [] if "kerma" in omit and "damage" in omit else \
         H._heavyJobs(work, work, {leaf.mt for leaf in leaves}, awr, zaTarget)
@@ -1798,7 +1836,8 @@ def _tabulatedProduct(product, reaction, mt, awr, zaTarget, options, report, del
 
     form = _evaluated(product.distribution)
     record = _mf6Record(reaction, product)
-    context = _productContext(product, reaction, mt, awr, zaTarget, options, report, qi=qi, pops=pops)
+    context = _productContext(product, reaction, mt, awr, zaTarget, options, report, qi=qi, pops=pops,
+                              flags=flags)
     from kika.processing.tabulation.distribution import LIGHT_PARTICLE_AWP, isLevelMT
 
     light = product.pid in LIGHT_PARTICLE_AWP and isLevelMT(mt)

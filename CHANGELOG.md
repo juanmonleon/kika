@@ -29,6 +29,8 @@
   written so. The ACE and HDF5 tables took that energy away from it instead.
 - The energy of light charged particles from discrete levels now uses the particle mass the
   evaluation states. It moves by a few parts in ten thousand at most.
+- Primary capture photons of MF12 (LP=2) are now written without the recoil energy of the residual
+  nucleus, 6.9 keV in H-2 and about 1 keV in Cl-35.
 
 ### Added
 
@@ -48,6 +50,8 @@
 - `write_dosimetry_ace` no longer fails on evaluations whose File 8 takes a yield from File 6
   (LMF=6), which is most of JEFF-4.0 and JENDL-5. Those radionuclides are now in the table.
 - Dosimetry tables take a radionuclide in a level above the 98th. The writer refused the whole table.
+- ACE tables now carry the light products of two-body reactions that were left out: the triton and
+  alpha of Li-6(n,t), the triton of He-3(n,p), and the deuteron and alpha of capture in H-1 and He-3.
 - The Python 3.13 and 3.14 wheels no longer carry compiled files for older Python versions.
 - The processing report no longer blames an evaluation for a mismatch between a total and its parts
   next to a threshold when the mismatch came from kika's own check.

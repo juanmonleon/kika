@@ -68,7 +68,8 @@ maps to:
 | evaluated | Monte Carlo |
 |---|---|
 | `angularTwoBody`, elastic (MT 2) | `angularTwoBody` of $\mu$ tables |
-| `angularTwoBody`, a discrete level (MT 51-90, 600-648, 650-698, 700-748, 750-798, 800-848, 875-890) with a Q value | `uncorrelated`: $\mu$ tables and a level energy law |
+| `angularTwoBody`, a discrete level (MT 51-90, 600-648, 650-698, 700-748, 750-798, 800-848, 875-890) or MT 103-107, with a Q value | `uncorrelated`: $\mu$ tables and a level energy law |
+| `angularTwoBody`, the light residual of another product (a recoil link) | `uncorrelated`: the partner's $\mu$ mirrored, and a level energy law; after a capture, $E'$ tables |
 | `angularTwoBody`, a photon with a Q value (two-body capture) | `uncorrelated`: $\mu$ tables and a primary photon line |
 | `uncorrelated` | `uncorrelated` of $\mu$ and $E'$ tables, or the law kept; a sum of weighted spectra becomes a mixture |
 | `KalbachMann` | `KalbachMann` with $f$ as tables and $r$, $a$ on $f$'s grid |
@@ -169,8 +170,8 @@ $r_\text{tol} = a_\text{tol} = 10^{-3}$.
   the law's support the spectrum is a histogram concentrated at $E' = 0$, on
   $[0, \max(10^{-9}E, 10^{-11}\text{ eV})]$.
 - **Photon lines**: a discrete photon of energy $E_\gamma$ (ACE law 2, LP=0) and a primary
-  photon of binding energy $E_\gamma$ (LP=2, which needs the target's mass ratio $A$; the
-  emitted energy is then $E_\gamma + E\,A/(A+1)$).
+  photon (LP=2, which needs the target's mass ratio $A$; the emitted energy is then
+  $E_0 + E\,A/(A+1)$, with $E_0$ from {eq}`eq-tabulation-primary`).
 - **N-body phase space** and level energies are kept as laws.
 - **A sum of weighted spectra** (ENDF NK > 1) becomes a mixture: one `uncorrelated` term
   per spectrum, each with the same angular tables and its own weight $p_k(E)$.
@@ -200,9 +201,37 @@ $$ (eq-tabulation-level-charged)
 $m_b$ is the mass the evaluation states: the AWP of the product's MF 6 subsection, or the
 particle's mass in the model when there is no such subsection.
 
-The two-body photon of radiative capture (MF 6 LAW=2 for a photon, H-1 capture) is a
-primary photon with binding energy $E_\gamma = Q - Q^2/(2(A+1)m_nc^2)$, $m_nc^2$ the
-neutron rest energy.
+When the residual is itself a light particle (the triton of He-3(n,p), the alpha particle of
+Li-6(n,t)), the evaluation gives it as the recoil of its partner (MF 6 LAW=4). It leaves
+at $-\mu$, so its table is the partner's with the cosine reversed, and its energy is
+{eq}`eq-tabulation-level-charged` with its own mass.
+
+A **primary photon** is written as a line with the constant
+
+$$
+E_0 = B - \frac{B^2}{2(A+1)\,m_nc^2},
+$$ (eq-tabulation-primary)
+
+where $B$ is the binding energy released (EG of MF 12 with LP=2, or the Q value for a
+two-body photon) and $m_nc^2$ the neutron rest energy: the photon's energy is what the
+recoil of the residual leaves. An energy stated for the photon itself (the AWP field of
+MF 6 LAW=2) is kept as it is. A line has one constant and one slope, so it is exact at low
+incident energy and approximate above; the report gives its largest error and the Doppler
+half width that a line leaves out.
+
+The **light residual of a capture** (the deuteron of H-1, the alpha particle of He-3)
+receives in the centre of mass
+
+$$
+T = \sqrt{k^2 + M_r^2} - M_r, \qquad k = \frac{s - M_r^2}{2\sqrt s}, \qquad
+s = (A+1)^2 m_n^2 + 2 A m_n E,
+$$ (eq-tabulation-capture-residual)
+
+with $c = 1$, $M_r$ the residual's mass and $k$ the photon's momentum. $T$ is quadratic in the photon's
+energy (1.3 keV for the deuteron at thermal energy), so no level law describes it. It is
+written as one energy per incident energy, at the incident energies that keep a straight
+line within $10^{-3}$ of {eq}`eq-tabulation-capture-residual` (39 for H-1 and 14 for He-3
+in ENDF/B-VIII.1).
 
 ### Kalbach-Mann
 
@@ -346,8 +375,20 @@ the clipped table is lin-lin between the refined nodes of the signed function.
   one fixed set of masses the energy moves by $2.7\times10^{-4}$ at most in nine light and
   medium evaluations (the alpha particles of Be-7 in JENDL-5).
 
+- **The recoil is taken from a primary photon.** ENDF-6 (File 12, LP=2) defines the photon's
+  energy with that recoil subtracted; NJOY 2016.78 and FRENDY 20241030 write EG as it is.
+  At zero incident energy the difference is 6.9 keV for H-2 and 1.1 keV for Cl-35.
+- **The residual of a capture gets a table.** NJOY 2016.78 and FRENDY 20241030 give it the
+  level law, which hands the residual its mass share of the Q value: 2.22 MeV for the
+  deuteron of H-1 at thermal energy, where it has 1.3 keV.
+
 ## Limits and failure modes
 
+- A primary photon and the residual of a capture are not exact at high energy. At 20 MeV the
+  photon's mean laboratory energy is off by $2.6\times10^{-3}$ (He-3) and at 150 MeV by
+  $1.7\times10^{-2}$ (H-2). The residual's is off by $2.4\times10^{-3}$ (H-1) and
+  $1.9\times10^{-3}$ (He-3) at 20 MeV, because transport codes go to the laboratory without
+  relativity.
 - `ValueError` when a table would need more than `maxPoints` nodes (the moment control
   and the joint refinement of `energyAngular` included), when the moment control does
   not converge in 30 rounds or the joint refinement in 40, when a density integrates to
@@ -360,9 +401,9 @@ the clipped table is lin-lin between the refined nodes of the signed function.
   `XYs2d`, `regions2d` or isotropic; an energy form outside the list above; a
   distribution kind outside the table above).
 - `NotImplementedError` for Kalbach's systematics with a projectile other than a neutron.
-- `None` (no Monte Carlo form) for a recoil product, an `unspecified` or branching
-  distribution, and a two-body product that is neither elastic, nor a discrete level with
-  a Q value, nor a photon with a Q value. The OpenMC writer then leaves the product out
+- `None` (no Monte Carlo form) for a heavy recoil product, an `unspecified` or branching
+  distribution, and a two-body product that is neither elastic, nor a discrete level or
+  MT 103-107 with a Q value, nor a photon with a Q value. The OpenMC writer then leaves the product out
   and says so in the report.
 - Negative densities are counted and reported only for `angularTwoBody` and
   `uncorrelated` forms. In Kalbach-Mann and correlated forms they are clipped (or refused)
@@ -414,6 +455,11 @@ In `kika/processing/tabulation/tests/test_tabulation.py`:
 - `test_a_level_shares_the_energy_with_the_stated_mass_of_the_particle`:
   {eq}`eq-tabulation-level-charged` against momentum conservation, with a stated mass and
   without one.
+- `test_two_body.py`: the capture photon and residual against conservation of
+  four-momentum, the mirrored cosine for a series, a lin-lin table and a histogram, the
+  two bodies of a level sharing the available energy, and the products of Li-6.
+- The light products of H-1, He-3 and Li-6 (ENDF/B-VIII.1) in a written ACE table: law 33
+  has the constants of the table published with the library to its seven digits.
 - `test_kalbach_slope_is_of_order_one_and_grows_with_the_emitted_energy`: the systematic
   slope is finite and increases with the emitted energy (no comparison with OpenMC).
 - `test_kalbach_mann_gets_a_slope_on_f_grid`: $a$ is computed on $f$'s outgoing grid.
@@ -461,7 +507,9 @@ tabulated, has no distribution, or has a multiplicity that is not a function is 
 - `kika.processing.tabulation.correlated`: Kalbach-Mann, `energyAngular` and its joint
   refinement, `angularEnergy`.
 - `kika.processing.tabulation.distribution`: the dispatch on the evaluated form, the
-  level and two-body photon kinematics.
+  level kinematics.
+- `kika.processing.tabulation.two_body`: the primary photon, the residual of a capture and
+  the mirrored cosine.
 - `kika.hdf5.processing` (step 4 of {py:func}`kika.hdf5.processing.processSuite`) calls the
   dispatch for every neutron and photon product, with the number of discrete lines from
   the MF 6 record; a missing distribution of MT 2, or of a neutron from MT 51-90, is

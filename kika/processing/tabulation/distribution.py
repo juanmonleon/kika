@@ -7,7 +7,9 @@ evaluated                              Monte Carlo (label ``MonteCarlo``)
 =====================================  =========================================
 angularTwoBody, elastic                angularTwoBody of mu tables
 angularTwoBody, a level (MT 51-90,     uncorrelated: mu tables and
-600-848, 875-890) for a neutron        :class:`LevelEnergy`
+600-848, 875-890) or MT 103-107        :class:`LevelEnergy`
+angularTwoBody, a light recoil         the same with the partner's mu mirrored;
+                                       after a capture, tables in E'
 uncorrelated                           uncorrelated of tables (or kept laws);
                                        a ``weightedFunctionals`` energy becomes
                                        a :class:`DistributionMixture`
@@ -18,7 +20,7 @@ energyAngular / angularEnergy          energyAngularMC
 The level kinematics are two-body ones, ``threshold = -(A+1)/A Q`` with the sign
 of ``Q`` and ``massRatio = (A/(A+1))**2`` for a neutron, ``A`` the target's
 atomic weight ratio. A product kika does not tabulate (``unspecified``, a
-recoil link, a branching) is reported and left without a Monte Carlo form.
+heavy recoil, a branching) is reported and left without a Monte Carlo form.
 """
 from __future__ import annotations
 
@@ -30,7 +32,7 @@ from .correlated import (tabulateAngularEnergy, tabulateEnergyAngular, tabulateK
                          tabulatePhotonKalbachMann)
 from .energy import tabulateEnergy
 from .tables import TabulationOptions
-from kika._constants import NEUTRON_MASS_MEV
+from .two_body import captureResidual, captureResidualError, lessRecoil, mirrored
 
 __all__ = ["TabulationContext", "tabulateDistribution", "isLevelMT", "levelEnergy",
            "MONTE_CARLO_LABEL"]
@@ -130,6 +132,12 @@ class TabulationContext:
     awp : float or None
         Mass ratio of the product to the neutron, as the evaluation states it.
         None takes kika's own for a light charged particle.
+    partner : tuple or None
+        ``(pid, evaluated form)`` of the other body, for a recoil. Without it a
+        recoil gets no Monte Carlo form.
+    bindingEnergy : bool
+        A primary photon's stated value is the binding energy (MF12, LP=2), from
+        which the recoil is still to be taken; otherwise it is the photon's energy.
     """
 
     awr: float
@@ -144,6 +152,13 @@ class TabulationContext:
     #: "n" or "photon": a photon's Kalbach-Mann is ENDF-6 Eq. 6.5-6.6
     projectile: str = "n"
     awp: Optional[float] = None
+    partner: Optional[tuple] = None
+    bindingEnergy: bool = False
+
+    @property
+    def massRatio(self) -> float:
+        """The product's mass in neutron masses, for a neutron or a light charged particle."""
+        return 1.0 if self.pid == "n" else self.awp or LIGHT_PARTICLE_AWP.get(self.pid, 1.0)
 
 
 def _say(context, message):
@@ -156,11 +171,35 @@ def _uncorrelated(angular, energy, frame, context):
     tabAngular, clipped = tabulateAngular(angular, context.options)
     tabEnergy, clippedE = tabulateEnergy(energy, context.options, awr=context.awr,
                                          discrete=context.discrete)
+    if context.bindingEnergy and isinstance(energy, m.PrimaryGamma):
+        tabEnergy.energy = lessRecoil(energy.value, context.awr)
     if clipped or clippedE:
         _say(context, f"MT{context.mt} {context.pid}: {clipped + clippedE} tables had negative "
                       f"densities set to zero before normalising")
     return m.Uncorrelated(angular=tabAngular, energy=tabEnergy, label=MONTE_CARLO_LABEL,
                           productFrame=frame)
+
+
+def _recoil(context):
+    """The light residual of a two-body reaction, from the other body's distribution."""
+    m = _m()
+    pid, form = context.partner
+    angular, _ = tabulateAngular(mirrored(form.angular), context.options)
+    if isinstance(angular, m.Isotropic2d):
+        angular, _ = tabulateAngular(_isotropicXYs2d(), context.options)
+    if pid == "photon":
+        stated = getattr(getattr(form, "energy", None), "value", None)
+        photon = lessRecoil(context.Q, context.awr) if stated is None else float(stated)
+        incident = angular.outerDomainValues
+        energy = captureResidual(photon, context.awr, incident[0], incident[-1])
+        error = captureResidualError(photon, context.awr, context.massRatio, incident[-1])
+        _say(context, f"MT{context.mt} {context.pid}: the residual of the capture is written as an energy in the "
+                      f"centre of mass; its mean laboratory energy is off by up to {error:.1e} "
+                      f"at {incident[-1]:.3g} eV")
+    else:
+        energy = levelEnergy(context.Q, context.awr, context.massRatio)
+    return m.Uncorrelated(angular=angular, energy=energy, label=MONTE_CARLO_LABEL,
+                          productFrame=m.Frame.centerOfMass)
 
 
 def tabulateDistribution(form, context: TabulationContext):
@@ -177,9 +216,9 @@ def tabulateDistribution(form, context: TabulationContext):
     Returns
     -------
     object or None
-        The form labelled ``"MonteCarlo"``. None for a recoil, an unspecified or
-        branching product, a two-body product that is neither elastic, a level
-        reaction nor a photon with Q and awr known.
+        The form labelled ``"MonteCarlo"``. None for a heavy recoil, an unspecified or
+        branching product, a two-body product that is neither elastic, a level or
+        a MT 103-107 reaction, nor a photon with Q and awr known.
 
     Raises
     ------
@@ -190,7 +229,8 @@ def tabulateDistribution(form, context: TabulationContext):
     options = context.options
     if isinstance(form, m.AngularTwoBody):
         if form.isRecoil:
-            return None
+            known = context.partner is not None and context.pid in LIGHT_PARTICLE_AWP and context.Q is not None
+            return _recoil(context) if known else None
         tabAngular, clipped = tabulateAngular(form.angular, options)
         if clipped:
             _say(context, f"MT{context.mt} {context.pid}: {clipped} angular tables had negative "
@@ -200,8 +240,8 @@ def tabulateDistribution(form, context: TabulationContext):
                 tabAngular, _ = tabulateAngular(_isotropicXYs2d(), options)
             return m.AngularTwoBody(angular=tabAngular, productFrame=form.productFrame,
                                     label=MONTE_CARLO_LABEL)
-        if isLevelMT(context.mt) and context.Q is not None:
-            awp = 1.0 if context.pid == "n" else context.awp or LIGHT_PARTICLE_AWP.get(context.pid, 1.0)
+        if (isLevelMT(context.mt) or 103 <= context.mt <= 107) and context.Q is not None:
+            awp = context.massRatio
             if isinstance(tabAngular, m.Isotropic2d) and awp != 1.0:
                 tabAngular, _ = tabulateAngular(_isotropicXYs2d(), options)
             return m.Uncorrelated(angular=tabAngular, energy=levelEnergy(context.Q, context.awr, awp),
@@ -212,10 +252,9 @@ def tabulateDistribution(form, context: TabulationContext):
             # photon, which is what ACER's table holds (2 223 300 eV at thermal).
             if isinstance(tabAngular, m.Isotropic2d):
                 tabAngular, _ = tabulateAngular(_isotropicXYs2d(), options)
-            q = float(context.Q)
-            binding = q - q * q / (2.0 * (float(context.awr) + 1.0) * NEUTRON_MASS_MEV * 1.0e6)
             return m.Uncorrelated(angular=tabAngular,
-                                  energy=m.DiscretePhotonEnergy(primaryFlag=2, energy=binding,
+                                  energy=m.DiscretePhotonEnergy(primaryFlag=2,
+                                                                energy=lessRecoil(context.Q, context.awr),
                                                                 atomicWeightRatio=float(context.awr)),
                                   label=MONTE_CARLO_LABEL, productFrame=m.Frame.lab)
         return None
