@@ -114,7 +114,9 @@ when $|\lambda_\text{min}|/\lambda_\text{max} < 10^{-2}$, and by Higham's neares
 projection (keeping the diagonal) above; a block that carries a sum rule is always
 clipped, because a congruence destroys $\Sigma\mathbf{1} = 0$. The plan is written to the
 run directory. A caller may hand in an edited plan, or `conditioningPlan=False` to draw
-every block exactly as stated.
+every block exactly as stated. In log space a relative covariance of $-1$ or below is
+refused in all three cases, since $\ln(1+\Sigma)$ does not exist there and no pair of
+positive factors of mean 1 has such a covariance.
 
 **5. Draw.** Each block $M$ ($n \times n$: $\Sigma^{\ln}$ of
 {eq}`eq-perturbation-pipeline-logcov` in log space, $\Sigma$ otherwise) is decomposed by
@@ -225,8 +227,8 @@ deviation.)
   indefinite is drawn in its non-negative part, and its negative directions count as null
   in the diagnostics.
 - **Log space by default** for relative covariances: a cross-section is a positive
-  magnitude and a log-normal factor cannot be negative. **Linear per quantity when the
-  quantity is signed**: a Legendre coefficient near zero has an uncertainty that
+  magnitude and a log-normal factor cannot be negative. MF 33 and MF 31 accept no other
+  space. **Linear is for signed quantities**: a Legendre coefficient near zero has an uncertainty that
   straddles zero, which a log-normal cannot represent.
 - **MF 35 is drawn as absolute deltas, linearly**, whatever `space` says: its covariance
   is absolute and its rows sum to zero, and a linear draw preserves that sum, so every

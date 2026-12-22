@@ -185,15 +185,16 @@ def test_a_lump_is_stated_through_its_members():
 
 
 #: What each tape needs beyond the app's defaults, and what it must show.
-#: Log space's ln(1 + C) does not exist for C <= -1, and both tapes state such
-#: terms (LB=5): U-235's MT102 -1.056 at 955 eV, O-16's MT2 down to -84.7. O-16's
+#: No positive factors have a covariance C <= -1, and two tapes state such terms
+#: (LB=5): U-235's MT102 -1.056 at 955 eV, which is left out, and O-16's MT2 down
+#: to -84.7. O-16's
 #: reactions on one pooled grid are a 68922-row matrix (35 GiB) under
 #: grouping="mf"; "stated" is at most 1584.
 B81_TAPES = {
-    "u235_b81_tape": ({"space": "linear"}, {851, 852}),
+    "u235_b81_tape": ({"without": 102}, {851, 852}),
     "u238_b81_tape": ({}, {851, 852}),
     "pu239_b81_tape": ({}, {1, 2}),
-    "o16_b81_tape": ({"space": "linear", "grouping": "stated"}, {2}),
+    "o16_b81_tape": ({"grouping": "stated"}, {2}),
 }
 
 
@@ -212,7 +213,12 @@ def test_endf_b81_mf33_passes_the_pre_flight(tape, request):
     """The four tapes roadmap item 9 names, with the options ``B81_TAPES`` gives."""
     options, drawn = B81_TAPES[tape]
     path = request.getfixturevalue(tape)
-    run = model_perturbation.perturbFromModel(str(path), {33: None}, 1, seed=1,
+    wanted = None
+    if "without" in options:
+        stated = read_endf(str(path), mf_numbers=[33]).get_file(33).sections
+        wanted = sorted(set(stated) - {options["without"]})
+        options = {k: v for k, v in options.items() if k != "without"}
+    run = model_perturbation.perturbFromModel(str(path), {33: wanted}, 1, seed=1,
                                               dryRun=True, onMissing="skip",
                                               **options)
     components = {c.mt for c in run.samples[0]["set"].components()}
