@@ -13,7 +13,7 @@ from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 
-from .heating import (_GL4, _LIGHT_PARTICLES, _UNIT_YIELD, _analyticSpectrumMoment,
+from .heating import (_GL4, _KEPT, _LIGHT_PARTICLES, _UNIT_YIELD, _analyticSpectrumMoment,
                       _isFlat, _levelParticle, _massRatio, _tabulateHeavy)
 from .kinematics import Boost, NEUTRON_REST_ENERGY
 
@@ -39,6 +39,16 @@ class Moments:
     def mixed(self, weight, other):
         return Moments(self.energy + weight * other.energy, self.square + weight * other.square,
                        self.forward + weight * other.forward, other.cm)
+
+
+def _once(name, form, make):
+    """``make()``, kept with what :func:`heatingOf` needs again on another grid or temperature."""
+    kept = _KEPT.get()
+    if kept is None:
+        return make()
+    if (name, id(form)) not in kept:
+        kept[name, id(form)] = make(), form  # the form too: the key has its id
+    return kept[name, id(form)][0]
 
 
 def _regions(form):
@@ -126,65 +136,86 @@ class _Rule:
                          fixed[2] + np.sqrt(x * (x + 2.0 * mass)) @ (self.w * self.mu)])
 
 
-def _tabulated(regions, cosines, grid, mass):
-    """The three moments on ``grid`` of a distribution given by tables, with each region's own law."""
-    out = np.zeros((3, len(grid)))
-    start = 0
-    for number, (tables, flat, unitBase) in enumerate(regions):
-        energies = np.array([float(t.outerDomainValue) for t in tables])
-        rules = [_Rule(t, c) for t, c in zip(tables, cosines[start:start + len(tables)])]
-        start += len(tables)
-        first, last = number == 0, number == len(regions) - 1
-        inside = ((grid >= energies[0]) | first) & ((grid < energies[-1]) | last)
-        if not np.any(inside):
-            continue
-        query = np.clip(grid[inside], energies[0], energies[-1])
-        nodal = np.array([r.moments(mass)[:, 0] for r in rules]).T
-        j = np.clip(np.searchsorted(energies, query, side="right") - 1, 0, max(len(energies) - 2, 0))
-        if len(energies) == 1 or flat:
-            out[:, inside] = nodal[:, np.clip(np.searchsorted(energies, query, side="right") - 1, 0, len(energies) - 1)]
-            continue
-        span = energies[j + 1] - energies[j]
-        fraction = np.divide(query - energies[j], span, out=np.ones(len(query)), where=span > 0)
-        value = (1.0 - fraction) * nodal[:, j] + fraction * nodal[:, j + 1]
-        if unitBase:
-            for i in np.unique(j):
-                a, b = rules[i], rules[i + 1]
-                if a.width <= 0.0 or b.width <= 0.0:
-                    continue
-                at = j == i
-                value[:, at] = _unitBase(a, b, fraction[at], mass)
-        out[:, inside] = value
-    return out
+class _Tables:
+    """A distribution given by tables, each region with its own law, and what its moments need again on another grid."""
+
+    def __init__(self, regions, cosines):
+        self.regions, self.known = [], {}
+        start = 0
+        for tables, flat, unitBase in regions:
+            rules = [_Rule(t, c) for t, c in zip(tables, cosines[start:start + len(tables)])]
+            self.regions.append((np.array([float(t.outerDomainValue) for t in tables]), rules, flat, unitBase))
+            start += len(tables)
+
+    def moments(self, grid, mass):
+        """``(⟨T⟩, ⟨T²⟩, ⟨p_z⟩)`` on ``grid``."""
+        out = np.zeros((3, len(grid)))
+        for number, (energies, rules, flat, unitBase) in enumerate(self.regions):
+            first, last = number == 0, number == len(self.regions) - 1
+            inside = ((grid >= energies[0]) | first) & ((grid < energies[-1]) | last)
+            if not np.any(inside):
+                continue
+            query = np.clip(grid[inside], energies[0], energies[-1])
+            nodal = self._known((number, mass), lambda: np.array([r.moments(mass)[:, 0] for r in rules]).T)
+            j = np.clip(np.searchsorted(energies, query, side="right") - 1, 0, max(len(energies) - 2, 0))
+            if len(energies) == 1 or flat:
+                out[:, inside] = nodal[:, np.clip(np.searchsorted(energies, query, side="right") - 1, 0, len(energies) - 1)]
+                continue
+            span = energies[j + 1] - energies[j]
+            fraction = np.divide(query - energies[j], span, out=np.ones(len(query)), where=span > 0)
+            value = (1.0 - fraction) * nodal[:, j] + fraction * nodal[:, j + 1]
+            if unitBase:
+                order = np.argsort(j, kind="stable")
+                for at in np.split(order, np.flatnonzero(np.diff(j[order])) + 1):
+                    i = int(j[at[0]])
+                    if rules[i].width > 0.0 and rules[i + 1].width > 0.0:
+                        value[:, at] = self._unitBase(number, i, fraction[at], mass)
+            out[:, inside] = value
+        return out
+
+    def _known(self, key, make):
+        if key not in self.known:
+            self.known[key] = make()
+        return self.known[key]
+
+    def _unitBase(self, number, i, fraction, mass):
+        """The moments of the unit-base mixture of tables ``i`` and ``i + 1`` at each ``fraction`` of the interval."""
+        a, b = self.regions[number][1][i:i + 2]
+
+        def exact(f):
+            low, width = (1.0 - f) * a.low + f * b.low, (1.0 - f) * a.width + f * b.width
+            return (1.0 - f) * a.moments(mass, low, width) + f * b.moments(mass, low, width)
+
+        if len(fraction) <= len(_CHEBYSHEV):
+            return self._known((number, i, mass, fraction.tobytes()), lambda: exact(fraction))
+
+        # Smooth in the fraction: interpolated from its Chebyshev points, after taking out √width.
+        def scale(f):
+            return np.sqrt((1.0 - f) * a.width + f * b.width)
+
+        def coefficients():
+            values = exact(_CHEBYSHEV)
+            values[2] = values[2] / scale(_CHEBYSHEV)
+            return np.linalg.solve(np.polynomial.chebyshev.chebvander(2.0 * _CHEBYSHEV - 1.0, len(_CHEBYSHEV) - 1), values.T)
+
+        out = (np.polynomial.chebyshev.chebvander(2.0 * fraction - 1.0, len(_CHEBYSHEV) - 1)
+               @ self._known((number, i, mass), coefficients)).T
+        out[2] *= scale(fraction)
+        return out
 
 
-def _unitBase(a, b, fraction, mass):
-    """The moments of the unit-base mixture of two tables at each ``fraction`` of the interval."""
-    def exact(f):
-        low, width = (1.0 - f) * a.low + f * b.low, (1.0 - f) * a.width + f * b.width
-        return (1.0 - f) * a.moments(mass, low, width) + f * b.moments(mass, low, width)
-
-    if len(fraction) <= len(_CHEBYSHEV):
-        return exact(fraction)
-    # Smooth in the fraction: interpolated from its Chebyshev points, after taking out √width.
-    scale = lambda f: np.sqrt((1.0 - f) * a.width + f * b.width)                        # noqa: E731
-    values = exact(_CHEBYSHEV)
-    values[2] = values[2] / scale(_CHEBYSHEV)
-    basis = np.polynomial.chebyshev.chebvander(2.0 * _CHEBYSHEV - 1.0, len(_CHEBYSHEV) - 1)
-    out = (np.polynomial.chebyshev.chebvander(2.0 * fraction - 1.0, len(_CHEBYSHEV) - 1)
-           @ np.linalg.solve(basis, values.T)).T
-    out[2] *= scale(fraction)
-    return out
+def _cosineMeans(angular):
+    """``[(incident energies, mean cosines, flat), ...]`` of each region of an angular distribution."""
+    return [(np.array([float(t.outerDomainValue) for t in tables]), np.array([_meanCosine(t) for t in tables]), flat)
+            for tables, flat, _ in _regions(angular)]
 
 
 def _cosineOnGrid(angular, grid):
     if angular is None or type(angular).__name__ == "Isotropic2d":
         return np.zeros(len(grid))
     out = np.zeros(len(grid))
-    regions = _regions(angular)
-    for number, (tables, flat, _) in enumerate(regions):
-        energies = np.array([float(t.outerDomainValue) for t in tables])
-        means = np.array([_meanCosine(t) for t in tables])
+    regions = _once("mean cosines", angular, lambda: _cosineMeans(angular))
+    for number, (energies, means, flat) in enumerate(regions):
         inside = ((grid >= energies[0]) | (number == 0)) & ((grid < energies[-1]) | (number == len(regions) - 1))
         if flat or len(energies) == 1:
             out[inside] = means[np.clip(np.searchsorted(energies, grid[inside], side="right") - 1, 0, len(means) - 1)]
@@ -212,14 +243,14 @@ def momentsOf(form, boost: Boost, mass: float, Q: float) -> Moments:
         T, p = boost.twoBody(Q, mass)
         return Moments(T, T * T, p * _cosineOnGrid(form.angular, grid), True)
     if isinstance(form, m.KalbachMann):
-        regions = _regions(form.f)
-        rs, slopes = m.toEndfTab2(form.r)[0], m.toEndfTab2(form.a)[0]
-        cosines = [_kalbachCosine(r, a) for r, a in zip(rs, slopes)]
-        return Moments(*_tabulated(regions, cosines, grid, mass), cm)
+        tables = _once("tables", form, lambda: _Tables(_regions(form.f), [
+            _kalbachCosine(r, a) for r, a in zip(m.toEndfTab2(form.r)[0], m.toEndfTab2(form.a)[0])]))
+        return Moments(*tables.moments(grid, mass), cm)
     if isinstance(form, m.EnergyAngularMC):
-        means = [np.array([_meanCosine(u) for u in surface.function1ds])
-                 for surface in form.energyAngular.function2ds]
-        return Moments(*_tabulated(_regions(form.energy), [_linearCosine(v) for v in means], grid, mass), cm)
+        tables = _once("tables", form, lambda: _Tables(_regions(form.energy), [
+            _linearCosine(np.array([_meanCosine(u) for u in surface.function1ds]))
+            for surface in form.energyAngular.function2ds]))
+        return Moments(*tables.moments(grid, mass), cm)
     if not isinstance(form, m.Uncorrelated) or energy is None:
         raise ValueError(f"no moments of a {type(form).__name__}")
     if isinstance(energy, m.DiscretePhotonEnergy):
@@ -239,9 +270,13 @@ def momentsOf(form, boost: Boost, mass: float, Q: float) -> Moments:
             forward = cosine * np.sqrt(2.0 * mass) * (_analyticSpectrumMoment(energy, grid, 0.5)
                                                       + _analyticSpectrumMoment(energy, grid, 1.5) / (4.0 * mass))
         return Moments(T, square, forward, cm)
-    regions = _regions(energy)
-    T, square, p = _tabulated(regions, [_unitCosine] * sum(len(g[0]) for g in regions), grid, mass)
+    tables = _once("tables", form, lambda: _spectrumTables(_regions(energy)))
+    T, square, p = tables.moments(grid, mass)
     return Moments(T, square, p * _cosineOnGrid(form.angular, grid), cm)
+
+
+def _spectrumTables(regions):
+    return _Tables(regions, [_unitCosine] * sum(len(tables) for tables, _, _ in regions))
 
 
 def _unitCosine(i, fraction):

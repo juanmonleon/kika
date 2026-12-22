@@ -1063,7 +1063,7 @@ def _unitBaseCMMean(form, grid, k):
             if not np.array_equal(table.xs,rr.xs) or not np.array_equal(table.xs,aa.xs):
                 raise ValueError("Kalbach parameter outgoing grids differ")
             parameters.append((np.asarray(rr.ys),np.asarray(aa.ys)))
-        gauss.update({n:np.polynomial.legendre.leggauss(n) for n in (8,16,32)})
+        gauss.update({n:_gaussRule(n) for n in (8,16,32)})
         mus=None
     else:
         angular=list(form.energyAngular.function2ds)
@@ -1671,9 +1671,18 @@ _ORDERS_TWO_BODY = (8, 16, 32, 64)
 _ORDERS_EMISSION = (8, 16, 32, 64, 128)
 
 
+@functools.lru_cache(maxsize=None)
+def _gaussRule(order):
+    rule = np.polynomial.legendre.leggauss(order)
+    for values in rule:
+        values.flags.writeable = False
+    return rule
+
+
+@functools.lru_cache(maxsize=None)
 def _gaussConcatenated(orders):
     """The Gauss-Legendre nodes and weights of ``orders``, one order after the other."""
-    rules = [np.polynomial.legendre.leggauss(n) for n in orders]
+    rules = [_gaussRule(n) for n in orders]
     return (np.ascontiguousarray(np.concatenate([r[0] for r in rules])),
             np.ascontiguousarray(np.concatenate([r[1] for r in rules])))
 
@@ -1828,7 +1837,7 @@ def _twoBodyDamage(form,grid,A,Q,Z,ed,elastic):
  angular=getattr(form,'angular',None);isotropic=angular is None or type(angular).__name__=='Isotropic2d'
  if isotropic:energies=np.array([grid[0]]);tables=None;flat=False
  else:energies,tables,flat=_tables(angular)
- gauss={n:np.polynomial.legendre.leggauss(n) for n in (8,16,32,64)}
+ gauss={n:_gaussRule(n) for n in (8,16,32,64)}
  data=[]
  for t in tables or []:
   x=np.asarray(t.xs);p=np.asarray(t.pdf if hasattr(t,'pdf') else t.ys);hist=_isFlat(t)
@@ -1906,7 +1915,7 @@ def _twoBodyDamageJoint(form,grid,A,Q,Z,ed,elastic,models):
  angular=getattr(form,'angular',None);isotropic=angular is None or type(angular).__name__=='Isotropic2d'
  if isotropic:energies=np.array([grid[0]]);tables=None;flat=False
  else:energies,tables,flat=_tables(angular)
- gauss={n:np.polynomial.legendre.leggauss(n) for n in (8,16,32,64)}
+ gauss={n:_gaussRule(n) for n in (8,16,32,64)}
  data=[]
  for t in tables or []:
   x=np.asarray(t.xs);p=np.asarray(t.pdf if hasattr(t,'pdf') else t.ys);hist=_isFlat(t)
@@ -2072,7 +2081,7 @@ def _tabulatedEmissionDamage(spectrum,grid,A,Z,ed,*,particle=None):
         norm=float(np.sum(np.diff(x)*(p[:-1] if hist else (p[:-1]+p[1:])/2)))
         if not width>0 or not norm>0:raise ValueError('tabulated recoil spectrum requires positive width and mass')
         prepared.append((x,p/norm,hist,width))
-    gauss={n:np.polynomial.legendre.leggauss(n) for n in (8,16,32,64,128)}
+    gauss={n:_gaussRule(n) for n in (8,16,32,64,128)}
     lab=particle is not None and not cm
     @lru_cache(maxsize=30000)
     def at(E):
@@ -2147,7 +2156,7 @@ def _tabulatedEmissionDamageJoint(spectrum,grid,A,Z,ed,particle,models):
         norm=float(np.sum(np.diff(x)*(p[:-1] if hist else (p[:-1]+p[1:])/2)))
         if not width>0 or not norm>0:raise ValueError('tabulated recoil spectrum requires positive width and mass')
         prepared.append((x,p/norm,hist,width))
-    gauss={n:np.polynomial.legendre.leggauss(n) for n in (8,16,32,64,128)}
+    gauss={n:_gaussRule(n) for n in (8,16,32,64,128)}
     lab=particle is not None and not cm
     @lru_cache(maxsize=30000)
     def at(E):
@@ -2213,7 +2222,7 @@ def _analyticEmissionDamage(spectrum, grid, A, Z, ed):
         values = _analyticEmissionDamageJoint(spectrum, grid, A, Z, ed, models)
         _jointKeep(key, models, values)
         return values[:, 0]
-    gauss = {n: np.polynomial.legendre.leggauss(n) for n in (16, 32, 64, 128)}
+    gauss = {n: _gaussRule(n) for n in (16, 32, 64, 128)}
     kink = _recoilKink(Z, A, Z, A); edge = _recoilThreshold(ed, Z, A, Z, A); scale = _damageScale(ed)
     rt7, rt5 = _relTol(1e-7), _relTol(1e-5)
     @lru_cache(maxsize=30000)
@@ -2291,7 +2300,7 @@ def _analyticEmissionDamageJoint(spectrum, grid, A, Z, ed, models):
     scales = np.array([1. if ed > 0 else 1e-5] + [0.8 / (2. * m_.ed) for m_ in models] + [1.] * (2 - len(models)))
     rel7 = np.array([1e-7] + [max(1e-7, DISPLACEMENT_RTOL)] * 2)
     rel5 = np.array([1e-5] + [max(1e-5, DISPLACEMENT_RTOL)] * 2)
-    gauss = {n: np.polynomial.legendre.leggauss(n) for n in (16, 32, 64, 128)}
+    gauss = {n: _gaussRule(n) for n in (16, 32, 64, 128)}
     zero = np.zeros(3)
 
     @lru_cache(maxsize=30000)
@@ -2885,7 +2894,7 @@ def _particleDamage(form, grid, k, zp, ap, Z, A, ed):
 
 
 #: The angular rule of an isotropic emission: Gauss-Legendre on [-1, 1], weights summing to 1.
-_ISOTROPIC_MU = (np.polynomial.legendre.leggauss(16)[0], np.polynomial.legendre.leggauss(16)[1] / 2.0)
+_ISOTROPIC_MU = (_gaussRule(16)[0], _gaussRule(16)[1] / 2.0)
 
 
 def _ruleOf(table, split=1):
@@ -3005,7 +3014,7 @@ def _recoilDamage(form, grid, k, zr, ar, Z, A, ed):
         energies, tables, flat = _tables(form.f)
         rs = list(m.toEndfTab2(form.r)[0])
         As = list(m.toEndfTab2(form.a)[0])
-        mu, wmu = np.polynomial.legendre.leggauss(32)
+        mu, wmu = _gaussRule(32)
 
         def valueAt(job):
             E, t, r, a = job
@@ -3139,7 +3148,7 @@ def _emissionRule(form, i, E, cache=None):
     if isinstance(form, m.KalbachMann):
         _, tables, _ = _tables(form.f)
         r, a = list(m.toEndfTab2(form.r)[0])[i], list(m.toEndfTab2(form.a)[0])[i]
-        mu, wmu = np.polynomial.legendre.leggauss(32)
+        mu, wmu = _gaussRule(32)
         e, w = _ruleOf(tables[i], 2)
         rr = np.interp(e, r.xs, r.ys)[:, None]
         aa = np.interp(e, a.xs, a.ys)[:, None]
@@ -3595,7 +3604,7 @@ def _gasNodes(xs, sigma, factor):
     x, weight, weighted = (np.empty(first[-1]) for _ in range(3))
     for k, (_, order) in enumerate(_GAS_RULES):
         panel = np.flatnonzero((rule == k) & (width > 0))
-        t, w = np.polynomial.legendre.leggauss(order)
+        t, w = _gaussRule(order)
         half = 0.5 * width[panel, None]
         at = xs[panel, None] + half * (1.0 + t)
         f = (at * at - xs[panel, None] ** 2) / (xs[panel + 1, None] ** 2 - xs[panel, None] ** 2)
@@ -3618,7 +3627,7 @@ def _gasElasticHeat(grid, xs, sigma, factor, A, kT):
         return _gasElasticHeatNumpy(grid, xs, sigma, factor, A, kT)
     widest, order = _GAS_RULES[-1]
     vectors = [np.ascontiguousarray(v, dtype=float) for v in (
-        xs, sigma, factor, *_gasNodes(xs, sigma, factor), *np.polynomial.legendre.leggauss(order))]
+        xs, sigma, factor, *_gasNodes(xs, sigma, factor), *_gaussRule(order))]
     pieces = np.array_split(np.ascontiguousarray(grid, dtype=float), max(1, 4 * _energyThreads.get()))
 
     def heat(piece):
@@ -3650,7 +3659,7 @@ def _gasElasticHeatNumpy(grid, xs, sigma, factor, A, kT):
         for width, order in _GAS_RULES:
             use = (step > floor) & (step <= width * (1 + 1e-12))
             floor = width * (1 + 1e-12)
-            nodes, weights = np.polynomial.legendre.leggauss(order)
+            nodes, weights = _gaussRule(order)
             half = 0.5 * step[use, None]
             x = start[use, None] + half * (1.0 + nodes)
             s, f = (np.interp(x * x, xs * xs, v) for v in (sigma, factor))

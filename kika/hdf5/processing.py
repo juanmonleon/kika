@@ -658,12 +658,13 @@ def processSuite(*args, **kwargs):
     # on (kika.processing.heating._PREFETCH) and closes it whatever happens.
     from kika.processing.heating import _PREFETCH
 
-    token = _PREFETCH.set(None)
+    token, taken = _PREFETCH.set(None), _KEPT_TABULATIONS.set((kwargs.get("kept"), set()))
     try:
         return _processSuite(*args, **kwargs)
     finally:
         pool = _PREFETCH.get()
         _PREFETCH.reset(token)
+        _KEPT_TABULATIONS.reset(taken)
         if pool is not None:
             pool.shutdown(wait=True, cancel_futures=True)
 
@@ -676,7 +677,8 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
                  workers: Optional[int] = None, label: Optional[str] = None,
                  urrTables: Optional[Dict[float, object]] = None,
                  broadened: Optional[Dict[float, tuple]] = None,
-                 particles: Sequence[str] = ("n", "photon")):
+                 particles: Sequence[str] = ("n", "photon"),
+                 kept: Optional[dict] = None):
     """The processed suite of an evaluation, ready for the OpenMC encoder.
 
     The input is not modified and nothing is written to disk; the stages are those
@@ -761,6 +763,10 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
         Products tabulated for Monte Carlo; default neutrons and photons, as an
         OpenMC file holds them. ``ACE_PARTICLES`` lists the seven an ACE table
         carries (adding the light charged particles).
+    kept
+        A dict given to every call on the same ``suite`` object, empty at first: the
+        distributions one call tabulates, and what its heating integrates, are taken by
+        the next. The results are the same without it.
 
     Returns
     -------
@@ -1002,10 +1008,10 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
                 from kika.algebra import thin_common_grid
                 from kika.processing.tolerances import SOURCE_SHARE, thermalFactor
 
-                kept = thin_common_grid(x, y[None, :],
+                left = thin_common_grid(x, y[None, :],
                                         rtol=(1.0 - SOURCE_SHARE) * float(thinning) / thermalFactor(x),
                                         atol=1.0e-10 * float(np.max(np.abs(y))))
-                x, y = x[kept], y[kept]
+                x, y = x[left], y[left]
             cs[RECON_LABEL] = m.XYs1d(xs=x, ys=y, axes=m.crossSectionAxes(), label=RECON_LABEL)
         channel = channelOf(reaction)
         _products(reaction, channel, mt, awr, zaTarget, tabOptions, report, work.PoPs, flags=photonFlags,
@@ -1153,7 +1159,7 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
     wanted = [p for p in ("kerma", "damage") if p not in omit]
     if wanted:
         _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, ed, report,
-                       heatingPartials=heatingPartials, qa=qa, qbar=qbar, workers=workers, thnmax=thnmax)
+                       heatingPartials=heatingPartials, qa=qa, qbar=qbar, workers=workers, thnmax=thnmax, kept=kept)
     for piece in omit:
         report.lost(f"{piece} was not written: omitted on request")
     # Photons the ENDF reader kept verbatim (no cross section to hang from:
@@ -1161,9 +1167,9 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
     # not in the file either; the official file has them on a redundant MT3.
     from kika.endf.model_adapter.photons import PHOTONS_VERBATIM_KEY
 
-    kept = (getattr(getattr(work, "provenance", None), "headerFields", None) or {}).get(PHOTONS_VERBATIM_KEY) or {}
-    for mt in sorted({int(key.split("/")[1]) for key in kept}):
-        files = "/".join(sorted(key.split("/")[0] for key in kept if int(key.split("/")[1]) == mt))
+    verbatim = (getattr(getattr(work, "provenance", None), "headerFields", None) or {}).get(PHOTONS_VERBATIM_KEY) or {}
+    for mt in sorted({int(key.split("/")[1]) for key in verbatim}):
+        files = "/".join(sorted(key.split("/")[0] for key in verbatim if int(key.split("/")[1]) == mt))
         report.lost(f"MT{mt}: the photons of MF{files} were kept verbatim by the ENDF reader "
                     f"(no MF3 cross section to hang from) and are not written")
     out.report = report
@@ -1683,6 +1689,9 @@ def _productContext(product, reaction, mt, awr, zaTarget, options, report, qi=No
 #: The products' tabulations started on the processing's pool: key -> (form, future).
 _PRODUCT_TABULATIONS = contextvars.ContextVar("kika_product_tabulations", default=None)
 
+#: The ``kept`` of the call in hand and the keys it has taken from it.
+_KEPT_TABULATIONS = contextvars.ContextVar("kika_kept_tabulations", default=(None, frozenset()))
+
 
 def _tabulationKey(form, context):
     discrete = context.discrete
@@ -1715,17 +1724,24 @@ def _tabulate(form, context):
     from kika.processing.tabulation import tabulateDistribution
 
     store = _PRODUCT_TABULATIONS.get()
-    if store is not None:
-        entry = store.pop(_tabulationKey(form, context), None)
-        if entry is not None and entry[0] is form:
-            tabulated, messages, error = entry[1].result()
-            if context.report is not None:
-                for message in messages:
-                    context.report.approximated(message)
-            if error is not None:
-                raise error
-            return tabulated
-    return tabulateDistribution(form, context)
+    kept, taken = _KEPT_TABULATIONS.get()
+    key = _tabulationKey(form, context)
+    entry = store.pop(key, None) if store is not None else None
+    result = entry[1].result() if entry is not None and entry[0] is form else None
+    if kept is not None and key not in taken:
+        taken.add(key)
+        if ("tabulated", key) not in kept:
+            kept["tabulated", key] = result or _tabulationJob((form, context)), form  # the form too: the key has its id
+        result = kept["tabulated", key][0]
+    if result is None:
+        return tabulateDistribution(form, context)
+    tabulated, messages, error = result
+    if context.report is not None:
+        for message in messages:
+            context.report.approximated(message)
+    if error is not None:
+        raise error
+    return tabulated
 
 
 def _startPrefetch(work, leaves, awr, zaTarget, options, particles, workers, omit):
@@ -1764,8 +1780,10 @@ def _startPrefetch(work, leaves, awr, zaTarget, options, particles, workers, omi
         return
     pool = ProcessPoolExecutor(max_workers=count)
     H._PREFETCH.set(pool)
-    store = {}
+    store, kept = {}, _KEPT_TABULATIONS.get()[0] or {}
     for form, context in jobs:
+        if ("tabulated", _tabulationKey(form, context)) in kept:
+            continue
         store.setdefault(_tabulationKey(form, context), (form, pool.submit(_tabulationJob, (form, context))))
     _PRODUCT_TABULATIONS.set(store)
     H._prefetchHeavy(heavy, count)
@@ -1785,7 +1803,10 @@ def _tabulatedProduct(product, reaction, mt, awr, zaTarget, options, report, del
     if form is None or isinstance(form, m.Isotropic2d):
         if mt == 2 or (product.pid == "n" and 51 <= mt <= 90) or light:
             # Isotropic in the centre of mass where the evaluation gives no MF4.
+            kept = _KEPT_TABULATIONS.get()[0]
             form = m.AngularTwoBody(angular=m.Isotropic2d(), productFrame=m.Frame.centerOfMass)
+            if kept is not None:
+                form = kept.setdefault("isotropic", form)
         else:
             report.lost(f"MT{mt} {product.label}: no distribution; product not written")
             return None
@@ -2273,7 +2294,7 @@ def _moveTo(grid, label, out):
 
 
 def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, ed, report,
-                   heatingPartials=(), qa=None, qbar=None, workers=None, thnmax=None):
+                   heatingPartials=(), qa=None, qbar=None, workers=None, thnmax=None, kept=None):
     """MT301, MT901 and MT444 by :func:`kika.processing.heating.heatingOf`, plus fission.
 
     The fission part is the kinetic energy of the fragments (EFR of MF1/458) in 301 and
@@ -2291,7 +2312,7 @@ def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, e
 
     release = fissionRelease(out)
     responses = {mt: m.CrossSection() for mt in dict.fromkeys((301, 901, 444, *heatingPartials))}
-    notes, kept = None, {}
+    notes, kept = None, {} if kept is None else kept
     for temperature, (T, kT) in zip(temperatures, styleKT.items()):
         grid = grids[T]
         label = heatedLabel(T)

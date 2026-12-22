@@ -1,4 +1,6 @@
 """Energy bookkeeping across exclusive fission channels and output temperatures."""
+import pickle
+from pathlib import Path
 from types import SimpleNamespace as NS
 import numpy as np
 import pytest
@@ -6,6 +8,8 @@ from kika.nuclear_data import model as m
 from kika.processing import heating as H
 from kika.hdf5.processing import RECON_LABEL,_attachHeating,_moveTo,processSuite
 from kika.hdf5.names import heatedLabel
+
+TAPE=Path(__file__).resolve().parents[2]/'endf/tests/data/micro_fe56_structural.endf'
 
 
 def polynomial(value):
@@ -77,6 +81,23 @@ def test_an_energy_added_for_the_heat_leaves_every_cross_section_as_it_was():
     assert (elastic.xs.tolist(),elastic.ys.tolist())==([1.,1.5,2.,3.,4.,8.],[9.,8.,7.,6.,5.,3.])
     assert (level.xs.tolist(),level.ys.tolist())==([4.,8.],[0.,6.])
     assert (gas.xs.tolist(),gas.ys.tolist())==([2.,3.,4.,8.],[0.,.5,1.,2.])
+
+
+def test_what_two_processings_of_a_suite_share_changes_neither():
+    from kika.endf.model_adapter import decodeReactionSuite
+    from kika.endf.read_endf import read_endf
+    from kika.hdf5.processing import _reconstructed
+
+    work=_reconstructed(decodeReactionSuite(read_endf(str(TAPE)))[0],None,m.ConversionReport())
+    def content(out):
+        return [(r.ENDF_MT,label,form.xs.tobytes(),form.ys.tobytes()) for r in [*out.reactions,*out.productions]
+                for label,form in sorted(r.crossSection.forms.items())],[
+                pickle.dumps(p.distribution) for r in out.reactions for p in r.outputChannel.products]
+    alone,kept=content(processSuite(work,workers=1)),{}
+    processSuite(work,workers=1,omit=('kerma','damage'),kept=kept)
+    tabulated=set(kept)
+    assert content(processSuite(work,workers=1,kept=kept))==alone
+    assert tabulated and {key for key in kept if key[0]=='tabulated'}<=tabulated
 
 
 @pytest.mark.parametrize('ids',[[302,302],[True],[302.0]])

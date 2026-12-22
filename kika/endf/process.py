@@ -533,13 +533,14 @@ class EndfProcessing:
         self._heating = {}               # {T: {301: (E, h), 444: (E, d)}}, 0.0 for 0 K
         self._displacements = {}         # {T: {"nrt": (E, n), "arc-dpa": (E, n)}}
         self._processed = None           # (suite, report): every temperature tabulated for Monte Carlo
+        self._decoded = None             # (the tape decoded whole, what its processings share), until _processed is made
         self._tapeOnly = {}              # what the decoded tape keeps only for the way back, by output
 
     def __getstate__(self):
         # The processed suite is a cache of write_ace/write_hdf5, rebuilt on demand:
         # it does not travel with the result.
         state = dict(self.__dict__)
-        state["_processed"] = None
+        state["_processed"] = state["_decoded"] = None
         return state
 
     def _written(self, fmt, t0, path, error=None, summary="", **details):
@@ -919,6 +920,12 @@ class EndfProcessing:
             raise ProcessingOutputError(category, str(error)) from error
         return work
 
+    def _shared_suite(self, progress=None, category="hdf5-failed"):
+        """``(suite, kept)``: :meth:`_full_suite`, read once for the heating and the outputs, and the ``kept`` of its processings."""
+        if self._decoded is None:
+            self._decoded = self._full_suite(progress, category=category), {}
+        return self._decoded
+
     def _processed_suite(self, progress=None, category="ace-failed"):
         """``(suite, report, omit)``: every broadened temperature tabulated for Monte Carlo,
         light charged particles included, built once and shared by :meth:`write_ace`
@@ -931,7 +938,7 @@ class EndfProcessing:
         if self._processed is not None:
             return self._processed
         temps = list(self.temperatures)
-        work = self._full_suite(progress, category=category)
+        work, kept = self._shared_suite(progress, category=category)
         # The processed suite carries HDF5 provenance, so the decoded one is asked here.
         from kika.endf.model_adapter.tape_only import tapeOnlyData
         self._tapeOnly = {name: tapeOnlyData(work, name) for name in ("the HDF5 library", "the ACE tables")}
@@ -947,10 +954,10 @@ class EndfProcessing:
                 broadened={T: self._broadened[T] for T in temps}, thnmax=self.plan.thnmax,
                 context=self.reconstruction.context, thinning=self.plan.thinning,
                 workers=self.plan.workers, omit=omit, particles=ACE_PARTICLES,
-                ed=self.plan.displacement_energy)
+                ed=self.plan.displacement_energy, kept=kept)
         except Exception as error:
             raise ProcessingOutputError(category, f"{type(error).__name__}: {error}") from error
-        self._processed = (suite, report, omit)
+        self._processed, self._decoded = (suite, report, omit), None
         return self._processed
 
     def write_gnds(self, path, *, progress: Progress | None = None) -> Path:
@@ -1867,11 +1874,11 @@ def _heating(run, plan, report):
     temps = [0.0] + list(run.temperatures)
     details = dict(temperatures=temps, mts=list(HEATING_MTS), local=0)
     try:
-        work = run._full_suite(category="heating-failed")
+        work, kept = run._shared_suite(category="heating-failed")
         out = hp.processSuite(work, temperatures=list(run.temperatures), thnmax=run.plan.thnmax,
                               context=run.reconstruction.context, thinning=plan.thinning,
                               workers=plan.workers, omit=("urr", "kerma", "damage"),
-                              broadened={T: run._broadened[T] for T in run.temperatures})
+                              broadened={T: run._broadened[T] for T in run.temperatures}, kept=kept)
         report("heating", 0.5)
         target = work.PoPs[work.target]
         Z, A = int(target.Z), int(target.A)
@@ -1880,7 +1887,7 @@ def _heating(run, plan, report):
         # with Q in its place the balance of every level was off by its
         # excitation (Fe-56 by GNDS: KERMA x21 above MT51's threshold).
         qm = {mt: q for mt, (_, q) in reactionQValues(work).items() if q is not None}
-        tables, notes, negative, kept = {}, [], {}, {}
+        tables, notes, negative = {}, [], {}
         details["added_points"], details["steps_inside"] = {}, {}
         for i, T in enumerate(temps):
             grid, sigma = _heating_grid(run, T)
