@@ -72,7 +72,9 @@ this order:
 From an evaluation stated pointwise (no resonance parameters to reconstruct), the table
 holds every MF 3 cross section and every MF 9 and MF 10 production as the evaluation
 tabulates them, at the evaluation's own temperature, each with its own interpolation
-table. Nothing is reconstructed, linearised or broadened.
+table. Nothing is reconstructed, linearised or broadened. A processed evaluation gives
+this same table at the temperature its tape is stated at (293.6 K for IRDFF-II), and a
+broadened one above it.
 
 ## Method
 
@@ -134,9 +136,11 @@ The table is assembled from the processed suite at one temperature.
   Cu and Zn of IRDFF-II state nothing but MT 5 products.
 - **Colliding numbers are not written.** Should two products still share a number, a
   table that carries both is ambiguous, and kika writes neither.
-- **A pointwise evaluation is not broadened.** Asking for a temperature other than the
-  tape's would mean broadening data that is a reference as it stands. No processor does
-  that for dosimetry. The pointwise entry point writes the tape's own temperature.
+- **A pointwise evaluation is broadened from its own temperature.** IRDFF-II states its
+  cross sections at 293.6 K. At that temperature they are written as they stand. Above it
+  they are broadened from 293.6 K: free-gas broadening composes, so this equals broadening
+  the 0 K cross section once. Below it kika refuses, since a cross section cannot be
+  unbroadened.
 
 ## Limits and failure modes
 

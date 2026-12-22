@@ -82,6 +82,12 @@ def _model_graph(suite, source_style):
     return entries,forms,graph,order
 
 
+def hasResonanceParameters(suite):
+    """Whether the suite has resolved or unresolved parameters to reconstruct (a scattering radius alone is none)."""
+    resonances=suite.resonances
+    return resonances is not None and (bool(resonances.resolved) or resonances.unresolved is not None)
+
+
 def _temperature(suite, style, assertion, declaration):
     from kika.nuclear_data.model import Heated, Evaluated, CrossSectionReconstructed, PhysicalQuantity
     try: chain=suite.styles.chain(style)
@@ -103,11 +109,15 @@ def _temperature(suite, style, assertion, declaration):
         except ValueError as exc: raise DopplerInputError('invalid-temperature',str(exc)) from exc
         values.insert(0,('style',value))
     else:
-        # A reconstruction label does not establish its temperature. A heated
-        # evaluated background combined with 0 K resonance parameters is mixed.
+        # A reconstruction label does not establish its temperature. Without
+        # resonance parameters it is the evaluated tables, at their temperature;
+        # a heated background combined with 0 K parameters is mixed.
         root=chain[-1]
-        if root.temperature is not None and root.temperature.convertedTo('K').value != 0:
-            raise UnsupportedDopplerError('mixed-source-temperature','reconstructed source has nonzero evaluated background temperature')
+        stated=0. if root.temperature is None else root.temperature.convertedTo('K').value
+        if stated != 0:
+            if hasResonanceParameters(suite):
+                raise UnsupportedDopplerError('mixed-source-temperature','reconstructed source has nonzero evaluated background temperature')
+            values.insert(0,('style',_quantity(stated,'style_temperature',True)))
     if not values: raise DopplerInputError('missing-temperature','explicit reconstructed source temperature required')
     temperature=values[0][1]
     if any(v!=temperature for _,v in values[1:]):

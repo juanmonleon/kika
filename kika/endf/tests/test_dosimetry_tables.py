@@ -127,6 +127,33 @@ def _lfs(suite, production):
     return _levelOf(suite, product.pid)[0]
 
 
+@pytest.fixture(scope="module")
+def stated(tmp_path_factory):
+    """The activation tape without resonances, its tables stated at 293.6 K, and its run at 293.6 and 600 K."""
+    lines = ACTIVATION.read_bytes().split(b"\n")
+    lines[1] = lines[1][:22] + b"%11d" % 0 + lines[1][33:]
+    lines[4] = b" 2.936000+2" + lines[4][11:]
+    path = tmp_path_factory.mktemp("stated") / "co59.endf"
+    path.write_bytes(b"\n".join(lines))
+    return path, process_endf(path, ProcessingPlan(temperatures=(293.6, 600.0), heating=False, urr=False, workers=1))
+
+
+def test_a_run_at_the_tapes_own_temperature_writes_the_table_as_stated(stated, tmp_path):
+    path, run = stated
+    processed = read_ace(str(run.write_dosimetry_ace(tmp_path / "run", temperatures=293.6)[0]))
+    direct = read_ace(str(dosimetry_ace(path, tmp_path / "tape")))
+    assert [r.mt for r in processed.reactions] == [r.mt for r in direct.reactions]
+    for a, b in zip(processed.reactions, direct.reactions):
+        assert np.array_equal(a.energies, b.energies) and np.array_equal(a.cross_section, b.cross_section)
+
+
+def test_a_temperature_below_the_tapes_is_refused(stated):
+    path, _ = stated
+    run = process_endf(path, ProcessingPlan(temperatures=(200.0,), heating=False, urr=False, workers=1))
+    assert run.stage("broaden").status == "rejected"
+    assert "at 293.6 K: they cannot be taken to 200 K" in run.stage("broaden").summary
+
+
 def test_a_pointwise_tape_takes_its_temperature_suffix(tmp_path):
     # 0 K is the suffix of 0.1 K, as for every table kika names (kika._constants.K_TO_SUFFIX)
     assert dosimetry_ace(ACTIVATION, tmp_path).name == "27059.01y"

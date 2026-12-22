@@ -563,7 +563,8 @@ class EndfProcessing:
         Parameters
         ----------
         temperature : float, optional
-            Temperature in K. ``None`` or 0 is the 0 K reconstruction. Another
+            Temperature in K. ``None`` or 0 is the 0 K reconstruction (the
+            evaluation's own tables when it states them at a temperature). Another
             value must match a broadened temperature of the run to a relative
             1e-9.
 
@@ -1219,7 +1220,9 @@ class EndfProcessing:
         """Write one dosimetry ACE table (``.NNy``) per broadened temperature into ``directory``.
 
         Reaction cross sections only, each on its own grid, for reaction-rate
-        tallies (:mod:`kika.ace.model_adapter.dosimetry` says which): every
+        tallies (:mod:`kika.ace.model_adapter.dosimetry` says which). At the
+        temperature an evaluation states its own tables at (IRDFF-II, 293.6 K)
+        the table is the one of :func:`dosimetry_ace`. Otherwise: every
         cross section with an MT as this run processed it at that temperature
         (MT 1 and the sums included), MT 301 and MT 444 when the heating stage
         ran, the gas production MT 203-207, and the MF 9 and MF 10 production
@@ -1256,11 +1259,11 @@ class EndfProcessing:
         from kika import __version__
         from kika._utils import ace_temperature_suffix
         from kika.ace.encoders.dosimetry import encode_dosimetry
-        from kika.ace.model_adapter.dosimetry import dosimetryReactions
+        from kika.ace.model_adapter.dosimetry import dosimetryReactions, pointwiseDosimetryReactions
         from kika.ace.writers.write_ace import write_ace_checked
         from kika.ace.xsdir import XsdirEntryExists, add_xsdir_entry, xsdir_line_for
         from kika.hdf5.names import K_BOLTZMANN
-        from kika.hdf5.processing import metastableIndex
+        from kika.hdf5.processing import metastableIndex, sourceTemperature
 
         t0 = time.perf_counter()
         directory = Path(directory)
@@ -1294,12 +1297,18 @@ class EndfProcessing:
             attributes = getattr(self.reconstruction.suite.provenance, "attributes", None) or {}
             awr = attributes.get("atomic_weight_ratio")
             if awr is None:
-                awr = getattr(self.reconstruction.context, "atomic_weight_ratio", None)
+                awr = (getattr(self.reconstruction.context, "atomic_weight_ratio", None)
+                       or getattr(work.provenance, "awr", None))
             directory.mkdir(parents=True, exist_ok=True)
             heating = self.heating or {}
+            stated = sourceTemperature(work)
             for i, T in enumerate(temps):
                 try:
-                    reactions, dropped = dosimetryReactions(work, self.cross_sections(T), heating.get(T))
+                    if T == stated:
+                        # Nothing was processed: the table is the evaluation's, as dosimetry_ace writes it.
+                        reactions, dropped = pointwiseDosimetryReactions(work)
+                    else:
+                        reactions, dropped = dosimetryReactions(work, self.cross_sections(T), heating.get(T))
                     suffix = extension or ace_temperature_suffix(T) + "y"
                     comment = " ".join(x for x in (work.target, work.evaluation,
                                                    f"dosimetry (kika {__version__})") if x)

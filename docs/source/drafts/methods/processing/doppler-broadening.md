@@ -406,6 +406,11 @@ aggregate addition retains compensated `math.fsum` scaling.
 - Source signs are rejected by default; explicit signed processing never clips.
 - Output windows restrict tabulation, while integration uses the full source
   support. Structural nodes are retained and the mesh is not thinned.
+- Free-gas broadening composes: from $T_0$ to $T$ it is the same convolution with the
+  temperature difference $T - T_0$. An evaluation without resonance parameters whose
+  tables are stated at $T_0$ (IRDFF-II, 293.6 K) is broadened from $T_0$, copied at $T_0$
+  and refused below it. With resonance parameters, which are at 0 K, a background stated
+  at $T_0$ is refused.
 - A suite source temperature follows a validated style or declaration. PoPs
   masses and explicit masses must agree. Metadata never establish an unknown
   heating history as convolution-compatible merely by copying a style.

@@ -19,6 +19,8 @@
 
 ### Added
 
+- `process_endf` broadens evaluations whose tables are stated at a temperature, such as IRDFF-II
+  (293.6 K): from that temperature up, and exactly as stated at it. It refused them before.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 
 ### Changed
