@@ -7,8 +7,9 @@
 - Doppler broadening no longer drops a reaction whose table is zero everywhere except at its last
   point. Versions 0.5.0 to 0.6.0 returned 0 b for it and left it out of the total. This affects 41
   evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, by up to 1 % of the total at 20 MeV.
-- Reconstruction and Doppler broadening are about ten times faster over a whole library. The
-  tolerance is the same, and the tables move within it.
+- Processing a library up to the heated PENDF is about ten times faster, mostly in the Doppler
+  broadening. The tolerance is the same, the tables move within it, and each reaction keeps fewer
+  points.
 - Probability tables are about five times faster. The tables are a new random draw, within their
   statistical error.
 - A probability table with a slightly negative sample between interfering resonances is now corrected
