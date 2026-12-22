@@ -2415,17 +2415,20 @@ def _photonSpectra(form, grid, rate) -> list:
     return [PhotonSpectrum(rate, energies, [_ruleOf(table, 2) for table in tables], flat)]
 
 
-def _captureDamage(photons, grid, A, Z, ed, Q, *, lit=None):
+def _captureDamage(photons, grid, A, Z, ed, Q, *, lit=None, onSum=()):
     """Capture damage: one recoil with the neutron's momentum and those of the photons, added as vectors.
 
-    Without photons, and where ``lit`` says the evaluation gives none, one photon takes all the energy available.
+    ``lit`` says where ``photons`` are given; elsewhere those of ``onSum`` count, ``(product, form, factor)`` with the
+    factor on their yield, and where that is 0 one photon takes all the energy available.
     """
     boost = Boost(grid, A)
     rest = float(np.max(boost.masses - Q))
     whole = boost.twoBody(Q, 0.0)[1]
     if not photons:
         lit = np.zeros(len(grid), dtype=bool)
-    key = _jointKey("capture", grid, tuple(id(form) for _, form in photons), A, Z, ed, rest)
+    if onSum:
+        lit = lit | (onSum[0][2] > 0)
+    key = _jointKey("capture", grid, tuple(id(form) for _, form, *_ in [*photons, *onSum]), A, Z, ed, rest)
     kept = _jointRecall(key)
     if kept is not None:
         return kept
@@ -2434,7 +2437,9 @@ def _captureDamage(photons, grid, A, Z, ed, Q, *, lit=None):
     counted = [active] if active is not None else list(models)
     thresholds = [_thresholdOf(float(e), *map(float, partition)) for e in
                   ([ed] if ed else []) + [e for model in counted for e in (model.ed, 2.5 * model.ed)]]
-    spectra = [part for product, form in photons for part in _photonSpectra(form, grid, _yield(product, grid))]
+    given = [(product, form, _yield(product, grid)) for product, form in photons]
+    given += [(product, form, _yield(product, grid) * factor) for product, form, factor in onSum]
+    spectra = [part for _, form, rate in given for part in _photonSpectra(form, grid, rate)]
     highest = [np.max(whole)] + [np.max(part.rules) if part.energies is None else max(np.max(x) for x, _ in part.rules)
                                  for part in spectra]
     number = np.ceil(np.max(sum((part.rate for part in spectra), np.ones(1))))
@@ -2444,7 +2449,7 @@ def _captureDamage(photons, grid, A, Z, ed, Q, *, lit=None):
     if lit is not None and not np.any(lit):
         values = recoil(boost.P, whole)
     else:
-        nodes = np.concatenate([_yieldNodes(product) for product, _ in photons]
+        nodes = np.concatenate([_yieldNodes(product) for product, _, _ in given]
                                + [part.energies for part in spectra if part.energies is not None])
         relative = _relTol(1e-4) * np.ones(1) if active is not None else np.r_[1e-4, np.full(2, DISPLACEMENT_RTOL)]
         scales = [_damageScale(ed)] if active is not None else (
@@ -3484,46 +3489,32 @@ def _statedInMF6(evaluation, mt) -> bool:
     return bool(fields.get("mf6"))
 
 
+def _photonsOfCapture(suite, boost, Q, own, lit):
+    """What a capture without photons of its own emits (``own`` is the sum of its squared energies where ``lit``).
 
-def _mf12Capture(evaluation, mt):
-    """Source branch only; numerical photon values always come from the model."""
-    if evaluation is None:return False
-    source=evaluation.findReactionByENDF_MT(mt)
-    fields=getattr(getattr(source,"provenance",None),"headerFields",None) or {}
-    return bool(fields.get("mf12")) and not bool(fields.get("mf6"))
-
-
-def _mf12CaptureDomain(photons, grid):
-    """Where any MF12 subsection emits: gheat's correction applies there, and
-    the neutron balance stays where none does.
-
-    The last subsection alone is not the support: ENDF/B-VIII.1 Cl-35 MT102
-    states 383, the last from 100 keV, and taking it left the whole capture
-    Q deposited below (thermal KERMA x1163 against NJOY's 17035.10c).
+    ``(squares, onSum, notes)``: elsewhere, the photons of MT3 with the factor on their yields that gives them all the
+    energy of the capture (``onSum``, products as :func:`_captureDamage` takes them) or, without any, a single one.
     """
-    domain=np.zeros(len(grid),dtype=bool)
-    for photon in photons:
-        domain|=_photonSupport(photon,grid)
-    return domain
+    from .heating_ledger import momentsOf
 
-
-def _photonSupport(photon, grid):
-    """One MF12 subsection's domain, as gheat reads it."""
-    multiplicity=getattr(photon[0],"multiplicity",None)
-    forms=getattr(multiplicity,"forms",None) or {}
-    function=forms.get(MONTE_CARLO) or getattr(multiplicity,"form",None)
-    lo=getattr(function,"domainMin",None);hi=getattr(function,"domainMax",None)
-    xs=getattr(function,"xs",None);ys=getattr(function,"ys",None)
-    if xs is not None and ys is not None:
-        xs=np.asarray(xs);live=np.flatnonzero(np.asarray(ys)!=0)
-        if not len(live):return np.zeros(len(grid),dtype=bool)
-        first,last=int(live[0]),int(live[-1])
-        lo=float(xs[first]);hi=float(xs[min(last+1,len(xs)-1)])
-        if first and not _isFlat(function):lo=float(xs[first-1])
-        # A repeated terminal x states a zero tail while gheat's support
-        # still includes that x. The recoil uses the actual (right) yield.
-        return (grid>=lo)&(grid<=hi)
-    return ((grid>=lo) if lo is not None else np.ones(len(grid),dtype=bool)) & ((grid<=hi) if hi is not None else True) & (_yield(photon[0],grid)>0)
+    notes = ["MT102: one recoil from the neutron's momentum and those of the photons, in independent directions"]
+    if np.all(lit):
+        return own, [], notes
+    onSum = [(product, _distribution(product)) for reaction in getattr(suite, "sums", ()) if reaction.ENDF_MT == 3
+             for product in reaction.outputChannel.products if product.pid == "photon"]
+    onSum = [(product, form) for product, form in onSum if form is not None]
+    energy, squares = np.zeros(len(boost.E)), np.zeros(len(boost.E))
+    for product, form in onSum:
+        number, photon = _yield(product, boost.E), momentsOf(form, boost, 0.0, 0.0)
+        energy, squares = energy + number * photon.energy, squares + number * photon.square
+    factor = np.divide(boost.E + Q, energy, out=np.zeros(len(energy)), where=~lit & (energy > 0))
+    if np.any(factor):
+        notes.append("MT102: where its photons are stated on MT3, it emits photons with their spectrum and all the energy "
+                     "of the capture")
+    if np.any(~lit & (factor == 0)):
+        notes.append("MT102: where no photon is stated, its recoil is that of a single one, the largest it can have")
+    squares = np.where(lit, own, np.where(factor > 0, factor * squares, boost.twoBody(Q, 0.0)[1] ** 2))
+    return squares, [(product, form, factor) for product, form in onSum] if np.any(factor) else [], notes
 
 
 def _generatedMF6Recoil(evaluation, mt, form, grid, k):
@@ -3555,7 +3546,7 @@ def _generatedMF6Recoil(evaluation, mt, form, grid, k):
 
 
 def _kinematicUpperOf(mt, grid, A, Q, Qbal, emitted, neutronYield, carried,
-                      deposit, heavy, mf6, lr, twoBodyCapture, photons, captureCompound=False, captureDomain=None):
+                      deposit, heavy, mf6, lr, twoBodyCapture, photons, lit=None):
     """HEATR nheat/gheat MT443 diagnostic, in eV per collision.
 
     The historical high limit is a diagnostic approximation, not a certified
@@ -3579,11 +3570,9 @@ def _kinematicUpperOf(mt, grid, A, Q, Qbal, emitted, neutronYield, carried,
         if photons:
             # gheat replaces the single-photon kick of nheat with the
             # independent kicks of the stated gamma cascade.
-            if captureCompound:
-                available=Q+A*grid/(A+1)
-                fallback=grid/(A+1)+available*available/(2*NEUTRON_REST_ENERGY*(A+1))
-                return np.where(captureDomain,carried,fallback+carried-deposit)
-            return carried
+            available = Q + A * grid / (A + 1)
+            return np.where(lit, carried,
+                            grid / (A + 1) + available * available / (2 * NEUTRON_REST_ENERGY * (A + 1)))
         available = Q + A * grid / (A + 1)
         return grid / (A + 1) + available * available / (2 * NEUTRON_REST_ENERGY * (A + 1))
     if 51 <= mt <= 90:
@@ -4035,6 +4024,20 @@ def _breakupQOf(mt, lr, QM, Q, zaTarget, evaluation, photons, A) -> Optional[flo
     return breakupQ(mt, lr, QM, Q, zaTarget, yields, energy)
 
 
+def _captureNote(missing, whole, sigma, kerma, grid, onSum) -> List[str]:
+    """What a capture's own photons and those of MT3 leave of its energy ``whole``, where that is over 1e-3 of it."""
+    left = np.where(sigma > 0, missing, 0.0)
+    here = np.flatnonzero(left > 1e-3 * whole)
+    if not len(here):
+        return []
+    share = np.divide(sigma * left, kerma, out=np.zeros(len(grid)), where=kerma > 0)
+    worst = int(np.argmax(share))
+    given = "the photons on MT3 do not reach the energy of the reactions that state none" if onSum else "no photons are given"
+    return [f"MT102: {given}; {np.max(left) / 1e6:.3g} MeV per capture at most, between {grid[here[0]]:g} and "
+            f"{grid[here[-1]]:g} eV, are in MT901 and not in MT301 (up to {share[worst]:.3g} times the MT301 there, at "
+            f"{grid[worst]:g} eV), and no photon transport receives them"]
+
+
 def _breakupNotes(found) -> List[str]:
     if not found:
         return []
@@ -4078,6 +4081,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     excitable: Dict[int, bool] = {}
     broken: Dict[int, int] = {}
     breakupQs: Dict[int, tuple] = {}
+    captured = None
     cosines, gasHeat = CosineCheck(grid, _KEPT.get()), 0.0
     breakups = reactionBreakups(evaluation) if evaluation is not None else {}
     #: (mt, sigma, live, damage function, shared key) of every damage term.
@@ -4143,24 +4147,22 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             deposit = (heavy[0] if heavy is not None else np.zeros(len(grid))) + gammas
         twoBodyCapture = photonLaw = None
         carried = deposit - gammas
-        captureCompound = mt == 102 and _mf12Capture(evaluation, mt)
-        captureDomain = _mf12CaptureDomain(photons,grid) if captureCompound else None
-        if mt == 102 and photons:
-            kicks = sum(y * photon.square for y, _, photon in photonMoments)
+        lit = gammas > 0
+        if mt == 102:
+            kicks = sum((y * photon.square for y, _, photon in photonMoments), np.zeros(len(grid)))
+            kicks, onSum, said = _photonsOfCapture(suite, boost, Qbal, kicks, lit)
+            captureDamage = functools.partial(_captureDamage, photons, grid, A, Z, ed, _qAt(Qkin, grid), lit=lit, onSum=onSum)
             carried = kineticOf(boost.P ** 2 + kicks, boost.masses - Qbal)
-            if captureCompound:
-                carried = np.where(captureDomain, carried, kineticOf(kicks, boost.masses - Qbal) + deposit)
-            notes.append("MT102: one recoil from the neutron's momentum and those of the photons, "
-                         "in independent directions")
+            notes += said
             twoBodyCapture = _twoBodyCapture(photons, evaluation, boost, A, Qbal)
             if twoBodyCapture is not None:
                 carried, photonLaw = twoBodyCapture
                 twoBodyCapture = carried
                 notes.append("MT102: one photon given in the centre of mass; the recoil of two bodies")
         if mt == 102:
-            defect[mt] = grid + Qbal - gammas - carried
-            recoil = kineticOf(boost.P ** 2, boost.masses - Qbal)
-            free[mt] = np.where(gammas > 0, 0.0, np.clip(carried - recoil, 0.0, None))
+            captured = carried, grid + Qbal
+            free[mt] = np.where(lit, 0.0, grid + Qbal - carried)
+            defect[mt] = grid + Qbal - gammas - carried - free[mt]
         elif mt != 5:
             ledger = ledgerOf(reaction, evaluation, boost, A=A, zaTarget=zaTarget or 1000 * Z, Q=Q, Qbal=QM,
                               neutrons=neutronMoments, photons=photonMoments, lr=breakups.get(mt, 0))
@@ -4190,10 +4192,10 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                              + "; negative where the gas gives energy to the neutron")
                 gasHeat = s * (carried - atRest)
         live = s > 0
-        heats[mt] = carried
+        heats[mt] = carried + (free[mt] if mt == 102 else 0.0)
         # damage: MT444 now, and again under each displacement model below
         def reactionDamage(mt=mt, Q=Q, Qkin=Qkin, neutrons=neutrons, photons=photons,
-                           photonLaw=photonLaw, heavy=heavy, captureDomain=captureDomain,
+                           photonLaw=photonLaw, heavy=heavy,
                            reaction=reaction):
             if mt == 2 or (51 <= mt <= 90 and neutrons):
                 return _twoBodyDamage(neutrons[0][1], grid, A, Q, Z, ed, elastic=(mt == 2)) if neutrons \
@@ -4202,7 +4204,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                 if photonLaw is not None:
                     return _yield(photons[0][0], grid) * _recoilDamage(photonLaw, grid, _Kinematics(A, Q, 0.0),
                                                                        Z, A + 1.0, Z, A, ed)
-                return _captureDamage(photons, grid, A, Z, ed, _qAt(Qkin, grid), lit=captureDomain)
+                return captureDamage()
             if heavy is not None:
                 if _DISPLACEMENTS.get() is None:
                     return heavy[1]
@@ -4226,7 +4228,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             mf6 = _statedInMF6(evaluation, mt) or bool(fields.get("mf6"))
             lr = breakups.get(mt, 0)
             upper = _kinematicUpperOf(mt, grid, A, _qAt(Qkin, grid), Qbal, emitted,
-                neutronYield, carried, deposit, heavy, mf6, lr, twoBodyCapture, photons, captureCompound, captureDomain)
+                neutronYield, carried, deposit, heavy, mf6, lr, twoBodyCapture, photons, lit)
             if upper is None and mf6 and len(neutrons)==1:
                 upper = _generatedMF6Recoil(evaluation,mt,neutrons[0][1],grid,k)
                 if upper is not None:
@@ -4318,7 +4320,10 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         inSum = (stated == 0) & (lumps.get(3, np.zeros(len(grid))) > 0)
         fissionKerma = np.where(sigmaF > 0, sigmaF * fragments, 0.0)
         fissionLocal = fissionKerma + np.where((sigmaF > 0) & ~inSum, sigmaF * prompt, 0.0)
-    unlit = {}
+    unlit, missing = {}, np.zeros(len(grid))
+    if captured is not None:
+        missing, heats[102] = heats[102] - captured[0], captured[0]
+        defect[102] = defect[102] + missing
     for mt in heats:
         if mt not in (2, 5, 102):
             unlit[mt] = photonEnergy[mt] == 0
@@ -4329,11 +4334,15 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         (np.asarray(sigma[mt]) > 0) & (np.abs(defect[mt]) > 1e-3 * grid)))
     for mt, carried in heats.items():
         s = np.asarray(sigma[mt], dtype=float)
-        everything = carried + photonEnergy[mt] + (np.where(unlit[mt], defect[mt], 0.0) if mt in unlit else 0.0)
+        everything = carried + photonEnergy[mt] + (
+            missing if mt == 102 else np.where(unlit[mt], defect[mt], 0.0) if mt in unlit else 0.0)
         kerma += np.where(s > 0, s * carried, 0.0)
         local += np.where(s > 0, s * everything, 0.0)
         perReaction[mt] = (carried, everything, damages[mt])
     notes += _ledgerNotes(ways, reasons, photonless, {mt: np.asarray(sigma[mt]) for mt in ways}, grid)
+    if captured is not None:
+        notes += _captureNote(missing, captured[1], np.asarray(sigma[102]),
+                              kerma + (0.0 if fissionKerma is None else fissionKerma), grid, 3 in lumps)
     notes += _breakupNotes(breakupQs) + _negativeHeat(heats, sigma, grid)
     notes += cosines.notes(kerma - gasHeat + (0.0 if fissionKerma is None else fissionKerma), HEATING_TOLERANCE)
     if fissionKerma is not None:

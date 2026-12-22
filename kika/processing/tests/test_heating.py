@@ -371,7 +371,7 @@ def test_capture_damage_without_photon_data_is_one_photon_of_all_the_energy(monk
     np.testing.assert_allclose(got, [_kicked(E, A, Q, 2e6 if on else k, Z, ed) for E, k, on in zip(grid, kick, lit)], rtol=1e-5)
 
 
-def test_mf12_capture_retains_neutron_balance_outside_photon_domain(monkeypatch):
+def test_a_capture_without_photons_leaves_a_recoil_and_the_rest_is_in_mt901_alone(monkeypatch):
     from types import SimpleNamespace as NS
     A,binding=2.,6e6;E=np.array([1e6,2e7+10])
     form=m.Uncorrelated(energy=m.DiscretePhotonEnergy(primaryFlag=2,energy=binding,atomicWeightRatio=A),productFrame=m.Frame.lab)
@@ -382,23 +382,40 @@ def test_mf12_capture_retains_neutron_balance_outside_photon_domain(monkeypatch)
     monkeypatch.setattr(H,'_yield',lambda p,E:(E<=2e7).astype(float))
     result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=1,
         evaluation=NS(reactions=(), findReactionByENDF_MT=lambda mt:source),kinematic=True)
-    assert result.kerma[1]==E[1]+binding
+    recoil=_captureRecoil(E,A,binding,H.Boost(E,A).twoBody(binding,0.)[1]**2)[1]
+    assert result.kerma[1]==pytest.approx(recoil,rel=1e-13)
+    assert result.kermaLocal[1]==pytest.approx(E[1]+binding,rel=1e-13)
+    assert result.defect[102][1]==pytest.approx(E[1]+binding-recoil,rel=1e-13)
+    assert any("no photons are given" in note and "2e+07 and 2e+07 eV" in note for note in result.notes)
     expected=E[1]/(A+1)+(binding+A*E[1]/(A+1))**2/(2*H.NEUTRON_REST_ENERGY*(A+1))
     assert result.kinematicUpper[102][1]==pytest.approx(expected,rel=1e-14)
 
 
-def test_mf12_zero_tail_keeps_its_shared_support_endpoint_in_the_correction():
+@pytest.mark.parametrize("cover", (1.0, 0.9, 1.1, 0.0))
+def test_a_capture_with_its_photons_on_mt3_recoils_from_their_spectrum(cover):
     from types import SimpleNamespace as NS
-    A,binding=2.,6e6;E=np.array([2e7,2e7+10.])
-    function=m.XYs1d(xs=[1e-5,2e7,2e7,2e8],ys=[1.,1.,0.,0.])
-    multiplicity=NS(forms={'eval':function},form=function)
-    form=m.Uncorrelated(energy=m.DiscretePhotonEnergy(primaryFlag=2,energy=binding,atomicWeightRatio=A),productFrame=m.Frame.lab)
-    p=NS(pid='photon',multiplicity=multiplicity,distribution=NS(forms={'MonteCarlo':form}))
-    rx=NS(ENDF_MT=102,outputChannel=NS(Q=NS(value=binding),products=[p]))
-    source=NS(provenance=NS(headerFields={'mf12':{'lo':1}}),outputChannel=NS(products=[]))
-    result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=1,evaluation=NS(reactions=(), findReactionByENDF_MT=lambda mt:source))
-    np.testing.assert_array_equal(H._yield(p,E),[0.,0.])
-    np.testing.assert_allclose(result.kerma,[_captureRecoil(E[0],A,binding,0.),E[1]+binding],rtol=1e-13)
+    A, binding = 110., 7e6
+    E = np.array([.0253, 1e3])
+    number = lambda y: m.Multiplicity(form=m.Constant1d(constant=y, domainMin_=0., domainMax_=2e7))
+    line = lambda e: NS(forms={"MonteCarlo": m.Uncorrelated(  # noqa: E731
+        energy=m.DiscretePhotonEnergy(primaryFlag=0, energy=e, atomicWeightRatio=A), productFrame=m.Frame.lab)})
+    products = [NS(pid="photon", multiplicity=number(y * cover), distribution=line(e)) for y, e in ((1., 4e6), (3., 1e6))]
+    capture = NS(ENDF_MT=102, outputChannel=NS(Q=NS(value=binding), products=[]))
+    suite = NS(reactions=[capture], sums=[NS(ENDF_MT=3, outputChannel=NS(Q=NS(value=0.), products=products))])
+    sigma = {102: np.array([2., 3.]), 3: np.array([2., 3.])}
+    result = H.heatingOf(suite, E, sigma, awr=A, Z=48)
+    whole = H.Boost(E, A).twoBody(binding, 0.)[1] ** 2
+    kicks = (E + binding) * (16. + 3.) / 7. * 1e6 if cover else whole
+    recoil = _captureRecoil(E, A, binding, kicks)
+    np.testing.assert_allclose(result.kerma, sigma[102] * recoil, rtol=1e-12)
+    photons = np.maximum(cover * 7e6, E + binding - recoil)  # what MT3 does not cover is deposited too
+    np.testing.assert_allclose(result.kermaLocal, sigma[102] * (recoil + photons), rtol=1e-12)
+    np.testing.assert_allclose(result.defect[102] + result.defect[3], E + binding - recoil - cover * 7e6, rtol=1e-9)
+    assert any("in MT901 and not in MT301" in note for note in result.notes) == (cover < 1.0)
+    own = [NS(pid="photon", multiplicity=number(y), distribution=line(e)) for y, e in ((1., 4e6), (3., 1e6))] if cover else []
+    capture.outputChannel.products = own
+    alone = H.heatingOf(NS(reactions=[capture]), E, {102: sigma[102]}, awr=A, Z=48)
+    np.testing.assert_allclose(result.damage, alone.damage, rtol=2.5e-4)  # E + Q against the 7 MeV of the lines
 
 
 @pytest.mark.parametrize("name,shape", [("SimpleMaxwellianFission", 1.5), ("Evaporation", 2.)])
@@ -704,7 +721,7 @@ def test_heavy_tabulation_is_done_once_per_form_and_forgotten_with_it(monkeypatc
     assert key not in H._HEAVY_TABULATIONS
 
 
-def test_mf12_capture_support_is_every_subsection_not_the_last():
+def test_a_capture_is_lit_by_any_of_its_photons_not_the_last():
     """Cl-35 MT102's last MF12 subsection starts at 100 keV; below it the
     others still emit, so the capture Q is not deposited there."""
     from types import SimpleNamespace as NS
@@ -716,7 +733,6 @@ def test_mf12_capture_support_is_every_subsection_not_the_last():
     rx=NS(ENDF_MT=102,outputChannel=NS(Q=NS(value=binding),products=[photon(1e-5,1e5),photon(1e5,2e7)]))
     source=NS(provenance=NS(headerFields={'mf12':{'lo':1}}),outputChannel=NS(products=[]))
     result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=17,evaluation=NS(reactions=(), findReactionByENDF_MT=lambda mt:source))
-    np.testing.assert_array_equal(H._mf12CaptureDomain([(p,None) for p in rx.outputChannel.products],E),[True,True,True])
     expected=_captureRecoil(E,A,binding,binding**2)
     np.testing.assert_allclose(result.kerma,expected,rtol=1e-12)
 
