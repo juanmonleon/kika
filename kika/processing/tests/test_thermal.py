@@ -323,6 +323,24 @@ def test_a_cell_with_an_underflowed_corner_takes_the_short_collision_time_law():
     assert read(corner) != read(whole)
 
 
+def test_the_table_ends_at_the_upper_energy_of_the_law(monkeypatch):
+    from types import SimpleNamespace as NS
+    from kika.processing import thermal as T
+
+    def entry(kernel, enow, inputs, nang, nmix, elastic):
+        edges = np.array([0.0, 1.0])
+        return dict(enow=enow, ex=edges, pdf=np.ones(2), cdf=edges, cos=np.zeros((2, nang)), sigma=1.0,
+                    moments=(0.5, 0.0))
+
+    monkeypatch.setattr(T, "_calcem", lambda *args: None)
+    monkeypatch.setattr(T, "_entry", entry)
+    for emax, before in ((5.0, 4.9), (10.0, 9.85), (63.25, 10.0)):
+        xs, _, top = T._tables(NS(emax=emax, iinc=2), 293.6, 1, T.ThermalInelasticOptions(workers=1), None, None)
+        energies = np.asarray(xs.xs)
+        assert top == energies[-1] == pytest.approx(emax, rel=1e-12)
+        assert energies[-2] == pytest.approx(before, rel=1e-12)
+
+
 def test_a_secondary_atom_counts_every_one_of_its_atoms():
     from kika.nuclear_data import model as m
     from kika.processing.thermal import thermalInputs

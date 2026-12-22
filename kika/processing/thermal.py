@@ -21,7 +21,8 @@ documented in the manual (``methods/processing/thermal-scattering-tables``).
 - **OpenMC** (``thermal.py`` ``from_ace``): cosines sorted, and a 0 eV point with
   isotropic cosines when the cdf does not start at zero.
 
-**Incident grid.** THERMR's fixed 118 energies (``EGRID``) are all kept, and a
+**Incident grid.** THERMR's fixed 118 energies (``EGRID``) are kept up to the upper energy
+of the law, which is itself the last node (THERMR stops at the one of the 118 before it), and a
 node is added at an interval's geometric midpoint wherever sigma read lin-lin there misses
 the exact value by more than 1e-3, or the neighbours' mixed moments miss <E'> by 1e-2
 (relative) or <mu> by 1e-2 (absolute) (``_refine``). On the fixed grid sigma was up to
@@ -608,6 +609,8 @@ def _tables(inputs: _Inputs, temperature, nmix, options, report, elastic):
         if enow > inputs.emax or abs(enow - inputs.emax) < 1e-5:
             break
         energies.append(enow)
+    if inputs.iinc == 2:
+        energies.append(_native().sigfig(inputs.emax, 8, 0))
     from kika.processing.workers import pool_default, resolve
     workers = resolve(options.workers, pool_default())
 

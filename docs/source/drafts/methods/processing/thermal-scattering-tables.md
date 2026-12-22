@@ -63,8 +63,8 @@ incoherent) are not computed here: they come from the evaluation in closed form,
 ## What it computes
 
 **From $S(\alpha,\beta)$.** Input: the model's incoherent inelastic law and one temperature
-the law tabulates. Output, at each incident energy $E_i$ of THERMR's grid up to the law's
-upper energy $E_\text{max}$, and at the energies added between them (see *Refining the
+the law tabulates. Output, at each incident energy $E_i$ of THERMR's grid below the law's
+upper energy $E_\text{max}$, at $E_\text{max}$ itself, and at the energies added between them (see *Refining the
 incident grid*):
 
 - the cross-section $\sigma_\text{in}(E_i)/n_\text{mix}$, where
@@ -203,7 +203,8 @@ relative slope is below $10^{-3}$), and stores the mean cosine of each bin
 
 The incident energies are THERMR's fixed grid of 118 values from $10^{-5}$ to 10 eV
 ({py:data}`kika.processing.thermal.EGRID`), each rounded to 8 significant figures,
-stopping at the first one above $E_\text{max}$ or within $10^{-5}$ eV of it. At each $E$:
+stopping at the first one above $E_\text{max}$ or within $10^{-5}$ eV of it. For a law
+$S(\alpha,\beta)$, $E_\text{max}$ is the last one. At each $E$:
 
 1. The first outgoing point is $E' = 0$, where $\sigma(E\to E') = 0$.
 2. Panels end at $E' = E \mp \beta_j kT$ for every tabulated $\beta_j$ (with `lat=1`,
@@ -328,6 +329,10 @@ tables do not depend on their number.
   processing artefact. The method's own approximations at one incident energy are
   reproduced with it: the quadratic interpolation of $\ln S$ ignores the interpolation
   laws the tape states, and the 20-point stacks limit the resolution of long panels.
+- **The table ends at $E_\text{max}$.** The law holds up to there, and above the last node a
+  transport code goes back to the free atom. THERMR and ACER end at the last of the 118
+  energies below it (9.85 eV for a law that holds up to 10 eV), FRENDY goes on to 10 eV
+  whatever $E_\text{max}$ is, and FUDGE takes $E_\text{max}$ but no more than 5 eV.
 - **The incident grid is refined.** THERMR's fixed grid of 118 energies is too coarse
   where the law changes fast, at the sharp phonon features of a crystal (the optical
   phonon of H in ZrH) and near $10^{-5}$ eV, where $\sigma_\text{in}$ read lin-lin between

@@ -10,6 +10,8 @@
 - Thermal tables at low temperature no longer carry a false tail at low outgoing energies, which held up
   to 43 % of the spectrum at 20 K. The zeros of a tabulated S are now read by what they can add to the
   cross section.
+- Thermal tables now end at the upper energy of the evaluation. They ended at the last energy of a fixed
+  grid below it: 9.85 eV for a law valid up to 10 eV, 4.9 eV for one valid up to 5 eV.
 - Doppler broadening no longer drops a reaction whose table is zero everywhere except at its last
   point. Versions 0.5.0 to 0.6.0 returned 0 b for it and left it out of the total. This affects 41
   evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, by up to 1 % of the total at 20 MeV.
