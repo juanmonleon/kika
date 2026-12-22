@@ -148,16 +148,21 @@ $r_\text{tol} = a_\text{tol} = 10^{-3}$.
   histogram continuum of a single panel is cut the same way, so that it has at least two.
 - **Maxwellian fission, evaporation and Watt** (LF=7, 9, 11): kept as laws; OpenMC samples
   them analytically.
-- **General evaporation** (LF=5) and **Madland-Nix** (LF=12), which OpenMC does not sample:
-  tabulated at the incident energies their parameters are given at. The seeds of the
-  general evaporation $P(E'|E) = g(E'/\theta(E))/\theta(E)$ are $\theta(E)\,x_i$ over the
+- **General evaporation** (LF=5), which OpenMC does not sample:
+  tabulated at the incident energies its parameters are given at. The seeds of
+  $P(E'|E) = g(E'/\theta(E))/\theta(E)$ are $\theta(E)\,x_i$ over the
   abscissae $x_i$ of $g$, up to $E - U$; when $g$ is a histogram, the table is that
   histogram, $g$ evaluated at each interval's midpoint, because a lin-lin refinement of a
-  step never converges. The seeds of Madland-Nix are $E' = 0$ and 63 logarithmically
-  spaced points over nine decades below the law's upper display energy (`energySeeds`,
-  64). Both are then refined by {eq}`eq-tabulation-criterion`. At an incident energy below
+  step never converges. The table is then refined by {eq}`eq-tabulation-criterion`. At an incident energy below
   the law's support the spectrum is a histogram concentrated at $E' = 0$, on
   $[0, \max(10^{-9}E, 10^{-11}\text{ eV})]$.
+- **Madland-Nix** (LF=12), which neither ACE nor OpenMC has: tabulated from its closed form
+  (ENDF-6 §5.1.1.6), with the density within $r_\text{tol}$ relative down to $5\times10^{-9}$ of
+  its peak. The upper end is where the spectrum has fallen by thirty decades. The
+  density starts as $\sqrt{E'}$, so the seeds are $E' = 0$ and points in equal ratios down to
+  where it is below that floor. Tables are added between the energies of $T_M(E)$ until the
+  cumulative read by unit base is within $r_\text{tol}/2$ of the law's, tested at a quarter,
+  the half and three quarters of each interval, which is halved where any of them fails.
 - **Photon lines**: a discrete photon of energy $E_\gamma$ (ACE law 2, LP=0) and a primary
   photon (LP=2, which needs the target's mass ratio $A$; the emitted energy is then
   $E_0 + E\,A/(A+1)$, with $E_0$ from {eq}`eq-tabulation-primary`).
@@ -581,6 +586,13 @@ the slope at the node:
 In `test_incident.py`, tables read as a transport code reads them, against the stated law between
 incident energies: the Cartesian law on histograms and lin-lin tables to $10^{-12}$, a constant law, and a logarithmic one over ratios of 1.5, $10^3$ and
 $10^9$ of the incident energy, within $5\times10^{-4}$.
+
+The Madland-Nix spectra of the evaluations that have them, against the formula computed with SciPy
+(2026-12-22): between two tables, at nine energies, the cumulative is within
+$4.1\times10^{-4}$ and the mean energy within $9.3\times10^{-4}$; at the tables, the density is within
+$9.5\times10^{-4}$ above $5\times10^{-9}$ of its peak, the cumulative within $1.5\times10^{-4}$ and the
+mean energy within $1.8\times10^{-4}$. Am-241 and Am-243 of ENDF/B-VII.1 state 55 energies each and
+get 83 tables of 911 to 914 points.
 
 On evaluations, the same reading at three energies inside every interval, against a reader
 that shares no code with kika (2026-12-22). $D$ is the largest distance between cumulatives, with

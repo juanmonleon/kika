@@ -10,6 +10,9 @@ both: ENDF-6 INT=22. The other laws become tables that this reading reproduces:
   many as keep the cumulative within the tolerance;
 - INT=1 (constant): each table again just below the next energy.
 
+A parametrised law gets tables between the energies of its parameters in the
+same way, until unit base gives its spectrum within the tolerance.
+
 Corresponding points (INT=12) are left to the reader's unit base.
 """
 from __future__ import annotations
@@ -20,7 +23,7 @@ import numpy as np
 
 from .tables import TabulationOptions, pdfTable
 
-__all__ = ["checkedLaws", "forUnitBase", "incidentLaws", "mapFunction2d"]
+__all__ = ["betweenEnergies", "checkedLaws", "forUnitBase", "incidentLaws", "mapFunction2d"]
 
 #: The part of ``rtol`` a cumulative may miss between two incident energies.
 INCIDENT_SHARE = 0.5
@@ -229,6 +232,57 @@ def _constant(tables: list) -> list:
         if b.outerDomainValue > a.outerDomainValue:
             out.append(_at(a, np.nextafter(b.outerDomainValue, -np.inf)))
     return out + tables[-1:]
+
+
+def _unitCumulative(table, u):
+    """The cumulative of a lin-lin table at fractions ``u`` of its range."""
+    x = table.xs[0] + u * (table.xs[-1] - table.xs[0])
+    i = np.clip(np.searchsorted(table.xs, x, side="right") - 1, 0, len(table.xs) - 2)
+    p = np.interp(x, table.xs, table.pdf)
+    return table.cdf[i] + 0.5 * (x - table.xs[i]) * (table.pdf[i] + p)
+
+
+def _unitBaseMisses(a, b, table) -> float:
+    """The largest distance between the cumulative of ``table`` and the one read at its energy from ``a`` and ``b``."""
+    r = (table.outerDomainValue - a.outerDomainValue) / (b.outerDomainValue - a.outerDomainValue)
+    lo, hi = (t0 + r * (t1 - t0) for t0, t1 in ((a.xs[0], b.xs[0]), (a.xs[-1], b.xs[-1])))
+    fractions = [(t.xs - t.xs[0]) / (t.xs[-1] - t.xs[0]) for t in (a, b)]
+    x = np.unique(np.concatenate([table.xs, *(lo + u * (hi - lo) for u in fractions)]))
+    x = x[(x >= table.xs[0]) & (x <= table.xs[-1])]
+    u = np.clip((x - lo) / (hi - lo), 0.0, 1.0)
+    read = (1.0 - r) * _unitCumulative(a, u) + r * _unitCumulative(b, u)
+    stated = _unitCumulative(table, (x - table.xs[0]) / (table.xs[-1] - table.xs[0]))
+    return float(np.max(np.abs(read - stated)))
+
+
+def betweenEnergies(tableAt, tables: list, options: TabulationOptions) -> list:
+    """The tables of a parametrised law, with those that unit base needs between them.
+
+    Parameters
+    ----------
+    tableAt
+        ``tableAt(E)`` gives the lin-lin table of the law at an incident energy (eV).
+    tables
+        The tables at the energies of the law's parameters, increasing.
+    options : TabulationOptions
+        Half of ``rtol`` bounds the cumulative read at a quarter, the half and
+        three quarters of every interval.
+
+    Returns
+    -------
+    list
+        The tables in order of incident energy.
+    """
+    out, pending = [tables[0]], list(tables[:0:-1])
+    while pending:
+        a, b = out[-1], pending[-1]
+        low, high = a.outerDomainValue, b.outerDomainValue
+        inside = [tableAt(low + t * (high - low)) for t in (0.5, 0.25, 0.75)]
+        if high - low > 1e-9 * high and max(_unitBaseMisses(a, b, t) for t in inside) > INCIDENT_SHARE * options.rtol:
+            pending.append(inside[0])
+        else:
+            out.append(pending.pop())
+    return out
 
 
 def _same(a, b) -> bool:

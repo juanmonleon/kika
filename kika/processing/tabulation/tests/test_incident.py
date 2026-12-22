@@ -80,6 +80,25 @@ def test_a_charged_particle_keeps_its_range():
     assert [t.xs[-1] for t in form.function1ds] == [1e6, 6e6]
 
 
+def test_a_madland_nix_spectrum_is_kept_at_and_between_its_energies():
+    ev = lambda value: m.PhysicalQuantity(value=value, unit="eV")  # noqa: E731
+    law = m.MadlandNix(EFL=ev(1.0e6), EFH=ev(5.5e5),
+                       T_M=m.XYs1d(xs=[1e-5, 5e6, 2e7], ys=[9.6e5, 1.1e6, 1.5e6], interpolation=LINLIN))
+    form = _tabulated(law, pid="n")
+    assert 3 < len(form.function1ds) < 60
+    for E in (1e-5, 1e6, 3.3e6, 1.1e7, 2e7):
+        x = np.linspace(0, 4e7, 80001)
+        p = law.evaluate(E, x)
+        stated = np.concatenate([[0.0], np.cumsum(np.diff(x) * (p[1:] + p[:-1]) / 2)])
+        read = np.minimum(_read(form, E, np.minimum(x, form.function1ds[0].xs[-1])), 1.0)
+        assert np.max(np.abs(read - stated)) < 6e-4
+    table = form.function1ds[0]
+    middle = np.sqrt(table.xs[1:-1] * table.xs[2:])
+    exact = law.evaluate(1e-5, middle)
+    on = exact > 5e-9 * exact.max()
+    assert np.max(np.abs(np.interp(middle, table.xs, table.pdf)[on] / exact[on] - 1)) < 1e-3
+
+
 def test_a_law_without_tables_is_refused():
     tables = [(1e6, [0, 1e6], [1, 1]), (2e6, [0, 4e6], [1, 0])]
     points = m.InterpolationQualifier.correspondingPoints

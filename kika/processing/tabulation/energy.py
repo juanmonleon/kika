@@ -10,8 +10,9 @@ MF6 LAW=1 NA=0, MF15)                  cumulative (``xs_pdf_cdf1d``); the first
 Maxwell (LF=7), evaporation (LF=9),    kept: OpenMC samples them analytically
 Watt (LF=11)                           (``maxwell``, ``evaporation``, ``watt``)
 general evaporation (LF=5),            tabulated on an adaptive grid in E' at the
-Madland-Nix (LF=12)                    parameters' incident energies (OpenMC's
-                                       C++ samples neither)
+Madland-Nix (LF=12)                    parameters' incident energies, and for
+                                       LF=12 between them (OpenMC's C++ samples
+                                       neither)
 discreteGamma / primaryGamma           :class:`DiscretePhotonEnergy` (ACE law 2,
                                        LP = 0 / 2)
 NBodyPhaseSpace                        kept (``nbody``)
@@ -22,15 +23,21 @@ one term per functional.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Optional, Sequence, Tuple
 
 import numpy as np
 
 from .angular import _linlinXY
-from .incident import forUnitBase, mapFunction2d
+from .incident import betweenEnergies, forUnitBase, mapFunction2d
 from .tables import TabulationOptions, pdfTable, refine
 
 __all__ = ["tabulateEnergy"]
+
+#: Part of its peak below which the density of a Madland-Nix spectrum may miss ``rtol``.
+SPECTRUM_FLOOR = 5e-9
+#: Shares of ``rtol`` for the chord and, at that floor, for the absolute term; the normalisation takes the rest.
+SPECTRUM_SHARES = (0.9, 0.04)
 
 
 def _m():
@@ -104,6 +111,21 @@ def _tabulateLaw(law, options: TabulationOptions, incident: Optional[Sequence[fl
     """A parametrised spectrum → an XYs2d of xs_pdf_cdf1d on adaptive outgoing grids."""
     m = _m()
     energies = law.incidentEnergies() if incident is None else np.asarray(incident, dtype=float)
+    if isinstance(law, m.MadlandNix):
+        relative, absolute = (share * options.rtol for share in SPECTRUM_SHARES)
+        tight = replace(options, rtol=relative, atol=absolute * SPECTRUM_FLOOR)
+
+        def tableAt(energy):
+            top = law.outgoingGrid(float(energy), 3)[-1]
+            # the density starts as sqrt(E'): equal ratios down to where it is under the absolute term
+            low = tight.atol ** 2
+            count = int(np.ceil(-np.log(low) / np.sqrt(32.0 * relative)))
+            x, y = refine(lambda e: law.evaluate(float(energy), e),
+                          np.append(0.0, top * np.geomspace(low, 1.0, count)), tight)
+            return pdfTable(x, y, options=options, outer=energy, what=f"MadlandNix at {energy:g} eV")[0]
+
+        return m.XYs2d(function1ds=betweenEnergies(tableAt, [tableAt(E) for E in energies], options),
+                       label="MonteCarlo")
     tables = []
     for energy in energies:
         seeds = law.outgoingGrid(float(energy), options.energySeeds)
