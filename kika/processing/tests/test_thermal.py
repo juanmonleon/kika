@@ -327,10 +327,10 @@ def test_the_table_ends_at_the_upper_energy_of_the_law(monkeypatch):
     from types import SimpleNamespace as NS
     from kika.processing import thermal as T
 
-    def entry(kernel, enow, inputs, nang, nmix, elastic):
+    def entry(kernel, enow, inputs, nmix, elastic):
         edges = np.array([0.0, 1.0])
-        return dict(enow=enow, ex=edges, pdf=np.ones(2), cdf=edges, cos=np.zeros((2, nang)), sigma=1.0,
-                    moments=(0.5, 0.0))
+        return dict(enow=enow, ex=edges, pdf=np.ones(2), cdf=edges, cos=np.zeros((2, T.COSINES)), sigma=1.0,
+                    moments=(0.5, 0.0), higher=np.array([[-0.5, 0.0], [-0.5, 0.0]]))
 
     monkeypatch.setattr(T, "_calcem", lambda *args: None)
     monkeypatch.setattr(T, "_entry", entry)
@@ -368,9 +368,40 @@ def test_the_integral_over_mu_does_not_step_over_peaks_of_the_alpha_table():
     sab = np.tile(np.log(1e-3 + np.exp(-(from_peak / 0.012) ** 2)), 3)
     law = (kT, kT, A, 20.0, 0.0, 0.0, kT, 0.0, 0.0, 0, 0)
     capacity = 50000
-    x, y = np.zeros(capacity), np.zeros(capacity * 5)
+    x, y = np.zeros(capacity), np.zeros(capacity * 7)
     n, _ = native.calcem(e, *law, 5, 1e-2, len(alpha), 3, capacity, alpha, beta, sab, x, y, 2)
     i = np.abs(x[:n] - e - 0.5 * kT).argmin()
     u = np.linspace(-1, 1, 8001)
     row = np.array([native.sig(e, x[i], v, *law, len(alpha), 3, alpha, beta, sab, 2) for v in u])
-    assert y[5 * i] == pytest.approx(np.sum(row[1:] + row[:-1]) * (u[1] - u[0]) / 2, rel=1e-2)
+    area = lambda f: np.sum(f[1:] + f[:-1]) * (u[1] - u[0]) / 2  # noqa: E731
+    assert y[7 * i] == pytest.approx(area(row), rel=1e-2)
+    assert y[7 * i + 5] == pytest.approx(area(row * (1.5 * u * u - 0.5)) / area(row), abs=2e-3)
+    assert y[7 * i + 6] == pytest.approx(area(row * (2.5 * u * u - 1.5) * u) / area(row), abs=2e-3)
+
+
+def test_the_free_gas_moments_are_those_of_the_kernel():
+    inputs = th.freeGasInputs(0.99917, 293.6, 10.0)
+    x, y, _ = th._calcem(inputs, 0.1, th.ThermalInelasticOptions(iinc=1))
+    nodes, weights = np.polynomial.legendre.leggauss(400)
+    for i in np.abs(x[:, None] - [0.02, 0.08, 0.13]).argmin(0):
+        top = np.sqrt(2.0)                                       # mu = 1 - v^2 removes the peak at mu = 1
+        v, w = (nodes + 1) / 2 * top, weights * top / 2
+        mu = 1 - v * v
+        alpha = (0.1 + x[i] - 2 * mu * np.sqrt(0.1 * x[i])) / (inputs.az * inputs.tev)
+        beta = (x[i] - 0.1) / inputs.tev
+        row = 2 * v * w * np.exp(-(alpha + beta) ** 2 / (4 * alpha)) / np.sqrt(alpha)
+        exact = [(row * f).sum() / row.sum() for f in (mu, 1.5 * mu * mu - 0.5, (2.5 * mu * mu - 1.5) * mu)]
+        got = [y[i, 1:1 + th.COSINES].mean(), y[i, -2], y[i, -1]]
+        assert got == pytest.approx(exact, abs=1e-6)
+
+
+def test_a_table_stores_32_cosines_only_where_they_are_enough(monkeypatch):
+    def cosines(A):
+        form = th.freeGasTables(A, 293.6, ([1e-6, 1.0], [20.0, 20.0]), emax=0.2, options=th.ThermalInelasticOptions(iinc=1))[1]
+        return {len(t.xs) for angular in form.energyAngular.function2ds for t in angular.function1ds}
+
+    assert cosines(236.006) == {32}
+    assert cosines(0.99917) == {64}
+    monkeypatch.setattr(th, "COSINE_TOL", 5e-4)
+    with pytest.raises(ValueError, match="64 equiprobable cosines leave"):
+        cosines(0.99917)

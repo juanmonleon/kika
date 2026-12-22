@@ -5,8 +5,8 @@ As OpenMC's ``ThermalScattering.from_njoy`` builds its official files
 
 - the **inelastic** part from the scattering law
   (:func:`kika.processing.thermal.inelasticTables`): continuous outgoing
-  energies with 16 equiprobable cosines (ACER ``iwt=2``), on THERMR's incident
-  grid, at each temperature the evaluation tabulates;
+  energies with 32 or 64 equiprobable cosines (ACER ``iwt=2``), on THERMR's incident
+  grid with the nodes its reading needs, at each temperature the evaluation tabulates;
 - the **elastic** part from the evaluation (``use_endf_data``): σ_b and W'(T)
   of MF7/MT2 for an incoherent one (``IncoherentElasticXS``), the Bragg
   edges and the cumulative structure factors at the temperature for a

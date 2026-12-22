@@ -4,7 +4,7 @@ The tables of the ``incoherent_inelastic`` group of an OpenMC
 thermal file: from the model's ``IncoherentInelastic``
 law at one temperature, the inelastic cross section on THERMR's fixed incident
 grid and, at each incident energy, the outgoing-energy table with its pdf and
-cdf and the 16 equiprobable cosines at each outgoing energy -- the "continuous"
+cdf and 32 or 64 equiprobable cosines at each outgoing energy -- the "continuous"
 representation (ACER ``iwt = 2``) the official libraries carry. The method is
 documented in the manual (``methods/processing/thermal-scattering-tables``).
 
@@ -85,7 +85,7 @@ ZERO_BOUND = 1e-4
 
 @dataclass(frozen=True)
 class ThermalInelasticOptions:
-    """THERMR's ``tol``, ``nbin`` and ``iinc`` as OpenMC's ``make_ace_thermal`` passes them.
+    """THERMR's ``tol`` and ``iinc`` as OpenMC's ``make_ace_thermal`` passes them.
 
     ``iinc`` is THERMR's inelastic option: 2 the evaluation's S(alpha, beta),
     1 the free gas of the principal nuclide (:func:`freeGasTables`; there is
@@ -96,8 +96,6 @@ class ThermalInelasticOptions:
     tol : float
         Relative tolerance of the adaptive outgoing-energy and cosine grids, a
         fraction. Default 0.001.
-    nbin : int
-        Equiprobable cosines stored at each outgoing energy. Default 16.
     iinc : int
         2 reads the evaluation's S(alpha, beta) (:func:`inelasticTables`); 1 is the
         free gas (:func:`freeGasTables`). Each function refuses the other value.
@@ -114,7 +112,6 @@ class ThermalInelasticOptions:
     """
 
     tol: float = 0.001
-    nbin: int = 16
     iinc: int = 2
     #: Reserved; must be ``None``. :func:`inelasticTables` refuses any other value
     #: (the S(alpha, beta) path takes the evaluation's B(4)), and
@@ -165,7 +162,7 @@ def _native():
             raise
         raise ImportError("kika's compiled thermal-scattering extension is missing, and "
                           "thermal processing has no Python version. " + FIX) from exc
-    if getattr(_thermal_native, "API_VERSION", 0) != 3:
+    if getattr(_thermal_native, "API_VERSION", 0) != 4:
         raise ImportError("kika's compiled thermal-scattering extension is out of date. " + FIX)
     return _thermal_native
 
@@ -333,15 +330,15 @@ def freeGasInputs(awr: float, temperature: float, emax: float) -> _Inputs:
 
 
 def _calcem(inputs: _Inputs, enow: float, options: ThermalInelasticOptions):
-    nl = options.nbin + 1
+    nl = COSINES + 1
     xs = np.zeros(options.capacity)
-    ys = np.zeros(options.capacity * nl)
+    ys = np.zeros(options.capacity * (nl + 2))
     n, xsi = _native().calcem(
         enow, inputs.tev, KT0, inputs.az, inputs.sb, inputs.sb2, inputs.az2, inputs.teff,
         inputs.teff2, inputs.cliq, inputs.lat, inputs.lasym, nl, options.tol,
         len(inputs.alpha), len(inputs.beta), options.capacity,
         inputs.alpha, inputs.beta, inputs.sab, xs, ys, inputs.iinc)
-    return xs[:n].copy(), ys[:n * nl].reshape(n, nl).copy(), xsi
+    return xs[:n].copy(), ys[:n * (nl + 2)].reshape(n, nl + 2).copy(), xsi
 
 
 def _aceTables(x, y, xsi, nang):
@@ -411,7 +408,7 @@ def inelasticTables(law, temperature: float, *, nmix: int = 1, awr: Optional[flo
         Overrides the principal atom's mass ratio. None takes the law's.
     options : ThermalInelasticOptions
         ``iinc`` must be 2 and ``emax`` None. Default options: ``tol=0.001``,
-        ``nbin=16``, ``capacity=50000``.
+        ``capacity=50000``.
     report
         An object with a ``warn(str)`` method that receives a line describing the
         method used. None records nothing.
@@ -421,7 +418,7 @@ def inelasticTables(law, temperature: float, *, nmix: int = 1, awr: Optional[flo
     tuple
         ``(cross section, EnergyAngularMC, energy_max)``: an ``XYs1d`` of the
         inelastic cross section in b (per molecule) against incident energy in eV;
-        the model form holding the outgoing-energy tables and the *nbin*
+        the model form holding the outgoing-energy tables and 32 or 64
         equiprobable cosines at each outgoing energy for every incident energy;
         and the highest incident energy in eV. The incident energies are
         THERMR's fixed grid below the law's upper energy (a grid energy within
@@ -513,9 +510,13 @@ def freeGasTables(awr: float, temperature: float, elastic, *, emax: float = 10.0
 SIGMA_TOL = 1e-3
 MOMENT_TOL = 1e-2
 REFINE_DEPTH = 8
+#: The kernel computes COSINES equiprobable cosines. Half as many are stored where they keep the P2 and P3
+#: accumulated up to every outgoing energy within COSINE_TOL of the density's, at every incident energy.
+COSINES = 64
+COSINE_TOL = 2e-3
 
 
-def _entry(kernel, enow, inputs, nang, nmix, elastic):
+def _entry(kernel, enow, inputs, nmix, elastic):
     """One incident energy's tables, as ACER and OpenMC leave them, with their moments."""
     x, y, xsi = kernel
     if inputs.iinc==1:
@@ -530,15 +531,15 @@ def _entry(kernel, enow, inputs, nang, nmix, elastic):
         norm=float(cumulative[-1])
         if not norm>0 or np.any(density<0):raise ValueError("invalid free-gas density")
         pdf=density/norm;cdf=cumulative/norm
-        cos=np.clip(y[:,1:1+nang],-1.,1.)
+        cos=np.clip(y[:,1:],-1.,1.)
     else:
-        ex, pdf, cdf, cos = _aceTables(x, y, xsi, nang)
-    means = cos.mean(axis=1)
+        ex, pdf, cdf, cos = _aceTables(x, y, xsi, COSINES + 2)
+    means, higher, cos = cos[:, :COSINES].mean(axis=1), cos[:, COSINES:], cos[:, :COSINES]
     if len(cdf) and cdf[0] > 0.0:
         ex, pdf, cdf = np.insert(ex, 0, 0.0), np.insert(pdf, 0, 0.0), np.insert(cdf, 0, 0.0)
-        dmu = 2.0 / nang
-        cos = np.vstack([np.linspace(-1 + dmu / 2, 1 - dmu / 2, nang), cos])
-        means = np.insert(means, 0, 0.0)
+        dmu = 2.0 / COSINES
+        cos = np.vstack([np.linspace(-1 + dmu / 2, 1 - dmu / 2, COSINES), cos])
+        means, higher = np.insert(means, 0, 0.0), np.vstack([np.zeros(2), higher])
     if elastic is None:
         sigma = xsi / nmix
     else:
@@ -548,7 +549,29 @@ def _entry(kernel, enow, inputs, nang, nmix, elastic):
     area = float(np.sum(np.diff(ex) * (pdf[:-1] + pdf[1:]) / 2))
     trapz = lambda f: float(np.sum(np.diff(ex) * (f[:-1] + f[1:]) / 2)) / area  # noqa: E731
     moments = (trapz(ex * pdf), trapz(means * pdf)) if area > 0 else (0.0, 0.0)
-    return dict(enow=enow, ex=ex, pdf=pdf, cdf=cdf, cos=cos, sigma=sigma, moments=moments)
+    return dict(enow=enow, ex=ex, pdf=pdf, cdf=cdf, cos=cos, sigma=sigma, moments=moments, higher=higher)
+
+
+def _halved(cos):
+    return (cos[:, ::2] + cos[:, 1::2]) / 2
+
+
+def _cosineError(entry, cos):
+    """The largest error of P2 and P3, accumulated up to an outgoing energy, when *cos* stand for the density in mu."""
+    error = np.column_stack([((3 * cos * cos - 1) / 2).mean(1), ((5 * cos * cos - 3) * cos / 2).mean(1)]) - entry["higher"]
+    return float(np.abs(np.cumsum(np.diff(entry["cdf"])[:, None] * (error[1:] + error[:-1]) / 2, axis=0)).max())
+
+
+def _storeCosines(entries, temperature):
+    halved = [_halved(entry["cos"]) for entry in entries]
+    if max(map(_cosineError, entries, halved)) <= COSINE_TOL:
+        for entry, cos in zip(entries, halved):
+            entry["cos"] = cos
+        return
+    error, worst = max((_cosineError(entry, entry["cos"]), entry["enow"]) for entry in entries)
+    if error > COSINE_TOL:
+        raise ValueError(f"at {temperature:g} K, {COSINES} equiprobable cosines leave {error:.1e} in the second or third "
+                         f"angular moment at {worst:.6g} eV; the limit is {COSINE_TOL:g}")
 
 
 def _misses(left, right, middle):
@@ -602,7 +625,6 @@ def _refine(entries, compute):
 def _tables(inputs: _Inputs, temperature, nmix, options, report, elastic):
     from kika.nuclear_data import model as m
 
-    nang = options.nbin
     energies = []
     for e in EGRID:
         enow = _native().sigfig(float(e), 8, 0)
@@ -615,7 +637,7 @@ def _tables(inputs: _Inputs, temperature, nmix, options, report, elastic):
     workers = resolve(options.workers, pool_default())
 
     def one(e):
-        return _entry(_calcem(inputs, e, options), e, inputs, nang, nmix, elastic)
+        return _entry(_calcem(inputs, e, options), e, inputs, nmix, elastic)
 
     def compute(points):
         # calcem and the ACE thinning release the GIL: each thread takes whole energies.
@@ -631,6 +653,7 @@ def _tables(inputs: _Inputs, temperature, nmix, options, report, elastic):
     # free gas keeps THERMR's grid, its sigma being the nuclide's elastic read lin-lin.
     if inputs.iinc == 2:
         entries = _refine(entries, compute)
+    _storeCosines(entries, temperature)
     xs, spectra, angular, stored = [], [], [], []
     for entry in entries:
         # ACE stores the incident energies to 12 significant figures (1PE20.11):
@@ -651,5 +674,6 @@ def _tables(inputs: _Inputs, temperature, nmix, options, report, elastic):
         method=("singularity-free angular integration and consistent PDF/CDF" if inputs.iinc==1 else
                 "NJOY THERMR's calcem and ACER's iwt=2 (translated) on THERMR's incident grid refined until sigma reads "
                 f"lin-lin to {SIGMA_TOL:g}")
-        report.warn(f"{kind} at {temperature:g} K by kika ({method}, {len(energies)} incident energies)")
+        report.warn(f"{kind} at {temperature:g} K by kika ({method}, {len(energies)} incident energies, "
+                    f"{entries[0]['cos'].shape[1]} cosines)")
     return m.XYs1d(xs=np.asarray(stored), ys=np.asarray(xs)), form, float(stored[-1])

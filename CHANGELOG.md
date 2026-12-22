@@ -14,6 +14,9 @@
   grid below it: 9.85 eV for a law valid up to 10 eV, 4.9 eV for one valid up to 5 eV.
 - The inelastic cross section of beryllium metal with coherent one-phonon scattering rises by up to 0.3 %
   between 4 and 22 meV at 77 K. Peaks of the scattering law were stepped over in the integral over angle.
+- Thermal tables store 32 or 64 equiprobable cosines per outgoing energy, the fewest that keep the angular
+  moments; they stored 16, which was not enough in any table tested. The files are two to four times larger.
+  `ThermalInelasticOptions` no longer takes `nbin`.
 - Thermal ACE tables carry the incoherent elastic scattering with 64 equiprobable cosines (16 before).
   `write_thermal_suite` no longer takes `bins`.
 - Doppler broadening no longer drops a reaction whose table is zero everywhere except at its last

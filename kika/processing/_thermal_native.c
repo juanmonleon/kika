@@ -277,6 +277,7 @@ static double fg_quad(double a,double b,double beta,int moment,double ulo,double
         double u=mid+sign*half*fg_x8[k];
         double value=fg_weight(u,beta);
         if (moment) value*=1-scale*(u-ulo)*(u+ulo);
+        for (int m=1;m<moment;m++) value*=1-scale*(u-ulo)*(u+ulo);
         sum+=fg_w8[k]*value;
     }
     return sum*half;
@@ -295,14 +296,14 @@ static double fg_mass(double a,double b,double beta) {
         value=fg_quad(a,b,beta,0,0,0);
     return fmax(value,0.0);
 }
-static double fg_moment(double a,double b,double beta,double ulo,double scale,double floor,double whole,int depth) {
-    double mid=(a+b)/2,left=fg_quad(a,mid,beta,1,ulo,scale),right=fg_quad(mid,b,beta,1,ulo,scale);
+static double fg_moment(double a,double b,double beta,int moment,double ulo,double scale,double floor,double whole,int depth) {
+    double mid=(a+b)/2,left=fg_quad(a,mid,beta,moment,ulo,scale),right=fg_quad(mid,b,beta,moment,ulo,scale);
     if (fabs(left+right-whole)<=floor || depth>=20) return left+right;
-    return fg_moment(a,mid,beta,ulo,scale,floor/2,left,depth+1)+fg_moment(mid,b,beta,ulo,scale,floor/2,right,depth+1);
+    return fg_moment(a,mid,beta,moment,ulo,scale,floor/2,left,depth+1)+fg_moment(mid,b,beta,moment,ulo,scale,floor/2,right,depth+1);
 }
-/* The mean cosine between a and b, which hold the mass area. */
-static double fg_mean(double a,double b,double beta,double ulo,double scale,double area) {
-    return fg_moment(a,b,beta,ulo,scale,1e-11*area,fg_quad(a,b,beta,1,ulo,scale),0)/area;
+/* The mean of mu^moment between a and b, which hold the mass area. */
+static double fg_mean(double a,double b,double beta,int moment,double ulo,double scale,double area,double rel) {
+    return fg_moment(a,b,beta,moment,ulo,scale,rel*area,fg_quad(a,b,beta,moment,ulo,scale),0)/area;
 }
 /* Where the mass from lo reaches target, between a and b, from the guess u: Newton, bisection where it leaves the bracket. */
 static double fg_edge(double lo,double a,double b,double u,double target,double beta) {
@@ -319,7 +320,7 @@ static double fg_edge(double lo,double a,double b,double u,double target,double 
 }
 static void freegas_sigl(const Ctx *c,double e,double ep,int nl,double *s) {
     int bins=nl-1;
-    for(int j=0;j<nl;j++)s[j]=0;
+    for(int j=0;j<nl+2;j++)s[j]=0;
     if (ep<=0) {for(int j=1;j<=bins;j++)s[j]=-1+(2.0*j-1)/bins;return;}
     double root=sqrt(c->az*c->tev),se=sqrt(e),sp=sqrt(ep);
     double lo=fabs(sp-se)/root,hi=(sp+se)/root,beta=(ep-e)/c->tev;
@@ -330,9 +331,12 @@ static void freegas_sigl(const Ctx *c,double e,double ep,int nl,double *s) {
     for(int j=1;j<=bins;j++) {
         double edge=j==bins ? lo : fg_edge(lo,lo,upper,upper-width,mass*(1-(double)j/bins),beta);
         double area=fg_mass(edge,upper,beta);
-        s[j]=area>0 ? fg_mean(edge,upper,beta,lo,scale,area) : 1-scale*((edge+upper)/2-lo)*((edge+upper)/2+lo);
+        s[j]=area>0 ? fg_mean(edge,upper,beta,1,lo,scale,area,1e-11) : 1-scale*((edge+upper)/2-lo)*((edge+upper)/2+lo);
         s[j]=fmax(-1,fmin(1,s[j]));width=upper-edge;upper=edge;
     }
+    double m[4];
+    for(int q=1;q<4;q++)m[q]=fg_mean(lo,hi,beta,q,lo,scale,mass,1e-7);
+    s[nl]=1.5*m[2]-0.5;s[nl+1]=2.5*m[3]-1.5*m[1];
 }
 
 /* The points sigl's first pass accepts, in the order it accepts them. The second
@@ -440,6 +444,22 @@ static int alphas_below(const Ctx *c, double e, double ep, double u) {
     return (int)lo;
 }
 
+/* P2 and P3 averaged over the lin-lin density the bins divide: what the bins' centroids approximate. */
+static void row_legendre(const Accepted *pts, double total, double *out) {
+    double p2 = 0, p3 = 0;
+    for (Py_ssize_t k = 1; k < pts->n; k++) {
+        double mid = (pts->x[k] + pts->x[k - 1]) / 2, half = (pts->x[k] - pts->x[k - 1]) / 2;
+        for (int q = -1; q <= 1; q++) {
+            double t = q * 0.7745966692414834, u = mid + half * t, w = (q ? 5.0 : 8.0) / 9 * half;
+            w *= ((1 - t) * pts->y[k - 1] + (1 + t) * pts->y[k]) / 2;
+            p2 += w * (1.5 * u * u - 0.5);
+            p3 += w * (2.5 * u * u - 1.5) * u;
+        }
+    }
+    out[0] = p2 / total;
+    out[1] = p3 / total;
+}
+/* s: the density in E', nl - 1 cosines, then P2 and P3. */
 static void sigl(const Ctx *c, double e, double ep, int nl, double tolin, double *s) {
     if(c->iinc==1){freegas_sigl(c,e,ep,nl,s);return;}
 
@@ -508,12 +528,13 @@ l120:
     s[0] = sum;
     if (sum > sigmin) goto l130;
     accepted_free(&accepted);
-    for (il = 0; il < nl; il++) s[il] = 0;
+    for (il = 0; il < nl + 2; il++) s[il] = 0;
     return;
 
 l130:
     if (!accepted.failed && accepted.n > 0) {
         sigl_bins(nl, sum, &accepted, s);
+        row_legendre(&accepted, sum, s + nl);
         accepted_free(&accepted);
         return;
     }
@@ -524,7 +545,7 @@ l130:
     rfract = 1 / fract;
     sum = 0;
     gral = 0;
-    for (il = 1; il < nl; il++) s[il] = 0;
+    for (il = 1; il < nl + 2; il++) s[il] = 0;
     j = 0;
     i = 3;
     x[3] = -1;
@@ -627,9 +648,9 @@ l250:
 static Py_ssize_t calcem_energy(const Ctx *c, double enow, int nl, double tol,
                                 double *xs, double *ys, Py_ssize_t cap, double *xsiOut, int *overflow) {
     const double tolmin = c->iinc==1 ? 0.0 : 5e-7, em9 = 1e-9, half = 0.5, uumin = 1e-5;
-    double x[IMAX + 1], y[NLMAX][IMAX + 1], yt[NLMAX];
+    double x[IMAX + 1], y[NLMAX + 2][IMAX + 1], yt[NLMAX + 2];
     Py_ssize_t j = 0, jnz = 0;
-    int i, il, k, jbeta, iskip = 0;
+    int i, il, k, jbeta, iskip = 0, nm = nl + 2;
     double xsi = 0, ep, xm, ym, uu, uum, test, test2, xlast = 0, ylast = 0;
     Py_ssize_t nb = c->nb;
     /* Numerical floors apply only far below the reference checker’s 1%-of-peak
@@ -641,26 +662,26 @@ static Py_ssize_t calcem_energy(const Ctx *c, double enow, int nl, double tol,
         if ((jj) - 1 >= cap) { *overflow = 1; return 0; } \
         xs[(jj) - 1] = (xv); \
         double y1_ = (yv)[0]; \
-        ys[((jj) - 1) * nl] = (y1_ >= em9) ? sigfig(y1_, 9, 0) : sigfig(y1_, 8, 0); \
-        for (int q_ = 1; q_ < nl; q_++) { \
+        ys[((jj) - 1) * nm] = (y1_ >= em9) ? sigfig(y1_, 9, 0) : sigfig(y1_, 8, 0); \
+        for (int q_ = 1; q_ < nm; q_++) { \
             double v_ = sigfig((yv)[q_], 9, 0); \
             if (v_ > 1.0) v_ = 1.0; \
             if (v_ < -1.0) v_ = -1.0; \
-            ys[((jj) - 1) * nl + q_] = v_; \
+            ys[((jj) - 1) * nm + q_] = v_; \
         } \
     } while (0)
 
     ep = 0;
     x[1] = ep;
     sigl(c, enow, ep, nl, tol, yt);
-    for (il = 0; il < nl; il++) y[il][1] = yt[il];
+    for (il = 0; il < nm; il++) y[il][1] = yt[il];
     jbeta = -(int)nb;
     if (c->lasym > 0) jbeta = 1;
     j = 0;
     iskip = 0;
 l311:
     x[2] = x[1];
-    for (il = 0; il < nl; il++) y[il][2] = y[il][1];
+    for (il = 0; il < nm; il++) y[il][2] = y[il][1];
 l313:
     if (jbeta == 0) jbeta = 1;
     if (jbeta <= 0) {
@@ -681,7 +702,7 @@ l316:
     ep = sigfig(ep, 8, 0);
     x[1] = ep;
     sigl(c, enow, ep, nl, tol, yt);
-    for (il = 0; il < nl; il++) y[il][1] = yt[il];
+    for (il = 0; il < nm; il++) y[il][1] = yt[il];
     i = 2;
 l330:
     if (i == IMAX) goto l360;
@@ -710,8 +731,8 @@ l360:
     if (j > 1) xsi = xsi + (x[i] - xlast) * (y[0][i] + ylast) * half;
     if (j == 3 && xsi < tolmin) j = 2;
     {
-        double v[NLMAX];
-        for (il = 0; il < nl; il++) v[il] = y[il][i];
+        double v[NLMAX + 2];
+        for (il = 0; il < nm; il++) v[il] = y[il][i];
         STORE(j, x[i], v);
     }
     xlast = x[i];
@@ -721,21 +742,21 @@ l360:
     if (i >= 2) goto l330;
     jbeta = jbeta + 1;
     if (jbeta <= (int)nb) goto l311;
-    for (il = 0; il < nl; il++) y[il][i] = 0;
+    for (il = 0; il < nm; il++) y[il][i] = 0;
     goto l430;
 l410:
     i = i + 1;
     x[i] = x[i - 1];
     x[i - 1] = xm;
-    for (il = 0; il < nl; il++) { y[il][i] = y[il][i - 1]; y[il][i - 1] = yt[il]; }
+    for (il = 0; il < nm; il++) { y[il][i] = y[il][i - 1]; y[il][i - 1] = yt[il]; }
     goto l330;
 l430:
     j = j + 1;
     xsi = xsi + (x[i] - xlast) * (y[0][i] + ylast) * half;
     xsi = sigfig(xsi, 9, 0);
     {
-        double v[NLMAX];
-        for (il = 0; il < nl; il++) v[il] = y[il][i];
+        double v[NLMAX + 2];
+        for (il = 0; il < nm; il++) v[il] = y[il][i];
         STORE(j, x[i], v);
     }
     if (y[0][1] != 0) jnz = j;
@@ -775,7 +796,7 @@ static PyObject *calcem(PyObject *self, PyObject *args) {
         PyErr_SetString(PyExc_ValueError, "invalid thermal kernel dimensions");
         return NULL;
     }
-    Py_ssize_t sizes[5] = {na, nb, na * nb, cap, cap * nl};
+    Py_ssize_t sizes[5] = {na, nb, na * nb, cap, cap * (nl + 2)};
     for (int q = 0; q < 5; q++) {
         if (!buffer(o[q], &b[q], sizes[q], q >= 3)) {
             for (int r = 0; r < 5; r++) if (b[r].obj) PyBuffer_Release(&b[r]);
@@ -1048,6 +1069,6 @@ PyMODINIT_FUNC PyInit__thermal_native(void) {
     fill_p10();
     PyObject *m = PyModule_Create(&module);
     if (m == NULL) return NULL;
-    if (PyModule_AddIntConstant(m, "API_VERSION", 3) < 0) { Py_DECREF(m); return NULL; }
+    if (PyModule_AddIntConstant(m, "API_VERSION", 4) < 0) { Py_DECREF(m); return NULL; }
     return m;
 }

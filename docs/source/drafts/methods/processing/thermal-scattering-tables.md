@@ -5,7 +5,7 @@
 **Computes:** at one temperature, the incoherent inelastic cross-section $\sigma_\text{in}(E)$
 on THERMR's incident grid, refined where the tables need it, and, at each incident energy,
 the outgoing-energy table (pdf and
-cdf) with 16 equiprobable cosines at each outgoing energy: the "continuous" representation
+cdf) with 32 or 64 equiprobable cosines at each outgoing energy: the "continuous" representation
 of OpenMC's thermal files (ACER `iwt=2`). From a tabulated $S(\alpha,\beta)$, or from the
 closed-form free gas of one nuclide.
 
@@ -72,16 +72,16 @@ incident grid*):
   principal atom and $n_\text{mix}$ is the number of atoms whose scattering the law holds per principal one;
 - the outgoing-energy table $\{E'_j, p_j, c_j\}$, a density $p$ normalised to 1 and
   linear between nodes, with its cumulative $c$;
-- at each $E'_j$, 16 cosines $\bar\mu_k$, each the mean of $\mu$ over one sixteenth of the
-  angular distribution at $(E_i, E'_j)$:
+- at each $E'_j$, $N$ cosines $\bar\mu_k$ ($N$ is 32 or 64, the same in the whole table), each the mean
+  of $\mu$ over one $N$-th of the angular distribution at $(E_i, E'_j)$:
 
 $$
-\bar\mu_k = \frac{16}{\sigma(E\to E')}\int_{\mu_{k-1}}^{\mu_k} \mu\,
+\bar\mu_k = \frac{N}{\sigma(E\to E')}\int_{\mu_{k-1}}^{\mu_k} \mu\,
 \sigma(E \to E', \mu)\, d\mu,
-\qquad \int_{\mu_{k-1}}^{\mu_k} \sigma(E\to E',\mu)\,d\mu = \frac{\sigma(E\to E')}{16},
+\qquad \int_{\mu_{k-1}}^{\mu_k} \sigma(E\to E',\mu)\,d\mu = \frac{\sigma(E\to E')}{N},
 $$ (eq-thermal-scattering-tables-cosines)
 
-with $\mu_0 = -1$, $\mu_{16} = 1$ and $\sigma(E\to E') = \int_{-1}^{1}\sigma(E\to E',\mu)\,d\mu$.
+with $\mu_0 = -1$, $\mu_N = 1$ and $\sigma(E\to E') = \int_{-1}^{1}\sigma(E\to E',\mu)\,d\mu$.
 
 **For the free gas.** Input: the nuclide's mass ratio $A$, its elastic cross-section at
 the temperature, and an upper energy (10 eV by default). The distributions are those of
@@ -195,10 +195,11 @@ shorter than 0.5, or when the interval is shorter than $10^{-5}$. Here $\tau$ is
 tolerance `tol`, $\bar\sigma$ the chord value and $\sigma_\text{max} \ge 10^{-3}$ the
 largest of the three starting values. The first pass gives
 $\sigma(E\to E')$ by trapezoids; below $10^{-32}$ everything at that $E'$ is zero. The
-second pass splits the same piecewise-linear $\sigma(\mu)$ into 16 bins of equal area,
+second pass splits the same piecewise-linear $\sigma(\mu)$ into 64 bins of equal area,
 each edge found by solving the panel's quadratic area equation (its linear form when the
 relative slope is below $10^{-3}$), and stores the mean cosine of each bin
-{eq}`eq-thermal-scattering-tables-cosines`, integrated exactly on the linear panels.
+{eq}`eq-thermal-scattering-tables-cosines`, integrated exactly on the linear panels. The means of
+$P_2(\mu)$ and $P_3(\mu)$ over the whole row are integrated on the same panels and kept next to the cosines.
 
 ### Outgoing-energy grid and cross-section
 
@@ -214,7 +215,7 @@ $S(\alpha,\beta)$, $E_\text{max}$ is the last one. At each $E$:
    one unit in the 8th figure.
 3. Each panel is bisected (stack of 20, midpoints to 8 figures). A midpoint is accepted
    when $\sigma(E\to E')$ is within `tol` of the chord relatively, each cosine within
-   `tol` absolutely, and the sum of the 16 cosines within
+   `tol` absolutely, and the sum of the 64 cosines within
    $2\,\texttt{tol}\,|\sum_k\bar\mu_k| + 10^{-5}$. A panel whose trapezoid area is below
    $5\times10^{-7}$ is not subdivided, nor the first panel after crossing $E' = E$.
 4. $\sigma_\text{in}(E)$ is the trapezoid sum of $\sigma(E\to E')$ over the accepted
@@ -244,8 +245,23 @@ ACER does with it:
    cosines at that $E'$. Then $c_j = \sum_{l\le j} a_l / \sum_l a_l$ and
    $p_j = y_j/\sum_l a_l$. The point $E' = 0$ is never written, so $c_1 > 0$.
 3. **OpenMC's form.** The cosines are sorted. When $c_1 > 0$, a point $E' = 0$ with
-   $p = c = 0$ and isotropic cosines $-1 + (2k-1)/16$ is put in front, as OpenMC's
+   $p = c = 0$ and isotropic cosines $-1 + (2k-1)/64$ is put in front, as OpenMC's
    `from_ace` does.
+
+### 32 cosines or 64
+
+Two readings of the cosines exist: MCNP takes them as they are, and OpenMC spreads each one toward its
+neighbours. Both keep the mean of $\mu$ exact and lose part of $P_2$ and $P_3$, the first reading more. With
+$P_l^{(N)}(E')$ the mean of $P_l$ over the $N$ cosines at $E'$ and $P_l(E')$ the row's own mean, the error at one
+incident energy is
+
+$$
+\varepsilon_N = \max_{l=2,3}\;\max_{x}\;\left\lvert \int_0^{x} \big[P_l^{(N)}(E') - P_l(E')\big]\,p(E')\,dE' \right\rvert .
+$$ (eq-thermal-scattering-tables-cosine-error)
+
+The 32 cosines are the means of the 64 two by two. When $\varepsilon_{32} \le 2\times10^{-3}$ at every incident energy
+the table stores 32; otherwise it stores 64. If $\varepsilon_{64}$ is also over the limit at some energy, the run stops and
+says at which.
 
 ### Refining the incident grid
 
@@ -265,7 +281,7 @@ $$ (eq-thermal-scattering-tables-incident)
 
 where $\sigma$ is the table's cross-section,
 $\langle E'\rangle = \int E'\,p(E')\,dE'$ and
-$\langle\mu\rangle = \int \bar\mu(E')\,p(E')\,dE'$, with $\bar\mu(E')$ the mean of the 16
+$\langle\mu\rangle = \int \bar\mu(E')\,p(E')\,dE'$, with $\bar\mu(E')$ the mean of the
 cosines at $E'$, both by trapezoids on the Monte Carlo table (a test is skipped where the
 midpoint's $\sigma$ or $\langle E'\rangle$ is zero). Only the intervals next to a node just
 added are tried again, and an interval of THERMR's grid is halved at most eight times. The
@@ -300,9 +316,10 @@ $$ (eq-thermal-scattering-tables-fg-mass)
   second term through the scaled complementary error function, which avoids overflow; an
   interval narrower than $10^{-5}\max(1,b)$, or one where the two terms cancel to below
   $10^{-8}$ of their size, uses an 8-point Gauss-Legendre rule instead. The cosine is
-  $\mu(u) = 1 - (u^2 - u_-^2)\,AkT/(2\sqrt{EE'})$. The 16 bin edges are found by
-  bisection (48 steps) on $M$, and each bin's mean cosine by adaptive 8-point
-  Gauss-Legendre quadrature to $10^{-11}$ of the bin's mass. At $E' = 0$ the cosines
+  $\mu(u) = 1 - (u^2 - u_-^2)\,AkT/(2\sqrt{EE'})$. The 64 bin edges are found by
+  Newton's method on $M$, bisecting where a step leaves the bracket, and each bin's mean cosine by adaptive
+  8-point Gauss-Legendre quadrature to $10^{-11}$ of the bin's mass. The row's means of $P_2$ and $P_3$ use
+  the same quadrature to $10^{-7}$. At $E' = 0$ the cosines
   are the isotropic midpoints.
 - **Outgoing grid.** No area threshold stops the bisection (THERMR's $5\times10^{-7}$ is
   0 here); instead, with the scale
@@ -346,6 +363,14 @@ tables do not depend on their number.
   5.8 % of its area that way, and the cross section was up to $3\times10^{-3}$ low between 4 and
   22 meV. With at most three $\alpha$ nodes per panel the same energies agree with the converged
   integral within $8\times10^{-5}$ (measured 2026-12-22).
+- **The number of cosines is checked, not chosen.** The aim is $3\times10^{-3}$ in the first three Legendre
+  moments accumulated over the spectrum, in the worse of the two readings, and OpenMC's 16 cosines
+  miss it in all of 22 tables of 13 tapes (measured 2026-12-22). With 32 four of the 22 miss it, the worst
+  ($7.5\times10^{-3}$) in para-hydrogen at 14 K; with 64 none does, and the worst is $1.8\times10^{-3}$.
+  {eq}`eq-thermal-scattering-tables-cosine-error` sees the cosines alone. What it does not see (the integral over $\mu$
+  and the outgoing grid) is at most $8\times10^{-4}$ on those tables, which is why its limit is
+  $2\times10^{-3}$. 64 everywhere would double the size of the tables that do not need them. NJOY
+  takes the number from the input, FRENDY uses 30 and FUDGE 20, and none of the three tests it.
 - **The table ends at $E_\text{max}$.** The law holds up to there, and above the last node a
   transport code goes back to the free atom. THERMR and ACER end at the last of the 118
   energies below it (9.85 eV for a law that holds up to 10 eV), FRENDY goes on to 10 eV
@@ -483,7 +508,7 @@ neither dependencies of kika nor the truth.
   2016.78 THERMR + ACER, as openmc.org states for the library, `tol` $= 10^{-3}$,
   16 cosines), for H in H₂O,
   graphite, H in ZrH and Zr in ZrH₂, each at two temperatures (293.6 K or 296 K, and
-  600 K), kika's tables, built with the same `tol`, have the same outgoing
+  600 K), kika's tables, built with the same `tol` and 16 cosines, have the same outgoing
   points at every incident energy of THERMR's grid, $E'$ equal to the last bit, cdf within
   $5\times10^{-7}$, densities within $10^{-6}$ and cosines within $10^{-8}$; the elastic
   parts are identical on the Bragg edges both keep (graphite's within $7\times10^{-12}$;
