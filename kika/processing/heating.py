@@ -61,10 +61,10 @@ two incident energies the distribution is the one the file's interpolation law d
 (:mod:`kika.processing.heating_ledger`).
 
 Approximations kika keeps from HEATR are listed in ``HEATR_APPROXIMATIONS``
-and reported.
+and reported where they are used.
 
-:func:`_absorptionDamage` is translated from NJOY2016 (``heatr.f90``
-``capdam``; see ``NOTICE``).
+:func:`_absorptionDamage` and :func:`_kinematicUpperOf` are adapted from NJOY2016
+(``heatr.f90``, ``capdam`` and ``nheat``; see ``NOTICE``).
 """
 from __future__ import annotations
 
