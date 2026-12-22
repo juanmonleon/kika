@@ -202,6 +202,85 @@ static int get_vector(PyObject *object, Py_buffer *view, const char *what)
     return 0;
 }
 
+/* kika.processing.kinematics.Boost and _emissionLaw, in the Python's order of operations. */
+#define NEUTRON_REST_ENERGY (1.00866491595 * 931.49410242e6)
+
+typedef struct { double P, rootS, available, sinh, coshLess1, masses; } boost;
+
+static inline boost boost_of(double E, double A)
+{
+    boost b;
+    double m = NEUTRON_REST_ENERGY, M = A * NEUTRON_REST_ENERGY;
+    b.P = sqrt(E * (E + 2.0 * m));
+    double excess = 2.0 * M * E;
+    b.rootS = sqrt((m + M) * (m + M) + excess);
+    b.available = excess / (b.rootS + m + M);
+    b.sinh = b.P / b.rootS;
+    b.coshLess1 = b.P * b.P / (b.rootS * (b.rootS + E + m + M));
+    b.masses = m + M;
+    return b;
+}
+
+/* _twoBodyRecoil: the recoil is offset - slope mu. */
+static inline void two_body_recoil(double E, double A, double Q, int elastic, double *offset, double *slope)
+{
+    boost b = boost_of(E, A);
+    if (elastic) {
+        *offset = *slope = A * NEUTRON_REST_ENERGY * b.P * b.P / (b.rootS * b.rootS);
+        return;
+    }
+    double mass = NEUTRON_REST_ENERGY;
+    double kinetic = np_maximum(b.available + Q, 0.);
+    double partner = b.masses - Q - mass;
+    double T = kinetic * (kinetic + 2.0 * partner) / (2.0 * (kinetic + mass + partner));
+    double p = sqrt(T * (T + 2.0 * mass));
+    double own = kinetic - T;
+    *offset = own + b.coshLess1 * (own + partner);
+    *slope = b.sinh * p;
+}
+
+typedef struct { double c0, c1, c2, s, twice, rest; } emission_law;
+
+/* mode 0: the recoil of A from a lab emission; 1: a particle given in the centre of mass; 2: in the lab. */
+static inline emission_law law_of(double E, double A, double mass, int mode)
+{
+    emission_law l = {0., 1., 0., 0., 2. * mass, 0.};
+    if (mode == 2) return l;
+    boost b = boost_of(E, A);
+    if (mode == 0) {
+        l.c0 = b.P * b.P; l.c1 = 2. * mass; l.c2 = 1.; l.s = 2. * b.P; l.rest = A * NEUTRON_REST_ENERGY;
+    } else {
+        l.c0 = b.coshLess1 * mass; l.c1 = 1. + b.coshLess1; l.s = b.sinh;
+    }
+    return l;
+}
+
+static inline double law_centre(const emission_law *l, double e) { return l->c0 + e * (l->c1 + l->c2 * e); }
+static inline double law_spread(const emission_law *l, double e) { return l->s * sqrt(e * (e + l->twice)); }
+static inline double law_energy(const emission_law *l, double value)
+{
+    return l->rest != 0. ? value / (sqrt(l->rest * l->rest + value) + l->rest) : value;
+}
+static inline double law_edge(const emission_law *l, double energy)
+{
+    return l->rest != 0. ? energy * (energy + 2. * l->rest) : energy;
+}
+
+static inline void law_cuts(const emission_law *l, double energy, double out[2])
+{
+    if (l->rest == 0.) {
+        double centre = l->c0 + energy * l->c1, spread = l->s * sqrt(energy * (energy + l->twice));
+        out[0] = centre - spread;
+        out[1] = centre + spread;
+        return;
+    }
+    double mass = 0.5 * l->twice, root = sqrt(law_edge(l, energy));
+    for (int k = 0; k < 2; ++k) {
+        double p = 0.5 * l->s + (k ? 1. : -1.) * root;
+        out[k] = p * p / (sqrt(mass * mass + p * p) + mass);
+    }
+}
+
 /* The sums of the chunk kernels, without the GIL: the Python-facing chunk
  * functions and the batches over incident energies below share them, so both
  * give the same bits. terms holds nc*n (times 3 for the joint sums), row m
@@ -210,11 +289,12 @@ static int get_vector(PyObject *object, Py_buffer *view, const char *what)
 /* emission_chunk's sum. */
 static double emission_sum1(const double *cuts, Py_ssize_t nk, const double *g, const double *w, Py_ssize_t n,
                             const double *mu, const double *wm, Py_ssize_t m, const double *x, const double *p,
-                            Py_ssize_t nx, double low, double width, double oldwidth, double incident,
-                            double denominator, double edDenominator, double el, double fl, double ed, int hist,
+                            Py_ssize_t nx, double low, double width, double oldwidth, const emission_law *law,
+                            double edge, double el, double fl, double ed, int hist,
                             int lab, int noRecoil, const displacement_model *model, double *terms, double *row)
 {
     Py_ssize_t nc = nk - 1;
+    double edgeValue = law_edge(law, edge);
     for (Py_ssize_t i = 0; i < nc; ++i) {
         double aa = sqrt(cuts[i]), bb = sqrt(cuts[i + 1]);
         double half = (bb - aa) / 2;
@@ -236,12 +316,12 @@ static double emission_sum1(const double *cuts, Py_ssize_t nk, const double *g, 
             if (lab) {
                 angular = noRecoil ? 0. : damage1(ep, el, fl, ed, model);
             } else {
-                double root = sqrt(incident * ep);
-                double last = (root > 0) ? ((incident + ep) - edDenominator) / (2 * root) : 1.;
+                double centre = law_centre(law, ep), spread = law_spread(law, ep);
+                double last = (spread > 0) ? (centre - edgeValue) / spread : 1.;
                 last = np_minimum(np_maximum(last, -1.), 1.);
                 for (Py_ssize_t k = 0; k < m; ++k) {
                     double angle = (last - 1) / 2 + ((last + 1) / 2) * mu[k];
-                    double recoil = np_maximum(0., ((incident + ep) - (2 * root) * angle) / denominator);
+                    double recoil = law_energy(law, np_maximum(0., centre - spread * angle));
                     row[k] = wm[k] * (noRecoil ? 0. : damage1(recoil, el, fl, ed, model));
                 }
                 angular = (pairwise_sum(row, m) * (last + 1)) / 4;
@@ -287,15 +367,16 @@ static PyObject *emission_chunk(PyObject *self, PyObject *args)
     PyObject *objects[7];
     Py_buffer b[7] = {{0}};
     static const char *names[7] = {"cuts", "g", "w", "mu", "wm", "x", "p"};
-    double low, width, oldwidth, incident, denominator, edDenominator, el, fl, ed;
+    double low, width, oldwidth, edge, el, fl, ed;
+    emission_law law;
     int hist, lab, noRecoil;
     displacement_model model = {0, 0., 0., 1., 0., 0.};
     double *terms = NULL, *row = NULL;
     PyObject *result = NULL;
-    if (!PyArg_ParseTuple(args, "OOOOOOOdddddddddppp|iddd", &objects[0], &objects[1], &objects[2],
+    if (!PyArg_ParseTuple(args, "OOOOOOOdddddddddddddppp|iddd", &objects[0], &objects[1], &objects[2],
                           &objects[3], &objects[4], &objects[5], &objects[6], &low, &width, &oldwidth,
-                          &incident, &denominator, &edDenominator, &el, &fl, &ed, &hist, &lab, &noRecoil,
-                          &model.mode, &model.Ed, &model.b, &model.c))
+                          &law.c0, &law.c1, &law.c2, &law.s, &law.twice, &law.rest, &edge, &el, &fl, &ed,
+                          &hist, &lab, &noRecoil, &model.mode, &model.Ed, &model.b, &model.c))
         return NULL;
     for (int k = 0; k < 7; ++k)
         if (get_vector(objects[k], &b[k], names[k]) < 0) goto done;
@@ -319,8 +400,8 @@ static PyObject *emission_chunk(PyObject *self, PyObject *args)
     if (!terms || !row) { PyErr_NoMemory(); goto done; }
     double total;
     Py_BEGIN_ALLOW_THREADS
-    total = emission_sum1(cuts, nk, g, w, n, mu, wm, m, x, p, nx, low, width, oldwidth, incident, denominator,
-                          edDenominator, el, fl, ed, hist, lab, noRecoil, &model, terms, row);
+    total = emission_sum1(cuts, nk, g, w, n, mu, wm, m, x, p, nx, low, width, oldwidth, &law,
+                          edge, el, fl, ed, hist, lab, noRecoil, &model, terms, row);
     Py_END_ALLOW_THREADS
     result = PyFloat_FromDouble(total);
  done:
@@ -410,17 +491,17 @@ static int parse_models(displacement_model *m1, displacement_model *m2)
     return 0;
 }
 
-/* emission_chunk_joint's sums; edD as the caller gives them (sorted here). */
+/* emission_chunk_joint's sums; edges as the caller gives them (sorted here). */
 static void emission_sum3(const double *cuts, Py_ssize_t nk, const double *g, const double *w, Py_ssize_t n,
                           const double *mu, const double *wm, Py_ssize_t m, const double *x, const double *p,
-                          Py_ssize_t nx, double low, double width, double oldwidth, double incident,
-                          double denominator, const double edD[3], double el, double fl, double ed, int hist,
+                          Py_ssize_t nx, double low, double width, double oldwidth, const emission_law *law,
+                          const double edges[3], double el, double fl, double ed, int hist,
                           int lab, int noRecoil, const displacement_model *m1, const displacement_model *m2,
                           double *terms, double *row, double total[3])
 {
     Py_ssize_t nc = nk - 1;
     /* The thresholds in decreasing order (the cosines then increase). */
-    double thr[3] = {edD[0], edD[1], edD[2]};
+    double thr[3] = {law_edge(law, edges[0]), law_edge(law, edges[1]), law_edge(law, edges[2])};
     for (int s = 0; s < 2; ++s)
         for (int q = 0; q < 2 - s; ++q)
             if (thr[q] < thr[q + 1]) { double tmp = thr[q]; thr[q] = thr[q + 1]; thr[q + 1] = tmp; }
@@ -446,17 +527,17 @@ static void emission_sum3(const double *cuts, Py_ssize_t nk, const double *g, co
                 if (noRecoil) angular[0] = angular[1] = angular[2] = 0.;
                 else damage3(ep, el, fl, ed, m1, m2, angular);
             } else {
-                double root = sqrt(incident * ep);
+                double centre = law_centre(law, ep), spread = law_spread(law, ep);
                 angular[0] = angular[1] = angular[2] = 0.;
                 double start = -1.;
                 for (int s = 0; s < 3; ++s) {
                     if (s && thr[s] == thr[s - 1]) continue;
-                    double stop = (root > 0) ? ((incident + ep) - thr[s]) / (2 * root) : 1.;
+                    double stop = (spread > 0) ? (centre - thr[s]) / spread : 1.;
                     stop = np_minimum(np_maximum(stop, -1.), 1.);
                     if (!(stop > start)) continue;
                     for (Py_ssize_t k = 0; k < m; ++k) {
                         double angle = (start + stop) / 2 + ((stop - start) / 2) * mu[k];
-                        double recoil = np_maximum(0., ((incident + ep) - (2 * root) * angle) / denominator);
+                        double recoil = law_energy(law, np_maximum(0., centre - spread * angle));
                         double d[3] = {0., 0., 0.};
                         if (!noRecoil) damage3(recoil, el, fl, ed, m1, m2, d);
                         for (int c = 0; c < 3; ++c) row[c * m + k] = wm[k] * d[c];
@@ -504,7 +585,7 @@ static void twobody_sum3(const double *cuts, Py_ssize_t nk, const double *u, con
 }
 
 /* emission_chunk for MT444 and two models at once: a 3-tuple of its sums.
- * edD[c] = denominator x the recoil threshold of component c: the angular range
+ * edges[c] is the recoil threshold of component c: the angular range
  * runs from -1 to the cosine where the recoil meets the lowest of them, split at
  * every other one, so that no Gauss panel holds a component's step; ed is
  * MT444's cut. */
@@ -513,14 +594,16 @@ static PyObject *emission_chunk_joint(PyObject *self, PyObject *args)
     PyObject *objects[7];
     Py_buffer b[7] = {{0}};
     static const char *names[7] = {"cuts", "g", "w", "mu", "wm", "x", "p"};
-    double low, width, oldwidth, incident, denominator, edD[3], el, fl, ed;
+    double low, width, oldwidth, edges[3], el, fl, ed;
+    emission_law law;
     int hist, lab, noRecoil;
     displacement_model m1 = {0, 0., 0., 1., 0., 0.}, m2 = {0, 0., 0., 1., 0., 0.};
     double *terms = NULL, *row = NULL;
     PyObject *result = NULL;
-    if (!PyArg_ParseTuple(args, "OOOOOOOdddddddddddpppidddiddd", &objects[0], &objects[1], &objects[2],
+    if (!PyArg_ParseTuple(args, "OOOOOOOdddddddddddddddpppidddiddd", &objects[0], &objects[1], &objects[2],
                           &objects[3], &objects[4], &objects[5], &objects[6], &low, &width, &oldwidth,
-                          &incident, &denominator, &edD[0], &edD[1], &edD[2], &el, &fl, &ed, &hist, &lab, &noRecoil,
+                          &law.c0, &law.c1, &law.c2, &law.s, &law.twice, &law.rest,
+                          &edges[0], &edges[1], &edges[2], &el, &fl, &ed, &hist, &lab, &noRecoil,
                           &m1.mode, &m1.Ed, &m1.b, &m1.c, &m2.mode, &m2.Ed, &m2.b, &m2.c))
         return NULL;
     for (int k = 0; k < 7; ++k)
@@ -541,7 +624,7 @@ static PyObject *emission_chunk_joint(PyObject *self, PyObject *args)
     if (!terms || !row) { PyErr_NoMemory(); goto done; }
     double total[3];
     Py_BEGIN_ALLOW_THREADS
-    emission_sum3(cuts, nk, g, w, n, mu, wm, m, x, p, nx, low, width, oldwidth, incident, denominator, edD,
+    emission_sum3(cuts, nk, g, w, n, mu, wm, m, x, p, nx, low, width, oldwidth, &law, edges,
                   el, fl, ed, hist, lab, noRecoil, &m1, &m2, terms, row, total);
     Py_END_ALLOW_THREADS
     result = Py_BuildValue("(ddd)", total[0], total[1], total[2]);
@@ -621,14 +704,14 @@ static int momenta_buffers(PyObject **objects, Py_buffer *b, momenta_pair *m)
 }
 
 /* _addMomenta(a, b, last=damage) of _independentRecoilDamage: the sum over every point of
- *   w * df(((P - z)**2 + var z + p_perp**2) / (2 ar))
+ *   w * df(kineticOf((P - z)**2 + var z + p_perp**2, rest))
  * each block's np.sum (pairwise) added in order, bit for bit the NumPy reference. */
 static PyObject *momenta_damage(PyObject *self, PyObject *args)
 {
     PyObject *objects[11];
     Py_buffer b[11] = {{0}};
     momenta_pair m;
-    double P, denominator, el, fl, ed;
+    double P, rest, el, fl, ed;
     Py_ssize_t rows;
     int noRecoil;
     displacement_model model = {0, 0., 0., 1., 0., 0.};
@@ -636,7 +719,7 @@ static PyObject *momenta_damage(PyObject *self, PyObject *args)
     PyObject *result = NULL;
     if (!PyArg_ParseTuple(args, "OOOOOOOOOOOdddddnp|iddd", &objects[0], &objects[1], &objects[2],
                           &objects[3], &objects[4], &objects[5], &objects[6], &objects[7], &objects[8],
-                          &objects[9], &objects[10], &P, &denominator, &el, &fl, &ed, &rows, &noRecoil,
+                          &objects[9], &objects[10], &P, &rest, &el, &fl, &ed, &rows, &noRecoil,
                           &model.mode, &model.Ed, &model.b, &model.c))
         return NULL;
     if (momenta_buffers(objects, b, &m) < 0) goto done;
@@ -663,7 +746,8 @@ static PyObject *momenta_damage(PyObject *self, PyObject *args)
                 double d = P - z;
                 for (Py_ssize_t k = 0; k < m.nk; ++k) {
                     double perp2 = np_maximum(sq + ab * m.cos[k], 0.);
-                    double er = ((d * d + vz) + perp2) / denominator;
+                    double square = (d * d + vz) + perp2;
+                    double er = square / (sqrt(rest * rest + square) + rest);
                     terms[t++] = w * (noRecoil ? 0. : damage1(er, el, fl, ed, &model));
                 }
             }
@@ -740,23 +824,22 @@ static PyObject *momenta_bin(PyObject *self, PyObject *args)
 }
 
 /* _recoilDamage's rows: for each outgoing energy e[i], the sum over the cosines mu[k] of
- *   weight[i, k] * df(max(E_R(E, e[i], mu[k]), 0))
- * with, in the centre of mass, E_R = a + (mp e)/M - (2 sqrt(((a mp) e)/M)) mu and, in the lab,
- * E_R = ((E - (2 sqrt((E mp) e)) mu) + mp e)/M; `a`, `a mp` and `E mp` come formed by the
- * caller, as NumPy forms them from scalars. A row is np.sum's pairwise sum over the cosines;
+ *   weight[i, k] * df(E_R)
+ * with E_R the kinetic energy of a residual of rest energy `rest` that takes the neutron's
+ * momentum P less the particle's, boosted by (gamma, sinh). A row is np.sum's pairwise sum over the cosines;
  * `weights` holds one row shared by every e, or one row per e. */
 static PyObject *recoil_rows(PyObject *self, PyObject *args)
 {
     PyObject *objects[3];
     Py_buffer b[3] = {{0}};
     static const char *names[3] = {"e", "mu", "weights"};
-    double E, a, amp, Emp, mp, M, el, fl, ed;
-    int cm, noRecoil;
+    double P, gamma, sinhBoost, mass, rest, el, fl, ed;
+    int noRecoil;
     displacement_model model = {0, 0., 0., 1., 0., 0.};
     double *row = NULL, *out = NULL;
     PyObject *result = NULL;
-    if (!PyArg_ParseTuple(args, "OOOdddddddddpp|iddd", &objects[0], &objects[1], &objects[2], &E, &a, &amp,
-                          &Emp, &mp, &M, &el, &fl, &ed, &cm, &noRecoil,
+    if (!PyArg_ParseTuple(args, "OOOddddddddp|iddd", &objects[0], &objects[1], &objects[2], &P, &gamma,
+                          &sinhBoost, &mass, &rest, &el, &fl, &ed, &noRecoil,
                           &model.mode, &model.Ed, &model.b, &model.c))
         return NULL;
     for (int k = 0; k < 3; ++k)
@@ -779,18 +862,14 @@ static PyObject *recoil_rows(PyObject *self, PyObject *args)
     if (!row || !out) { PyErr_NoMemory(); goto done; }
     Py_BEGIN_ALLOW_THREADS
     for (Py_ssize_t i = 0; i < n; ++i) {
-        double ei = e[i], first, root;
-        if (cm) {
-            first = a + (mp * ei) / M;
-            root = 2.0 * sqrt((amp * ei) / M);
-        } else {
-            first = 0.;
-            root = 2.0 * sqrt(Emp * ei);
-        }
+        double ei = e[i];
+        double square = ei * (ei + 2.0 * mass);
+        double first = P - sinhBoost * (ei + mass), root = gamma * sqrt(square);
         const double *w = perRow ? weights + i * m : weights;
         for (Py_ssize_t k = 0; k < m; ++k) {
-            double er = cm ? first - root * mu[k] : ((E - root * mu[k]) + mp * ei) / M;
-            er = np_maximum(er, 0.);
+            double pz = first - root * mu[k];
+            double total = pz * pz + square * (1.0 - mu[k] * mu[k]);
+            double er = total / (sqrt(rest * rest + total) + rest);
             row[k] = (noRecoil ? 0. : damage1(er, el, fl, ed, &model)) * w[k];
         }
         out[i] = pairwise_sum(row, m);
@@ -1030,15 +1109,15 @@ static PyObject *twobody_batch(PyObject *self, PyObject *args)
     Py_buffer b[NIN] = {{0}}, out = {0}, status = {0};
     static const char *names[NIN] = {"energies", "xs", "ps", "starts", "hists", "norms", "tableEnergies",
                                      "u", "w", "rcuts", "scales", "rels"};
-    double A, denA, cutoff, threshold, edLast, el, fl, ed;
-    int flat, joint;
+    double A, Q, cutoff, threshold, edLast, el, fl, ed;
+    int elastic, flat, joint;
     displacement_model m1 = {0, 0., 0., 1., 0., 0.}, m2 = {0, 0., 0., 1., 0., 0.};
     double *work = NULL;
     PyObject *result = NULL;
-    if (!PyArg_ParseTuple(args, "OOOOOOOOOOOOOOddddddddppidddiddd", &objects[0], &outObject, &statusObject,
+    if (!PyArg_ParseTuple(args, "OOOOOOOOOOOOOOddddddddpppidddiddd", &objects[0], &outObject, &statusObject,
                           &objects[1], &objects[2], &objects[3], &objects[4], &objects[5], &objects[6],
                           &objects[7], &objects[8], &objects[9], &objects[10], &objects[11],
-                          &A, &denA, &cutoff, &threshold, &edLast, &el, &fl, &ed, &flat, &joint,
+                          &A, &Q, &cutoff, &threshold, &edLast, &el, &fl, &ed, &elastic, &flat, &joint,
                           &m1.mode, &m1.Ed, &m1.b, &m1.c, &m2.mode, &m2.Ed, &m2.b, &m2.c))
         return NULL;
     if (buffers_in(objects, b, names, NIN) < 0) goto done;
@@ -1074,11 +1153,8 @@ static PyObject *twobody_batch(PyObject *self, PyObject *args)
         for (int c = 0; c < ncomp; ++c) value[c] = 0.;
         flags[e] = 0.;
         if (E < cutoff || E < threshold) continue;
-        /* r = np.sqrt(max(0., 1 - threshold/max(E, 1e-300))) */
-        double q = 1 - threshold / ((1e-300 > E) ? 1e-300 : E);
-        double r = sqrt((q > 0.) ? q : 0.);
-        double cc = E * A / denA;
-        double offset = cc * (1 + r * r), slope = 2 * cc * r;
+        double offset, slope;
+        two_body_recoil(E, A, Q, elastic, &offset, &slope);
         if (slope == 0) { flags[e] = 1.; continue; }
         double lastValue = (offset - edLast) / slope;
         double last = (lastValue < 1.) ? lastValue : 1.;
@@ -1151,16 +1227,16 @@ static PyObject *emission_batch(PyObject *self, PyObject *args)
     Py_buffer b[NIN] = {{0}}, out = {0}, status = {0};
     static const char *names[NIN] = {"energies", "xs", "ps", "starts", "hists", "widths", "tableEnergies",
                                      "g", "w", "extra", "scales", "rels"};
-    double incidentFactor, denominator, edDenominator, edD[3], el, fl, ed;
-    int flat, lab, noRecoil, joint;
+    double A, mass, edges[3], el, fl, ed;
+    int mode, flat, noRecoil, joint;
     displacement_model m1 = {0, 0., 0., 1., 0., 0.}, m2 = {0, 0., 0., 1., 0., 0.};
     double *work = NULL;
     PyObject *result = NULL;
-    if (!PyArg_ParseTuple(args, "OOOOOOOOOOOOOOdddddddddppppidddiddd", &objects[0], &outObject, &statusObject,
+    if (!PyArg_ParseTuple(args, "OOOOOOOOOOOOOOddddddddipppidddiddd", &objects[0], &outObject, &statusObject,
                           &objects[1], &objects[2], &objects[3], &objects[4], &objects[5], &objects[6],
                           &objects[7], &objects[8], &objects[9], &objects[10], &objects[11],
-                          &incidentFactor, &denominator, &edDenominator, &edD[0], &edD[1], &edD[2], &el, &fl, &ed,
-                          &flat, &lab, &noRecoil, &joint,
+                          &A, &mass, &edges[0], &edges[1], &edges[2], &el, &fl, &ed,
+                          &mode, &flat, &noRecoil, &joint,
                           &m1.mode, &m1.Ed, &m1.b, &m1.c, &m2.mode, &m2.Ed, &m2.b, &m2.c))
         return NULL;
     if (buffers_in(objects, b, names, NIN) < 0) goto done;
@@ -1200,6 +1276,8 @@ static PyObject *emission_batch(PyObject *self, PyObject *args)
             f = np_minimum(np_maximum((E - t.energies[j]) / (t.energies[k] - t.energies[j]), 0.), 1.);
         double low = (1 - f) * t.xs[table_first(&t, j)] + f * t.xs[table_first(&t, k)];
         double width = (1 - f) * t.values[j] + f * t.values[k];
+        emission_law law = law_of(E, A, mass, mode);
+        int lab = mode == 2;
         Py_ssize_t idx[2] = {j, k};
         double weights[2] = {1 - f, f};
         double previous[3];
@@ -1216,12 +1294,11 @@ static PyObject *emission_batch(PyObject *self, PyObject *args)
                 double oldwidth = t.values[idx[side]];
                 if (nx < 2) { failed = 1; break; }
                 for (Py_ssize_t i = 0; i < nx; ++i) mapped[i] = low + (x[i] - x[0]) * width / oldwidth;
-                double incident = incidentFactor * E;
                 Py_ssize_t nk = 0;
                 for (Py_ssize_t i = 0; i < nx; ++i) cuts[nk++] = mapped[i];
                 for (Py_ssize_t i = 0; i < nr; ++i) {
-                    cuts[nk++] = crt_pow(sqrt(incident) + (-1.) * sqrt(denominator * extra[i]), 2.);
-                    cuts[nk++] = crt_pow(sqrt(incident) + 1. * sqrt(denominator * extra[i]), 2.);
+                    law_cuts(&law, extra[i], cuts + nk);
+                    nk += 2;
                 }
                 nk = unique_sorted(cuts, nk);
                 Py_ssize_t kept = 0;
@@ -1232,12 +1309,12 @@ static PyObject *emission_batch(PyObject *self, PyObject *args)
                     double chunk[3];
                     if (joint) {
                         emission_sum3(cuts + start, stop - start + 1, gg, gw, order, mu, wm, 2 * order, x, p, nx,
-                                      low, width, oldwidth, incident, denominator, edD, el, fl, ed, hist, lab,
+                                      low, width, oldwidth, &law, edges, el, fl, ed, hist, lab,
                                       noRecoil, &m1, &m2, terms, row, chunk);
                     } else {
                         chunk[0] = emission_sum1(cuts + start, stop - start + 1, gg, gw, order, mu, wm, 2 * order,
-                                                 x, p, nx, low, width, oldwidth, incident, denominator,
-                                                 edDenominator, el, fl, ed, hist, lab, noRecoil, &m1, terms, row);
+                                                 x, p, nx, low, width, oldwidth, &law,
+                                                 edges[0], el, fl, ed, hist, lab, noRecoil, &m1, terms, row);
                     }
                     for (int c = 0; c < ncomp; ++c) value[c] = value[c] + weights[side] * chunk[c];
                 }

@@ -71,11 +71,11 @@ from typing import Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 
+from .kinematics import Boost, NEUTRON_REST_ENERGY, kineticOf, threshold as _openingEnergy
+
 __all__ = ["HeatingResult", "heatingOf", "displacementEnergy", "lindhard", "NEUTRON_REST_ENERGY",
            "DisplacementModel", "displacementModels", "ARC_DPA", "DISPLACEMENT_ENERGIES", "dpa"]
 
-#: m_n c² in eV, from NJOY's constants (``phys.f90``: amassn·amu·c²/ev).
-NEUTRON_REST_ENERGY = 1.00866491595 * 931.49410242e6
 #: Mass ratios to the neutron of p, d, t, ³He, α: bare nuclei, CODATA 2018 (amu).
 PARTICLE_MASS_RATIO = {particle: mass / 1.00866491595 for particle, mass in (
     ("p", 1.007276466621), ("d", 2.013553212745), ("t", 3.01550071621),
@@ -1491,23 +1491,65 @@ def _twoBodyChunkJointNumpy(cuts,u,w,x,p,offset,slope,partition,ed,hist,models):
     return np.array([float(np.sum(factor*values[c])) for c in range(3)])
 
 
-def _emissionChunkJoint(cuts,g,w,mu,wm,x,p,low,width,oldwidth,incident,denominator,thresholds,ed,partition,hist,lab,models):
+def _emissionLaw(E, A, mass, cm=None):
+    """Constants of the energy deposited by an emission of energy ``e`` at cosine ``mu``, as :func:`_lawAt` uses them.
+
+    The residual's recoil of a lab emission (``cm`` None: ``A`` neutron masses), or the lab
+    energy of the particle itself, given in the centre of mass (``cm`` true) or in the lab.
+    """
+    if cm is not None and not cm:
+        return 0., 1., 0., 0., 2. * mass, 0.
+    boost = Boost(E, A)
+    if cm is None:
+        return float(boost.P * boost.P), 2. * mass, 1., float(2. * boost.P), 2. * mass, A * NEUTRON_REST_ENERGY
+    return float(boost.coshLess1 * mass), float(1. + boost.coshLess1), 0., float(boost.sinh), 2. * mass, 0.
+
+
+def _lawAt(law, e):
+    """``(centre, spread)``: ``centre - spread*mu`` is the energy, or the squared momentum of a residual."""
+    c0, c1, c2, s, twice, _ = law
+    return c0 + e * (c1 + c2 * e), s * np.sqrt(e * (e + twice))
+
+
+def _lawEnergy(value, rest):
+    return value / (np.sqrt(rest * rest + value) + rest) if rest else value
+
+
+def _lawEdge(law, energy):
+    """The value of ``centre - spread*mu`` at which ``energy`` is deposited."""
+    return energy * (energy + 2. * law[5]) if law[5] else energy
+
+
+def _lawCuts(law, energy):
+    """The emission energies at which ``energy`` is deposited at ``mu = -1`` and ``mu = 1``."""
+    c0, c1, _, s, twice, rest = law
+    if not rest:
+        centre, spread = c0 + energy * c1, s * np.sqrt(energy * (energy + twice))
+        return centre - spread, centre + spread
+    mass, out = 0.5 * twice, []
+    for sign in (-1., 1.):
+        p = 0.5 * s + sign * np.sqrt(_lawEdge(law, energy))
+        out.append(p * p / (np.sqrt(mass * mass + p * p) + mass))
+    return tuple(out)
+
+
+def _emissionChunkJoint(cuts,g,w,mu,wm,x,p,low,width,oldwidth,law,thresholds,ed,partition,hist,lab,models):
     """:func:`_emissionChunk` for MT444 and the models at once: an array of 3. The
     angular range runs to the lowest recoil threshold of the three (``thresholds``,
     up to 3), split at the others so no Gauss panel holds a step; ``ed`` is MT444's cut."""
     thresholds=(list(thresholds)+[thresholds[-1]]*3)[:3]
     if _heating_native is None:
-        return _emissionChunkJointNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,incident,denominator,thresholds,ed,
+        return _emissionChunkJointNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,law,thresholds,ed,
                                         partition,hist,lab,models)
     noRecoil=partition[0]==0
     el,fl=(1.,1.) if noRecoil else (float(c) for c in _lindhardConstants(*partition))
     cuts,g,w,mu,wm,x,p=(np.ascontiguousarray(a,dtype=float) for a in (cuts,g,w,mu,wm,x,p))
     return np.array(_heating_native.emission_chunk_joint(cuts,g,w,mu,wm,x,p,float(low),float(width),float(oldwidth),
-        float(incident),float(denominator),*(float(denominator*r) for r in thresholds),el,fl,float(ed),bool(hist),
+        *law,*(float(r) for r in thresholds),el,fl,float(ed),bool(hist),
         bool(lab),noRecoil,*_jointPacked(models)))
 
 
-def _emissionChunkJointNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,incident,denominator,thresholds,ed,partition,hist,lab,models):
+def _emissionChunkJointNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,law,thresholds,ed,partition,hist,lab,models):
     aa=np.sqrt(cuts[:-1]);bb=np.sqrt(cuts[1:]);half=(bb-aa)/2
     v=(aa[:,None]+bb[:,None])/2+half[:,None]*g;ep=v*v
     source=x[0]+(ep-low)*oldwidth/width
@@ -1519,15 +1561,15 @@ def _emissionChunkJointNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,incident,deno
     elif lab:
         angular=_jointValues(ep,partition,ed,models)
     else:
-        root=np.sqrt(incident*ep)
+        centre,spread=_lawAt(law,ep)
         angular=np.zeros((3,)+ep.shape)
         start=np.full(ep.shape,-1.)
         for s,r in enumerate(sorted(thresholds,reverse=True)):
             if s and r==sorted(thresholds,reverse=True)[s-1]:continue
-            stop=np.clip(np.divide(incident+ep-denominator*r,2*root,out=np.ones_like(ep),where=root>0),-1.,1.)
+            stop=np.clip(np.divide(centre-_lawEdge(law,r),spread,out=np.ones_like(ep),where=spread>0),-1.,1.)
             stop=np.where(stop>start,stop,start)
             angle=(start[...,None]+stop[...,None])/2+((stop[...,None]-start[...,None])/2)*mu
-            recoil=np.maximum(0.,(incident+ep[...,None]-2*root[...,None]*angle)/denominator)
+            recoil=_lawEnergy(np.maximum(0.,centre[...,None]-spread[...,None]*angle),law[5])
             values=_jointValues(recoil,partition,ed,models)
             for c in range(3):
                 angular[c]+=np.sum(wm*values[c],axis=-1)*(stop-start)/4
@@ -1562,7 +1604,7 @@ def _packedModels(models):
     return _nativeModel() + (0, 0.0, 0.0, 1.0)
 
 
-def _twoBodyBatch(at, data, energies, flat, A, cutoff, threshold, edLast, rcuts, partition, ed,
+def _twoBodyBatch(at, data, energies, flat, A, Q, elastic, cutoff, threshold, edLast, rcuts, partition, ed,
                   scales, rels, models=None):
     """:func:`_twoBodyDamage`'s ``at`` (joint: :func:`_twoBodyDamageJoint`'s) as a
     :class:`_Batched` over the native ``twobody_batch``; ``at`` itself without the kernel.
@@ -1575,8 +1617,8 @@ def _twoBodyBatch(at, data, energies, flat, A, cutoff, threshold, edLast, rcuts,
     u, w = _gaussConcatenated(_ORDERS_TWO_BODY)
     el, fl = (float(c) for c in _lindhardConstants(*partition))
     joint = models is not None
-    constants = (float(A), float((A + 1) ** 2), float(cutoff), float(threshold), float(edLast), el, fl,
-                 float(ed), bool(flat), joint) + _packedModels(models)
+    constants = (float(A), float(Q), float(cutoff), float(threshold), float(edLast), el, fl,
+                 float(ed), bool(elastic), bool(flat), joint) + _packedModels(models)
     vectors = (xs, ps, starts, hists, norms, np.ascontiguousarray(energies, dtype=float), u, w,
                np.ascontiguousarray(rcuts, dtype=float), np.ascontiguousarray(scales, dtype=float),
                np.ascontiguousarray(rels, dtype=float))
@@ -1593,12 +1635,12 @@ def _twoBodyBatch(at, data, energies, flat, A, cutoff, threshold, edLast, rcuts,
     return _Batched(at, compute)
 
 
-def _emissionBatch(at, prepared, energies, flat, incidentFactor, denominator, extra, partition, ed,
-                   edDenominators, lab, scales, rels, models=None):
+def _emissionBatch(at, prepared, energies, flat, A, mass, cm, extra, partition, ed,
+                   edges, scales, rels, models=None):
     """:func:`_tabulatedEmissionDamage`'s ``at`` (joint: its joint form's) as a
     :class:`_Batched` over the native ``emission_batch``; ``at`` itself without the
     kernel. ``extra`` are the recoil energies whose outgoing-energy cuts ``at`` adds;
-    ``edDenominators`` the chunk's ``denominator*ed`` (one) or its three thresholds'."""
+    ``edges`` the chunk's threshold or its three; ``A, mass, cm`` are :func:`_emissionLaw`'s."""
     if _heating_native is None:
         return at
     xs, ps, starts = _packedTables(prepared)
@@ -1608,10 +1650,9 @@ def _emissionBatch(at, prepared, energies, flat, incidentFactor, denominator, ex
     noRecoil = partition[0] == 0
     el, fl = (1., 1.) if noRecoil else (float(c) for c in _lindhardConstants(*partition))
     joint = models is not None
-    three = (list(edDenominators) + [0.0] * 3)[:3]
-    constants = (float(incidentFactor), float(denominator), float(edDenominators[0]),
-                 *(float(v) for v in three), el, fl, float(ed), bool(flat), bool(lab), bool(noRecoil),
-                 joint) + _packedModels(models)
+    three = (list(edges) + [edges[-1]] * 3)[:3]
+    constants = (float(A), float(mass), *(float(v) for v in three), el, fl, float(ed),
+                 0 if cm is None else 1 if cm else 2, bool(flat), bool(noRecoil), joint) + _packedModels(models)
     vectors = (xs, ps, starts, hists, widths, np.ascontiguousarray(energies, dtype=float), g, w,
                np.ascontiguousarray(extra, dtype=float), np.ascontiguousarray(scales, dtype=float),
                np.ascontiguousarray(rels, dtype=float))
@@ -1662,6 +1703,19 @@ def _unitBaseBatch(at, tables, angular, energies, ranges, means, gauss, kalbach,
     return _Batched(at, compute)
 
 
+def _twoBodyRecoil(E,A,Q,elastic):
+ """``(offset, slope)`` of the recoil ``offset - slope*mu``, mu the neutron's cosine in the centre of mass."""
+ boost=Boost(E,A)
+ if elastic:half=boost.elastic(A);return half,half
+ return boost.partner(Q,NEUTRON_REST_ENERGY)
+
+
+def _elasticCutoff(recoil,A):
+ """The incident energy whose head-on elastic recoil is ``recoil``."""
+ m=NEUTRON_REST_ENERGY;b=2*m-recoil
+ return recoil*(1+A)**2*m/A/(b+np.sqrt(b*b+2*recoil*(1+A)**2*m/A))
+
+
 def _twoBodyDamage(form,grid,A,Q,Z,ed,elastic):
  """Two-body recoil damage on normalized angular panels.
 
@@ -1691,12 +1745,12 @@ def _twoBodyDamage(form,grid,A,Q,Z,ed,elastic):
   norm=float(np.sum(np.diff(x)*(p[:-1] if hist else (p[:-1]+p[1:])/2)))
   if not norm>0:raise ValueError('angular damage requires a positive density mass')
   data.append((x,p,hist,norm))
- cutoff=edge*(A+1)**2/(4*A) if elastic else 0.
+ cutoff=_elasticCutoff(edge,A) if elastic else 0.
  threshold=(A+1)/A*max(-Q,0.)
  @lru_cache(maxsize=30000)
  def at(E):
   if E<cutoff or E<threshold:return 0.
-  r=np.sqrt(max(0.,1-threshold/max(E,1e-300)));c=E*A/(A+1)**2;offset=c*(1+r*r);slope=2*c*r
+  offset,slope=_twoBodyRecoil(E,A,Q,elastic)
   if slope==0:return float(lindhard(offset,Z,A,Z,A,ed))
   last=min(1.,(offset-edge)/slope)
   if last<=-1:return 0.
@@ -1718,11 +1772,11 @@ def _twoBodyDamage(form,grid,A,Q,Z,ed,elastic):
    else:raise ValueError('two-body damage angular quadrature did not converge')
    value+=weight*integral
   return value
- at=_twoBodyBatch(at,data if not isotropic else [(np.array([-1.,1.]),np.array([.5,.5]),False,1.)],energies,flat,A,
+ at=_twoBodyBatch(at,data if not isotropic else [(np.array([-1.,1.]),np.array([.5,.5]),False,1.)],energies,flat,A,Q,elastic,
                   cutoff,threshold,edge,np.r_[_decades(edge),kink],(Z,A,Z,A),ed,[scale],[rt8])
  lo,hi=float(grid.min()),float(grid.max())
  if hi==lo:return np.full(len(grid),at(lo))
- nodes=np.unique(np.r_[lo,hi,energies[(energies>lo)&(energies<hi)],_geometric(lo,hi,step=2.),cutoff,threshold]);nodes=nodes[(nodes>=lo)&(nodes<=hi)]
+ nodes=np.unique(np.r_[lo,hi,energies[(energies>lo)&(energies<hi)],_geometric(lo,hi,step=2.),cutoff,threshold,_openingEnergy(Q,A)]);nodes=nodes[(nodes>=lo)&(nodes<=hi)]
  for start in (cutoff,threshold):
   if lo<start<=hi:nodes=np.unique(np.r_[nodes,np.nextafter(start,-np.inf)])
  values=_evaluateAll(at,nodes)
@@ -1768,13 +1822,13 @@ def _twoBodyDamageJoint(form,grid,A,Q,Z,ed,elastic,models):
   norm=float(np.sum(np.diff(x)*(p[:-1] if hist else (p[:-1]+p[1:])/2)))
   if not norm>0:raise ValueError('angular damage requires a positive density mass')
   data.append((x,p,hist,norm))
- cutoff=edLow*(A+1)**2/(4*A) if elastic else 0.
+ cutoff=_elasticCutoff(edLow,A) if elastic else 0.
  threshold=(A+1)/A*max(-Q,0.)
  zero=np.zeros(3)
  @lru_cache(maxsize=30000)
  def at(E):
   if E<cutoff or E<threshold:return zero
-  r=np.sqrt(max(0.,1-threshold/max(E,1e-300)));c=E*A/(A+1)**2;offset=c*(1+r*r);slope=2*c*r
+  offset,slope=_twoBodyRecoil(E,A,Q,elastic)
   if slope==0:return _jointValues(np.array([offset]),partition,ed,models)[:,0]
   last=min(1.,(offset-edLow)/slope)
   if last<=-1:return zero
@@ -1796,12 +1850,12 @@ def _twoBodyDamageJoint(form,grid,A,Q,Z,ed,elastic,models):
    else:raise ValueError('two-body damage angular quadrature did not converge')
    value=value+weight*integral
   return value
- at=_twoBodyBatch(at,data if not isotropic else [(np.array([-1.,1.]),np.array([.5,.5]),False,1.)],energies,flat,A,
+ at=_twoBodyBatch(at,data if not isotropic else [(np.array([-1.,1.]),np.array([.5,.5]),False,1.)],energies,flat,A,Q,elastic,
                   cutoff,threshold,edLow,np.r_[_decades(edLow),thresholds,kinks],partition,ed,
                   scales,rel8,models)
  lo,hi=float(grid.min()),float(grid.max())
  if hi==lo:return np.tile(at(lo),(len(grid),1))
- nodes=np.unique(np.r_[lo,hi,energies[(energies>lo)&(energies<hi)],_geometric(lo,hi,step=2.),cutoff,threshold]);nodes=nodes[(nodes>=lo)&(nodes<=hi)]
+ nodes=np.unique(np.r_[lo,hi,energies[(energies>lo)&(energies<hi)],_geometric(lo,hi,step=2.),cutoff,threshold,_openingEnergy(Q,A)]);nodes=nodes[(nodes>=lo)&(nodes<=hi)]
  for start in (cutoff,threshold):
   if lo<start<=hi:nodes=np.unique(np.r_[nodes,np.nextafter(start,-np.inf)])
  values=np.array(_evaluateAllRows(at,nodes))
@@ -1827,7 +1881,7 @@ def _geometric(lo, hi, step=1.1):
 
 
 def _emissionDamage(form, grid, A, Z, ed):
-    """``tabdam``: one isotropic emission, ``E_R = (E − 2√(EE')μ + E')/A``, per outgoing table."""
+    """``tabdam``: the recoil of the target from one isotropic emission in the lab, per outgoing table."""
     from kika.nuclear_data import model as m
 
     if isinstance(form, m.DistributionMixture):
@@ -1853,25 +1907,25 @@ def _emissionDamage(form, grid, A, Z, ed):
     return _tabulatedEmissionDamage(spectrum, grid, A, Z, ed)
 
 
-def _emissionChunk(cuts,g,w,mu,wm,x,p,low,width,oldwidth,incident,denominator,edge,ed,partition,hist,lab):
+def _emissionChunk(cuts,g,w,mu,wm,x,p,low,width,oldwidth,law,edge,ed,partition,hist,lab):
     """One chunk of :func:`_tabulatedEmissionDamage`'s quadrature: the panels between
     ``cuts`` (outgoing energies; Gauss nodes ``g``/``w`` in sqrt(E')) and, unless
     ``lab``, the recoil angle (nodes ``mu``/``wm``), each recoil through
     :func:`lindhard` with ``partition = (Zr, Ar, Zl, Al)``; ``edge`` is the recoil energy of ``ed``. The native kernel does
     it operation for operation; :func:`_emissionChunkNumpy` is the definition."""
     if _heating_native is None:
-        return _emissionChunkNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,incident,denominator,edge,ed,partition,hist,lab)
+        return _emissionChunkNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,law,edge,ed,partition,hist,lab)
     noRecoil=partition[0]==0
     el,fl=(1.,1.) if noRecoil else (float(c) for c in _lindhardConstants(*partition))
     # The kernel reads C-contiguous doubles; a model table's xs can be a strided
     # view (every ENDF-decoded MF6 recoil spectrum: Fe-56 B-VIII.1 refused).
     cuts,g,w,mu,wm,x,p=(np.ascontiguousarray(a,dtype=float) for a in (cuts,g,w,mu,wm,x,p))
     return _heating_native.emission_chunk(cuts,g,w,mu,wm,x,p,float(low),float(width),float(oldwidth),
-        float(incident),float(denominator),float(denominator*edge),el,fl,float(ed),bool(hist),bool(lab),noRecoil,
+        *law,float(edge),el,fl,float(ed),bool(hist),bool(lab),noRecoil,
         *_nativeModel())
 
 
-def _emissionChunkNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,incident,denominator,edge,ed,partition,hist,lab):
+def _emissionChunkNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,law,edge,ed,partition,hist,lab):
     aa=np.sqrt(cuts[:-1]);bb=np.sqrt(cuts[1:]);half=(bb-aa)/2
     v=(aa[:,None]+bb[:,None])/2+half[:,None]*g;ep=v*v
     source=x[0]+(ep-low)*oldwidth/width
@@ -1882,9 +1936,10 @@ def _emissionChunkNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,incident,denominat
         # In the laboratory frame the particle energy is angle independent.
         angular=lindhard(ep,*partition,ed)
     else:
-        root=np.sqrt(incident*ep);last=np.clip(np.divide(incident+ep-denominator*edge,2*root,out=np.ones_like(ep),where=root>0),-1.,1.)
+        centre,spread=_lawAt(law,ep)
+        last=np.clip(np.divide(centre-_lawEdge(law,edge),spread,out=np.ones_like(ep),where=spread>0),-1.,1.)
         angle=(last[...,None]-1)/2+(last[...,None]+1)/2*mu
-        recoil=np.maximum(0.,(incident+ep[...,None]-2*root[...,None]*angle)/denominator)
+        recoil=_lawEnergy(np.maximum(0.,centre[...,None]-spread[...,None]*angle),law[5])
         angular=np.sum(wm*lindhard(recoil,*partition,ed),axis=-1)*(last+1)/4
     return float(np.sum(w*half[:,None]*2*v*density*oldwidth/width*angular))
 
@@ -1910,10 +1965,9 @@ def _tabulatedEmissionDamage(spectrum,grid,A,Z,ed,*,particle=None):
         values=_tabulatedEmissionDamageJoint(spectrum,grid,A,Z,ed,particle,models)
         _jointKeep(key,models,values)
         return values[:,0]
-    # A particle uses its own Z/mass and an optional isotropic CM boost;
-    # a neutron emission instead uses the target recoil divided by A.
-    if particle is None:recoilZ,recoilA,denominator,incidentFactor=Z,A,A,1.
-    else:recoilZ,recoilA,incidentFactor=particle;denominator=1.
+    # ``particle`` is (Z, mass ratio, spectrum in the centre of mass); without it, the target's recoil.
+    recoilZ,recoilA,cm=(Z,A,None) if particle is None else particle
+    mass=NEUTRON_REST_ENERGY*(1. if particle is None else recoilA)
     kink=_recoilKink(recoilZ,recoilA,Z,A);edge=_recoilThreshold(ed,recoilZ,recoilA,Z,A);scale=_damageScale(ed)
     rt5,rt4=_relTol(1e-5),_relTol(1e-4)
     energies,tables,flat=_tables(spectrum)
@@ -1927,13 +1981,14 @@ def _tabulatedEmissionDamage(spectrum,grid,A,Z,ed,*,particle=None):
         if not width>0 or not norm>0:raise ValueError('tabulated recoil spectrum requires positive width and mass')
         prepared.append((x,p/norm,hist,width))
     gauss={n:np.polynomial.legendre.leggauss(n) for n in (8,16,32,64,128)}
-    lab=particle is not None and incidentFactor==0.
+    lab=particle is not None and not cm
     @lru_cache(maxsize=30000)
     def at(E):
         j=int(np.clip(np.searchsorted(energies,E,side='right')-1,0,len(tables)-1));k=min(j+1,len(tables)-1)
         f=float(np.clip((E-energies[j])/(energies[k]-energies[j]),0.,1.)) if j!=k and not flat else 0.
         low=(1-f)*prepared[j][0][0]+f*prepared[k][0][0]
         width=(1-f)*prepared[j][3]+f*prepared[k][3]
+        law=_emissionLaw(E,A,mass,cm)
         previous=None
         for order in (8,16,32,64):
             g,w=gauss[order];mu,wm=gauss[order*2];value=0.
@@ -1941,19 +1996,17 @@ def _tabulatedEmissionDamage(spectrum,grid,A,Z,ed,*,particle=None):
                 if weight==0:continue
                 x,p,hist,oldwidth=prepared[i]
                 mapped=low+(x-x[0])*width/oldwidth
-                incident=incidentFactor*E
-                cuts=np.unique(np.r_[mapped,[(np.sqrt(incident)+sign*np.sqrt(denominator*r))**2
-                                             for r in [edge,*kink] for sign in (-1.,1.)]])
+                cuts=np.unique(np.r_[mapped,[c for r in [edge,*kink] for c in _lawCuts(law,r)]])
                 cuts=cuts[(cuts>=mapped[0])&(cuts<=mapped[-1])]
                 for start in range(0,len(cuts)-1,256):
                     stop=min(start+256,len(cuts)-1)
-                    value+=weight*_emissionChunk(cuts[start:stop+1],g,w,mu,wm,x,p,low,width,oldwidth,incident,denominator,edge,ed,
+                    value+=weight*_emissionChunk(cuts[start:stop+1],g,w,mu,wm,x,p,low,width,oldwidth,law,edge,ed,
                                                  (recoilZ,recoilA,Z,A),bool(hist),lab)
             if previous is not None and abs(value-previous)<=.01*scale+rt5*abs(value):return value
             previous=value
         raise ValueError('tabulated recoil damage quadrature did not converge')
-    at=_emissionBatch(at,prepared,energies,flat,incidentFactor,denominator,[edge,*kink],(recoilZ,recoilA,Z,A),ed,
-                      [denominator*edge],lab,[scale],[rt5])
+    at=_emissionBatch(at,prepared,energies,flat,A,mass,cm,[edge,*kink],(recoilZ,recoilA,Z,A),ed,
+                      [edge],[scale],[rt5])
     lo=float(grid.min());hi=float(grid.max())
     if lo==hi:return np.full(len(grid),at(lo))
     nodes=np.unique(np.r_[lo,hi,energies[(energies>lo)&(energies<hi)],_geometric(lo,hi,step=4.)]);nodes=nodes[(nodes>=lo)&(nodes<=hi)]
@@ -1980,8 +2033,8 @@ def _tabulatedEmissionDamageJoint(spectrum,grid,A,Z,ed,particle,models):
     the outgoing-energy cuts of all three thresholds and kinks, the angular range from
     the lowest threshold, each component to its own tolerance."""
     from functools import lru_cache
-    if particle is None:recoilZ,recoilA,denominator,incidentFactor=Z,A,A,1.
-    else:recoilZ,recoilA,incidentFactor=particle;denominator=1.
+    recoilZ,recoilA,cm=(Z,A,None) if particle is None else particle
+    mass=NEUTRON_REST_ENERGY*(1. if particle is None else recoilA)
     partition=(recoilZ,recoilA,Z,A)
     if recoilZ==0:
         thresholds=[ed];kinks=[]
@@ -2002,13 +2055,14 @@ def _tabulatedEmissionDamageJoint(spectrum,grid,A,Z,ed,particle,models):
         if not width>0 or not norm>0:raise ValueError('tabulated recoil spectrum requires positive width and mass')
         prepared.append((x,p/norm,hist,width))
     gauss={n:np.polynomial.legendre.leggauss(n) for n in (8,16,32,64,128)}
-    lab=particle is not None and incidentFactor==0.
+    lab=particle is not None and not cm
     @lru_cache(maxsize=30000)
     def at(E):
         j=int(np.clip(np.searchsorted(energies,E,side='right')-1,0,len(tables)-1));k=min(j+1,len(tables)-1)
         f=float(np.clip((E-energies[j])/(energies[k]-energies[j]),0.,1.)) if j!=k and not flat else 0.
         low=(1-f)*prepared[j][0][0]+f*prepared[k][0][0]
         width=(1-f)*prepared[j][3]+f*prepared[k][3]
+        law=_emissionLaw(E,A,mass,cm)
         previous=None
         for order in (8,16,32,64):
             g,w=gauss[order];mu,wm=gauss[order*2];value=np.zeros(3)
@@ -2016,20 +2070,17 @@ def _tabulatedEmissionDamageJoint(spectrum,grid,A,Z,ed,particle,models):
                 if weight==0:continue
                 x,p,hist,oldwidth=prepared[i]
                 mapped=low+(x-x[0])*width/oldwidth
-                incident=incidentFactor*E
-                cuts=np.unique(np.r_[mapped,[(np.sqrt(incident)+sign*np.sqrt(denominator*r))**2
-                                             for r in [*thresholds,*kinks] for sign in (-1.,1.)]])
+                cuts=np.unique(np.r_[mapped,[c for r in [*thresholds,*kinks] for c in _lawCuts(law,r)]])
                 cuts=cuts[(cuts>=mapped[0])&(cuts<=mapped[-1])]
                 for start in range(0,len(cuts)-1,256):
                     stop=min(start+256,len(cuts)-1)
-                    value=value+weight*_emissionChunkJoint(cuts[start:stop+1],g,w,mu,wm,x,p,low,width,oldwidth,incident,
-                                                           denominator,thresholds,ed,partition,bool(hist),lab,models)
+                    value=value+weight*_emissionChunkJoint(cuts[start:stop+1],g,w,mu,wm,x,p,low,width,oldwidth,law,
+                                                           thresholds,ed,partition,bool(hist),lab,models)
             if previous is not None and np.all(np.abs(value-previous)<=.01*scales+rel5*np.abs(value)):return value
             previous=value
         raise ValueError('tabulated recoil damage quadrature did not converge')
-    padded=(list(thresholds)+[thresholds[-1]]*3)[:3]
-    at=_emissionBatch(at,prepared,energies,flat,incidentFactor,denominator,[*thresholds,*kinks],partition,ed,
-                      [denominator*r for r in padded],lab,scales,rel5,models)
+    at=_emissionBatch(at,prepared,energies,flat,A,mass,cm,[*thresholds,*kinks],partition,ed,
+                      thresholds,scales,rel5,models)
     lo=float(grid.min());hi=float(grid.max())
     if lo==hi:return np.tile(at(lo),(len(grid),1))
     nodes=np.unique(np.r_[lo,hi,energies[(energies>lo)&(energies<hi)],_geometric(lo,hi,step=4.)]);nodes=nodes[(nodes>=lo)&(nodes<=hi)]
@@ -2081,9 +2132,9 @@ def _analyticEmissionDamage(spectrum, grid, A, Z, ed):
         if not theta > 0 or not np.isfinite(top):
             raise ValueError("analytic damage requires positive theta and finite support")
         vmax = np.sqrt(top / theta)
+        law = _emissionLaw(E, A, NEUTRON_REST_ENERGY)
         cuts = np.unique(np.r_[0., vmax, 1., 2., 4., 8.,
-            [abs(np.sqrt(E) + sign * np.sqrt(A * r)) / np.sqrt(theta)
-             for r in [edge, *kink] for sign in (-1., 1.)]])
+            [np.sqrt(c / theta) for r in [edge, *kink] for c in _lawCuts(law, r)]])
         cuts = cuts[(cuts >= 0) & (cuts <= vmax)]
         previous = None
         for order in (16, 32, 64, 128):
@@ -2092,10 +2143,10 @@ def _analyticEmissionDamage(spectrum, grid, A, Z, ed):
             v = ((cuts[:-1] + cuts[1:])[:, None] / 2 + half[:, None] * nodes).ravel()
             w = (half[:, None] * weights).ravel()
             ep = theta * v * v
-            root = np.sqrt(E * ep)
-            last = np.clip((E + ep - A * edge) / np.maximum(2 * root, 1e-300), -1., 1.)
+            centre, spread = _lawAt(law, ep)
+            last = np.clip((centre - _lawEdge(law, edge)) / np.maximum(spread, 1e-300), -1., 1.)
             mu = (last[:, None] - 1) / 2 + (last[:, None] + 1) / 2 * nodes
-            recoil = np.maximum(0., (E + ep[:, None] - 2 * root[:, None] * mu) / A)
+            recoil = _lawEnergy(np.maximum(0., centre[:, None] - spread[:, None] * mu), law[5])
             angular = np.sum(weights * lindhard(recoil, Z, A, Z, A, ed), axis=1) * (last + 1) / 4
             density = spectrum.evaluate(E, ep) * (2 * theta * v)
             mass = float(np.sum(w * density))
@@ -2159,9 +2210,9 @@ def _analyticEmissionDamageJoint(spectrum, grid, A, Z, ed, models):
         if not theta > 0 or not np.isfinite(top):
             raise ValueError("analytic damage requires positive theta and finite support")
         vmax = np.sqrt(top / theta)
+        law = _emissionLaw(E, A, NEUTRON_REST_ENERGY)
         cuts = np.unique(np.r_[0., vmax, 1., 2., 4., 8.,
-            [abs(np.sqrt(E) + sign * np.sqrt(A * r)) / np.sqrt(theta)
-             for r in [*thresholds, *kinks] for sign in (-1., 1.)]])
+            [np.sqrt(c / theta) for r in [*thresholds, *kinks] for c in _lawCuts(law, r)]])
         cuts = cuts[(cuts >= 0) & (cuts <= vmax)]
         previous = None
         for order in (16, 32, 64, 128):
@@ -2170,14 +2221,14 @@ def _analyticEmissionDamageJoint(spectrum, grid, A, Z, ed, models):
             v = ((cuts[:-1] + cuts[1:])[:, None] / 2 + half[:, None] * nodes).ravel()
             w = (half[:, None] * weights).ravel()
             ep = theta * v * v
-            root = np.sqrt(E * ep)
+            centre, spread = _lawAt(law, ep)
             angular = np.zeros((3, len(ep)))
             start = np.full(len(ep), -1.)
             for r in sorted(set(thresholds), reverse=True):
-                stop = np.clip((E + ep - A * r) / np.maximum(2 * root, 1e-300), -1., 1.)
+                stop = np.clip((centre - _lawEdge(law, r)) / np.maximum(spread, 1e-300), -1., 1.)
                 stop = np.where(stop > start, stop, start)
                 mu = (start[:, None] + stop[:, None]) / 2 + (stop[:, None] - start[:, None]) / 2 * nodes
-                recoil = np.maximum(0., (E + ep[:, None] - 2 * root[:, None] * mu) / A)
+                recoil = _lawEnergy(np.maximum(0., centre[:, None] - spread[:, None] * mu), law[5])
                 joint = _jointValues(recoil, partition, ed, models)
                 for c in range(3):
                     angular[c] += np.sum(weights * joint[c], axis=1) * (stop - start) / 4
@@ -2224,32 +2275,23 @@ def _analyticEmissionDamageJoint(spectrum, grid, A, Z, ed, models):
 
 
 def _captureDamage(photons, grid, A, Z, ed, Q):
-    """Capture: ``df(E/(A+1)) + Σ_γ y_γ ⟨df(E_γ²/2tm)⟩``, or ``capdam``'s single photon.
+    """Capture damage: the compound's motion and each photon's kick as independent primaries.
 
-    HEATR's ``gheat`` sums the damage of each photon's recoil as an independent
-    primary and leaves out the compound's own motion, E/(A+1), which kika's
-    KERMA carries. Here the compound recoil is one more independent
-    primary, in the same superposition: at thermal energies E/(A+1) is far below
-    ``ed`` and the damage is HEATR's to the bit; above a few keV it is the
-    compound recoil that displaces (Fe-56 at 1 MeV: 13.2 keV against gheat's
-    0.38 keV). Folding every kick into one recoil of mean energy E/(A+1) + E_ph
-    was measured and rejected: the mean of the photon kicks can sit below
-    ``ed`` while the hard primaries do not (U-238 thermal capture damage went
-    to zero).
+    Without photons, one photon of all the energy available kicks the moving compound.
     """
-    tm = NEUTRON_REST_ENERGY * (A + 1.0)
+    boost = Boost(grid, A)
+    rest = boost.masses - Q
     if not photons:
-        er = grid / (A + 1.0)
-        ea = A * er + Q
-        return lindhard(er + ea * ea / (2.0 * tm), Z, A + 1.0, Z, A, ed)
-    total = lindhard(grid / (A + 1.0), Z, A + 1.0, Z, A, ed)
+        kick = boost.twoBody(Q, 0.0)[1]
+        return lindhard(kineticOf(boost.P ** 2 + kick * kick, rest), Z, A + 1.0, Z, A, ed)
+    total = lindhard(kineticOf(boost.P ** 2, rest), Z, A + 1.0, Z, A, ed)
     for product, form in photons:
         y = _yield(product, grid)
-        total = total + y * _photonRecoilDamage(form, grid, A, Z, ed, tm)
+        total = total + y * _photonRecoilDamage(form, grid, A, Z, ed, float(np.max(rest)))
     return total
 
 
-def _photonRecoilDamage(form, grid, A, Z, ed, tm):
+def _photonRecoilDamage(form, grid, A, Z, ed, rest):
     from kika.nuclear_data import model as m
 
     if isinstance(form, m.DistributionMixture):
@@ -2257,14 +2299,14 @@ def _photonRecoilDamage(form, grid, A, Z, ed, tm):
         for term in form.weighted:
             weight = (np.asarray(term.weight.evaluate(grid), dtype=float)
                       if term.weight is not None else 1.0)
-            out = out + weight * _photonRecoilDamage(term.functional, grid, A, Z, ed, tm)
+            out = out + weight * _photonRecoilDamage(term.functional, grid, A, Z, ed, rest)
         return out
     energy = form.energy
     if isinstance(energy, m.DiscretePhotonEnergy):
         eg = np.asarray(energy.outgoingEnergy(grid), dtype=float)
-        return lindhard(eg * eg / (2.0 * tm), Z, A + 1.0, Z, A, ed)
+        return lindhard(kineticOf(eg * eg, rest), Z, A + 1.0, Z, A, ed)
     energies, tables, flat = _tables(energy)
-    values = [_expect(t, lambda e: lindhard(e * e / (2.0 * tm), Z, A + 1.0, Z, A, ed))
+    values = [_expect(t, lambda e: lindhard(kineticOf(e * e, rest), Z, A + 1.0, Z, A, ed))
               for t in tables]
     return _onGrid(energies, values, grid, flat)
 
@@ -2285,13 +2327,12 @@ def _absorptionDamage(mt, grid, A, Z, ed, Q):
     elif mt in (107, 849):
         zx, ax = 2.0, 4.0
     ec = 1.029e6 * zx * Z / (ax ** (1 / 3) + A ** (1 / 3))
-    ea = Q + A * grid / (A + 1.0)
-    et = (A + 1.0 - ax) * grid / (A + 1.0)
-    ea_c = np.minimum(ea, ec)
+    boost = Boost(grid, A)
+    ea = boost.available + Q
+    offset, slope = boost.partner(np.minimum(ea, ec) - boost.available, ax * NEUTRON_REST_ENERGY)
     u, wu = _GL4
-    er = (et[:, None] - 2.0 * np.sqrt(np.clip(et * ax * ea_c, 0.0, None))[:, None] * u[None, :]
-          + ax * ea_c[:, None]) / (A + 1.0)
-    d = np.sum(wu[None, :] * lindhard(er, Z - zx, A + 1.0 - ax, Z, A, ed), axis=1) / 2.0
+    er = np.maximum(offset[:, None] - slope[:, None] * u, 0.0)
+    d = np.sum(wu * lindhard(er, Z - zx, A + 1.0 - ax, Z, A, ed), axis=1) / 2.0
     return np.where(ea >= 0.0, d, 0.0)
 
 
@@ -2453,7 +2494,7 @@ def _heavyProducts(reaction, evaluation, grid, A, Z, zaTarget, ed, notes, damage
     if source is None:
         return None
     from kika.nuclear_data.model.endf_conversion import reactionQI
-    from .heating_ledger import Boost, labEnergy, momentsOf
+    from .heating_ledger import labEnergy, momentsOf
     Q = float(reactionQI(source, evaluation) or 0.0)
     boost = Boost(grid, A)
     deposit = np.zeros(len(grid))
@@ -2535,7 +2576,7 @@ def _heavyProducts(reaction, evaluation, grid, A, Z, zaTarget, ed, notes, damage
             particles, zr, ar = independent
             if zr >= 3:
                 try:
-                    damage = damage + _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed)
+                    damage = damage + _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed, Q)
                 except NotImplementedError as exc:
                     notes.append(f"MT{reaction.ENDF_MT}: no independent recoil ({exc}); "
                                  f"one-particle recoil instead")
@@ -2639,7 +2680,7 @@ def _independentParticles(light, neutrons, grid, A, Z, zaTarget, mt, Q, notes):
     return particles, Z - charge, A + 1.0 - mass
 
 
-def _neutronResidualDamage(mt, neutrons, grid, A, Z, ed, notes=None):
+def _neutronResidualDamage(mt, neutrons, grid, A, Z, ed, Q, notes=None):
     """The residual's damage in a section that states its neutrons and not the residual.
 
     ``neutrons`` holds ``(product, Monte Carlo form)``. With whole yields the residual
@@ -2671,7 +2712,7 @@ def _neutronResidualDamage(mt, neutrons, grid, A, Z, ed, notes=None):
         particles = [(form, 1.0, np.where(y > 0, 1.0, 0.0))]
         how, ar = "neutron yield not whole; NJOY HEATR's one-particle recoil (mass A)", A
     try:
-        damage = _independentRecoilDamage(particles, grid, A, Z, Z, ar, ed)
+        damage = _independentRecoilDamage(particles, grid, A, Z, Z, ar, ed, Q)
     except NotImplementedError as exc:
         if notes is not None:
             notes.append(f"MT{mt}: no residual recoil ({exc}); NJOY HEATR's tabdam instead")
@@ -2696,20 +2737,21 @@ def _particleDamage(form, grid, k, zp, ap, Z, A, ed):
     spectrum = form.f if isinstance(form, m.KalbachMann) else getattr(form, "energy", None)
     if spectrum is None or isinstance(spectrum, (m.LevelEnergy, m.DiscretePhotonEnergy,
                                                  m.NBodyPhaseSpace)):
-        return lindhard(_meanEnergyOf(form, grid, k), zp, ap, Z, A, ed)
+        from .heating_ledger import labEnergy, momentsOf
+        boost, mass = Boost(grid, k.A), k.awp * NEUTRON_REST_ENERGY
+        return lindhard(labEnergy([(1.0, mass, momentsOf(form, boost, mass, k.Q))], boost), zp, ap, Z, A, ed)
     frame = getattr(form, "productFrame", None)
     cm = str(getattr(frame, "value", frame)) in ("centerOfMass", "Frame.centerOfMass")
-    x = k.awp / (k.A + 1.0) ** 2
     if isinstance(spectrum,m.XYs2d):
-        return _tabulatedEmissionDamage(spectrum,grid,A,Z,ed,particle=(zp,ap,x if cm else 0.))
+        return _tabulatedEmissionDamage(spectrum,grid,A,Z,ed,particle=(zp,ap,cm))
     energies, tables, flat = _tables(spectrum)
     u, wu = _GL8
 
     def labDamage(e, E):
         if not cm:
             return lindhard(e, zp, ap, Z, A, ed)
-        # E'_lab = E'_cm + xE + 2√(xE·E'_cm)·μ, averaged over an isotropic μ.
-        lab = (e[..., None] + x * E + 2.0 * np.sqrt(x * E * e)[..., None] * u)
+        centre, spread = _lawAt(_emissionLaw(E, k.A, k.awp * NEUTRON_REST_ENERGY, True), e)
+        lab = centre[..., None] + spread[..., None] * u
         return np.sum(wu * lindhard(lab, zp, ap, Z, A, ed), axis=-1) / 2.0
 
     values = [_expect(t, lambda e, E=E: labDamage(e, E)) for E, t in zip(energies, tables)]
@@ -2781,9 +2823,8 @@ def _recoilDamage(form, grid, k, zr, ar, Z, A, ed):
 
     HEATR's one-particle recoil for an MF6 section that lists the particle but not the
     residual (``hinit``, ``getsix`` with ``irec > 0``): momentum conservation with the
-    particle's own energy-angle distribution. In the lab, ``E_R = (E − 2√(E m E')μ + m E')/M``;
-    in the centre of mass, ``E_R = a + b − 2√(ab)μ``, ``a = M E/(A+1)²``, ``b = m E'/M``
-    (``m = k.awp``, ``M = ar``). For a single emitted particle it is the exact recoil.
+    particle's own energy-angle distribution (:func:`_recoilRows`). For a single emitted
+    particle it is the exact recoil.
     The damage is computed at the incident energies of the particle's tables and read
     lin-lin between them, as HEATR's ``sixbar`` does.
     """
@@ -2802,7 +2843,7 @@ def _recoilDamage(form, grid, k, zr, ar, Z, A, ed):
 
     def damageAt(E, e, mus, weights):
         """``Σ_μ w df(E_R(E, e, μ))`` for outgoing energies ``e`` (n,) and a rule in μ."""
-        return _recoilRows(E, e, mus, weights, cm, M, mp, A, zr, Z, ed)
+        return _recoilRows(E, e, mus, weights, cm, M, mp, A, zr, Z, ed, k.Q)
 
     if isinstance(form, m.EnergyAngularMC):
         energies, tables, flat = _tables(form.energy)
@@ -2847,7 +2888,7 @@ def _recoilDamage(form, grid, k, zr, ar, Z, A, ed):
             safe = np.where(np.abs(aa) > 1e-6, aa, 1.0)
             norm = np.where(np.abs(aa) > 1e-6, safe / (2.0 * np.sinh(safe)), 0.5)
             p = norm * (np.cosh(aa * mu) + rr * np.sinh(aa * mu)) * wmu
-            return float(w @ _recoilRows(E, e, mu, p, cm, M, mp, A, zr, Z, ed))
+            return float(w @ _recoilRows(E, e, mu, p, cm, M, mp, A, zr, Z, ed, k.Q))
 
         values = _threadMap(valueAt, zip(energies, tables, rs, As))
         return _onGrid(energies, values, grid, flat)
@@ -2871,7 +2912,7 @@ def _recoilDamage(form, grid, k, zr, ar, Z, A, ed):
             if angularTables is not None:
                 nodes.append([float(t.outerDomainValue) for t in angularTables])
             if lo < threshold < hi:
-                nodes.append([np.nextafter(threshold, -np.inf), threshold])
+                nodes.append([np.nextafter(threshold, -np.inf), threshold, _openingEnergy(k.Q, A)])
             energies = np.unique(np.concatenate(nodes))
             energies = energies[(energies >= lo) & (energies <= hi)]
             if angularTables is not None:
@@ -2884,9 +2925,9 @@ def _recoilDamage(form, grid, k, zr, ar, Z, A, ed):
                 half = 0.5 * np.diff(cuts)
                 isotropic = (((cuts[:-1] + cuts[1:]) / 2)[:, None] + half[:, None] * u).ravel(),                     (half[:, None] * wu / 2.0 * np.ones_like(u)).ravel()
             def levelAt(E):
-                e = float(spectrum.outgoingEnergy(E))
-                if e <= 0.0:
+                if E < threshold:
                     return 0.0
+                e = float(Boost(E, A).twoBody(k.Q, mp * NEUTRON_REST_ENERGY)[0])
                 x, wx = (isotropic if angularTables is None
                          else _mixedRule(angularTables, angularRules, float(E)))
                 return float(damageAt(E, np.array([e]), x, wx)[0])
@@ -2995,8 +3036,7 @@ def _emissionRule(form, i, E, cache=None):
 def _labMomenta(form, E, awp, A, cache=None):
     """``(p_z, p_⊥, w)`` of a particle at incident energy ``E``, in the lab.
 
-    Momenta in neutron masses and eV (``p² = 2 m E'``), ``z`` along the beam; the
-    weights sum to 1. Between two incident tables the distribution is their
+    Momenta in eV/c, ``z`` along the beam; the weights sum to 1. Between two incident tables the distribution is their
     lin-lin mixture, as the damage is read between them everywhere else.
     """
     from kika.nuclear_data import model as m
@@ -3045,12 +3085,14 @@ def _labMomenta(form, E, awp, A, cache=None):
             raise ValueError("a law whose every incident table is zero emits nothing")
     e, mu, w = (np.concatenate(c) for c in zip(*parts))
     mu = np.clip(mu, -1.0, 1.0)
-    v = np.sqrt(2.0 * np.clip(e, 0.0, None) / awp)
-    vz, vp = v * mu, v * np.sqrt(1.0 - mu * mu)
+    mass, e = awp * NEUTRON_REST_ENERGY, np.clip(e, 0.0, None)
+    p = np.sqrt(e * (e + 2.0 * mass))
+    pz, pp = p * mu, p * np.sqrt(1.0 - mu * mu)
     frame = getattr(form, "productFrame", None)
     if str(getattr(frame, "value", frame)) in ("centerOfMass", "Frame.centerOfMass"):
-        vz = vz + np.sqrt(2.0 * E) / (A + 1.0)
-    return awp * vz, awp * vp, w / w.sum()
+        boost = Boost(E, A)
+        pz = pz + boost.coshLess1 * pz + boost.sinh * (e + mass)
+    return pz, pp, w / w.sum()
 
 
 class _MomentumBins:
@@ -3102,32 +3144,31 @@ def _binMomenta(pz, pp, w):
     return bins.moments()
 
 
-def _recoilRows(E, e, mus, weights, cm, M, mp, A, zr, Z, ed):
-    """``Σ_k weights[., k] df(max(E_R(E, e_i, mu_k), 0))`` for each outgoing energy ``e_i``:
-    :func:`_recoilDamage`'s rows. ``weights`` is one rule shared by every ``e`` or one row
-    per ``e``. The native kernel does it operation for operation, a row summed pairwise as
-    np.sum does; the NumPy statements below are the definition."""
+def _recoilRows(E, e, mus, weights, cm, M, mp, A, zr, Z, ed, Q=0.0):
+    """``Σ_k weights[., k] df(E_R(E, e_i, mu_k))`` for each outgoing energy ``e_i`` of a particle of ``mp`` neutron masses.
+
+    The residual, ``M`` neutron masses less ``Q``, takes the neutron's momentum less the
+    particle's. ``weights`` is one rule shared by every ``e`` or one row per ``e``.
+    """
     e = np.ascontiguousarray(e, dtype=float)
     mus = np.ascontiguousarray(mus, dtype=float)
     weights = np.ascontiguousarray(weights, dtype=float)
-    a = M * E / (A + 1.0) ** 2
+    boost, mass, rest = Boost(E, A), mp * NEUTRON_REST_ENERGY, M * NEUTRON_REST_ENERGY - Q
+    gamma, sinh = (1.0 + boost.coshLess1, boost.sinh) if cm else (1.0, 0.0)
     if _heating_native is not None and len(e):
         noRecoil = zr == 0
         el, fl = (1.0, 1.0) if noRecoil else (float(c) for c in _lindhardConstants(zr, M, Z, A))
-        raw = _heating_native.recoil_rows(e, mus, weights.ravel(), float(E), float(a), float(a * mp),
-                                          float(E * mp), float(mp), float(M), el, fl, float(ed),
-                                          bool(cm), noRecoil, *_nativeModel())
+        raw = _heating_native.recoil_rows(e, mus, weights.ravel(), float(boost.P), float(gamma), float(sinh),
+                                          float(mass), float(rest), el, fl, float(ed), noRecoil, *_nativeModel())
         return np.frombuffer(raw, dtype=float).copy()
-    ec, mc = e[:, None], mus[None, :]
-    if cm:
-        er = a + mp * ec / M - 2.0 * np.sqrt(a * mp * ec / M) * mc
-    else:
-        er = (E - 2.0 * np.sqrt(E * mp * ec) * mc + mp * ec) / M
+    square = (e * (e + 2.0 * mass))[:, None]
+    pz = (boost.P - sinh * (e + mass))[:, None] - (gamma * np.sqrt(square)) * mus
+    er = kineticOf(pz * pz + square * (1.0 - mus * mus), rest)
     rule = weights if weights.ndim == 2 else weights[None, :]
-    return np.sum(lindhard(np.clip(er, 0.0, None), zr, M, Z, A, ed) * rule, axis=1)
+    return np.sum(lindhard(er, zr, M, Z, A, ed) * rule, axis=1)
 
 
-def _momentaDamage(a, b, P, ar, zr, Z, A, ed, damage):
+def _momentaDamage(a, b, P, rest, ar, zr, Z, A, ed, damage):
     """``_addMomenta(a, b, last=damage)`` of :func:`_independentRecoilDamage`, natively
     when the kernel is built: the same points in the same order, each block's np.sum."""
     if _heating_native is None:
@@ -3138,7 +3179,7 @@ def _momentaDamage(a, b, P, ar, zr, Z, A, ed, damage):
     rows = max(1, _MOMENTUM_BLOCK // (len(bz) * _AZIMUTH_NODES))
     noRecoil = zr == 0
     el, fl = (1.0, 1.0) if noRecoil else (float(c) for c in _lindhardConstants(zr, ar, Z, A))
-    return _heating_native.momenta_damage(*vectors, cos, float(P), float(2.0 * ar), el, fl, float(ed),
+    return _heating_native.momenta_damage(*vectors, cos, float(P), float(rest), el, fl, float(ed),
                                           int(rows), noRecoil, *_nativeModel())
 
 
@@ -3177,13 +3218,13 @@ def _addMomenta(a, b, last=None):
     return total if last is not None else bins.moments()
 
 
-def _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed):
+def _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed, Q=0.0):
     """``⟨df(E_R)⟩`` of the residual ``(zr, ar)`` of a multi-particle emission, its
     momentum the balance of all the particles, each drawn independently.
 
     ``particles`` holds ``(form, awp, yields)``: a Monte Carlo form, the mass ratio,
     and the yield on ``grid`` (a whole number above the threshold). With ``p_in``
-    the neutron's momentum, ``E_R = |p_in − Σ p_i|²/2M``; each ``p_i`` follows the
+    the neutron's momentum, the residual (``ar`` neutron masses less ``Q``) has ``p_in − Σ p_i``; each ``p_i`` follows the
     particle's own energy-angle law in the lab, the azimuths independent. The
     evaluation states each particle's law and not their correlation, which the
     cascade does carry, so this is a model: measured against the residuals
@@ -3195,17 +3236,17 @@ def _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed):
     lo, hi = float(np.min(grid)), float(np.max(grid))
     nodes = np.unique(np.concatenate([_incidentNodes(form) for form, _, _ in particles] + [[lo, hi]]))
     nodes = nodes[(nodes >= lo) & (nodes <= hi)]
-    rules = {}
+    rules, rest = {}, ar * NEUTRON_REST_ENERGY - Q
 
     def nodeAt(E):
         # A yield read between the grid's points around a threshold is a fraction.
         counts = [int(round(np.interp(E, grid, y))) for _, _, y in particles]
         if any(c <= 0 for c in counts):
             return 0.0                                       # below a threshold
-        P = np.sqrt(2.0 * E)
+        P = Boost(E, A).P
 
         def damage(qz, vz, qp2, w, P=P):
-            er = ((P - qz) ** 2 + vz + qp2) / (2.0 * ar)
+            er = kineticOf((P - qz) * (P - qz) + vz + qp2, rest)
             return float(np.sum(w * lindhard(er, zr, ar, Z, A, ed)))
 
         if sum(counts) == 1:
@@ -3221,7 +3262,7 @@ def _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed):
         total = momenta[0]
         for one in momenta[1:-1]:
             total = _addMomenta(total, one)
-        return _momentaDamage(total, momenta[-1], P, ar, zr, Z, A, ed, damage)
+        return _momentaDamage(total, momenta[-1], P, rest, ar, zr, Z, A, ed, damage)
 
     values = np.array(_threadMap(nodeAt, nodes), dtype=float)
     return _onGrid(nodes, values, grid)
@@ -3230,11 +3271,6 @@ def _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed):
 # ----------------------------------------------------------------------
 # The whole suite
 # ----------------------------------------------------------------------
-
-def _recoilOf(square, mass):
-    """Kinetic energy (eV) of a residual of rest energy ``mass`` and squared momentum ``square`` (eV²/c²)."""
-    return square / (np.sqrt(mass * mass + square) + mass)
-
 
 def _twoBodyCapture(photons, evaluation, boost, A, Q):
     """Compound recoil plus the kick of the one photon of a two-body capture.
@@ -3276,7 +3312,7 @@ def _twoBodyCapture(photons, evaluation, boost, A, Q):
     if not np.isfinite(binding) or binding <= 0:
         raise ValueError("two-body capture binding energy must be positive and finite")
     line = binding + A / (A + 1) * grid
-    return _yield(product, grid) * _recoilOf(boost.P ** 2 + line * line, boost.masses - Q)
+    return _yield(product, grid) * kineticOf(boost.P ** 2 + line * line, boost.masses - Q)
 
 
 def _statedInMF6(evaluation, mt) -> bool:
@@ -3415,7 +3451,7 @@ def fissionPhotonEnergy(suite, grid, *, awr: float) -> Dict[int, np.ndarray]:
     :func:`heatingOf` takes them out of MT301 as any photons stated on a sum.
     Delayed photons are left out, as EGD is not in MT301.
     """
-    from .heating_ledger import Boost, momentsOf
+    from .heating_ledger import momentsOf
 
     grid = np.asarray(grid, dtype=float)
     boost = Boost(grid, float(awr))
@@ -3586,7 +3622,6 @@ def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
         if not isinstance(value, m.Function1d):
             raise TypeError(f"MT{mt} qbar must be a model Function1d")
         _qAt(value, grid)
-    tm = NEUTRON_REST_ENERGY * (A + 1.0)
     # With displacements asked for, MT444's own pass computes them jointly where a
     # quadrature can (two-body, tabulated and analytic emission) and keeps them for
     # the models' passes below, which then only compute the rest.
@@ -3594,7 +3629,7 @@ def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
     jointTokens = (_JOINT.set(jointModels), _JOINT_STORE.set({})) if jointModels else None
     try:
         return _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarget,
-                            report, kinematic, displacements, tm, auxiliaryFissions, given)
+                            report, kinematic, displacements, auxiliaryFissions, given)
     finally:
         if jointTokens is not None:
             _JOINT.reset(jointTokens[0]); _JOINT_STORE.reset(jointTokens[1])
@@ -3611,10 +3646,10 @@ def _thresholdNote(Z, ed, given) -> str:
 
 
 def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarget, report, kinematic,
-                 displacements, tm, auxiliaryFissions, edGiven):
+                 displacements, auxiliaryFissions, edGiven):
     """The body of :func:`_heatingOf` (its arguments checked and prepared there)."""
     from kika.nuclear_data import model as m
-    from .heating_ledger import Boost, labEnergy, ledgerOf, momentsOf
+    from .heating_ledger import labEnergy, ledgerOf, momentsOf
     boost = Boost(grid, A)
     defect: Dict[int, np.ndarray] = {}
     perReaction: Dict[int, tuple] = {}
@@ -3683,9 +3718,9 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         captureDomain = _mf12CaptureDomain(photons,grid) if captureCompound else None
         if mt == 102 and photons:
             kicks = sum(y * photon.square for y, _, photon in photonMoments)
-            carried = _recoilOf(boost.P ** 2 + kicks, boost.masses - Qbal)
+            carried = kineticOf(boost.P ** 2 + kicks, boost.masses - Qbal)
             if captureCompound:
-                carried = np.where(captureDomain, carried, _recoilOf(kicks, boost.masses - Qbal) + deposit)
+                carried = np.where(captureDomain, carried, kineticOf(kicks, boost.masses - Qbal) + deposit)
             notes.append("MT102: one recoil from the neutron's momentum and those of the photons, "
                          "in independent directions")
             twoBodyCapture = _twoBodyCapture(photons, evaluation, boost, A, Qbal)
@@ -3730,7 +3765,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                 again = _heavyProducts(reaction, evaluation, grid, A, Z, zaTarget or 1000 * Z, ed, [], damageOnly=True)
                 return again[1] if again is not None else np.zeros(len(grid))
             if neutrons:
-                return _neutronResidualDamage(mt, neutrons, grid, A, Z, ed,
+                return _neutronResidualDamage(mt, neutrons, grid, A, Z, ed, Q,
                                               notes if _DISPLACEMENTS.get() is None else None)
             if _levelParticle(mt) is not None:
                 return _levelDamage(mt, grid, A, Z, ed, Q)

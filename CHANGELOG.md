@@ -23,7 +23,7 @@
 - Heating: the energies of the products are computed with relativistic kinematics, capture included,
   and with the distribution that the evaluation's interpolation law gives between two of its incident
   energies. At 20 MeV the heat of an elastic collision rises by up to 1 % (hydrogen's is the same) and
-  that of a capture by about 1 %.
+  that of a capture by about 1 %. The recoils of the damage (MT444, NRT and arc-dpa) are relativistic too.
 - A reaction whose table is zero at every point but the last, such as an (n,3n) that is zero at
   18.5 MeV and 0.0143 b at 20 MeV, is Doppler broadened. Versions
   0.5.0 to 0.6.0 gave it as 0 b at every temperature, over the whole energy range, and left it

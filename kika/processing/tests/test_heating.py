@@ -25,6 +25,23 @@ def _captureRecoil(E, A, Q, kicks):
     return square / (np.sqrt(mass ** 2 + square) + mass)
 
 
+def _exactRecoil(E, A, mass, rest, e, mu, cm):
+    """Four-momentum balance of a residual of rest energy ``rest`` left by a particle ``(mass, e, mu)``."""
+    m = H.NEUTRON_REST_ENERGY
+    P, p = np.sqrt(E * E + 2 * E * m), np.sqrt(e * e + 2 * e * mass)
+    along, across = p * mu, p * p * (1 - mu * mu)
+    if cm:
+        beta = P / (E + m + A * m)
+        along = (along + beta * (e + mass)) / np.sqrt(1 - beta * beta)
+    square = (P - along) ** 2 + across
+    return square / (np.sqrt(rest * rest + square) + rest)
+
+
+def _largestElasticRecoil(E, A):
+    m = H.NEUTRON_REST_ENERGY
+    return 2 * A * m * E * (E + 2 * m) / ((1 + A) ** 2 * m * m + 2 * A * m * E)
+
+
 def test_displacement_energy_is_konobeyevs_table_and_none_outside_it():
     # Nucl. Energy Technol. 3 (2017) 169, table 4: 81 elements.
     assert [H.displacementEnergy(Z) for Z in (6, 14, 26, 41, 74, 92)] == [69., 37., 40., 78., 90., 39.]
@@ -36,12 +53,12 @@ def test_displacement_energy_is_konobeyevs_table_and_none_outside_it():
 
 
 def test_damage_without_a_threshold_counts_every_recoil():
-    # Isotropic elastic: the recoil is uniform in [0, 4A/(A+1)^2 E].
+    # Isotropic elastic: the recoil is uniform up to its largest value.
     A, Z = 15.858, 8
     form = m.AngularTwoBody(angular=m.Isotropic2d(), productFrame=m.Frame.centerOfMass)
     E = np.array([1e-3, 1., 30., 1e3, 1e5, 1e7])
     got = H._twoBodyDamage(form, E, A, 0., Z, 0., elastic=True)
-    top = 4 * A / (A + 1) ** 2 * E
+    top = _largestElasticRecoil(E, A)
     expected = [quad(lambda t: float(H.lindhard(np.array([t ** 3]), Z, A, Z, A, 0.)[0]) * 3 * t * t, 0., r ** (1 / 3),
                      epsabs=0., epsrel=1e-10, limit=200)[0] / r for r in top]
     np.testing.assert_allclose(got, expected, rtol=5e-4)
@@ -257,13 +274,14 @@ def test_mf12_capture_uses_the_compound_recoil_and_the_primary_kick_at_each_ener
     np.testing.assert_allclose(result.kerma,expected,rtol=1e-13)
     np.testing.assert_allclose(result.kinematicUpper[102],expected,rtol=1e-13)
     # The damage carries the compound recoil too, as one more independent primary.
-    kick=H.lindhard((binding+A*E/(A+1))**2/(2*H.NEUTRON_REST_ENERGY*(A+1)),14,A+1,14,A,25.)
-    np.testing.assert_allclose(result.damage,kick+H.lindhard(E/(A+1),14,A+1,14,A,25.),rtol=1e-14)
-    assert result.damage[0]==float(kick[0])
+    rest=(A+1)*H.NEUTRON_REST_ENERGY-binding
+    kick=H.lindhard(np.sqrt(rest**2+(binding+A*E/(A+1))**2)-rest,14,A+1,14,A,25.)
+    np.testing.assert_allclose(result.damage,kick+H.lindhard(_captureRecoil(E,A,binding,0.),14,A+1,14,A,25.),rtol=1e-7)
+    assert result.damage[0]==pytest.approx(float(kick[0]),rel=1e-7)
 
 
 def test_capture_damage_adds_the_compound_recoil_as_one_more_primary():
-    # Two photon lines: gheat's sum, plus df(E/(A+1)); below ed*(A+1) exactly gheat.
+    # Two photon lines: gheat's sum, plus the compound's recoil; with that below ed, exactly gheat.
     A,Z=55.,26;ed=H.displacementEnergy(Z);tm=H.NEUTRON_REST_ENERGY*(A+1)
     lines=[m.Uncorrelated(energy=m.DiscretePhotonEnergy(primaryFlag=0,energy=e,atomicWeightRatio=A),productFrame=m.Frame.lab) for e in (7.6e6,1e6)]
     photons=[(object(),f) for f in lines]
@@ -276,8 +294,8 @@ def test_capture_damage_adds_the_compound_recoil_as_one_more_primary():
     finally:
         HH._yield=original
     gheat=sum(H.lindhard(np.full(len(grid),e*e/(2*tm)),Z,A+1,Z,A,ed) for e in (7.6e6,1e6))
-    np.testing.assert_allclose(got,gheat+H.lindhard(grid/(A+1),Z,A+1,Z,A,ed),rtol=1e-14)
-    assert np.array_equal(got[:2],gheat[:2])
+    np.testing.assert_allclose(got,gheat+H.lindhard(_captureRecoil(grid,A,0.,0.),Z,A+1,Z,A,ed),rtol=1e-8)
+    np.testing.assert_allclose(got[:2],gheat[:2],rtol=1e-8)
     assert got[3]>20*gheat[3]
 
 
@@ -322,8 +340,10 @@ def test_analytic_emission_damage_retains_logarithmic_parameter_law(name, shape,
     # With an identity partition the angular cross term integrates to zero,
     # and the spectrum's first moment has a closed incomplete-gamma form.
     monkeypatch.setattr(H, "lindhard", lambda recoil, *args: recoil); monkeypatch.setattr(H, "_heating_native", None)  # the NumPy reference uses the stub
-    t = theta.evaluate(E); upper = (E + 3e7) / t
-    expected = (E + shape * t * gammainc(shape+1, upper) / gammainc(shape, upper)) / A
+    t = theta.evaluate(E); upper = (E + 3e7) / t; n = H.NEUTRON_REST_ENERGY
+    mean = shape * t * gammainc(shape+1, upper) / gammainc(shape, upper)
+    square = shape * (shape+1) * t * t * gammainc(shape+2, upper) / gammainc(shape, upper)
+    expected = (E * (E + 2*n) + square + 2*n * mean) / (2 * A * n)
     actual = H._emissionDamage(form, E, A, 92, 0.)
     np.testing.assert_allclose(actual, expected, rtol=2e-5, atol=.1)
 
@@ -344,7 +364,9 @@ def test_analytic_emission_damage_does_not_interpolate_across_zero_support(monke
     actual = H._emissionDamage(m.Uncorrelated(energy=law), E, 238., 92, 0.)
     np.testing.assert_array_equal(actual[:2], [0., 0.])
     upper = (E[2:]-1e6)/1e6
-    expected = (E[2:] + 1.5e6*gammainc(2.5, upper)/gammainc(1.5, upper))/238.
+    n = H.NEUTRON_REST_ENERGY
+    mean, square = 1.5e6*gammainc(2.5, upper)/gammainc(1.5, upper), 3.75e12*gammainc(3.5, upper)/gammainc(1.5, upper)
+    expected = (E[2:]*(E[2:] + 2*n) + square + 2*n*mean)/(2*238.*n)
     np.testing.assert_allclose(actual[2:], expected, rtol=2e-5, atol=.1)
 
 
@@ -437,9 +459,10 @@ def test_two_body_damage_splits_displacement_threshold_and_controls_interpolatio
     monkeypatch.setattr(H,"lindhard",lambda recoil,*args:np.where(recoil>=ed,recoil,0.)); monkeypatch.setattr(H, "_heating_native", None)  # the NumPy reference uses the stub
     monkeypatch.setattr(H,"_thresholdOf",lambda target,*args:target)
     form=m.AngularTwoBody(angular=m.Isotropic2d(),productFrame=m.Frame.centerOfMass)
-    activation=ed*(A+1)**2/(4*A)
+    from scipy.optimize import brentq
+    activation=brentq(lambda e:_largestElasticRecoil(e,A)-ed,ed,ed*(A+1)**2,xtol=1e-9)
     E=np.unique(np.r_[activation*np.array([.999999,1.,1.000001,1.4]),np.geomspace(activation,1e8,17)])
-    maximum=4*A/(A+1)**2*E
+    maximum=_largestElasticRecoil(E,A)
     expected=np.where((E>=activation)&(maximum>=ed),(maximum**2-ed**2)/(2*maximum),0.)
     actual=H._twoBodyDamage(form,E,A,0.,26,ed,elastic=True)
     np.testing.assert_allclose(actual,expected,atol=.02,rtol=2e-5)
@@ -480,7 +503,9 @@ def test_inelastic_damage_keeps_both_sides_of_reaction_threshold(monkeypatch):
     monkeypatch.setattr(H,"lindhard",lambda recoil,*args:recoil); monkeypatch.setattr(H, "_heating_native", None)  # the NumPy reference uses the stub
     form=m.AngularTwoBody(angular=m.Isotropic2d(),productFrame=m.Frame.centerOfMass)
     E=np.array([threshold/10,np.nextafter(threshold,-np.inf),threshold,threshold+1.,2*threshold])
-    r2=np.maximum(1-threshold/E,0.);expected=np.where(E>=threshold,E*A/(A+1)**2*(1+r2),0.)
+    n=H.NEUTRON_REST_ENERGY;rest=A*n-Q;s=(1+A)**2*n*n+2*A*n*E   # the mean recoil: the residual's energy in the CM, boosted
+    own=np.maximum((s+rest**2-n*n)/(2*np.sqrt(s)),rest)
+    expected=np.where(E>=threshold,own*(E+n+A*n)/np.sqrt(s)-rest,0.)
     np.testing.assert_allclose(H._twoBodyDamage(form,E,A,Q,26,0.,elastic=False),expected,atol=.02,rtol=2e-5)
 
 
@@ -695,11 +720,7 @@ def _dense_recoil(E, A, mp, M, zr, Z, spectrum, angular, cm):
     norm = np.trapezoid(ps, xs)
 
     def f(mu, e):
-        if cm:
-            a, b = M * E / (A + 1.0) ** 2, mp * e / M
-            er = a + b - 2.0 * np.sqrt(a * b) * mu
-        else:
-            er = (E - 2.0 * np.sqrt(E * mp * e) * mu + mp * e) / M
+        er = _exactRecoil(E, A, mp * H.NEUTRON_REST_ENERGY, M * H.NEUTRON_REST_ENERGY, e, mu, cm)
         return np.interp(e, xs, ps) / norm * float(angular(e, mu)) * float(H.lindhard(np.array(er), zr, M, Z, A, 0.0))
 
     return integrate.dblquad(f, xs[0], xs[-1], -1.0, 1.0, epsrel=1e-11)[0]
@@ -759,8 +780,10 @@ def test_a_charged_levels_residual_recoils_with_the_particles_momentum(slope):
         angular = m.XYs2d(function1ds=[_table([-1., 1.], density, x) for x in (1e-5, 2e7)])
     form = m.Uncorrelated(energy=level, angular=angular, productFrame=m.Frame.centerOfMass)
     got = H._recoilDamage(form, np.array([E0]), k, zr, M, Z, A, 40.0)[0]
-    a, b = M * E0 / (A + 1) ** 2, k.awp * float(level.outgoingEnergy(E0)) / M
-    want = quad(lambda mu: float(H.lindhard(np.array([a + b - 2 * np.sqrt(a * b) * mu]), zr, M, Z, A, 40.0)[0])
+    n = H.NEUTRON_REST_ENERGY
+    mass, rest, s = k.awp * n, M * n - k.Q, (1 + A) ** 2 * n * n + 2 * A * n * E0
+    e = (s + mass ** 2 - rest ** 2) / (2 * np.sqrt(s)) - mass
+    want = quad(lambda mu: float(H.lindhard(_exactRecoil(E0, A, mass, rest, e, np.array([mu]), True), zr, M, Z, A, 40.0)[0])
                 * (1 + slope * mu) / 2, -1, 1, epsabs=0, epsrel=1e-12, limit=200)[0]
     assert got == pytest.approx(want, rel=1e-6)
 
@@ -837,12 +860,17 @@ def test_the_independent_recoil_keeps_the_momentum_balance(monkeypatch):
     one = np.ones(1)
     got = H._independentRecoilDamage([(proton, mp, one), (neutron, 1.0, one)], np.array([E0]),
                                      A, Z, Z - 1, M, 40.0)[0]
-    P = np.sqrt(2 * E0)
-    V = P / (A + 1)
-    p1z, p1sq = mp * V, mp * mp * V * V + 2 * mp * top / 2
-    p2z, p2sq = 0.0, 2 * topN / 2
-    want = (P * P - 2 * P * (p1z + p2z) + p1sq + p2sq + 2 * p1z * p2z) / (2 * M)
-    assert got == pytest.approx(want, rel=1e-10)            # the second moments are kept
+    n = H.NEUTRON_REST_ENERGY
+    m1, P = mp * n, np.sqrt(E0 * E0 + 2 * E0 * n)
+    beta = P / (E0 + n + A * n)
+    g2 = 1 / (1 - beta * beta)
+    # Uniform spectra on [0, top]: <e> = top/2, <e^2> = top^2/3; isotropic, so <p mu> = 0.
+    p1z = np.sqrt(g2) * beta * (top / 2 + m1)
+    own = top ** 2 / 3 + m1 * top
+    p1sq = own * (2 + g2) / 3 + g2 * beta ** 2 * (own + m1 * m1)
+    p2sq = topN ** 2 / 3 + n * topN
+    want = (P * P - 2 * P * p1z + p1sq + p2sq) / (2 * M * n)
+    assert got == pytest.approx(want, rel=1e-5)            # up to T/2M, 4e-6: the second moments are kept
 
 
 def test_the_independent_recoil_is_the_monte_carlo_of_its_model():
@@ -861,12 +889,17 @@ def test_the_independent_recoil_is_the_monte_carlo_of_its_model():
         s = np.sqrt(1 - mu * mu)
         return np.stack([s * np.cos(phi), s * np.sin(phi), mu])
 
-    p1 = np.sqrt(2 * mp * rng.uniform(0, top, n)) * iso(n)
-    p1[2] += mp * np.sqrt(2 * E0) / (A + 1)
-    p2 = np.sqrt(2 * rng.uniform(0, topN, n)) * iso(n)
+    rest = H.NEUTRON_REST_ENERGY
+    P = np.sqrt(E0 * E0 + 2 * E0 * rest)
+    beta = P / (E0 + rest + A * rest)
+    e = rng.uniform(0, top, n)
+    p1 = np.sqrt(e * e + 2 * mp * rest * e) * iso(n)
+    p1[2] = (p1[2] + beta * (e + mp * rest)) / np.sqrt(1 - beta * beta)
+    e = rng.uniform(0, topN, n)
+    p2 = np.sqrt(e * e + 2 * rest * e) * iso(n)
     q = -p1 - p2
-    q[2] += np.sqrt(2 * E0)
-    er = (q * q).sum(axis=0) / (2 * M)
+    q[2] += P
+    er = np.sqrt((M * rest) ** 2 + (q * q).sum(axis=0)) - M * rest
     d = H.lindhard(er, Z - 1, M, Z, A, 40.0)
     assert got == pytest.approx(d.mean(), rel=5 * d.std() / d.mean() / np.sqrt(n) + 2e-4)
 
@@ -940,20 +973,22 @@ def test_a_neutron_section_without_its_residual_recoils_from_its_neutrons(monkey
     grid = np.array([E0])
     # One neutron isotropic in the lab: its exact recoil is HEATR's tabdam.
     notes = []
-    one = H._neutronResidualDamage(91, _neutrons(neutron, 1.0), grid, A, Z, 40.0, notes)
+    one = H._neutronResidualDamage(91, _neutrons(neutron, 1.0), grid, A, Z, 40.0, 0.0, notes)
     assert one[0] == pytest.approx(H._emissionDamage(neutron, grid, A, Z, 40.0)[0], rel=1e-4)
     assert any("the neutron's energy-angle law" in n for n in notes)
-    # With df(E) = E: two independent isotropic neutrons leave <E_R> = (2E + 2<p²>)/(2(A-1)).
+    # With df(E) = E: two independent isotropic neutrons leave <E_R> = (P² + 2<p²>)/(2(A-1)m).
     monkeypatch.setattr(H, "lindhard", lambda E, *args: np.asarray(E, dtype=float))
     monkeypatch.setattr(H, "_heating_native", None)       # the patched df is the NumPy path's
     notes = []
-    two = H._neutronResidualDamage(16, _neutrons(neutron, 2.0), grid, A, Z, 40.0, notes)[0]
-    assert two == pytest.approx((2 * E0 + 2 * topN) / (2 * (A - 1)), rel=1e-10)
+    two = H._neutronResidualDamage(16, _neutrons(neutron, 2.0), grid, A, Z, 40.0, 0.0, notes)[0]
+    n = H.NEUTRON_REST_ENERGY
+    square = lambda count: E0 * (E0 + 2 * n) + count * (topN ** 2 / 3 + n * topN)
+    assert two == pytest.approx(square(2) / (2 * (A - 1) * n), rel=1e-5)
     assert any("all 2 neutrons" in n for n in notes)
     # A yield that is not whole: HEATR's one-particle recoil, one neutron and mass A.
     notes = []
-    lumped = H._neutronResidualDamage(5, _neutrons(neutron, 1.7), grid, A, Z, 40.0, notes)[0]
-    assert lumped == pytest.approx((2 * E0 + topN) / (2 * A), rel=1e-10)
+    lumped = H._neutronResidualDamage(5, _neutrons(neutron, 1.7), grid, A, Z, 40.0, 0.0, notes)[0]
+    assert lumped == pytest.approx(square(1) / (2 * A * n), rel=1e-5)
     assert any("one-particle" in n for n in notes)
 
 

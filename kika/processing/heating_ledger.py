@@ -13,49 +13,14 @@ from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 
-from .heating import (NEUTRON_REST_ENERGY, _GL4, _LIGHT_PARTICLES, _UNIT_YIELD, _analyticSpectrumMoment,
+from .heating import (_GL4, _LIGHT_PARTICLES, _UNIT_YIELD, _analyticSpectrumMoment,
                       _isFlat, _levelParticle, _massRatio, _tabulateHeavy)
+from .kinematics import Boost, NEUTRON_REST_ENERGY
 
 __all__ = ["Boost", "Moments", "ReactionLedger", "labEnergy", "ledgerOf", "momentsOf", "momentumRecoil"]
 
 #: Points in the incident fraction where a unit-base moment that does not scale is computed.
 _CHEBYSHEV = 0.5 * (1.0 - np.cos(np.pi * (np.arange(12) + 0.5) / 12))
-
-
-# ----------------------------------------------------------------------
-# Kinematics
-# ----------------------------------------------------------------------
-
-class Boost:
-    """The centre of mass of a neutron of energy ``E`` (eV) on a target of ``A`` neutron masses at rest."""
-
-    def __init__(self, E, A):
-        m, M = NEUTRON_REST_ENERGY, A * NEUTRON_REST_ENERGY
-        self.E = np.asarray(E, dtype=float)
-        self.P = np.sqrt(self.E * (self.E + 2.0 * m))
-        #: Kinetic energy available in the centre of mass, before Q.
-        excess = 2.0 * M * self.E
-        self.rootS = np.sqrt((m + M) ** 2 + excess)
-        self.available = excess / (self.rootS + m + M)
-        self.sinh = self.P / self.rootS
-        self.coshLess1 = self.P * self.P / (self.rootS * (self.rootS + self.E + m + M))
-        self.masses = m + M
-
-    def toLab(self, T, forward, mass):
-        """⟨T_lab⟩ of a product of rest energy ``mass`` with ⟨T⟩ and ⟨p_z⟩ in the centre of mass."""
-        return T + self.coshLess1 * (T + mass) + self.sinh * forward
-
-    def toCM(self, T, forward, mass):
-        """``(⟨T⟩, ⟨p_z⟩)`` in the centre of mass of a product given in the lab."""
-        return (T + self.coshLess1 * (T + mass) - self.sinh * forward,
-                (1.0 + self.coshLess1) * forward - self.sinh * (T + mass))
-
-    def twoBody(self, Q, mass):
-        """``(T*, p*)`` of a product of rest energy ``mass`` whose partner closes the reaction (0 below threshold)."""
-        kinetic = np.clip(self.available + Q, 0.0, None)
-        partner = self.masses - Q - mass
-        T = kinetic * (kinetic + 2.0 * partner) / (2.0 * (kinetic + mass + partner))
-        return T, np.sqrt(T * (T + 2.0 * mass))
 
 
 # ----------------------------------------------------------------------

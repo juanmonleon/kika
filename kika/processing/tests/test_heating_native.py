@@ -82,16 +82,14 @@ def _case(rng, hist, lab, Zr):
     Z = 26 if A > 2 else 1
     ed = H.displacementEnergy(Z) or 0.0
     edge = H._thresholdOf(ed, float(Zr), 4.0 if Zr == 2 else A, float(Z), A) if Zr else ed
-    denominator = 1.0 if lab or Zr != Z else A
-    incident = 0.0 if lab else E
-    extra = [(np.sqrt(incident) - np.sqrt(denominator * edge)) ** 2, (np.sqrt(incident) + np.sqrt(denominator * edge)) ** 2]
-    cuts = np.unique(np.r_[mapped, extra, rng.uniform(mapped[0], mapped[-1], int(rng.integers(0, 300)))])
+    law = H._emissionLaw(E, A, (4.0 if Zr == 2 else 1.0) * H.NEUTRON_REST_ENERGY, False if lab else None if Zr == Z else True)
+    cuts = np.unique(np.r_[mapped, H._lawCuts(law, edge), rng.uniform(mapped[0], mapped[-1], int(rng.integers(0, 300)))])
     cuts = cuts[(cuts >= mapped[0]) & (cuts <= mapped[-1])]
     order = int(rng.choice([8, 16, 32, 64]))
     g, w = np.polynomial.legendre.leggauss(order)
     mu, wm = np.polynomial.legendre.leggauss(2 * order)
     partition = (Zr, 4.0 if Zr == 2 else A, Z, A)
-    return (cuts[:257], g, w, mu, wm, x, p, low, width, oldwidth, incident, denominator, edge, ed, partition, hist, lab)
+    return (cuts[:257], g, w, mu, wm, x, p, low, width, oldwidth, law, edge, ed, partition, hist, lab)
 
 
 @pytest.mark.parametrize("hist", [False, True])
@@ -108,12 +106,13 @@ def test_native_emission_chunk_equals_numpy(hist, lab, Zr):
 
 def test_native_kernel_rejects_inconsistent_buffers():
     g, w = np.polynomial.legendre.leggauss(8)
+    law = H._emissionLaw(1e6, 56., H.NEUTRON_REST_ENERGY)
     with pytest.raises(ValueError, match="inconsistent"):
         native.emission_chunk(np.array([1.0]), g, w, g, w, np.array([0.0, 1.0]), np.array([1.0, 1.0]),
-                              0., 1., 1., 1e6, 56., 1400., 1., 1., 25., False, False, False)
+                              0., 1., 1., *law, 25., 1., 1., 25., False, False, False)
     with pytest.raises(ValueError, match="float64"):
         native.emission_chunk(np.array([1, 2]), g, w, g, w, np.array([0.0, 1.0]), np.array([1.0, 1.0]),
-                              0., 1., 1., 1e6, 56., 1400., 1., 1., 25., False, False, False)
+                              0., 1., 1., *law, 25., 1., 1., 25., False, False, False)
 
 
 @pytest.mark.parametrize("hist", [False, True])
@@ -212,11 +211,11 @@ def test_joint_emission_chunk_is_numpy(lab, Zr):
         args = list(_case(rng, False, lab, Zr))
         if len(args[0]) < 2:
             continue
-        edge, ed, partition, hist, inLab = args[12:]
+        edge, ed, partition, hist, inLab = args[11:]
         thresholds = [edge] + ([H._thresholdOf(float(m.ed), *map(float, partition)) for m in models] if Zr else [])
-        joint = (args[:12] + [thresholds, ed, partition, hist, inLab, models])
-        _agree(H._emissionChunkJoint(*joint), H._emissionChunkJointNumpy(*joint[:12],
-               (thresholds + [thresholds[-1]] * 3)[:3], *joint[13:]))
+        joint = (args[:11] + [thresholds, ed, partition, hist, inLab, models])
+        _agree(H._emissionChunkJoint(*joint), H._emissionChunkJointNumpy(*joint[:11],
+               (thresholds + [thresholds[-1]] * 3)[:3], *joint[12:]))
 
 
 def _numpy(monkeypatch_target, function, *args):
@@ -251,8 +250,8 @@ def test_native_recoil_rows_equal_numpy(cm, model):
 
 
 def _momenta(rng, n):
-    pz = rng.normal(0.0, 1e3, n)
-    pp = np.abs(rng.normal(0.0, 1e3, n))
+    pz = rng.normal(0.0, 4e7, n)
+    pp = np.abs(rng.normal(0.0, 4e7, n))
     w = rng.uniform(0.0, 1.0, n)
     return H._binMomenta(pz, pp, w / w.sum())
 
@@ -265,13 +264,14 @@ def test_native_momenta_damage_equals_numpy(model):
         rng = np.random.default_rng(11)
         for na, nb in ((5, 7), (30, 600), (576, 576)):
             a, b = _momenta(rng, na), _momenta(rng, nb)
-            P, ar, zr, Z, A, ed = 5.3e3, 53.4, 26, 26, 55.4, 40.0
+            P, ar, zr, Z, A, ed = 1.6e8, 53.4, 26, 26, 55.4, 40.0
+            rest = ar * H.NEUTRON_REST_ENERGY
 
             def damage(qz, vz, qp2, w):
-                er = ((P - qz) ** 2 + vz + qp2) / (2.0 * ar)
+                er = H.kineticOf((P - qz) * (P - qz) + vz + qp2, rest)
                 return float(np.sum(w * H.lindhard(er, zr, ar, Z, A, ed)))
 
-            got = H._momentaDamage(a, b, P, ar, zr, Z, A, ed, damage)
+            got = H._momentaDamage(a, b, P, rest, ar, zr, Z, A, ed, damage)
             _agree(got, H._addMomenta(a, b, last=damage))
     finally:
         H._DISPLACEMENTS.reset(token)

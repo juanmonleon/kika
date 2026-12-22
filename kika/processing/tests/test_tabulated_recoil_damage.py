@@ -7,6 +7,9 @@ from kika.nuclear_data import model as m
 from kika.processing import heating as H
 
 
+N=H.NEUTRON_REST_ENERGY
+
+
 def spectrum(flat=False):
     return m.XYs2d(function1ds=[
         m.Xs_pdf_cdf1d(xs=[0.,1e6],pdf=[1e-6,1e-6],cdf=[0.,1.],outerDomainValue=1e6),
@@ -20,9 +23,9 @@ def test_tabulated_recoil_retains_incident_energy_with_held_support(monkeypatch,
     monkeypatch.setattr(H,"lindhard",lambda e,*args:e); monkeypatch.setattr(H, "_heating_native", None)  # the NumPy reference uses the stub
     E=np.array([0.,1.,1e6,1.25e6,1.5e6,np.nextafter(2e6,-np.inf),2e6,3e6,1e8])
     f=np.where(E>=2e6,1.,0.) if flat else np.clip((E-1e6)/1e6,0.,1.)
-    mean=(1e6+3e6*f)*((1-f)/2+f/3)
+    width=1e6+3e6*f;mean=width*((1-f)/2+f/3);square=width**2*((1-f)/3+f/6)
     actual=H._emissionDamage(m.Uncorrelated(energy=spectrum(flat)),E,238.,92,0.)
-    np.testing.assert_allclose(actual,(E+mean)/238.,atol=.1,rtol=1.1e-4)
+    np.testing.assert_allclose(actual,(E*(E+2*N)+square+2*N*mean)/(2*238.*N),atol=.1,rtol=1.1e-4)
 
 
 def test_tabulated_recoil_splits_displacement_threshold_against_scalar_quad():
@@ -36,11 +39,12 @@ def test_tabulated_recoil_splits_displacement_threshold_against_scalar_quad():
         z=r/scale
         return r/(1+factor*(3.4008*z**(1/6)+.40244*z**.75+z))
     edge=brentq(lambda r:partition(r)-ed,ed,50*ed,xtol=1e-12)
+    P=(E*E+2*E*N)**.5;top=((A*N+edge)**2-(A*N)**2)**.5
     def integrand(ep):
-        root=(E*ep)**.5;last=min(1.,(E+ep-A*edge)/(2*root)) if root else 1.
+        q=(ep*ep+2*ep*N)**.5;last=min(1.,(P*P+q*q-top*top)/(2*P*q)) if q else 1.
         if last<=-1:return 0.
-        return quad(lambda u:partition((E+ep-2*root*u)/A),-1,last,epsabs=1e-7)[0]/2/1e5
-    cuts=sorted({0.,1e5,*[v for v in (((E**.5-(A*edge)**.5)**2),((E**.5+(A*edge)**.5)**2)) if 0<v<1e5]})
+        return quad(lambda u:partition(((A*N)**2+P*P+q*q-2*P*q*u)**.5-A*N),-1,last,epsabs=1e-7)[0]/2/1e5
+    cuts=sorted({0.,1e5,*[v for v in (((N*N+(P+s*top)**2)**.5-N) for s in (-1,1)) if 0<v<1e5]})
     expected=sum(quad(integrand,a,b,epsabs=1e-6)[0] for a,b in zip(cuts[:-1],cuts[1:]))
     actual=H._emissionDamage(m.Uncorrelated(energy=law),np.array([E]),A,Z,ed)[0]
     assert actual==pytest.approx(expected,abs=.02,rel=2e-5)
@@ -67,7 +71,8 @@ def test_charged_damage_preserves_closed_boost_moment_with_held_spectrum(monkeyp
     E=np.array([0.,1e6,1.25e6,1.5e6,2e6,3e6,1e8]);A,ap=28.,4.
     f=np.where(E>=2e6,1.,0.) if flat else np.clip((E-1e6)/1e6,0.,1.)
     mean=(1e6+3e6*f)*((1-f)/2+f/3)
-    expected=mean+(ap*E/(A+1)**2 if frame==m.Frame.centerOfMass else 0.)
+    gamma=(E+N+A*N)/np.sqrt((1+A)**2*N*N+2*A*N*E)
+    expected=mean+((gamma-1)*(mean+ap*N) if frame==m.Frame.centerOfMass else 0.)
     form=m.Uncorrelated(energy=spectrum(flat),productFrame=frame)
     actual=H._particleDamage(form,E,H._Kinematics(A=A,Q=0.,awp=ap),2,ap,14,A,0.)
     np.testing.assert_allclose(actual,expected,atol=.1,rtol=1.1e-4)
