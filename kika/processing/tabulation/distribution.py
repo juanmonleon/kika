@@ -31,6 +31,7 @@ from .angular import tabulateAngular
 from .correlated import (tabulateAngularEnergy, tabulateEnergyAngular, tabulateKalbachMann,
                          tabulatePhotonKalbachMann)
 from .energy import tabulateEnergy
+from .photon_lines import PhotonLines
 from .incident import checkedLaws
 from .two_frames import tabulateTwoFrames
 from .tables import TabulationOptions
@@ -126,7 +127,10 @@ class TabulationContext:
     zaEmitted : int
         ZA of the emitted particle, for Kalbach's systematics. Default 1.
     discrete : sequence of int or None
-        Per incident energy, how many leading outgoing points are lines.
+        Per incident energy, how many leading outgoing points of a joint distribution
+        in energy and cosine are lines.
+    lines : PhotonLines or None
+        Which line each leading outgoing point of a spectrum is.
     options : TabulationOptions
         Default ``TabulationOptions()``.
     report
@@ -155,6 +159,7 @@ class TabulationContext:
     pid: str = "n"
     zaEmitted: int = 1
     discrete: Optional[Sequence[int]] = None
+    lines: Optional[PhotonLines] = None
     options: TabulationOptions = field(default_factory=TabulationOptions)
     report: Optional[object] = None
     #: "n" or "photon": a photon's Kalbach-Mann is ENDF-6 Eq. 6.5-6.6
@@ -189,7 +194,7 @@ def _uncorrelated(angular, energy, frame, context):
     tabAngular, negative = tabulateAngular(angular, context.options)
     _sayNegative(context, negative)
     tabEnergy, clippedE = tabulateEnergy(energy, context.options, awr=context.awr,
-                                         discrete=context.discrete, cartesian=context.pid in ("n", "photon"),
+                                         lines=context.lines, cartesian=context.pid in ("n", "photon"),
                                          what=f"MT{context.mt} {context.pid}")
     if context.bindingEnergy and isinstance(energy, m.PrimaryGamma):
         tabEnergy.energy = lessRecoil(energy.value, context.awr)

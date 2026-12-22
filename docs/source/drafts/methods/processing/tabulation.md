@@ -136,16 +136,30 @@ $r_\text{tol} = a_\text{tol} = 10^{-3}$.
 
 - **Tables** (MF 5 LF=1, MF 6 LAW=1 NA=0, MF 15): the stated points, normalised with
   {eq}`eq-tabulation-cdf`, histogram or lin-lin as stated, with their discrete lines.
-- **Lines with a lin-lin continuum.** A table with discrete lines and a lin-lin
-  continuum is written as lines followed by a histogram continuum. Each lin-lin panel
-  $[a, b]$ with end densities $p_a$, $p_b$ is cut into
-  $n = \lceil \sqrt{\lvert p_b - p_a\rvert (b - a) / (24\,\delta)}\,\rceil$ equal
-  subpanels, $\delta$ = `mixedCdfAtol` ($10^{-6}$), and each subpanel into two constant
-  pieces, split at its midpoint, with the densities of the linear density at one sixth
-  and five sixths of the subpanel. The histogram then keeps each subpanel's mass and its
-  first two moments exactly, and its cumulative is within $\delta$ of the lin-lin one.
-  The size of this projection is set by $\delta$, and `maxPoints` does not cap it. A
-  histogram continuum of a single panel is cut the same way, so that it has at least two.
+- **Photon lines with a continuum** (MF 6 LAW=1, $n_d > 0$). The number of lines and their
+  energies can change between incident energies, and a primary line moves with the incident
+  energy. ACE and HDF5 get different structures, each exact for its reader:
+
+  - *ACE*: one law 4 whose tables all list the same lines in the same order, those of every incident
+    energy, with probability 0 where the evaluation leaves one out. Two lines are the same when their
+    energies are equal. A primary is known by its energy at zero incident energy, $E_0$, and stands at
+    $E_0 + E\,A/(A+1)$. The continuum follows, histogram or lin-lin as stated. A table that has only
+    lines, beside another with a continuum, takes the range of that continuum with density 0, because
+    the reader scales between the ranges of both.
+  - *HDF5*: one law 2 per line (LP=2 for a primary) and one law 4 for the continuum, each with its
+    probability as a function of the incident energy.
+
+  The continuum alone is normalised, so a reader mixes two of its tables with the weight $r$ of
+  {eq}`eq-tabulation-incident-fraction`, where the spectrum mixes them with the share of the continuum in
+  each too. Between incident energies with shares $c_i$ and $c_{i+1}$ the cumulative of the spectrum
+  is off by at most
+
+  $$
+  \Delta = \tfrac14\,|c_{i+1} - c_i|\,\max_{E'}|F_{i+1} - F_i|,
+  $$ (eq-tabulation-continuum-apart)
+
+  with $F$ the cumulatives of the two continua. Where the bound passes $r_\text{tol}/2$ the interval is
+  halved, with the exact mixture of both tables at its middle, until none does.
 - **Maxwellian fission, evaporation and Watt** (LF=7, 9, 11): kept as laws; OpenMC samples
   them analytically.
 - **General evaporation** (LF=5), which OpenMC does not sample:
@@ -463,10 +477,20 @@ table is renormalised in both cases. With `negative="raise"` the table is refuse
   whose spectrum has features at fixed energies, a table left out is better predicted from its
   neighbours by the Cartesian mixture (median distance between cumulatives $1.21\times10^{-2}$, against
   $2.39\times10^{-2}$).
-- **Lines with a lin-lin continuum become a histogram.** OpenMC 0.16 interpolates the
-  discrete entries of such a table on its lin-lin branch; a histogram continuum avoids
-  that, and the two-piece projection keeps the mass and the first two moments of every
-  panel exactly, so the mean energy and the heating it feeds do not move.
+- **The same lines in every table of an ACE file.** MCNP interpolates line $k$ of a table with
+  line $k$ of the next and asks for the same number in both (MCNP 6.3.2 manual, §2.4.3.5.4.4). In
+  ENDF/B-VIII.1 the number changes in 5.1 % of the intervals. NJOY 2016.78 and FRENDY 20241030 also
+  write the union of the lines, NJOY where no table already has them all.
+- **A law per line in HDF5.** OpenMC 0.16 takes the lines of one of the two tables, so in a law 4 a
+  primary line keeps the energy it has at one of the two incident energies: half-way it is off by up to 0.5 MeV
+  (9.5 % of the line in Cu-65 of JENDL-5). It also moves a line slightly when the continuum is
+  lin-lin. Law 2 has neither error. An ACE file of kika converted with OpenMC's API keeps both.
+- **A primary line gains $A/(A+1)$ of the incident energy.** The format asks for a negative energy and
+  does not say whether it includes that part. In ENDF/B-VIII.1 the ten evaluations with primaries
+  include it. JENDL-5 (477 evaluations) and Bi-209 of JEFF-4.0 give one constant from
+  $10^{-5}$ eV to 200 MeV, which is $E_0$. The balance of energy says so: in the capture of C-13 of JENDL-5 the photons
+  carry $Q + E\,A/(A+1)$ within $10^{-3}$ up to 13 MeV when the primaries gain it, and half of it at 10 MeV
+  when they stay fixed.
 
 - **The Q value of a level keeps its sign.** OpenMC's Python converter takes $|Q|$
   (`LevelInelastic` from ENDF, version 0.16.0), which turns the energy gained from an
@@ -505,7 +529,7 @@ table is renormalised in both cases. With `negative="raise"` the table is refuse
 - `ValueError` when a table would need more than `maxPoints` nodes (those added for the joint
   distribution included), when a density integrates to zero or a series has no positive part, with `negative="raise"` and a
   negative density, when a primary photon has no mass ratio, and for an unknown `negative`
-  policy or a `mixedCdfAtol` that is not positive and finite.
+  policy.
 - `TypeError` for a form with no tabulation (an angular distribution that is not
   `XYs2d`, `regions2d` or isotropic; an energy form outside the list above; a
   distribution kind outside the table above).
@@ -544,12 +568,9 @@ In `kika/processing/tabulation/tests/test_tabulation.py`:
   the HDF5 encoding; `test_angular_boundary_coordinates_match_openmc_lower_bound_without_source_edits`:
   OpenMC's lower-bound search selects the same law as kika's interpolation at and around
   the boundary, to $10^{-14}$, and the evaluated form is unchanged.
-- `test_mixed_histogram_retains_lines_mass_and_two_continuum_moments`: the lines' weight
-  and the first two moments of the continuum to $10^{-12}$, the cumulative within
-  `mixedCdfAtol`; `test_mixed_histogram_is_a_projection_maxpoints_does_not_drop`: the
-  projection is not capped by `maxPoints`;
-  `test_mixed_single_histogram_panel_gets_a_transport_safe_second_panel` and
-  `test_pure_lines_do_not_enter_the_continuum_interpolation_branch`.
+- `test_photon_lines.py`: the same lines in every table; the laws of the HDF5 file against the table
+  of the ACE file at 61 incident energies, probabilities to $10^{-14}$ and cumulative to
+  $5\times10^{-4}$, at a fixed energy and by unit base.
 - `test_evaporation_table_from_a_law`: every table of a general evaporation is
   normalised, starts at 0, ends at 1 and is monotone.
 - `test_a_level_gives_the_neutron_its_centre_of_mass_energy`: {eq}`eq-tabulation-level`
@@ -632,6 +653,23 @@ the tables as stated and with those written:
 | INT=1, neutrons | N-15, JEFF-4.0 | 37 | 0.93 | $6\times10^{-16}$ |
 | INT=1, photons | C-12, JENDL-5 | 21 | 0.37 | $6\times10^{-16}$ |
 
+The photon spectra with lines of six evaluations, in the ACE and HDF5 files that kika writes at 293.6 K, each read as its
+transport code reads it, against a reader of the tape that shares no code with kika (2026-12-22): at the stated
+incident energies and at three between each two.
+
+| evaluation | spectra with lines | ACE, continuum | HDF5, continuum |
+|---|---|---|---|
+| Cl-37, ENDF/B-VIII.1 | 71 | $1\times10^{-12}$ | $3.5\times10^{-4}$ |
+| Cu-65, ENDF/B-VIII.1 | 47 | $3\times10^{-12}$ | $3.6\times10^{-4}$ |
+| Pt-190, ENDF/B-VIII.1 | 8 | $1\times10^{-12}$ | $3.9\times10^{-4}$ |
+| C-13, JENDL-5 | 55 | $1.5\times10^{-9}$ | $3.1\times10^{-4}$ |
+| O-17, JENDL-5 | 124 | $1\times10^{-12}$ | $4.7\times10^{-4}$ |
+| Cu-65, JENDL-5 | 179 | $2\times10^{-12}$ | $4.2\times10^{-4}$ |
+
+The columns are the largest distance between the cumulatives of the continuum, per photon. In both
+files the probability of a line is within $5\times10^{-13}$ and its energy within $1.9\times10^{-6}$ (the
+figures the tape gives a primary line with).
+
 Every table in these tests is checked to start at 0, end at 1, be monotone and have a
 non-negative density. The OpenMC writer's contract checker rejects a file whose
 cumulative does not end at 1
@@ -661,8 +699,9 @@ tabulated, has no distribution, or has a multiplicity that is not a function is 
 - `kika.algebra.legendre`: the values of a Legendre series (a native kernel when it is built,
   NumPy otherwise), its zeros and the integrals of its lobes; `kika.algebra.refine`: the
   refinement of the cosine.
-- `kika.processing.tabulation.energy`: $P(E'|E)$ tables, parametrised laws, photon lines,
-  the histogram projection of lines with a continuum.
+- `kika.processing.tabulation.energy`: $P(E'|E)$ tables, parametrised laws, single photon lines.
+- `kika.processing.tabulation.photon_lines`: photon spectra with lines, as one table and as one
+  law per line. `kika.hdf5.neutron_encode` asks for the second when it writes the file.
 - `kika.processing.tabulation.kalbach`: Kalbach's slope systematics and the slopes of a
   histogram.
 - `kika.processing.tabulation.joint`: the average over the energies a node serves and the
@@ -676,7 +715,7 @@ tabulated, has no distribution, or has a multiplicity that is not a function is 
 - `kika.processing.tabulation.two_body`: the primary photon, the residual of a capture and
   the mirrored cosine.
 - `kika.hdf5.processing` (step 4 of {py:func}`kika.hdf5.processing.processSuite`) calls the
-  dispatch for every neutron and photon product, with the number of discrete lines from
+  dispatch for every neutron and photon product, with the discrete lines of
   the MF 6 record; a missing distribution of MT 2, or of a neutron from MT 51-90, is
   taken as isotropic in the centre of mass; an isotropic photon gets an explicit
   two-point histogram over the reaction's energy range. `kika.processing.heating` uses the

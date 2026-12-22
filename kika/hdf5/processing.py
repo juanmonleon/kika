@@ -48,7 +48,7 @@ from kika.processing.gas_production import (_LIGHT_ZA, _PID_ZA, EMITTED_BY_MT, G
                                             gasMultiplicities, gasState, requireProducts)
 
 from .exceptions import HDF5FormatError
-from .names import (EVAL_LABEL, FISSION_MTS, K_BOLTZMANN, MONTE_CARLO_LABEL, RECON_LABEL,
+from .names import (EVAL_LABEL, FISSION_MTS, K_BOLTZMANN, MONTE_CARLO_LABEL, PHOTON_LINES, RECON_LABEL,
                     heatedLabel, temperatureName, urrLabel)
 
 __all__ = ["processSuite", "aceKT", "GAS_MTS", "gasMultiplicities", "DEFAULT_THNMAX"]
@@ -1685,11 +1685,12 @@ def _primaryPhotonBound(channel, mt, awr, report):
     for product in channel.products.products:
         form = product.distribution.forms.get(MONTE_CARLO_LABEL)
         energy = getattr(form, "energy", None)
-        if getattr(energy, "primaryFlag", 0) != 2:
-            continue
-        incident = form.angular.outerDomainValues
-        found = primaryPhotonError(energy.energy, awr, np.linspace(incident[0], incident[-1], 65))
-        worst = found if worst is None else max(worst, found)
+        lines = getattr(product.provenance, "attributes", {}).get(PHOTON_LINES) or [
+            [getattr(energy, "primaryFlag", 0), getattr(energy, "energy", 0.0)]]
+        for constant in [value for flag, value in lines if flag == 2]:
+            incident = form.angular.outerDomainValues
+            found = primaryPhotonError(constant, awr, np.linspace(incident[0], incident[-1], 65))
+            worst = found if worst is None else max(worst, found)
     if worst is not None:
         error, E, doppler = worst
         report.approximated(f"MT{mt}: primary photons are written as lines that move by A/(A+1) of the incident "
@@ -1719,6 +1720,21 @@ def _twoBodyPartner(product, reaction):
     return None
 
 
+def _photonLines(record):
+    """The lines of a merged MF6 photon spectrum, by the names of the products it was split into."""
+    from kika.endf.model_adapter.photon_lines import LINES_KEY, primaryEnergies
+    from kika.processing.tabulation import PhotonLines
+
+    fields = (record or {}).get("law_fields") or {}
+    meta = fields.get(LINES_KEY)
+    if meta is None:
+        if any(fields.get("nd") or ()) and not any(fields.get("na") or ()):
+            raise HDF5FormatError("the discrete lines of this photon spectrum do not keep their energies between "
+                                  "incident energies")
+        return None
+    return PhotonLines(nodes=meta["nodes"], primary=primaryEnergies(meta), ratio=meta["ratio"])
+
+
 def _productContext(product, reaction, mt, awr, zaTarget, options, report, qi=None, pops=None,
                     flags=None):
     """The TabulationContext :func:`_tabulatedProduct` tabulates a product with."""
@@ -1728,7 +1744,8 @@ def _productContext(product, reaction, mt, awr, zaTarget, options, report, qi=No
     discrete = None
     if record is not None:
         discrete = (record.get("law_fields") or {}).get("nd")
-    return TabulationContext(awr=awr, zaTarget=zaTarget, mt=mt,
+    return TabulationContext(lines=_photonLines(record) if product.pid == "photon" else None,
+                             awr=awr, zaTarget=zaTarget, mt=mt,
                              Q=qi if qi is not None else reaction.outputChannel.Q.value,
                              pid=product.pid,
                              zaEmitted=_zaOf(product.pid) if product.pid != "photon" else 0,
@@ -1883,6 +1900,9 @@ def _tabulatedProduct(product, reaction, mt, awr, zaTarget, options, report, del
     new.provenance = m.Hdf5Provenance(attributes={"emission_mode": "delayed" if delayed else "prompt"})
     if product.pid == "photon":
         new.provenance.attributes["MFTYPE"] = _photonFile(reaction, record, product, flags)
+        if context.lines is not None:
+            new.provenance.attributes[PHOTON_LINES] = [[flag, energy] for _, flag, energy
+                                                       in context.lines.ordered(form.energy)]
     return new
 
 

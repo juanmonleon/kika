@@ -49,16 +49,11 @@ class TabulationOptions:
         Initial points of the angular table of a photon's Kalbach law. Default 3.
     energySeeds : int
         Initial points of an outgoing-energy table refined from a law. Default 64.
-    mixedCdfAtol : float
-        Absolute cumulative error of the histogram that replaces a mixed
-        discrete and continuous energy law, positive and finite. Default 1e-6; it
-        is not capped by ``maxPoints``.
 
     Raises
     ------
     ValueError
-        On construction, if ``mixedCdfAtol`` is not positive and finite, or
-        ``negative`` is not one of the two above.
+        On construction, if ``negative`` is not one of the two above.
     """
 
     rtol: float = 1.0e-3
@@ -72,15 +67,8 @@ class TabulationOptions:
     angularSeeds: int = 3
     #: Initial points of an outgoing-energy table refined from a law.
     energySeeds: int = 64
-    #: Absolute CDF error of the transport-safe histogram projection of a
-    #: mixed discrete/continuous energy law. Its mass, first and second
-    #: moments are retained exactly per panel. The projection's size is bounded
-    #: by this tolerance and the panel count, so maxPoints does not cap it.
-    mixedCdfAtol: float = 1.0e-6
 
     def __post_init__(self):
-        if not np.isfinite(self.mixedCdfAtol) or self.mixedCdfAtol <= 0:
-            raise ValueError("mixed CDF tolerance must be positive and finite")
         if self.negative not in NEGATIVE_POLICIES:
             raise ValueError(f"negative must be one of {NEGATIVE_POLICIES}")
 

@@ -15,7 +15,7 @@ __all__ = ["K_BOLTZMANN", "EV_PER_MEV", "HDF5_VERSION", "temperatureName",
            "temperatureFromName", "gndsName", "parseGndsName", "reactionLabel",
            "REACTION_NAME", "FISSION_MTS", "KEEP_REDUNDANT_MTS", "SUBSHELLS",
            "isFission", "isDisappearance", "isInelasticScatter",
-           "EVAL_LABEL", "RECON_LABEL", "MONTE_CARLO_LABEL", "heatedLabel",
+           "EVAL_LABEL", "RECON_LABEL", "MONTE_CARLO_LABEL", "PHOTON_LINES", "heatedLabel",
            "urrLabel", "temperatureOfLabel"]
 
 #: eV/K. ``openmc.data.K_BOLTZMANN`` (from the ``endf`` package OpenMC uses).
@@ -159,6 +159,9 @@ RECON_LABEL = "recon"
 #: ``MonteCarlo_cdf``: the tabulated distributions and yields a transport code
 #: samples -- temperature-independent, so one style for all of them.
 MONTE_CARLO_LABEL = "MonteCarlo"
+
+#: Attribute of a processed photon whose tables open with the same lines: ``[primary flag, energy in eV]`` of each.
+PHOTON_LINES = "photonLines"
 
 
 def heatedLabel(temperature: str) -> str:

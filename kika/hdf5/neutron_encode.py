@@ -10,6 +10,8 @@ in the processed shape :mod:`kika.hdf5.neutron_decode` produces and
   temperature's common grid -- each one a suffix of the grid, which is what
   ``threshold_idx`` says (``len(xs) + threshold_idx == len(energy/<T>)``);
 - every distribution and yield as a ``MonteCarlo`` form (tables with their CDF).
+  A photon spectrum with lines, one table in the suite and in an ACE file, is
+  written as a law for each line and one for the continuum.
 
 The contract it enforces, and refuses to break:
 
@@ -30,11 +32,13 @@ from typing import Dict, Iterable, List, Optional
 
 import numpy as np
 
+from kika.processing.tabulation.photon_lines import lineLaws
+
 from . import records as R
 from .distributions import encodeDistribution
 from .exceptions import HDF5FormatError, HDF5UnsupportedError
 from .functions import encodeFunction
-from .names import (FISSION_MTS, HDF5_VERSION, K_BOLTZMANN, MONTE_CARLO_LABEL, RECON_LABEL,
+from .names import (FISSION_MTS, HDF5_VERSION, K_BOLTZMANN, MONTE_CARLO_LABEL, PHOTON_LINES, RECON_LABEL,
                     gndsName, heatedLabel, reactionLabel, temperatureName, temperatureOfLabel,
                     urrLabel)
 from .neutron_decode import FISSION_ENERGY_TERMS, PID_TO_PARTICLE, RESPONSE_MTS, TOTAL_NUBAR_LABEL
@@ -397,6 +401,9 @@ def _encodeProduct(product, reaction, awr) -> R.Group:
                               f"as the yield")
     group["yield"] = encodeFunction(function)
     form = monteCarloForm(product.distribution, f"MT{reaction.ENDF_MT} {product.label}")
+    lines = _provenance(product, PHOTON_LINES)
+    if lines:
+        form = lineLaws(form, lines, awr)
     Q = reaction.outputChannel.Q.value
     nbody = _provenance(product, "nbody")
     if form is None:

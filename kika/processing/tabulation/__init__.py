@@ -19,6 +19,7 @@ from .tables import NEGATIVE_POLICIES, TabulationOptions, normalisedTable, pdfTa
 from .angular import legendreDensity, muTable, tabulateAngular
 from .energy import tabulateEnergy
 from .incident import mapFunction2d
+from .photon_lines import PhotonLines, lineLaws
 from .kalbach import kalbachSlope, separationEnergy
 from .correlated import tabulateAngularEnergy, tabulateEnergyAngular, tabulateKalbachMann
 from .distribution import (MONTE_CARLO_LABEL, TabulationContext, isLevelMT, levelEnergy,
@@ -28,4 +29,4 @@ __all__ = ["TabulationOptions", "NEGATIVE_POLICIES", "refine", "normalisedTable"
            "legendreDensity", "muTable", "tabulateAngular", "mapFunction2d", "tabulateEnergy",
            "kalbachSlope", "separationEnergy", "tabulateKalbachMann", "tabulateEnergyAngular",
            "tabulateAngularEnergy", "TabulationContext", "tabulateDistribution", "isLevelMT",
-           "levelEnergy", "MONTE_CARLO_LABEL"]
+           "levelEnergy", "MONTE_CARLO_LABEL", "PhotonLines", "lineLaws"]

@@ -46,6 +46,10 @@
   included. The mean energy was off by 0.5 %.
 - Outgoing energy spectra that the evaluation interpolates at a fixed outgoing energy (MF 5, MF 15 and the
   photons of MF 6) are now read so by MCNP, OpenMC and Serpent from ACE and HDF5 tables.
+- Primary capture photons of MF6 now have their energy in ACE and HDF5 tables, and gain with the incident
+  energy. They were written with a negative one. This affects most of JENDL-5.
+- Photon spectra with discrete lines list the same lines at every incident energy in ACE tables, as MCNP
+  requires, and one law per line in HDF5.
 - Distributions whose evaluation is constant or logarithmic in the incident energy now stay so in ACE
   and HDF5 tables. They were read as linear, which moved the elastic cosines of Xe-130, Lu-175 and
   Lu-176 of ENDF/B-VIII.1 by up to 1 % and the neutrons of N-15 of JEFF-4.0 by much more.

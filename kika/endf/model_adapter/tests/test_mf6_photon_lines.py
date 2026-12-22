@@ -297,3 +297,37 @@ def test_a_repeated_incident_energy_takes_each_side_of_the_step():
     y = Regions1d.fromEndfRegions(np.array([1.0, 2.0, 2.0, 3.0]),
                                   np.array([1.0, 1.0, 4.0, 4.0]), [(2, 2), (4, 2)])
     assert _yieldAtNodes(y, [1.0, 2.0, 2.0, 3.0]) == pytest.approx([1.0, 1.0, 4.0, 4.0])
+
+
+@pytest.mark.parametrize("moves", [True, False])
+def test_primaries_that_not_every_node_lists_are_told_apart_by_their_energy(moves):
+    """JENDL-5 O-17, O-18 and Ne-20 list more primaries as the incident energy grows, each as a constant."""
+    from kika.endf.model_adapter.photon_lines import _primaryValues, primaryEnergies
+
+    ratio = 0.9
+    at = [(e, [-(v + ratio * e * moves) for v in names]) for e, names in
+          ((1e-5, (7e3, 4e6)), (1e4, (7e3, 5e5, 4e6)), (1e6, (5e5, 4e6)), (2e7, (7e3, 5e5, 4e6)))]
+    values, shift, columns = _primaryValues(at, ratio)
+    assert shift is moves and columns == [[0, 1], [0, 2, 1], [2, 1], [0, 2, 1]]
+    np.testing.assert_allclose(values, [7e3, 4e6, 5e5], rtol=1e-8)
+
+    section = _section(PT190, 102)
+    body = section.products[0].law_data
+    row, column = body.values[3], int(np.flatnonzero(np.asarray(body.block(3))[:, 0] < 0)[2])
+    gone = row[2 * column]
+    del row[2 * column:2 * column + 2]
+    body.nd[3] -= 1
+    entries, provenance, report = decodeMF6MT(section)
+    meta = _record(provenance)["law_fields"][LINES_KEY]
+    assert len(primaryEnergies(meta)) == 26 and not report.losses
+    (left,) = set(primaryEnergies(meta)) - set(meta["nodes"][3])
+    assert primaryEnergies(meta)[left] == pytest.approx(-gone - meta["ratio"] * body.incident_energies[3], rel=1e-4)
+    form = next(m.form for label, _p, m, _d in entries if label == left)
+    assert form.ys[3] == 0.0 and len(form.xs) == len(body.incident_energies)
+    record = _record(provenance)
+    forms = {label: d for label, _p, _m, d in entries}
+    multiplicities = {label: m.form for label, _p, m, _d in entries}
+    record["law_fields"][LINES_KEY]["digest"] = ""
+    rebuilt = restoreLineSpectrum(record, forms, multiplicities, 102)
+    for k, stated in enumerate(body.values):
+        np.testing.assert_allclose(rebuilt.values[k], stated, rtol=1e-12)

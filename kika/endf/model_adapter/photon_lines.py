@@ -57,7 +57,7 @@ import numpy as np
 
 __all__ = ["isLineSpectrum", "decodeLineSpectrum", "restoreLineSpectrum",
            "lineSpectrumLabels", "mergedLineSpectra", "isLinePiece",
-           "deriveLineSpectrum", "LINES_KEY", "mf6Products"]
+           "deriveLineSpectrum", "LINES_KEY", "mf6Products", "primaryEnergies"]
 
 #: The key of a split record's bookkeeping in its ``law_fields``.
 LINES_KEY = "lines"
@@ -139,17 +139,22 @@ def _pointsByNode(meta) -> Dict[str, List[int]]:
     """The incident nodes each piece's multiplicity has a point at, in order.
 
     A line has one at every node from the first that lists it to the last (a
-    zero where a node in between does not); a primary at the nodes that list it.
+    zero where a node in between does not); a primary at the nodes that list it, or at
+    all of them where other nodes list only other primaries.
     """
     present: Dict[str, List[int]] = {}
     for k, names in enumerate(meta["nodes"]):
         for name in names:
             present.setdefault(name, []).append(k)
     out = {}
+    primary = {piece["label"] for piece in meta["pieces"] if piece["kind"] == "primary"}
+    stating = sum(1 for names in meta["nodes"] if primary & set(names))
     for piece in meta["pieces"]:
         nodes = present.get(piece["label"], [])
         if piece["kind"] == "discrete" and nodes:
             nodes = list(range(nodes[0], nodes[-1] + 1))
+        elif piece["kind"] == "primary" and len(nodes) < stating:
+            nodes = list(range(len(meta["nodes"])))
         out[piece["label"]] = nodes
     return out
 
@@ -180,15 +185,41 @@ def _binding(eg: float, energy: float, ratio: float, shift: bool) -> float:
     return value
 
 
+def _listedByEnergy(nodes, ratio: float, shift: bool):
+    """``(values, columns)`` of primaries that not every node lists, each known by its binding
+    energy; ``None`` where a node shares none with the one before."""
+    values, columns, last = [], [], None
+    for energy, primaries in nodes:
+        here = []
+        for eg in primaries or ():
+            value = _binding(eg, energy, ratio, shift)
+            j = min((j for j in range(len(values)) if j not in here),
+                    key=lambda j: abs(values[j] - value), default=None)
+            if j is None or abs(values[j] - value) > _PRIMARY_TOLERANCE * abs(value):
+                j = len(values)
+                values.append(value)
+            here.append(j)
+        if last and here and not set(last) & set(here):
+            return None
+        last = here or last
+        columns.append(here)
+    return values, columns
+
+
 def _primaryValues(nodes, ratio: float):
-    """``(values, shift)`` for the primaries, or ``None`` where no reading holds.
+    """``(values, shift, columns)`` for the primaries, or ``None`` where no reading holds.
 
     FUDGE's reading first (the projectile term in the file), then the JENDL one
     (the binding energy itself); a primary whose binding energy moves by more
-    than 1e-4 under both is not one this split can name.
+    than 1e-4 under both is not one this split can name. ``columns`` says, node by
+    node, which value each primary has.
     """
     counts = {len(p) for _, p in nodes if p is not None}
     if len(counts) > 1:
+        for shift in (True, False):
+            found = _listedByEnergy(nodes, ratio, shift)
+            if found is not None:
+                return found[0], shift, found[1]
         return None
     for shift in (True, False):
         values = None
@@ -204,7 +235,7 @@ def _primaryValues(nodes, ratio: float):
                 ok = False
                 break
         if ok:
-            return values, shift
+            return values, shift, [list(range(len(p or ()))) for _, p in nodes]
     return None
 
 
@@ -261,7 +292,7 @@ def decodeLineSpectrum(product, index: int, mt: int, frame, awr: Optional[float]
             continuum.append((k, rest))
         nodeKeys.append(keys)
 
-    primaryValues, shift = [], True
+    primaryValues, shift, columns = [], True, []
     if any(p for _, p in primaries):
         found = _primaryValues(primaries, ratio)
         if found is None:
@@ -269,7 +300,9 @@ def decodeLineSpectrum(product, index: int, mt: int, frame, awr: Optional[float]
                         f"one binding energy across the incident grid; kept as one "
                         f"spectrum", unaffectedScopes=("cross-sections",))
             return None
-        primaryValues, shift = found
+        primaryValues, shift, columns = found
+        nodeKeys = [[("primary", columns[k][key[1]]) if key[0] == "primary" else key for key in keys]
+                    for k, keys in enumerate(nodeKeys)]
 
     eAxes, mAxes = energyAxes(), multiplicityAxes()
     pieces, meta = [], []
@@ -316,9 +349,11 @@ def decodeLineSpectrum(product, index: int, mt: int, frame, awr: Optional[float]
         keyLabel[("discrete",) + key] = name
 
     for j, value in enumerate(primaryValues):
-        nodes = [k for k, (_, p) in enumerate(primaries) if p]
+        listed = [k for k, column in enumerate(columns) if j in column]
+        # Where only some nodes list it, 0 at the ones that do not, as a line of fixed energy.
+        nodes = listed if len(listed) == sum(map(bool, columns)) else range(len(energies))
         xs = [energies[k] for k in nodes]
-        ys = [_probabilityAt(body, k, j) * yAt[k] for k in nodes]
+        ys = [_probabilityAt(body, k, columns[k].index(j)) * yAt[k] if j in columns[k] else 0.0 for k in nodes]
         name = label()
         line = PrimaryGamma(value=float(value), domainMin=xs[0], domainMax=xs[-1],
                             axes=energyAxes())
@@ -506,6 +541,11 @@ def _rawIntegral(table, lep) -> float:
     return float(integrateFunction1d(XYs1d(
         xs=table[:, 0], ys=table[:, 1],
         interpolation=ENDF_INT_TO_INTERPOLATION.get(int(lep), "lin-lin"))))
+
+
+def primaryEnergies(meta: dict) -> Dict[str, float]:
+    """The binding energy (eV) of each primary photon of a split record, by its label."""
+    return {piece["label"]: _decodedPrimary(meta, piece) for piece in meta["pieces"] if piece["kind"] == "primary"}
 
 
 def _decodedPrimary(meta, piece) -> float:
