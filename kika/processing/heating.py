@@ -74,6 +74,7 @@ from __future__ import annotations
 
 import contextvars
 import copy
+import functools
 import os
 import weakref
 from dataclasses import dataclass, field
@@ -879,15 +880,61 @@ def _tables(form):
     return energies, tables, flat
 
 
+#: What :func:`heatingOf` keeps for another grid or temperature of its suite, and what the call in hand adds to it.
+_KEPT = contextvars.ContextVar("kika_heating_kept", default=None)
+_CURVE = contextvars.ContextVar("kika_heating_curve", default=None)
+
+
+def _reused(function):
+    """Keeps the nodes and values a damage quadrature ends in, to read them on the next grid with the same ends.
+
+    ``function(form, grid, *args)`` must depend on ``grid`` through its first and last energy alone; one that
+    does not return an :func:`_onGrid` as it comes is computed again each time.
+    """
+    def named(x):
+        if isinstance(x, tuple):
+            return tuple(map(named, x))
+        if isinstance(x, _Kinematics):
+            return x.A, x.Q, x.awp, x.photon
+        return x if x is None or isinstance(x, (int, float, str, DisplacementModel)) else ("id", id(x))
+
+    @functools.wraps(function)
+    def call(form, grid, *args, **options):
+        kept = _KEPT.get()
+        if kept is None or not len(grid):
+            return function(form, grid, *args, **options)
+        key = (function.__name__, named(form), float(np.min(grid)), float(np.max(grid)), named(_DISPLACEMENTS.get()),
+               named(args), named(tuple(sorted(options.items()))))
+        if key in kept:
+            energies, values, flat = kept[key][0]
+            return _onGrid(energies, values, np.asarray(grid, dtype=float), flat)
+        curves = []
+        token = _CURVE.set(curves)
+        try:
+            out = function(form, grid, *args, **options)
+        finally:
+            _CURVE.reset(token)
+        if curves and curves[-1][0] is out:
+            kept[key] = curves[-1][1:], (form, args, options)  # the objects too: the key has their id
+        return out
+
+    return call
+
+
 def _onGrid(energies, values, grid, flat=False):
-    """Moments known at the tables' incident energies, read at ``grid`` (clamped at the ends)."""
+    """Values known at some incident energies (a number or a row each), read at ``grid`` (clamped at the ends)."""
     values = np.asarray(values, dtype=float)
-    if len(energies) == 1:
-        return np.full(len(grid), values[0])
-    if flat:
-        i = np.clip(np.searchsorted(energies, grid, side="right") - 1, 0, len(energies) - 1)
-        return values[i]
-    return np.interp(grid, energies, values)
+    if values.ndim == 2:
+        out = np.stack([np.interp(grid, energies, column) for column in values.T], axis=1)
+    elif len(energies) == 1:
+        out = np.full(len(grid), values[0])
+    elif flat:
+        out = values[np.clip(np.searchsorted(energies, grid, side="right") - 1, 0, len(energies) - 1)]
+    else:
+        out = np.interp(grid, energies, values)
+    if _CURVE.get() is not None:
+        _CURVE.get().append((out, energies, values, flat))
+    return out
 
 
 # ----------------------------------------------------------------------
@@ -1758,6 +1805,7 @@ def _elasticCutoff(recoil,A):
  return recoil*(1+A)**2*m/A/(b+np.sqrt(b*b+2*recoil*(1+A)**2*m/A))
 
 
+@_reused
 def _twoBodyDamage(form,grid,A,Q,Z,ed,elastic):
  """Two-body recoil damage on normalized angular panels.
 
@@ -1831,12 +1879,13 @@ def _twoBodyDamage(form,grid,A,Q,Z,ed,elastic):
     if not a<e<b:continue
     v=at(e)
     if abs(v-(va+(vb-va)*fraction))>.01*scale+rt5*abs(v):additions[e]=v
-  if not additions:return np.interp(grid,nodes,values)
+  if not additions:return _onGrid(nodes,values,grid)
   if len(nodes)+len(additions)>20000:raise ValueError('two-body damage interpolation exceeds resource cap')
   known=dict(zip(nodes,values));known.update(additions);nodes=np.array(sorted(known));values=np.array([known[e] for e in nodes])
  raise ValueError('two-body damage interpolation did not converge')
 
 
+@_reused
 def _twoBodyDamageJoint(form,grid,A,Q,Z,ed,elastic,models):
  """:func:`_twoBodyDamage` for MT444 and the models at once, ``(len(grid), 3)``.
 
@@ -1910,7 +1959,7 @@ def _twoBodyDamageJoint(form,grid,A,Q,Z,ed,elastic,models):
     if not a<e<b:continue
     v=at(e)
     if np.any(np.abs(v-(va+(vb-va)*fraction))>.01*scales+rel5*np.abs(v)):additions[e]=v
-  if not additions:return np.stack([np.interp(grid,nodes,values[:,c]) for c in range(3)],axis=1)
+  if not additions:return _onGrid(nodes,values,grid)
   if len(nodes)+len(additions)>20000:raise ValueError('two-body damage interpolation exceeds resource cap')
   known=dict(zip(nodes,values));known.update(additions);nodes=np.array(sorted(known));values=np.array([known[e] for e in nodes])
  raise ValueError('two-body damage interpolation did not converge')
@@ -1986,6 +2035,7 @@ def _emissionChunkNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,law,edge,ed,partit
     return float(np.sum(w*half[:,None]*2*v*density*oldwidth/width*angular))
 
 
+@_reused
 def _tabulatedEmissionDamage(spectrum,grid,A,Z,ed,*,particle=None):
     """Controlled tabulated recoil or particle damage with actual incident energy.
 
@@ -2064,12 +2114,13 @@ def _tabulatedEmissionDamage(spectrum,grid,A,Z,ed,*,particle=None):
                 if not a<E<b:continue
                 value=at(E)
                 if abs(value-(va+(vb-va)*f))>.05*scale+rt4*abs(value):additions[E]=value
-        if not additions:return np.interp(grid,nodes,values)
+        if not additions:return _onGrid(nodes,values,grid)
         if len(nodes)+len(additions)>20000:raise ValueError('tabulated recoil damage interpolation exceeds resource cap')
         known=dict(zip(nodes,values));known.update(additions);nodes=np.array(sorted(known));values=np.array([known[E] for E in nodes])
     raise ValueError('tabulated recoil damage interpolation did not converge')
 
 
+@_reused
 def _tabulatedEmissionDamageJoint(spectrum,grid,A,Z,ed,particle,models):
     """:func:`_tabulatedEmissionDamage` for MT444 and the models at once, ``(len(grid), 3)``:
     the outgoing-energy cuts of all three thresholds and kinks, the angular range from
@@ -2138,7 +2189,7 @@ def _tabulatedEmissionDamageJoint(spectrum,grid,A,Z,ed,particle,models):
                 if not a<E<b:continue
                 value=at(E)
                 if np.any(np.abs(value-(va+(vb-va)*f))>.05*scales+rel4*np.abs(value)):additions[E]=value
-        if not additions:return np.stack([np.interp(grid,nodes,values[:,c]) for c in range(3)],axis=1)
+        if not additions:return _onGrid(nodes,values,grid)
         if len(nodes)+len(additions)>20000:raise ValueError('tabulated recoil damage interpolation exceeds resource cap')
         known=dict(zip(nodes,values));known.update(additions);nodes=np.array(sorted(known));values=np.array([known[E] for E in nodes])
     raise ValueError('tabulated recoil damage interpolation did not converge')
@@ -2701,6 +2752,7 @@ def _levelParticle(mt):
     return None
 
 
+@functools.lru_cache(maxsize=1024)
 def _isotropicLevel(pid, A, Q):
     """A level's particle isotropic in the centre of mass, its energy from Q."""
     from kika.nuclear_data import model as m
@@ -2795,6 +2847,7 @@ def _neutronResidualDamage(mt, neutrons, grid, A, Z, ed, Q, notes=None):
     return damage
 
 
+@_reused
 def _particleDamage(form, grid, k, zp, ap, Z, A, ed):
     """``⟨df(E'_lab)⟩`` of a particle ``(zp, ap)`` in the lattice; a centre-of-mass
     spectrum taken to the lab over an isotropic centre-of-mass angle."""
@@ -2891,6 +2944,7 @@ _LEVEL_STEP = 1.02
 _LEVEL_SPLIT = 64
 
 
+@_reused
 def _recoilDamage(form, grid, k, zr, ar, Z, A, ed):
     """``⟨df(E_R)⟩`` of the residual ``(zr, ar)`` recoiling from one emission of a particle.
 
@@ -3309,11 +3363,19 @@ def _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed, Q=0.0):
     lo, hi = float(np.min(grid)), float(np.max(grid))
     nodes = np.unique(np.concatenate([_incidentNodes(form) for form, _, _ in particles] + [[lo, hi]]))
     nodes = nodes[(nodes >= lo) & (nodes <= hi)]
+    # A yield read between the grid's points around a threshold is a fraction.
+    counts = tuple(tuple(int(round(np.interp(E, grid, y))) for _, _, y in particles) for E in nodes)
+    return _independentRecoilAt(tuple(form for form, _, _ in particles), grid, tuple(awp for _, awp, _ in particles),
+                                tuple(map(float, nodes)), counts, A, Z, zr, ar, ed, Q)
+
+
+@_reused
+def _independentRecoilAt(forms, grid, ratios, nodes, counts, A, Z, zr, ar, ed, Q):
+    """:func:`_independentRecoilDamage` at its ``nodes``, where each particle's number is ``counts``, read on ``grid``."""
     rules, rest = {}, ar * NEUTRON_REST_ENERGY - Q
 
-    def nodeAt(E):
-        # A yield read between the grid's points around a threshold is a fraction.
-        counts = [int(round(np.interp(E, grid, y))) for _, _, y in particles]
+    def nodeAt(job):
+        E, counts = job
         if any(c <= 0 for c in counts):
             return 0.0                                       # below a threshold
         P = Boost(E, A).P
@@ -3324,12 +3386,12 @@ def _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed, Q=0.0):
 
         if sum(counts) == 1:
             # One particle: the recoil of each point of its law, nothing binned.
-            (form, awp, _), = (p for p, c in zip(particles, counts) if c)
+            (form, awp), = (p for p, c in zip(zip(forms, ratios), counts) if c)
             qz, qp, w = _labMomenta(form, float(E), awp, A, rules)
             return damage(qz, 0.0, qp * qp, w)
         # Two neutrons of one law have the same distribution: binned once, added twice.
         momenta = []
-        for (form, awp, _), count in zip(particles, counts):
+        for form, awp, count in zip(forms, ratios, counts):
             if count:
                 momenta += [_binMomenta(*_labMomenta(form, float(E), awp, A, rules))] * count
         total = momenta[0]
@@ -3337,8 +3399,8 @@ def _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed, Q=0.0):
             total = _addMomenta(total, one)
         return _momentaDamage(total, momenta[-1], P, rest, ar, zr, Z, A, ed, damage)
 
-    values = np.array(_threadMap(nodeAt, nodes), dtype=float)
-    return _onGrid(nodes, values, grid)
+    values = np.array(_threadMap(nodeAt, zip(nodes, counts)), dtype=float)
+    return _onGrid(np.array(nodes), values, grid)
 
 
 # ----------------------------------------------------------------------
@@ -3688,7 +3750,7 @@ def _statedFissionPhotons(suite, grid, sigma, cross, A):
 
 
 def heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, workers: Optional[int] = None,
-              **options) -> HeatingResult:
+              kept: Optional[dict] = None, **options) -> HeatingResult:
     """Compute KERMA and damage with the damage quadratures on ``workers`` threads.
 
     ``workers`` is the processing's own count; when not given, ``KIKA_WORKERS``
@@ -3712,6 +3774,10 @@ def heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, workers: Optional[in
         processes if it is 2 or more and at least 4 tabulations are missing. None
         is ``KIKA_WORKERS`` when set, else the number of cores, at most 8. 1 uses
         this thread only.
+    kept
+        A dict, empty in the first call, that keeps what does not depend on the cross
+        sections: pass it again for another temperature or grid of the same suite,
+        which must not change in between. None keeps nothing.
     **options
         Passed to the computation: ``awr`` (target mass ratio) and ``Z`` (atomic
         number), both required; ``qm`` (MT to ground-state Q in eV, default each
@@ -3748,11 +3814,12 @@ def heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, workers: Optional[in
     """
     from kika.processing.workers import pool_default, resolve
     count = resolve(workers, pool_default())
-    token = _energyThreads.set(count)
+    token, keeping = _energyThreads.set(count), _KEPT.set(kept)
     try:
         return _heatingOf(suite, grid, sigma, **options)
     finally:
         _energyThreads.reset(token)
+        _KEPT.reset(keeping)
 
 
 def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,

@@ -756,6 +756,27 @@ def test_heating_result_carries_nrt_and_arc_dpa():
     assert any("arc-dpa with E_d = 40 eV" in note for note in result.notes)
 
 
+def test_what_is_kept_gives_the_next_grid_the_same_numbers():
+    from types import SimpleNamespace as NS
+    angular = m.XYs2d(function1ds=[_table([-1., 0., 1.], [.3, .5, .7], 1e3), _table([-1., 1.], [.5, .5], 2e7)])
+    form = m.AngularTwoBody(angular=angular, productFrame=m.Frame.centerOfMass)
+    n = NS(pid="n", distribution=NS(forms={"MonteCarlo": form}), multiplicity=None)
+    suite = NS(reactions=[NS(ENDF_MT=mt, outputChannel=NS(Q=NS(value=Q), products=[n])) for mt, Q in ((2, 0.), (51, -8e5))])
+    first, second = np.geomspace(1e2, 2e7, 30), np.geomspace(1e2, 2e7, 77)
+    options = dict(awr=55.4, Z=26, displacements=True)
+    sigma = lambda E: {2: np.full(len(E), 3.), 51: np.where(E > 9e5, 1., 0.)}                  # noqa: E731
+    alone, kept = H.heatingOf(suite, second, sigma(second), **options), {}
+    H.heatingOf(suite, first, sigma(first), kept=kept, **options)
+    count = len(kept)
+    assert count
+    again = H.heatingOf(suite, second, sigma(second), kept=kept, **options)
+    assert len(kept) == count
+    np.testing.assert_array_equal(again.damage, alone.damage)
+    np.testing.assert_array_equal(again.kerma, alone.kerma)
+    for name, values in alone.displacements.items():
+        np.testing.assert_array_equal(again.displacements[name], values)
+
+
 def test_the_joint_two_body_quadrature_reproduces_the_separate_passes():
     # MT444 within its own tolerance of the separate quadrature (.01 eV + 1e-5),
     # the displacements within DISPLACEMENT_RTOL of their own passes.
