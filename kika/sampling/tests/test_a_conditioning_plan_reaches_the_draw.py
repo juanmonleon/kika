@@ -209,18 +209,16 @@ def test_a_run_that_refuses_conditioning_says_so(tmp_path):
     assert metadata["conditioning"]["applied"] == []
 
 
-def test_without_a_plan_the_run_conditions_itself_and_writes_what_it_did(
+def test_drawing_as_stated_conditions_and_writes_what_it_did(
         blocks, tmp_path):
-    """Without a plan, the run conditions itself and writes down what it did.
+    """``corrections="stated"`` is the clip the draw would have made silently.
 
-    ``conditioningPlan=None`` is "inspect and apply the recommendation": the
-    clip the draw would have made silently under ``psd_method="auto"``, with a
-    name and a reason in the run directory. It must draw exactly what the same
-    recommendation handed in explicitly draws -- the point is that the default
-    is the explicit plan, not a different repair.
+    It has a name and a reason in the run directory, and it must draw exactly what
+    the pre-flight's recommendation handed in explicitly draws.
     """
-    auto = perturbFromModel(TAPE, REQUEST, 1, seed=SEED, outputDir=tmp_path)
-    assert auto.conditioningMode == "auto"
+    auto = perturbFromModel(TAPE, REQUEST, 1, seed=SEED, outputDir=tmp_path,
+                            corrections="stated")
+    assert auto.conditioningMode == "chosen"
     assert auto.report is not None and auto.report.samplable
     remedies = {record["block"]: record["remedy"] for record in auto.conditioning}
     assert set(remedies.values()) == {"none", "clip"}, remedies
@@ -237,7 +235,7 @@ def test_without_a_plan_the_run_conditions_itself_and_writes_what_it_did(
         (tmp_path / "conditioning_plan.json").read_text("utf-8")))
     assert [s.remedy for s in written.steps] == [s.remedy for s in auto.conditioningPlan.steps]
     metadata = json.loads((tmp_path / "run_metadata.json").read_text("utf-8"))
-    assert metadata["conditioning"]["mode"] == "auto"
+    assert metadata["conditioning"]["mode"] == "chosen"
     assert "block(s)" in metadata["conditioning"]["preflight"]
 
     # And the pre-flight was told which rows belong together. Measured: the

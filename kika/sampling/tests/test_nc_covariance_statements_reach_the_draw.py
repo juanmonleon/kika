@@ -191,7 +191,7 @@ def test_a_lump_is_stated_through_its_members():
 #: reactions on one pooled grid are a 68922-row matrix (35 GiB) under
 #: grouping="mf"; "stated" is at most 1584.
 B81_TAPES = {
-    "u235_b81_tape": ({"without": {1, 102}}, {851, 852}),
+    "u235_b81_tape": ({"without": {1, 102}, "corrections": "stated"}, {851, 852}),
     "u238_b81_tape": ({}, {851, 852}),
     "pu239_b81_tape": ({}, {1, 2}),
     "o16_b81_tape": ({"grouping": "stated"}, {2}),

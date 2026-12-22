@@ -22,6 +22,7 @@ run = perturbFromModel(
     seed=1,
     outputDir="run1",
     resonanceRegion="evaluated",
+    corrections="proposed",                            # see "When the covariance is broken"
 )
 print(run.description)
 ```
@@ -37,6 +38,11 @@ elastic angular distribution. The run read the tape, assembled one block per cov
 file, inspected and conditioned them, drew four samples, put each on the model and wrote
 it as an ENDF tape (the default format). It returns a
 {py:class}`~kika.sampling.model_perturbation.RunResult`.
+
+**About `corrections`.** The MF 34 of this tape is not a covariance matrix: it has negative
+eigenvalues. A run on such a tape stops until you say what to do with it, and the examples
+on this page take the correction kika proposes. Without a defect that changes the draw the
+argument is not needed.
 
 **About `resonanceRegion`.** By default (`"reconstructed"`) a tape whose resonance region
 is stated as parameters is first reconstructed by NJOY RECONR, so that the factors act on
@@ -69,7 +75,7 @@ calling the third coordinate `order` (MF 34) or `band` (MF 35):
 request = {"crossSection": None,
            "angularDistribution": {"reaction": "MT2", "order": [1, 2, 3]}}
 dry = perturbFromModel("Fe56.endf", request, 4, seed=1, outputDir="dry1",
-                       dryRun=True, resonanceRegion="evaluated")
+                       dryRun=True, resonanceRegion="evaluated", corrections="proposed")
 dry.request
 ```
 
@@ -191,7 +197,7 @@ ace = AceOptions(temperatures=(293.6, 600.0),
 run = perturbFromModel("Fe56.endf", {33: None, 34: {"mt": [2], "index": [1, 2, 3]}},
                        2, seed=1, outputDir="acedry", dryRun=True,
                        formats=("endf-delta", "ace"), ace=ace,
-                       resonanceRegion="evaluated")
+                       resonanceRegion="evaluated", corrections="proposed")
 ```
 
 The options are checked before anything is drawn, dry run included: at least one
@@ -255,7 +261,7 @@ sorted(p.relative_to(run.outputDir).as_posix() for p in run.outputDir.rglob("*.*
 
 ```text
 ['0000/hdf5/Fe56.h5', '0000/hdf5/cross_sections.xml', '0001/hdf5/Fe56.h5',
- '0001/hdf5/cross_sections.xml', 'conditioning_plan.json', 'factors.parquet', 'run.log',
+ '0001/hdf5/cross_sections.xml', 'conditioning_plan.json', 'factors.parquet', 'report.html',
  'run.log.jsonl', 'run_metadata.json']
 ```
 
@@ -282,7 +288,8 @@ sorted(p.name for p in dry.outputDir.iterdir())
 ```
 
 ```text
-['conditioning_plan.json', 'factors.parquet', 'run.log', 'run.log.jsonl', 'run_metadata.json']
+['conditioning_plan.json', 'covariance_diagnosis.json', 'factors.parquet', 'report.html',
+ 'run.log.jsonl', 'run_metadata.json']
 ```
 
 The factors are the ones the full run draws with the same arguments. Sample 2 of the dry
@@ -299,11 +306,14 @@ all(np.array_equal(a.factors[c], b.factors[c]) for c in a.components())   # True
 So a run can be checked on a laptop, and launched where the time is, with the same
 arguments.
 
-## Reading the run log
+## Reading the report and the log
 
-Every stage of a run is a timed event with its numbers, kept on `run.log` (a
-`kika.sampling.run_log.RunLog`) and written twice from the same events: `run.log.jsonl`
-for a program and `run.log` for a person.
+`report.html` is written by every run with an `outputDir`, also by one that fails. It opens with
+the verdict, and then gives the checks, the warnings with what they mean for the samples, what
+was perturbed, how it was drawn and what was corrected in the covariance first.
+
+The report is built from the run log: every stage of a run is a timed event with its numbers,
+kept on `run.log` (a `kika.sampling.run_log.RunLog`) and written as `run.log.jsonl`.
 
 ```python
 print(dry.log.verdict())
@@ -311,39 +321,12 @@ print(dry.log.summary())
 ```
 
 ```text
-DRY RUN OK, 9 warning(s) -- read them below
-49 event(s): 1 started, 1 read, 3 warning, 1 request, 3 assembled, 11 inspected,
-3 conditioned, 3 drawn, 4 applied, 16 checked, 2 written, 1 finished; 9 warning(s)/error(s)
+DRY RUN OK, 8 warning(s) -- read them below
+54 event(s): 1 started, 1 read, 2 warning, 1 request, 3 assembled, 14 inspected, 3 written,
+3 conditioned, 3 drawn, 4 applied, 16 checked, 2 note, 1 finished; 8 warning(s)/error(s)
 ```
 
-The text file starts with the verdict and a summary of the run, then one section per
-stage. The opening of `run1/run.log`:
-
-```text
-kika perturbation run  [realization]
-============================================================
-RUN OK, 9 warning(s) -- read them below
-
-Source     Fe56.endf (endf)
-Request    crossSection: every reaction stated; angularDistribution: MT2 orders 1, 2, 3
-Draw       4 sample(s), seed 1, log space, sobol/svd, psd_method=none
-Output     run1  (endf-delta)
-Elapsed    3.4 s
-
-1  Read           0.355 s
-...
-2  Blocks         2 independent draw(s), grouping='mf'; no section states a block across two files
-     MF33: MT2 (ZA 26056)                         3x3  union=global
-     MF34: MT2 L=1, MT2 L=2, MT2 L=3 (ZA 26056)   126x126  union=per-component
-
-3  Pre-flight     (auto) 2 block(s) samplable; 1 would not reproduce the stated covariance without a repair
-   ! MF34: MT2 L=1, MT2 L=2, MT2 L=3 (ZA 26056): definiteness: not PSD: λ_min/λ_max = -3.445e-05 ...  -> clip (stated variances moved up to 4.4%)
-     MF34: MT2 L=1, MT2 L=2, MT2 L=3 (ZA 26056): rank: rank 119 of 126 — 7 null direction(s) at tol 1e-10
-     MF33: MT2 (ZA 26056): none (no change)
-```
-
-Lines marked `!` are warnings; they are repeated at the end under
-`WARNINGS AND ERRORS`. The event kinds are a closed set
+The event kinds are a closed set
 (`kika.sampling.run_log.EVENT_KINDS`): `started`, `read`, `request`, `assembled`,
 `inspected`, `conditioned`, `drawn`, `applied`, `checked`, `emitted`, `written`, `note`,
 `warning`, `error`, `finished`. To select events in a program:
@@ -377,8 +360,9 @@ run1/
 ├── 0001/ ...
 ├── factors.parquet            every sample's factors, one table
 ├── conditioning_plan.json     the repairs made before the draw
+├── covariance_diagnosis.json  the defects found, if there were any
 ├── run_metadata.json          the arguments, the blocks, the notes, the files
-├── run.log                    the log, for a person
+├── report.html                what the run did, for a person
 └── run.log.jsonl              the log, one JSON event per line
 ```
 
@@ -389,8 +373,8 @@ run1/
   the parquet file as schema metadata, so the table describes itself. There is no
   separate `factors_index.json`: read the index with
   `kika.sampling.perturbation_set.readFactorsIndex`. `writeFactors=False` skips the table.
-- **`conditioning_plan.json`**: one step per block, with the repair applied and the
-  reason, and the findings left unrepaired. It is what the run applied, written so that
+- **`conditioning_plan.json`**: the steps of each block, with the repair applied, the
+  reason and who chose it, and the findings left unrepaired. It is what the run applied, written so that
   it can be edited and handed back (see below).
 - **`run_metadata.json`**: the source, the request as given and as normalised, the seed,
   the space, the grouping, the sum and resonance-region settings, the blocks, the notes,
@@ -398,7 +382,7 @@ run1/
   the decode reports.
 
 The same paths are on `run.files` (`factors`, `conditioning-plan`, `metadata`, `log`,
-`log-text`), and each sample's on `run.samples[i]["files"]`.
+`report`), and each sample's on `run.samples[i]["files"]`.
 
 ## Getting the factors back
 
@@ -412,7 +396,7 @@ pset = readFactorsTable("run1", 2)          # or PerturbationSet.fromRun("run1",
 pset                                        # PerturbationSet('realization-0002', 4 component(s),
                                             #   angularDistribution+crossSection)
 factors, edges = pset.block(2)              # MF 33, MT 2
-factors                                     # [0.86178889 1.18159197 0.98114893]
+factors                                     # [1.31777011 1.28189674 1.24120527]
 edges                                       # [ 850000. 1500000. 2500000. 4000000.]
 
 index = readFactorsIndex("run1")
@@ -442,7 +426,7 @@ info
 ```
 
 ```text
-{'min_factor': 0.8617888934556927, 'max_factor': 1.1815919703066156,
+{'min_factor': 1.0, 'max_factor': 1.3177701080223916,
  'frac_out_of_coverage': 0.11414523951896882, 'n_inserted': 3}
 ```
 
@@ -450,27 +434,80 @@ info
 `KeyError` for a component the set does not carry. `PerturbationSet.applyToSuite` applies
 the whole set to a suite as a run does.
 
-## Handing in a conditioning plan
+(when-the-covariance-is-broken)=
+## When the covariance is broken
 
-By default the run inspects its blocks and applies the recommended plan, which repairs
-definiteness and nothing else.
-To change a repair, edit the plan the run wrote and hand it back; to draw every block
-exactly as stated, pass `False`:
+Some evaluations state covariances that no set of samples can have. The run looks at every
+block before drawing. If a defect comes from the file and changes the draw, it raises
+{py:class}`~kika.sampling.errors.BrokenCovarianceError`, and the output directory holds what
+is needed to decide:
 
 ```python
-import json
-from kika.cov.conditioning import ConditioningPlan
-
 REQUEST = {33: None, 34: {"mt": [2], "index": [1, 2, 3]}}
-plan = ConditioningPlan.from_dict(json.load(open("run1/conditioning_plan.json")))
+perturbFromModel("Fe56.endf", REQUEST, 4, seed=1, outputDir="stop1",
+                 resonanceRegion="evaluated")
+```
+
+```text
+BrokenCovarianceError: 1 covariance block(s) cannot be drawn as the file states them, and the way out is a choice:
+  MF34: MT2 L=1, MT2 L=2, MT2 L=3 (ZA 26056)
+    unexplained (no cause established): lowest eigenvalue of the correlation matrix -0.0912, beyond the 4e-05 that rounding explains
+    proposed: clip_rescale [variances up to 0.00%; correlation +0.96 to +0.91 at most (...); ...]
+```
+
+- `report.html` shows the defects, the corrections proposed and the ways to go on.
+- `covariance_diagnosis.json` has the evidence of each defect. It is on the exception too, as
+  `diagnosis`.
+- `conditioning_plan.json` has the corrections proposed, ready to be edited and passed back. It
+  is on the exception as `plan`.
+
+Run it again with a choice in `corrections`:
+
+| Choice | What is drawn |
+|---|---|
+| `"proposed"` | The covariance with the correction proposed. |
+| `"alternative"` | The other correction, for the causes that have one. |
+| `"stated"` | The covariance as the file states it, with no variance in the directions where it is negative. It does not exist for a relative covariance of -1 or below in log space. |
+
+One word applies to every defect. A dict chooses by cause or by block (a key of
+`run.index`), and a block goes before a cause:
+
+```python
 run = perturbFromModel("Fe56.endf", REQUEST, 4, seed=1, dryRun=True,
-                       conditioningPlan=plan, resonanceRegion="evaluated")
+                       corrections={"unexplained": "proposed"},
+                       resonanceRegion="evaluated")
+```
+
+The causes are listed in {py:data}`kika.sampling.diagnosis.FAMILIES`. "(recommended)" next to a
+proposal means that the cause is known and the correction changes little else. Without it,
+the proposal is only the one that keeps closest to the file. An entry that is not a number, or
+a negative variance, has no correction: leave its reactions out of the request.
+
+A run does not stop for rounding in the file, or for a defect whose correction moves the
+variances by less than 1 % and the correlations by less than 0.01. It says so in the report and
+goes on. Nor does it stop for a covariance that is valid as stated and cannot be drawn in log
+space: it keeps the variances, changes the correlations as little as it can, and warns with how
+much they changed.
+
+## Handing in a conditioning plan
+
+`conditioning_plan.json` holds what was done to each block, whether the user chose it and the
+space it was drawn in. Pass it back, as a path or as an object, to repeat the run or to change a
+step; to draw every block as stated without looking at it, pass `False`:
+
+```python
+run = perturbFromModel("Fe56.endf", REQUEST, 4, seed=1, dryRun=True,
+                       conditioningPlan="stop1/conditioning_plan.json",
+                       resonanceRegion="evaluated")
 run.conditioningMode        # 'explicit'
 
 run = perturbFromModel("Fe56.endf", REQUEST, 4, seed=1, dryRun=True,
                        conditioningPlan=False, resonanceRegion="evaluated")
 run.conditioningMode        # 'none'
 ```
+
+The plan also keeps the bins and the size of each block. A plan made for another covariance,
+or for another space, is refused.
 
 ## Log or linear, per quantity
 
@@ -480,7 +517,7 @@ whole run or per quantity, keyed by MF number or by quantity name:
 ```python
 run = perturbFromModel("Fe56.endf", REQUEST, 2, dryRun=True,
                        space={"crossSection": "log", "angularDistribution": "linear"},
-                       resonanceRegion="evaluated")
+                       resonanceRegion="evaluated", corrections="proposed")
 {key[1]: d["space"] for key, d in run.diagnostics.items()}
 # {'MF33': 'log', 'MF34': 'linear'}
 ```
@@ -488,8 +525,9 @@ run = perturbFromModel("Fe56.endf", REQUEST, 2, dryRun=True,
 Use linear for Legendre coefficients whose uncertainty straddles zero. Cross-sections and
 $\bar\nu$ are always drawn in log space, so that no sample is negative: asking for `"linear"`
 on MF 33 or MF 31 is an error. A log draw needs relative covariances above -1, and a request
-with an entry at or below that is refused whatever `conditioningPlan` says; leave the reaction
-the message names out of the request, and any sum over it (MT 1 brings its partials back in). MF 35 is always drawn linearly,
+with an entry at or below that stops the run. `corrections="proposed"`
+raises those entries to a value a log draw can have; the other way out is to leave the reaction out of the
+request, and any sum over it (MT 1 brings its partials back in). MF 35 is always drawn linearly,
 as absolute deltas, whatever `space` says. A misspelt space is refused before the tape is
 read.
 
@@ -528,7 +566,7 @@ factors are the same whatever the number of workers:
 
 ```python
 par = perturbFromModel("Fe56.endf", REQUEST, 4, seed=1, outputDir="par",
-                       nWorkers=2, resonanceRegion="evaluated")
+                       nWorkers=2, resonanceRegion="evaluated", corrections="proposed")
 ```
 
 ```text

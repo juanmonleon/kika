@@ -13,6 +13,7 @@ is the only place both can reach.
 from __future__ import annotations
 
 __all__ = [
+    "BrokenCovarianceError",
     "CovarianceFixError",
     "LogDomainError",
     "SoftAutofixWarning",
@@ -28,6 +29,22 @@ class LogDomainError(CovarianceFixError, ValueError):
 
     A ``CovarianceFixError`` so that a run over several nuclides skips this one.
     """
+
+
+class BrokenCovarianceError(CovarianceFixError, ValueError):
+    """A covariance that cannot be drawn as stated, and needs a choice from the user.
+
+    Attributes
+    ----------
+    diagnosis : DiagnosisReport
+        The defects, with their evidence and corrections.
+    plan : ConditioningPlan
+        The corrections proposed. A block without a possible correction has no step.
+    """
+
+    def __init__(self, message, diagnosis=None, plan=None):
+        super().__init__(message)
+        self.diagnosis, self.plan = diagnosis, plan
 
 
 class SoftAutofixWarning(Exception):

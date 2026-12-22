@@ -25,7 +25,7 @@ from kika.sampling.model_perturbation import perturbFromModel
 # perturbed as stated -- resonanceRegion="evaluated" -- which is what these
 # tests are about; the reconstruction itself is tested on full tapes, in
 # test_the_resonance_region_is_perturbed_as_reconstructed.py.
-perturbFromModel = partial(perturbFromModel, resonanceRegion="evaluated")
+perturbFromModel = partial(perturbFromModel, resonanceRegion="evaluated", corrections="stated")
 
 DATA = Path(__file__).resolve().parents[2] / "endf" / "tests" / "data"
 FE56 = DATA / "micro_fe56_xs_and_angular.endf"   # MF33 + MF34, no MF31/MF35

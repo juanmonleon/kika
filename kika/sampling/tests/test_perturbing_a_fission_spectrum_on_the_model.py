@@ -31,6 +31,7 @@ so perturbing a PFNS was format work by construction.
 from __future__ import annotations
 
 import json
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -55,6 +56,8 @@ from kika.sampling.mf35_sampling import (ENDF_ENERGY_RTOL,
 from kika.sampling.model_perturbation import perturbFromModel
 from kika.sampling.perturbation_set import (SEMANTICS, SEMANTICS_OF_MF,
                                             PerturbationSet)
+
+perturbFromModel = partial(perturbFromModel, corrections="stated")
 
 DATA = Path(__file__).resolve().parents[2] / "endf" / "tests" / "data"
 

@@ -20,6 +20,7 @@ kika-app runs this path, so these are fixes to a live pipeline.
 from __future__ import annotations
 
 import json
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -31,6 +32,8 @@ from kika.sampling.joint_blocks import (assembleRequest, collectEntries,
 from kika.sampling.mf35_sampling import (NULL_TOL, SIGMA_CLAMP, build_pfns_covariance,
                                          generate_pfns_samples)
 from kika.sampling.model_perturbation import perturbFromModel
+
+perturbFromModel = partial(perturbFromModel, corrections="stated")
 
 DATA = Path(__file__).resolve().parents[2] / "endf" / "tests" / "data"
 CF252 = DATA / "micro_cf252_pfns.endf"
@@ -143,7 +146,7 @@ def test_a_plan_that_would_break_the_sum_rule_is_refused(remedy):
 
     with pytest.raises(ValueError, match="sum rule"):
         perturbFromModel(str(CF252), {35: None}, nSamples=1, seed=11,
-                         dryRun=True, conditioningPlan=plan)
+                         dryRun=True, conditioningPlan=plan, corrections=None)
 
 
 # ======================================================================

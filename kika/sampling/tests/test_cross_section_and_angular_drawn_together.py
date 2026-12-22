@@ -29,7 +29,7 @@ from kika.sampling.model_perturbation import _touchedFiles, perturbFromModel
 # the resonance region is perturbed as stated, as in every other micro-tape test;
 # the reconstruction is tested on full tapes, in
 # test_the_resonance_region_is_perturbed_as_reconstructed.py.
-perturbFromModel = partial(perturbFromModel, resonanceRegion="evaluated")
+perturbFromModel = partial(perturbFromModel, resonanceRegion="evaluated", corrections="stated")
 
 TAPE = (Path(__file__).resolve().parents[2] / "endf" / "tests" / "data"
         / "micro_u238_mf34_l0.endf")

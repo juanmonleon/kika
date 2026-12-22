@@ -193,8 +193,11 @@ measured above 250 rows; the finding is still raised, and its repairs carry
 Every other finding that offers a repair (outliers, inert rows, symmetry, a correlation
 above 1, non-finite entries) is left unrepaired and written into the plan's `notes`, as is
 every blocking finding with no repair. A plan serialises to JSON (`to_dict`, `from_dict`,
-version 1); blocks are matched by the text of their key, with NumPy scalars rendered as
+version 2; version 1, without the causes and the fingerprints, is still read); blocks are matched by the text of their key, with NumPy scalars rendered as
 plain numbers, so a plan written on one machine matches on another.
+
+A perturbation run applies this plan only to the blocks whose defects do not need a choice
+({doc}`../sampling/perturbation-pipeline`).
 
 ### Applying a plan
 

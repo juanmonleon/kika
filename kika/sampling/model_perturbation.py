@@ -47,7 +47,7 @@ import numpy as np
 
 from kika._covariance_forms import local_sections
 from kika.cov.conditioning import block_key_text
-from kika.sampling.errors import LogDomainError
+from kika.sampling.errors import BrokenCovarianceError, LogDomainError
 from kika.sampling.joint_blocks import (assembleRequest, collectEntries,
                                         componentDomains, describeRequest)
 from kika.sampling.model_blocks import mf34_frames
@@ -443,11 +443,15 @@ class RunResult:
         (the block, the remedy, whether it changed anything and why it was chosen).
         Empty with ``conditioningPlan=False``.
     conditioningMode : str
-        ``"auto"``, ``"explicit"`` or ``"none"`` (``conditioningPlan=False``).
+        ``"auto"``, ``"chosen"`` (with ``corrections``), ``"explicit"`` (with a plan) or
+        ``"none"`` (``conditioningPlan=False``).
     report : kika.cov.conditioning.ConditioningReport or None
-        The pre-flight report of an ``"auto"`` run, so that its findings can be read
+        The pre-flight report of an ``"auto"`` or ``"chosen"`` run, so that its findings can be read
         without inspecting the blocks again. ``None`` in the other modes. It is not
         the ``report.html`` page.
+    diagnosis : kika.sampling.diagnosis.DiagnosisReport or None
+        The defects of those blocks, with their evidence and corrections. ``None`` when the
+        pre-flight had nothing to say, and in the other modes.
     sectionFindings : tuple
         What the checks of the covariance sections found in the ENDF sections the
         run perturbs, as written. Empty for a GNDS source.
@@ -510,6 +514,8 @@ class RunResult:
     #: The :class:`~kika.cov.conditioning.ConditioningReport` an ``auto`` run
     #: made, so a caller can read the findings without re-inspecting.
     report: Any = None
+    #: Why each block the pre-flight objected to is broken, None if none was.
+    diagnosis: Any = None
     #: Layer 1: what :func:`kika.endf.check_covariances` found in the ENDF
     #: sections this run perturbs, as written (empty for a GNDS source), and
     #: each pre-flight finding traced to the pair of components and the
@@ -2624,6 +2630,13 @@ def _pinRemovedRows(samples, index, plan) -> None:
             samples[key][:, rows_of(step.parameters["rows"])] = 1.0
 
 
+def _jsonableCorrections(corrections):
+    if not isinstance(corrections, Mapping):
+        return corrections if isinstance(corrections, str) else None
+    return {name if isinstance(name, str) else block_key_text(name): choice
+            for name, choice in corrections.items()}
+
+
 def _asPlan(conditioningPlan):
     """A :class:`~kika.cov.conditioning.ConditioningPlan`, a dict of one or the path of its JSON."""
     import os
@@ -2705,23 +2718,6 @@ def _logDomainFailures(blocks, index, stated, labels) -> List[Dict[str, Any]]:
     return out
 
 
-def _refusalMessage(report, traced, outOfLog, planWritten) -> str:
-    message = ("the pre-flight says these blocks cannot be sampled as they stand "
-               f"and no automatic repair applies: {report.summary()}. ")
-    if traced:
-        message += f"Traced to the file: {'; '.join(traced[:4])}. "
-    if outOfLog:
-        message += _outOfLogAdvice(outOfLog)
-    if planWritten:
-        message += ("The plan recommended for the blocks that can be repaired is saved as "
-                    "conditioning_plan.json, with the blocking findings in its notes: edit it "
-                    "or the request, and pass it back as conditioningPlan")
-    else:
-        message += ("kika.cov.conditioning.inspect_blocks gives the findings, and its "
-                    "recommended_plan() a plan to edit and pass as conditioningPlan")
-    return message
-
-
 def _logOutOfLog(outOfLog, log) -> None:
     for item in outOfLog:
         log.event("inspected", item["text"], subject=item["subject"],
@@ -2754,123 +2750,247 @@ def _refuseOutOfLog(blocks, index, stated, labels, log) -> None:
         raise LogDomainError(_outOfLogAdvice(outOfLog).strip())
 
 
+def _diagnosisInputs(endfObj, index, ranges) -> Dict[str, Any]:
+    """What a diagnosis takes from the evaluation, and the weights of its reaction sums."""
+    from kika.algebra import group_integrals, interval_laws
+    from kika.endf.classes.mf33.mf33 import cross_section_or_sum
+    from kika.sampling.diagnosis import band_probabilities
+    from kika.sampling.mean_values import mean_values
+
+    tops = [high for lru, _low, high in ranges if lru == 1]
+    out: Dict[str, Any] = {"resolved_upper": max(tops) if tops else None}
+    if endfObj is None:
+        return out
+    mf3 = endfObj.files.get(3)
+    out["means"] = mean_values(endfObj, index)
+    out["probabilities"] = band_probabilities(endfObj, index)
+    if mf3 is None:
+        return out
+    out["reactions"] = list(mf3.mt)
+    weights = {}
+    for meta in index.values():
+        for component in meta["components"]:
+            section = (cross_section_or_sum(dict(mf3.mt), component.mt)
+                       if component.mf == 33 else None)
+            if section is not None:
+                x = np.asarray(section.energies, dtype=float)
+                values = getattr(section, "values", None)
+                y = section.cross_sections if values is None else values
+                pairs = list(getattr(section, "energy_interpolation", None) or ())
+                weights[component] = group_integrals(
+                    x, np.asarray(y, dtype=float),
+                    interval_laws(x.size, pairs) if pairs else 2, meta["grids"][component])
+    return {**out, "sumWeights": weights}
+
+
 def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFindings=(),
-               stated=None, outputDir=None):
-    """Stage 2 and 3 of the pre-flight, as the pipeline runs them.
+               stated=None, outputDir=None, corrections=None, space="log", inputs=None):
+    """The pre-flight as the pipeline runs it: inspect, diagnose, choose, correct.
 
-    ``None`` (the default) inspects the assembled blocks and applies
-    :meth:`~kika.cov.conditioning.ConditioningReport.recommended_plan`, which
-    projects an indefinite block onto the PSD cone and does nothing else -- the
-    ``clip`` the draw would otherwise make silently, now with a name and a
-    reason in the run directory. ``False`` touches nothing: the blocks are
-    drawn as the file states them, which is what an equivalence gate wants.
-    An entry of -1 or below in a log-space block is refused in every mode. A
-    :class:`~kika.cov.conditioning.ConditioningPlan` (or a dict of one, or the
-    path of its JSON) is applied as given.
-
-    A refusal in ``auto`` mode still writes the recommended plan to *outputDir*,
-    so that the run that needs a plan most is the one that leaves one.
-
-    *sectionFindings* are the layer-1 findings of the requested sections
-    (:func:`kika.sampling.section_checks.relevantFindings`). They are shown
-    whatever the mode -- warnings and defects one by one, notes counted -- and
-    in ``auto`` mode each pre-flight finding that blocks or distorts is traced
-    to them. They change nothing that is decided here.
-
-    *stated* maps the key of a block handed over as ``log1p(Σ)`` to Σ as the
-    file states it, so the pre-flight can tell a correlation above 1 the file
-    states from one the log transform makes.
-
-    Returns ``(blocks, plan, report, applied, mode, attribution)``.
+    *stated* maps the key of a block handed over as ``log1p(Σ)`` to Σ, *inputs* gives the
+    arguments a diagnosis takes from the evaluation. Returns ``(blocks, plan, report,
+    applied, mode, attribution, diagnosis)``.
     """
-    from kika.cov.conditioning import _entry_steps_first, apply_plan, inspect_blocks
-    from kika.sampling.joint_blocks import rowFamilies
-    from kika.sampling.section_checks import attribute
+    from kika.cov.conditioning import _entry_steps_first, apply_plan
+    from kika.sampling import _corrections
 
     _logSectionFindings(sectionFindings, log)
+    labels, stated = labels or {}, stated or {}
+    if corrections is not None and conditioningPlan is not None:
+        raise ValueError("corrections chooses what to do about the defects found, and "
+                         "conditioningPlan replaces that: pass one of them")
+    choices = _corrections.read_choices(corrections, blocks)
     if conditioningPlan is False:
-        _refuseOutOfLog(blocks, index, stated or {}, labels, log)
+        _refuseOutOfLog(blocks, index, stated, labels, log)
         log.event("inspected", "conditioning skipped by request "
                   "(conditioningPlan=False): blocks drawn as stated", mode="none")
-        return blocks, None, None, (), "none", ()
+        return blocks, None, None, (), "none", (), None
 
-    attribution = ()
-
-    report = None
-    mode = "explicit"
+    prints = {block_key_text(key): _corrections.fingerprint(
+        stated.get(key, matrix), index[key], _spaceOfBlock(index[key], space))
+        for key, matrix in blocks}
+    report, attribution, diagnosis = None, (), None
     if conditioningPlan is None:
-        mode = "auto"
-        families = rowFamilies(index)
-        with log.timed("inspected", f"pre-flight on {len(blocks)} block(s)") as info:
-            # `predict=False`: the recommendation only needs the spectrum, and
-            # measuring three remedies on every block is the interactive
-            # pre-flight's job, not the pipeline's.
-            report = inspect_blocks(blocks, families=families, predict=False,
-                                    stated=stated)
-            info["summary"] = report.summary()
-            info["samplable"] = report.samplable
-            info["faithful"] = report.faithful
-        labels = labels or {}
-        for block in report.blocks:
-            for finding in block.findings:
-                text = block_key_text(block.key)
-                log.event("inspected", f"{finding.check}: {finding.summary}",
-                          subject=labels.get(text, text), block=text,
-                          level="warning" if finding.severity != "note" else "info",
-                          check=finding.check, severity=finding.severity,
-                          **{k: v for k, v in finding.evidence.items()
-                             if isinstance(v, (int, float, str, bool))})
-        attribution = attribute(blocks, index, report, sectionFindings)
-        for item in attribution:
-            log.event("inspected", item["text"], subject=labels.get(item["block"], item["block"]),
-                      block=item["block"], level="warning", check=item["check"],
-                      severity=item["severity"], layer1=len(item["layer1"]))
-        if not report.samplable:
-            outOfLog = _logDomainFailures(blocks, index, stated or {}, labels)
-            _logOutOfLog(outOfLog, log)
-            planWritten = False
-            if outputDir is not None:
-                folder = Path(outputDir)
-                folder.mkdir(parents=True, exist_ok=True)
-                report.recommended_plan().write(folder / "conditioning_plan.json")
-                log.event("written", "the plan recommended for the blocks that can be "
-                          "repaired", subject="conditioning_plan.json", mode="auto",
-                          refused=True)
-                planWritten = True
-            traced = [item["text"] for item in attribution if item["severity"] == "blocks"]
-            raise ValueError(_refusalMessage(report, traced, outOfLog, planWritten))
-        conditioningPlan = report.recommended_plan()
+        mode = "auto" if corrections is None else "chosen"
+        report, attribution = _inspect(blocks, index, stated, sectionFindings, labels, log)
+        conditioningPlan, diagnosis = _chosenPlan(
+            blocks, index, stated, report, sectionFindings, choices, prints, space,
+            inputs or (lambda _index: {}), labels, outputDir, log)
     else:
+        mode = "explicit"
         conditioningPlan = _asPlan(conditioningPlan)
-        # A projection would read an entry with no logarithm as zero, so it has
-        # to be settled by the steps ahead of the first one.
-        settled = apply_plan(blocks, _entry_steps_first(conditioningPlan))[0]
-        logKeys = {block_key_text(key) for key in stated or {}}
-        linear = {block_key_text(step.key) for step in conditioningPlan.steps
-                  if step.remedy == "bounded_log"} - logKeys
-        if linear:
-            raise ValueError("the conditioning plan bounds the logarithm of "
-                             + ", ".join(sorted(linear))
-                             + ", which is not drawn in log space")
-        _refuseOutOfLog(settled, index, stated or {}, labels, log)
-
+        unknown = _corrections.check_fingerprints(conditioningPlan, prints)
+        if unknown:
+            log.event("inspected", "the plan does not say what covariance it was made for, so "
+                      "that was not checked: " + "; ".join(labels.get(t, t) for t in unknown),
+                      code="plan_not_verified", mode=mode)
+        conditioningPlan = dataclasses.replace(conditioningPlan, blocks=prints)
+    # A projection would read an entry with no logarithm as zero, so it has
+    # to be settled by the steps ahead of the first one.
+    settled = apply_plan(blocks, _entry_steps_first(conditioningPlan))[0]
+    logKeys = {block_key_text(key) for key in stated}
+    linear = {block_key_text(step.key) for step in conditioningPlan.steps
+              if step.remedy == "bounded_log"} - logKeys
+    if linear:
+        raise ValueError("the conditioning plan bounds the logarithm of "
+                         + ", ".join(sorted(linear))
+                         + ", which is not drawn in log space")
+    _refuseOutOfLog(settled, index, stated, labels, log)
     _refuseSumRuleBreakingRepairs(blocks, index, conditioningPlan)
 
     with log.timed("conditioned", f"applied {len(conditioningPlan.steps)} step(s)",
                    mode=mode) as info:
         blocks, applied = apply_plan(blocks, conditioningPlan)
         info["changed"] = sum(1 for record in applied if record["changed"])
-    labels = labels or {}
-    for record in applied:
+    for step, record in zip(_stepsInBlockOrder(blocks, conditioningPlan), applied):
+        record.update(family=step.family, chosen_by=step.chosen_by)
         log.event("conditioned",
                   f"{record['remedy']}" + (" (no change)" if not record["changed"] else ""),
                   subject=labels.get(record["block"], record["block"]),
                   block=record["block"], remedy=record["remedy"],
                   changed=record["changed"], reason=record["reason"],
+                  family=step.family, chosen_by=step.chosen_by,
                   n_rows_removed=record["n_rows_removed"],
                   stated_diagonal_max_relative_change=record.get(
                       "stated_diagonal_max_relative_change"))
-    return blocks, conditioningPlan, report, tuple(applied), mode, attribution
+    return blocks, conditioningPlan, report, tuple(applied), mode, attribution, diagnosis
+
+
+def _stepsInBlockOrder(blocks, plan):
+    return [step for key, _matrix in blocks for step in plan.steps_for(key)]
+
+
+def _spaceOfBlock(meta, space) -> str:
+    if all(c.mf == 35 for c in meta["components"]):
+        return "absolute"
+    rows = logRows(meta, space)
+    return "log" if rows.all() else "mixed" if rows.any() else "linear"
+
+
+def _inspect(blocks, index, stated, sectionFindings, labels, log):
+    """The pre-flight's findings, logged and traced to the sections of the file."""
+    from kika.cov.conditioning import inspect_blocks
+    from kika.sampling.joint_blocks import rowFamilies
+    from kika.sampling.section_checks import attribute
+
+    with log.timed("inspected", f"pre-flight on {len(blocks)} block(s)") as info:
+        report = inspect_blocks(blocks, families=rowFamilies(index), predict=False,
+                                stated=stated)
+        info["summary"] = report.summary()
+        info["samplable"] = report.samplable
+        info["faithful"] = report.faithful
+    for block in report.blocks:
+        for finding in block.findings:
+            text = block_key_text(block.key)
+            log.event("inspected", f"{finding.check}: {finding.summary}",
+                      subject=labels.get(text, text), block=text,
+                      level="warning" if finding.severity != "note" else "info",
+                      check=finding.check, severity=finding.severity,
+                      **{k: v for k, v in finding.evidence.items()
+                         if isinstance(v, (int, float, str, bool))})
+    attribution = attribute(blocks, index, report, sectionFindings)
+    for item in attribution:
+        log.event("inspected", item["text"], subject=labels.get(item["block"], item["block"]),
+                  block=item["block"], level="warning", check=item["check"],
+                  severity=item["severity"], layer1=len(item["layer1"]))
+    return report, attribution
+
+
+def _chosenPlan(blocks, index, stated, report, sectionFindings, choices, prints, space,
+                inputs, labels, outputDir, log):
+    """The plan the choices make, or a refusal that leaves the diagnosis and a proposal."""
+    from kika.cov.conditioning import ConditioningPlan
+    from kika.sampling import _corrections
+    from kika.sampling.diagnosis import DiagnosisReport, diagnose
+
+    wanted = set(_corrections.worth_diagnosing(report, sectionFindings, index))
+    recommended = report.recommended_plan()
+    if not wanted:
+        return dataclasses.replace(recommended, blocks=prints), None
+    chosen = [(key, stated.get(key, matrix)) for key, matrix in blocks
+              if block_key_text(key) in wanted]
+    with log.timed("inspected", f"diagnosis of {len(chosen)} block(s)",
+                   subject="diagnosis") as info:
+        part = {key: index[key] for key, _matrix in chosen}
+        given = dict(inputs(part))
+        weights = given.pop("sumWeights", None)
+        diagnosis = diagnose(chosen, part, sectionFindings, space=space, **given)
+        told = {d.block for d in diagnosis.diagnoses}
+        extra = tuple(_corrections.undiagnosed(b) for b in report.failing()
+                      if block_key_text(b.key) not in told)
+        diagnosis = DiagnosisReport(diagnosis.diagnoses + extra, diagnosis.not_checked)
+        info["n_defects"] = len(diagnosis.diagnoses)
+
+    decisions = {block_key_text(key): [_corrections.decide(d, choices) for d in diagnosis.of(key)]
+                 for key, _matrix in blocks}
+    pending = [d for each in decisions.values() for d in each if d.pending]
+    steps, notes, made = [], [], {}
+    for key, matrix in blocks:
+        text = block_key_text(key)
+        mine = _corrections.as_proposed(decisions[text])
+        if not mine:
+            steps += [dataclasses.replace(s, chosen_by="default")
+                      for s in recommended.steps_for(key)]
+            continue
+        if any(_corrections.impossible(d.diagnosis) for d in mine):
+            notes.append(f"{text}: no correction; leave its reactions out of the request")
+            continue
+        made[text] = _corrections.compose(
+            key, np.asarray(matrix, dtype=float), np.asarray(stated.get(key, matrix), dtype=float),
+            index[key], logRows(index[key], space)
+            & (_spaceOfBlock(index[key], space) != "absolute"),
+            mine, weights, given.get("resolved_upper"))
+        steps += made[text].steps
+    plan = ConditioningPlan(tuple(steps), tuple(notes) + recommended.notes, prints)
+    _logDecisions(decisions, made, labels, log)
+    if outputDir is not None and diagnosis.diagnoses:
+        folder = Path(outputDir)
+        folder.mkdir(parents=True, exist_ok=True)
+        diagnosis.write(folder / "covariance_diagnosis.json")
+        log.event("written", "the defects of the covariance",
+                  subject="covariance_diagnosis.json")
+    if pending:
+        outOfLog = _logDomainFailures(blocks, index, stated, labels)
+        _logOutOfLog(outOfLog, log)
+        if outputDir is not None:
+            plan.write(folder / "conditioning_plan.json")
+            log.event("written", "the corrections proposed", subject="conditioning_plan.json",
+                      mode="auto", refused=True)
+        raise BrokenCovarianceError(
+            _corrections.refusal(pending, made, labels, outputDir is not None)
+            + (f"\n{_outOfLogAdvice(outOfLog).strip()}" if outOfLog else ""), diagnosis, plan)
+    return plan, diagnosis
+
+
+def _logDecisions(decisions, made, labels, log) -> None:
+    from kika.sampling import _corrections
+
+    for text, each in decisions.items():
+        for d in each:
+            log.event("inspected", f"{d.diagnosis.family}: {d.diagnosis.summary}",
+                      subject=labels.get(text, text), block=text, check="diagnosis",
+                      severity="blocks" if d.pending else "note",
+                      level="warning" if d.pending else "info", code="diagnosis",
+                      family=d.diagnosis.family, confidence=d.diagnosis.confidence,
+                      choice=None if d.pending else d.choice,
+                      chosen_by=None if d.pending else "user" if d.by_user else "default",
+                      hopeless=_corrections.impossible(d.diagnosis))
+        if text in made:
+            block, pending = made[text], any(d.pending for d in each)
+            log.event("inspected",
+                      ("proposed: " if pending else "drawn with: ")
+                      + ", ".join(s.remedy for s in block.steps)
+                      + (f" [{block.impact}]" if block.impact is not None else ""),
+                      subject=labels.get(text, text), block=text, code="correction",
+                      recommended=block.recommended, pending=pending,
+                      impact=block.impact.to_dict() if block.impact is not None else None)
+            by_default = any(d.diagnosis.family == "log_transform" and not d.by_user for d in each)
+            if by_default and not pending and block.impact is not None \
+                    and _corrections.moves(block.impact):
+                log.warning(f"{labels.get(text, text)}: the covariance is valid as stated and "
+                            f"ln(1 + C) is not, so it was projected keeping its variances "
+                            f"[{block.impact}]", subject=labels.get(text, text),
+                            code="log_transform")
 
 
 def _logSectionFindings(findings, log) -> None:
@@ -3348,7 +3468,8 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                      decompositionMethod: str = "svd",
                      samplingMethod: str = "sobol",
                      psdMethod: str = "none",
-                     conditioningPlan=None, mat: Optional[int] = None,
+                     conditioningPlan=None, corrections=None,
+                     mat: Optional[int] = None,
                      nullTol: Optional[float] = None,
                      dryRun: bool = False,
                      writeFactors: bool = True,
@@ -3525,24 +3646,36 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         needs are decided before the draw (*conditioningPlan*) and recorded, so
         that the run can say which projection it used.
     conditioningPlan
-        ``None`` (default): inspect the assembled blocks and apply the
-        pre-flight's recommendation, which repairs definiteness and nothing
-        else (a ``clip`` step for each block whose definiteness is distorted, a
-        ``none`` step for the others); the plan is written to the run directory
-        as ``conditioning_plan.json`` as if a human had handed it in. When the
-        pre-flight refuses a block no repair can make drawable, the run raises
-        ``ValueError`` naming the entries that stop it, and still writes the
-        recommended plan for the other blocks, with the refusal in its notes.
+        ``None`` (default): inspect the assembled blocks and look for the cause of what
+        is wrong with them. A block that only the rounding of the file spoils is projected
+        (``clip``). One that is valid as stated and not after the logarithm is projected
+        keeping its variances (``clip_rescale``), with a warning. The run stops with
+        :class:`~kika.sampling.errors.BrokenCovarianceError` at any other defect that
+        changes the draw, unless *corrections* says what to do about it. The plan applied,
+        or the one proposed if the run stops, is written to the run directory as
+        ``conditioning_plan.json``, and the defects as ``covariance_diagnosis.json``.
         ``False``: touch nothing and draw the blocks as stated; no plan is
         written. A :class:`~kika.cov.conditioning.ConditioningPlan`, a dict of one
         (:meth:`~kika.cov.conditioning.ConditioningPlan.to_dict`) or the path of
         its JSON, such as the ``conditioning_plan.json`` of an earlier run: apply
-        exactly that. A log-space block with a relative covariance of -1 or below is
+        exactly that. A plan written by a run is refused if this run has other bins, other
+        covariances or another *space*, or if it leaves a block without a correction.
+        A log-space block with a relative covariance of -1 or below is
         drawn only if the plan settles it (``bounded_log``, ``zero_rows``,
         ``zero_regions`` or ``mask_inert``) ahead of any projection.
         The mode taken is on ``RunResult.conditioningMode``.
         Anything else raises ``TypeError``, after the covariance blocks are
         assembled.
+    corrections
+        What to do about the defects that stop a run: ``"proposed"`` (the correction for
+        the cause, then a projection if the block still needs one), ``"alternative"`` (the
+        other way out, where there is one, such as removing every cross-reaction term) or
+        ``"stated"`` (no correction: the combinations of bins to which the file gives a
+        negative variance are given none). One of them for every defect, or a dict from a
+        cause (a key of :data:`kika.sampling.diagnosis.FAMILIES`) or a block key to one of
+        them; a block goes before a cause. ``"stated"`` does not exist for a relative
+        covariance of -1 or below, and nothing does for a value that is not finite or a
+        negative variance. Not together with *conditioningPlan*.
     mat
         The material number that the ``endf-tape`` records are stamped with.
         ``None`` takes the MAT of the source tape; a GNDS source has none, so the
@@ -3740,17 +3873,19 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         (both only when files are written); a path is needed and *source*
         is a parsed object (``endf-delta``, the resonance reconstruction,
         ``nWorkers`` above 1 in a run that goes parallel);
-        *covarianceSource* is missing or is another nuclide's; the pre-flight
-        finds blocks that cannot be sampled and no automatic repair applies; a
-        block drawn in log space states a relative covariance of -1 or below,
-        whatever *conditioningPlan* is (unless it masks those rows); a
-        *conditioningPlan* repairs a fission-spectrum band with a remedy other
+        *covarianceSource* is missing or is another nuclide's; a covariance is
+        broken and *corrections* does not say what to do about it
+        (``BrokenCovarianceError``, with the defects and the plan proposed);
+        *corrections* names an unknown cause, block or choice, or comes with a
+        *conditioningPlan*; a block drawn in log space states a relative covariance of
+        -1 or below, and the plan does not settle it; a *conditioningPlan* was made
+        for another covariance or another *space*, or repairs a fission-spectrum band with a remedy other
         than ``"none"`` or ``"clip"``, or its file is not a plan's JSON; an ACE temperature has no extension and
         is not within 1 K of one that has an ACE suffix; or an absolute section
         has no central value under ``onMissing="raise"``.
     TypeError
         If *conditioningPlan* is not ``None``, ``False``, a ``ConditioningPlan``,
-        a dict or a path.
+        a dict or a path, or *corrections* is neither a string nor a dict.
     FileNotFoundError
         If *conditioningPlan* is a path that does not exist.
     RuntimeError
@@ -3809,6 +3944,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
               samplingMethod=samplingMethod, psdMethod=psdMethod,
               dryRun=dryRun, formats=list(formats), nWorkers=nWorkers,
               crossSectionSums=crossSectionSums, sumBlocks=sumBlocks,
+              corrections=_jsonableCorrections(corrections),
               resonanceRegion=resonanceRegion,
               reconstructionTolerance=reconstructionTolerance,
               reconstructionEngine=reconstructionEngine,
@@ -4054,9 +4190,12 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                if wanted in ("log", "mixed")}
     blocks = [(key, toDrawSpace(matrix, index[key], space) if key in logKeys
                else matrix) for key, matrix in blocks]
-    blocks, plan, report, conditioningApplied, conditioningMode, attribution = _condition(
+    (blocks, plan, report, conditioningApplied, conditioningMode, attribution,
+     diagnosis) = _condition(
         blocks, index, conditioningPlan, log, labels, layer1,
-        stated={key: statedBlocks[key] for key in logKeys}, outputDir=outputDir)
+        stated={key: statedBlocks[key] for key in logKeys}, outputDir=outputDir,
+        corrections=corrections, space=space,
+        inputs=lambda part: _diagnosisInputs(endfObj, part, ranges))
 
     with log.timed("drawn", f"drew {nSamples} sample(s) of {len(blocks)} block(s)"):
         samples, drawDiagnostics = _drawEverything(
@@ -4084,7 +4223,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                        conditioningPlan=plan,
                        conditioning=tuple(conditioningApplied),
                        conditioningMode=conditioningMode,
-                       report=report, log=log, dryRun=dryRun,
+                       report=report, diagnosis=diagnosis, log=log, dryRun=dryRun,
                        sectionFindings=layer1, attribution=attribution,
                        request=request, sourceFormat=sourceFormat,
                        aceOptions=ace if "ace" in formats else None,
@@ -4426,6 +4565,9 @@ def _writeRunMetadata(result: RunResult, outputDir: Path, covReport, suiteReport
                      else None),
             "applied": [dict(record) for record in result.conditioning],
             "preflight": result.report.summary() if result.report is not None else None,
+            "defects": [] if result.diagnosis is None else [
+                {"block": d.block, "family": d.family, "confidence": d.confidence,
+                 "summary": d.summary} for d in result.diagnosis.diagnoses],
         },
         "layer1": {
             "counts": _layer1Counts(result.sectionFindings),

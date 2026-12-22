@@ -14,6 +14,7 @@ now computed by the run on the model node.
 from __future__ import annotations
 
 import json
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +25,8 @@ from kika.nuclear_data.model.functions import XYs1d, XYs2d
 from kika.sampling.model_perturbation import perturbFromModel
 from kika.sampling.pfns_moments import (C10_CONSTRAINT, spectrumFunctionals,
                                         statedSpectrumMoments)
+
+perturbFromModel = partial(perturbFromModel, corrections="stated")
 
 DATA = Path(__file__).resolve().parents[2] / "endf" / "tests" / "data"
 

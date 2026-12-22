@@ -20,6 +20,8 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from kika.sampling.diagnosis import FAMILIES
+
 __all__ = ["PerturbationReport", "SCHEMA"]
 
 SCHEMA = "kika-perturbation-report/1"
@@ -67,6 +69,7 @@ TITLES = {
     "covariance_from_another_file": "The covariance comes from another file",
     "mat_from_table": "The MAT number was taken from kika's table",
     "njoy_fallback": "NJOY was replaced by kika",
+    "log_transform": "The log-normal draw does not reproduce every correlation",
     "zero_variance": "A requested quantity has no stated uncertainty",
     "g4ndl_elastic_only": "G4NDL carries the elastic channel only",
 }
@@ -317,7 +320,7 @@ class _Events:
 
 
 def _conditioning_mode(ev) -> Optional[str]:
-    """``"auto"``, ``"explicit"`` or ``"none"``; a run without repairs records it at the pre-flight."""
+    """``"auto"``, ``"chosen"``, ``"explicit"`` or ``"none"``; a run without repairs records it at the pre-flight."""
     for kind in ("conditioned", "inspected"):
         for e in ev.of(kind, subject=False):
             mode = (e["payload"] or {}).get("mode")
@@ -480,6 +483,13 @@ def _drawn_components(ev) -> List[str]:
     return out
 
 
+def _corrections(ev, pending: bool = False) -> List[Dict[str, Any]]:
+    """What was done to each broken block, or with *pending* what is proposed."""
+    return [e for e in ev.of("inspected", subject=True)
+            if (e["payload"] or {}).get("code") == "correction"
+            and bool(e["payload"].get("pending")) == pending]
+
+
 def _repairs(ev) -> List[Dict[str, Any]]:
     return [e for e in ev.of("conditioned", subject=True)
             if (e["payload"] or {}).get("changed")]
@@ -518,7 +528,7 @@ def _checks(ev, options, failed_stage) -> List[Dict[str, str]]:
     if failed_stage == "inspected":
         out.append(("fail", title, _esc_plain((head or {}).get("payload", {}).get("summary")
                                              or "The pre-flight found a block it cannot draw.")
-                    + ". No repair applies, so nothing was drawn."))
+                    + ". Nothing was drawn."))
     elif repairs:
         moved = max((r["payload"].get("stated_diagonal_max_relative_change") or 0.0)
                     for r in repairs)
@@ -573,6 +583,9 @@ _REMEDY = {"clip": "negative eigenvalues clipped to zero",
            "restore_sum_rule": "changes of the normalisation removed"}
 
 
+_CHOSEN_BY = {"user": "Chosen by the user. ", "default": "By default. "}
+
+
 def _esc_plain(text) -> str:
     return "" if text is None else str(text)
 
@@ -624,14 +637,18 @@ def _findings(ev) -> List[Dict[str, Any]]:
         attribution = [e["message"] for e in ev.of("inspected", subject=True)
                        if (e["payload"] or {}).get("layer1") is not None]
         items = []
-        for r in repairs:
+        for r in sorted(repairs, key=lambda r: r["payload"].get("chosen_by") != "user"):
             p = r["payload"]
-            items.append(f"{r['subject']}: {_REMEDY.get(p.get('remedy'), p.get('remedy'))}; "
+            items.append(_CHOSEN_BY.get(p.get("chosen_by"), "")
+                         + f"{r['subject']}: {_REMEDY.get(p.get('remedy'), p.get('remedy'))}; "
                          f"stated variances moved by up to "
                          f"{(p.get('stated_diagonal_max_relative_change') or 0.0):.1%}"
                          + (f" ({_plural(p['n_rows_removed'], 'bin')} no longer perturbed)"
                             if p.get("n_rows_removed") else "") + ". "
-                         f"Why: {p.get('reason', '')}")
+                         f"Why: {p.get('reason', '')}"
+                         + (f" ({FAMILIES[p['family']]})" if p.get("family") in FAMILIES else ""))
+        items += [f"{e['subject']}, in all: {e['message'].split('[', 1)[1].rstrip(']')}"
+                  for e in _corrections(ev) if "[" in e["message"]]
         key = "__repairs__"
         order.insert(0, key)
         groups[key] = {
@@ -641,6 +658,10 @@ def _findings(ev) -> List[Dict[str, Any]]:
                 "The plan passed to the run changes the covariance before the draw, so the "
                 "samples follow the changed covariance."
                 if _conditioning_mode(ev) == "explicit" else
+                "The covariance of these blocks is broken, and the run was told what to do about "
+                "it. What was chosen comes first, then what kika did by default. The samples "
+                "follow the changed covariance, saved as conditioning_plan.json."
+                if _conditioning_mode(ev) == "chosen" else
                 "A block that is not positive semidefinite cannot be drawn as stated. kika applied "
                 "the smallest repair that makes it drawable, so the samples follow the repaired "
                 "covariance. The repair is saved as conditioning_plan.json: edit it and pass it "
@@ -732,6 +753,10 @@ def _drawing(ev, options) -> List[str]:
     if mode == "auto":
         out.append("Repairs to the covariance chosen by the pre-flight: only what makes a block "
                    "drawable, saved as conditioning_plan.json.")
+    elif mode == "chosen":
+        out.append("Repairs to the covariance as chosen for this run ("
+                   + _choices_text(options.get("corrections"))
+                   + "), saved as conditioning_plan.json.")
     elif mode == "explicit":
         out.append("Repairs to the covariance taken from the plan passed to the run.")
     elif mode == "none":
@@ -759,6 +784,12 @@ def _drawing(ev, options) -> List[str]:
                f"{str(options.get('decompositionMethod', '')).upper()} decomposition, seed "
                f"{options.get('seed')}. The same seed gives the same samples.")
     return out
+
+
+def _choices_text(corrections) -> str:
+    if isinstance(corrections, dict):
+        return "; ".join(f"{name}: {choice}" for name, choice in corrections.items())
+    return f"{corrections} for every defect"
 
 
 def _space_key(key) -> str:
@@ -813,12 +844,13 @@ def _files(ev, options, ended) -> List[Dict[str, Any]]:
                             + (f", e.g. {Path(example).name}" if example else ""),
                     "bytes": total})
     what = {"factors.parquet": "every factor of every sample, one table",
-            "conditioning_plan.json": "the repairs applied; edit it and pass it back to change them"}
+            "conditioning_plan.json": "the repairs applied; edit it and pass it back to change them",
+            "covariance_diagnosis.json": "why each block is broken, with the corrections possible"}
     for e in ev.of("written"):
         refused = (e["payload"] or {}).get("refused")
         out.append({"name": e["subject"],
-                    "what": ("the repairs recommended for the blocks that can be repaired, the "
-                             "refusal in its notes; edit it or the request and pass it back")
+                    "what": ("the corrections proposed, to accept or edit; pass it back as "
+                             "conditioningPlan")
                     if refused else what.get(e["subject"], e["message"]),
                     "bytes": (e["payload"] or {}).get("bytes")})
     if options.get("outputDir") and ended:
@@ -879,6 +911,29 @@ _NJOY_FIXES = [
 ]
 
 
+def _choice_fixes(defects, proposals) -> List[Tuple[str, str]]:
+    causes = list(dict.fromkeys(e["payload"]["family"] for e in defects
+                                if not e["payload"].get("hopeless")))
+    if not causes:
+        return []
+    good = all(e["payload"].get("recommended") for e in proposals)
+    out = [("Take the correction proposed" + (" (recommended)" if good else ""),
+            "Pass corrections='proposed', or conditioning_plan.json as conditioningPlan. A dict "
+            "chooses by cause or by block: "
+            + ", ".join(f"'{cause}'" for cause in causes) + "."
+            + ("" if good else " kika does not recommend it for every block: read what it "
+                               "changes first."))]
+    if "cross_terms_in_resolved_range" in causes:
+        out.append(("Take the reactions as independent",
+                    "Pass corrections={'cross_terms_in_resolved_range': 'alternative', ...}: every "
+                    "cross-reaction term is set to zero."))
+    if "below_log_domain" not in causes:
+        out.append(("Draw without correcting",
+                    "Pass corrections='stated'. The combinations of bins to which the file gives a "
+                    "negative variance are given none."))
+    return out
+
+
 _SOURCE_FORMAT = {"endf": "ENDF-6", "gnds": "GNDS"}
 
 
@@ -898,9 +953,9 @@ def _failure(ev, error, failed_stage) -> Dict[str, Any]:
                 "sees there, kika first rebuilds them with NJOY (RECONR), and no NJOY was found.")
         fixes = list(_NJOY_FIXES)
     elif failed_stage == "inspected":
-        short = "the covariance cannot be drawn"
-        lead = ("The pre-flight found a covariance block that cannot be drawn and that no repair "
-                "can make drawable. The block and what is wrong with it are below.")
+        short = "the covariance cannot be drawn as stated"
+        lead = ("The pre-flight found a covariance block that cannot be drawn as the file states "
+                "it. The block and what is wrong with it are below.")
         outOfLog = [e for e in blocking if (e["payload"] or {}).get("code") == "log_domain"]
         explained = {(e["payload"] or {}).get("block") for e in outOfLog}
         blocking = outOfLog + [e for e in blocking if e not in outOfLog and not (
@@ -910,12 +965,19 @@ def _failure(ev, error, failed_stage) -> Dict[str, Any]:
         mfs = sorted({mf for e in outOfLog for mf in (e["payload"] or {}).get("mfs") or ()})
         if outOfLog:
             lead = ("The file states a relative covariance of -1 or below, and a log-normal draw "
-                    "takes ln(1 + C), which has no value there. No repair applies to such an "
-                    "entry; the entries are below.")
+                    "takes ln(1 + C), which has no value there. The entries are below.")
+        defects = [e for e in blocking if (e["payload"] or {}).get("code") == "diagnosis"]
+        if defects:
+            broken = {e["payload"].get("block") for e in defects}
+            blocking = defects + [e for e in outOfLog
+                                  if (e["payload"] or {}).get("block") not in broken]
+        proposals = _corrections(ev, pending=True)
+        blocking += proposals
         if any(e["kind"] == "written" and (e["payload"] or {}).get("refused")
                for e in ev.events):
-            lead += (" The repairs the other blocks would need are saved as "
-                     "conditioning_plan.json.")
+            lead += " The corrections proposed are saved as conditioning_plan.json."
+        if proposals:
+            fixes += _choice_fixes(defects, proposals)
         fixes.append(("Leave those reactions out",
                       (f"Ask for every reaction except {', '.join(f'MT{mt}' for mt in mts)}. "
                        if mts else "Ask for every reaction except the ones in the block named "
