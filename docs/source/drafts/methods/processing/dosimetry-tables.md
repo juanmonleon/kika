@@ -73,9 +73,9 @@ this order:
 From an evaluation stated pointwise (no resonance parameters to reconstruct), the table
 holds every MF 3 cross section and every MF 9 and MF 10 production as the evaluation
 tabulates them, at the evaluation's own temperature, each with its own interpolation
-table. Nothing is reconstructed, linearised or broadened. A processed evaluation gives
-this same table at the temperature its tape is stated at (293.6 K for IRDFF-II), and a
-broadened one above it.
+table. Nothing is reconstructed, linearised or broadened. An evaluation stated at
+$T_0 > 0$ (293.6 K for IRDFF-II) also gives a table at a higher $T$, with each of those
+tables, the stated sums included, broadened on its own.
 
 ## Method
 
@@ -101,7 +101,7 @@ The table is assembled from the processed suite at one temperature.
    $$ (eq-dosimetry-tables-product)
 
    where $\mathcal{B}$ is the free-gas broadening of {doc}`doppler-broadening` and $T_0$ the
-   temperature the evaluation states its tables at (0 K, or 293.6 K for IRDFF-II). The
+   temperature the evaluation states its tables at (0 K in a processed evaluation). The
    yield $y$ is a function of the relative energy, as the cross section is, so
    $y(E)\,\mathcal{B}[\sigma](E)$ differs from {eq}`eq-dosimetry-tables-product` wherever
    $y$ changes within a Doppler width.
@@ -116,8 +116,8 @@ The table is assembled from the processed suite at one temperature.
      with its broadened form, like a reaction.
    - A yield that is constant over the whole range multiplies the reaction's broadened
      table, which is the same function.
-   - At $T = T_0$ nothing is broadened: MF 10 keeps its nodes and laws, and a yield is
-     multiplied to 10⁻³.
+   - From a pointwise evaluation at $T_0$ nothing is broadened: MF 10 keeps its nodes and
+     laws, and a yield is multiplied to 10⁻³.
 5. **Numbers that collide.** A number of {eq}`eq-dosimetry-tables-number` that more than
    one product shares (two products of one MT other than 5 and one LFS, which no
    evaluation known states) is not written, and each such product is named in the omitted
@@ -167,11 +167,23 @@ The table is assembled from the processed suite at one temperature.
   Cu and Zn of IRDFF-II state nothing but MT 5 products.
 - **Colliding numbers are not written.** Should two products still share a number, a
   table that carries both is ambiguous, and kika writes neither.
-- **A pointwise evaluation is broadened from its own temperature.** IRDFF-II states its
-  cross sections at 293.6 K. At that temperature they are written as they stand. Above it
-  they are broadened from 293.6 K: free-gas broadening composes, so this equals broadening
-  the 0 K cross section once. Below it kika refuses, since a cross section cannot be
-  unbroadened.
+- **A pointwise evaluation is broadened from its own temperature, table by table.**
+  IRDFF-II states its cross sections at 293.6 K. At that temperature they are written as
+  they stand. Above it each table is linearised, broadened from 293.6 K with the kernel,
+  the tolerance and the check of a reaction, and thinned. Free-gas broadening composes, so
+  this equals broadening the 0 K cross section once. Below it kika refuses, since a cross
+  section cannot be unbroadened.
+- **A stated sum is broadened as stated.** The processing of a transport evaluation
+  rebuilds each sum from its parts. A dosimetry evaluation gives a few reactions, and its
+  MT 1 is not their sum: rebuilt, it would be another quantity. {py:func}`~kika.endf.process_endf`
+  therefore refuses an evaluation stated at $T_0 > 0$ and names this entry point.
+
+- **A natural element is broadened with its mean mass, and the table says what that is
+  worth.** IRDFF-II gives Li, B, Cd and Gd as elements, with one AWR and no isotopes. The
+  broadening width goes as $1/\sqrt{\mathrm{AWR}}$, so each isotope broadens differently.
+  kika broadens each table again with the mass of the lightest and of the heaviest natural
+  isotope, and gives the largest change at any energy in a warning, and the largest of all
+  tables in the header comment. It is a sensitivity to the mass, not a bound of the error.
 
 ## Limits and failure modes
 
@@ -185,7 +197,9 @@ The table is assembled from the processed suite at one temperature.
 - {py:func}`~kika.endf.dosimetry_ace` raises `ace-failed`:
   - for a tape with resolved or unresolved resonance parameters, which needs the
     processing first;
-  - for a temperature that has no suffix, unless `extension` is given.
+  - for a temperature that has no suffix, unless `extension` is given;
+  - for a temperature below the tape's, or any but 0 K for a tape stated at 0 K, which
+    {py:func}`~kika.endf.process_endf` broadens.
 - The decoder ({py:func}`kika.ace.read_ace`) refuses a table whose locators do not place
   each reaction's data, whose interpolation table does not cover its points, or whose
   energies decrease. A table written by NJOY2016 with an MF 10 reaction of more than one

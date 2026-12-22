@@ -208,12 +208,14 @@ paths = run.write_dosimetry_ace("ace/")          # ace/26056.02y and its xsdir l
 ```
 
 A tape with no resonance parameters (a dosimetry evaluation) is written as it is stated,
-at its own temperature, without processing:
+at its own temperature, without processing. One stated at a temperature, as IRDFF-II is at
+293.6 K, can also be taken to a higher one, each table broadened on its own:
 
 ```python
 from kika.endf import dosimetry_ace
 
-dosimetry_ace("IRDFF-II/Nb093.endf", "ace/", extension=".00y")
+dosimetry_ace("IRDFF-II/Nb093.endf", "ace/")                       # 293.6 K, as stated
+dosimetry_ace("IRDFF-II/Nb093.endf", "ace/", temperature=600.0)
 ```
 
 ## Photo-atomic tables

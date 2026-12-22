@@ -447,21 +447,6 @@ def _assembled(hi, tasks, results):
                         for label, parts in byLabel.items()}, verification), hi
 
 
-def sourceTemperature(suite) -> float:
-    """K: the temperature of the tables that are broadened. The evaluation's own when it has no
-    resonance parameters (IRDFF-II states its tables at 293.6 K), else 0."""
-    from kika.processing.doppler import UnsupportedDopplerError
-    from kika.processing.doppler.suite import hasResonanceParameters
-
-    stated = suite.styles.evaluatedFor(RECON_LABEL).temperature
-    kelvin = 0.0 if stated is None else float(stated.convertedTo("K").value)
-    if kelvin and hasResonanceParameters(suite):
-        raise UnsupportedDopplerError("mixed-source-temperature",
-                                      f"the evaluation states its tables at {kelvin:g} K and has resonance "
-                                      f"parameters, which are at 0 K")
-    return kelvin
-
-
 def _broadened(suite, temperature, thnmax, options):
     """``{reaction label: heated form below thnmax}`` from kika's free-gas broadening, in-process."""
     return _broadenAll(suite, [temperature], thnmax, options, 1)[temperature]
@@ -571,10 +556,10 @@ def dopplerOptions(thinning):
                           max_work_bytes=4_000_000_000)
 
 
-def _broadenReduced(reduced, lo, hi, temperature, options, domain=None, source=0.0):
+def _broadenReduced(reduced, lo, hi, temperature, options, domain=None):
     """``{label: heated form}`` of every leaf of ``reduced`` (from ``_reducedSuite``).
 
-    The source, at ``source`` K, spans ``lo``..``hi``; the heated table covers ``domain``
+    The 0 K source spans ``lo``..``hi``; the heated table covers ``domain``
     (default all of it).
     """
     from kika.processing.doppler import DopplerOptions, SupportPolicy, broaden_suite
@@ -593,7 +578,7 @@ def _broadenReduced(reduced, lo, hi, temperature, options, domain=None, source=0
                      input_accuracy=DopplerInputAccuracy(infinite_dilution=True))
     result = broaden_suite(reduced, None, source_style=RECON_LABEL, label=heatedLabel("tmp"),
                            temperature=float(temperature), support=support,
-                           source_temperature=source, options=opts, output_domain=domain or (lo, hi),
+                           source_temperature=0.0, options=opts, output_domain=domain or (lo, hi),
                            negative_policy="preserve_signed", **extra)
     # The report names reactions "container/label"; the forms go by label.
     ratios = {name.split("/", 1)[-1]: float(v)
@@ -619,14 +604,8 @@ def _broadenAll(suite, temperatures, thnmax, options, workers, progress=None):
     ``progress(index, fraction)`` is called as the chunks of ``temperatures[index]``
     finish (``kika.endf.process_endf`` reports it); the result does not depend on it.
     """
-    from kika.processing.doppler import UnsupportedDopplerError
     from kika.processing.doppler.suite import _mass
 
-    source = sourceTemperature(suite)
-    if min(temperatures) < source:
-        raise UnsupportedDopplerError("below-source-temperature",
-                                      f"the evaluation states its tables at {source:g} K: they cannot be taken "
-                                      f"to {min(temperatures):g} K")
     entries, leaves, lo, hi, tasks = _broadenPlan(suite, thnmax, options)
     # A sum of partials under the absolute floor adds up their errors, so the floor is shared among the leaves.
     options = options or dopplerOptions(None)
@@ -647,8 +626,7 @@ def _broadenAll(suite, temperatures, thnmax, options, workers, progress=None):
                           min(top[id(keys)], (math.sqrt(b) + THERMAL_REACH * h) ** 2))
                 if window == (lo, top[id(keys)]):
                     window = None
-            jobs.append((_reducedSuite(suite, entries, keys, lo, window, sources), lo, hi, t, options, domain,
-                         source))
+            jobs.append((_reducedSuite(suite, entries, keys, lo, window, sources), lo, hi, t, options, domain))
     workers = _poolWorkers(workers, len(jobs))
     n = len(tasks)
     done = [0] * len(temperatures)

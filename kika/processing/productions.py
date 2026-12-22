@@ -26,7 +26,7 @@ from typing import List, Mapping, Optional, Tuple
 
 import numpy as np
 
-__all__ = ["heated_productions", "production_forms", "publish_production_forms"]
+__all__ = ["heated_productions", "heated_table", "largest_change", "production_forms", "publish_production_forms"]
 
 #: eV: where an incident-neutron table starts; below its own first energy a production is zero down to here.
 LOWEST_ENERGY = 1.0e-5
@@ -113,8 +113,7 @@ def heated_productions(suite, temperature: float, cross_sections: Mapping, *, th
     """The cross section of every production of *suite* at *temperature*, in the order of ``suite.productions``.
 
     A production is broadened as the cross section it is: a yield times the
-    cross section of its reaction is multiplied at the temperature the evaluation
-    states, and the product is broadened. ``y(E) sigma(E, T)`` is not the rate
+    cross section of its reaction is multiplied at 0 K, and the product is broadened. ``y(E) sigma(E, T)`` is not the rate
     where both change within a Doppler width.
 
     Parameters
@@ -122,7 +121,7 @@ def heated_productions(suite, temperature: float, cross_sections: Mapping, *, th
     suite : ReactionSuite
         The evaluation, its reactions with their ``recon`` forms.
     temperature : float
-        Kelvin, above the temperature the evaluation states its tables at.
+        Kelvin.
     cross_sections : mapping of int to tuple of numpy.ndarray
         ``{MT: (E, sigma)}`` of the reactions at *temperature*, eV and b.
     thnmax : float, optional
@@ -144,14 +143,14 @@ def heated_productions(suite, temperature: float, cross_sections: Mapping, *, th
         ``DopplerConvergenceError`` when a thinned table drifts from its broadened form.
     """
     from kika.algebra import to_linlin
-    from kika.hdf5.processing import RECON_LABEL, sourceTemperature
+    from kika.hdf5.processing import RECON_LABEL
 
     from .doppler.suite import _mass
     from .tolerances import DOPPLER_SHARE, SOURCE_SHARE, THERMAL_FACTOR, thermalFactor
 
     tolerance = 1.0e-3 if thinning is None else float(thinning)
     ceiling = np.inf if thnmax is None else float(thnmax)
-    context, source = _mass(suite, None), sourceTemperature(suite)
+    context = _mass(suite, None)
     out = []
     for production in suite.productions:
         stated = production_yield(suite, production)
@@ -173,8 +172,59 @@ def heated_productions(suite, temperature: float, cross_sections: Mapping, *, th
                 out.append((np.asarray(hot[0], float), stated[1][0] * np.asarray(hot[1], float)))
                 continue
             table = times_yield(sigma, stated, DOPPLER_SHARE * tolerance / THERMAL_FACTOR)
-        out.append(_broadened(*table, context, source, float(temperature), ceiling, thinning, production.label))
+        out.append(_broadened(*table, context, 0.0, float(temperature), ceiling, thinning, production.label))
     return out
+
+
+def heated_table(table, *, awr: float, source: float, temperature: float, name: str = "table",
+                 tolerance: float = 1.0e-3):
+    """One cross section stated at a temperature, broadened to a higher one on its own.
+
+    Free-gas broadening composes: from *source* to *temperature* it is the kernel of
+    their difference.
+
+    Parameters
+    ----------
+    table : tuple of numpy.ndarray
+        ``(x, y, laws)``: energies in eV, cross section in b, one interpolation law
+        per interval.
+    awr : float
+        Mass of the target in neutron masses.
+    source, temperature : float
+        Kelvin: what the table is stated at, and a higher one.
+    name : str
+        Names the table in an error.
+    tolerance : float
+        Relative tolerance of the result, five times tighter below 0.4999 eV and
+        shared among the stages (:mod:`kika.processing.tolerances`).
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(E, sigma)``, lin-lin, from the first energy of the table to its last.
+
+    Raises
+    ------
+    DopplerInputError, DopplerConvergenceError
+        As :func:`kika.processing.doppler.broaden_curve`, and
+        ``DopplerConvergenceError`` when the thinned table drifts from its broadened form.
+    """
+    from kika.algebra import to_linlin
+
+    from .doppler.core import DopplerContext
+    from .tolerances import SOURCE_SHARE, thermalFactor
+
+    x, y = to_linlin(*table, SOURCE_SHARE * tolerance, scale=thermalFactor)
+    return _broadened(x, y, DopplerContext(awr), source, temperature, np.inf, tolerance, name)
+
+
+def largest_change(table, other) -> float:
+    """The largest relative difference of *other* from *table*, ``(E, sigma)`` lin-lin in eV and b,
+    taking cross sections under 1e-8 b as that."""
+    from kika.algebra import read_pair
+
+    _, (own, its) = read_pair(table, other)
+    return float(np.max(np.abs(its - own) / np.maximum(np.abs(own), 1.0e-8)))
 
 
 def tabulated(form):

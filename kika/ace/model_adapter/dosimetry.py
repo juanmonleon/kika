@@ -21,9 +21,11 @@ What goes in, in this order (the order ACER writes MF 3 then MF 10):
    (:func:`kika.ace.classes.dosimetry.production_mt`, IRDFF-II's numbering):
    MF 10, MF 9 (which ACER ignores) and the MF 6 yields that MF 8 names, each
    broadened to the table's temperature as a cross section
-   (:func:`kika.processing.productions.heated_productions`). At the
-   temperature the evaluation states its tables at, MF 10 keeps its own nodes and
-   interpolation laws, as ACER copies it.
+   (:func:`kika.processing.productions.heated_productions`).
+
+An evaluation stated pointwise (IRDFF-II) has every table as it states it, with its own
+nodes and interpolation laws, or each broadened on its own
+(:func:`pointwiseDosimetryReactions`).
 
 A number the table cannot tell apart (two products of one MT and LFS other
 than MT 5, which no evaluation known states) is not written: whoever reads
@@ -185,9 +187,21 @@ def _productions(suite, tables, omitted) -> List[DosimetryReaction]:
     return out
 
 
-def _asStated(suite, forms):
+def _tableOf(form, broaden, name, factor=1.0):
+    """``number -> DosimetryReaction`` of a stated table: as it is, or broadened."""
+    from kika.processing.productions import tabulated
+
+    if broaden is None:
+        return partial(_ownTable, form=form, factor=factor)
+    x, y, laws = tabulated(form)
+    e, sigma = broaden((x, factor * y, laws), name=name)
+    return partial(DosimetryReaction, energies=e, cross_section=sigma)
+
+
+def _asStated(suite, forms, broaden=None):
     """Each production of a pointwise evaluation: its own table, or its yield times the stated cross section."""
     from kika.processing.productions import constant_over, production_yield, tabulated, times_yield
+    from kika.processing.tolerances import DOPPLER_SHARE, THERMAL_FACTOR
 
     out = []
     for production in suite.productions:
@@ -196,13 +210,17 @@ def _asStated(suite, forms):
         if isinstance(stated, str):
             out.append(stated)
         elif stated is None:
-            out.append(partial(_ownTable, form=next(iter(production.crossSection.forms.values()))))
+            out.append(_tableOf(next(iter(production.crossSection.forms.values())), broaden, production.label))
         elif host is None:
             out.append(f"MT {production.ENDF_MT} has no cross section")
         elif constant_over(stated, (host.domainMin, host.domainMax)):
-            out.append(partial(_ownTable, form=host, factor=float(stated[1][0])))
-        else:
+            out.append(_tableOf(host, broaden, production.label, float(stated[1][0])))
+        elif broaden is None:
             x, y = times_yield(tabulated(host), stated, PRODUCT_RTOL)
+            out.append(partial(DosimetryReaction, energies=x, cross_section=y))
+        else:
+            x, y = times_yield(tabulated(host), stated, PRODUCT_RTOL * DOPPLER_SHARE / THERMAL_FACTOR)
+            x, y = broaden((x, y, np.full(len(x) - 1, 2)), name=production.label)
             out.append(partial(DosimetryReaction, energies=x, cross_section=y))
     return out
 
@@ -273,7 +291,7 @@ def dosimetryReactions(suite, crossSections, productions, heating: Optional[dict
     return _finished(reactions, omitted), omitted
 
 
-def pointwiseDosimetryReactions(suite) -> Tuple[List[DosimetryReaction], List[str]]:
+def pointwiseDosimetryReactions(suite, broaden=None) -> Tuple[List[DosimetryReaction], List[str]]:
     """``(reactions, omitted)`` of an evaluation stated pointwise (no resonance parameters).
 
     Every MF 3 cross section (sums included) and every MF 9/10 production as
@@ -289,6 +307,10 @@ def pointwiseDosimetryReactions(suite) -> Tuple[List[DosimetryReaction], List[st
         An evaluation whose cross sections are tabulated (``reactions`` and
         ``sums``). Each reaction uses its ``eval`` form, or its first form when it
         has no such label.
+    broaden : callable, optional
+        ``broaden((x, y, laws), name=...) -> (E, sigma)``, which takes each table to
+        the temperature of the dosimetry table on its own, sums included
+        (:func:`kika.processing.productions.heated_table`). Default: as stated.
 
     Returns
     -------
@@ -313,7 +335,7 @@ def pointwiseDosimetryReactions(suite) -> Tuple[List[DosimetryReaction], List[st
                 omitted.append(f"{reaction.label}: no tabulated cross section")
                 continue
             forms[mt] = form
-            rows[int(mt)] = _ownTable(int(mt), form)
+            rows[int(mt)] = _tableOf(form, broaden, f"MT{mt}")(int(mt))
     reactions = [rows[mt] for mt in sorted(rows)]
-    reactions += _productions(suite, _asStated(suite, forms), omitted)
+    reactions += _productions(suite, _asStated(suite, forms, broaden), omitted)
     return _finished(reactions, omitted), omitted

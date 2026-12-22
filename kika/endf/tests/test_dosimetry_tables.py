@@ -7,7 +7,8 @@
 * ``dosimetry_ace``: a tape without resonance parameters is written as it is
   stated (MF 10 with its own laws), an MF 9 production is the multiplicity
   times the cross section to the processing tolerance, and a tape with
-  resonance parameters is refused.
+  resonance parameters is refused. A tape stated at a temperature is taken to a
+  higher one, each table broadened on its own.
 * With IRDFF-II beside the library tapes (``dosimetry/irdff2`` next to
   ``$KIKA_NUCLEAR_DATA``, as ``gnds/`` is for the GNDS oracle): Mg, Al-27
   and Ti come out as the IAEA's ACE library writes them, MT 5 products numbered
@@ -155,22 +156,27 @@ def _lfs(suite, production):
 
 @pytest.fixture(scope="module")
 def stated(tmp_path_factory):
-    """The activation tape without resonances, its tables stated at 293.6 K, and its run at 293.6 and 600 K."""
+    """The activation tape without resonances, its tables stated at 293.6 K."""
     lines = ACTIVATION.read_bytes().split(b"\n")
     lines[1] = lines[1][:22] + b"%11d" % 0 + lines[1][33:]
     lines[4] = b" 2.936000+2" + lines[4][11:]
     path = tmp_path_factory.mktemp("stated") / "co59.endf"
     path.write_bytes(b"\n".join(lines))
-    return path, process_endf(path, ProcessingPlan(temperatures=(293.6, 600.0), heating=False, urr=False, workers=1))
+    return path
 
 
-def test_a_run_at_the_tapes_own_temperature_writes_the_table_as_stated(stated, tmp_path):
-    path, run = stated
-    processed = read_ace(str(run.write_dosimetry_ace(tmp_path / "run", temperatures=293.6)[0]))
-    direct = read_ace(str(dosimetry_ace(path, tmp_path / "tape")))
-    assert [r.mt for r in processed.reactions] == [r.mt for r in direct.reactions]
-    for a, b in zip(processed.reactions, direct.reactions):
-        assert np.array_equal(a.energies, b.energies) and np.array_equal(a.cross_section, b.cross_section)
+def test_at_the_tapes_own_temperature_the_table_is_as_stated(stated, tmp_path):
+    default = dosimetry_ace(stated, tmp_path / "default")
+    asked = dosimetry_ace(stated, tmp_path / "asked", temperature=293.6)
+    assert default.name == asked.name == "27059.02y"
+    assert default.read_bytes()[100:] == asked.read_bytes()[100:]
+
+
+def test_a_run_of_a_tape_stated_at_a_temperature_is_refused(stated):
+    run = process_endf(stated, ProcessingPlan(temperatures=(600.0,), heating=False, urr=False, workers=1))
+    assert run.stage("broaden").status == "rejected"
+    assert "states its tables at 293.6 K" in run.stage("broaden").summary
+    assert "dosimetry_ace(path, directory, temperature=...)" in run.stage("broaden").summary
 
 
 def _freeGas(energy, sigma, breaks, awr, kelvin):
@@ -185,16 +191,28 @@ def _freeGas(energy, sigma, breaks, awr, kelvin):
     return np.sum(half[:, None] * nodes[1] * kernel * w * w * sigma(w * w / a)) / (np.sqrt(np.pi) * u * u)
 
 
-def test_above_the_tapes_temperature_a_production_is_broadened_as_a_cross_section(stated, tmp_path):
+def test_above_the_tapes_temperature_each_table_is_broadened_on_its_own(stated, tmp_path):
     from kika.endf.model_adapter import decodeReactionSuite
     from kika.endf.read_endf import read_endf
     from kika.processing.productions import production_yield, tabulated
 
-    path, run = stated
-    table = read_ace(str(run.write_dosimetry_ace(tmp_path, temperatures=600.0)[0]))
-    suite, _ = decodeReactionSuite(read_endf(str(path)))
-    host = {mt: (*xs, algebra.LINLIN) for mt, xs in run.cross_sections().items()}
-    seen = {"MF9": 0, "MF10": 0}
+    written = dosimetry_ace(stated, tmp_path, temperature=600.0)
+    table = read_ace(str(written))
+    assert written.suffix == ".06y" and table.header.temperature == pytest.approx(600.0 * 8.617333262e-11, rel=1e-4)
+    suite, _ = decodeReactionSuite(read_endf(str(stated)))
+    host = {r.ENDF_MT: tabulated(next(iter(r.crossSection.forms.values())))
+            for name in ("reactions", "sums") for r in getattr(suite, name) if r.crossSection.forms}
+
+    def compare(r, cold, breaks):
+        q = 0.5 * (r.energies[1:] + r.energies[:-1])[:: max(1, len(r.energies) // 25)]
+        q = q[(q > 1.001 * r.energies[0]) & (q < 0.99 * r.energies[-1])]
+        want = np.array([_freeGas(e, cold, breaks, suite.provenance.awr, 600.0 - 293.6) for e in q])
+        np.testing.assert_allclose(np.interp(q, r.energies, r.cross_section), want, rtol=1e-3, atol=1e-11)
+        return len(q)
+
+    assert set(host) <= set(table.mt_numbers)
+    seen = {"MF3": sum(compare(table.reaction(mt), partial(algebra.evaluate, *own), own[0])
+                       for mt, own in host.items()), "MF9": 0, "MF10": 0}
     for production in suite.productions:
         mt, own = production.ENDF_MT, production_yield(suite, production)
         if own is None:
@@ -204,19 +222,33 @@ def test_above_the_tapes_temperature_a_production_is_broadened_as_a_cross_sectio
             cold = lambda e, s=host[mt], y=own: algebra.evaluate(*s, e) * algebra.evaluate(*y, e)  # noqa: E731
             breaks = np.union1d(host[mt][0], own[0])
         r = table.reaction(production_mt(mt, _lfs(suite, production), zaFromPid(production.outputChannel.products[0].pid)))
-        q = 0.5 * (r.energies[1:] + r.energies[:-1])[:: max(1, len(r.energies) // 25)]
-        q = q[(q > 1.001 * r.energies[0]) & (q < 0.99 * r.energies[-1])]
-        want = np.array([_freeGas(e, cold, breaks, run.reconstruction.suite.provenance.awr, 600.0 - 293.6) for e in q])
-        np.testing.assert_allclose(np.interp(q, r.energies, r.cross_section), want, rtol=1e-3, atol=1e-11)
-        seen["MF10" if own[0] is breaks else "MF9"] += len(q)
+        seen["MF10" if own[0] is breaks else "MF9"] += compare(r, cold, breaks)
     assert min(seen.values()) > 20
 
 
-def test_a_temperature_below_the_tapes_is_refused(stated):
-    path, _ = stated
-    run = process_endf(path, ProcessingPlan(temperatures=(200.0,), heating=False, urr=False, workers=1))
-    assert run.stage("broaden").status == "rejected"
-    assert "at 293.6 K: they cannot be taken to 200 K" in run.stage("broaden").summary
+def test_a_natural_element_says_what_its_mean_mass_is_worth(stated, tmp_path):
+    lines = stated.read_bytes().split(b"\n")
+    natural = tmp_path / "cd.endf"
+    natural.write_bytes(b"\n".join(b" 4.800000+4 1.114600+2" + line[22:] if line[:11] == lines[1][:11] else line
+                                   for line in lines))
+    with pytest.warns(UserWarning, match=r"natural element.*MT102 \d\.\de.\d\d.*not a bound"):
+        path = dosimetry_ace(natural, tmp_path, temperature=600.0)
+    assert "natural element; mass of one isotope: up to" in read_ace(str(path)).header.comment
+
+
+def test_the_front_door_writes_one_table_per_temperature(stated, tmp_path):
+    import kika
+
+    run = kika.process(stated, kind="dosimetry", temperatures=[293.6, 600.0])
+    assert run.kind == "dosimetry"
+    assert [p.name for p in run.write(tmp_path)] == ["27059.02y", "27059.06y"]
+
+
+def test_a_temperature_the_stated_tables_cannot_be_taken_to_is_refused(stated, tmp_path):
+    with pytest.raises(ProcessingOutputError, match="at 293.6 K: they cannot be taken to 200 K"):
+        dosimetry_ace(stated, tmp_path, temperature=200.0)
+    with pytest.raises(ProcessingOutputError, match="at 0 K; its dosimetry table at 600 K: process_endf"):
+        dosimetry_ace(ACTIVATION, tmp_path, temperature=600.0)
 
 
 def test_a_pointwise_tape_takes_its_temperature_suffix(tmp_path):

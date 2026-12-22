@@ -54,6 +54,7 @@ import copy
 import time
 import traceback
 from dataclasses import asdict, dataclass, field
+from functools import partial
 from numbers import Real
 from pathlib import Path
 from typing import Callable
@@ -563,8 +564,7 @@ class EndfProcessing:
         Parameters
         ----------
         temperature : float, optional
-            Temperature in K. ``None`` or 0 is the 0 K reconstruction (the
-            evaluation's own tables when it states them at a temperature). Another
+            Temperature in K. ``None`` or 0 is the 0 K reconstruction. Another
             value must match a broadened temperature of the run to a relative
             1e-9.
 
@@ -1220,9 +1220,7 @@ class EndfProcessing:
         """Write one dosimetry ACE table (``.NNy``) per broadened temperature into ``directory``.
 
         Reaction cross sections only, each on its own grid, for reaction-rate
-        tallies (:mod:`kika.ace.model_adapter.dosimetry` says which). At the
-        temperature an evaluation states its own tables at (IRDFF-II, 293.6 K)
-        the table is the one of :func:`dosimetry_ace`. Otherwise: every
+        tallies (:mod:`kika.ace.model_adapter.dosimetry` says which): every
         cross section with an MT as this run processed it at that temperature
         (MT 1 and the sums included), MT 301 and MT 444 when the heating stage
         ran, the gas production MT 203-207, and the MF 9 and MF 10 production
@@ -1259,11 +1257,11 @@ class EndfProcessing:
         from kika import __version__
         from kika._utils import ace_temperature_suffix
         from kika.ace.encoders.dosimetry import encode_dosimetry
-        from kika.ace.model_adapter.dosimetry import dosimetryReactions, pointwiseDosimetryReactions
+        from kika.ace.model_adapter.dosimetry import dosimetryReactions
         from kika.ace.writers.write_ace import write_ace_checked
         from kika.ace.xsdir import XsdirEntryExists, add_xsdir_entry, xsdir_line_for
         from kika.hdf5.names import K_BOLTZMANN
-        from kika.hdf5.processing import metastableIndex, sourceTemperature
+        from kika.hdf5.processing import metastableIndex
         from kika.processing.productions import heated_productions
 
         t0 = time.perf_counter()
@@ -1302,17 +1300,12 @@ class EndfProcessing:
                        or getattr(work.provenance, "awr", None))
             directory.mkdir(parents=True, exist_ok=True)
             heating = self.heating or {}
-            stated = sourceTemperature(work)
             for i, T in enumerate(temps):
                 try:
-                    if T == stated:
-                        # Nothing was processed: the table is the evaluation's, as dosimetry_ace writes it.
-                        reactions, dropped = pointwiseDosimetryReactions(work)
-                    else:
-                        tables = self.cross_sections(T)
-                        reactions, dropped = dosimetryReactions(
-                            work, tables, heated_productions(work, T, tables, thnmax=self.plan.thnmax,
-                                                             thinning=self.plan.thinning), heating.get(T))
+                    tables = self.cross_sections(T)
+                    reactions, dropped = dosimetryReactions(
+                        work, tables, heated_productions(work, T, tables, thnmax=self.plan.thnmax,
+                                                         thinning=self.plan.thinning), heating.get(T))
                     suffix = extension or ace_temperature_suffix(T) + "y"
                     comment = " ".join(x for x in (work.target, work.evaluation,
                                                    f"dosimetry (kika {__version__})") if x)
@@ -1956,12 +1949,19 @@ def _broaden(rec, plan, report):
     the suite with its 0 K forms and ``raw`` the broadened forms
     (``{T: (forms, ceiling)}``), both ``None`` on a rejection."""
     from kika.hdf5 import processing as hp
+    from kika.processing.doppler import UnsupportedDopplerError
     temps = plan.temperatures
     t0 = time.perf_counter()
     for T in temps:
         report(f"broaden:{T:g}", None)
     thnmax = None
     try:
+        stated = rec.evaluation.get("temperature_K") or 0.0
+        if stated:
+            raise UnsupportedDopplerError(
+                "mixed-source-temperature",
+                f"the evaluation states its tables at {stated:g} K; its dosimetry table at that temperature or a "
+                f"higher one: kika.endf.dosimetry_ace(path, directory, temperature=...)")
         work, label = _working_suite(rec)
         if hp.RECON_LABEL != label:
             raise RuntimeError(f"the reconstruction label {label!r} is not the broadening's {hp.RECON_LABEL!r}")
@@ -2171,8 +2171,8 @@ def _negative_samples(tables, samples):
     return out
 
 
-def dosimetry_ace(path, directory, *, extension: str | None = None, xsdir: bool = True,
-                  replace: bool = False) -> Path:
+def dosimetry_ace(path, directory, *, temperature: float | None = None, extension: str | None = None,
+                  xsdir: bool = True, replace: bool = False) -> Path:
     """Write the dosimetry ACE table (``.NNy``) of an evaluation stated pointwise.
 
     For a tape with no resonance parameters to reconstruct (a dosimetry
@@ -2180,10 +2180,17 @@ def dosimetry_ace(path, directory, *, extension: str | None = None, xsdir: bool 
     section and every MF 9/10 production as the tape tabulates it, with its own
     interpolation laws, at the tape's own temperature, which is what ACER
     copies (:func:`kika.ace.model_adapter.dosimetry.pointwiseDosimetryReactions`).
+    At a higher *temperature* each of those tables, the stated sums included, is
+    broadened on its own from the tape's
+    (:func:`kika.processing.productions.heated_table`): a dosimetry tape states a
+    few reactions, and a sum of them is not its total. The tables of a natural
+    element (A = 0) are broadened with the tape's mean mass, since the tape does
+    not give its isotopes. A warning and the header comment then say how much the
+    mass of its lightest or heaviest natural isotope would change them.
     A tape with resonance parameters is processed first:
     ``process_endf(path, ProcessingPlan(temperatures=...)).write_dosimetry_ace(...)``.
 
-    The suffix is the tape temperature's (``.02y`` at 293.6 K, ``.01y`` at 0 K); a
+    The suffix is the temperature's (``.02y`` at 293.6 K, ``.01y`` at 0 K); a
     temperature with none needs ``extension``. The table is read back and compared
     word for word before it replaces a file of the same name.
 
@@ -2193,9 +2200,11 @@ def dosimetry_ace(path, directory, *, extension: str | None = None, xsdir: bool 
         An ENDF-6 tape, with no resonance parameters or with ``LRP = 2``.
     directory
         Output folder, created if missing.
+    temperature
+        Kelvin, the tape's or higher. Default: the tape's. A tape stated at 0 K
+        is taken to another by :func:`process_endf`.
     extension
-        Suffix of the table, in place of the one derived from the tape's
-        temperature.
+        Suffix of the table, in place of the one derived from the temperature.
     xsdir
         Add the line of the table to ``directory/xsdir``, created if missing.
         The table file is written first.
@@ -2212,7 +2221,8 @@ def dosimetry_ace(path, directory, *, extension: str | None = None, xsdir: bool 
     ------
     ProcessingOutputError
         ``ace-failed`` for a tape with resonance parameters and ``LRP`` other
-        than 2, a temperature with no suffix and no *extension*, or a failure
+        than 2, a *temperature* below the tape's or, for a tape at 0 K, above
+        it, a temperature with no suffix and no *extension*, or a failure
         after MF1 and MF2 are read; ``ace-table-exists`` when the xsdir names
         the table and *replace* is false (the table file has then been
         written, and only the xsdir is unchanged).
@@ -2220,9 +2230,21 @@ def dosimetry_ace(path, directory, *, extension: str | None = None, xsdir: bool 
         If the tape is missing. A tape whose MF1 and MF2 cannot be read raises
         the reader's own exception, not ``ProcessingOutputError``.
     """
+    import warnings
+
+    out, _, notes = _pointwise_dosimetry(path, directory, temperature=temperature, extension=extension,
+                                         xsdir=xsdir, replace=replace)
+    for note in notes:
+        warnings.warn(note, stacklevel=2)
+    return out
+
+
+def _pointwise_dosimetry(path, directory, *, temperature=None, extension=None, xsdir=True, replace=False):
+    """``(path, omitted, notes)``: :func:`dosimetry_ace` with what the table leaves out and what to know of it."""
     import datetime
 
     from kika import __version__
+    from kika._constants import ATOMIC_MASS, NATURAL_ABUNDANCE, NEUTRON_MASS_AMU
     from kika._utils import ace_temperature_suffix
     from kika.ace.encoders.dosimetry import encode_dosimetry
     from kika.ace.model_adapter.dosimetry import pointwiseDosimetryReactions
@@ -2232,6 +2254,7 @@ def dosimetry_ace(path, directory, *, extension: str | None = None, xsdir: bool 
     from kika.endf.read_endf import read_endf
     from kika.hdf5.names import K_BOLTZMANN
     from kika.hdf5.processing import metastableIndex
+    from kika.processing.productions import heated_table, largest_change
 
     path, directory = Path(path), Path(directory)
     info = inspect_endf_processing(path)
@@ -2240,7 +2263,14 @@ def dosimetry_ace(path, directory, *, extension: str | None = None, xsdir: bool 
             "ace-failed", f"{path.name} has resonance parameters; its dosimetry table needs them "
                           "reconstructed and broadened: process_endf(...).write_dosimetry_ace(...)")
     evaluation = info["evaluation"]
-    T = float(evaluation.get("temperature_K") or 0.0)
+    stated = float(evaluation.get("temperature_K") or 0.0)
+    T = stated if temperature is None or abs(temperature - stated) <= 1e-9 * stated else float(temperature)
+    if T < stated:
+        raise ProcessingOutputError("ace-failed", f"{path.name} states its tables at {stated:g} K: they cannot be "
+                                                  f"taken to {T:g} K")
+    if T > stated == 0.0:
+        raise ProcessingOutputError("ace-failed", f"{path.name} states its tables at 0 K; its dosimetry table at "
+                                                  f"{T:g} K: process_endf(...).write_dosimetry_ace(...)")
     try:
         suffix = extension or ace_temperature_suffix(T) + "y"
     except ValueError as error:
@@ -2250,10 +2280,29 @@ def dosimetry_ace(path, directory, *, extension: str | None = None, xsdir: bool 
         target = suite.PoPs[suite.target] if suite.target in suite.PoPs else None
         za = 1000 * int(target.Z) + int(target.A)
         meta = metastableIndex(suite)
-        reactions, omitted = pointwiseDosimetryReactions(suite)
+        awr = float(evaluation["awr"])
+        isotopes = sorted(NATURAL_ABUNDANCE.get(za, ())) if za % 1000 == 0 else []
+        changes, notes = {}, []
+
+        def broadened(table, name):
+            out = heated_table(table, awr=awr, source=stated, temperature=T, name=name)
+            if len(isotopes) > 1:
+                changes[name] = max(largest_change(out, heated_table(
+                    table, awr=ATOMIC_MASS[isotope] / NEUTRON_MASS_AMU, source=stated, temperature=T, name=name))
+                    for isotope in (isotopes[0], isotopes[-1]))
+            return out
+
+        reactions, omitted = pointwiseDosimetryReactions(suite, None if T == stated else broadened)
         comment = " ".join(x for x in (suite.target, suite.evaluation, f"dosimetry (kika {__version__})") if x)
+        if changes:
+            notes.append(
+                f"{path.name}: {suite.target} is a natural element, broadened with its mean mass. The mass of its "
+                f"lightest or heaviest natural isotope changes a table at some energy by up to: "
+                + ", ".join(f"{name} {change:.1e}" for name, change in changes.items())
+                + ". This is a sensitivity, not a bound of the error")
+            comment = f"{suite.target} natural element; mass of one isotope: up to {max(changes.values()):.1e}. " + comment
         ace = encode_dosimetry(reactions, zaid=za + (300 + 100 * meta if meta else 0), extension=suffix, za=za,
-                               awr=float(evaluation["awr"]), temperature_mev=T * K_BOLTZMANN / 1.0e6,
+                               awr=awr, temperature_mev=T * K_BOLTZMANN / 1.0e6,
                                comment=comment, date=datetime.date.today().strftime("%m/%d/%y"),
                                matid=evaluation.get("mat"))
         directory.mkdir(parents=True, exist_ok=True)
@@ -2269,7 +2318,7 @@ def dosimetry_ace(path, directory, *, extension: str | None = None, xsdir: bool 
             add_xsdir_entry(directory / "xsdir", xsdir_line_for(ace, name), replace=replace)
         except XsdirEntryExists as error:
             raise ProcessingOutputError("ace-table-exists", str(error)) from error
-    return out
+    return out, omitted, notes
 
 
 def photonuclear_table(path, *, extension: str | None = None):

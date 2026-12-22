@@ -74,7 +74,8 @@ def process(source, *, kind: Optional[str] = None, temperatures: Optional[Sequen
         ``"dosimetry"``, to override the route the header says. ``"dosimetry"``
         is never inferred: a dosimetry tape looks like any neutron tape.
     temperatures
-        Kelvin. Neutron and dosimetry: default 293.6 K. Thermal: default every
+        Kelvin. Neutron: default 293.6 K. Dosimetry: default the tape's own, each
+        table as stated; above it, each broadened on its own. Thermal: default every
         temperature the evaluation tabulates. A photonuclear table is at 0 K and
         refuses it; a photo-atomic one does not use it.
     heating
@@ -111,8 +112,8 @@ def process(source, *, kind: Optional[str] = None, temperatures: Optional[Sequen
     -------
     ~kika._process.Processing
         The run, with its ``kind`` (the route taken) and ``source``. With
-        ``kind="dosimetry"`` on a tape that has resonance parameters (``LRP=1``)
-        the run is a neutron one: its ``kind`` is ``"neutron"`` and its
+        ``kind="dosimetry"`` on a tape that has resonance parameters (``LRP=1``),
+        or that is at 0 K when *temperatures* is given, the run is a neutron one: its ``kind`` is ``"neutron"`` and its
         ``formats`` start with ``dosimetry``. Its
         ``stages`` list one record per stage with a ``status`` (``"done"``,
         ``"skipped"`` or ``"rejected"``, with a message). On the thermal,
@@ -211,7 +212,7 @@ def _route(path, kind):
 
 
 def endf_header(path, *, materials: bool = True) -> dict:
-    """``{mat, za, awr, lrp, nsub, materials}`` from an ENDF-6 tape's MF1/451, reading only
+    """``{mat, za, awr, lrp, nsub, temperature, materials}`` from an ENDF-6 tape's MF1/451, reading only
     its first lines; ``materials`` (the count, one MF1/451 per MAT) reads the rest."""
     out, mats = {}, set()
     with open(path, "r", encoding="ascii", errors="replace") as handle:
@@ -219,13 +220,14 @@ def endf_header(path, *, materials: bool = True) -> dict:
         for line in handle:
             if len(line) >= 75 and line[70:72].strip() == "1" and line[72:75].strip() == "451":
                 lines.append(line)
-                if len(lines) == 3:
+                if len(lines) == 4:
                     break
-        if len(lines) < 3:
+        if len(lines) < 4:
             raise ProcessingRouteError(f"{Path(path).name} has no MF1/451 header to say what it is")
-        head, _, third = lines
+        head, _, third, fourth = lines
         out.update(mat=int(head[66:70]), za=_endf_float(head[0:11]), awr=_endf_float(head[11:22]),
-                   lrp=int(head[22:33]), nsub=int(third[44:55]))
+                   lrp=int(head[22:33]), nsub=int(third[44:55]),
+                   temperature=_endf_float(fourth[0:11]))
         mats.add(out["mat"])
         for line in (handle if materials else ()):
             if len(line) >= 75 and line[72:75].strip() == "451" and line[70:72].strip() == "1":
@@ -579,8 +581,9 @@ class TableProcessing(Processing):
                 "ace-failed", f"{type(error).__name__}: {error}")
             self._written("ace", t0, [], directory, error=failure)
             raise failure from error
-        self._written("ace", t0, [path], directory, omitted=self._omitted())
-        return [path]
+        paths = path if isinstance(path, list) else [path]
+        self._written("ace", t0, paths, directory, omitted=self._omitted())
+        return paths
 
     def _omitted(self):
         return []
@@ -720,23 +723,31 @@ class DosimetryProcessing(TableProcessing):
     def __init__(self, source, temperatures):
         super().__init__(source, "dosimetry")
         self.temperatures = temperatures
+        self.left_out = []
 
     def _write_table(self, directory, replace):
-        from kika.endf import dosimetry_ace
-        return dosimetry_ace(self.source, directory, replace=replace)
+        from kika.endf.process import _pointwise_dosimetry
+        written = [_pointwise_dosimetry(self.source, directory, temperature=T, replace=replace)
+                   for T in self.temperatures or (None,)]
+        self.left_out = list(dict.fromkeys(line for _, omitted, _ in written for line in omitted))
+        self.notes = [f"{path.name}: {note}" for path, _, notes in written for note in notes]
+        return [path for path, _, _ in written]
+
+    def _omitted(self):
+        return self.left_out
 
     def _report_parts(self):
-        return dict(title="Dosimetry", what=self.source.name, choices=[
+        return dict(title="Dosimetry", what=self.source.name, notes=list(self.notes), choices=[
             dict(topic="Cross sections", choice="As the tape tabulates them, each with its own interpolation, at "
-                                                "the tape's temperature.",
-                 why="A dosimetry evaluation is stated pointwise; ACER copies it the same way.")],
+                                                "the tape's temperature. Above it, each table is broadened on its own.",
+                 why="A dosimetry evaluation is stated pointwise and its reactions do not add up to its total.")],
             steps=[f"Read {self.source.name}: a pointwise evaluation, no resonances to reconstruct."])
 
 
 def _dosimetry(path, header, temperatures, workers, progress):
-    if header.get("lrp") == 1:
-        # Resonance parameters: process it as a neutron tape; its .y tables come
-        # from write(..., "dosimetry").
+    if header.get("lrp") == 1 or (temperatures and not header.get("temperature")):
+        # Resonance parameters, or 0 K tables to broaden: process it as a neutron
+        # tape; its .y tables come from write(..., "dosimetry").
         run = _neutron(path, header, temperatures, None, workers, progress, None)
         run.formats = ("dosimetry",) + tuple(f for f in run.formats if f != "dosimetry")
         return run

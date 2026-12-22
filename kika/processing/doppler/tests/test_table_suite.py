@@ -204,10 +204,6 @@ def test_reconstruction_source_requires_temperature_assertion():
     r=broaden_suite(s,temperature=0.,source_style='recon',support=support(),source_temperature=0.)
     assert r.report['temperature_source']==0.
     s.styles['eval'].temperature=PhysicalQuantity(293.6,'K')
-    with pytest.raises(DopplerInputError,match='disagree'):
-        broaden_suite(s,temperature=600.,source_style='recon',support=support(),source_temperature=0.)
-    assert broaden_suite(s,temperature=600.,source_style='recon',support=support()).report['temperature_source']==293.6
-    s.resonances=Resonances(unresolved=UnresolvedRegion(.1,4.))
     with pytest.raises(UnsupportedDopplerError,match='background'):
         broaden_suite(s,temperature=600.,source_style='recon',support=support(),source_temperature=0.)
 
