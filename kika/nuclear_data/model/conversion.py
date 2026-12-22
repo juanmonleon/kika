@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 __all__ = ["ConversionReport"]
 
@@ -48,6 +48,10 @@ class ConversionReport:
         unsupported node declared with ``unaffectedScopes``, naming the consumers
         for which that entry is irrelevant. ``kind`` is ``"losses"``,
         ``"approximations"`` or ``"unsupported"``.
+    tableChecks : dict
+        ``{kind: (tables, distance)}``: how many finished tables of a tabulation were
+        read again and the largest distance from the evaluation, per kind of distance
+        (:class:`kika.processing.tabulation.check.TableChecks`).
     """
 
     warnings: List[str] = field(default_factory=list)
@@ -55,6 +59,7 @@ class ConversionReport:
     approximations: List[str] = field(default_factory=list)
     unsupported: List[str] = field(default_factory=list)
     scopeExclusions: List[dict] = field(default_factory=list)
+    tableChecks: Dict[str, Tuple[int, float]] = field(default_factory=dict)
 
     def warn(self, message: str) -> None:
         """Record a warning (something odd, nothing lost).
@@ -93,6 +98,21 @@ class ConversionReport:
         self.approximations.append(message)
         self._exclude('approximations', message, unaffectedScopes)
 
+    def tablesChecked(self, kind: str, count: int, distance: float) -> None:
+        """Count finished tables that were read again and passed.
+
+        Parameters
+        ----------
+        kind
+            Kind of distance, a key of :attr:`tableChecks`.
+        count
+            How many tables.
+        distance
+            The largest distance among them.
+        """
+        before, largest = self.tableChecks.get(kind, (0, 0.0))
+        self.tableChecks[kind] = before + count, max(largest, distance)
+
     def _exclude(self, kind: str, message: str, scopes) -> None:
         if scopes:
             self.scopeExclusions.append(dict(kind=kind, message=message, scopes=list(scopes)))
@@ -126,6 +146,8 @@ class ConversionReport:
         self.approximations.extend(other.approximations)
         self.unsupported.extend(other.unsupported)
         self.scopeExclusions.extend(other.scopeExclusions)
+        for kind, (count, distance) in other.tableChecks.items():
+            self.tablesChecked(kind, count, distance)
 
     def isCleanFor(self, scope: str) -> bool:
         """Whether every issue is absent or explicitly irrelevant to ``scope``.

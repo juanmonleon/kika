@@ -398,6 +398,35 @@ angular distribution is replaced by its positive part, cut at the zeros of the s
 (above). In the other tables the nodes where the density is negative are set to zero. The
 table is renormalised in both cases. With `negative="raise"` the table is refused.
 
+### A second look at the finished tables
+
+The refinement stops when its own probes pass. Before a table is handed over it is read again, as a
+transport code reads it, and compared with the evaluation at the fractions 0.146, 0.382, 0.618 and
+0.854 of every interval, which no probe uses:
+
+- **Cosine tables of a Legendre series**, in MF 4 and at every outgoing energy of a correlated
+  distribution: the density against the positive part of the series, normalised, within
+  $r_\text{tol}$ (of the density, or of $5\times10^{-9}$ where it is smaller). In a correlated
+  distribution that is lin-lin in $E'$, the series is the average over the energies the node serves,
+  integrated again from the evaluation.
+- **Correlated distributions**: the joint cumulative at nine cosines, the last one $\mu=1$, where it
+  is the cumulative of the spectrum, within $r_\text{tol}/2$. This holds for the lin-lin series,
+  for `angularEnergy`, for a Kalbach-Mann histogram whose slope comes from the systematics, and for an energy in
+  the laboratory with a cosine in the centre of mass.
+- **Madland-Nix spectra**: the density at the tables within $r_\text{tol}$ and the cumulative between
+  them within $r_\text{tol}/2$.
+- **A logarithmic law between incident energies** (INT=3): the cumulative between the tables,
+  within $r_\text{tol}/2$.
+
+A correlated table of an evaluation that is negative somewhere is allowed, on top of its limit,
+the negative part it leaves out. That part is in the report.
+
+A table over its limit raises `TableCheckError` and no file is written. The processing report gives, for each kind, how many tables were
+read and the largest distance seen. That distance is what was found at those positions. It does
+not bound the error between them.
+
+The other tables are the evaluation's own points and are not compared.
+
 ## Conventions and choices
 
 - **A spectrum is refined relative to its value and to its peak.** The absolute term of
@@ -531,6 +560,8 @@ table is renormalised in both cases. With `negative="raise"` the table is refuse
   distribution included), when a density integrates to zero or a series has no positive part, with `negative="raise"` and a
   negative density, when a primary photon has no mass ratio, and for an unknown `negative`
   policy.
+- `TableCheckError` (a `ValueError`) when a finished table, read again, is farther from the
+  evaluation than its tolerance.
 - `TypeError` for a form with no tabulation (an angular distribution that is not
   `XYs2d`, `regions2d` or isotropic; an energy form outside the list above; a
   distribution kind outside the table above).
@@ -671,6 +702,13 @@ The columns are the largest distance between the cumulatives of the continuum, p
 files the probability of a line is within $5\times10^{-13}$ and its energy within $1.9\times10^{-6}$ (the
 figures the tape gives a primary line with).
 
+In `test_check.py`, the second look passes sound tables and refuses a cosine table without three of
+its points, two tables exchanged, the cosines of another outgoing energy, a spectrum tilted by 1 %, a
+wrong Kalbach slope and a missing incident energy. Over 57 evaluations of
+ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (2026-12-23) it read 266 447 cosine tables, 8743 joint tables
+and 120 intervals of incident energy with INT=3. None was over its limit, and the largest distances were 0.90, 0.91 and
+0.92 of it.
+
 Every table in these tests is checked to start at 0, end at 1, be monotone and have a
 non-negative density. The OpenMC writer's contract checker rejects a file whose
 cumulative does not end at 1
@@ -714,6 +752,7 @@ the reason: no file is written without it.
 - `kika.processing.tabulation.correlated`: Kalbach-Mann, `energyAngular`, `angularEnergy`.
 - `kika.processing.tabulation.distribution`: the dispatch on the evaluated form, the
   level kinematics.
+- `kika.processing.tabulation.check`: the second look at the finished tables.
 - `kika.processing.tabulation.two_body`: the primary photon, the residual of a capture and
   the mirrored cosine.
 - `kika.hdf5.processing` (step 4 of {py:func}`kika.hdf5.processing.processSuite`) calls the

@@ -138,6 +138,13 @@ CHECKS = (
                  "particles its reactions do not emit, or misses some they do. The files carry the sum, "
                  "as NJOY's do; a gas-production tally there differs from the evaluation's own total "
                  "where shown."}),
+    Check("tables", "Tables of the emitted particles against the evaluation",
+          "Every finished table of cosines and outgoing energies that approximates the evaluation is read "
+          "again as a transport code reads it, at four positions of every interval that its construction "
+          "did not use, and compared with the evaluation. The largest distance seen is given for each kind "
+          "of table; it is not a bound between those positions.",
+          {PASS: "Every table is within its tolerance where it was read.",
+           FAIL: "A table is outside its tolerance; the file is refused."}),
     Check("output", "File written and read back",
           "Every file is written to a temporary place, read back and compared with what was meant to "
           "be written, and only then moved over the destination.",
@@ -228,6 +235,23 @@ def _gas_check(writes):
     return _check("gas", status, result, items if status != PASS else (), stage="write")
 
 
+_TABLES = {"cosine": ("cosine tables of a Legendre series", "of the density"),
+           "spectrum": ("Madland-Nix spectra", "of the density"),
+           "joint": ("joint tables of energy and cosine", "of the probability"),
+           "incident": ("intervals between incident energies", "of the probability")}
+
+
+def _tables_check(writes):
+    """The second look at the finished tables, from the HDF5 or ACE write stage; ``None`` when none was made."""
+    found = next((w["details"]["tables"] for w in writes
+                  if w.get("status") == "done" and (w.get("details") or {}).get("tables")), None)
+    if not found:
+        return None
+    items = [f"{count} {_TABLES[kind][0]}: the largest distance is {100 * distance:.2g} % {_TABLES[kind][1]}"
+             for kind, (count, distance) in sorted(found.items())]
+    return _check("tables", PASS, "; ".join(items) + ".", stage="write")
+
+
 def _finish(stages, writes, pendf_notes=()):
     """Add the "Files written" stage and gather the checks and the verdict. *pendf_notes*: the
     0 K material's findings from the reconstruction's PENDF check."""
@@ -237,6 +261,9 @@ def _finish(stages, writes, pendf_notes=()):
     gas = _gas_check(writes)
     if gas is not None:
         write_checks.append(gas)
+    tables = _tables_check(writes)
+    if tables is not None:
+        write_checks.append(tables)
     stages.append(dict(id="write", title=STAGE_TITLES["write"],
                        status="done" if outputs else "not requested",
                        state=("done" if all(o["written"] for o in outputs) else "rejected") if outputs

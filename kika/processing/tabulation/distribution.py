@@ -30,6 +30,7 @@ from typing import Optional, Sequence
 from .angular import tabulateAngular
 from .correlated import (tabulateAngularEnergy, tabulateEnergyAngular, tabulateKalbachMann,
                          tabulatePhotonKalbachMann)
+from .check import TableChecks, checkTables, checkTwoFrames
 from .energy import tabulateEnergy
 from .photon_lines import PhotonLines
 from .incident import checkedLaws
@@ -134,8 +135,8 @@ class TabulationContext:
     options : TabulationOptions
         Default ``TabulationOptions()``.
     report
-        Object with an ``approximated(str)`` method that receives a line when
-        negative densities were clipped; None records nothing.
+        A ``ConversionReport``: gets a line when negative densities were clipped, and
+        the count of the finished tables read again; None records nothing.
     projectile : {"n", "photon"}
         ``"photon"`` makes a Kalbach-Mann product follow ENDF-6 Eq. 6.5 and 6.6.
     awp : float or None
@@ -189,13 +190,25 @@ def _sayNegative(context, negative, what="angular distribution"):
                       f"(up to {part:.1e}, at {energy:.4g} eV); its positive part is written, normalised")
 
 
+def _check(form, made, context, negative=(), look=checkTables, **words):
+    checks = TableChecks()
+    look(form, made, checks, context.options, what=f"MT{context.mt} {context.pid}",
+         **words or dict(negative=negative, discrete=context.discrete, zaEmitted=context.zaEmitted,
+                         zaTarget=context.zaTarget))
+    if context.report is not None:
+        for kind, (count, distance) in checks.found.items():
+            context.report.tablesChecked(kind, count, distance)
+
+
 def _uncorrelated(angular, energy, frame, context):
     m = _m()
     tabAngular, negative = tabulateAngular(angular, context.options)
+    _check(angular, tabAngular, context)
     _sayNegative(context, negative)
     tabEnergy, clippedE = tabulateEnergy(energy, context.options, awr=context.awr,
                                          lines=context.lines, cartesian=context.pid in ("n", "photon"),
                                          what=f"MT{context.mt} {context.pid}")
+    _check(energy, tabEnergy, context)
     if context.bindingEnergy and isinstance(energy, m.PrimaryGamma):
         tabEnergy.energy = lessRecoil(energy.value, context.awr)
     if clippedE:
@@ -211,6 +224,7 @@ def _twoFrames(form, context):
         raise ValueError("a cosine in the centre of mass with an energy in the laboratory is supported for an "
                          "isotropic cosine and a parametrised energy law")
     tabulated, share = tabulateTwoFrames(form.energy, context.awr, context.options)
+    _check(form.energy, tabulated, context, look=checkTwoFrames, awr=context.awr)
     _say(context, f"MT{context.mt} {context.pid}: the evaluation gives the cosine in the centre of mass and the "
                   f"energy in the laboratory; written in the laboratory, without the cosines that cannot occur "
                   f"(at most {share:.1e} of the emission)")
@@ -221,7 +235,9 @@ def _recoil(context):
     """The light residual of a two-body reaction, from the other body's distribution."""
     m = _m()
     pid, form = context.partner
-    angular, _ = tabulateAngular(mirrored(form.angular), context.options)
+    stated = mirrored(form.angular)
+    angular, _ = tabulateAngular(stated, context.options)
+    _check(stated, angular, context)
     if isinstance(angular, m.Isotropic2d):
         angular, _ = tabulateAngular(_isotropicXYs2d(), context.options)
     if pid == "photon":
@@ -261,6 +277,9 @@ def tabulateDistribution(form, context: TabulationContext):
     ------
     TypeError
         If *form* is of a type with no tabulation.
+    TableCheckError
+        If a finished table, read again, is farther from the evaluation than its
+        tolerance (:mod:`.check`).
     """
     m = _m()
     options = context.options
@@ -269,6 +288,7 @@ def tabulateDistribution(form, context: TabulationContext):
             known = context.partner is not None and context.pid in LIGHT_PARTICLE_AWP and context.Q is not None
             return _recoil(context) if known else None
         tabAngular, negative = tabulateAngular(form.angular, options)
+        _check(form.angular, tabAngular, context)
         _sayNegative(context, negative)
         if context.mt == 2:
             if isinstance(tabAngular, m.Isotropic2d):
@@ -320,6 +340,8 @@ def tabulateDistribution(form, context: TabulationContext):
             tabulated, negative = tabulateEnergyAngular(form, options, discrete=context.discrete)
         else:
             tabulated, negative = tabulateAngularEnergy(form, options)
+        if context.projectile != "photon":
+            _check(form, tabulated, context, negative)
         _sayNegative(context, negative, "distribution in energy and cosine")
         return tabulated
     if isinstance(form, (m.Unspecified, m.Branching3d)):

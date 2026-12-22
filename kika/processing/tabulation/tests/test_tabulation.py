@@ -69,13 +69,12 @@ def test_a_negative_legendre_series_gives_its_positive_part_between_its_zeros(co
 
 
 def test_the_report_says_how_negative_an_angular_distribution_is():
-    from types import SimpleNamespace
-
-    said = []
+    report = m.ConversionReport()
     angular = m.XYs2d(function1ds=[m.Legendre(coefficients=c, outerDomainValue=e) for c, e in
                                    (([1.0, 0.0, 0.48], 1e6), ([1.0, 0.1], 2e6), ([1.0, 0.0, 0.4001], 3e6))])
-    context = TabulationContext(awr=55.0, zaTarget=26056, mt=2, report=SimpleNamespace(approximated=said.append))
+    context = TabulationContext(awr=55.0, zaTarget=26056, mt=2, report=report)
     tabulateDistribution(m.AngularTwoBody(angular=angular), context)
+    said = report.approximations
     assert len(said) == 1
     assert "at 2 incident energies, at 1 by more than 0.001" in said[0] and "at 1e+06 eV" in said[0]
 

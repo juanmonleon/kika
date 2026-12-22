@@ -61,6 +61,9 @@
 
 ### Added
 
+- The angle and energy tables of the emitted particles are read again once finished and compared with
+  the evaluation. The processing report gives the largest difference, and a table outside its
+  tolerance stops the processing.
 - `kika.algebra.integration_weights`, to integrate many tables given on one grid.
 - `dosimetry_ace(..., temperature=)` takes a dosimetry evaluation stated at a temperature, such as
   IRDFF-II (293.6 K), to a higher one.

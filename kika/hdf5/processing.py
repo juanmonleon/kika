@@ -1771,8 +1771,8 @@ def _tabulationKey(form, context):
 
 
 def _tabulationJob(job):
-    """``(tabulated, messages, error)`` of one product's tabulation, in a worker process:
-    the messages are what it says to the report, replayed where the table is taken."""
+    """``(tabulated, report, error)`` of one product's tabulation, in a worker process:
+    what the report says is replayed where the table is taken."""
     import dataclasses
 
     from kika.processing.tabulation import tabulateDistribution
@@ -1781,9 +1781,9 @@ def _tabulationJob(job):
     report = _m().ConversionReport()
     context = dataclasses.replace(context, report=report)
     try:
-        return tabulateDistribution(form, context), list(report.approximations), None
+        return tabulateDistribution(form, context), report, None
     except (TypeError, ValueError) as exc:
-        return None, list(report.approximations), exc
+        return None, report, exc
 
 
 def _tabulate(form, context):
@@ -1796,10 +1796,9 @@ def _tabulate(form, context):
     if store is not None:
         entry = store.pop(_tabulationKey(form, context), None)
         if entry is not None and entry[0] is form:
-            tabulated, messages, error = entry[1].result()
+            tabulated, said, error = entry[1].result()
             if context.report is not None:
-                for message in messages:
-                    context.report.approximated(message)
+                context.report.extend(said)
             if error is not None:
                 raise error
             return tabulated

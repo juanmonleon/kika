@@ -1061,7 +1061,7 @@ class EndfProcessing:
             if not temps or not self._broadened:
                 raise ProcessingOutputError(
                     "hdf5-needs-temperature", PROCESSING_REJECTION_CATEGORIES["hdf5-needs-temperature"])
-            processed, _, omit = self._processed_suite(progress, category="hdf5-failed")
+            processed, tabulated, omit = self._processed_suite(progress, category="hdf5-failed")
             omitted += self._tapeOnly.get("the HDF5 library", [])
             if "urr" in omit:
                 omitted.append("URR probability tables (the URR stage did not produce them)")
@@ -1081,7 +1081,7 @@ class EndfProcessing:
                    + ("; with URR probability tables" if self._urr else "")
                    + ("; omitted: " + "; ".join(omitted) if omitted else ""))
         self._written("hdf5", t0, path, summary=summary, temperatures=temps, omitted=omitted,
-                      gas=list(getattr(processed, "gasReplaced", None) or []))
+                      gas=list(getattr(processed, "gasReplaced", None) or []), tables=dict(tabulated.tableChecks))
         return path
 
     def write_ace(self, directory, *, temperatures=None, extension: str | None = None,
@@ -1211,7 +1211,8 @@ class EndfProcessing:
                    + ("; omitted: " + "; ".join(omitted) if omitted else ""))
         self._written("ace", t0, directory, summary=summary, temperatures=temps,
                       files=[str(p) for p in written], omitted=omitted,
-                      gas=list(getattr(processed, "gasReplaced", None) or []))
+                      gas=list(getattr(processed, "gasReplaced", None) or []),
+                      tables=dict(processing_report.tableChecks))
         return written
 
     def write_dosimetry_ace(self, directory, *, temperatures=None, extension: str | None = None,
