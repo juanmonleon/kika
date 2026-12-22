@@ -26,9 +26,11 @@ deposited locally) and MT444 (damage energy):
 - **damage**: the Lindhard–Robinson partition of each recoil (``df``) with
   the threshold displacement energy of the element, integrated the way HEATR does for each
   path: two-body kinematics over the angular distribution (``disbar``), one
-  isotropic emission over the prompt spectrum for fission (``tabdam``), the photon
-  recoils for capture (``gheat``), particle emission up to the Coulomb barrier
-  for absorption (``capdam``).
+  isotropic emission over the prompt spectrum for fission (``tabdam``), particle emission
+  up to the Coulomb barrier for absorption (``capdam``).
+- **capture**: one recoil with the momenta of the neutron and of its photons added as
+  vectors (:mod:`kika.processing.heating_capture`), where HEATR's ``gheat`` gives every
+  photon a recoil of its own.
 - **one-particle recoil**: the residual of an MF6 section that lists its light
   particles (p, d, t, ³He, α) and not the residual, or states it only as a
   two-body recoil (LAW=4), recoils with the momentum of the heaviest of them,
@@ -79,6 +81,7 @@ from typing import Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 
+from .heating_capture import MovingRecoil, PhotonSpectrum, cascadeDamage
 from .kinematics import Boost, NEUTRON_REST_ENERGY, kineticOf, threshold as _openingEnergy
 
 __all__ = ["HeatingResult", "heatingOf", "displacementEnergy", "lindhard", "NEUTRON_REST_ENERGY",
@@ -2313,41 +2316,72 @@ def _analyticEmissionDamageJoint(spectrum, grid, A, Z, ed, models):
     raise ValueError("analytic emission damage interpolation did not converge")
 
 
-def _captureDamage(photons, grid, A, Z, ed, Q):
-    """Capture damage: the compound's motion and each photon's kick as independent primaries.
-
-    Without photons, one photon of all the energy available kicks the moving compound.
-    """
-    boost = Boost(grid, A)
-    rest = boost.masses - Q
-    if not photons:
-        kick = boost.twoBody(Q, 0.0)[1]
-        return lindhard(kineticOf(boost.P ** 2 + kick * kick, rest), Z, A + 1.0, Z, A, ed)
-    total = lindhard(kineticOf(boost.P ** 2, rest), Z, A + 1.0, Z, A, ed)
-    for product, form in photons:
-        y = _yield(product, grid)
-        total = total + y * _photonRecoilDamage(form, grid, A, Z, ed, float(np.max(rest)))
-    return total
+def _yieldNodes(product) -> np.ndarray:
+    """The energies at which the product's multiplicity is given."""
+    multiplicity = getattr(product, "multiplicity", None)
+    function = None if multiplicity is None else multiplicity.forms.get(MONTE_CARLO) or multiplicity.form
+    parts = getattr(function, "function1ds", None) or getattr(function, "regions", None) or [function]
+    nodes = [np.asarray(part.xs, dtype=float) for part in parts if getattr(part, "xs", None) is not None]
+    return np.concatenate(nodes) if nodes else np.zeros(0)
 
 
-def _photonRecoilDamage(form, grid, A, Z, ed, rest):
+def _photonSpectra(form, grid, rate) -> list:
+    """The :class:`PhotonSpectrum` parts of one photon product's distribution, ``rate`` its multiplicity."""
     from kika.nuclear_data import model as m
 
     if isinstance(form, m.DistributionMixture):
-        out = np.zeros(len(grid))
-        for term in form.weighted:
-            weight = (np.asarray(term.weight.evaluate(grid), dtype=float)
-                      if term.weight is not None else 1.0)
-            out = out + weight * _photonRecoilDamage(term.functional, grid, A, Z, ed, rest)
-        return out
-    energy = form.energy
-    if isinstance(energy, m.DiscretePhotonEnergy):
-        eg = np.asarray(energy.outgoingEnergy(grid), dtype=float)
-        return lindhard(kineticOf(eg * eg, rest), Z, A + 1.0, Z, A, ed)
-    energies, tables, flat = _tables(energy)
-    values = [_expect(t, lambda e: lindhard(kineticOf(e * e, rest), Z, A + 1.0, Z, A, ed))
-              for t in tables]
-    return _onGrid(energies, values, grid, flat)
+        return [part for term in form.weighted for part in _photonSpectra(
+            term.functional, grid, rate if term.weight is None
+            else rate * np.asarray(term.weight.evaluate(grid), dtype=float))]
+    if isinstance(form.energy, m.DiscretePhotonEnergy):
+        return [PhotonSpectrum(rate, None, np.asarray(form.energy.outgoingEnergy(grid), dtype=float))]
+    energies, tables, flat = _tables(form.energy)
+    return [PhotonSpectrum(rate, energies, [_ruleOf(table, 2) for table in tables], flat)]
+
+
+def _captureDamage(photons, grid, A, Z, ed, Q, *, single=None, lit=None):
+    """Capture damage: one recoil with the neutron's momentum and those of the photons, added as vectors.
+
+    ``single`` is the energy of the one photon of a two-body capture. Without photons, and where ``lit`` says the
+    evaluation gives none, one photon takes all the energy available.
+    """
+    boost = Boost(grid, A)
+    rest = float(np.max(boost.masses - Q))
+    whole = boost.twoBody(Q, 0.0)[1]
+    if not photons:
+        lit = np.zeros(len(grid), dtype=bool)
+    key = _jointKey("capture", grid, tuple(id(form) for _, form in photons), A, Z, ed, rest, single is not None)
+    kept = _jointRecall(key)
+    if kept is not None:
+        return kept
+    models, partition = _jointModels(), (Z, A + 1.0, Z, A)
+    active = _DISPLACEMENTS.get()
+    counted = [active] if active is not None else list(models)
+    thresholds = [_thresholdOf(float(e), *map(float, partition)) for e in
+                  ([ed] if ed else []) + [e for model in counted for e in (model.ed, 2.5 * model.ed)]]
+    spectra = [part for product, form in photons for part in _photonSpectra(form, grid, _yield(product, grid))]
+    highest = [np.max(whole)] + [np.max(part.rules) if part.energies is None else max(np.max(x) for x, _ in part.rules)
+                                 for part in spectra]
+    number = 1.0 if single is not None else np.ceil(np.max(sum((part.rate for part in spectra), np.ones(1))))
+    recoil = MovingRecoil((lambda T: lindhard(T, *partition, ed)) if active is not None
+                          else (lambda T: _jointValues(T, partition, ed, models)),
+                          rest, number * max(highest) + float(np.max(boost.P)), thresholds)
+    if single is not None:
+        values = _yield(photons[0][0], grid) * recoil(boost.P, single)
+    elif lit is not None and not np.any(lit):
+        values = recoil(boost.P, whole)
+    else:
+        nodes = np.concatenate([_yieldNodes(product) for product, _ in photons]
+                               + [part.energies for part in spectra if part.energies is not None])
+        relative = _relTol(1e-4) * np.ones(1) if active is not None else np.r_[1e-4, np.full(2, DISPLACEMENT_RTOL)]
+        scales = [_damageScale(ed)] if active is not None else (
+            [_damageScale(ed)] + [0.8 / (2.0 * model.ed) for model in models] + [1.0] * (2 - len(models)))
+        values = cascadeDamage(grid, boost.P, spectra, recoil, nodes, absolute=0.05 * np.array(scales), relative=relative)
+        if lit is not None:
+            values = np.where(lit, values, recoil(boost.P, whole))
+    if models:
+        _jointKeep(key, models, values.T)
+    return values[0]
 
 
 def _absorptionDamage(mt, grid, A, Z, ed, Q):
@@ -3312,7 +3346,7 @@ def _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed, Q=0.0):
 # ----------------------------------------------------------------------
 
 def _twoBodyCapture(photons, evaluation, boost, A, Q):
-    """Compound recoil plus the kick of the one photon of a two-body capture.
+    """Heat of the compound recoil plus the kick of the one photon of a two-body capture, and that photon's energy.
 
     This is the explicitly declared two-body capture photon (MF6 LAW2),
     not the MF12/13 gamma-cascade approximation. The line binding energy
@@ -3351,7 +3385,7 @@ def _twoBodyCapture(photons, evaluation, boost, A, Q):
     if not np.isfinite(binding) or binding <= 0:
         raise ValueError("two-body capture binding energy must be positive and finite")
     line = binding + A / (A + 1) * grid
-    return _yield(product, grid) * kineticOf(boost.P ** 2 + line * line, boost.masses - Q)
+    return _yield(product, grid) * kineticOf(boost.P ** 2 + line * line, boost.masses - Q), line
 
 
 def _statedInMF6(evaluation, mt) -> bool:
@@ -3960,7 +3994,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                              "its deposit is left at zero, as NJOY HEATR leaves it")
             # ``deposit`` is with the photons in, as everywhere else.
             deposit = (heavy[0] if heavy is not None else np.zeros(len(grid))) + gammas
-        twoBodyCapture = None
+        twoBodyCapture = line = None
         carried = deposit - gammas
         captureCompound = mt == 102 and _mf12Capture(evaluation, mt)
         captureDomain = _mf12CaptureDomain(photons,grid) if captureCompound else None
@@ -3973,7 +4007,8 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                          "in independent directions")
             twoBodyCapture = _twoBodyCapture(photons, evaluation, boost, A, Qbal)
             if twoBodyCapture is not None:
-                carried = twoBodyCapture
+                carried, line = twoBodyCapture
+                twoBodyCapture = carried
                 notes.append("MT102: explicit two-body primary photon; compound recoil plus its kick")
         if mt == 102:
             defect[mt] = grid + Qbal - gammas - carried
@@ -4004,22 +4039,13 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         heats[mt] = carried
         # damage: MT444 now, and again under each displacement model below
         def reactionDamage(mt=mt, Q=Q, Qkin=Qkin, neutrons=neutrons, photons=photons,
-                           twoBodyCapture=twoBodyCapture, carried=carried, heavy=heavy,
-                           captureCompound=captureCompound, captureDomain=captureDomain,
+                           line=line, heavy=heavy, captureDomain=captureDomain,
                            reaction=reaction):
             if mt == 2 or (51 <= mt <= 90 and neutrons):
                 return _twoBodyDamage(neutrons[0][1], grid, A, Q, Z, ed, elastic=(mt == 2)) if neutrons \
                     else np.zeros(len(grid))
             if mt == 102:
-                if photons and twoBodyCapture is not None:
-                    y = _yield(photons[0][0], grid)
-                    recoil = np.divide(carried, y, out=np.zeros_like(carried), where=y > 0)
-                    return y * lindhard(recoil, Z, A + 1, Z, A, ed)
-                d = _captureDamage(photons, grid, A, Z, ed, _qAt(Qkin, grid))
-                if captureCompound and photons:
-                    fallback=_captureDamage([],grid,A,Z,ed,_qAt(Qkin,grid))
-                    d=d+np.where(captureDomain,0.,fallback)
-                return d
+                return _captureDamage(photons, grid, A, Z, ed, _qAt(Qkin, grid), single=line, lit=captureDomain)
             if heavy is not None:
                 if _DISPLACEMENTS.get() is None:
                     return heavy[1]

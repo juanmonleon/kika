@@ -35,6 +35,9 @@
 - Heating: the photons that an evaluation states on a sum (MT3, MT4) no longer lower the heat of
   reactions whose products are all stated. The PENDF left out those on a sum without a cross section of its
   own: the MT301 of ENDF/B-VIII.1 Nb-93 falls by up to a factor of 30 between 1 and 10 MeV.
+- Damage of a capture (MT444, NRT and arc-dpa): each capture is one recoil, with the momenta of the neutron and of
+  its photons added as vectors, where every photon had a recoil of its own. In ENDF/B-VIII.1 the thermal
+  damage energy rises by 23 % in Au-197 and 49 % in Nb-93, and falls by 1 to 3 % in C-12, F-19 and Na-23.
 - Heating of the 94 evaluations of the three libraries that have fission and no MF1/MT458: every file
   carries the damage (MT444) and none carries MT301 or MT901, whose fission part is not known. The PENDF
   had neither, and the ACE and HDF5 files had an MT301 without the fission.

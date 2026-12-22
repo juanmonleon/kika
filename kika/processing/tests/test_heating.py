@@ -25,6 +25,14 @@ def _captureRecoil(E, A, Q, kicks):
     return square / (np.sqrt(mass ** 2 + square) + mass)
 
 
+def _kicked(E, A, Q, kick, Z, ed, points=20000):
+    """Damage of the compound with a kick at an isotropic angle to its motion: the midpoint rule in the cosine."""
+    mu, m1 = -1 + (np.arange(points) + 0.5) * 2 / points, H.NEUTRON_REST_ENERGY
+    P, mass = np.sqrt(E * (E + 2 * m1)), (A + 1) * m1 - Q
+    square = P * P + kick * kick + 2 * P * kick * mu
+    return float(np.mean(H.lindhard(square / (np.sqrt(mass ** 2 + square) + mass), Z, A + 1, Z, A, ed)))
+
+
 def _exactRecoil(E, A, mass, rest, e, mu, cm):
     """Four-momentum balance of a residual of rest energy ``rest`` left by a particle ``(mass, e, mu)``."""
     m = H.NEUTRON_REST_ENERGY
@@ -205,7 +213,8 @@ def test_two_body_capture_includes_compound_recoil_and_photon_kick(monkeypatch, 
     recoil = _captureRecoil(grid, A, 2224648., (binding+A/(A+1)*grid)**2)
     np.testing.assert_allclose(result.kerma, recoil, rtol=1e-13)
     assert np.allclose(result.kermaLocal-result.kerma, binding+A/(A+1)*grid)
-    assert np.allclose(result.damage, H.lindhard(recoil, 1, A+1, 1, A, 25.))
+    np.testing.assert_allclose(result.damage, [_kicked(E, A, 2224648., binding+A/(A+1)*E, 1, 0.0)
+                                               for E in grid], rtol=1e-6)
 
 
 def test_light_particle_masses_are_the_ones_ace_and_endf_state():
@@ -273,30 +282,62 @@ def test_mf12_capture_uses_the_compound_recoil_and_the_primary_kick_at_each_ener
     expected=_captureRecoil(E,A,binding,(binding+A*E/(A+1))**2)
     np.testing.assert_allclose(result.kerma,expected,rtol=1e-13)
     np.testing.assert_allclose(result.kinematicUpper[102],expected,rtol=1e-13)
-    # The damage carries the compound recoil too, as one more independent primary.
-    rest=(A+1)*H.NEUTRON_REST_ENERGY-binding
-    kick=H.lindhard(np.sqrt(rest**2+(binding+A*E/(A+1))**2)-rest,14,A+1,14,A,25.)
-    np.testing.assert_allclose(result.damage,kick+H.lindhard(_captureRecoil(E,A,binding,0.),14,A+1,14,A,25.),rtol=1e-7)
-    assert result.damage[0]==pytest.approx(float(kick[0]),rel=1e-7)
+    # One recoil: the kick at an isotropic angle to the compound's motion.
+    np.testing.assert_allclose(result.damage,[_kicked(e,A,binding,binding+A*e/(A+1),14,H.displacementEnergy(14)) for e in E],rtol=1e-6)
 
 
-def test_capture_damage_adds_the_compound_recoil_as_one_more_primary():
-    # Two photon lines: gheat's sum, plus the compound's recoil; with that below ed, exactly gheat.
-    A,Z=55.,26;ed=H.displacementEnergy(Z);tm=H.NEUTRON_REST_ENERGY*(A+1)
-    lines=[m.Uncorrelated(energy=m.DiscretePhotonEnergy(primaryFlag=0,energy=e,atomicWeightRatio=A),productFrame=m.Frame.lab) for e in (7.6e6,1e6)]
-    photons=[(object(),f) for f in lines]
-    import kika.processing.heating as HH
-    grid=np.array([.0253,1e3,1e5,1e6])
-    original=HH._yield
-    try:
-        HH._yield=lambda p,E:np.ones(len(E))
-        got=H._captureDamage(photons,grid,A,Z,ed,0.)
-    finally:
-        HH._yield=original
-    gheat=sum(H.lindhard(np.full(len(grid),e*e/(2*tm)),Z,A+1,Z,A,ed) for e in (7.6e6,1e6))
-    np.testing.assert_allclose(got,gheat+H.lindhard(_captureRecoil(grid,A,0.,0.),Z,A+1,Z,A,ed),rtol=1e-8)
-    np.testing.assert_allclose(got[:2],gheat[:2],rtol=1e-8)
-    assert got[3]>20*gheat[3]
+def _photonLines(energies, A):
+    return [(object(), m.Uncorrelated(energy=m.DiscretePhotonEnergy(primaryFlag=0, energy=e, atomicWeightRatio=A),
+                                      productFrame=m.Frame.lab)) for e in energies]
+
+
+def test_capture_damage_is_one_recoil_with_the_vector_sum_of_its_photons(monkeypatch):
+    # Two photons of one energy e: the squared momentum of their sum is uniform on [0, 4e²].
+    A, Z, e = 55., 26, 3e6
+    ed = H.displacementEnergy(Z)
+    monkeypatch.setattr(H, "_yield", lambda p, E: np.full(len(E), 2.0))
+    grid = np.array([.0253, 1e3, 1e5, 1e6])
+    got = H._captureDamage(_photonLines([e], A), grid, A, Z, ed, 0.)
+    kicks = 2 * e * np.sqrt((np.arange(2000) + 0.5) / 2000)
+    np.testing.assert_allclose(got, [np.mean([_kicked(E, A, 0., k, Z, ed, 200) for k in kicks]) for E in grid], rtol=3e-4)
+    # Neither the photons one by one nor their mean recoil.
+    apart = 2 * _kicked(.0253, A, 0., e, Z, ed)
+    assert abs(got[0] / apart - 1) > 0.02
+
+
+def test_capture_damage_of_a_spectrum_is_that_of_simulated_cascades(monkeypatch):
+    A, Z, y = 196., 79, 2.6
+    ed, lines = H.displacementEnergy(Z), np.array([6.2e6, 2.5e6, 0.3e6])
+    share = np.array([0.3, 0.8, 1.5])
+    photons = _photonLines(lines, A)
+    rate = {id(p): v for (p, _), v in zip(photons, share)}
+    monkeypatch.setattr(H, "_yield", lambda p, E: np.full(len(E), rate[id(p)]))
+    grid = np.array([.0253, 1e4, 2e5])
+    got = H._captureDamage(photons, grid, A, Z, ed, 6.5e6)
+    rng, n = np.random.default_rng(5), 400_000
+    number = 2 + (rng.random(n) < y - 2)
+    momentum = np.zeros((n, 3))
+    for k in range(3):
+        e = np.where(number > k, rng.choice(lines, n, p=share / y), 0.0)
+        c, phi = rng.uniform(-1, 1, n), rng.uniform(0, 2 * np.pi, n)
+        momentum += e[:, None] * np.stack([np.sqrt(1 - c * c) * np.cos(phi), np.sqrt(1 - c * c) * np.sin(phi), c], 1)
+    for E, value in zip(grid, got):
+        square = (momentum[:, :2] ** 2).sum(1) + (momentum[:, 2] + np.sqrt(E * (E + 2 * H.NEUTRON_REST_ENERGY))) ** 2
+        mass = (A + 1) * H.NEUTRON_REST_ENERGY - 6.5e6
+        d = H.lindhard(square / (np.sqrt(mass ** 2 + square) + mass), Z, A + 1, Z, A, ed)
+        assert abs(value - d.mean()) < 4 * d.std() / np.sqrt(n)
+
+
+def test_capture_damage_without_photon_data_is_one_photon_of_all_the_energy(monkeypatch):
+    A, Z, Q = 55., 26, 7.6e6
+    ed, grid = H.displacementEnergy(Z), np.array([.0253, 1e5, 2e6])
+    kick = H.Boost(grid, A).twoBody(Q, 0.)[1]
+    alone = [_kicked(E, A, Q, k, Z, ed) for E, k in zip(grid, kick)]
+    np.testing.assert_allclose(H._captureDamage([], grid, A, Z, ed, Q), alone, rtol=1e-6)
+    monkeypatch.setattr(H, "_yield", lambda p, E: (E < 1e6).astype(float))
+    lit = grid < 1e6
+    got = H._captureDamage(_photonLines([2e6], A), grid, A, Z, ed, Q, lit=lit)
+    np.testing.assert_allclose(got, [_kicked(E, A, Q, 2e6 if on else k, Z, ed) for E, k, on in zip(grid, kick, lit)], rtol=1e-5)
 
 
 def test_mf12_capture_retains_neutron_balance_outside_photon_domain(monkeypatch):
