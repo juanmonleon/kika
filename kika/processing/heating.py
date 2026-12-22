@@ -470,6 +470,9 @@ class HeatingResult:
         kinetic energy of the fragments, ``EFR`` of MF1/458, and that plus the prompt
         photons, ``EFR + EGP``. Where the evaluation states the photons of fission on MT3,
         they are in ``kermaLocal`` already. ``None`` without fission or without MF1/458.
+    fissionWithoutHeat : float or None
+        Lowest energy in eV at which the material fissions, when the evaluation has no
+        MF1/458 to say what heat that leaves; ``None`` otherwise.
     ed : float or None
         Threshold displacement energy of ``damage`` in eV; ``None`` where the element has
         none and every recoil's damage energy counts.
@@ -490,6 +493,7 @@ class HeatingResult:
     photonEnergy: Dict[int, np.ndarray] = field(default_factory=dict)
     fissionKerma: Optional[np.ndarray] = None
     fissionKermaLocal: Optional[np.ndarray] = None
+    fissionWithoutHeat: Optional[float] = None
     #: Cross section (b) of each sum, or reaction without one, that states photons.
     photonCross: Dict[int, np.ndarray] = field(default_factory=dict)
 
@@ -505,6 +509,11 @@ class HeatingResult:
     ways: Dict[int, str] = field(default_factory=dict)
     photonless: Tuple[int, ...] = ()
     ed: Optional[float] = None
+
+    @property
+    def complete(self) -> bool:
+        """Whether MT301 and MT901 can be given: no fission below 20 MeV is without its heat."""
+        return self.fissionWithoutHeat is None or self.fissionWithoutHeat >= 2.0e7
 
     def partialsOf(self, sigma, requested, *, fissionKerma=None,
                    fissionPhotonEnergy=None, fissionKinematicEnergy=None, local=False):
@@ -4106,6 +4115,12 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     membersOf = _lumpMembers(lumps, broken)
     release, fissionKerma, fissionLocal = fissionRelease(suite), None, None
     sigmaF = _fissionCross(sigma, grid)
+    withoutHeat = None
+    if release is None and sigmaF is not None and np.any(sigmaF > 0):
+        withoutHeat = float(grid[max(int(np.argmax(sigmaF > 0)) - 1, 0)])
+        notes.append(f"fission from {withoutHeat:g} eV without MF1/458: its heat is not known, and "
+                     + ("MT301 and MT901 are not given" if withoutHeat < 2.0e7 else
+                        "it is missing from MT301 and MT901 there"))
     if release is None or sigmaF is None:
         _shareLumps(lumps, membersOf, crossOf, heats, free, defect, photonEnergy)
     else:
@@ -4180,5 +4195,6 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                          perReaction=perReaction, photonEnergy=photonEnergy, kinematicUpper=kinematicUpper,
                          photonCross={mt: crossOf[mt] for mt in lumps},
                          fissionKerma=fissionKerma, fissionKermaLocal=fissionLocal,
+                         fissionWithoutHeat=withoutHeat,
                          displacements=displacements, displacementsPerReaction=displacementsPerReaction,
                          defect=defect, ways=ways, photonless=photonless, ed=ed or None)

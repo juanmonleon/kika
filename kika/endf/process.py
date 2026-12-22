@@ -123,7 +123,8 @@ PROCESSING_REJECTION_CATEGORIES = {
         "or HDF5 file is written for this material.",
     # heating (skipped / rejected)
     "heating-unsupported":
-        "The evaluation lacks data the heating needs (a fission without MF1/458).",
+        "The evaluation has a fission without MF1/458, which says the heat of its fragments: MT301 and MT901 "
+        "are not given. The damage (MT444) is.",
     "heating-failed": "The heating (KERMA and damage) stopped with an internal error.",
     # write (ProcessingOutputError)
     "hdf5-needs-temperature":
@@ -172,6 +173,13 @@ NO_HEATING_ACE = ("KERMA and damage (the plan asked for no heating): ESZ's heati
                   "there is no MT444, so a heating tally reads zero")
 NO_HEATING_HDF5 = ("KERMA and damage (the plan asked for no heating): no MT301, MT444 or MT901, "
                    "so a heating tally has nothing to read")
+#: What a file of a material with fission and no MF1/458 leaves out.
+NO_KERMA_ACE = "KERMA (a fission without MF1/458 gives no heat of fission): ESZ's heating numbers are 0"
+NO_KERMA_HDF5 = "KERMA (a fission without MF1/458 gives no heat of fission): no MT301 or MT901"
+
+
+def _has_kerma(processed):
+    return any(r.ENDF_MT == 301 for r in processed.productions)
 
 
 @dataclass(frozen=True)
@@ -287,7 +295,8 @@ class StageReport:
     seconds : float or None
         Wall time of the stage in s; ``None`` for a stage that did not run.
     category : str or None
-        On a ``skipped`` or ``rejected`` stage, a key of
+        On a ``skipped`` or ``rejected`` stage, and on a ``heating`` that gave
+        MT444 without MT301 (``heating-unsupported``), a key of
         ``PROCESSING_REJECTION_CATEGORIES`` (the dictionary of sentences in
         ``kika.endf.process``). A rejected ``write`` stage of a PENDF can
         instead carry a category of ``kika.processing.REJECTION_CATEGORIES``
@@ -638,7 +647,8 @@ class EndfProcessing:
         both eV·b on the temperature's MT1 grid. MT301 is the energy of the charged
         particles and residuals: photons carried away, fission as ``sigma_f EFR`` from
         MF1/458. The HDF5 and ACE files carry the same MT301. The files of OpenMC's own
-        tools count the delayed betas too, ``sigma_f (EFR + EB)``.
+        tools count the delayed betas too, ``sigma_f (EFR + EB)``. A material with
+        fission and no MF1/458 has no 301.
         """
         if not self._heating:
             return None
@@ -773,11 +783,12 @@ class EndfProcessing:
             self._written("pendf", t0, path, error)
             raise
         report("write", 1.0)
+        given = sorted(set().union(*self._heating.values())) if self._heating else []
         with153 = [T for T, has in zip([t for t in wanted if t], tables153) if has]
         summary = (f"PENDF with {len(wanted)} material{'s' if len(wanted) > 1 else ''} at "
                    f"{', '.join(f'{T:g}' for T in wanted)} K"
                    + (f"; URR tables (MT153) at {', '.join(f'{T:g}' for T in with153)} K" if with153 else "")
-                   + ("; heating (MT301, MT444) in every material" if self._heating else "")
+                   + (f"; heating ({', '.join(f'MT{mt}' for mt in given)}) in every material" if given else "")
                    + "; each material verified on reload")
         atField = {T: n for T, n in atField.items() if n}
         if atField:
@@ -789,7 +800,7 @@ class EndfProcessing:
             summary += ("; a step at the domain's last energy, one ULP wide in memory, written as that "
                         "energy twice: " + _end_steps_text(endSteps))
         self._written("pendf", t0, path, summary=summary, temperatures=wanted, mt153=with153,
-                      heating=sorted(HEATING_MTS) if self._heating else [],
+                      heating=given,
                       reload_at_field_energy=atField, domain_end_steps=endSteps)
         return path
 
@@ -857,7 +868,7 @@ class EndfProcessing:
         for T in temperatures:
             mts = _domain_end_steps(self._heated[T])
             if heating and self._heating:
-                mts += _domain_end_steps({mt: self._heating[T][mt] for mt in HEATING_MTS})
+                mts += _domain_end_steps({mt: v for mt, v in self._heating[T].items()})
             if mts:
                 out[T] = sorted(mts)
         return out
@@ -1079,6 +1090,8 @@ class EndfProcessing:
                 omitted.append("URR probability tables (the URR stage did not produce them)")
             if "kerma" in omit:
                 omitted.append(NO_HEATING_HDF5)
+            elif not _has_kerma(processed):
+                omitted.append(NO_KERMA_HDF5)
             try:
                 writeSuite(_neutrons_and_photons(processed), path.parent, temperatures=temps,
                            fileName=path.name, index=index)
@@ -1193,6 +1206,8 @@ class EndfProcessing:
                 omitted.append("URR probability tables (the URR stage did not produce them)")
             if "kerma" in omit:
                 omitted.append(NO_HEATING_ACE)
+            elif not _has_kerma(processed):
+                omitted.append(NO_KERMA_ACE)
             report = ConversionReport()
             directory.mkdir(parents=True, exist_ok=True)
             for i, T in enumerate(temps):
@@ -1711,7 +1726,7 @@ def _heating_section(mt, energies, values, za, awr, mat):
 
 
 def _insert_heating(path, tables, T):
-    """Put MF3/MT301 and MT444 in the one-material tape at ``path``, in MT
+    """Put the MF3 heating sections of ``tables`` in the one-material tape at ``path``, in MT
     order, rebuild the MF1 directory, and check they read back."""
     from kika._records import parse_number, round_to_endf_field
     from kika.endf.read_endf import read_endf
@@ -1720,7 +1735,7 @@ def _insert_heating(path, tables, T):
     head = lines[1]
     mat = int(head[66:70])
     za, awr = int(round(parse_number(head[0:11]))), parse_number(head[11:22])
-    for mt in HEATING_MTS:
+    for mt in sorted(tables):
         x, y = tables[mt]
         new = _heating_section(mt, x, y, za, awr, mat)
         mf3 = [i for i, l in enumerate(lines) if l[70:72].strip() == "3" and l[66:70].strip() == str(mat)]
@@ -1733,10 +1748,10 @@ def _insert_heating(path, tables, T):
             at = mf3[-1]
         lines[at:at] = new
     Path(path).write_text("\n".join(lines) + "\n", newline="\n")
-    if not update_mf1_directory(str(path), added_sections={(3, mt) for mt in HEATING_MTS}):
+    if not update_mf1_directory(str(path), added_sections={(3, mt) for mt in tables}):
         raise ProcessingOutputError("pendf-failed", f"{T:g} K: the MF1 directory could not be rebuilt")
     tape = read_endf(str(path), mf_numbers=[3])
-    for mt in HEATING_MTS:
+    for mt in sorted(tables):
         x, y = tables[mt]
         section = tape.mf[3].mt.get(mt)
         if section is None:
@@ -1775,18 +1790,6 @@ def _heating_grid(run, T):
     return grid, {mt: _on_grid(x, y, grid) for mt, (x, y) in tables.items()}
 
 
-def _fission_heating(result, sigma):
-    """MT301 of fission (eV·b), ``None`` for a material that does not fission."""
-    from kika.processing import heating as h
-    from kika.processing.resonances import UnsupportedResonanceError
-    if not any(mt in sigma for mt in h.FISSION_MTS):
-        return None
-    if result.fissionKerma is None:
-        raise UnsupportedResonanceError("a fission with no MF1/458: the heat of fission is the kinetic energy of "
-                                        "its fragments, which only MF1/458 gives", category="heating-unsupported")
-    return result.fissionKerma
-
-
 #: Negative heating deeper than this fraction of the incident energy, per
 #: collision, is material; shallower is the evaluation's rounding.
 MATERIAL_NEGATIVE_HEATING = 1.0e-3
@@ -1794,7 +1797,7 @@ MATERIAL_NEGATIVE_HEATING = 1.0e-3
 
 def _energyBalance(grid, sigma, result, kerma, upTo=2.0e7):
     """``{MT: {way, defect_share, energy_eV, photonless}}``: how each reaction's heat was had, and the largest
-    energy its evaluation does not account for, over the MT301 there, up to ``upTo``."""
+    energy its evaluation does not account for, over the heat there, up to ``upTo``."""
     here = (grid <= upTo) & (kerma > 0)
     table = {}
     for mt, defect in sorted(result.defect.items()):
@@ -1881,15 +1884,14 @@ def _heating(run, plan, report):
                                zaTarget=1000 * Z + A, workers=plan.workers, displacements=True,
                                ed=plan.displacement_energy, elastic=hp.elasticAtRest(work), temperature=T,
                                thnmax=plan.thnmax)
-            kerma = result.kerma
-            fission = _fission_heating(result, sigma)
-            if fission is not None:
-                kerma = kerma + fission
+            kerma = result.kerma if result.fissionKerma is None else result.kerma + result.fissionKerma
             grid = _contiguous(grid)
             if i == 0:
                 details["energy_balance"] = _energyBalance(grid, sigma, result, kerma)
-            tables[T] = {301: (grid, _contiguous(kerma)), 444: (grid, _contiguous(result.damage))}
-            regions = _negative_heating(grid, kerma, sigma, result)
+            tables[T] = {444: (grid, _contiguous(result.damage))}
+            if result.complete:
+                tables[T] = {301: (grid, _contiguous(kerma)), **tables[T]}
+            regions = _negative_heating(grid, kerma, sigma, result) if result.complete else None
             if regions:
                 negative[f"{T:g}"] = regions
             run._displacements[T] = {name: (grid, _contiguous(v)) for name, v in result.displacements.items()}
@@ -1905,7 +1907,7 @@ def _heating(run, plan, report):
                            f"{PROCESSING_REJECTION_CATEGORIES[category]} ({error})", details), {}
     details["notes"] = list(notes)
     details["displacement_energy_eV"] = result.ed
-    details["n_points"] = {T: int(len(t[301][0])) for T, t in tables.items()}
+    details["n_points"] = {T: int(len(t[444][0])) for T, t in tables.items()}
     if negative:
         details["negative"] = negative
     fissile = any(r.ENDF_MT in (18, 19) for r in _entries(work).values())
@@ -1915,7 +1917,12 @@ def _heating(run, plan, report):
                                           if fissile else "")
                + (f"; displacements per atom ({', '.join(models)}) computed, which no ENDF or ACE "
                   f"section carries" if models else ""))
-    return StageReport("heating", "done", time.perf_counter() - t0, None, summary, details), tables
+    category = None
+    if not result.complete:
+        category, details["mts"] = "heating-unsupported", [444]
+        summary = (f"MT444 (damage) at {', '.join(f'{T:g}' for T in temps)} K, without MT301 (KERMA): "
+                   f"{PROCESSING_REJECTION_CATEGORIES[category]}")
+    return StageReport("heating", "done", time.perf_counter() - t0, category, summary, details), tables
 
 
 def _working_suite(rec, suite=None):

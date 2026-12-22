@@ -35,6 +35,9 @@
 - Heating: the photons that an evaluation states on a sum (MT3, MT4) no longer lower the heat of
   reactions whose products are all stated. The PENDF left out those on a sum without a cross section of its
   own: the MT301 of ENDF/B-VIII.1 Nb-93 falls by up to a factor of 30 between 1 and 10 MeV.
+- Heating of the 94 evaluations of the three libraries that have fission and no MF1/MT458: every file
+  carries the damage (MT444) and none carries MT301 or MT901, whose fission part is not known. The PENDF
+  had neither, and the ACE and HDF5 files had an MT301 without the fission.
 - Heating of fission: MT301 is the kinetic energy of the fragments (EFR of MF1/MT458) in the PENDF, ACE and
   HDF5 files alike, and MT901 adds the prompt photons (EGP). The HDF5 file no longer counts the delayed betas: its
   MT301 for ENDF/B-VIII.1 U-235 falls by 3.7 %, below that of OpenMC's own tools.

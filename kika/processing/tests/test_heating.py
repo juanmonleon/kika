@@ -586,6 +586,16 @@ def test_fission_leaves_its_fragments_and_its_photons_are_counted_once(own):
     np.testing.assert_allclose(result.kermaLocal - result.kerma, 1.6e7, rtol=1e-9)
     assert 18 not in result.photonEnergy
 
+    # Without the release only fission above 20 MeV leaves an MT301 to give.
+    del fission.outputChannel.fissionFragmentData
+    for sigma, complete in ((one, False), (np.array([0., 0.]), True)):
+        got = H.heatingOf(suite, E, {28: 40 * one, 19: sigma, 18: sigma, 3: one}, awr=239., Z=94)
+        assert got.complete is complete and got.fissionKerma is None
+    high = H.heatingOf(suite, 2.5 * E + 1.9e7, {28: 40 * one, 19: np.array([0., 1.]), 18: np.array([0., 1.]), 3: one},
+                       awr=239., Z=94)
+    assert high.complete and high.fissionWithoutHeat == 2.15e7
+    fission.outputChannel.fissionFragmentData = NS(fissionEnergyReleases=[release])
+
     # The sum's own cross section, when MF3 does not give it, has fission once.
     fission.outputChannel.products = photons
     whole = NS(reactions=[balance, fission], fissionComponents=[], sums=[nonelastic])

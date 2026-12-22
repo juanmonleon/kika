@@ -148,8 +148,8 @@ def _build() -> Dict[str, CheckDescription]:
         # ---- MT458 --------------------------------------------------------------
         "fission_energy_missing": D(
             "Fission without MT458", (1,), {NOTE: "always"},
-            "Without the components of the fission energy release, heating has to assume how "
-            "the energy is shared (NJOY's HEATR says so too)."),
+            "MT458 is what states the kinetic energy of the fragments: without it the heat of "
+            "fission is not known, and KERMA (MT301) cannot be given."),
         "fission_energy_record": D(
             "MT458 too short", (1,), {DEFECT: "always"},
             "MT458 holds fewer than the 18 values of its nine thermal components."),

@@ -102,6 +102,11 @@ CHECKS = (
            WARN: "A negative MF3 background takes some sampled cross sections below zero. No band is "
                  "negative, and the tables keep the evaluation's values; the background itself is "
                  "worth reporting to the evaluators."}),
+    Check("heating_fission", "The heat of fission is known",
+          "The heat of a fission is the kinetic energy of its fragments, which only MF1/MT458 states.",
+          {PASS: "The evaluation states it, or the material does not fission.",
+           WARN: "The evaluation has a fission and no MF1/MT458: no file carries KERMA (MT301, MT901), and an "
+                 "ACE table's heating numbers are 0. The damage (MT444) does not need it and is given."}),
     Check("heating_sign", "Heating is not negative",
           "KERMA (MT301) is the energy left locally per reaction. A negative value means the "
           "evaluation gives the outgoing particles more energy than the reaction makes available.",
@@ -430,6 +435,8 @@ def _stage_checks(sid, run, record):
                       else _check("urr_statistics", PASS, result, stage=sid))
         return [statistics, _urr_background_check(record, sid)]
     if sid == "heating":
+        if record.get("category") == "heating-unsupported":
+            return [_check("heating_fission", WARN, "KERMA (MT301) not given; damage (MT444) given.", stage=sid)]
         rows = _heating_rows(run)
         bad = [r for r in rows if r["negative_points"]]
         if not bad:
@@ -521,6 +528,8 @@ def _doppler_rows(run):
 def _heating_rows(run):
     rows = []
     for T, tables in sorted((run._heating or {}).items()):
+        if 301 not in tables:
+            continue
         x, h = tables[301]
         neg = h < 0
         i = int(np.argmin(h)) if len(h) else 0
@@ -640,7 +649,9 @@ def _stage_line(sid, record, run, rd):
     if sid == "heating":
         temps = d.get("temperatures") or []
         dpa = sorted({name for v in (run.displacements or {}).values() for name in v})
-        return (f"KERMA (MT301) and damage energy (MT444) at {_temps(temps)}"
+        given = "Damage energy (MT444), without KERMA (MT301)," if record.get("category") else \
+            "KERMA (MT301) and damage energy (MT444)"
+        return (f"{given} at {_temps(temps)}"
                 + (f"; displacements per atom ({', '.join(dpa)})" if dpa else "") + ".")
     return record.get("summary") or ""
 

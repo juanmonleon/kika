@@ -140,7 +140,8 @@ stage starts and then a fraction in (0, 1].
 - `run.probability_tables`: `{T: tables}` when the URR stage ran, each with `energies`
   and the `cdf`, `total`, `elastic`, `fission`, `capture` and `heating` rows by band;
   `None` otherwise.
-- `run.heating`: `{T: {301: (E, h), 444: (E, d)}}` in eV·b when the heating stage ran.
+- `run.heating`: `{T: {301: (E, h), 444: (E, d)}}` in eV·b when the heating stage ran. A material
+  with fission and no MF1/MT458 has no 301, in any file: the heat of its fission is not stated.
 - `run.displacements`: `{T: {"nrt": (E, n), "arc-dpa": (E, n)}}`, the displacement
   cross-sections in b·displacements on MT 444's grid when the heating stage ran (arc-dpa
   only for Fe, Ni, Cu, Pd, Pt and W). No file format carries them.

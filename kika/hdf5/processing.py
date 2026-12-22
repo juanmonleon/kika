@@ -2302,7 +2302,9 @@ def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, e
                            zaTarget=1000 * Z + A, qa=qa, qbar=qbar, kinematic=443 in heatingPartials,
                            workers=workers, elastic=elasticAtRest(work), temperature=temperature, thnmax=thnmax)
         notes = result.notes
-        if "kerma" in wanted:
+        if "kerma" in wanted and not result.complete:
+            report.lost("a fission without MF1/458, which says the heat of its fragments: no KERMA (MT301, MT901)")
+        elif "kerma" in wanted:
             nonlocal_, local = result.kerma, result.kermaLocal
             if result.fissionKerma is not None:
                 nonlocal_, local = nonlocal_ + result.fissionKerma, local + result.fissionKermaLocal

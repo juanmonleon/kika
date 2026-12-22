@@ -797,6 +797,29 @@ def test_the_heating_stage_gives_mt301_and_mt444_on_each_mt1_grid(heated_run):
     assert all(entry["energy_eV"] <= 2e7 for entry in balance.values() if "energy_eV" in entry)
 
 
+def test_a_fission_without_its_energy_release_gives_the_damage_alone(monkeypatch, tmp_path):
+    import dataclasses
+    import kika
+    from kika.endf import read_endf
+    from kika.processing import heating as H
+    real = H.heatingOf
+    monkeypatch.setattr(H, "heatingOf", lambda *a, **k: dataclasses.replace(real(*a, **k), fissionWithoutHeat=1e-5))
+    run = process_endf(TAPE, ProcessingPlan(temperatures=(293.6,), heating=True, workers=1))
+    stage = run.stage("heating")
+    assert (stage.status, stage.category, stage.details["mts"]) == ("done", "heating-unsupported", [444])
+    assert all(set(tables) == {444} for tables in run.heating.values())
+    run.write_pendf(tmp_path / "x.pendf")
+    sections = read_endf(str(tmp_path / "x.pendf"), mf_numbers=[3]).mf[3].mt
+    assert "heating (MT444)" in run.stages[-1].summary
+    assert 444 in sections and 301 not in sections
+    run.write_hdf5(tmp_path / "x.h5")
+    assert run.stages[-1].details["omitted"] == [staged.NO_KERMA_HDF5]
+    responses = {r.ENDF_MT for r in kika.read(tmp_path / "x.h5").productions}
+    assert 444 in responses and not responses & {301, 901}
+    checks = {c["id"]: c["status"] for c in run.report_document().to_dict()["checks"]}
+    assert checks["heating_fission"] == "warning" and "heating_sign" not in checks
+
+
 def test_the_heating_stage_gives_the_displacements_on_mt444s_grid(heated_run):
     # Fe-56: NRT and arc-dpa (Nordlund's constants exist for iron), b*displacements;
     # at high energy NRT is 0.8 MT444/(2 E_d) and arc-dpa a fraction of it.
