@@ -19,6 +19,8 @@
 
 - Dosimetry tables: the cross sections of isomers and other radionuclides (MF9, MF10) are now
   Doppler-broadened. MF10 was written at 0 K, and MF9 was multiplied after broadening.
+- Gas production (MT203-207) is now right between the energies of the grid when a reaction's yield
+  depends on the energy. It was up to 88 % off there (deuterons of W-185), and the grid has a few more points.
 - Dosimetry tables: gas production (MT203-207) is always the sum over the reactions, as in the other
   tables. The writer kept the evaluation's own when it stated one.
 - Dosimetry tables: an energy where a cross section steps is written as two energies that differ in

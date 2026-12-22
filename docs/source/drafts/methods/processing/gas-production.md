@@ -105,9 +105,16 @@ A particle that no reaction produces gives no MT.
    holds too much, so it counts as listed and the report says where.
 
 4. **The sum.** Each count multiplies the reaction's cross-section at the temperature, on
-   that temperature's common grid, and {eq}`eq-gas-production-sum` adds them. A
-   tabulated multiplicity is evaluated on the grid with its own interpolation law. Each
-   MT starts at the first grid point of the reactions that contribute to it.
+   that temperature's common grid, and {eq}`eq-gas-production-sum` adds them. Each MT
+   starts at the first grid point of the reactions that contribute to it.
+
+   Where a multiplicity depends on the energy, the product of two lin-lin tables is a
+   quadratic between their nodes. The grid then takes the nodes of the multiplicity, with
+   the two sides of each step, and the points that keep every chord of the product within
+   the Doppler table's share of the tolerance ($5\cdot10^{-5}$ of $10^{-3}$). The gas
+   productions are thinned with the cross-sections, to the same tolerance, and checked
+   after it, so a reader that interpolates MT 203-207 linearly finds the product. An
+   evaluation whose multiplicities are all constant keeps the grid of its cross-sections.
 
 ## Conventions and choices
 
@@ -150,10 +157,14 @@ A particle that no reaction produces gives no MT.
   and broadened, with the heating ({doc}`processing-chain`): an MT 203-207 the
   evaluation states stays in it as stated, broadened like the others, and the sum goes
   to the HDF5 and ACE files, which are where a transport code reads it.
-- **The dosimetry table keeps a stated MT 203-207.** A dosimetry tape usually carries a
-  few reactions, not all of them, so the sum over its reactions would be incomplete; the
-  dosimetry ACE table writes an MF 3 MT 203-207 as the tape states it, and the sum only
-  for the MTs the tape does not state ({doc}`dosimetry-tables`).
+- **The exact product, not its values at the grid points.** GASPR multiplies on the
+  grid the cross-sections already have. MF 6 often gives MT 5 its multiplicities at
+  points the cross-section does not need, and the gas production is then wrong between them:
+  by 3 % at 28 MeV for the alphas of Al-27, and by 88 % at 13.25 MeV for the
+  deuterons of W-185 (ENDF/B-VIII.1).
+- **A dosimetry tape keeps a stated MT 203-207.** A tape that carries a few reactions
+  cannot be summed, so its dosimetry table has the gas production it states. The table of a
+  complete evaluation has the sum, as the other outputs ({doc}`dosimetry-tables`).
 
 ## Limits and failure modes
 
@@ -195,6 +206,16 @@ evaluation has one.
   `kika/hdf5/tests/test_gas_from_the_mt.py::test_the_report_checks_a_replaced_gas_production`:
   no check without a stated MT 203-207, and passed, note or warning by the share of the
   stated peak.
+- **Between the grid points**,
+  `kika/hdf5/tests/test_gas_from_the_mt.py::test_a_varying_multiplicity_puts_its_nodes_on_the_grid`,
+  on a multiplicity with a step. On whole evaluations, the gas production read lin-lin at three
+  points of every interval against the sum of cross-section times multiplicity there, with the
+  multiplicities counted by an independent reader (Al-27, Cr-52, W-185 and Pb-208 of
+  ENDF/B-VIII.1, Be-10 of JEFF-4.0, Li-6, C-11 and Ca-40 of JENDL-5, 293.6 K, default
+  tolerances): $7.8\cdot10^{-4}$ at most in the HDF5 and ACE tables and $1.3\cdot10^{-4}$ in the
+  dosimetry table (measured 2026-12-22). The probes within ten Doppler widths below a
+  threshold are left out: there the sum has the broadened tail that the reaction, written
+  from its threshold, has not.
 - **Against NJOY 2016.78 GASPR**, run as RECONR (tolerance 0.001), BROADR (293.6 K,
   0.001) and GASPR on ENDF/B-VIII.1 H-2, Li-6, Li-7, Be-9 and B-11, against kika's sum at
   293.6 K with its default tolerances: the largest relative difference over the NJOY
@@ -247,7 +268,8 @@ and as numbers in `suite.gasReplaced`.
   MT; `UNBOUND`, the nuclei that break up; `gasMultiplicities`, the count of one reaction
   (also {py:func}`kika.hdf5.processing.gasMultiplicities`), and `gasState`, the same with
   how its balance closed.
-- `kika.hdf5.processing`: `_gas`, the sum at each temperature; `_replacedGas`, the
+- `kika.hdf5.processing`: `_withGasNodes`, the points a multiplicity adds to the grid
+  ({py:func}`kika.algebra.multiply`); `_gas`, the sum at each temperature; `_replacedGas`, the
   comparison with a stated MT 203-207 (`suite.gasReplaced` and the report entry).
 - `kika.endf.processing_report`: the *Gas production as the evaluation states it* check,
   from the comparison the HDF5 and ACE write stages carry.

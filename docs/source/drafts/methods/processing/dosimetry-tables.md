@@ -63,7 +63,7 @@ this order:
    of these: ENDF/B-VIII.1 states only its levels.
 3. MT 301 and MT 444 (KERMA and damage energy, in eV·b) when the heating stage ran, and
    the gas production MT 203-207, computed as for the continuous-energy table (see
-   {doc}`heating` and {doc}`gas-production`), for the MTs the tape does not state.
+   {doc}`heating` and {doc}`gas-production`), in place of any the tape states.
 4. The production cross sections, numbered by {eq}`eq-dosimetry-tables-number`:
    - MF 10, broadened to $T$ as any other cross section;
    - MF 9, and the MF 6 yields that MF 8 names with LMF = 6: the yield times the cross
@@ -88,8 +88,8 @@ The table is assembled from the processed suite at one temperature.
    their grids, zero outside each level's own range, and added. The table starts one node
    below the first non-zero value.
 3. **Heating and gas.** MT 301 and MT 444 are the heating stage's tables at $T$. The gas
-   production is $\sum_r k_r(E)\,\sigma_r(E)$ over the reactions on the temperature's
-   union grid, where $k_r$ is the number of light particles of the gas's kind that
+   production is $\sum_r k_r(E)\,\sigma_r(E)$ over the reactions, on the temperature's
+   union grid and the points a varying $k_r$ needs, where $k_r$ is the number of light particles of the gas's kind that
    reaction $r$ emits (its products' multiplicities, or the number its MT fixes when it
    states none). This is the computation of {doc}`processing-chain`.
 4. **Productions.** The rate of a state is the thermal average of its own cross section

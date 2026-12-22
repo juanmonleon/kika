@@ -905,6 +905,8 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
         missing = [t for t in temperatures if t not in broadened]
         if missing:
             raise ValueError(f"broadened has no forms at {missing} K")
+    zaTarget = 1000 * Z + A
+    yields = _gasYields(leaves, zaTarget, report)
     for temperature in temperatures:
         kT = aceKT(temperature)
         T = temperatureName(kT)
@@ -947,9 +949,15 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
             nonzero = np.flatnonzero(np.asarray(_flatten(reconForms[label])[1]) != 0)
             start = first[max(int(nonzero[0]) - 1, 0)] if nonzero.size else first[0]
             values[leaf.mt] = (y, _threshold(y, start, grid))
+        grid, values, products = _withGasNodes(grid, values, yields, heatedTolerances(thinning)[0])
+        grids[T] = grid
         if thinning:
-            grid, values = _thin(grid, values, heatedTolerances(thinning)[1])
+            source = {mt: m.XYs1d(xs=grid, ys=y) for mt, (y, _) in products.items()}
+            grid, thinned = _thin(grid, {**values, **products}, heatedTolerances(thinning)[1])
+            values, products = ({mt: thinned[mt] for mt in rows} for rows in (values, products))
             grids[T] = grid
+            _thinningCheck(source, {mt: (grid, y) for mt, (y, _) in products.items()}, math.inf, thinning,
+                           temperature)
             _thinningCheck({leaf.mt: below[leaf.reaction.label] for leaf in leaves},
                            {mt: (grid[i:], y[i:]) for mt, (y, i) in values.items()}, hi, thinning,
                            temperature, clip=True)
@@ -998,7 +1006,6 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
                                   genre=reaction.outputChannel.genre)
         return channel
 
-    zaTarget = 1000 * Z + A
     # Fission given as chances under a summed MT18: when MF3 gives the chances
     # (19, 20, 21, 38) and MT18 only as their sum, the fission products (nu,
     # prompt and delayed neutrons, MF13 photons) are stated on MT18. The
@@ -1115,7 +1122,7 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
                   particles=particles)
 
     # --- gas production -----------------------------------------------------
-    gas = _gas(leaves, heated, grids, zaTarget, report)
+    gas = _gas(yields, heated, grids)
     # Kept beside the report, as numbers: the processing report of
     # kika.endf.process_endf turns them into its gas check.
     out.gasReplaced = _replacedGas(statedGas, gas, report)
@@ -1879,12 +1886,16 @@ def _photonFile(reaction, record, product=None, flags=None) -> int:
 # Gas, fission, NJOY
 # ----------------------------------------------------------------------
 
-def _gas(leaves, heated, grids, zaTarget, report):
-    m = _m()
-    from kika.hdf5.fission_energy import evaluate
+def _targetZA(suite) -> Optional[int]:
+    target = suite.PoPs[suite.target] if suite.PoPs is not None and suite.target in suite.PoPs else None
+    return None if getattr(target, "Z", None) is None else 1000 * int(target.Z) + int(target.A)
 
-    totals: Dict[int, Dict[str, np.ndarray]] = {}
-    starts: Dict[int, Dict[str, int]] = {}
+
+def _gasYields(leaves, zaTarget, report=None):
+    """``{mt: {gas MT: multiplicity}}`` of the leaves that emit gas, each a number or a table ``(E, y)``
+    with its steps moved up as the grid's are."""
+    m = _m()
+    out = {}
     notes = {"exceeds": [], "overfull": [], "open": []}
     for leaf in leaves:
         if leaf.mt == 2:
@@ -1897,15 +1908,10 @@ def _gas(leaves, heated, grids, zaTarget, report):
             notes[status].append(f"MT{leaf.mt}")
         elif status:
             notes[status].append(f"MT{leaf.mt} ({low:.6g} to {high:.6g} eV)")
-        for gasMT, form in counts.items():
-            for T, values in heated.items():
-                y, start = values[leaf.mt]
-                grid = grids[T]
-                k = form.constant if isinstance(form, m.Constant1d) else np.asarray(evaluate(form, grid))
-                totals.setdefault(gasMT, {}).setdefault(T, np.zeros_like(grid))
-                totals[gasMT][T] = totals[gasMT][T] + k * y
-                starts.setdefault(gasMT, {})
-                starts[gasMT][T] = min(starts[gasMT].get(T, start), start)
+        out[leaf.mt] = {gasMT: form.constant if isinstance(form, m.Constant1d) else _strictly(*_flatten(form))
+                        for gasMT, form in counts.items()}
+    if report is None:
+        return out
     if notes["exceeds"]:
         report.warn(f"{', '.join(notes['exceeds'])}: the products listed carry more charge or nucleons "
                     f"than there are; the gas production counts what the MT names there")
@@ -1916,15 +1922,48 @@ def _gas(leaves, heated, grids, zaTarget, report):
     if notes["open"]:
         report.warn(f"{', '.join(notes['open'])}: the products listed do not leave one nucleus (a mixture "
                     f"of final states); the gas production counts them and nothing for what they leave")
-    out = {}
-    for gasMT in sorted(totals):
-        cs = m.CrossSection()
-        for T, y in totals[gasMT].items():
-            start = starts[gasMT][T]
-            cs[heatedLabel(T)] = m.XYs1d(xs=grids[T][start:], ys=y[start:],
-                                         axes=m.crossSectionAxes(), label=heatedLabel(T))
-        out[gasMT] = cs
     return out
+
+
+def _gasSums(yields, values, grid, only=None):
+    """``{gas MT: (production in b, first index)}`` on ``grid``: the sum of cross section times multiplicity."""
+    out = {}
+    for mt, counts in yields.items():
+        sigma, start = values[mt]
+        for gasMT, count in counts.items():
+            if only is not None and gasMT not in only:
+                continue
+            k = count if np.isscalar(count) else algebra.evaluate(*count, algebra.LINLIN, grid, outside="hold")
+            total, first = out.get(gasMT, (np.zeros_like(grid), start))
+            out[gasMT] = total + k * sigma, min(first, start)
+    return out
+
+
+def _withGasNodes(grid, values, yields, rtol):
+    """The grid with the points that a multiplicity depending on the energy needs for the gas production to be
+    lin-lin on it to ``rtol``, the leaves there, and those gas productions."""
+    varying = [(mt, gasMT, count) for mt, counts in yields.items() for gasMT, count in counts.items()
+               if not np.isscalar(count)]
+    if not varying:
+        return grid, values, {}
+    nodes = [algebra.multiply((grid, values[mt][0], algebra.LINLIN), (*count, algebra.LINLIN), tol=rtol,
+                              floor=HEATED_FLOOR)[0] for mt, _, count in varying]
+    finer = np.unique(np.concatenate([grid, *nodes]))
+    if finer.size > grid.size:
+        values = {mt: (algebra.evaluate(grid, y, algebra.LINLIN, finer), int(np.searchsorted(finer, grid[start])))
+                  for mt, (y, start) in values.items()}
+    return finer, values, _gasSums(yields, values, finer, {gasMT for _, gasMT, _ in varying})
+
+
+def _gas(yields, heated, grids):
+    """``{gas MT: cross section}`` with one form per temperature, on the common grids."""
+    m = _m()
+    out = {}
+    for T, values in heated.items():
+        for gasMT, (y, start) in sorted(_gasSums(yields, values, grids[T]).items()):
+            out.setdefault(gasMT, m.CrossSection())[heatedLabel(T)] = m.XYs1d(
+                xs=grids[T][start:], ys=y[start:], axes=m.crossSectionAxes(), label=heatedLabel(T))
+    return dict(sorted(out.items()))
 
 
 def gasDifference(stated, summed):

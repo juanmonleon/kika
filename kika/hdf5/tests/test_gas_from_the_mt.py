@@ -147,3 +147,39 @@ def test_the_report_checks_a_replaced_gas_production():
     # Li-7's capture alphas: the evaluation's MT207 holds 4.6 b the sum leaves out.
     warn = _gas_check([_write([dict(row, difference_b=4.6, at_eV=1e-5, peak_b=4.57, fraction=1.0)])])
     assert warn["status"] == "warning" and "4.6 b at 1e-05 eV" in warn["items"][0]
+
+
+def test_a_varying_multiplicity_puts_its_nodes_on_the_grid(monkeypatch):
+    # The product of two lin-lin tables is a quadratic: read at the nodes of the
+    # cross sections alone, the gas production was wrong between them.
+    from kika.ace.model_adapter import dosimetry
+    from kika.endf.model_adapter import decodeReactionSuite
+    from kika.endf.read_endf import read_endf
+    from kika.hdf5 import processing as hp
+    from kika.nuclear_data.model import XYs1d
+
+    tape = Path(__file__).resolve().parents[2] / "endf/tests/data/micro_fe56_structural.endf"
+    suite, _ = decodeReactionSuite(read_endf(str(tape)))
+    options = dict(endf=tape, omit=("urr", "kerma", "damage"), workers=1)
+    plain = hp.processSuite(suite, [293.6], **options)
+    x = np.array([1.0e-5, 8.0e5, 8.4e5, 8.4e5, 8.6e5, 2.0e7])
+    y = np.array([0.0, 0.2, 3.0, 1.0, 2.0, 2.0])
+    monkeypatch.setattr(hp, "gasState", lambda reaction, za=None: (
+        {203: XYs1d(xs=x, ys=y)} if reaction.ENDF_MT == 102 else {}, "", (0.0, 0.0)))
+    out = hp.processSuite(suite, [293.6], **options)
+
+    def table(container, mt):
+        form = next(r for r in container if r.ENDF_MT == mt).crossSection
+        return hp._flatten(form[next(iter(form))])
+    sigma, gas = table(out.reactions, 102), table(out.productions, 203)
+    both = np.unique(np.concatenate([sigma[0], gas[0], x]))
+    probes = (both[:-1, None] + np.diff(both)[:, None] * np.array([0.25, 0.5, 0.75])).ravel()
+    probes = probes[(np.abs(probes / 8.4e5 - 1) > 1e-9) & (probes > sigma[0][0]) & (probes < sigma[0][-1])]
+    exact = np.interp(probes, *sigma) * np.interp(probes, x, y)
+    assert np.all(np.abs(np.interp(probes, *gas) - exact) <= 1e-3 * exact + 1e-10)
+    before = table(plain.reactions, 102)
+    np.testing.assert_allclose(np.interp(before[0], *sigma), before[1], rtol=1e-3, atol=1e-9)
+
+    rows = dosimetry._gas(suite, {102: before})[203]
+    exact = np.interp(probes, *before) * np.interp(probes, x, y)
+    assert np.all(np.abs(np.interp(probes, *rows) - exact) <= 1e-4 * exact + 1e-10)

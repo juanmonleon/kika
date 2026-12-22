@@ -100,35 +100,24 @@ def _nonzero(y) -> bool:
 
 def _gas(suite, crossSections) -> Dict[int, Tuple[np.ndarray, np.ndarray]]:
     """MT 203-207 on the union grid, as :func:`kika.hdf5.processing._gas` sums them."""
-    from kika.hdf5.fission_energy import evaluate
-    from kika.hdf5.processing import NEVER, gasMultiplicities
+    from kika.hdf5.processing import (GAS_MTS, NEVER, _gasSums, _gasYields, _Leaf, _strictly, _targetZA,
+                                      _withGasNodes, heatedTolerances)
     from kika.processing.gas_production import requireProducts
-    from kika.nuclear_data.model.functions.simple import Constant1d
 
     requireProducts(suite)
-    if 1 in crossSections:
-        grid = np.asarray(crossSections[1][0], dtype=float)
-    else:
-        grid = np.unique(np.concatenate([np.asarray(e, dtype=float) for e, _ in crossSections.values()]))
-    totals: Dict[int, np.ndarray] = {}
-    target = suite.PoPs[suite.target] if suite.PoPs is not None and suite.target in suite.PoPs else None
-    zaTarget = None if getattr(target, "Z", None) is None else 1000 * int(target.Z) + int(target.A)
-    for container in ("reactions", "fissionComponents"):
-        for reaction in getattr(suite, container):
-            mt = reaction.ENDF_MT
-            if mt is None or mt in NEVER or mt not in crossSections:
-                continue
-            e, sigma = (np.asarray(v, dtype=float) for v in crossSections[mt])
-            on = np.interp(grid, e, sigma, left=0.0, right=0.0)
-            for gasMT, form in gasMultiplicities(reaction, zaTarget).items():
-                k = form.constant if isinstance(form, Constant1d) else np.asarray(evaluate(form, grid))
-                totals[gasMT] = totals.get(gasMT, np.zeros_like(grid)) + k * on
+    tables = {mt: _strictly(*(np.asarray(v, dtype=float) for v in table)) for mt, table in crossSections.items()}
+    leaves = [_Leaf(reaction, container, reaction.ENDF_MT) for container in ("reactions", "fissionComponents")
+              for reaction in getattr(suite, container)
+              if reaction.ENDF_MT in tables and reaction.ENDF_MT not in NEVER and reaction.ENDF_MT not in GAS_MTS]
+    grid = tables[1][0] if 1 in tables else np.unique(np.concatenate([e for e, _ in tables.values()]))
+    yields = _gasYields(leaves, _targetZA(suite))
+    values = {leaf.mt: (np.interp(grid, *tables[leaf.mt], left=0.0, right=0.0), 0) for leaf in leaves}
+    grid, values, _ = _withGasNodes(grid, values, yields, heatedTolerances(1.0e-3)[0])
     out = {}
-    for gasMT, y in sorted(totals.items()):
-        if not _nonzero(y):
-            continue
-        start = max(0, int(np.argmax(y != 0.0)) - 1)
-        out[gasMT] = (grid[start:], y[start:])
+    for gasMT, (y, _) in sorted(_gasSums(yields, values, grid).items()):
+        if _nonzero(y):
+            start = max(0, int(np.argmax(y != 0.0)) - 1)
+            out[gasMT] = (grid[start:], y[start:])
     return out
 
 
