@@ -69,9 +69,7 @@ def _gas(suite, crossSections) -> Dict[int, Tuple[np.ndarray, np.ndarray]]:
             e, sigma = (np.asarray(v, dtype=float) for v in crossSections[mt])
             on = np.interp(grid, e, sigma, left=0.0, right=0.0)
             for gasMT, form in gasMultiplicities(reaction, zaTarget).items():
-                forms = form if isinstance(form, tuple) else (form,)
-                k = sum(np.full(grid.shape, f.constant) if isinstance(f, Constant1d)
-                        else np.asarray(evaluate(f, grid)) for f in forms)
+                k = form.constant if isinstance(form, Constant1d) else np.asarray(evaluate(form, grid))
                 totals[gasMT] = totals.get(gasMT, np.zeros_like(grid)) + k * on
     out = {}
     for gasMT, y in sorted(totals.items()):

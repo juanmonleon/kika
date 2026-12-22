@@ -36,7 +36,6 @@ import contextvars
 import copy
 import math
 import os
-from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -44,6 +43,8 @@ import numpy as np
 
 from kika import algebra
 from kika.nuclear_data.model.endf_conversion import reactionQI
+from kika.processing.gas_production import (_LIGHT_ZA, _PID_ZA, EMITTED_BY_MT, GAS_SERIES,  # noqa: F401
+                                            gasMultiplicities, gasState)
 
 from .exceptions import HDF5FormatError
 from .names import (EVAL_LABEL, FISSION_MTS, K_BOLTZMANN, MONTE_CARLO_LABEL, RECON_LABEL,
@@ -1092,7 +1093,7 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
                   particles=particles)
 
     # --- gas production -----------------------------------------------------
-    gas = _gas(work, leaves, heated, grids, zaTarget)
+    gas = _gas(leaves, heated, grids, zaTarget, report)
     # Kept beside the report, as numbers: the processing report of
     # kika.endf.process_endf turns them into its gas check.
     out.gasReplaced = _replacedGas(statedGas, gas, report)
@@ -1856,184 +1857,43 @@ def _photonFile(reaction, record, product=None, flags=None) -> int:
 # Gas, fission, NJOY
 # ----------------------------------------------------------------------
 
-#: The light particles by ZA, and the gas MT that counts each.
-_LIGHT_ZA = {"n": 1, "p": 1001, "d": 1002, "t": 1003, "h": 2003, "a": 2004}
-_PID_ZA = {"n": 1, "H1": 1001, "H2": 1002, "H3": 1003, "He3": 2003, "He4": 2004}
-GAS_BY_ZA = {1001: 203, 1002: 204, 1003: 205, 2003: 206, 2004: 207}
-
-#: The particles each ENDF-6 MT emits by its definition (ENDF-102 Appendix B;
-#: n, p, d, t, h = He-3, a = alpha), the list GASPR counts (``gaspr.f90``).
-#: MT102 emits none: its residual is the whole compound nucleus. MT51-91 are
-#: one neutron and what the level breaks up into (LR); MT600-849 one particle
-#: of their series. MT2, 4, 5, the fission MTs and the sums have no entry.
-EMITTED_BY_MT = {
-    11: "nnd", 16: "nn", 17: "nnn", 22: "na", 23: "naaa", 24: "nna", 25: "nnna",
-    28: "np", 29: "naa", 30: "nnaa", 32: "nd", 33: "nt", 34: "nh", 35: "ndaa", 36: "ntaa",
-    37: "nnnn", 41: "nnp", 42: "nnnp", 44: "npp", 45: "npa",
-    102: "", 103: "p", 104: "d", 105: "t", 106: "h", 107: "a", 108: "aa", 109: "aaa",
-    111: "pp", 112: "pa", 113: "taa", 114: "daa", 115: "pd", 116: "pt", 117: "da",
-    152: "nnnnn", 153: "nnnnnn", 154: "nnt", 155: "ta", 156: "nnnnp", 157: "nnnd", 158: "nda",
-    159: "nnpa", 160: "nnnnnnn", 161: "nnnnnnnn", 162: "nnnnnp", 163: "nnnnnnp",
-    164: "nnnnnnnp", 165: "nnnna", 166: "nnnnna", 167: "nnnnnna", 168: "nnnnnnna",
-    169: "nnnnd", 170: "nnnnnd", 171: "nnnnnnd", 172: "nnnt", 173: "nnnnt", 174: "nnnnnt",
-    175: "nnnnnnt", 176: "nnh", 177: "nnnh", 178: "nnnnh", 179: "nnnpp", 180: "nnnaa",
-    181: "nnnpa", 182: "dt", 183: "npd", 184: "npt", 185: "ndt", 186: "nph", 187: "ndh",
-    188: "nth", 189: "nta", 190: "nnpp", 191: "ph", 192: "dh", 193: "ha", 194: "nnnnpp",
-    195: "nnnnaa", 196: "nnnnpa", 197: "ppp", 198: "nppp", 199: "nnnppa", 200: "nnnnnpp",
-}
-#: The discrete-level series of charged-particle emission: MT600-649 (p) … 800-849 (α).
-GAS_SERIES = {600: "p", 650: "d", 700: "t", 750: "h", 800: "a"}
-
-
-def _emitted(reaction) -> Optional[Dict[int, int]]:
-    """``{ZA: count}`` of what the reaction's MT emits, or ``None`` when it has no fixed list."""
-    mt = reaction.ENDF_MT
-    if mt is None:
-        return None
-    if 51 <= mt <= 91:
-        # A level that breaks up (LR, ENDF-102): N-14 MT60-77 have LR=28, a
-        # proton each -- 0.205 b of N-14's 0.249 b of MT203 at 14 MeV.
-        from kika.endf.model_adapter.derive.reactions import LR_PRODUCTS
-
-        lr = int(getattr(getattr(reaction, "provenance", None), "lr", 0) or 0)
-        out = {1: 1}
-        for pid, n in LR_PRODUCTS.get(lr, {}).items():
-            out[_PID_ZA[pid]] = out.get(_PID_ZA[pid], 0) + n
-        if not lr:
-            # GNDS has no LR: the level's breakup is the residual's own decay,
-            # ``n + (Li7_e2 -> H3 + He4)``. Without it, B-VIII.1 Li-7 from GNDS
-            # had no triton production and half its alphas.
-            for product in reaction.outputChannel.products:
-                channel = getattr(product, "outputChannel", None)
-                for part in (channel.products if channel is not None else ()):
-                    if part.pid in _PID_ZA and part.pid != "n":
-                        out[_PID_ZA[part.pid]] = out.get(_PID_ZA[part.pid], 0) + 1
-        return out
-    for start, letter in GAS_SERIES.items():
-        if start <= mt < start + 50:
-            return {_LIGHT_ZA[letter]: 1}
-    letters = EMITTED_BY_MT.get(mt)
-    if letters is None:
-        return None
-    out = {}
-    for letter in letters:
-        out[_LIGHT_ZA[letter]] = out.get(_LIGHT_ZA[letter], 0) + 1
-    return out
-
-
-def _impliedGas(reaction, targetZA: Optional[int] = None) -> Dict[int, int]:
-    """``{gas MT: count}`` by the MT: what it emits, and its residual when that is light.
-
-    The residual is the target and the neutron less what the MT emits. When it
-    is itself a proton, deuteron, triton, He-3 or alpha it counts too, and Be-8
-    counts as the two alphas it breaks up into, as GASPR counts them: Li-7's
-    levels with LR=33 break up into a triton and the alpha they leave, Li-7's
-    (n,2n alpha) leaves a deuteron, H-1's capture a deuteron.
-    """
-    emitted = _emitted(reaction)
-    if emitted is None:
-        return {}
-    out: Dict[int, int] = {}
-    for za, n in emitted.items():
-        if za in GAS_BY_ZA:
-            out[GAS_BY_ZA[za]] = out.get(GAS_BY_ZA[za], 0) + n
-    if targetZA is not None:
-        z = targetZA // 1000 - sum(n * (za // 1000) for za, n in emitted.items())
-        a = targetZA % 1000 + 1 - sum(n * (za % 1000) for za, n in emitted.items())
-        residual = 1000 * z + a
-        if residual in GAS_BY_ZA:
-            out[GAS_BY_ZA[residual]] = out.get(GAS_BY_ZA[residual], 0) + 1
-        elif residual == 4008:
-            out[207] = out.get(207, 0) + 2
-    return out
-
-
-def gasMultiplicities(reaction, targetZA: Optional[int] = None) -> Dict[int, object]:
-    """``{gas MT: multiplicity function}`` for the light particles a reaction emits.
-
-    From the reaction's own products (MF4/MF6); a reaction that states none
-    (MF3 alone -- every MT600-849 of ENDF/B-VIII.1 N-14) emits what its MT says,
-    as GASPR counts it: with only the stated products, N-14's MT203, 204 and 207
-    were zero everywhere and MT205 was missing. With ``targetZA`` the residual
-    of such a reaction counts too when it is light (``_impliedGas``).
-
-    Parameters
-    ----------
-    reaction
-        A reaction of the model, with its output channel.
-    targetZA
-        ``1000 Z + A`` of the target. It matters in two cases: a reaction that
-        states no gas-particle product, and an MT 600-849 whose stated count of a
-        particle is below the implied one. There the residual nucleus (target plus
-        neutron less the emitted particles) is counted when it is H-1, H-2, H-3,
-        He-3 or He-4, and Be-8 as two alphas. For any other reaction that states
-        gas products (MT5, say) it changes nothing. ``None`` leaves the residual out.
-
-    Returns
-    -------
-    dict
-        ``{203..207: multiplicity}``, the key being the gas MT (``GAS_MTS``). Each
-        value is a model function of incident energy in eV (a constant for the
-        implied particles), dimensionless: the number of that particle emitted per
-        reaction. A particle listed in more than one product gives a tuple of
-        functions, to be added.
-    """
-    out = {}
-    if not any(p.pid in GAS_MTS.values() for p in reaction.outputChannel.products):
-        for gasMT, count in _impliedGas(reaction, targetZA).items():
-            out[gasMT] = _m().Constant1d(constant=float(count), domainMin_=0.0,
-                                         domainMax_=float("inf"))
-        return out
-    for product in reaction.outputChannel.products:
-        for gasMT, pid in GAS_MTS.items():
-            if product.pid == pid:
-                form = product.multiplicity.form if product.multiplicity is not None else None
-                if form is None:
-                    # A two-body product (MF4 alone, MT600-849) states no
-                    # multiplicity because it is one; GASPR counts it so.
-                    form = _m().Constant1d(constant=1.0, domainMin_=0.0, domainMax_=float("inf"))
-                elif not isinstance(form, _m().Function1d):
-                    continue
-                if gasMT in out:
-                    out[gasMT] = (out[gasMT], form)
-                else:
-                    out[gasMT] = form
-    mt = reaction.ENDF_MT
-    if mt is not None and 600 <= mt < 850:
-        # A two-body reaction whose residual is itself light: ENDF-6 describes
-        # the emitted particle only (MF4), GNDS lists both. B-VIII.1 Be-7
-        # MT800, n + Be7 -> He4 + He4, had half GASPR's alphas from ENDF-6.
-        stated = Counter(p.pid for p in reaction.outputChannel.products)
-        for gasMT, count in _impliedGas(reaction, targetZA).items():
-            if stated[GAS_MTS[gasMT]] < count:
-                out[gasMT] = _m().Constant1d(constant=float(count), domainMin_=0.0,
-                                             domainMax_=float("inf"))
-    return out
-
-
-def _gas(work, leaves, heated, grids, zaTarget=None):
+def _gas(leaves, heated, grids, zaTarget, report):
     m = _m()
     from kika.hdf5.fission_energy import evaluate
 
     totals: Dict[int, Dict[str, np.ndarray]] = {}
     starts: Dict[int, Dict[str, int]] = {}
+    notes = {"exceeds": [], "overfull": [], "open": []}
     for leaf in leaves:
         if leaf.mt == 2:
             # Elastic emits no gas, as GASPR counts it. A GNDS file lists the
             # target's recoil among elastic's products (H1 on H-1, He4 on He-4),
             # which made H-1's MT203 equal its elastic cross section.
             continue
-        for gasMT, form in gasMultiplicities(leaf.reaction, zaTarget).items():
-            forms = form if isinstance(form, tuple) else (form,)
+        counts, status, (low, high) = gasState(leaf.reaction, zaTarget)
+        if status == "open":
+            notes[status].append(f"MT{leaf.mt}")
+        elif status:
+            notes[status].append(f"MT{leaf.mt} ({low:.6g} to {high:.6g} eV)")
+        for gasMT, form in counts.items():
             for T, values in heated.items():
                 y, start = values[leaf.mt]
                 grid = grids[T]
-                k = sum(np.asarray(evaluate(f, grid) if not isinstance(f, m.Constant1d)
-                                   else np.full(grid.shape, f.constant)) for f in forms)
+                k = form.constant if isinstance(form, m.Constant1d) else np.asarray(evaluate(form, grid))
                 totals.setdefault(gasMT, {}).setdefault(T, np.zeros_like(grid))
                 totals[gasMT][T] = totals[gasMT][T] + k * y
                 starts.setdefault(gasMT, {})
                 starts[gasMT][T] = min(starts[gasMT].get(T, start), start)
+    if notes["exceeds"]:
+        report.warn(f"{', '.join(notes['exceeds'])}: the products listed carry more charge or nucleons "
+                    f"than there are; the gas production counts what the MT names there")
+    if notes["overfull"]:
+        report.warn(f"{', '.join(notes['overfull'])}: the light particles listed, with those the unbound nuclei "
+                    f"listed break up into, carry more charge or nucleons than there are; the gas production "
+                    f"counts them as listed")
+    if notes["open"]:
+        report.warn(f"{', '.join(notes['open'])}: the products listed do not leave one nucleus (a mixture "
+                    f"of final states); the gas production counts them and nothing for what they leave")
     out = {}
     for gasMT in sorted(totals):
         cs = m.CrossSection()

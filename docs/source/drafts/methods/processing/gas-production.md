@@ -62,36 +62,47 @@ A particle that no reaction produces gives no MT.
    levels are given) are not partials and are left out, as is the evaluation's own MT
    203-207 (see *Conventions and choices*).
 
-2. **The particles a reaction states.** When a reaction has among its products at least
-   one proton, deuteron, triton, He-3 or alpha (from MF 4 or MF 6, a residual included
-   when the file lists it), $y_{g,r}(E)$ is the multiplicity the file gives each product
-   of kind $g$, summed when several are. A two-body product that states no multiplicity
+2. **What the products say.** Every product of the reaction (MF 4 or MF 6) is reduced to
+   light particles and a bound nucleus, times its multiplicity. A nucleus that does not
+   hold together is replaced by what it breaks up into, whether the reaction leaves it or
+   MF 6 lists it: Be-8 is two alphas, Li-5 a proton and an alpha, He-5 a neutron and an
+   alpha, B-9 a proton and two alphas. The table has the 51 nuclei up to magnesium whose
+   ground state can emit a neutron, a proton, two of either or an alpha by the masses of
+   AME2020 (Wang et al., 2021), and He-2. A two-body product that states no multiplicity
    counts as one.
 
-3. **The particles its MT defines.** A reaction that states no light particle (MF 3
-   alone, or products that are only neutrons and heavy nuclei) produces what its MT
-   defines:
+3. **What the MT says, and the balance.** An MT defines the particles it emits:
    - MT 11, 16, 17, 22-25, 28-30, 32-37, 41, 42, 44, 45, 102-109, 111-117 and 152-200: the
      particles of their definition (ENDF-6 Appendix B); MT 102, radiative capture, emits
-     none;
-   - MT 51 to 91: one neutron and the particles LR names, as in the LR table of ENDF-6 §3
-     (LR = 22: an alpha; 23: three alphas; 28: a proton; 29: two alphas; 32: a deuteron;
-     33: a triton; 34: a He-3; 35: a deuteron and two alphas; 36: a triton and two
-     alphas; 24, 25 and 30 add neutrons to an alpha or two);
-   - MT 600-649, 650-699, 700-749, 750-799 and 800-849: one proton, deuteron, triton, He-3
-     or alpha respectively.
+     none; MT 875 to 891 are (n,2n);
+   - MT 4 and 51 to 91: one neutron; MT 600-649, 650-699, 700-749, 750-799 and 800-849:
+     one proton, deuteron, triton, He-3 or alpha respectively;
+   - to these, the particles the LR flag names, as in the LR table of ENDF-6 §3 (LR = 22:
+     an alpha; 23: three alphas; 28: a proton; 29: two alphas; 32: a deuteron; 33: a
+     triton; 34: a He-3; 35: a deuteron and two alphas; 36: a triton and two alphas; 24,
+     25 and 30 add neutrons to an alpha or two).
 
-   To these it adds the residual, when it is light itself. With the target $(Z, A)$ and
-   the emitted particles $(z_i, a_i)$, $n_i$ of each,
+   Of each particle $i$, with charge $z_i$ and $a_i$ nucleons, the larger of the two
+   counts is taken, $n_i(E)$. What the target $(Z, A)$ and the neutron still hold is
 
    $$
-   Z_\mathrm{R} = Z - \sum_i n_i z_i, \qquad A_\mathrm{R} = A + 1 - \sum_i n_i a_i
+   Z_\mathrm{R} = Z - Z_\mathrm{b} - \sum_i n_i z_i, \qquad
+   A_\mathrm{R} = A + 1 - A_\mathrm{b} - \sum_i n_i a_i
    $$ (eq-gas-production-residual)
 
-   A residual that is a proton, deuteron, triton, He-3 or alpha counts as one more of its
-   kind; Be-8 counts as two alphas, the two it breaks up into. A reaction whose MT has no
-   fixed list of particles (MT 2, 5, 18-21, 38 and the sums) contributes nothing by this
-   rule; MT 5 contributes through the products it states (step 2).
+   where $Z_\mathrm{b}$ and $A_\mathrm{b}$ are the charge and nucleons of the bound nuclei
+   listed. Between any two energies of the yields:
+   - if nothing is left, the counts stand;
+   - if exactly one nucleus is left (to $10^{-3}$), it is the residual: it counts if it is
+     a proton, deuteron, triton, He-3 or alpha, and it is broken up if it is unbound;
+   - if the products hold more than there is, the counts are those of the MT and its
+     residual. A nucleus left in a level can be listed beside its own fragments (JEFF-4.0
+     Be-9 MT 875-890), so it is first taken out, and only then compared again;
+   - if what is left is not one nucleus, the counts stand and nothing is added for it.
+
+   MT 5, fission and any other MT without a fixed list count their products alone, the
+   unbound nuclei among them broken up. There is nothing to fall back on when such a list
+   holds too much, so it counts as listed and the report says where.
 
 4. **The sum.** Each count multiplies the reaction's cross-section at the temperature, on
    that temperature's common grid, and {eq}`eq-gas-production-sum` adds them. A
@@ -100,16 +111,21 @@ A particle that no reaction produces gives no MT.
 
 ## Conventions and choices
 
-- **A stated product counts before the MT's definition.** The file's multiplicity can
-  depend on energy, and it is the only source for MT 5, whose particles have no fixed
-  list. GASPR reads the MF 6 yields of MT 5 and counts every other MT by its definition;
-  where an evaluation states the particles its MT defines, as it should, the two are the
-  same.
-- **The residual counts when it is light.** A light residual is a gas atom made by the
-  collision like any emitted particle: Li-7's levels with LR = 33 break up into a triton
-  and an alpha, and the alpha is the residual; Li-7 (n,2n$\alpha$) leaves a deuteron;
-  Be-9 (n,2n) leaves Be-8, two alphas; capture on H-1 makes a deuteron. GASPR counts the
-  residual the same way, Be-8 included.
+- **The larger of the products and the MT.** Neither is complete by itself. JENDL-5 lists
+  only the neutron of (n,n$\alpha$), (n,np) or (n,nd) in 283 sections of 97 evaluations,
+  and with LR = 1 only MF 6 says what a level breaks up into. Together they close: of
+  the 125 121 sections with a named MT, MF 6 and LR other than 1 of ENDF/B-VIII.1,
+  JEFF-4.0 and JENDL-5, all but one leave nothing or exactly one nucleus. GASPR and
+  FRENDY count by the MT and read MF 6 only for MT 5.
+- **Every unbound nucleus breaks up.** A residual that lives less than a femtosecond is
+  gas like any emitted particle. GASPR and FRENDY do it for Be-8 left as the residual of a
+  named MT. Doing it for all of them, and for those MF 6 lists, gives Li-6 of JENDL-5 its
+  (n,2n) proton and alpha (0.94 b MeV of protons up to 20 MeV, where the MT and its products alone give 0.20) and
+  Be-10 of JEFF-4.0 a third of its alphas over the whole range of the file.
+- **A mixture of final states is counted as listed.** 74 sections of JENDL-5 with LR = 1
+  give the average yields of several final states (C-11 MT 610: one proton and 0.907
+  alphas), and what they leave is no nucleus. The proportion of each final state is not
+  stated. In all of them the yields can come from final states that leave no more gas.
 - **The evaluation's own MT 203-207 is replaced by the sum.** It is a total over the
   reactions, not one of them: summed with them it would count each particle twice, and
   treated as a reaction it would add its particles to the heating. kika writes
@@ -136,8 +152,13 @@ A particle that no reaction produces gives no MT.
 
 ## Limits and failure modes
 
-None raised: a reaction whose particles cannot be counted contributes nothing, and an
-evaluation that produces no light particle gives no MT 203-207.
+A reaction whose particles cannot be counted contributes nothing, and an evaluation that
+produces no light particle gives no MT 203-207. A product of a decay whose multiplicity
+depends on energy, inside a product whose own does too, is refused (`ValueError`); no
+evaluation has one.
+
+- **The residual of an element is not known.** With a target given as an element (A = 0),
+  or a product listed as one, there is no balance: the products and the MT count alone.
 
 - **Particles from the decay of the residual are not counted.** A radioactive residual
   that later emits an alpha (Li-8, through Be-8) or a proton is not followed; only what
@@ -150,7 +171,11 @@ evaluation that produces no light particle gives no MT 203-207.
 
 ## Validation
 
-- **The count of one reaction**, `kika/hdf5/tests/test_gas_from_the_mt.py`: a level
+- **The unbound nuclei**, `kika/processing/tests/test_gas_production.py`: every nucleus up to
+  magnesium with at most 28 nucleons that AME2020 lets emit a neutron, a proton, two of
+  either or an alpha is in the table, and each break-up conserves charge and nucleons and
+  releases energy.
+- **The count of one reaction**, the same file and `kika/hdf5/tests/test_gas_from_the_mt.py`: a level
   series emits its particle, an MT its definition, an LR level its break-up, a stated
   product as stated; a light residual counts (Li-7 levels with LR = 33, Li-7 MT 24 and 25,
   H-1 capture, H-2 and Be-9 (n,2n)), a heavy one does not, and the MTs beyond 117 emit
@@ -180,6 +205,13 @@ evaluation that produces no light particle gives no MT 203-207.
 
 ## Diagnostics
 
+The report of the processed evaluation (`suite.report.warnings`) names, with the energies,
+the MTs whose products hold more charge or nucleons than there are, and the MT 5 whose light
+particles alone do; and it names those that leave a mixture of final states. Of the 1272 lists
+of MT 5 of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, four hold too much: B-10 (30 to 48 MeV) and
+B-11 (21.5 to 31.5 MeV) of JEFF-4.0, whose alpha production is not to be trusted there, and
+W-185 and Pt-190 of ENDF/B-VIII.1, where MT 5 is below $10^{-9}$ b (measured 2026-12-22).
+
 The processing report of {py:func}`kika.process` (and of
 {py:meth}`kika.endf.EndfProcessing.report_document`) has a check, *Gas production as the
 evaluation states it*, under the files written, when the evaluation states MT 203-207 and
@@ -206,10 +238,11 @@ and as numbers in `suite.gasReplaced`.
 
 ## Implementation
 
-- `kika.hdf5.processing`: `EMITTED_BY_MT` and `GAS_SERIES`, the particles of each MT;
-  `_emitted` and `_impliedGas`, the count by the MT with the residual;
-  {py:func}`kika.hdf5.processing.gasMultiplicities`, the count of one reaction (stated
-  products, or the MT); `_gas`, the sum at each temperature; `_replacedGas`, the
+- `kika.processing.gas_production`: `EMITTED_BY_MT` and `GAS_SERIES`, the particles of each
+  MT; `UNBOUND`, the nuclei that break up; `gasMultiplicities`, the count of one reaction
+  (also {py:func}`kika.hdf5.processing.gasMultiplicities`), and `gasState`, the same with
+  how its balance closed.
+- `kika.hdf5.processing`: `_gas`, the sum at each temperature; `_replacedGas`, the
   comparison with a stated MT 203-207 (`suite.gasReplaced` and the report entry).
 - `kika.endf.processing_report`: the *Gas production as the evaluation states it* check,
   from the comparison the HDF5 and ACE write stages carry.
@@ -221,6 +254,8 @@ and as numbers in `suite.gasReplaced`.
 - D. A. Brown (ed.), *ENDF-6 Formats Manual*, Brookhaven National Laboratory (2023),
   doi:10.2172/2007538: §3 (MF 3 and its LR flag), Appendix B (the MT definitions,
   MT 203-207).
+- M. Wang, W. J. Huang, F. G. Kondev, G. Audi and S. Naimi, "The AME 2020 atomic mass
+  evaluation (II)", *Chinese Physics C* 45, 030003 (2021), doi:10.1088/1674-1137/abddaf.
 - R. E. MacFarlane, D. W. Muir, R. M. Boicourt, A. C. Kahler and J. L. Conlin, *The NJOY
   Nuclear Data Processing System, Version 2016*, Los Alamos National Laboratory (2017),
   doi:10.2172/1338791: GASPR.

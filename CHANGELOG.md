@@ -11,6 +11,9 @@
   tolerance is the same, and the tables move within it.
 - Probability tables are about five times faster. The tables are a new random draw, within their
   statistical error.
+- Gas production (MT203-207) now counts the particles an evaluation leaves out of a reaction's products,
+  and breaks up residuals that do not hold together, such as Li-5 and B-9. It changes light
+  evaluations, mostly of JENDL-5 and JEFF-4.0: Li-6 of JENDL-5 has 4.8 times the protons up to 20 MeV.
 - A probability table with a slightly negative sample between interfering resonances is now corrected
   where possible. Version 0.6.0 refused the whole table (JENDL-5 Ce-144).
 
