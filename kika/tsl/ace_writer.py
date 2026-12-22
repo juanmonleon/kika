@@ -358,6 +358,29 @@ def incoherent_elastic_table(energies, bound_xs: float, debye_waller: float, *, 
     return IncoherentElasticTable(energies=e, xs=xs, cosine_energies=e, cosines=cos)
 
 
+def _incoherent_elastic_energies(bottom: float, top: float, debye_waller: float):
+    """Energies (eV) between which σ read lin-lin and each cosine read lin-lin, as MCNP and OpenMC do, hold the law.
+
+    σ within 1e-3; P1 to P3 within 1.6e-3 of the cosines at the energy itself, which are within 2.4e-3 of the law's.
+    """
+    from ..algebra import refine
+
+    def law(energies, owner=None):
+        table = incoherent_elastic_table(energies, 1.0, debye_waller)
+        return np.column_stack([table.xs, table.cosines])
+
+    def moments(u):
+        return np.stack([u.mean(-1), (1.5 * u * u - 0.5).mean(-1), ((2.5 * u * u - 1.5) * u).mean(-1)])
+
+    def exceeds(actual, chord):
+        cross_section = np.abs(chord[..., 0] / actual[..., 0] - 1) / 1e-3
+        angle = np.abs(moments(chord[..., 1:]) - moments(actual[..., 1:])).max(axis=0) / 1.6e-3
+        return np.broadcast_to(np.maximum(cross_section, angle)[..., None], actual.shape)
+
+    ends = np.array([bottom, top], dtype=float)
+    return refine(ends, law(ends), law, exceeds).x
+
+
 def processed_temperature(suite, temperature: float, *, nmix: int = 1) -> ProcessedTemperature:
     """One temperature of a processed thermal suite as ACE holds it.
 
@@ -413,9 +436,9 @@ def processed_temperature(suite, temperature: float, *, nmix: int = 1) -> Proces
                 block.coherent = BraggTable(edges=np.asarray(part.braggEdges, dtype=float),
                                             s=np.asarray(part.structureFactors, dtype=float))
             elif isinstance(part, m.IncoherentElasticXS):
+                energies = _incoherent_elastic_energies(*block.inelastic_energies[[0, -1]], float(part.debyeWaller))
                 block.incoherent = incoherent_elastic_table(
-                    block.inelastic_energies, float(part.boundCrossSection), float(part.debyeWaller),
-                    nmix=nmix)
+                    energies, float(part.boundCrossSection), float(part.debyeWaller), nmix=nmix)
             else:
                 raise ValueError(f"an elastic {type(part).__name__} has no ACE form")
     return block

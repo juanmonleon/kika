@@ -134,6 +134,23 @@ def test_the_incoherent_elastic_cosines_hold_the_moments_of_any_law():
     assert error[0] < 2e-5 and error[1] < 1.2e-3 and 2.0e-3 < error[2] < 2.4e-3
 
 
+@pytest.mark.parametrize("debye_waller", [0.05, 3.086, 62.7, 3000.0])
+def test_the_incoherent_elastic_law_holds_between_its_energies(debye_waller):
+    from kika.tsl.ace_writer import _incoherent_elastic_energies, incoherent_elastic_table
+
+    def moments(u):
+        return np.stack([u.mean(1), (1.5 * u * u - 0.5).mean(1), ((2.5 * u * u - 1.5) * u).mean(1)])
+
+    energies = _incoherent_elastic_energies(1e-5, 10.0, debye_waller)
+    assert energies[0] == 1e-5 and energies[-1] == 10.0
+    table = incoherent_elastic_table(energies, 80.0, debye_waller)
+    for f in np.linspace(0, 1, 18)[1:-1]:
+        there = incoherent_elastic_table(energies[:-1] + f * np.diff(energies), 80.0, debye_waller)
+        assert np.abs(((1 - f) * table.xs[:-1] + f * table.xs[1:]) / there.xs - 1).max() < 1e-3
+        read = (1 - f) * table.cosines[:-1] + f * table.cosines[1:]
+        assert np.abs(moments(read) - moments(there.cosines)).max() < 1.6e-3
+
+
 def test_a_gnds_photon_keeps_the_file_fudge_flagged_it_from():
     from kika.hdf5.processing import _photonFile, _photonFlags
     from kika.nuclear_data.model.endf_conversion import EndfConversionFlags

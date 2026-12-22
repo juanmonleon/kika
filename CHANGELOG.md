@@ -19,7 +19,8 @@
   `ThermalInelasticOptions` no longer takes `nbin`.
 - Thermal tables have incident energies wherever a transport code would misread the spectrum or the angles between two of
   them, not only the cross section, and the free gas is refined too. They have 1.3 to 4.2 times as many energies.
-- Thermal ACE tables carry the incoherent elastic scattering with 64 equiprobable cosines (16 before).
+- Thermal ACE tables carry the incoherent elastic scattering with 64 equiprobable cosines (16 before) and on energies of
+  its own. On those of the inelastic part its cross section was misread by up to 0.2 % between two of them.
   `write_thermal_suite` no longer takes `bins`.
 - Doppler broadening no longer drops a reaction whose table is zero everywhere except at its last
   point. Versions 0.5.0 to 0.6.0 returned 0 b for it and left it out of the total. This affects 41
