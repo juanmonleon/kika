@@ -9,11 +9,7 @@
 ```
 
 ```{versionchanged} unreleased
-MT 301 is the sum of what the charged particles and the residual carry, and the energy an
-evaluation does not account for is delivered apart; the kinematics are relativistic; the
-elastic heat is that of a free gas; a capture is one recoil; the threshold of the damage is
-on the damage energy and takes the values of Konobeyev et al.; energies are added until the
-three quantities are linear to $10^{-3}$ (`CHANGELOG.md`, *Unreleased*).
+The method of the whole page, and with it MT 301, MT 901 and MT 444 (`CHANGELOG.md`, *Unreleased*).
 ```
 
 ## Background
@@ -63,11 +59,12 @@ $$
 $$ (eq-heating-outputs)
 
 all in eV·b. The sums over $r$ run over the reactions that exclude one another (no reaction is
-counted again through a sum such as MT 4). $\sigma_f$ is the fission cross-section, and
+counted again through a sum such as MT 4); in the first two they leave out fission, which has its
+own term. $\sigma_f$ is the fission cross-section, and
 $E_{FR}$, $E_{GP}$ the kinetic energy of the fission fragments and the prompt photon energy per
 fission. The sum over $s$ is over the summed reactions with photons of their own (MT 3, 4,
-103-107, ...), $U_s$ (eV·b) is the energy those photons do not cover, and $u_r$ the energy of a
-reaction for which the evaluation gives no photons at all; both are defined below. $T_d$ is the
+103-107, ...), $U_s$ (eV·b) is the energy those photons do not cover, and $u_r$ the photon energy of
+a reaction that no photon of the evaluation accounts for; both are defined below. $T_d$ is the
 damage energy of a recoil and $\langle\cdot\rangle_r$ the mean over what reaction $r$ emits.
 
 **MT 301 is for a calculation that transports the photons.** MT 901 is for one that does not:
@@ -78,7 +75,8 @@ $N_d(T_d)$ of the displacements one recoil makes ({eq}`eq-heating-displacements`
 MT 901 is not an ENDF-6 number: it is the one OpenMC reads as local heating.
 
 Parts of the sums can be asked for (`heatingPartials` in `processSuite`, or `partialsOf` on the
-result), with the numbers of HEATR: 300 + MT for the heat of one reaction, 303, 304, 318, 401 and
+result), with the numbers of HEATR (the heating module of NJOY): 300 + MT for the heat of one
+reaction, 303, 304, 318, 401 and
 403 to 407 for groups of them (nonelastic, inelastic, fission, all capture, and each charged
 particle), 445 to 447 for the damage of the elastic, the inelastic and the capture, and 442 for
 the photon energy. MT 443 is HEATR's kinematic check of the heat; it is a diagnostic, not a
@@ -95,20 +93,20 @@ the evaluation does not state ($u_r$ and $U_s$).
 All kinematics are relativistic (ENDF-6, appendix E), with $c=1$ and energies in eV. Let
 $m_n$ be the neutron rest energy ($1.00866491595\times931.49410242$ MeV) and $M=Am_n$ the
 target's, $A$ being its mass in neutron masses. The neutron brings a momentum $P$, the total
-energy in the centre of mass is $\sqrt s$, and the kinetic energy available there is $K_c$:
+energy in the centre of mass is $W$, and the kinetic energy available there is $K_c$:
 
 $$
-P^2=E(E+2m_n),\qquad s=(m_n+M)^2+2ME,\qquad K_c=\frac{2ME}{\sqrt s+m_n+M}.
+P^2=E(E+2m_n),\qquad W^2=(m_n+M)^2+2ME,\qquad K_c=\frac{2ME}{W+m_n+M}.
 $$ (eq-heating-cm)
 
-The centre of mass moves with $\sinh\eta=P/\sqrt s$. A product of rest energy $m_b$, with mean
+The centre of mass moves with $\sinh\eta=P/W$. A product of rest energy $m_b$, with mean
 kinetic energy $\langle T\rangle$ and mean momentum along the beam $\langle p_z\rangle$ in the
 centre of mass, has in the laboratory
 
 $$
 \langle K\rangle=\langle T\rangle+(\cosh\eta-1)\left(\langle T\rangle+m_b\right)
 +\sinh\eta\,\langle p_z\rangle ,\qquad
-\cosh\eta-1=\frac{P^2}{\sqrt s\left(\sqrt s+E+m_n+M\right)} .
+\cosh\eta-1=\frac{P^2}{W\left(W+E+m_n+M\right)} .
 $$ (eq-heating-boost)
 
 The second form avoids the loss of figures of $\cosh\eta-1$ at low energy. A recoil whose
@@ -143,8 +141,8 @@ tables) the moments are linear in $f$. Outside its tables a distribution keeps t
 nearest one.
 
 The yield $y_i$ of a particle is the table of the evaluation. MF 13 gives photons as a production
-cross-section $\sigma_\gamma(E)$ with its own interpolation law, and there
-$y=\sigma_\gamma(E)/\sigma(E)$ at every energy, with the cross-section $\sigma$ of the evaluation.
+cross-section $\sigma_\text{prod}(E)$ with its own interpolation law, and there
+$y=\sigma_\text{prod}(E)/\sigma(E)$ at every energy, with the cross-section $\sigma$ of the evaluation.
 
 ### The recoil of a two-body reaction
 
@@ -188,7 +186,8 @@ The integrals cover $|x-x_n|\le6$, cut at the points of $\sigma_0$ and of $\bar\
 Gauss-Legendre rules on each piece. The gas is Newtonian; the result is multiplied by the ratio
 between {eq}`eq-heating-elastic-rest` and its low-energy limit, which matters only at energies
 where the gas no longer does. $H_2$ is negative where the gas heats the neutron. At 0 K, and
-above the ceiling `thnmax` if one is given, $H_2=H_2^{\,0}$.
+above the ceiling `thnmax` if one is given (the energy where the Doppler broadening stops),
+$H_2=H_2^{\,0}$.
 
 ### The recoil from the momentum of what is emitted
 
@@ -222,7 +221,8 @@ energy of the neutrons, $e_c$ the energy that the levels of the residual give to
 electrons, and the name in parentheses the one the report uses.
 
 1. **Elastic** (`two-body`): {eq}`eq-heating-gas`.
-2. **Inelastic level, MT 51-90, whose residual stays whole** (`two-body`; LR = 0, 31, 39 or 40):
+2. **Inelastic level, MT 51-90, whose residual stays whole** (`two-body`; the flag LR of MF 3, which says how the residual
+   breaks up, is 0, 31, 39 or 40):
    $H_r=E+Q_I-\langle E'_n\rangle+e_c$.
 3. **Inelastic level whose residual breaks up into charged particles** (`two-body`):
    $H_r=E+Q_r-\langle E'_n\rangle-G_r$.
@@ -239,7 +239,7 @@ electrons, and the name in parentheses the one the report uses.
 Three reactions are apart:
 
 - **MT 5**: what its stated charged particles and recoils carry; zero, with a note, if there are
-  none. It is not in the report's balance.
+  none. The report calls it `stated` or `nothing stated` and gives it no defect.
 - **Capture, MT 102** (`recoil`): {eq}`eq-heating-capture`.
 - **Fission** (`release`): $E_{FR}$.
 
@@ -261,22 +261,23 @@ For MT 5, whose Q value describes no single reaction, no defect is computed.
 
 ### The Q value of a residual that breaks up
 
-A reaction whose residual breaks up (the LR flag of MF 3, ENDF-6 §3.4.4 and appendix B.2) should
+A reaction whose residual breaks up (LR, ENDF-6 §3.4.4 and appendix B.2) should
 state in QM the Q value of all it emits (ENDF-6 §3.3.2). Some evaluations give that of the first
 step alone, and the energy of the breakup would then appear as heat, or be missing from it. For
 MT 51-91 and 600-849 with such a flag, kika compares QM with the first step's $Q_1$ from atomic
 masses (AME2020). If they agree within 50 keV, QM left the breakup out and the Q value becomes
 
 $$
-Q_r=Q_1+\sum_qw_q\Bigl(m_\text{left}-\sum_jm_{q,j}\Bigr) ,
+Q_r=Q_1+\sum_\ell w_\ell\Bigl(m_\text{left}-\sum_jm_{\ell,j}\Bigr) ,
 $$ (eq-heating-breakup-q)
 
-with $m_\text{left}$ the mass of the nucleus the first step leaves and $m_{q,j}$ those of the
-pieces of breakup $q$. The pieces of a breakup are its light particles and the rest of the
+with $m_\text{left}$ the mass of the nucleus the first step leaves and $m_{\ell,j}$ those of the
+pieces of breakup $\ell$. The pieces of a breakup are its light particles and the rest of the
 nucleus. For LR = 1 there is one breakup for each light particle whose yield the evaluation
-states beyond that of the MT, and $w_q$ is that extra yield. For the other flags there is one,
+states beyond that of the MT, and $w_\ell$ is that extra yield. For the other flags there is one,
 into the particles the flag names, with $w=1$ for MT 91 and $w=1-\min[1,G_r/(Q_1-Q_I)]$ for
-a level, whose photons say what fraction of the residuals stays whole. The new value is used if
+a level, whose photons say what fraction of the residuals stays whole. The Q value is one number,
+so $G_r$ and the extra yields enter with their largest values over energy. The new value is used if
 it differs from $Q_1$ by more than 50 keV. If a mass is not known, QM stands.
 
 ### Radiative capture
@@ -322,21 +323,24 @@ smaller sum:
 
 1. The members with a direct heat say what is theirs: their defect $\Delta_r$, when positive,
    and for a fission without photons of its own $E_{GP}$.
-2. What the photons have left is taken from the members closed by difference. Their
-   **free energy** $F_r$ is the part of the heat that came out of a subtraction: all of it for
-   a `balance`, the excitation $Q_r-Q_I-G_r$ for a level that breaks up, $E+Q-H_{102}$ for a
-   capture without photons of its own. All give the same fraction:
+2. What the photons have left is taken from the members closed by difference. Let $F_r$ be the
+   part of their energy that came out of a subtraction: the whole heat of a `balance`, the
+   excitation $Q_r-Q_I-G_r$ of a level that breaks up, $E+Q-H_{102}$ of a capture without
+   photons of its own. All give the same fraction $\kappa_s$:
 
 $$
 \begin{aligned}
-\phi_s&=\min\left[1,\;\max\left(0,\;
+\kappa_s&=\min\left[1,\;\max\left(0,\;
 \frac{\sigma_sG_s-\sum_{\text{direct}}\sigma_r\max(\Delta_r,0)}
 {\sum_{\text{closed}}\sigma_rF_r}\right)\right],\\
-H_r&\to H_r-\phi_sF_r,\qquad \Delta_r\to\Delta_r+\phi_sF_r .
+\Delta_r&\to\Delta_r+\kappa_sF_r,\qquad H_r\to H_r-\kappa_sF_r\quad(r\ne102) .
 \end{aligned}
 $$ (eq-heating-share)
 
-3. If the photons do not reach the energy that was left to them, the shortfall is
+   The heat of the capture is its recoil and does not change: $\kappa_s$ only says how much of its
+   photon energy the photons of the sum account for.
+3. If the photons do not reach the energy that was left to them, the shortfall is, with the
+   $\Delta_r$ of step 2,
 
 $$
 U_s=\max\Bigl(\sum_r\sigma_r\Delta_r-\sigma_sG_s+\sum_{s'\subset s}U_{s'},\,0\Bigr) .
@@ -348,9 +352,14 @@ heat of those reactions is already known, and no file states them. So it is in M
 keeps all the photon energy, and not in MT 301. A photon transport calculation loses it, and
 the report says how much and where.
 
+A photon section whose MT has no cross-section of its own is treated as a sum, over the levels
+whose LR is that MT, and is served before the others.
+
 Where no photon is stated for a reaction anywhere, neither on itself nor on a sum it belongs to,
-the residual is left excited with nothing to carry the energy away. Then $u_r=\Delta_r$ in MT 901
-(for the capture, the part of $E+Q-H_{102}$ that no photon takes). Where the reaction has photons
+the residual is left excited with nothing to carry the energy away. Then $u_r=\Delta_r$ in MT 901.
+For a capture without photons of its own, $u_{102}=(1-\kappa_s)(E+Q-H_{102})$, with $\kappa_s=0$ if
+no sum has photons either; this part joins $\Delta_{102}$ at the end and is not in $U_s$.
+Where the reaction has photons
 of its own, $u_r=0$: a defect that remains is an inconsistency of the evaluation, and it is in
 neither MT 301 nor MT 901.
 
@@ -399,7 +408,9 @@ option `displacement_energy` (`ed` in `heatingOf`) sets a value in eV for any el
 for no threshold.
 
 MT 444 averages $T_d$ over every charged product. The partition is not linear, so the mean energy
-of a recoil is not enough and the average runs over the distribution:
+of a recoil is not enough and the average runs over the distribution. The exception is an emitted
+particle that the evaluation gives with one energy or with N-body phase space, taken at its mean
+laboratory energy. A centre-of-mass spectrum goes to the laboratory with isotropic directions.
 
 - **Elastic and inelastic levels:** the two-body recoil over the angular distribution, with the
   target at rest, by Gauss-Legendre rules whose order is doubled from 8 up to 64 until two agree.
@@ -408,13 +419,15 @@ of a recoil is not enough and the average runs over the distribution:
   target's lattice, over its spectrum.
 - **A residual the evaluation does not state:** its recoil from the emitted particles. For one
   particle, over its joint energy-angle law. For several with whole yields, the momenta are drawn
-  from each law independently and added as vectors. If a neutron yield is not a whole number, one
-  neutron is taken and a residual of the target's mass.
+  from each law independently and added as vectors. If a yield is not a whole number, one
+  particle is taken: the heaviest charged one or, if only neutrons are stated, one neutron and a
+  residual of the target's mass. Residuals of $Z\le2$ count nothing here.
 - **A charged-particle level given by its cross-section alone:** two bodies, isotropic in the
   centre of mass.
-- **Any other charged-particle reaction given by its cross-section alone:** one particle
-  $(z,a)$, isotropic in the centre of mass, whose energy there is that available but at most the
-  Coulomb barrier $1.029\times10^6\,zZ/(a^{1/3}+A^{1/3})$ eV.
+- **Any other charged-particle reaction given by its cross-section alone:** the residual of one
+  particle $(z,a)$, isotropic in the centre of mass. The two share the energy available, but at
+  most the Coulomb barrier $1.029\times10^6\,zZ/(a^{1/3}+A^{1/3})$ eV. The particle is the one
+  of MT 103-107 or of the continuum of its levels, and a proton for any other MT.
 - **Fission:** the recoil of the target from one neutron of the prompt spectrum, isotropic in
   the laboratory. The fragments are not followed, so this is not a damage energy of fission.
 
@@ -443,7 +456,8 @@ $$
 h(S)=\frac1{4PS}\int_{(P-S)^2}^{(P+S)^2}T_d\bigl(K(q,M_R)\bigr)\,dq .
 $$ (eq-heating-kick)
 
-The recoil is the compound nucleus, $(Z,A+1)$. The photons are those the heat uses: its
+The average is computed at energies chosen until it is linear between them, and read on the
+table from there. The recoil is the compound nucleus, $(Z,A+1)$. The photons are those the heat uses: its
 own, those of MT 3, or a single one.
 
 ### Displacements
@@ -482,10 +496,10 @@ MT 444 (with fission), kika adds energies until, at a quarter, a half and three 
 interval it examines,
 
 $$
-\bigl|\,q(E)-q_\text{lin}(E)\,\bigr|\le10^{-3}\left(|q(E)|+10^{-9}E\ \text{b}\right),
+\bigl|\,R(E)-R_\text{lin}(E)\,\bigr|\le10^{-3}\left(|R(E)|+10^{-9}E\ \text{b}\right),
 $$ (eq-heating-tolerance)
 
-where $q$ is computed at $E$ and $q_\text{lin}$ read linearly between the two ends. The second
+where $R$ is computed at $E$ and $R_\text{lin}$ read linearly between the two ends. The second
 term keeps a quantity that crosses zero from asking for endless points.
 
 An interval is examined if it is wider than 1 %, holds an incident energy of one of the
@@ -536,8 +550,8 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
 - **The heat is a direct sum and the defect is apart.** An energy balance would put in MT 301
   whatever energy the evaluation gives to no product, though no product carries it. Separating it
   gives the KERMA of what the evaluation says is emitted, and shows its inconsistencies by
-  reaction and energy. HEATR, the heating module of NJOY (Los Alamos's nuclear data processing
-  system), closes by balance: for a reaction whose products are in MF 6 it sums them and then
+  reaction and energy. HEATR (NJOY is Los Alamos's nuclear data processing
+  system) closes by balance: for a reaction whose products are in MF 6 it sums them and then
   adds the rest of the balance to the total (`ebal6` in `nheat`), so its MT 301 conserves energy
   with the photon file of the same evaluation even where the products do not. The two are the
   same number where the evaluation conserves energy, and in the reactions kika itself closes by
@@ -555,8 +569,9 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
 - **The recoil of several particles shares momentum.** Drawing all particles as if each left the
   compound nucleus at rest counts too much recoil. HEATR generates the recoil from a single
   emission of the leading particle, and says so in its output ("one-particle recoil approx.
-  used", `getsix`). For one emitted particle the two are the same model, except that kika
-  averages the damage over the angle and HEATR takes the recoil at the mean cosine.
+  used", `hinit`). For one emitted particle the two are the same model, except that kika
+  averages the damage over the angle and HEATR, for a spectrum in the centre of mass, takes the
+  recoil at the mean cosine of each laboratory energy (`h6cm`).
 - **The elastic on a moving target.** With the target at rest, a thermal neutron always leaves
   heat. In a gas at the same temperature the exchange averages out over the spectrum. The closed
   formula for a constant cross-section fails next to a resonance, so kika integrates the actual
@@ -594,8 +609,8 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
   in the file states what the fragments carry.
 - **The threshold is on the damage energy.** The displacement count uses it so
   ({eq}`eq-heating-displacements`), and MT 444 with the same rule counts the same recoils. HEATR
-  applies it to the recoil's kinetic energy (`df`) and drops elastic recoils under 25 eV
-  (`disbar`). The two differ for recoils between $E_d$ and the energy whose damage energy is
+  applies it to the recoil's kinetic energy (`df`) and gives no elastic damage at the incident
+  energies whose hardest recoil is under 25 eV (`disbar`). The two differ for recoils between $E_d$ and the energy whose damage energy is
   $E_d$, 40 to 45 eV in iron, and far above agree.
 - **One table of $E_d$, and no default.** HEATR has values for a short list of elements and 25 eV
   for the rest. An invented threshold is hard to tell from a measured one in the result, so an
@@ -616,21 +631,26 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
 - **A fission without MF 1/MT 458 below 20 MeV:** no MT 301 and no MT 901. The heating stage
   gives MT 444 alone with the category `heating-unsupported`. If fission opens above 20 MeV they
   are given and a note says that its heat is missing from there up.
-- **`ValueError`:** a threshold `ed` that is negative or not finite, or an auxiliary Q value for
-  a reaction that does not exist, or of both kinds for the same one. Auxiliary Q values are
+- **`ValueError`:** a threshold `ed` that is negative or not finite, or an auxiliary Q value that is
+  not finite, for a reaction that does not exist, or of both kinds for the same one. Auxiliary Q values are
   options that replace the Q value of one reaction's balance, constant (`qa`) or tabulated over
-  energy (`qbar`). **`NotImplementedError`:** an auxiliary Q value for a fission without an
+  energy (`qbar`); a constant one does nothing above MT 100 unless the products are in MF 6, and a
+  note says so. **`NotImplementedError`:** an auxiliary Q value for a fission without an
   energy release. Where there is one, the release decides the heat and the auxiliary value is
   only noted.
 - **Without the evaluation** (`heatingOf` called without `evaluation`), charged particles and
   recoils have no source: the reactions that emit them close by balance, except the
   charged-particle levels, and their damage is that of a cross-section alone.
 - **Mean over orders:** {eq}`eq-heating-momentum` does not know the order of emission nor the
-  correlation of the particles. With three or more particles it is an approximation of no stated
-  bound.
+  correlation of the particles. The note of the report that names these reactions gives the largest
+  difference found with any other order of emission, and says when the recoil is used above
+  20 MeV, where that was not measured.
 - **The damage and the heat use two models of the same recoil** when several particles are
   emitted: independent momenta in the damage, {eq}`eq-heating-momentum` in the heat. The damage
   recoil is then somewhat harder.
+- **Emission given in the laboratory:** the momentum balance needs centre-of-mass moments. The mean
+  square of the kinetic energy is taken there in proportion to the square of the mean, and photons
+  given in the laboratory are used as if in the centre of mass.
 - **The elastic damage has the target at rest.** At thermal energies no recoil reaches a
   threshold and it makes no difference; without a threshold (oxygen, say) the small damage there
   is that of a target at rest.
@@ -675,7 +695,8 @@ The checks of the physics, all in `kika/processing/tests/`:
   (`::test_capture_damage_is_one_recoil_with_the_vector_sum_of_its_photons`).
 - A capture without photons, or with them on MT 3, follows the rules above
   (`test_heating.py::test_a_capture_without_photons_leaves_a_recoil_and_the_rest_is_in_mt901_alone`,
-  `::test_a_capture_with_its_photons_on_mt3_recoils_from_their_spectrum`).
+  `::test_a_capture_with_its_photons_on_mt3_recoils_from_their_spectrum`). The numbers of the
+  worked example are those of `::test_a_thermal_capture_of_iron_without_photons`.
 - The photons of a sum come only out of what was closed by difference
   (`test_heating_ledger.py::test_a_sums_photons_are_taken_only_from_what_closes_by_balance`), and
   the energy they do not cover is counted once
@@ -694,7 +715,7 @@ The checks of the physics, all in `kika/processing/tests/`:
 - The three quantities are linear to the promised $10^{-3}$ between the energies given
   (`test_heating_grid.py::test_the_heat_and_the_damage_are_linear_between_the_energies_given`).
 - The delayed energies of fission are in neither output
-  (`kika/hdf5/tests/test_heating_attachment.py::test_attachment_uses_exclusive_fission_cross_sections_once_at_each_temperature`).
+  (`test_heating.py::test_fission_leaves_its_fragments_and_its_photons_are_counted_once`).
 
 TODO(measure): comparison with NJOY 2016.78 HEATR over the three libraries
 
@@ -702,10 +723,12 @@ TODO(measure): comparison with NJOY 2016.78 HEATR over the three libraries
 
 {py:func}`kika.endf.process_endf` returns a stage report named `heating`. Its `details`:
 
-- `energy_balance`: per MT, at the first temperature and up to 20 MeV. `way` is the rule that gave
-  the heat (`photons of a sum` for a sum that carries photons), `defect_share` the largest
+- `energy_balance`: per MT, at 0 K and up to 20 MeV. `way` is the rule that gave the heat
+  (`photons of a sum` for a sum that carries photons), `defect_share` the largest
   $\sigma_r\Delta_r$ over MT 301, with its sign, `energy_eV` where it is, and `photonless` says
-  that no photon is stated for the energy left in the residual.
+  that no photon is stated for the energy left in the residual. The defect of a sum is its photon
+  energy with the sign changed, always negative, and that of fission is $E_{GP}$ minus the photons
+  that the evaluation states on fission.
 - `negative`: per temperature, the regions where MT 301 is negative, with their range, the deepest
   value per collision, the reactions that cause it, and `material` if it is deeper than 0.1 % of
   $E$. The elastic heat that the gas makes negative is not counted.
@@ -716,7 +739,7 @@ TODO(measure): comparison with NJOY 2016.78 HEATR over the three libraries
 - `temperatures`, `mts`, `n_points`, `error`: what was computed, and the reason when it was not.
 
 The same information is in the object `heatingOf` returns: `defect`, `ways`, `photonless`,
-`uncovered` (one array per sum), `perReaction`, `complete` (false when a fission has no heat) and
+`uncovered` ($U_s$, one array per sum, without the $u_{102}$ of the capture), `perReaction`, `complete` (false when a fission has no heat) and
 `notes`.
 
 What should worry the reader, first to last:
@@ -725,7 +748,8 @@ What should worry the reader, first to last:
    heating numbers of an ACE table are zero. A heating tally with either is wrong.
 2. **A large `defect_share` in a reaction that has photons.** The evaluation's emission does not
    conserve energy. MT 301 is still what its products carry, but the heat plus the transported
-   energy will not add up to $E+Q$. A negative share means more emitted than available.
+   energy will not add up to $E+Q$. In the entry of a single reaction, a negative share means more
+   emitted than available.
 3. **Notes saying that no photon transport receives an energy** (a capture without photons;
    photons on a sum that fall short). A coupled neutron-photon calculation loses that energy. Use
    MT 901 or another photon source.
@@ -738,9 +762,8 @@ What should worry the reader, first to last:
 7. **A capture with a single-photon recoil** in a material whose low-energy damage matters: the
    damage is an upper bound.
 
-Notes beginning "as NJOY HEATR" list two approximations of the damage (fission, and a charged
-particle given by its cross-section alone). They appear for every material, whether or not it has
-such a reaction.
+A note "damage of MT…, as NJOY HEATR" names the reactions whose damage takes one of two
+approximations: fission, and a charged particle given by its cross-section alone.
 
 Where the results go:
 
@@ -775,10 +798,10 @@ A compiled kernel does the inner integrals of the damage and of the elastic heat
 the definition; `kika/processing/tests/test_heating_native.py` (the damage) and
 `test_elastic_free_gas.py::test_the_kernel_gives_the_definition` compare them.
 
-The damage of a charged particle given by its cross-section alone is translated from the routine
-`capdam` of NJOY2016's `heatr.f90` (see `NOTICE`), with two differences: relativistic
-kinematics, and in the continua MT 699, 749, 799 and 849 the particle that the MT emits (HEATR
-takes a proton).
+Two pieces are adapted from NJOY2016's `heatr.f90` (see `NOTICE`). One is the damage of a charged
+particle given by its cross-section alone (`capdam`), with relativistic kinematics, the threshold
+on the damage energy, and in the continua MT 699, 749, 799 and 849 the particle that the MT emits
+(HEATR takes a proton). The other is MT 443, which follows the branches of `nheat`.
 
 ## References
 
