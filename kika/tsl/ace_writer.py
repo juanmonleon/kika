@@ -388,8 +388,7 @@ def processed_temperature(suite, temperature: float, *, nmix: int = 1) -> Proces
     ACER ``iwt = 2`` by kika); the leading E' = 0 line OpenMC's form carries
     when the first CDF is not 0 is not ACE's and is dropped. The coherent
     elastic is the suite's ACER Bragg edges; the incoherent elastic, which the
-    suite states as σ_b and W', is THERMR's ``iel`` on the inelastic incident
-    grid.
+    suite states as σ_b and W', is THERMR's ``iel`` on energies of its own.
     """
     from kika.nuclear_data import model as m
 
@@ -469,7 +468,7 @@ def write_thermal_suite(suite, path, temperature=None, *, zaid: Optional[str] = 
 
     The inelastic σ and outgoing tables are the suite's. The coherent elastic
     is its Bragg edges. A stated incoherent elastic (bound σ and W') is turned
-    into THERMR's σ(E) on the inelastic incident grid, divided by the atoms
+    into THERMR's σ(E) on energies of its own, divided by the atoms
     the table is per (the scattering law's; for a suite that does not say, the
     registry's), with 64 equiprobable cosines. The file is written by :func:`write_ace_thermal`,
     which overwrites an existing *path*; no xsdir line is written.

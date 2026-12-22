@@ -1,8 +1,6 @@
 """kika's own thermal inelastic tables: the kernel's pieces.
 
-The whole tables are checked against the official ENDF/B-VIII.1 files
-(H in H2O: same outgoing points
-at every incident energy, cosines to 1e-8, densities to 1e-6).
+The free gas, whose kernel has a closed form, is also checked as a whole table.
 """
 import numpy as np
 import pytest
@@ -429,3 +427,36 @@ def test_a_table_stores_the_fewest_cosines_that_are_enough(monkeypatch):
     monkeypatch.setattr(th, "COSINE_TOL", 1e-5)
     with pytest.raises(ValueError, match="256 equiprobable cosines leave"):
         cosines(0.99917)
+
+
+def test_a_free_gas_spectrum_read_between_two_energies_holds_the_promise():
+    A, T = 0.99917, 293.6
+    form = th.freeGasTables(A, T, ([1e-6, 1.0], [20.0, 20.0]), emax=0.2, options=th.ThermalInelasticOptions(iinc=1))[1]
+    akt = A * 8.617333262e-5 * T
+    nodes, weights = np.polynomial.legendre.leggauss(60)
+
+    def exact(e, x):
+        """The kernel over u = sqrt(alpha), accumulated in E' with P0 to P3."""
+        low, high = np.abs(np.sqrt(x) - np.sqrt(e)) / np.sqrt(akt), (np.sqrt(x) + np.sqrt(e)) / np.sqrt(akt)
+        u = low[:, None] + (nodes + 1) / 2 * (high - low)[:, None]
+        mu = 1 - (u * u - low[:, None] ** 2) * akt / (2 * np.sqrt(e * x))[:, None]
+        row = weights * np.exp(-((u + ((x - e) * A / akt)[:, None] / u) / 2) ** 2) * (high - low)[:, None]
+        rows = np.column_stack([(row * p).sum(1) for p in (1 + 0 * mu, mu, 1.5 * mu * mu - 0.5, (2.5 * mu * mu - 1.5) * mu)])
+        total = np.vstack([np.zeros(4), np.cumsum((rows[1:] + rows[:-1]) / 2 * np.diff(x)[:, None], axis=0)])
+        return total / total[-1, 0]
+
+    tables = [(s.outerDomainValue, np.asarray(s.xs), np.asarray(s.pdf), np.asarray(s.cdf), np.array([t.xs for t in a.function1ds]))
+              for s, a in zip(form.energy.function1ds, form.energyAngular.function2ds)]
+    for (low, *_), (high, *_) in list(zip(tables, tables[1:]))[::4]:
+        for part in (0.25, 0.49, 0.75):
+            e = low + part * (high - low)
+            en, ex, pdf, cdf, mu = tables[[t[0] for t in tables].index(low if part < 0.5 else high)]
+            x = np.geomspace(1e-9, e + 16 * akt, 4000)
+            q = np.where(x < e - en / 2, x / (2 * e / en - 1), x + en - e)
+            c = th._cdfAt(dict(ex=ex, pdf=pdf, cdf=cdf), q)
+            p = np.stack([mu, 1.5 * mu * mu - 0.5, (2.5 * mu * mu - 1.5) * mu]).mean(axis=2)
+            running = np.column_stack([np.zeros(3), np.cumsum(np.diff(cdf) * (p[:, 1:] + p[:, :-1]) / 2, axis=1)])
+            reference = exact(e, x)
+            assert np.abs(c - reference[:, 0]).max() < 1e-2
+            for l in range(3):
+                assert np.abs(np.interp(c, cdf, running[l]) - reference[:, l + 1]).max() < 5e-3

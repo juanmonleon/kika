@@ -403,7 +403,8 @@ def inelasticTables(law, temperature: float, *, nmix: int = 1, awr: Optional[flo
     temperature
         Temperature in K, one the law tabulates.
     nmix
-        Divisor of the cross section (number of principal atoms per molecule).
+        Divisor of the cross section: the atoms whose scattering the law holds
+        per principal one.
     awr
         Overrides the principal atom's mass ratio. None takes the law's.
     options : ThermalInelasticOptions
@@ -417,12 +418,12 @@ def inelasticTables(law, temperature: float, *, nmix: int = 1, awr: Optional[flo
     -------
     tuple
         ``(cross section, EnergyAngularMC, energy_max)``: an ``XYs1d`` of the
-        inelastic cross section in b (per molecule) against incident energy in eV;
+        inelastic cross section in b (per atom) against incident energy in eV;
         the model form holding the outgoing-energy tables and 32, 64, 128 or 256
         equiprobable cosines at each outgoing energy for every incident energy;
         and the highest incident energy in eV. The incident energies are
         THERMR's fixed grid below the law's upper energy (a grid energy within
-        1e-5 eV of it or above it is left out), plus nodes added where a transport
+        1e-5 eV of it is left out), that energy, and nodes added where a transport
         code would misread the cross section or the spectrum between two of them.
 
     Raises
@@ -471,8 +472,9 @@ def freeGasTables(awr: float, temperature: float, elastic, *, emax: float = 10.0
         two) and elastic cross sections in b. It must cover every incident energy
         used. Read lin-lin, it becomes the returned cross section.
     emax
-        Highest incident energy in eV, positive. The incident energies are
-        THERMR's fixed grid below it, plus the nodes added between them. ``options.emax`` is not read.
+        Upper limit of the incident energies in eV, positive. They are those of THERMR's
+        fixed grid below it (9.85 eV is the last by default), plus the nodes added between
+        them. ``options.emax`` is not read.
     nmix
         Divisor of the cross section.
     options : ThermalInelasticOptions

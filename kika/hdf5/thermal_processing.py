@@ -344,6 +344,9 @@ def _undefinedElasticTemperatures(suite) -> dict:
 
 def _braggTable(coherent, T: float, emax: float, nmix: int = 1):
     """The evaluation's Bragg edges up to ``emax`` (eV) where S(E, T) grows, and the cumulative factors per atom."""
+    law = coherent.S_table.grids[1].interpolation
+    if law is not _m().Interpolation.flat:
+        raise HDF5FormatError(f"the coherent elastic S(E) is interpolated {law.value}; a Bragg table needs the histogram")
     edges = np.asarray(coherent.braggEdges(), dtype=float)
     cumulative = np.asarray(coherent.cumulativeS(T), dtype=float)
     keep = (np.diff(cumulative, prepend=0.0) > 0) & (edges <= emax)
