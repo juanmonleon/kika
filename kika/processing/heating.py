@@ -103,7 +103,7 @@ HEATR_APPROXIMATIONS = (
 
 from kika._native import load as _load_native
 # The NumPy reference path stays the definition.
-_heating_native = _load_native("kika.processing._heating_native", 8)
+_heating_native = _load_native("kika.processing._heating_native", 9)
 
 
 def _numpySumBuffer() -> int:
@@ -924,12 +924,10 @@ def _reused(function):
 def _onGrid(energies, values, grid, flat=False):
     """Values known at some incident energies (a number or a row each), read at ``grid`` (clamped at the ends)."""
     values = np.asarray(values, dtype=float)
-    if values.ndim == 2:
-        out = np.stack([np.interp(grid, energies, column) for column in values.T], axis=1)
-    elif len(energies) == 1:
-        out = np.full(len(grid), values[0])
-    elif flat:
+    if flat or len(energies) == 1:
         out = values[np.clip(np.searchsorted(energies, grid, side="right") - 1, 0, len(energies) - 1)]
+    elif values.ndim == 2:
+        out = np.stack([np.interp(grid, energies, column) for column in values.T], axis=1)
     else:
         out = np.interp(grid, energies, values)
     if _CURVE.get() is not None:
@@ -1423,6 +1421,24 @@ def _jointKeep(key, models, values):
     store = _JOINT_STORE.get()
     if store is not None:
         store[key] = {m.name: np.array(values[:, 1 + k]) for k, m in enumerate(models)}
+
+
+def _jointly(function, form, grid, *args):
+    """``function(form, grid, *args)`` of the pass in hand; MT444's keeps the columns of the models for their own passes.
+
+    ``function`` gives a column, or with ``models`` MT444's and theirs from the same recoils.
+    """
+    forms = form if isinstance(form, tuple) else (form,)
+    key = _jointKey(function.__name__, grid, tuple(map(id, forms)),
+                    *((v.A, v.Q, v.awp, v.photon) if isinstance(v, _Kinematics) else v for v in args))
+    kept = _jointRecall(key)
+    if kept is not None:
+        return kept
+    models = _jointModels()
+    values = function(form, grid, *args, **(dict(models=models) if models else {}))
+    if models:
+        _jointKeep(key, models, values)
+    return values[:, 0]
 
 
 def _jointPacked(models) -> tuple:
@@ -2953,7 +2969,6 @@ _LEVEL_STEP = 1.02
 _LEVEL_SPLIT = 64
 
 
-@_reused
 def _recoilDamage(form, grid, k, zr, ar, Z, A, ed):
     """``⟨df(E_R)⟩`` of the residual ``(zr, ar)`` recoiling from one emission of a particle.
 
@@ -2973,13 +2988,25 @@ def _recoilDamage(form, grid, k, zr, ar, Z, A, ed):
                       if term.weight is not None else 1.0)
             out = out + weight * _recoilDamage(term.functional, grid, k, zr, ar, Z, A, ed)
         return out
+    return _jointly(_recoilDamageAt, form, grid, k, zr, ar, Z, A, ed)
+
+
+@_reused
+def _recoilDamageAt(form, grid, k, zr, ar, Z, A, ed, models=()):
+    """:func:`_recoilDamage` of one law: a column, or MT444's and the ``models``'."""
+    from kika.nuclear_data import model as m
+
+    components = 3 if models else 1
     frame = getattr(form, "productFrame", None)
     cm = str(getattr(frame, "value", frame)) in ("centerOfMass", "Frame.centerOfMass")
     mp, M = k.awp, ar
 
     def damageAt(E, e, mus, weights):
-        """``Σ_μ w df(E_R(E, e, μ))`` for outgoing energies ``e`` (n,) and a rule in μ."""
-        return _recoilRows(E, e, mus, weights, cm, M, mp, A, zr, Z, ed, k.Q)
+        """``Σ_μ w df(E_R(E, e, μ))`` for outgoing energies ``e`` (n,) and a rule in μ: a row per component."""
+        return _recoilRows(E, e, mus, weights, cm, M, mp, A, zr, Z, ed, k.Q, models)
+
+    def summed(w, rows):
+        return np.array([w @ row for row in rows])
 
     if isinstance(form, m.EnergyAngularMC):
         energies, tables, flat = _tables(form.energy)
@@ -2990,12 +3017,12 @@ def _recoilDamage(form, grid, k, zr, ar, Z, A, ed):
             nodes = np.asarray(t.xs, dtype=float)
             nd = int(getattr(t, "numberOfDiscrete", 0) or 0)
             e, w = _ruleOf(t, _RECOIL_SPLIT)
-            value = 0.0
+            value = np.zeros(components)
             for j in range(nd):                               # lines: their own angular table
-                value += w[j] * damageAt(E, e[j:j + 1], *rules[j])[0]
+                value += w[j] * damageAt(E, e[j:j + 1], *rules[j])[:, 0]
             ec, wc, cont = e[nd:], w[nd:], nodes[nd:]
             if len(cont) == 1 and len(ec):
-                value += float(wc @ damageAt(E, ec, *rules[nd]))
+                value += summed(wc, damageAt(E, ec, *rules[nd]))
             elif len(ec):
                 # P(mu|E') lin-lin between the tabulated E': the mixture of its two neighbours.
                 interval = np.clip(np.searchsorted(cont, ec, side="right") - 1, 0, len(cont) - 2)
@@ -3005,7 +3032,7 @@ def _recoilDamage(form, grid, k, zr, ar, Z, A, ed):
                     f = np.clip((ec[inside] - lo) / (hi - lo), 0.0, 1.0) if hi > lo else np.zeros(inside.sum())
                     left = damageAt(E, ec[inside], *rules[nd + i])
                     right = damageAt(E, ec[inside], *rules[nd + i + 1])
-                    value += float(wc[inside] @ ((1.0 - f) * left + f * right))
+                    value += summed(wc[inside], (1.0 - f) * left + f * right)
             return value
 
         values = _threadMap(valueAt, zip(energies, tables, form.energyAngular.function2ds))
@@ -3024,14 +3051,14 @@ def _recoilDamage(form, grid, k, zr, ar, Z, A, ed):
             safe = np.where(np.abs(aa) > 1e-6, aa, 1.0)
             norm = np.where(np.abs(aa) > 1e-6, safe / (2.0 * np.sinh(safe)), 0.5)
             p = norm * (np.cosh(aa * mu) + rr * np.sinh(aa * mu)) * wmu
-            return float(w @ _recoilRows(E, e, mu, p, cm, M, mp, A, zr, Z, ed, k.Q))
+            return summed(w, damageAt(E, e, mu, p))
 
         values = _threadMap(valueAt, zip(energies, tables, rs, As))
         return _onGrid(energies, values, grid, flat)
     if isinstance(form, m.Uncorrelated):
         spectrum = form.energy
         if spectrum is None or isinstance(spectrum, (m.DiscretePhotonEnergy, m.NBodyPhaseSpace)):
-            return np.zeros(len(grid))
+            return np.zeros((len(grid), components))
         angular = getattr(form, "angular", None)
         if angular is None or isinstance(angular, m.Isotropic2d):
             angularTables = angularRules = None
@@ -3062,11 +3089,11 @@ def _recoilDamage(form, grid, k, zr, ar, Z, A, ed):
                 isotropic = (((cuts[:-1] + cuts[1:]) / 2)[:, None] + half[:, None] * u).ravel(),                     (half[:, None] * wu / 2.0 * np.ones_like(u)).ravel()
             def levelAt(E):
                 if E < threshold:
-                    return 0.0
+                    return np.zeros(components)
                 e = float(Boost(E, A).twoBody(k.Q, mp * NEUTRON_REST_ENERGY)[0])
                 x, wx = (isotropic if angularTables is None
                          else _mixedRule(angularTables, angularRules, float(E)))
-                return float(damageAt(E, np.array([e]), x, wx)[0])
+                return damageAt(E, np.array([e]), x, wx)[:, 0]
 
             return _onGrid(energies, _threadMap(levelAt, energies), grid)
         energies, tables, flat = _tables(spectrum)
@@ -3076,7 +3103,7 @@ def _recoilDamage(form, grid, k, zr, ar, Z, A, ed):
             x, wx = (_ISOTROPIC_MU if angularTables is None
                      else _mixedRule(angularTables, angularRules, float(E)))
             e, w = _ruleOf(t, _RECOIL_SPLIT)
-            return float(w @ damageAt(E, e, x, wx))
+            return summed(w, damageAt(E, e, x, wx))
 
         return _onGrid(energies, _threadMap(tableAt, zip(energies, tables)), grid, flat)
     raise NotImplementedError(f"one-particle recoil of a {type(form).__name__}")
@@ -3280,8 +3307,16 @@ def _binMomenta(pz, pp, w):
     return bins.moments()
 
 
-def _recoilRows(E, e, mus, weights, cm, M, mp, A, zr, Z, ed, Q=0.0):
-    """``Σ_k weights[., k] df(E_R(E, e_i, mu_k))`` for each outgoing energy ``e_i`` of a particle of ``mp`` neutron masses.
+def _damageRows(er, partition, ed, models):
+    """The damage of the pass in hand, or MT444's and the models', at recoil energies ``er``: a row each."""
+    if models:
+        return _jointValues(er, partition, ed, models)
+    return lindhard(er, *partition, ed)[None]
+
+
+def _recoilRows(E, e, mus, weights, cm, M, mp, A, zr, Z, ed, Q=0.0, models=()):
+    """``Σ_k weights[., k] df(E_R(E, e_i, mu_k))`` for each outgoing energy ``e_i`` of a particle of ``mp`` neutron
+    masses: one row, or MT444's and the ``models``'.
 
     The residual, ``M`` neutron masses less ``Q``, takes the neutron's momentum less the
     particle's. ``weights`` is one rule shared by every ``e`` or one row per ``e``.
@@ -3295,16 +3330,17 @@ def _recoilRows(E, e, mus, weights, cm, M, mp, A, zr, Z, ed, Q=0.0):
         noRecoil = zr == 0
         el, fl = (1.0, 1.0) if noRecoil else (float(c) for c in _lindhardConstants(zr, M, Z, A))
         raw = _heating_native.recoil_rows(e, mus, weights.ravel(), float(boost.P), float(gamma), float(sinh),
-                                          float(mass), float(rest), el, fl, float(ed), noRecoil, *_nativeModel())
-        return np.frombuffer(raw, dtype=float).copy()
+                                          float(mass), float(rest), el, fl, float(ed), noRecoil, bool(models),
+                                          *_packedModels(models or None))
+        return np.frombuffer(raw, dtype=float).reshape(-1, len(e)).copy()
     square = (e * (e + 2.0 * mass))[:, None]
     pz = (boost.P - sinh * (e + mass))[:, None] - (gamma * np.sqrt(square)) * mus
     er = kineticOf(pz * pz + square * (1.0 - mus * mus), rest)
     rule = weights if weights.ndim == 2 else weights[None, :]
-    return np.sum(lindhard(er, zr, M, Z, A, ed) * rule, axis=1)
+    return np.array([np.sum(row * rule, axis=1) for row in _damageRows(er, (zr, M, Z, A), ed, models)])
 
 
-def _momentaDamage(a, b, P, rest, ar, zr, Z, A, ed, damage):
+def _momentaDamage(a, b, P, rest, ar, zr, Z, A, ed, damage, models=()):
     """``_addMomenta(a, b, last=damage)`` of :func:`_independentRecoilDamage`, natively
     when the kernel is built: the same points in the same order, each block's np.sum."""
     if _heating_native is None:
@@ -3315,8 +3351,8 @@ def _momentaDamage(a, b, P, rest, ar, zr, Z, A, ed, damage):
     rows = max(1, _MOMENTUM_BLOCK // (len(bz) * _AZIMUTH_NODES))
     noRecoil = zr == 0
     el, fl = (1.0, 1.0) if noRecoil else (float(c) for c in _lindhardConstants(zr, ar, Z, A))
-    return _heating_native.momenta_damage(*vectors, cos, float(P), float(rest), el, fl, float(ed),
-                                          int(rows), noRecoil, *_nativeModel())
+    return np.array(_heating_native.momenta_damage(*vectors, cos, float(P), float(rest), el, fl, float(ed), int(rows),
+                                                   noRecoil, bool(models), *_packedModels(models or None)))
 
 
 def _addMomenta(a, b, last=None):
@@ -3374,24 +3410,25 @@ def _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed, Q=0.0):
     nodes = nodes[(nodes >= lo) & (nodes <= hi)]
     # A yield read between the grid's points around a threshold is a fraction.
     counts = tuple(tuple(int(round(np.interp(E, grid, y))) for _, _, y in particles) for E in nodes)
-    return _independentRecoilAt(tuple(form for form, _, _ in particles), grid, tuple(awp for _, awp, _ in particles),
-                                tuple(map(float, nodes)), counts, A, Z, zr, ar, ed, Q)
+    return _jointly(_independentRecoilAt, tuple(form for form, _, _ in particles), grid, tuple(awp for _, awp, _ in particles),
+                    tuple(map(float, nodes)), counts, A, Z, zr, ar, ed, Q)
 
 
 @_reused
-def _independentRecoilAt(forms, grid, ratios, nodes, counts, A, Z, zr, ar, ed, Q):
-    """:func:`_independentRecoilDamage` at its ``nodes``, where each particle's number is ``counts``, read on ``grid``."""
+def _independentRecoilAt(forms, grid, ratios, nodes, counts, A, Z, zr, ar, ed, Q, models=()):
+    """:func:`_independentRecoilDamage` at its ``nodes``, where each particle's number is ``counts``, read on ``grid``:
+    a column, or MT444's and the ``models``'."""
     rules, rest = {}, ar * NEUTRON_REST_ENERGY - Q
 
     def nodeAt(job):
         E, counts = job
         if any(c <= 0 for c in counts):
-            return 0.0                                       # below a threshold
+            return np.zeros(3 if models else 1)              # below a threshold
         P = Boost(E, A).P
 
         def damage(qz, vz, qp2, w, P=P):
             er = kineticOf((P - qz) * (P - qz) + vz + qp2, rest)
-            return float(np.sum(w * lindhard(er, zr, ar, Z, A, ed)))
+            return np.array([np.sum(w * row) for row in _damageRows(er, (zr, ar, Z, A), ed, models)])
 
         if sum(counts) == 1:
             # One particle: the recoil of each point of its law, nothing binned.
@@ -3406,7 +3443,7 @@ def _independentRecoilAt(forms, grid, ratios, nodes, counts, A, Z, zr, ar, ed, Q
         total = momenta[0]
         for one in momenta[1:-1]:
             total = _addMomenta(total, one)
-        return _momentaDamage(total, momenta[-1], P, rest, ar, zr, Z, A, ed, damage)
+        return _momentaDamage(total, momenta[-1], P, rest, ar, zr, Z, A, ed, damage, models)
 
     values = np.array(_threadMap(nodeAt, zip(nodes, counts)), dtype=float)
     return _onGrid(np.array(nodes), values, grid)

@@ -713,25 +713,24 @@ static PyObject *momenta_damage(PyObject *self, PyObject *args)
     momenta_pair m;
     double P, rest, el, fl, ed;
     Py_ssize_t rows;
-    int noRecoil;
-    displacement_model model = {0, 0., 0., 1., 0., 0.};
+    int noRecoil, joint;
+    displacement_model m1 = {0, 0., 0., 1., 0., 0.}, m2 = {0, 0., 0., 1., 0., 0.};
     double *terms = NULL;
     PyObject *result = NULL;
-    if (!PyArg_ParseTuple(args, "OOOOOOOOOOOdddddnp|iddd", &objects[0], &objects[1], &objects[2],
+    if (!PyArg_ParseTuple(args, "OOOOOOOOOOOdddddnppidddiddd", &objects[0], &objects[1], &objects[2],
                           &objects[3], &objects[4], &objects[5], &objects[6], &objects[7], &objects[8],
-                          &objects[9], &objects[10], &P, &rest, &el, &fl, &ed, &rows, &noRecoil,
-                          &model.mode, &model.Ed, &model.b, &model.c))
+                          &objects[9], &objects[10], &P, &rest, &el, &fl, &ed, &rows, &noRecoil, &joint,
+                          &m1.mode, &m1.Ed, &m1.b, &m1.c, &m2.mode, &m2.Ed, &m2.b, &m2.c))
         return NULL;
     if (momenta_buffers(objects, b, &m) < 0) goto done;
-    if (rows < 1 || model.mode < 0 || model.mode > 2 || (model.mode && !(model.Ed > 0))) {
-        PyErr_SetString(PyExc_ValueError, "native heating: invalid block or displacement model");
-        goto done;
-    }
-    displacement_prepare(&model);
+    if (rows < 1) { PyErr_SetString(PyExc_ValueError, "native heating: invalid block"); goto done; }
+    if (parse_models(&m1, &m2) < 0) goto done;
+    int ncomp = joint ? 3 : 1;
     Py_ssize_t block = rows < m.na ? rows : m.na;
-    terms = PyMem_Malloc(sizeof(double) * (size_t)(block * m.nb * m.nk));
+    Py_ssize_t span = block * m.nb * m.nk;
+    terms = PyMem_Malloc(sizeof(double) * (size_t)(ncomp * span));
     if (!terms) { PyErr_NoMemory(); goto done; }
-    double total = 0.;
+    double total[3] = {0., 0., 0.};
     double nk = (double)m.nk;
     Py_BEGIN_ALLOW_THREADS
     for (Py_ssize_t s = 0; s < m.na; s += rows) {
@@ -748,13 +747,19 @@ static PyObject *momenta_damage(PyObject *self, PyObject *args)
                     double perp2 = np_maximum(sq + ab * m.cos[k], 0.);
                     double square = (d * d + vz) + perp2;
                     double er = square / (sqrt(rest * rest + square) + rest);
-                    terms[t++] = w * (noRecoil ? 0. : damage1(er, el, fl, ed, &model));
+                    double d[3] = {0., 0., 0.};
+                    if (!noRecoil) {
+                        if (joint) damage3(er, el, fl, ed, &m1, &m2, d);
+                        else d[0] = damage1(er, el, fl, ed, &m1);
+                    }
+                    for (int c = 0; c < ncomp; ++c) terms[c * span + t] = w * d[c];
+                    ++t;
                 }
             }
-        total += numpy_total(terms, t);
+        for (int c = 0; c < ncomp; ++c) total[c] += numpy_total(terms + c * span, t);
     }
     Py_END_ALLOW_THREADS
-    result = PyFloat_FromDouble(total);
+    result = joint ? Py_BuildValue("(ddd)", total[0], total[1], total[2]) : Py_BuildValue("(d)", total[0]);
  done:
     PyMem_Free(terms);
     for (int k = 0; k < 11; ++k) if (b[k].obj) PyBuffer_Release(&b[k]);
@@ -834,13 +839,13 @@ static PyObject *recoil_rows(PyObject *self, PyObject *args)
     Py_buffer b[3] = {{0}};
     static const char *names[3] = {"e", "mu", "weights"};
     double P, gamma, sinhBoost, mass, rest, el, fl, ed;
-    int noRecoil;
-    displacement_model model = {0, 0., 0., 1., 0., 0.};
+    int noRecoil, joint;
+    displacement_model m1 = {0, 0., 0., 1., 0., 0.}, m2 = {0, 0., 0., 1., 0., 0.};
     double *row = NULL, *out = NULL;
     PyObject *result = NULL;
-    if (!PyArg_ParseTuple(args, "OOOddddddddp|iddd", &objects[0], &objects[1], &objects[2], &P, &gamma,
-                          &sinhBoost, &mass, &rest, &el, &fl, &ed, &noRecoil,
-                          &model.mode, &model.Ed, &model.b, &model.c))
+    if (!PyArg_ParseTuple(args, "OOOddddddddppidddiddd", &objects[0], &objects[1], &objects[2], &P, &gamma,
+                          &sinhBoost, &mass, &rest, &el, &fl, &ed, &noRecoil, &joint,
+                          &m1.mode, &m1.Ed, &m1.b, &m1.c, &m2.mode, &m2.Ed, &m2.b, &m2.c))
         return NULL;
     for (int k = 0; k < 3; ++k)
         if (get_vector(objects[k], &b[k], names[k]) < 0) goto done;
@@ -852,13 +857,10 @@ static PyObject *recoil_rows(PyObject *self, PyObject *args)
         PyErr_SetString(PyExc_ValueError, "native heating: inconsistent recoil buffers");
         goto done;
     }
-    if (model.mode < 0 || model.mode > 2 || (model.mode && !(model.Ed > 0))) {
-        PyErr_SetString(PyExc_ValueError, "native heating: invalid displacement model");
-        goto done;
-    }
-    displacement_prepare(&model);
-    row = PyMem_Malloc(sizeof(double) * (size_t)m);
-    out = PyMem_Malloc(sizeof(double) * (size_t)(n > 0 ? n : 1));
+    if (parse_models(&m1, &m2) < 0) goto done;
+    int ncomp = joint ? 3 : 1;
+    row = PyMem_Malloc(sizeof(double) * (size_t)(ncomp * m));
+    out = PyMem_Malloc(sizeof(double) * (size_t)(ncomp * (n > 0 ? n : 1)));
     if (!row || !out) { PyErr_NoMemory(); goto done; }
     Py_BEGIN_ALLOW_THREADS
     for (Py_ssize_t i = 0; i < n; ++i) {
@@ -870,12 +872,17 @@ static PyObject *recoil_rows(PyObject *self, PyObject *args)
             double pz = first - root * mu[k];
             double total = pz * pz + square * (1.0 - mu[k] * mu[k]);
             double er = total / (sqrt(rest * rest + total) + rest);
-            row[k] = (noRecoil ? 0. : damage1(er, el, fl, ed, &model)) * w[k];
+            double d[3] = {0., 0., 0.};
+            if (!noRecoil) {
+                if (joint) damage3(er, el, fl, ed, &m1, &m2, d);
+                else d[0] = damage1(er, el, fl, ed, &m1);
+            }
+            for (int c = 0; c < ncomp; ++c) row[c * m + k] = d[c] * w[k];
         }
-        out[i] = pairwise_sum(row, m);
+        for (int c = 0; c < ncomp; ++c) out[c * n + i] = pairwise_sum(row + c * m, m);
     }
     Py_END_ALLOW_THREADS
-    result = PyBytes_FromStringAndSize((const char *)out, (Py_ssize_t)(sizeof(double) * n));
+    result = PyBytes_FromStringAndSize((const char *)out, (Py_ssize_t)(sizeof(double) * ncomp * n));
  done:
     PyMem_Free(row);
     PyMem_Free(out);
@@ -1622,6 +1629,6 @@ PyMODINIT_FUNC PyInit__heating_native(void)
     crt_tanh = (cbrt_function)(void (*)(void))hyperbolic;
 #endif
     PyObject *mod = PyModule_Create(&module);
-    if (mod && PyModule_AddIntConstant(mod, "API_VERSION", 8) < 0) { Py_DECREF(mod); return NULL; }
+    if (mod && PyModule_AddIntConstant(mod, "API_VERSION", 9) < 0) { Py_DECREF(mod); return NULL; }
     return mod;
 }

@@ -228,11 +228,17 @@ def _numpy(monkeypatch_target, function, *args):
         H._heating_native = saved
 
 
-@pytest.mark.parametrize("model", [None, "nrt", "arc-dpa"])
+def _pass(model):
+    """The displacement model of the pass in hand, and those computed with MT444 when ``model`` is "joint"."""
+    models = H.displacementModels(26, 40.0)
+    return H._DISPLACEMENTS.set(models.get(model)), tuple(models.values()) if model == "joint" else ()
+
+
+@pytest.mark.parametrize("model", [None, "nrt", "arc-dpa", "joint"])
 @pytest.mark.parametrize("cm", [False, True])
 def test_native_recoil_rows_equal_numpy(cm, model):
     # _recoilDamage's rows: shared rule and one row per outgoing energy (Kalbach-Mann).
-    token = H._DISPLACEMENTS.set(None if model is None else H.displacementModels(26, 40.0)[model])
+    token, models = _pass(model)
     try:
         rng = np.random.default_rng(7 + cm + (0 if model is None else len(model)))
         for _ in range(40):
@@ -241,7 +247,8 @@ def test_native_recoil_rows_equal_numpy(cm, model):
             e = np.sort(rng.uniform(0.0, E, n))
             mus = np.sort(rng.uniform(-1.0, 1.0, m_))
             for weights in (rng.uniform(0.0, 1.0, m_), rng.uniform(0.0, 1.0, (n, m_))):
-                args = (E, e, mus, weights, cm, 54.4, float(rng.choice([1.0, 0.9986, 3.97])), 55.4, 26, 26, 40.0)
+                args = (E, e, mus, weights, cm, 54.4, float(rng.choice([1.0, 0.9986, 3.97])), 55.4, 26, 26, 40.0,
+                        0.0, models)
                 got = H._recoilRows(*args)
                 want = _numpy(None, H._recoilRows, *args)
                 _agree(got, want)
@@ -256,10 +263,10 @@ def _momenta(rng, n):
     return H._binMomenta(pz, pp, w / w.sum())
 
 
-@pytest.mark.parametrize("model", [None, "nrt"])
+@pytest.mark.parametrize("model", [None, "nrt", "joint"])
 def test_native_momenta_damage_equals_numpy(model):
     # _independentRecoilDamage's last addition: every pair of bins times the azimuths.
-    token = H._DISPLACEMENTS.set(None if model is None else H.displacementModels(26, 40.0)[model])
+    token, models = _pass(model)
     try:
         rng = np.random.default_rng(11)
         for na, nb in ((5, 7), (30, 600), (576, 576)):
@@ -269,9 +276,9 @@ def test_native_momenta_damage_equals_numpy(model):
 
             def damage(qz, vz, qp2, w):
                 er = H.kineticOf((P - qz) * (P - qz) + vz + qp2, rest)
-                return float(np.sum(w * H.lindhard(er, zr, ar, Z, A, ed)))
+                return np.array([np.sum(w * row) for row in H._damageRows(er, (zr, ar, Z, A), ed, models)])
 
-            got = H._momentaDamage(a, b, P, rest, ar, zr, Z, A, ed, damage)
+            got = H._momentaDamage(a, b, P, rest, ar, zr, Z, A, ed, damage, models)
             _agree(got, H._addMomenta(a, b, last=damage))
     finally:
         H._DISPLACEMENTS.reset(token)
@@ -330,3 +337,18 @@ def test_the_kernels_sum_a_whole_array_as_this_numpy_does():
     for n in (100, 8191, 8193, 20000, 70001):
         a = rng.normal(size=n) * 10.0 ** rng.uniform(-8, 8, n)
         assert native.total(a, buffer) == float(np.sum(a))
+
+
+@pytest.mark.parametrize("model", ["nrt", "arc-dpa"])
+def test_recoil_rows_computed_together_are_those_of_each_pass(model):
+    rng = np.random.default_rng(17)
+    models = H.displacementModels(26, 40.0)
+    mus = np.sort(rng.uniform(-1.0, 1.0, 64))
+    args = (1.4e7, np.sort(rng.uniform(0.0, 1.4e7, 40)), mus, rng.uniform(0.0, 1.0, 64), True, 54.4, 1.0, 55.4, 26, 26, 40.0)
+    together = H._recoilRows(*args, 0.0, tuple(models.values()))
+    _agree(together[0], H._recoilRows(*args)[0])
+    token = H._DISPLACEMENTS.set(models[model])
+    try:
+        _agree(together[1 + list(models).index(model)], H._recoilRows(*args)[0])
+    finally:
+        H._DISPLACEMENTS.reset(token)
