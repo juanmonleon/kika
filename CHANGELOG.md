@@ -14,7 +14,6 @@
   statistical error.
 - A probability table with a slightly negative sample between interfering resonances is now corrected
   where possible. Version 0.6.0 refused the whole table (JENDL-5 Ce-144).
-
 - A relative covariance of -1 or below is refused in every log-space draw. With
   `conditioningPlan=False`, or in the ACE, PENDF and nu-bar samplers, it was drawn as 0
   (ENDF/B-VIII.1 and JEFF-4.0 Fe-56 MT102 between 582 and 620 keV).
