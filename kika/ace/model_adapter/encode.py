@@ -121,6 +121,25 @@ def _mev(values) -> np.ndarray:
     return np.asarray(values, dtype=float) / EV_PER_MEV
 
 
+def _distinctMeV(energies) -> Tuple[np.ndarray, List[float]]:
+    """Incident energies (eV) in MeV, and those whose lower neighbour was told apart in twelve digits.
+
+    A step in the incident energy is two neighbouring doubles, equal once the
+    file writes them with twelve digits: the lower one becomes the twelve-digit
+    number below the other. Energies the tables state twice stay equal.
+    """
+    from decimal import Context, Decimal
+
+    twelve, mev, steps = Context(prec=12), _mev(energies), []
+    for i in np.flatnonzero(np.diff(energies) > 0)[::-1]:
+        if mev[i + 1] - mev[i] < 1e-10 * mev[i + 1]:
+            above = Decimal(f"{mev[i + 1]:.11E}")
+            if Decimal(f"{mev[i]:.11E}") >= above:
+                mev[i] = float(twelve.next_minus(above))
+                steps.append(float(energies[i + 1]))
+    return mev, steps
+
+
 def _regions(function) -> Tuple[np.ndarray, np.ndarray, List[int], List[int]]:
     """``(x, y, NBT, INT)`` of a 1-d function; NR = 0 for one lin-lin region, as NJOY writes it."""
     if isinstance(function, _m().Constant1d):
@@ -270,11 +289,12 @@ def _asEquiprobable(t):
                         interpolation=m.Interpolation.flat, outerDomainValue=t.outerDomainValue)
 
 
-def _angularRecord(angular, mt: int, photon: bool = False):
+def _angularRecord(angular, mt: int, photon: bool = False, steps: Optional[dict] = None):
     """A 2-d cosine form (or ``Isotropic2d``/None) → the parser's angular object.
 
     ``photon``: ANDP states a photon's cosine as isotropic or as equiprobable
-    bins only, so any other table is cut into 32 of them.
+    bins only, so any other table is cut into 32 of them. ``steps`` receives the
+    energies (eV) of the steps :func:`_distinctMeV` told apart, and how many tables have each.
     """
     from kika.ace.classes.angular_distribution.distributions import (
         EquiprobableAngularDistribution, IsotropicAngularDistribution, TabulatedAngularDistribution)
@@ -283,7 +303,9 @@ def _angularRecord(angular, mt: int, photon: bool = False):
     if angular is None or isinstance(angular, m.Isotropic2d):
         return IsotropicAngularDistribution(mt=mt)
     tables = list(_tab2(angular)[0])
-    energies = _mev([t.outerDomainValue for t in tables])
+    energies, apart = _distinctMeV([t.outerDomainValue for t in tables])
+    for energy in apart if steps is not None else ():
+        steps[energy] = steps.get(energy, 0) + 1
     forms = []
     for i, t in enumerate(tables):
         if _isotropicTable(t):
@@ -517,6 +539,7 @@ class _Encoder:
         self.overrides = header or {}
         self.domain = (0.0, 0.0)
         self.unionGrid = None
+        self.steps = {}
 
     # --- reactions -------------------------------------------------------
 
@@ -709,7 +732,7 @@ class _Encoder:
             angular.elastic = _angularRecord(None, 2)
         else:
             form = _monteCarlo(product.distribution, "MT2's neutron")
-            angular.elastic = _angularRecord(_angularOf(form), 2)
+            angular.elastic = _angularRecord(_angularOf(form), 2, steps=self.steps)
 
         nubar, bdd, dned = self.fission(nodes)
         energy.delayed_neutron = dned
@@ -718,6 +741,11 @@ class _Encoder:
         header = self.header()
         ids, mtrh, tyrh, hpd, sigh, yh = self.particleBlocks(nodes, grid, angular, energy,
                                                            float(header.atomic_weight_ratio))
+        if self.steps:
+            self.report.approximated(
+                f"{sum(self.steps.values())} angular distributions change at one incident energy ("
+                + ", ".join(f"{e:.6g}" for e in sorted(self.steps)) + " eV); the table on the left of the step is "
+                "written one unit lower in the twelfth digit of the energy")
         rmt = NS(incident_neutron=np.asarray(mtr, dtype=float),
                  secondary_neutron_mt=np.asarray(secondary, dtype=float),
                  photon_production=np.asarray(mtrp, dtype=float), particle_production=mtrh)
@@ -820,7 +848,7 @@ class _Encoder:
         if any(n in CORRELATED_LAWS for n in numbers):
             angular.incident_neutron[mt] = _correlatedRecord(mt)
         else:
-            angular.incident_neutron[mt] = _angularRecord(_angularOf(form), mt)
+            angular.incident_neutron[mt] = _angularRecord(_angularOf(form), mt, steps=self.steps)
         sign = -1 if _frameOf(form) else 1
         if mt in FISSION_MTS and self.isFissionNeutron(product):
             return 19 * sign
@@ -1000,7 +1028,7 @@ class _Encoder:
             mc = self.photonMonteCarlo(product, attributes, mtrp)
             laws, numbers = _chain(mc, attributes, f"DLWP MTRP {mtrp}", self.domain)
             energy.photon_production[mtrp] = laws
-            angular.photon_production[mtrp] = _angularRecord(_angularOf(mc), mtrp, photon=True)
+            angular.photon_production[mtrp] = _angularRecord(_angularOf(mc), mtrp, photon=True, steps=self.steps)
 
         yp = self.tableAttributes.get("YP")
         if yp is None:
@@ -1078,7 +1106,7 @@ class _Encoder:
                 laws, numbers = _chain(form, attributes, f"DLWH {pid} MT{key}", self.domain)
                 chains[key] = laws
                 angles[key] = (_correlatedRecord(key) if any(n in CORRELATED_LAWS for n in numbers)
-                               else _angularRecord(_angularOf(form), key))
+                               else _angularRecord(_angularOf(form), key, steps=self.steps))
                 mts.append(mt)
                 tys.append(-1 if _frameOf(form) else 1)
                 xs = self.xs(node, f"MT{mt}")

@@ -160,3 +160,27 @@ def test_a_photon_keeps_the_file_it_was_stated_in():
     assert _photonFile(NS(provenance=NS(headerFields={"mf13": {}})), None) == 13
     assert _photonFile(NS(provenance=NS(headerFields={"mf12": {}})), None) == 12
     assert _photonFile(NS(provenance=None), None) == 16
+
+
+@pytest.mark.parametrize("step", [2.0e7, 3.905e6, 4.5e7, 1.0e7])
+def test_a_step_in_the_incident_energy_is_two_energies_in_the_files_twelve_digits(step):
+    from kika.ace.model_adapter.encode import _angularRecord
+    from kika.nuclear_data import model as m
+    from kika.processing.tabulation import tabulateAngular
+
+    left, right = (m.XYs2d(function1ds=[m.Legendre(coefficients=[1.0, a], outerDomainValue=e) for a, e in pairs])
+                   for pairs in ([(0.1, 1.0e5), (0.2, step)], [(0.4, step), (0.3, 2 * step)]))
+    angular, _ = tabulateAngular(m.Regions2d(function2ds=[left, right]))
+    steps = {}
+    record = _angularRecord(angular, 2, steps=steps)
+    written = [float(f"{e:.11E}") for e in record._energies]
+    assert written[1] < written[2] == step * 1e-6
+    assert written[2] - written[1] <= 1.001e-11 * written[2]
+    assert steps == {step: 1}
+
+
+def test_an_incident_energy_a_table_states_twice_stays_twice():
+    from kika.ace.model_adapter.encode import _distinctMeV
+
+    energies, steps = _distinctMeV([1.0e6, 2.0e7, 2.0e7, 3.0e7])
+    assert energies.tolist() == [1.0, 20.0, 20.0, 30.0] and not steps

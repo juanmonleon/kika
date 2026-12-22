@@ -123,7 +123,10 @@ $r_\text{tol} = a_\text{tol} = 10^{-3}$.
 - **Regions.** A distribution in two regions (ENDF LTT=3: Legendre below, tabulated
   above) is flattened into one list of incident energies. The boundary energy, which both
   regions state, keeps both functions: the region above at the boundary energy, the
-  region below at the largest floating-point number under it.
+  region below at the largest floating-point number under it. An ACE file has twelve
+  digits, so there the region below is at the twelve-digit number under the boundary. The
+  two laws mix over that width only ($10^{-5}$ to $10^{-4}$ eV in ACE), and a particle at the
+  boundary energy takes the law above it whichever way the reader searches.
 - **Isotropic.** An isotropic distribution stays isotropic and no table is written, since
   OpenMC samples $\mu$ uniformly where the angle is absent. Two exceptions carry an
   explicit table: the elastic (MT 2) and the two-body photon get a two-point table
@@ -468,7 +471,8 @@ for every angular distribution of an `angularTwoBody` or `uncorrelated` form tha
 negative somewhere: at how many incident energies, at how many of them the negative part is
 above $10^{-3}$ of the integral, and the largest one with its energy. It is worth reading: the
 tables differ from the evaluation by that much. The spectra with a negative density are
-counted in the same way. In the OpenMC writer
+counted in the same way. The ACE writer counts the distributions that change at one incident
+energy, and names the energies. In the OpenMC writer
 ({py:func}`kika.hdf5.processing.processSuite`, step 4), a product that could not be
 tabulated, has no distribution, or has a multiplicity that is not a function is listed as
 `lost`, with the reason, and is not written.

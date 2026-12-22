@@ -38,6 +38,8 @@
   minima of forward-peaked distributions could be off by a factor of several.
 - An angular distribution that is negative somewhere is cut where it crosses zero, and the report says
   how negative it is and at which energy.
+- Where an angular distribution changes at one incident energy (usually 20 MeV), ACE tables now give two
+  energies that differ in the twelfth digit. They gave the same energy twice.
 
 ### Added
 
