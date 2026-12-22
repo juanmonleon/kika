@@ -287,21 +287,6 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-SPECFUN (W. J. Cody, Argonne National Laboratory)
---------------------------------------------------
-
-Source: https://netlib.org/specfun/erf (CALERF, latest modification March 19,
-1990); W. J. Cody, Rational Chebyshev approximations for the error function,
-Math. Comp. 23 (1969) 631-637. The file names its author and states no licence;
-NIST's GAMS listed SPECFUN as public domain. Credited here as the origin of the
-adapted code.
-
-- kika/processing/doppler/_doppler_native.c (kerfc): the coefficients of
-  CALERF's three rational approximations of erfc, its break points 0.46875
-  and 4, and the form of its evaluation loops, adapted: erfc only, y >= 0
-  only, and e^-(y^2) from a double-double square in place of CALERF's split
-  of y at sixteenths.
-
 LAPACK
 ------
 
@@ -360,7 +345,7 @@ fdlibm
 ------
 
 Source: https://netlib.org/fdlibm/ (k_sin.c 1.3, k_cos.c 1.3, e_rem_pio2.c 1.4,
-e_exp.c 1.6)
+e_exp.c 1.6, s_erf.c 1.3)
 
 - kika/processing/resonances/_rm_native.c (ksincos): the argument reduction
   by pi/2 (invpio2 and the two-term split pio2_1, pio2_1t of e_rem_pio2.c) and
@@ -373,8 +358,12 @@ e_exp.c 1.6)
   kika/processing/resonances/_rm_native.c and _urr_kernel.h (kexp): the
   two-term split of ln 2 (ln2_hi, ln2_lo of e_exp.c) in a Cody-Waite
   reduction; the polynomial is kika's.
+- kika/processing/doppler/_doppler_native.c (kerfc): the break points and the
+  coefficients of the four rational approximations of s_erf.c, adapted: erfc
+  only, y >= 0 only, and above 1.25 e^-(y^2) from a double-double square and a
+  short polynomial for the second exponential, in place of its split of y.
 
-k_sin.c, k_cos.c and e_rem_pio2.c:
+k_sin.c, k_cos.c, e_rem_pio2.c and s_erf.c:
 
 Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
 

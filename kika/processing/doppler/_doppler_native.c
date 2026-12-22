@@ -1,6 +1,6 @@
 /* Analytic Doppler panel integration, strict float64, no NumPy C ABI.
  * Conditioned closed Gaussian moments with local Taylor fallback.
- * kexp adapted from fdlibm's e_exp.c and kerfc from SPECFUN's CALERF; see NOTICE.
+ * kexp and kerfc adapted from fdlibm's e_exp.c and s_erf.c; see NOTICE.
  */
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
@@ -24,9 +24,8 @@ static double weights[80][5];
 
 /* The kernel's own exp and erfc. The MinGW-w64 UCRT libm takes 35 ns per exp
  * and 83 ns per erfc, and they are most of the cost of a panel; these take a
- * few. Accuracy is checked against the reference values in
- * tests/test_native.py (special): <= 2 ulp for kexp, <= 4e-16 relative for
- * kerfc, inside the 16-64 eps provisions the integrator charges.
+ * few. tests/test_native.py (special) holds each to 3 eps relative, inside the
+ * 16-64 eps provisions the integrator charges.
  *
  * kexp: Cody-Waite reduction x = k ln2 + r, |r| <= ln2/2, with fdlibm's
  * split of ln2, and the degree-13 Taylor polynomial of e^r (truncation
@@ -57,41 +56,57 @@ static double kgauss(double y) {
     return kexp(-hi)*(1-lo);
 }
 
-/* erfc(y), y >= 0, by W. J. Cody's rational Chebyshev approximations
- * (Math. Comp. 23 (1969) 631; SPECFUN CALERF): relative error of the
- * approximations below 1e-18, plus the rounding of their evaluation.
+/* e^(x-0.5625) for -0.25 <= x <= 0: degree-10 Taylor polynomial about -0.125, truncation
+ * below 3e-18 relative; e^-0.6875 = c + c_lo is added last, so that its sum rounds once. */
+static double kexp_tail(double x) {
+    static const double c=0.5028315779709409,c_lo=4.689686142116619e-17;
+    double t=x+.125,t2=t*t,t4=t2*t2;
+    double low=(1.+t*(1./2))+t2*(1./6+t*(1./24)),middle=(1./120+t*(1./720))+t2*(1./5040+t*(1./40320));
+    double high=1./362880+t*(1./3628800);
+    return c+(c*t*(low+t4*(middle+t4*high))+c_lo);
+}
+
+/* erfc(y), y >= 0, by the four rational approximations of fdlibm's s_erf.c; above 1.25,
+ * erfc(y) = e^-(y^2) e^(r/q-0.5625)/y with -0.22 < r/q < 0.
  * Returns e^-(y^2) through *gauss as well, which the caller shares. */
 static double kerfc(double y,double *gauss) {
-    static const double A[5]={3.16112374387056560e00,1.13864154151050156e02,3.77485237685302021e02,
-                              3.20937758913846947e03,1.85777706184603153e-1};
-    static const double B[4]={2.36012909523441209e01,2.44024637934444173e02,1.28261652607737228e03,
-                              2.84423683343917062e03};
-    static const double C[9]={5.64188496988670089e-1,8.88314979438837594e00,6.61191906371416295e01,
-                              2.98635138197400131e02,8.81952221241769090e02,1.71204761263407058e03,
-                              2.05107837782607147e03,1.23033935479799725e03,2.15311535474403846e-8};
-    static const double D[8]={1.57449261107098347e01,1.17693950891312499e02,5.37181101862009858e02,
-                              1.62138957456669019e03,3.29079923573345963e03,4.36261909014324716e03,
-                              3.43936767414372164e03,1.23033935480374942e03};
-    static const double P[6]={3.05326634961232344e-1,3.60344899949804439e-1,1.25781726111229246e-1,
-                              1.60837851487422766e-2,6.58749161529837803e-4,1.63153871373020978e-2};
-    static const double Q[5]={2.56852019228982242e00,1.87295284992346725e00,5.27905102951428412e-1,
-                              6.05183413124413191e-2,2.33520497626869185e-3};
     double g=kgauss(y);*gauss=g;
-    if(y<=.46875) {
-        double ysq=y*y,xnum=A[4]*ysq,xden=ysq;
-        for(int i=0;i<3;i++) {xnum=(xnum+A[i])*ysq;xden=(xden+B[i])*ysq;}
-        return 1.-y*(xnum+A[3])/(xden+B[3]);
+    if(y<.84375) {
+        double z=y*y;
+        double r=1.28379167095512558561e-01+z*(-3.25042107247001499370e-01+z*(-2.84817495755985104766e-02
+                 +z*(-5.77027029648944159157e-03+z*-2.37630166566501626084e-05)));
+        double s=1.+z*(3.97917223959155352819e-01+z*(6.50222499887672944485e-02+z*(5.08130628187576562776e-03
+                 +z*(1.32494738004321644526e-04+z*-3.96022827877536812320e-06))));
+        double q=r/s;
+        return y<.25?1.-(y+y*q):.5-(y*q+(y-.5));
     }
-    if(y<=4.) {
-        double xnum=C[8]*y,xden=y;
-        for(int i=0;i<7;i++) {xnum=(xnum+C[i])*y;xden=(xden+D[i])*y;}
-        return g*(xnum+C[7])/(xden+D[7]);
+    if(y<1.25) {
+        double s=y-1.;
+        double p=-2.36211856075265944077e-03+s*(4.14856118683748331666e-01+s*(-3.72207876035701323847e-01
+                 +s*(3.18346619901161753674e-01+s*(-1.10894694282396677476e-01+s*(3.54783043256182359371e-02
+                 +s*-2.16637559486879084300e-03)))));
+        double q=1.+s*(1.06420880400844228286e-01+s*(5.40397917702171048937e-01+s*(7.18286544141962662868e-02
+                 +s*(1.26171219808761642112e-01+s*(1.36370839120290507362e-02+s*1.19844998467991074170e-02)))));
+        return (1.-8.45062911510467529297e-01)-p/q;
     }
     if(g==0) return 0.;
-    double ysq=1./(y*y),xnum=P[5]*ysq,xden=ysq;
-    for(int i=0;i<4;i++) {xnum=(xnum+P[i])*ysq;xden=(xden+Q[i])*ysq;}
-    double result=ysq*(xnum+P[4])/(xden+Q[4]);
-    return g*(5.6418958354775628695e-1-result)/y;
+    double s=1./(y*y),r,q;
+    if(y<1/.35) {
+        r=-9.86494403484714822705e-03+s*(-6.93858572707181764372e-01+s*(-1.05586262253232909814e+01
+          +s*(-6.23753324503260060396e+01+s*(-1.62396669462573470355e+02+s*(-1.84605092906711035994e+02
+          +s*(-8.12874355063065934246e+01+s*-9.81432934416914548592e+00))))));
+        q=1.+s*(1.96512716674392571292e+01+s*(1.37657754143519042600e+02+s*(4.34565877475229228821e+02
+          +s*(6.45387271733267880336e+02+s*(4.29008140027567833386e+02+s*(1.08635005541779435134e+02
+          +s*(6.57024977031928170135e+00+s*-6.04244152148580987438e-02)))))));
+    } else {
+        r=-9.86494292470009928597e-03+s*(-7.99283237680523006574e-01+s*(-1.77579549177547519889e+01
+          +s*(-1.60636384855821916062e+02+s*(-6.37566443368389627722e+02+s*(-1.02509513161107724954e+03
+          +s*-4.83519191608651397019e+02)))));
+        q=1.+s*(3.03380607434824582924e+01+s*(3.25792512996573918826e+02+s*(1.53672958608443695994e+03
+          +s*(3.19985821950859553908e+03+s*(2.55305040643316442583e+03+s*(4.74528541206955367215e+02
+          +s*-2.24409524465858183362e+01))))));
+    }
+    return g/y*kexp_tail(r/q);
 }
 
 /* For |c_k| <= A/k |c_(k-1)| + B/k |c_(k-2)|, the coefficient

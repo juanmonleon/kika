@@ -81,6 +81,10 @@
   reaction goes to it without the evaluation's other particles and conversion report, which were
   fingerprinted twice for every reaction; the refinement evaluates its energies in larger batches;
   and `kika.algebra.thin_common_grid` tests a chord on the tables that have started.
+- The Doppler kernel takes its complementary error function from fdlibm, whose notice permits copying
+  and modification, in place of SPECFUN, whose file states no licence. Heated tables move by
+  rounding only (4.4e-13 relative at most in Fe-56 of ENDF/B-VIII.1 and Pd-105 of JEFF-4.0 at
+  293.6 K, on the same energies) and take the same time.
 
 ### Fixed
 
