@@ -139,14 +139,6 @@ def refine(function: Callable[[np.ndarray], np.ndarray], grid: Sequence[float],
     return x, y
 
 
-def _cumulative(x, p, histogram: bool) -> np.ndarray:
-    c = np.zeros_like(x)
-    if len(x) > 1:
-        dx = np.diff(x)
-        c[1:] = np.cumsum(p[:-1] * dx if histogram else 0.5 * (p[:-1] + p[1:]) * dx)
-    return c
-
-
 def normalisedTable(x, p, *, histogram: bool = False, options: Optional[TabulationOptions] = None,
                     discrete: int = 0, what: str = "table"):
     """``(x, pdf, cdf, clipped)``: the density normalised to 1, with its cumulative.
@@ -183,6 +175,9 @@ def normalisedTable(x, p, *, histogram: bool = False, options: Optional[Tabulati
         If a density is negative and ``options.negative`` is ``"raise"``, or the
         density integrates to zero.
     """
+    from kika.algebra import cumulative_integral
+    from kika.algebra.laws import HISTOGRAM, LINLIN
+
     options = options or TabulationOptions()
     x = np.asarray(x, dtype=float)
     p = np.asarray(p, dtype=float).copy()
@@ -193,7 +188,7 @@ def normalisedTable(x, p, *, histogram: bool = False, options: Optional[Tabulati
         p[p < 0] = 0.0
     lines = p[:discrete]
     cx, cp = x[discrete:], p[discrete:]
-    continuum = _cumulative(cx, cp, histogram)
+    continuum = cumulative_integral(cx, cp, HISTOGRAM if histogram else LINLIN) if cx.size > 1 else np.zeros(cx.size)
     total = float(lines.sum()) + (float(continuum[-1]) if continuum.size else 0.0)
     if not total > 0:
         raise ValueError(f"{what}: the density integrates to zero")
