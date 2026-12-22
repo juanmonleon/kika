@@ -777,6 +777,17 @@ def test_what_is_kept_gives_the_next_grid_the_same_numbers():
         np.testing.assert_array_equal(again.displacements[name], values)
 
 
+def test_the_damage_energy_is_the_same_with_and_without_the_displacements():
+    from types import SimpleNamespace as NS
+    angular = m.XYs2d(function1ds=[_table([-1., 0., 1.], [.3, .5, .7], 1e3), _table([-1., 1.], [.5, .5], 2e7)])
+    form = m.AngularTwoBody(angular=angular, productFrame=m.Frame.centerOfMass)
+    n = NS(pid="n", distribution=NS(forms={"MonteCarlo": form}), multiplicity=None)
+    suite, E = NS(reactions=[NS(ENDF_MT=2, outputChannel=NS(Q=NS(value=0.), products=[n]))]), np.geomspace(1e2, 2e7, 77)
+    alone, both = (H.heatingOf(suite, E, {2: np.full(77, 3.)}, awr=55.4, Z=26, displacements=d) for d in (False, True))
+    np.testing.assert_array_equal(alone.damage, both.damage)
+    assert not alone.displacements and both.displacements
+
+
 def test_the_joint_two_body_quadrature_reproduces_the_separate_passes():
     # MT444 within its own tolerance of the separate quadrature (.01 eV + 1e-5),
     # the displacements within DISPLACEMENT_RTOL of their own passes.

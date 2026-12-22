@@ -3936,11 +3936,10 @@ def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
         if not isinstance(value, m.Function1d):
             raise TypeError(f"MT{mt} qbar must be a model Function1d")
         _qAt(value, grid)
-    # With displacements asked for, MT444's own pass computes them jointly where a
-    # quadrature can (two-body, tabulated and analytic emission) and keeps them for
-    # the models' passes below, which then only compute the rest.
-    jointModels = tuple(displacementModels(Z, ed).values()) if displacements else ()
-    jointTokens = (_JOINT.set(jointModels), _JOINT_STORE.set({})) if jointModels else None
+    # MT444's pass always computes the models jointly, so it is the same whether or not
+    # their displacements are asked for, and keeps them for their own passes when they are.
+    jointModels = tuple(displacementModels(Z, ed).values())
+    jointTokens = (_JOINT.set(jointModels), _JOINT_STORE.set({} if displacements else None)) if jointModels else None
     try:
         return _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarget,
                             report, kinematic, displacements, auxiliaryFissions, given,
