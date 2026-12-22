@@ -359,3 +359,18 @@ def test_a_secondary_atom_counts_every_one_of_its_atoms():
     law = m.IncoherentInelastic(primaryScatterer="a", scatteringAtoms=[
         atom("a", 3, 80.0, table, primaryScatterer=True), atom("b", 6, 4.0, m.SCTApproximation())])
     assert thermalInputs(law, 293.6).sb2 == pytest.approx(4.0 * 6 / 3)
+
+
+def test_the_integral_over_mu_does_not_step_over_peaks_of_the_alpha_table():
+    kT, A, e = 0.0253, 9.0, 0.05
+    alpha, beta = np.arange(0.01, 1.8, 0.01), np.array([0.0, 0.3, 0.6])
+    from_peak = (alpha + 0.155) % 0.31 - 0.155
+    sab = np.tile(np.log(1e-3 + np.exp(-(from_peak / 0.012) ** 2)), 3)
+    law = (kT, kT, A, 20.0, 0.0, 0.0, kT, 0.0, 0.0, 0, 0)
+    capacity = 50000
+    x, y = np.zeros(capacity), np.zeros(capacity * 5)
+    n, _ = native.calcem(e, *law, 5, 1e-2, len(alpha), 3, capacity, alpha, beta, sab, x, y, 2)
+    i = np.abs(x[:n] - e - 0.5 * kT).argmin()
+    u = np.linspace(-1, 1, 8001)
+    row = np.array([native.sig(e, x[i], v, *law, len(alpha), 3, alpha, beta, sab, 2) for v in u])
+    assert y[5 * i] == pytest.approx(np.sum(row[1:] + row[:-1]) * (u[1] - u[0]) / 2, rel=1e-2)

@@ -416,12 +416,27 @@ static void sigl_bins(int nl, double total, const Accepted *pts, double *s) {
     }
 }
 
+/* Most alpha nodes of the table a panel in mu may hold and still be accepted by its midpoint. */
+#define PANEL_ALPHAS 3
+
+static int alphas_below(const Ctx *c, double e, double ep, double u) {
+    double a = (e + ep - 2 * u * sqrt(e * ep)) / (c->az * (c->lat == 1 ? c->tevz : c->tev));
+    Py_ssize_t lo = 0, hi = c->na;
+    while (lo < hi) {
+        Py_ssize_t mid = (lo + hi) / 2;
+        if (c->alpha[mid] < a) lo = mid + 1;
+        else hi = mid;
+    }
+    return (int)lo;
+}
+
 static void sigl(const Ctx *c, double e, double ep, int nl, double tolin, double *s) {
     if(c->iinc==1){freegas_sigl(c,e,ep,nl,s);return;}
 
     const double xtol = 0.00001, ytol = 0.001, half = 0.5, third = 0.333333333;
     const double sigmin = 1e-32, eps = 1e-3, shade = 0.99999999;
     double x[IMAX + 1], y[IMAX + 1];
+    int below[IMAX + 1];
     double tol = half * tolin, b = fabs((ep - c->tev * 0 - e) / c->tev);
     double seep = 0, sum, xl, yl, ymax, xm, ym, yt, test, test2;
     int i, j, nbin, il;
@@ -452,6 +467,7 @@ static void sigl(const Ctx *c, double e, double ep, int nl, double tolin, double
     if (y[1] > ymax) ymax = y[1];
     if (y[3] > ymax) ymax = y[3];
     if (ymax < eps) ymax = eps;
+    for (j = 1; j <= 3; j++) below[j] = alphas_below(c, e, ep, x[j]);
 l110:
     if (i == IMAX) goto l120;
     xm = half * (x[i - 1] + x[i]);
@@ -460,13 +476,16 @@ l110:
     yt = row_sig(c, &row, xm);
     test = tol * fabs(yt) + tol * ymax / 50;
     test2 = ym + ymax / 100;
-    if (fabs(yt - ym) <= test && fabs(y[i - 1] - y[i]) <= test2 && (x[i - 1] - x[i]) < half) goto l120;
+    if (fabs(yt - ym) <= test && fabs(y[i - 1] - y[i]) <= test2 && (x[i - 1] - x[i]) < half
+        && below[i] - below[i - 1] <= PANEL_ALPHAS) goto l120;
     if (x[i - 1] - x[i] < xtol) goto l120;
     i = i + 1;
     x[i] = x[i - 1];
     y[i] = y[i - 1];
     x[i - 1] = xm;
     y[i - 1] = yt;
+    below[i] = below[i - 1];
+    below[i - 1] = alphas_below(c, e, ep, xm);
     goto l110;
 l120:
     accepted_push(&accepted, x[i], y[i]);
@@ -516,6 +535,7 @@ l130:
      * reset yl here; at this point yl is y(1) of the first pass (mu = +1). The
      * first panel of the second pass starts at xl = -1, so add() uses y(3)
      * through yl only after the first accepted point. Keep THERMR's value. */
+    for (il = 1; il <= 3; il++) below[il] = alphas_below(c, e, ep, x[il]);
 l150:
     if (i == IMAX) goto l160;
     xm = half * (x[i - 1] + x[i]);
@@ -524,13 +544,16 @@ l150:
     yt = row_sig(c, &row, xm);
     test = tol * fabs(yt) + tol * ymax / 50;
     test2 = ym + ymax / 100;
-    if (fabs(yt - ym) <= test && fabs(y[i - 1] - y[i]) <= test2 && (x[i - 1] - x[i]) < half) goto l160;
+    if (fabs(yt - ym) <= test && fabs(y[i - 1] - y[i]) <= test2 && (x[i - 1] - x[i]) < half
+        && below[i] - below[i - 1] <= PANEL_ALPHAS) goto l160;
     if (x[i - 1] - x[i] < xtol) goto l160;
     i = i + 1;
     x[i] = x[i - 1];
     y[i] = y[i - 1];
     x[i - 1] = xm;
     y[i - 1] = yt;
+    below[i] = below[i - 1];
+    below[i - 1] = alphas_below(c, e, ep, xm);
     goto l150;
 l160:
     add = half * (y[i] + yl) * (x[i] - xl);

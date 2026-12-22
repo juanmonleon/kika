@@ -99,8 +99,9 @@ outgoing energy a set of equiprobable discrete cosines), and the highest inciden
 The S(α,β) path reproduces THERMR (`calcem`, `sigl`, `sig`, `terpq`) and ACER
 (`acesix` with `iwt=2`) step by step at each incident energy, with their roundings, and
 adds incident energies where THERMR's fixed grid is too coarse; the reasons are under
-*Conventions and choices*. One departure: where THERMR's `sigl` stops with "no legal
-solution" for a cosine bin, kika takes the end of the panel and goes on. The free-gas path
+*Conventions and choices*. There are two departures in the integral over $\mu$. A panel that holds
+more than three nodes of the $\alpha$ table is always halved, and where THERMR's `sigl` stops with
+"no legal solution" for a cosine bin, kika takes the end of the panel and goes on. The free-gas path
 keeps THERMR's incident grid and outgoing panels and replaces the angular integration and
 the final table by exact ones.
 
@@ -339,6 +340,12 @@ tables do not depend on their number.
   quadratics. The quadratics are THERMR's (`terpq`), and so is their fall back to a straight
   line where $\ln S$ jumps by more than 2, which has no derivation. NJOY and FRENDY read $S$ the
   same way.
+- **The integral over $\mu$ visits the $\alpha$ table.** `sigl` starts from three cosines and accepts a
+  panel when its midpoint lies close to the chord, so it can step over peaks of $S(\alpha)$. In
+  beryllium metal with coherent one-phonon scattering (ENDF/B-VIII.1, 77 K) one outgoing energy lost
+  5.8 % of its area that way, and the cross section was up to $3\times10^{-3}$ low between 4 and
+  22 meV. With at most three $\alpha$ nodes per panel the same energies agree with the converged
+  integral within $8\times10^{-5}$ (measured 2026-12-22).
 - **The table ends at $E_\text{max}$.** The law holds up to there, and above the last node a
   transport code goes back to the free atom. THERMR and ACER end at the last of the 118
   energies below it (9.85 eV for a law that holds up to 10 eV), FRENDY goes on to 10 eV
