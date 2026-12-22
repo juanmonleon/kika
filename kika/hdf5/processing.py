@@ -16,7 +16,7 @@ serialises, without editing the one it was given:
    the evaluation does not give them, as ``from_ace`` does for depletion -- and
    18 when the fission chances are given; gas production 203-207 as
    Σ multiplicity × σ over the reactions that emit p, d, t, ³He, α (what
-   GASPR computes); KERMA 301/901 and damage 444 from the energy balance and the Lindhard
+   GASPR computes); KERMA 301/901 and damage 444 from the products left behind and the Lindhard
    partition (:mod:`kika.processing.heating`) and the URR probability tables by
    ladder sampling (:mod:`kika.processing.resonances.probability_tables`). NJOY
    is not run: kika computes every piece of a neutron file. MT4 is written only when the

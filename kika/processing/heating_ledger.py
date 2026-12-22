@@ -268,24 +268,26 @@ def _kalbachCosine(r, a):
 def momentumRecoil(emitted: Sequence[tuple], boost: Boost, Q: float) -> np.ndarray:
     """Mean lab energy (eV) of a residual the evaluation does not state, from the momentum of the rest.
 
-    ``emitted`` holds ``(yield, rest energy, Moments)``. In the centre of mass the residual
-    takes minus the sum of the momenta, each particle drawn on its own from its distribution;
-    exact for one particle. Its mass is what the emitted ones and Q leave.
+    ``emitted`` holds ``(yield, rest energy, Moments)``. In the centre of mass, with U the mean
+    sum of their momenta, ``⟨P²⟩ = U² + Σ_i ρ_i ⟨|p_i - ⟨p_i⟩|²⟩``: each leaves symmetrically from
+    what emits it, so the others share its recoil and ``ρ_i = 1 - Σ_{j≠i} m_j / (M - m_i)``, M the
+    compound's mass. Exact for one particle, the mean over both orders for two.
     """
-    square = np.zeros(len(boost.E))
+    spread = np.zeros(len(boost.E))
     forward, mass = np.zeros(len(boost.E)), boost.masses - Q
-    own = np.zeros(len(boost.E))
-    for y, m, moments in emitted:
+    for i, (y, m, moments) in enumerate(emitted):
         T, p = moments.energy, moments.forward
         second = moments.square
         if not moments.cm and m > 0:
             T, p = boost.toCM(T, p, m)
             second = second * np.divide(T, moments.energy, out=np.ones_like(T), where=moments.energy > 0) ** 2
-        square = square + y * (second + 2.0 * m * T)
+        others = (sum((yj * mj for j, (yj, mj, _) in enumerate(emitted) if j != i), 0.0)
+                  + np.clip(y - 1.0, 0.0, None) * m)
+        own = np.where(y >= 1.0, y * p * p, (y * p) ** 2)
+        spread = spread + (1.0 - others / (boost.masses - m)) * (y * (second + 2.0 * m * T) - own)
         forward = forward + y * p
-        own = own + np.where(y >= 1.0, y * p * p, (y * p) ** 2)
         mass = mass - y * m
-    square = np.clip(square + forward * forward - own, 0.0, None)
+    square = np.clip(forward * forward + spread, 0.0, None)
     T = square / (np.sqrt(mass * mass + square) + mass)
     return boost.toLab(T, -forward, mass)
 
@@ -301,7 +303,7 @@ class ReactionLedger:
     ``deposit`` is the energy of its charged particles and residual, ``defect`` what is
     left of ``E + Q`` after them, the neutrons and the photons. ``way`` says how the
     residual was had: ``"two-body"``, ``"stated"``, ``"momentum"`` or, when a charged
-    particle has no distribution to take it from, ``"balance"`` (its defect is zero).
+    particle has no distribution to take it from, ``"balance"`` (its defect is zero; ``why``).
     """
 
     deposit: np.ndarray
@@ -312,6 +314,9 @@ class ReactionLedger:
     momentum: Optional[np.ndarray] = None
     stated: Optional[np.ndarray] = None
     notes: List[str] = field(default_factory=list)
+    why: str = ""
+    #: The part of ``deposit`` closed by difference, which photons stated elsewhere can take.
+    free: Optional[np.ndarray] = None
 
 
 def _emittedBy(mt, lr) -> Optional[Dict[int, int]]:
@@ -334,6 +339,12 @@ def _emittedBy(mt, lr) -> Optional[Dict[int, int]]:
     return out
 
 
+def residualMassNumber(mt, lr, zaTarget) -> Optional[int]:
+    """Mass number left by the particles the MT emits; ``None`` where the MT does not fix them."""
+    emitted = _emittedBy(mt, lr)
+    return None if emitted is None else (zaTarget + 1 - sum(za * n for za, n in emitted.items())) % 1000
+
+
 def _conversion(pops, reaction, source) -> float:
     """Energy (eV) that the residual level gives to conversion electrons on its way down."""
     from kika.nuclear_data import model as m
@@ -346,11 +357,12 @@ def _conversion(pops, reaction, source) -> float:
 
 
 def ledgerOf(reaction, evaluation, boost: Boost, *, A: float, zaTarget: int, Q: float,
-             Qbal, neutrons: Sequence[tuple], photons: Sequence[tuple]) -> ReactionLedger:
+             Qbal, neutrons: Sequence[tuple], photons: Sequence[tuple], lr: int = 0) -> ReactionLedger:
     """The ledger of one reaction of a processed suite (not MT5, capture or fission).
 
     ``Q`` is the reaction's QI and ``Qbal`` the Q its whole balance closes with (QM), in eV.
-    ``neutrons`` and ``photons`` hold ``(yield, rest energy, Moments)`` of each it emits.
+    ``neutrons`` and ``photons`` hold ``(yield, rest energy, Moments)`` of each it emits, and
+    ``lr`` is MF3's flag of how the residual breaks up (1: into products the evaluation states).
     """
     from kika.nuclear_data.model import zaFromPid
     from kika.processing.tabulation import TabulationContext
@@ -363,24 +375,24 @@ def ledgerOf(reaction, evaluation, boost: Boost, *, A: float, zaTarget: int, Q: 
     carried = labEnergy(neutrons, boost)
     total = grid + Qbal
     source = evaluation.findReactionByENDF_MT(mt) if evaluation is not None else None
-    lr = int(getattr(getattr(reaction, "provenance", None), "lr", 0) or 0)
 
     def closed(deposit, way, **more):
         return ReactionLedger(deposit, total - carried - gammas - deposit, way, carried, notes=notes, **more)
 
     def balance(why):
-        notes.append(f"MT{mt}: {why}; its heat is the energy balance")
-        return ReactionLedger(total - carried - gammas, np.zeros(len(grid)), "balance", carried, notes=notes)
+        deposit = total - carried - gammas
+        return ReactionLedger(deposit, np.zeros(len(grid)), "balance", carried, notes=notes, why=why,
+                              free=np.clip(deposit, 0.0, None))
 
     if mt == 2:
         return closed(grid - carried, "two-body")
-    if 51 <= mt <= 90 and neutrons:
+    if 51 <= mt <= 90 and neutrons and lr != 1:
         if lr in (0, 31, 39, 40):
             return closed(grid + Q - carried + _conversion(evaluation.PoPs if evaluation else None, reaction, source),
                           "two-body")
         if set(_emittedBy(mt, lr)) != {1} and _emittedBy(mt, lr)[1] == 1:
-            return closed(total - carried - gammas, "two-body")
-        return balance(f"the level breaks up (LR={lr}) into particles it gives no distribution of")
+            return closed(total - carried - gammas, "two-body", free=np.clip(Qbal - Q - gammas, 0.0, None))
+        return balance("a level breaks up into particles without a distribution")
     level = _levelParticle(mt)
     if level is not None:
         return closed(grid + Q + _conversion(evaluation.PoPs if evaluation else None, reaction, source), "two-body")
@@ -416,7 +428,8 @@ def ledgerOf(reaction, evaluation, boost: Boost, *, A: float, zaTarget: int, Q: 
     expected = _emittedBy(mt, lr)
     if expected is None:
         return balance("its particles are not fixed by the MT")
-    left = compound - sum(za * n for za, n in expected.items())
+    if lr == 1 and not heavy:
+        return balance("its residual breaks up into particles without a distribution")
     light = [*heavy, *neutrons]
     if residual is None and abs(sum(za * n for za, n in found.items()) - compound) < 0.5:
         return closed(labEnergy(heavy, boost), "stated")
@@ -426,7 +439,6 @@ def ledgerOf(reaction, evaluation, boost: Boost, *, A: float, zaTarget: int, Q: 
     if residual is not None:
         own = labEnergy([residual], boost)
         return closed(labEnergy(heavy, boost) + own, "stated", momentum=recoil, stated=own)
-    notes.append(f"MT{mt}: residual {left} not stated; its recoil from the momentum of what is emitted")
     return closed(labEnergy(heavy, boost) + recoil, "momentum")
 
 

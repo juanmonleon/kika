@@ -1,20 +1,23 @@
-"""KERMA and damage energy from a processed suite: energy balance and Lindhard partition.
+"""KERMA and damage energy from a processed suite: products left behind and Lindhard partition.
 
 What OpenMC's files carry as MT301 (heating, photons transported), MT901
 (heating with the photons deposited locally) and MT444 (damage energy), minus
-fission, which the writer adds from MF1/458 as ``from_njoy`` does. The method
-is NJOY HEATR's (``heatr.f90``):
+fission, which the writer adds from MF1/458:
 
-- **energy balance** (MT301): a reaction deposits ``E + Q_M − Σ_n y_n Ē_n −
-  Σ_γ y_γ Ē_γ`` -- everything but the neutrons and photons it emits (HEATR's
-  ``nheat`` and then ``gheat``, ``local = 0``). Capture is the exception: with
-  its photons known, its heat is the recoil of the compound nucleus, whose squared
-  momentum is the neutron's plus the sum of the photons', in independent directions.
-  A primary line kicks with its energy at the incident energy, ``B + A E/(A+1)``.
-- **MT901** is MT301 plus the energy of the photons emitted, ``Σ_γ y_γ Ē_γ`` --
-  what OpenMC's files carry (measured on Fe-56: at thermal 901 − 301 is the
-  capture photons' 7.489 MeV, where HEATR's ``local = 1`` balance would give
-  ``E + Q`` = 7.646 MeV).
+- **heat** (MT301): the kinetic energy of what stays, the charged particles and the
+  residual nucleus, reaction by reaction (:mod:`kika.processing.heating_ledger`). A
+  residual the evaluation does not state takes the momentum of what is emitted. Only a
+  charged particle without a distribution leaves the energy balance ``E + Q_M − Σ_n y_n
+  Ē_n − Σ_γ y_γ Ē_γ`` as the way. The capture's heat is the recoil of the compound nucleus,
+  whose squared momentum is the neutron's plus the sum of the photons', in independent
+  directions.
+- **what the evaluation does not conserve**: ``E + Q_M`` minus every product is
+  ``HeatingResult.defect``, reaction by reaction, outside the KERMA.
+- **photons stated on a sum** (MF13 on MT3, MT4, 103-107) come out of the members whose heat
+  is a balance, one fraction of their free energy for all, after those with a direct sum
+  have given what they leave to photons.
+- **MT901** is MT301 plus the energy of the photons emitted, ``Σ_γ y_γ Ē_γ``, and, for a
+  reaction left excited without any photon data, plus its defect.
 - **elastic**: the target moves as in a free gas at the temperature of the cross
   sections, over the range they are broadened; the 0 K cross section weighs its
   velocities, and a neutron slower than the gas takes energy from it.
@@ -434,7 +437,7 @@ class HeatingResult:
         reaction (multiply by the cross section for its share).
     photonEnergy : dict
         ``mt -> array`` of photon energy per reaction in eV, including photons
-        declared on redundant sums.
+        declared on redundant sums, which are in ``kermaLocal``.
     kinematicUpper : dict
         ``mt -> array`` in eV: HEATR's diagnostic upper energy per collision.
         Empty unless ``kinematic=True`` was asked, and absent for MTs whose recoil
@@ -449,18 +452,25 @@ class HeatingResult:
         ``mt -> array`` in eV per reaction: the available energy minus the mean
         energy of every product the evaluation gives. Zero where it conserves
         energy; for a summed MT that states photons, minus their energy. MT5
-        states no Q and has none.
+        states no Q and has none. It is not in the KERMA.
+    ways : dict
+        ``mt -> str``, how the energy left behind was had: ``"two-body"``, ``"stated"``,
+        ``"momentum"`` (the residual's recoil from the momentum of what is emitted) or
+        ``"balance"`` (a charged particle without a distribution).
+    photonless : tuple of int
+        Reactions left excited for which the evaluation gives no photons: that energy
+        is in ``kermaLocal`` and in ``defect``, not in ``kerma``.
     ed : float or None
         Threshold displacement energy of ``damage`` in eV; ``None`` where the element has
         none and every recoil's damage energy counts.
     """
 
     grid: np.ndarray
-    #: MT301 without fission: the photons carried away (``local = 0``).
+    #: MT301 without fission: the photons carried away.
     kerma: np.ndarray
-    #: MT901 without fission: the photons deposited (``local = 1``).
+    #: MT901 without fission: the photons deposited.
     kermaLocal: np.ndarray
-    #: MT444 (``local = 0``, the one OpenMC's files carry).
+    #: MT444, the one OpenMC's files carry.
     damage: np.ndarray
     notes: List[str] = field(default_factory=list)
     #: ``mt -> (kerma, kermaLocal, damage)`` per reaction, eV per reaction
@@ -478,6 +488,8 @@ class HeatingResult:
     #: ``model -> mt -> N_d`` displacements per reaction.
     displacementsPerReaction: Dict[str, Dict[int, np.ndarray]] = field(default_factory=dict)
     defect: Dict[int, np.ndarray] = field(default_factory=dict)
+    ways: Dict[int, str] = field(default_factory=dict)
+    photonless: Tuple[int, ...] = ()
     ed: Optional[float] = None
 
     def partialsOf(self, sigma, requested, *, fissionKerma=None,
@@ -614,8 +626,7 @@ class HeatingResult:
                 else:
                     energy = moments[1 if localResponse else 0]
                 values += cross[mt] * energy
-            # Per-reaction moments already subtract their own photons. Sum
-            # photons, absent from perReaction, must be subtracted separately.
+            # The photons stated on a sum are in no reaction's own moments.
             for mt, energy in (() if response == 443 else self.photonEnergy.items()):
                 # HEATR gheat maps MT4 photon production onto MT51 for
                 # partial selection, and MT3 onto the total. These are
@@ -625,8 +636,8 @@ class HeatingResult:
                     continue
                 if response == 442:
                     values += cross[mt] * energy
-                elif not damage and not localResponse and mt not in self.perReaction:
-                    values -= cross[mt] * energy
+                elif localResponse and mt not in self.perReaction:
+                    values += cross[mt] * energy
             if response == 442:
                 for mt in self.perReaction:
                     if mt not in FISSION_MTS or not np.any(cross[mt] > 0):
@@ -2584,7 +2595,7 @@ def _heavyProducts(reaction, evaluation, grid, A, Z, zaTarget, ed, notes, damage
                     notes.append(f"MT{reaction.ENDF_MT}: no independent recoil ({exc}); "
                                  f"one-particle recoil instead")
                 else:
-                    notes.append(f"MT{reaction.ENDF_MT}: residual not given; its recoil from the "
+                    notes.append(f"damage of MT{reaction.ENDF_MT}: residual not given; its recoil from the "
                                  f"momenta of all {sum(int(round(np.max(y))) for _, _, y in particles)} "
                                  f"particles, independent")
                     return (deposit, damage) if found else None
@@ -2600,7 +2611,7 @@ def _heavyProducts(reaction, evaluation, grid, A, Z, zaTarget, ed, notes, damage
                 # sixbar sets the recoil's yield to 1 (irec > 0: pe = 1). With y the
                 # (n,2p) residual counted twice (Ni-58 MT111, MT444 +2.5 % at 20 MeV).
                 damage = damage + np.where(y > 0, recoil, 0.0)
-                notes.append(f"MT{reaction.ENDF_MT}: " + (
+                notes.append(f"damage of MT{reaction.ENDF_MT}: " + (
                     "two-body residual (LAW=4): its recoil from the particle's angular law" if twoBody
                     else "two-body level: the residual's recoil from the particle's angular law "
                          "(NJOY HEATR's disbar)" if level is not None
@@ -2718,10 +2729,10 @@ def _neutronResidualDamage(mt, neutrons, grid, A, Z, ed, Q, notes=None):
         damage = _independentRecoilDamage(particles, grid, A, Z, Z, ar, ed, Q)
     except NotImplementedError as exc:
         if notes is not None:
-            notes.append(f"MT{mt}: no residual recoil ({exc}); NJOY HEATR's tabdam instead")
+            notes.append(f"damage of MT{mt}: no residual recoil ({exc}); NJOY HEATR's tabdam instead")
         return _emissionDamage(neutrons[0][1], grid, A, Z, ed)
     if notes is not None:
-        notes.append(f"MT{mt}: {how}")
+        notes.append(f"damage of MT{mt}: {how}")
     return damage
 
 
@@ -3771,11 +3782,81 @@ def _thresholdNote(Z, ed, given) -> str:
             "no NRT displacements")
 
 
+#: The reactions an evaluation may state photons for on their sum, the smallest sums first.
+SUM_MEMBERS = {16: tuple(range(875, 892)), 4: tuple(range(50, 92)),
+               **{mt: tuple(range(first, first + 50)) for mt, first in zip(range(103, 108), range(600, 850, 50))},
+               3: tuple(range(4, 200)) + tuple(range(600, 892))}
+
+
+def _lumpMembers(lumps, broken) -> Dict[int, tuple]:
+    """The members of each sum, smallest first; those of a break-up without a cross section are its levels."""
+    found = {mt: members for mt, members in SUM_MEMBERS.items() if mt in lumps}
+    return {**{mt: tuple(level for level, lr in broken.items() if lr == mt) for mt in lumps if mt not in found}, **found}
+
+
+def _shareLumps(lumps, membersOf, sigma, heats, free, defect, photonEnergy):
+    """Takes the photons stated on a sum out of its members that close by balance, in place.
+
+    What the members with a direct sum do not leave to their photons (their defect) is
+    those photons' first; the rest is shared as one fraction of the ``free`` energy of the others.
+    """
+    taken = {mt: photonEnergy[mt] > 0 for mt in heats}
+    for lump, members in membersOf.items():
+        here = lumps[lump] > 0
+        inside = [mt for mt in heats if mt in members]
+        rest, room = sigma[lump] * lumps[lump], np.zeros(len(here))
+        for mt in inside:
+            open_ = here & ~taken[mt]
+            if mt in free:
+                room += np.where(open_, sigma[mt] * free[mt], 0.0)
+            else:
+                rest = rest - np.where(open_, sigma[mt] * np.clip(defect.get(mt, 0.0), 0.0, None), 0.0)
+        share = np.clip(np.divide(rest, room, out=np.zeros(len(here)), where=room > 0), 0.0, 1.0)
+        for mt in inside:
+            open_ = here & ~taken[mt]
+            if mt in free:
+                given = np.where(open_, share * free[mt], 0.0)
+                heats[mt] = heats[mt] - given
+                defect[mt] = defect[mt] + given
+            taken[mt] = taken[mt] | here
+
+
+def _named(mts) -> str:
+    """``MT16, 51-90, 91`` for a list of MTs."""
+    runs: List[List[int]] = []
+    for mt in sorted(mts):
+        if runs and mt == runs[-1][1] + 1:
+            runs[-1][1] = mt
+        else:
+            runs.append([mt, mt])
+    return "MT" + ", ".join(f"{a}" if a == b else f"{a}-{b}" for a, b in runs)
+
+
+def _ledgerNotes(ways, reasons, photonless, sigma, grid) -> List[str]:
+    out = []
+    momentum = [mt for mt, way in ways.items() if way == "momentum" and np.any(sigma[mt] > 0)]
+    if momentum:
+        out.append(f"{_named(momentum)}: the evaluation does not state the residual; its recoil is the momentum of what "
+                   "is emitted, each particle leaving symmetrically from what emits it, in no given order (up to 2.2e-3 "
+                   "of the heat from any order, on 56 evaluations up to 20 MeV with two to four massive particles)")
+        above = [mt for mt in momentum if np.any(sigma[mt][grid > 2.0e7] > 0)]
+        if above:
+            out.append(f"{_named(above)}: that recoil is also used above 20 MeV, where its error was not measured")
+    for why, mts in reasons.items():
+        out.append(f"{_named(mts)}: {why}; the heat is the energy balance")
+    if photonless:
+        out.append(f"{_named(photonless)}: the evaluation gives no photons for the energy the residual is left with; "
+                   "it is in MT901, not in MT301")
+    return out
+
+
 def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarget, report, kinematic,
                  displacements, auxiliaryFissions, edGiven, gas=None):
     """The body of :func:`_heatingOf` (its arguments checked and prepared there)."""
     from kika.nuclear_data import model as m
-    from .heating_ledger import labEnergy, ledgerOf, momentsOf
+    from kika.endf.model_adapter.derive.reactions import reactionBreakups
+
+    from .heating_ledger import labEnergy, ledgerOf, momentsOf, residualMassNumber
     boost = Boost(grid, A)
     defect: Dict[int, np.ndarray] = {}
     perReaction: Dict[int, tuple] = {}
@@ -3784,9 +3865,18 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     kerma = np.zeros(len(grid))
     local = np.zeros(len(grid))
     damage = np.zeros(len(grid))
+    damages: Dict[int, np.ndarray] = {}
+    #: Per reaction: the energy left behind and, where it closes by balance, the part photons can take.
+    heats: Dict[int, np.ndarray] = {}
+    free: Dict[int, np.ndarray] = {}
+    ways: Dict[int, str] = {}
+    reasons: Dict[str, List[int]] = {}
+    excitable: Dict[int, bool] = {}
+    broken: Dict[int, int] = {}
+    breakups = reactionBreakups(evaluation) if evaluation is not None else {}
     #: (mt, sigma, live, damage function, shared key) of every damage term.
     passes: List[tuple] = []
-    notes: List[str] = ["heating by kika (energy balance on the Monte Carlo tables)",
+    notes: List[str] = ["heating by kika (energy of the products left behind, on the Monte Carlo tables)",
                         _thresholdNote(Z, ed, edGiven)] + [f"as NJOY HEATR: {a}" for a in HEATR_APPROXIMATIONS]
     for mt in sorted(auxiliaryFissions):
         notes.append(f"MT{mt}: auxiliary fission Q accepted; MF1/458 retains authority for released energy, as NJOY HEATR")
@@ -3840,6 +3930,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             # ``deposit`` is with the photons in, as everywhere else.
             deposit = (heavy[0] if heavy is not None else np.zeros(len(grid))) + gammas
         twoBodyCapture = None
+        carried = deposit - gammas
         captureCompound = mt == 102 and _mf12Capture(evaluation, mt)
         captureDomain = _mf12CaptureDomain(photons,grid) if captureCompound else None
         if mt == 102 and photons:
@@ -3853,25 +3944,33 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             if twoBodyCapture is not None:
                 carried = twoBodyCapture
                 notes.append("MT102: explicit two-body primary photon; compound recoil plus its kick")
-        else:
-            carried = deposit - gammas
+        if mt == 102:
+            defect[mt] = grid + Qbal - gammas - carried
+            recoil = kineticOf(boost.P ** 2, boost.masses - Qbal)
+            free[mt] = np.where(gammas > 0, 0.0, np.clip(carried - recoil, 0.0, None))
+        elif mt != 5:
+            QM = 0.0 if mt == 2 else float(qm.get(mt, Q))
+            ledger = ledgerOf(reaction, evaluation, boost, A=A, zaTarget=zaTarget or 1000 * Z, Q=Q, Qbal=QM,
+                              neutrons=neutronMoments, photons=photonMoments, lr=breakups.get(mt, 0))
+            defect[mt], ways[mt] = ledger.defect, ledger.way
+            notes += ledger.notes
+            lr = breakups.get(mt, 0)
+            left = residualMassNumber(mt, lr, zaTarget or 1000 * Z + round(A * 1.00866))
+            excitable[mt] = left is None or left > 5  # no lighter nucleus has a bound excited state
+            carried = ledger.deposit + (Qbal - QM)
+            if ledger.free is not None:
+                free[mt] = np.where(gammas > 0, 0.0, ledger.free)
+                if lr:
+                    broken[mt] = lr
+            if ledger.way == "balance":
+                reasons.setdefault(ledger.why, []).append(mt)
             if mt == 2 and gas is not None and neutrons:
                 carried = _elasticHeat(grid, carried, neutrons[0][1], A, *gas)
                 notes.append(f"MT2: heat on a free gas at {gas[1]:g} K with the 0 K cross section"
                              + (f", at rest above {gas[2]:g} eV" if gas[2] is not None and np.isfinite(gas[2]) else "")
                              + "; negative where the gas gives energy to the neutron")
-        if mt == 102:
-            defect[mt] = grid + Qbal - gammas - carried
-        elif mt != 5:
-            defect[mt] = ledgerOf(reaction, evaluation, boost, A=A, zaTarget=zaTarget or 1000 * Z, Q=Q, Qbal=Qbal,
-                                  neutrons=neutronMoments, photons=photonMoments).defect
         live = s > 0
-        kerma += np.where(live, s * carried, 0.0)
-        # MT901 is HEATR's MT301 plus the energy of the photons the reaction
-        # emits, taken exactly from the tables -- what OpenMC's files carry
-        # (Fe-56 capture at 0.0253 eV: 901 - 301 is the photons' 7.489 MeV, not
-        # HEATR's local=1 balance E + Q = 7.646 MeV).
-        local += np.where(live, s * (carried + gammas), 0.0)
+        heats[mt] = carried
         # damage: MT444 now, and again under each displacement model below
         def reactionDamage(mt=mt, Q=Q, Qkin=Qkin, neutrons=neutrons, photons=photons,
                            twoBodyCapture=twoBodyCapture, carried=carried, heavy=heavy,
@@ -3906,12 +4005,12 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         d = reactionDamage()
         passes.append((mt, s, live, reactionDamage, None))
         damage += np.where(live, s * d, 0.0)
-        perReaction[mt] = (carried, carried + gammas, d)
+        damages[mt] = d
         photonEnergy[mt] = gammas
         if kinematic:
             fields = getattr(getattr(reaction, "provenance", None), "headerFields", None) or {}
             mf6 = _statedInMF6(evaluation, mt) or bool(fields.get("mf6"))
-            lr = int(getattr(getattr(reaction, "provenance", None), "lr", 0) or 0)
+            lr = breakups.get(mt, 0)
             upper = _kinematicUpperOf(mt, grid, A, _qAt(Qkin, grid), Qbal, emitted,
                 neutronYield, carried, deposit, heavy, mf6, lr, twoBodyCapture, photons, captureCompound, captureDomain)
             if upper is None and mf6 and len(neutrons)==1:
@@ -3952,25 +4051,48 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         passes.append((mt, s, s > 0, lambda form=prompt[1]: _emissionDamage(form, grid, A, Z, ed), key))
         damage += np.where(s > 0, s * d, 0.0)
         perReaction[mt] = (np.zeros(len(grid)), np.zeros(len(grid)), d)
-    # Photons stated on a sum (MF13 on MT3, MT4, 103-107): carried away for MT301
-    # and deposited for MT901, as HEATR's gheat does with σ_sum·y·Ē (= σ_γ·Ē).
-    # A summed MT18's own photons are fission's: fissionPhotonEnergy takes them,
-    # against the release's EGP, so they are not taken out here a second time.
-    for reaction in getattr(suite, "sums", ()):
+    # Photons stated on a sum (MF13 on MT3, MT4, 103-107), or on a reaction without a
+    # cross section, whose own is that of the photons. A summed MT18's are fission's
+    # (fissionPhotonEnergy).
+    lumps: Dict[int, np.ndarray] = {}
+    crossOf = {mt: np.asarray(sigma[mt], dtype=float) for mt in heats}
+    orphans = list(getattr(suite, "orphanProducts", None) or ())
+    for reaction in [*getattr(suite, "sums", ()), *orphans]:
         mt = reaction.ENDF_MT
-        if mt is None or mt not in sigma or mt in FISSION_MTS:
+        if mt is None or mt in FISSION_MTS:
             continue
         photons = [(p, _distribution(p)) for p in reaction.outputChannel.products
                    if p.pid == "photon"]
         photons = [(p, f) for p, f in photons if f is not None]
         if not photons:
             continue
-        s = np.asarray(sigma[mt], dtype=float)
+        if any(reaction is orphan for orphan in orphans):
+            own = next(iter(reaction.crossSection.forms.values()))
+            s = np.interp(grid, own.xs, own.ys, left=0.0, right=0.0)
+        elif mt in sigma:
+            s = np.asarray(sigma[mt], dtype=float)
+        else:
+            s = sum((np.asarray(sigma[r.ENDF_MT], dtype=float) for r in [*suite.reactions, *fissions]
+                     if r.ENDF_MT in sigma and r.ENDF_MT in SUM_MEMBERS.get(mt, ())), np.zeros(len(grid)))
+        crossOf[mt] = s
         gammas = sum(_yield(product, grid) * momentsOf(form, boost, 0.0, 0.0).energy for product, form in photons)
-        kerma -= np.where(s > 0, s * gammas, 0.0)
-        photonEnergy[mt] = gammas
+        local += np.where(s > 0, s * gammas, 0.0)
+        photonEnergy[mt] = lumps[mt] = gammas
         defect[mt] = -gammas
-        notes.append(f"MT{mt}: {len(photons)} photons stated on the sum, taken out of MT301")
+        notes.append(f"MT{mt}: {len(photons)} photons stated on the sum")
+    membersOf = _lumpMembers(lumps, broken)
+    _shareLumps(lumps, membersOf, crossOf, heats, free, defect, photonEnergy)
+    covered = {mt for members in membersOf.values() for mt in members}
+    unlit = {mt for mt in heats if mt not in (2, 5, 102) and mt not in covered and not np.any(photonEnergy[mt])}
+    photonless = tuple(mt for mt in unlit if excitable.get(mt, True) and np.any(
+        (np.asarray(sigma[mt]) > 0) & (np.abs(defect[mt]) > 1e-3 * grid)))
+    for mt, carried in heats.items():
+        s = np.asarray(sigma[mt], dtype=float)
+        everything = carried + photonEnergy[mt] + (defect[mt] if mt in unlit else 0.0)
+        kerma += np.where(s > 0, s * carried, 0.0)
+        local += np.where(s > 0, s * everything, 0.0)
+        perReaction[mt] = (carried, everything, damages[mt])
+    notes += _ledgerNotes(ways, reasons, photonless, {mt: np.asarray(sigma[mt]) for mt in ways}, grid)
     # Displacements: the same damage terms, with each model's N_d(T_d) for each
     # recoil in place of T_d (NRT always; arc-dpa where Nordlund's constants exist).
     wanted = displacements
@@ -4010,4 +4132,4 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     return HeatingResult(grid=grid, kerma=kerma, kermaLocal=local, damage=damage, notes=notes,
                          perReaction=perReaction, photonEnergy=photonEnergy, kinematicUpper=kinematicUpper,
                          displacements=displacements, displacementsPerReaction=displacementsPerReaction,
-                         defect=defect, ed=ed or None)
+                         defect=defect, ways=ways, photonless=photonless, ed=ed or None)

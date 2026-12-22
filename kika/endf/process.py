@@ -36,7 +36,7 @@ The pieces are kika's own and are the ones the OpenMC HDF5 writer uses
 (:mod:`kika.hdf5.processing`): free-gas broadening over the whole range of the
 evaluation (or up to ``thnmax``, with the 0 K values above it), and PURR's
 probability tables.
-Heating is HEATR's (``local = 0``): MT301 and MT444 at every temperature,
+Heating is MT301 (the photons carried away) and MT444 at every temperature,
 when the plan asks for it (``heating=True``).
 
 Outputs, each appending its own ``write`` stage: :meth:`EndfProcessing.write_pendf`
@@ -459,7 +459,7 @@ def inspect_endf_processing(path) -> dict:
                  reason=(_resonance_line(None, unresolved) if unresolved
                          else PROCESSING_REJECTION_CATEGORIES["urr-absent"])),
         heating=dict(applicable=reject is None, predicted_rejection=None,
-                     reason=("MT301 and MT444 as NJOY HEATR (local = 0) at every temperature"
+                     reason=("MT301 (photons carried away) and MT444 at every temperature"
                              if reject is None else "needs the 0 K reconstruction")),
     )
     return dict(evaluation=evaluation, resonance_ranges=ranges, resolved=resolved,
@@ -635,8 +635,8 @@ class EndfProcessing:
 
         ``T`` in kelvin, ``0.0`` for the reconstruction. MT301 is the heating
         (KERMA times cross section) and MT444 the damage energy production,
-        both eV·b on the temperature's MT1 grid, as NJOY HEATR writes them with
-        ``local = 0``: photons carried away, fission as ``sigma_f (EFR + EGP)``
+        both eV·b on the temperature's MT1 grid. MT301 is the energy of the charged
+        particles and residuals: photons carried away, fission as ``sigma_f (EFR + EGP)``
         from MF1/458 less its prompt photons. Not OpenMC's MT301, whose fission
         part is ``(EFR + EB) sigma_f``; ``write_hdf5`` computes that one itself.
         """
@@ -1107,7 +1107,7 @@ class EndfProcessing:
         :func:`kika.ace.model_adapter.encodeAce` with ACER's conventions:
         ZAID ``1000 Z + A`` (an isomer ``+ 300 + 100 m``, as LANL names
         Am-242m1 95642), the suffix of the temperature (``.02c`` at 293.6 K),
-        the legacy header, the KERMA of HEATR's ``local = 0`` as ESZ's heating
+        the legacy header, the KERMA with the photons carried away as ESZ's heating
         number. Each table is ``<ZAID><suffix>`` (``8016.02c``); it is read
         back in strict mode and compared word for word before it replaces a
         file. The light charged particles are written (PTYPE, NTRO, IXS), as
@@ -1803,13 +1803,25 @@ def _fission_heating(out, work, grid, sigma, A):
     return np.where(sigma_f > 0, sigma_f * h0, 0.0) - h.fissionPhotonKerma(out, grid, sigma, awr=A)
 
 
-#: The partial reactions of a sum an evaluation may state photons on.
-_SUM_PARTS = {3: tuple(range(4, 200)) + tuple(range(600, 850)), 4: tuple(range(50, 92)),
-              18: (19, 20, 21, 38), 103: tuple(range(600, 650)), 104: tuple(range(650, 700)),
-              105: tuple(range(700, 750)), 106: tuple(range(750, 800)), 107: tuple(range(800, 850))}
 #: Negative heating deeper than this fraction of the incident energy, per
 #: collision, is material; shallower is the evaluation's rounding.
 MATERIAL_NEGATIVE_HEATING = 1.0e-3
+
+
+def _energyBalance(grid, sigma, result, kerma, upTo=2.0e7):
+    """``{MT: {way, defect_share, energy_eV, photonless}}``: how each reaction's heat was had, and the largest
+    energy its evaluation does not account for, over the MT301 there, up to ``upTo``."""
+    here = (grid <= upTo) & (kerma > 0)
+    table = {}
+    for mt, defect in sorted(result.defect.items()):
+        entry = dict(way=result.ways.get(mt, "photons of a sum" if mt not in result.perReaction else "recoil"),
+                     photonless=mt in result.photonless)
+        if mt in sigma and np.any(here):
+            share = np.where(here, sigma[mt] * defect / np.where(here, kerma, 1.0), 0.0)
+            worst = int(np.argmax(np.abs(share)))
+            entry.update(defect_share=float(share[worst]), energy_eV=float(grid[worst]))
+        table[int(mt)] = entry
+    return table
 
 
 def _negative_heating(grid, kerma, sigma, result, gap=1.5, causes=2):
@@ -1817,8 +1829,7 @@ def _negative_heating(grid, kerma, sigma, result, gap=1.5, causes=2):
     region (negative energies closer than a factor ``gap`` belong together), with
     the energy of its lowest value per collision and the ``causes`` reactions
     whose own balance is most negative there (a reaction's KERMA per reaction
-    times its cross section, or the photons an evaluation states on a sum, which
-    no partial carries). Energies in eV, per collision in eV."""
+    times its cross section). Energies in eV, per collision in eV."""
     from kika._constants import MT_TO_REACTION
     total = sigma.get(1)
     if 2 in result.perReaction:
@@ -1840,17 +1851,7 @@ def _negative_heating(grid, kerma, sigma, result, gap=1.5, causes=2):
         i = int(idx[np.argmin(per_collision[idx])])
         share = {mt: float(values[0][i] * sigma[mt][i] / total[i])
                  for mt, values in result.perReaction.items() if mt in sigma and total[i] > 0}
-        parts = []
-        # Photons an evaluation states on a sum (MT4, MT103...) are emitted by its
-        # parts: the sum's balance is its parts' KERMA less those photons, and the
-        # parts are counted there, not on their own.
-        for mt, photons in result.photonEnergy.items():
-            if mt in result.perReaction or mt not in sigma or not total[i] > 0:
-                continue
-            members = [m for m in share if m in _SUM_PARTS.get(mt, ())]
-            net = sum(share.pop(m) for m in members) - float(photons[i] * sigma[mt][i] / total[i])
-            parts.append((net, name(mt)))
-        parts += [(v, name(mt)) for mt, v in share.items()]
+        parts = [(v, name(mt)) for mt, v in share.items()]
         worst = sorted(p for p in parts if p[0] < 0)[:causes]
         out.append(dict(from_eV=float(grid[idx[0]]), to_eV=float(grid[idx[-1]]), at_eV=float(grid[i]),
                         per_collision_eV=float(per_collision[i]), points=int(len(idx)),
@@ -1865,7 +1866,7 @@ def _heating(run, plan, report):
     The product distributions come from the OpenMC processing
     (:func:`kika.hdf5.processing.processSuite`, the slow part), reusing this
     run's broadening; the KERMA from :func:`kika.processing.heating.heatingOf`
-    on each temperature's MT1 grid, as HEATR reads its PENDF."""
+    on each temperature's MT1 grid."""
     from kika.hdf5 import processing as hp
     from kika.processing.heating import heatingOf
     from kika.processing.resonances import UnsupportedResonanceError
@@ -1901,6 +1902,8 @@ def _heating(run, plan, report):
             if fission is not None:
                 kerma = kerma + fission
             grid = _contiguous(grid)
+            if i == 0:
+                details["energy_balance"] = _energyBalance(grid, sigma, result, kerma)
             tables[T] = {301: (grid, _contiguous(kerma)), 444: (grid, _contiguous(result.damage))}
             regions = _negative_heating(grid, kerma, sigma, result)
             if regions:
@@ -1923,8 +1926,8 @@ def _heating(run, plan, report):
         details["negative"] = negative
     fissile = any(r.ENDF_MT in (18, 19) for r in _entries(work).values())
     models = sorted({name for v in run._displacements.values() for name in v})
-    summary = (f"MT301 (KERMA) and MT444 (damage) at {', '.join(f'{T:g}' for T in temps)} K, as NJOY "
-               f"HEATR with local = 0" + ("; fission from MF1/458 (EFR + EGP) less its prompt photons"
+    summary = (f"MT301 (KERMA) and MT444 (damage) at {', '.join(f'{T:g}' for T in temps)} K, "
+               f"photons carried away" + ("; fission from MF1/458 (EFR + EGP) less its prompt photons"
                                           if fissile else "")
                + (f"; displacements per atom ({', '.join(models)}) computed, which no ENDF or ACE "
                   f"section carries" if models else ""))

@@ -198,7 +198,7 @@ def test_two_body_capture_includes_compound_recoil_and_photon_kick(monkeypatch, 
     sourcePhoton = NS(pid="photon", distribution=NS(forms={"eval": sourceForm}))
     rx = NS(ENDF_MT=102, outputChannel=NS(Q=NS(value=2224648.), products=[photon]))
     source = NS(outputChannel=NS(products=[sourcePhoton]))
-    evaluation = NS(findReactionByENDF_MT=lambda mt: source)
+    evaluation = NS(reactions=(), findReactionByENDF_MT=lambda mt: source)
     monkeypatch.setattr(H, "_yield", lambda product, grid: np.ones(len(grid)))
     monkeypatch.setattr(H, "_statedInMF6", lambda evaluation, mt: True)
     result = H.heatingOf(NS(reactions=[rx]), grid, {102: np.ones(len(grid))}, awr=A, Z=1, evaluation=evaluation)
@@ -232,7 +232,7 @@ def test_elastic_ignores_the_isomer_energy_stated_as_its_q(monkeypatch):
 def test_capture_cascade_does_not_take_two_body_recoil_branch():
     from types import SimpleNamespace as NS
     photon = NS(pid="photon", distribution=NS(forms={"eval": m.Uncorrelated()}))
-    evaluation = NS(findReactionByENDF_MT=lambda mt: NS(outputChannel=NS(products=[photon])))
+    evaluation = NS(reactions=(), findReactionByENDF_MT=lambda mt: NS(outputChannel=NS(products=[photon])))
     from kika.processing.heating_ledger import Boost
     assert H._twoBodyCapture([(photon,m.Uncorrelated())], evaluation, Boost(np.array([1.]), 55.), 55., 7e6) is None
 
@@ -267,7 +267,7 @@ def test_mf12_capture_uses_the_compound_recoil_and_the_primary_kick_at_each_ener
     p=NS(pid='photon',distribution=NS(forms={'MonteCarlo':form}))
     rx=NS(ENDF_MT=102,outputChannel=NS(Q=NS(value=binding),products=[p]))
     source=NS(provenance=NS(headerFields={'mf12':{'lo':1}}),outputChannel=NS(products=[]))
-    evaluation=NS(findReactionByENDF_MT=lambda mt:source)
+    evaluation=NS(reactions=(), findReactionByENDF_MT=lambda mt:source)
     monkeypatch.setattr(H,'_yield',lambda p,E:np.ones(len(E)))
     result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=14,evaluation=evaluation,kinematic=True)
     expected=_captureRecoil(E,A,binding,(binding+A*E/(A+1))**2)
@@ -309,7 +309,7 @@ def test_mf12_capture_retains_neutron_balance_outside_photon_domain(monkeypatch)
     source=NS(provenance=NS(headerFields={'mf12':{'lo':1}}),outputChannel=NS(products=[]))
     monkeypatch.setattr(H,'_yield',lambda p,E:(E<=2e7).astype(float))
     result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=1,
-        evaluation=NS(findReactionByENDF_MT=lambda mt:source),kinematic=True)
+        evaluation=NS(reactions=(), findReactionByENDF_MT=lambda mt:source),kinematic=True)
     assert result.kerma[1]==E[1]+binding
     expected=E[1]/(A+1)+(binding+A*E[1]/(A+1))**2/(2*H.NEUTRON_REST_ENERGY*(A+1))
     assert result.kinematicUpper[102][1]==pytest.approx(expected,rel=1e-14)
@@ -324,7 +324,7 @@ def test_mf12_zero_tail_keeps_its_shared_support_endpoint_in_the_correction():
     p=NS(pid='photon',multiplicity=multiplicity,distribution=NS(forms={'MonteCarlo':form}))
     rx=NS(ENDF_MT=102,outputChannel=NS(Q=NS(value=binding),products=[p]))
     source=NS(provenance=NS(headerFields={'mf12':{'lo':1}}),outputChannel=NS(products=[]))
-    result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=1,evaluation=NS(findReactionByENDF_MT=lambda mt:source))
+    result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=1,evaluation=NS(reactions=(), findReactionByENDF_MT=lambda mt:source))
     np.testing.assert_array_equal(H._yield(p,E),[0.,0.])
     np.testing.assert_allclose(result.kerma,[_captureRecoil(E[0],A,binding,0.),E[1]+binding],rtol=1e-13)
 
@@ -446,7 +446,7 @@ def test_mf6_capture_443_uses_independent_photon_kicks_and_the_compound_recoil()
     source = NS(provenance=NS(headerFields={"mf6":{"lct":1}}), outputChannel=NS(products=[]))
     reaction = NS(ENDF_MT=102,outputChannel=NS(Q=NS(value=5e6),products=[product]))
     result = H.heatingOf(NS(reactions=[reaction]),E,{102:np.ones(len(E))},awr=A,Z=26,
-                        evaluation=NS(findReactionByENDF_MT=lambda mt:source),kinematic=True)
+                        evaluation=NS(reactions=(), findReactionByENDF_MT=lambda mt:source),kinematic=True)
     expected = _captureRecoil(E, A, 5e6, 2 * binding ** 2)
     np.testing.assert_allclose(result.kinematicUpper[102],expected,rtol=1e-13)
     np.testing.assert_allclose(result.kerma,expected,rtol=1e-13)
@@ -531,7 +531,7 @@ def test_generated_mf6_recoil_uses_canonical_cm_moments_and_requires_missing_res
     form=m.EnergyAngularMC(energy=energy,energyAngular=angles,productFrame=m.Frame.centerOfMass)
     records=[{"zap":1,"law":1},{"zap":0,"law":1}]
     source=NS(provenance=NS(headerFields={"mf6":{"products":records}}))
-    evaluation=NS(findReactionByENDF_MT=lambda mt:source)
+    evaluation=NS(reactions=(), findReactionByENDF_MT=lambda mt:source)
     E=np.array([5.,10.,15.,20.,25.]);A=55.;k=H._Kinematics(A=A,Q=0.)
     cross=.2*2/3*2
     expected=E*A/(A+1)**2+2/A-2*np.sqrt(E)/(A+1)*cross
@@ -554,7 +554,7 @@ def test_zero_lower_unit_base_support_has_closed_incident_dependence():
 
 def test_fission_photons_are_taken_out_once_against_the_release():
     # MT18 as the sum of its chances carries fission's photons; MT3 carries others.
-    # heatingOf takes MT3's out of MT301 and leaves MT18's to fissionPhotonKerma,
+    # heatingOf deposits MT3's in MT901 alone and leaves MT18's to fissionPhotonKerma,
     # which the release's EGP balances; delayed photons are not EGP's.
     from types import SimpleNamespace as NS
     E = np.array([1., 1e5, 1e7]); one = np.ones(len(E))
@@ -572,7 +572,8 @@ def test_fission_photons_are_taken_out_once_against_the_release():
     suite = NS(reactions=[], fissionComponents=[chance], sums=[fission, nonelastic])
     sigma = {19: 2 * one, 18: 2 * one, 3: 5 * one}
     result = H.heatingOf(suite, E, sigma, awr=239., Z=94)
-    np.testing.assert_allclose(result.kerma, -5 * 2 * 5e5 * one, rtol=1e-14)
+    assert not np.any(result.kerma)
+    np.testing.assert_allclose(result.kermaLocal, 5 * 2 * 5e5 * one, rtol=1e-14)
     assert 18 not in result.photonEnergy
     np.testing.assert_allclose(H.fissionPhotonEnergy(suite, E, awr=239.)[18], 7e6 * one, rtol=1e-14)
     np.testing.assert_allclose(H.fissionPhotonKerma(suite, E, sigma, awr=239.), 2 * 7e6 * one, rtol=1e-14)
@@ -621,7 +622,7 @@ def test_mf12_capture_support_is_every_subsection_not_the_last():
         return NS(pid='photon',multiplicity=NS(forms={'eval':function},form=function),distribution=NS(forms={'MonteCarlo':form}))
     rx=NS(ENDF_MT=102,outputChannel=NS(Q=NS(value=binding),products=[photon(1e-5,1e5),photon(1e5,2e7)]))
     source=NS(provenance=NS(headerFields={'mf12':{'lo':1}}),outputChannel=NS(products=[]))
-    result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=17,evaluation=NS(findReactionByENDF_MT=lambda mt:source))
+    result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=17,evaluation=NS(reactions=(), findReactionByENDF_MT=lambda mt:source))
     np.testing.assert_array_equal(H._mf12CaptureDomain([(p,None) for p in rx.outputChannel.products],E),[True,True,True])
     expected=_captureRecoil(E,A,binding,binding**2)
     np.testing.assert_allclose(result.kerma,expected,rtol=1e-12)
@@ -637,7 +638,7 @@ def test_an_mf6_capture_keeps_the_compound_recoil():
     p=NS(pid='photon',multiplicity=NS(forms={'eval':function},form=function),distribution=NS(forms={'MonteCarlo':form}))
     rx=NS(ENDF_MT=102,outputChannel=NS(Q=NS(value=binding),products=[p]))
     source=NS(provenance=NS(headerFields={'mf6':True}),outputChannel=NS(products=[]))
-    result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=17,evaluation=NS(findReactionByENDF_MT=lambda mt:source))
+    result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=17,evaluation=NS(reactions=(), findReactionByENDF_MT=lambda mt:source))
     expected=_captureRecoil(E,A,binding,binding**2)
     np.testing.assert_allclose(result.kerma,expected,rtol=1e-12)
 
@@ -818,7 +819,7 @@ def test_a_section_without_its_residual_gets_heatrs_one_particle_recoil(monkeypa
 
     def run(products):
         source = _section(products)
-        evaluation = NS(findReactionByENDF_MT=lambda mt: source, PoPs=None)
+        evaluation = NS(reactions=(), findReactionByENDF_MT=lambda mt: source, PoPs=None)
         notes = []
         out = H._heavyProducts(source, evaluation, grid, A, Z, 28060, 40.0, notes)
         return out[1], notes
@@ -831,7 +832,7 @@ def test_a_section_without_its_residual_gets_heatrs_one_particle_recoil(monkeypa
     assert not any("one-particle" in n for n in notes)
     # A residual that is itself a light particle (He-3(n,p)t) generates nothing.
     light, notes = H._heavyProducts(_section([_product("H1", proton)]),
-                                    NS(findReactionByENDF_MT=lambda mt: _section([_product("H1", proton)]),
+                                    NS(reactions=(), findReactionByENDF_MT=lambda mt: _section([_product("H1", proton)]),
                                        PoPs=None), grid, 2.98, 2, 2003, 25.0, [])[1], []
     assert not any("one-particle" in n for n in notes)
 
@@ -918,7 +919,7 @@ def test_a_multi_particle_section_without_its_residual_recoils_from_all_of_them(
     def run(products):
         source = _section(products)
         notes = []
-        out = H._heavyProducts(source, NS(findReactionByENDF_MT=lambda mt: source, PoPs=None),
+        out = H._heavyProducts(source, NS(reactions=(), findReactionByENDF_MT=lambda mt: source, PoPs=None),
                                grid, A, Z, 28060, 40.0, notes)
         return out[1], notes
 
@@ -952,7 +953,7 @@ def test_two_protons_leave_one_residual(monkeypatch):
     two.multiplicity = NS(form=NS(evaluate=lambda grid: np.full(len(grid), 2.0)))
     source = _section([two])
     notes = []
-    got = H._heavyProducts(source, NS(findReactionByENDF_MT=lambda mt: source, PoPs=None),
+    got = H._heavyProducts(source, NS(reactions=(), findReactionByENDF_MT=lambda mt: source, PoPs=None),
                            grid, A, Z, 28058, 40.0, notes)[1]
     k = H._Kinematics(A=A, Q=0., awp=mp)
     own = 2 * H._particleDamage(proton, grid, k, 1, mp, Z, A, 40.0)
@@ -1005,7 +1006,7 @@ def test_an_mf4_charged_level_is_two_bodies_not_capdam(monkeypatch):
                multiplicity=None)
     source = NS(ENDF_MT=800, outputChannel=NS(products=[alpha]))
     notes = []
-    got = H._heavyProducts(source, NS(findReactionByENDF_MT=lambda mt: source, PoPs=None),
+    got = H._heavyProducts(source, NS(reactions=(), findReactionByENDF_MT=lambda mt: source, PoPs=None),
                            grid, A, Z, 8016, 25.0, notes)[1]
     np.testing.assert_allclose(got, H._levelDamage(800, grid, A, Z, 25.0, Q), rtol=1e-12)
     assert any("two-body level" in n for n in notes)

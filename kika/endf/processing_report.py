@@ -741,7 +741,7 @@ def _choices(run, rd, outputs):
                             "and NJOY's 20-value width table biases the self-shielding."))
     if "heating" in ran:
         out.append(dict(topic="Heating",
-                        choice="Photons carried away (NJOY's local = 0); " + _damage_choice(run),
+                        choice="Photons carried away; " + _damage_choice(run),
                         why="The transport code deposits the photons where they end; the threshold displacement "
                             "energies are the averages of Konobeyev et al. (2017), and arc-dpa is added where its "
                             "constants exist (Fe, Ni, Cu, Pd, Pt, W)."))

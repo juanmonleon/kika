@@ -28,6 +28,14 @@
   temperature of the cross sections, where the target was at rest. The heating changes below a few
   keV and near resonances (ENDF/B-VIII.1 U-238 at 293.6 K: up to 6 % at 990 eV), and that of
   the elastic is negative where the gas gives energy to the neutron.
+- Heating: the heat of a reaction is the energy of the charged particles and the residual nucleus it
+  leaves, where it was the energy balance `E + Q` minus neutrons and photons. An evaluation whose
+  products do not add up no longer puts the difference in MT301: it is reported by reaction. The energy of a
+  level without photon data goes to MT901 alone; where most levels lack them, as in ENDF/B-VIII.1
+  Nb-93, MT301 falls by up to a factor of 30 between 1 and 10 MeV.
+- Heating: the photons that an evaluation states on a sum (MT3, MT4) or on a reaction without a
+  cross section (ENDF/B-VIII.1 N-14 MT28) no longer lower the heat of reactions whose products are
+  all stated.
 - A reaction whose table is zero at every point but the last, such as an (n,3n) that is zero at
   18.5 MeV and 0.0143 b at 20 MeV, is Doppler broadened. Versions
   0.5.0 to 0.6.0 gave it as 0 b at every temperature, over the whole energy range, and left it

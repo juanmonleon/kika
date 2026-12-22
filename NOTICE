@@ -67,7 +67,7 @@ changes. They are not the version of NJOY2016 available from LANL.
   (aceth.f90), used as the reference for the C kernel.
 
 The other modules of kika.processing and kika.ace follow the methods of NJOY2016
-modules (BROADR, UNRESR, PURR, HEATR, ACER) in code of their own, and cite the
+modules (BROADR, UNRESR, PURR, HEATR for the damage, ACER) in code of their own, and cite the
 routine they follow at each step.
 
 Copyright (c) 2016, Los Alamos National Security, LLC

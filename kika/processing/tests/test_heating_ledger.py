@@ -1,9 +1,12 @@
 """The energy ledger: relativistic kinematics, moments under the file's interpolation law, and the recoil."""
+from types import SimpleNamespace as NS
+
 import numpy as np
 import pytest
 
 from kika.nuclear_data import model as m
 from kika.processing.heating import NEUTRON_REST_ENERGY as MN
+from kika.processing import heating as H
 from kika.processing.heating_ledger import Boost, Moments, momentsOf, momentumRecoil
 
 
@@ -94,18 +97,125 @@ def test_recoil_of_one_particle_is_the_two_body_one():
     np.testing.assert_allclose(recoil + boost.toLab(T, 0.4 * p, MN), boost.E + Q, rtol=1e-9)
 
 
-def test_recoil_of_two_particles_against_simulation():
+def _independent(emitted, boost, Q):
+    """The momentum of particles that ignore each other's recoil: what the residual does not take."""
+    M = boost.masses - Q - sum(y * m for y, m, _ in emitted)
+    square = sum(y * (v.square + 2 * m * v.energy - v.forward ** 2) for y, m, v in emitted)
+    square = square + sum(y * v.forward for y, _, v in emitted) ** 2
+    return square / (np.sqrt(M * M + square) + M)
+
+
+@pytest.mark.parametrize("A, masses", [(8.9, (1., 3.97)), (55.454, (1., 1.)), (55.454, (0.999, 3.97))])
+def test_recoil_of_two_particles_is_the_mean_of_both_orders(A, masses):
+    # Isotropic from what emits it: <P^2> = <p1^2>(1 - 2 m2/(M - m1)) + <p2^2>, or with 1 and 2 exchanged.
+    boost, Q = Boost(np.array([1.0]), A), 9e6
+    T = (3e6, 2e6)
+    emitted = [(np.ones(1), k * MN, Moments(np.array([t]), np.array([t * t]), np.zeros(1), True))
+               for k, t in zip(masses, T)]
+    M, (m1, m2) = A + 1, masses
+    p1, p2 = (t * t + 2 * k * MN * t for t, k in zip(T, masses))
+    orders = [p1 * (1 - 2 * m2 / (M - m1)) + p2, p1 + p2 * (1 - 2 * m1 / (M - m2))]
+    rest = boost.masses - Q - (m1 + m2) * MN
+    expected = [q / (np.sqrt(rest ** 2 + q) + rest) for q in orders]
+    np.testing.assert_allclose(momentumRecoil(emitted, boost, Q), np.mean(expected), rtol=2e-4)
+    assert _independent(emitted, boost, Q)[0] > 1.01 * max(expected)
+
+
+def test_recoil_of_two_neutrons_against_a_simulation_of_one_after_the_other():
     A, Q, n = 55.454, -1.12e7, 400000
     rng = np.random.default_rng(5)
     boost = Boost(np.array([1.5e7]), A)
-    e = rng.uniform(2e5, 2e6, (2, n))
-    mu = 2 * np.sqrt(rng.uniform(0, 1, (2, n))) - 1
-    p = np.sqrt(e * (e + 2 * MN))
-    phi = rng.uniform(0, 2 * np.pi, (2, n))
-    side = p * np.sqrt(1 - mu * mu)
-    vector = -np.array([(side * np.cos(phi)).sum(0), (side * np.sin(phi)).sum(0), (p * mu).sum(0)])
+
+    def leaving():
+        p = np.sqrt((e := rng.uniform(2e5, 3e6, n)) * (e + 2 * MN))
+        mu, phi = 2 * np.sqrt(rng.uniform(0, 1, n)) - 1, rng.uniform(0, 2 * np.pi, n)
+        side = p * np.sqrt(1 - mu * mu)
+        return np.array([side * np.cos(phi), side * np.sin(phi), p * mu])
+
+    first = leaving()
+    second = leaving() - first * MN / (boost.masses - MN)
     M = boost.masses - Q - 2 * MN
-    T = np.sqrt(M * M + (vector ** 2).sum(0)) - M
-    expected = np.mean(boost.toLab(T, vector[2], M))
-    moments = Moments(np.array([e.mean()]), np.array([(e * e).mean()]), np.array([(p * mu).mean()]), True)
-    np.testing.assert_allclose(momentumRecoil([(np.full(1, 2.0), MN, moments)], boost, Q), expected, rtol=5e-3)
+    T = np.sqrt(M * M + ((first + second) ** 2).sum(0)) - M
+    expected = np.mean(boost.toLab(T, -(first + second)[2], M))
+    both = np.concatenate([first, second], axis=1)
+    e = np.sqrt(MN * MN + (both ** 2).sum(0)) - MN
+    emitted = [(np.full(1, 2.0), MN, Moments(*(np.array([v]) for v in (e.mean(), (e * e).mean(), both[2].mean())), True))]
+    np.testing.assert_allclose(momentumRecoil(emitted, boost, Q), expected, rtol=3e-3)
+    independent = boost.toLab(_independent(emitted, boost, Q), -2 * both[2].mean(), M)
+    assert abs(independent[0] / expected - 1) > 4e-3
+
+
+def test_a_sums_photons_are_taken_only_from_what_closes_by_balance():
+    # Per energy: no photons; the levels' excitation and part of the rest; more than there is; less than the levels need.
+    one = np.ones(4)
+    lump = np.array([0., 9., 100., 1.])
+    heats = {91: 5 * one, 103: 10 * one, 22: 20 * one, 51: 3 * one}
+    free = {103: 8 * one, 22: 20 * one}
+    defect = {91: 2 * one, 103: 0 * one, 22: 0 * one, 51: 50 * one}
+    photons = {**dict.fromkeys(heats, 0 * one), 3: lump, 4: one}
+    sigma = {91: one, 103: one, 22: 0.5 * one, 51: one, 3: one, 4: one}
+    H._shareLumps(lumps := {3: lump, 4: np.array([0., 1., 1., 1.])}, H._lumpMembers(lumps, {}), sigma, heats, free, defect, photons)
+    share = np.array([0., 9 / 18., 1., 1 / 18.])             # MT4 covers MT51 and MT91
+    np.testing.assert_allclose(heats[103], 10 - 8 * share)
+    np.testing.assert_allclose(heats[22], 20 - 20 * share)
+    np.testing.assert_allclose(defect[22], 20 * share)
+    assert np.array_equal(heats[91], 5 * one) and np.array_equal(heats[51], 3 * one)
+    heats, defect = {91: 5 * one, 103: 10 * one}, {91: 2 * one, 103: 0 * one}
+    H._shareLumps({3: lump}, H._lumpMembers({3: lump}, {}), sigma, heats, {103: 8 * one}, defect, {91: 0 * one, 103: 0 * one})
+    np.testing.assert_allclose(heats[103], [10, 10 - 7, 2, 10])
+
+
+def test_an_excitation_without_photons_is_in_mt901_alone():
+    A, level = 55.454, 8.5e5
+    form = m.Uncorrelated(angular=m.Isotropic2d(), productFrame=m.Frame.centerOfMass,
+                          energy=m.LevelEnergy(threshold=level * (A + 1) / A, massRatio=(A / (A + 1)) ** 2))
+    number = m.Multiplicity(form=m.Constant1d(constant=1., domainMin_=0., domainMax_=2e7))
+    neutron = NS(pid="n", distribution=NS(forms={"MonteCarlo": form}), multiplicity=number)
+    line = m.Uncorrelated(energy=m.DiscretePhotonEnergy(primaryFlag=0, energy=level, atomicWeightRatio=A),
+                          productFrame=m.Frame.lab)
+    photon = NS(pid="photon", distribution=NS(forms={"MonteCarlo": line}), multiplicity=number)
+    E, sigma = np.array([1e6, 5e6]), {51: np.ones(2), 4: np.ones(2)}
+
+    def heat(products, sums=()):
+        rx = NS(ENDF_MT=51, outputChannel=NS(Q=NS(value=-level), products=products))
+        return H.heatingOf(NS(reactions=[rx], sums=list(sums)), E, sigma, awr=A, Z=26, qm={51: 0.}, zaTarget=26056)
+
+    without, own = heat([neutron]), heat([neutron, photon])
+    summed = heat([neutron], [NS(ENDF_MT=4, outputChannel=NS(Q=NS(value=0.), products=[photon]))])
+    boost = Boost(E, A)
+    recoil = E - level - boost.toLab(boost.twoBody(-level, MN)[0], 0., MN)
+    for result in (without, own, summed):
+        np.testing.assert_allclose(result.kerma, recoil, rtol=1e-9)
+        np.testing.assert_allclose(result.kermaLocal, recoil + level, rtol=1e-9)
+    assert (without.photonless, own.photonless, summed.photonless) == ((51,), (), ())
+    np.testing.assert_allclose(without.defect[51], level, rtol=1e-9)
+    np.testing.assert_allclose(own.defect[51], 0., atol=1e-3)
+    np.testing.assert_allclose(summed.defect[51] + summed.defect[4], 0., atol=1e-3)
+
+
+@pytest.mark.parametrize("photons", (False, True))
+def test_a_level_that_breaks_up_leaves_its_energy_in_the_fragments(photons):
+    """LR=28 with no photons, and with those that MF13 states on an MT28 without a cross section."""
+    A, QI, QM, line = 13.883, -9.6e6, -7.55e6, 8e5
+    form = m.Uncorrelated(angular=m.Isotropic2d(), productFrame=m.Frame.centerOfMass,
+                          energy=m.LevelEnergy(threshold=-QI * (A + 1) / A, massRatio=(A / (A + 1)) ** 2))
+    number = m.Multiplicity(form=m.Constant1d(constant=1., domainMin_=0., domainMax_=2e7))
+    channel = NS(Q=NS(value=QI), products=[NS(pid="n", distribution=NS(forms={"MonteCarlo": form}),
+                                              multiplicity=number)])
+    level = NS(ENDF_MT=60, label="60", outputChannel=channel)
+    stated = NS(ENDF_MT=60, label="60", outputChannel=channel,
+                provenance=m.EndfProvenance(mat=725, awr=A, za=7014, qm=QM, lr=28))
+    evaluation = NS(reactions=(stated,), findReactionByENDF_MT=lambda mt: stated, PoPs=None)
+    gamma = m.Uncorrelated(energy=m.DiscretePhotonEnergy(primaryFlag=0, energy=line, atomicWeightRatio=A),
+                           productFrame=m.Frame.lab)
+    E = np.array([1.2e7, 1.8e7])
+    orphan = NS(ENDF_MT=28, crossSection=NS(forms={"293K": NS(xs=E, ys=np.array([.5, .5]))}),
+                outputChannel=NS(products=[NS(pid="photon", distribution=NS(forms={"MonteCarlo": gamma}),
+                                              multiplicity=number)]))
+    result = H.heatingOf(NS(reactions=[level], orphanProducts=[orphan] if photons else []), E, {60: np.ones(2)},
+                         awr=A, Z=7, qm={60: QM}, zaTarget=7014, evaluation=evaluation)
+    boost = Boost(E, A)
+    fragments = E + QM - boost.toLab(boost.twoBody(QI, MN)[0], 0., MN)
+    np.testing.assert_allclose(result.kermaLocal, fragments, rtol=1e-9)
+    np.testing.assert_allclose(result.kerma, fragments - (.5 * line if photons else 0.), rtol=1e-9)
+    assert result.photonless == ()
