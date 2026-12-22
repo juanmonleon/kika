@@ -25,31 +25,59 @@ def test_refine_reaches_the_tolerance():
     assert np.max(np.abs(np.interp(q, x, y) - np.exp(q)) / np.exp(q)) < 2e-4
 
 
-def test_legendre_isotropic_is_three_points():
-    table, clipped = muTable(m.Legendre(coefficients=np.array([1.0])), TabulationOptions())
-    assert len(table) == 3 and not clipped
+def test_a_legendre_series_of_order_one_is_two_points():
+    for coefficients in ([1.0], [1.0, 0.2], [1.0, 0.2, 0.0]):
+        table, negative = muTable(m.Legendre(coefficients=np.array(coefficients)), TabulationOptions())
+        _assertTable(table)
+        assert negative == 0
+        np.testing.assert_allclose(table.pdf, legendreDensity(coefficients)([-1.0, 1.0]), rtol=1e-15)
+
+
+def _assertWithin(table, coefficients, tolerance):
+    q = np.linspace(-1, 1, 20001)
+    exact = np.maximum(legendreDensity(coefficients)(q), 0)
+    exact /= np.trapezoid(exact, q)
+    assert np.all(np.abs(np.interp(q, table.xs, table.pdf) - exact) <= tolerance * np.maximum(exact, 1e-6))
+
+
+@pytest.mark.parametrize("coefficients", [
+    [1.0, 0.5, 0.2, 0.05],
+    0.7 ** np.arange(41),
+    # its midpoint sits on the chord of [-1, 0]: Fe-56 elastic at 1.438 MeV, ENDF/B-VIII.1
+    [1.0, -0.07297533, 0.2537618, 0.06656012, 0.005421167, 0.01914622, -0.01104767],
+    [1.0, .0455164863, .00692508399, .000996352270, -.00285652874, .00111578676, .00174842263]])
+def test_a_legendre_table_is_within_the_tolerance_of_its_series(coefficients):
+    table, negative = muTable(m.Legendre(coefficients=np.asarray(coefficients)), TabulationOptions())
     _assertTable(table)
-    assert np.allclose(table.pdf, 0.5)
+    assert negative == 0
+    _assertWithin(table, coefficients, 1e-3)
 
 
-def test_forward_peaked_legendre_is_refined_and_reproduced():
-    coefficients = np.array([1.0, 0.5, 0.2, 0.05])  # positive on [-1, 1]
-    table, _ = muTable(m.Legendre(coefficients=coefficients), TabulationOptions())
+@pytest.mark.parametrize("coefficients", [[1.0, 0.9, 0.0, -0.9], [1.0, 0.0, 0.48]])
+def test_a_negative_legendre_series_gives_its_positive_part_between_its_zeros(coefficients):
+    form = m.Legendre(coefficients=np.array(coefficients))
+    table, negative = muTable(form, TabulationOptions())
     _assertTable(table)
-    density = legendreDensity(coefficients)
-    q = np.linspace(-1, 1, 4001)
-    exact = density(q)
-    assert np.max(np.abs(np.interp(q, table.xs, table.pdf) - exact) / exact.max()) < 2e-3
+    _assertWithin(table, coefficients, 1e-3)
+    q = np.linspace(-1, 1, 200001)
+    law = legendreDensity(coefficients)(q)
+    assert negative == pytest.approx(-np.trapezoid(np.minimum(law, 0), q), rel=1e-6)
+    inside = np.interp(q, table.xs, table.pdf)
+    assert np.all(inside[law < 0] <= 1e-9)
+    with pytest.raises(ValueError, match="negative"):
+        muTable(form, TabulationOptions(negative="raise"))
 
 
-def test_negative_legendre_is_clipped_and_renormalised():
-    table, clipped = muTable(m.Legendre(coefficients=np.array([1.0, 0.9, 0.0, -0.9])),
-                             TabulationOptions())
-    assert clipped
-    _assertTable(table)
-    with pytest.raises(ValueError):
-        muTable(m.Legendre(coefficients=np.array([1.0, 0.9, 0.0, -0.9])),
-                TabulationOptions(negative="raise"))
+def test_the_report_says_how_negative_an_angular_distribution_is():
+    from types import SimpleNamespace
+
+    said = []
+    angular = m.XYs2d(function1ds=[m.Legendre(coefficients=c, outerDomainValue=e) for c, e in
+                                   (([1.0, 0.0, 0.48], 1e6), ([1.0, 0.1], 2e6), ([1.0, 0.0, 0.4001], 3e6))])
+    context = TabulationContext(awr=55.0, zaTarget=26056, mt=2, report=SimpleNamespace(approximated=said.append))
+    tabulateDistribution(m.AngularTwoBody(angular=angular), context)
+    assert len(said) == 1
+    assert "at 2 incident energies, at 1 by more than 0.001" in said[0] and "at 1e+06 eV" in said[0]
 
 
 def test_histogram_cdf_and_discrete_lines():
@@ -172,52 +200,6 @@ def test_angle_energy_keeps_the_laws_the_evaluation_states(inE, inMu):
         assert np.sum(np.diff(cdf) * cosine[:-1]) == pytest.approx(np.sum(weights[1] @ joint) / spectrum.sum(), abs=2e-6)
 
 
-def test_angular_moment_control_matches_clipped_polynomial_integrals():
-    from kika.processing.tabulation.angular import muTable, _tableMoments
-    # p(mu)=1.5*mu, clipped positive on [0,1], with moments 2/3 and 1/2.
-    form = m.Legendre(coefficients=[0., 1.])
-    table, clipped = muTable(form, TabulationOptions(angularMomentAtol=1e-6))
-    assert clipped
-    assert np.allclose(_tableMoments(table), [2/3, 1/2], rtol=0, atol=1e-6)
-
-
-def test_angular_moment_control_detects_hidden_negative_interval():
-    from kika.processing.tabulation.angular import muTable
-    # p(mu)=.5 + 1.2 P2(mu), positive at +/-1, negative near zero.
-    with pytest.raises(ValueError, match="negative interval"):
-        muTable(m.Legendre(coefficients=[1., 0., .48]), TabulationOptions(negative="raise"))
-
-
-@pytest.mark.parametrize("value", [float("nan"), float("inf"), -1.])
-def test_angular_moment_tolerance_is_validated(value):
-    with pytest.raises(ValueError, match="angular moment tolerance"):
-        TabulationOptions(angularMomentAtol=value)
-
-
-
-def test_angular_moments_catch_midpoint_cancellation_within_capacity():
-    from kika.processing.tabulation.angular import muTable, _tableMoments
-    c=[1.,.0455164863,.00692508399,.000996352270,-.00285652874,.00111578676,.00174842263]
-    table,_=muTable(m.Legendre(coefficients=c), TabulationOptions(rtol=1e-4,atol=1e-6))
-    assert len(table.xs)<500
-    assert np.allclose(_tableMoments(table), [c[1],1/3+2*c[2]/3], rtol=0,atol=1e-5)
-
-
-def test_legendre_table_keeps_the_mean_cosine_where_a_midpoint_sits_on_the_chord():
-    """Fe-56 elastic at 1.438 MeV (ENDF/B-VIII.1): with three seeds and a midpoint-only
-    test, [-1, 0] passed as one segment (mu = -0.5 lies on the chord) and the table's
-    mean cosine came out 0.025 instead of a1 = -0.073."""
-    from kika.nuclear_data.model import Legendre
-    from kika.processing.tabulation.angular import muTable
-    from kika.processing.tabulation.tables import TabulationOptions
-
-    a = [1.0, -0.07297533, 0.2537618, 0.06656012, 0.005421167, 0.01914622, -0.01104767]
-    table, _ = muTable(Legendre(coefficients=a, outerDomainValue=1.438e6), TabulationOptions())
-    mu, cdf = np.asarray(table.xs), np.asarray(table.cdf)
-    mean = float(np.sum(np.diff(cdf) * 0.5 * (mu[1:] + mu[:-1])))
-    assert mean == pytest.approx(a[1], abs=2e-3)
-
-
 def test_angular_boundary_coordinates_match_openmc_lower_bound_without_source_edits():
     low = m.XYs2d(function1ds=[m.Legendre(coefficients=[1.], outerDomainValue=1.),
                               m.Legendre(coefficients=[1., .1], outerDomainValue=2.)])
@@ -294,14 +276,6 @@ def test_mixed_cdf_tolerance_is_validated(value):
 
 
 
-def test_angular_moments_positive_proof_and_clipping_keep_exact_integrals():
-    from kika.processing.tabulation.angular import _legendreMoments
-    np.testing.assert_allclose(_legendreMoments([1.,.02,.04,.01],"clip"),[.02,1/3+2*.04/3],rtol=1e-14,atol=1e-15)
-    np.testing.assert_allclose(_legendreMoments([1.,1.],"clip"),[5/9,11/27],rtol=1e-14,atol=1e-15)
-    with pytest.raises(ValueError,match="negative"):
-        _legendreMoments([1.,1.],"raise")
-
-
 def test_repeated_joint_angles_are_cached_with_independent_mutable_arrays(monkeypatch):
     from kika.processing.tabulation import correlated as C
     from kika.processing.tabulation.tables import TabulationOptions
@@ -321,38 +295,3 @@ def test_repeated_joint_angles_are_cached_with_independent_mutable_arrays(monkey
         assert not np.shares_memory(t.pdf,tables[0].pdf)
     old=tables[1].pdf.copy();tables[0].pdf[0]+=1
     np.testing.assert_array_equal(tables[1].pdf,old)
-
-
-
-def test_legendre_density_native_and_reference_keep_shape_values_and_fallback(monkeypatch):
-    from kika.processing.tabulation import angular as A
-    coefficients=np.array([1.,.3,-.1,.01])
-    for points in (np.array(.7),np.array([-1.,0.,1.]),np.arange(6.).reshape(2,3)/5):
-        expected=np.polynomial.legendre.legval(points,coefficients*(2*np.arange(4)+1)/2)
-        actual=A.legendreDensity(coefficients)(points)
-        np.testing.assert_array_equal(np.asarray(actual).view(np.uint64),np.asarray(expected).view(np.uint64))
-        assert np.shape(actual)==np.shape(points)
-    outside=np.array([-2.,1.1])
-    before=A.legendreDensity(coefficients)(outside)
-    monkeypatch.setattr(A,"_polynomial_native",None)
-    np.testing.assert_array_equal(A.legendreDensity(coefficients)(outside),before)
-
-
-def test_a_thinned_high_order_legendre_table_keeps_its_series():
-    """An order-40 law, b**l with b = 0.7 (positive on [-1, 1]): refined from 161
-    seeds, thinned, and still within the tolerance of the series everywhere."""
-    options = TabulationOptions()
-    coefficients = 0.7 ** np.arange(41)
-    table, clipped = muTable(m.Legendre(coefficients=coefficients), options)
-    assert not clipped
-    _assertTable(table)
-    assert len(table) < 4 * 40 + 1
-    exact = legendreDensity(coefficients)
-    q = np.linspace(-1, 1, 20001)
-    f = exact(q)
-    assert f.min() > 0
-    error = np.abs(np.interp(q, table.xs, table.pdf) - f)
-    # refined to rtol/4 (+ atol/4 of the peak), thinned to 3/4 of rtol of the density
-    assert np.all(error <= 1.05 * options.rtol * f + options.atol / 4 * f.max())
-    mean = np.trapezoid(q * np.interp(q, table.xs, table.pdf), q)
-    assert abs(mean - coefficients[1]) <= options.angularMomentAtol

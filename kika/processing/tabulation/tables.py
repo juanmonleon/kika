@@ -46,13 +46,9 @@ class TabulationOptions:
         What to do with a density that goes negative: ``"clip"`` (default) sets
         it to zero and renormalises, ``"raise"`` refuses.
     angularSeeds : int
-        Initial points of an angular table refined from a Legendre series. Default
-        3 (a high order starts from more).
+        Initial points of the angular table of a photon's Kalbach law. Default 3.
     energySeeds : int
         Initial points of an outgoing-energy table refined from a law. Default 64.
-    angularMomentAtol : float
-        Absolute error allowed in the first and second moments of a Legendre
-        angular law, not negative. Default 1e-4.
     mixedCdfAtol : float
         Absolute cumulative error of the histogram that replaces a mixed
         discrete and continuous energy law, positive and finite. Default 1e-6; it
@@ -61,9 +57,8 @@ class TabulationOptions:
     Raises
     ------
     ValueError
-        On construction, if ``mixedCdfAtol`` is not positive and finite,
-        ``angularMomentAtol`` is negative or not finite, or ``negative`` is not
-        one of the two above.
+        On construction, if ``mixedCdfAtol`` is not positive and finite, or
+        ``negative`` is not one of the two above.
     """
 
     rtol: float = 1.0e-3
@@ -74,15 +69,9 @@ class TabulationOptions:
     atol: float = 1.0e-3
     maxPoints: int = 2000
     negative: str = "clip"
-    #: Initial points of an angular table refined from a Legendre series.
     angularSeeds: int = 3
     #: Initial points of an outgoing-energy table refined from a law.
     energySeeds: int = 64
-    #: Absolute error in normalized first and second moments of a Legendre
-    #: angular law (after the explicitly selected negative-density policy). A
-    #: density read to rtol moves <mu> by at most rtol (1e-3); 1e-4 keeps it ten
-    #: times inside. 1e-5 kept 241 points of an L = 60 law that 10-40 hold.
-    angularMomentAtol: float = 1.0e-4
     #: Absolute CDF error of the transport-safe histogram projection of a
     #: mixed discrete/continuous energy law. Its mass, first and second
     #: moments are retained exactly per panel. The projection's size is bounded
@@ -92,8 +81,6 @@ class TabulationOptions:
     def __post_init__(self):
         if not np.isfinite(self.mixedCdfAtol) or self.mixedCdfAtol <= 0:
             raise ValueError("mixed CDF tolerance must be positive and finite")
-        if not np.isfinite(self.angularMomentAtol) or self.angularMomentAtol < 0:
-            raise ValueError("angular moment tolerance must be finite and nonnegative")
         if self.negative not in NEGATIVE_POLICIES:
             raise ValueError(f"negative must be one of {NEGATIVE_POLICIES}")
 

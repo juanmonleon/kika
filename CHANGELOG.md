@@ -34,6 +34,10 @@
 
 - Angle-energy distributions (MF6 LAW=7) stated as histograms, such as the neutrons of Be-9(n,2n), are
   now written as histograms. Their mean energy was up to 14 % off in ENDF/B-VIII.1 and more in JEFF-4.0.
+- Angular tables in ACE and HDF5 are now within 0.1 % of the evaluated density at every cosine. The deep
+  minima of forward-peaked distributions could be off by a factor of several.
+- An angular distribution that is negative somewhere is cut where it crosses zero, and the report says
+  how negative it is and at which energy.
 
 ### Added
 
@@ -41,10 +45,12 @@
 - `dosimetry_ace(..., temperature=)` takes a dosimetry evaluation stated at a temperature, such as
   IRDFF-II (293.6 K), to a higher one.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
+- `kika.algebra.legendre_values`, `legendre_zeros` and `legendre_lobes`, for Legendre series.
 
 ### Changed
 
 - `DopplerOptions.max_iterations` defaults to 200 (it was 40).
+- `TabulationOptions` no longer has `angularMomentAtol`.
 - The Windows wheels are compiled with clang and run faster.
 - The error function of the Doppler kernel now comes from fdlibm, which has a clear licence. Results
   are the same up to rounding.

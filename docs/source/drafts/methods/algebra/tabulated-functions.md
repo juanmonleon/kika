@@ -16,7 +16,9 @@ of a function that can be evaluated anywhere.
 {py:func}`kika.algebra.to_linlin`, {py:func}`kika.algebra.add`,
 {py:func}`kika.algebra.fold_tabulated`, {py:func}`kika.algebra.thin_common_grid`,
 {py:func}`kika.algebra.refine`, {py:func}`kika.algebra.refine_steps`,
-{py:func}`kika.algebra.chebyshev_points`, {py:func}`kika.algebra.chebyshev_basis`.
+{py:func}`kika.algebra.chebyshev_points`, {py:func}`kika.algebra.chebyshev_basis`,
+{py:func}`kika.algebra.legendre_values`, {py:func}`kika.algebra.legendre_zeros`,
+{py:func}`kika.algebra.legendre_lobes`.
 
 **Status:** stable.
 ```
@@ -174,6 +176,12 @@ polynomial of degree $n-1$, and $\sum_j|\ell_j(t)|\eta_j$ bounds what errors $\e
 to it. The Doppler broadening reads its tables from such polynomials
 ({doc}`../processing/doppler-broadening`).
 
+**10. Legendre series** (`legendre_values`, `legendre_zeros`, `legendre_lobes`). The zeros of
+$\sum_\ell c_\ell P_\ell(x)$ in $(-1, 1)$ are the real eigenvalues of its companion matrix. The
+lobes are the intervals between them, each with its exact integral, from
+$\int P_\ell = (P_{\ell+1} - P_{\ell-1})/(2\ell+1)$. The angular tables take their positive part from
+them ({doc}`../processing/tabulation`).
+
 ## Conventions and choices
 
 - **One law per interval** inside the package, translated to and from ENDF's cumulative
@@ -237,7 +245,8 @@ of panels accepted unresolved.
 {eq}`eq-tabulated-functions-product`), `thin.py`
 ({eq}`eq-tabulated-functions-thin`), `fold.py`
 ({eq}`eq-tabulated-functions-fold`), `compare.py` (differences of tables), `prepared.py`
-(validated read-only snapshots for repeated evaluation).
+(validated read-only snapshots for repeated evaluation), `legendre.py` (Legendre series, with a
+native kernel for the values when it is built).
 
 ## References
 

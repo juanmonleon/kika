@@ -39,6 +39,9 @@ __all__ = ["TabulationContext", "tabulateDistribution", "isLevelMT", "levelEnerg
 
 MONTE_CARLO_LABEL = "MonteCarlo"
 
+#: The report counts the angular distributions whose negative part is above this share of their integral.
+NEGATIVE_NOTED = 1.0e-3
+
 
 def _m():
     from kika.nuclear_data import model
@@ -166,15 +169,25 @@ def _say(context, message):
         context.report.approximated(message)
 
 
+def _sayNegative(context, negative):
+    if negative:
+        part, energy = max(negative)
+        many = sum(p > NEGATIVE_NOTED for p, _ in negative)
+        _say(context, f"MT{context.mt} {context.pid}: the evaluation's angular distribution is negative somewhere at "
+                      f"{len(negative)} incident energies, at {many} by more than {NEGATIVE_NOTED:g} of its integral "
+                      f"(up to {part:.1e}, at {energy:.4g} eV); its positive part is written, normalised")
+
+
 def _uncorrelated(angular, energy, frame, context):
     m = _m()
-    tabAngular, clipped = tabulateAngular(angular, context.options)
+    tabAngular, negative = tabulateAngular(angular, context.options)
+    _sayNegative(context, negative)
     tabEnergy, clippedE = tabulateEnergy(energy, context.options, awr=context.awr,
                                          discrete=context.discrete)
     if context.bindingEnergy and isinstance(energy, m.PrimaryGamma):
         tabEnergy.energy = lessRecoil(energy.value, context.awr)
-    if clipped or clippedE:
-        _say(context, f"MT{context.mt} {context.pid}: {clipped + clippedE} tables had negative "
+    if clippedE:
+        _say(context, f"MT{context.mt} {context.pid}: {clippedE} tables had negative "
                       f"densities set to zero before normalising")
     return m.Uncorrelated(angular=tabAngular, energy=tabEnergy, label=MONTE_CARLO_LABEL,
                           productFrame=frame)
@@ -231,10 +244,8 @@ def tabulateDistribution(form, context: TabulationContext):
         if form.isRecoil:
             known = context.partner is not None and context.pid in LIGHT_PARTICLE_AWP and context.Q is not None
             return _recoil(context) if known else None
-        tabAngular, clipped = tabulateAngular(form.angular, options)
-        if clipped:
-            _say(context, f"MT{context.mt} {context.pid}: {clipped} angular tables had negative "
-                          f"densities set to zero before normalising")
+        tabAngular, negative = tabulateAngular(form.angular, options)
+        _sayNegative(context, negative)
         if context.mt == 2:
             if isinstance(tabAngular, m.Isotropic2d):
                 tabAngular, _ = tabulateAngular(_isotropicXYs2d(), options)

@@ -12,9 +12,8 @@ laws with no GNDS node (``LevelEnergy``,
 ``DiscretePhotonEnergy``), filed under the
 ``MonteCarlo`` label.
 
-The rule for a Legendre series that turns negative is ACER's: the negative
-densities are set to zero and the table renormalised; the conversion report
-says how many tables needed it (:attr:`TabulationOptions.negative`).
+A density that is negative somewhere is replaced by its positive part, normalised;
+the conversion report says where and how much (:attr:`TabulationOptions.negative`).
 """
 from .tables import NEGATIVE_POLICIES, TabulationOptions, normalisedTable, pdfTable, refine
 from .angular import legendreDensity, muTable, tabulateAngular

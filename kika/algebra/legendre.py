@@ -1,0 +1,87 @@
+"""Legendre series ``sum_l c_l P_l(x)`` on [-1, 1]: values, zeros and the exact integral of every lobe."""
+from __future__ import annotations
+
+from typing import Tuple
+
+import numpy as np
+from numpy.polynomial import legendre
+
+try:
+    from . import _polynomial_native as _native
+except ImportError:
+    _native = None
+if getattr(_native, "API_VERSION", None) != 1:
+    _native = None
+
+__all__ = ["legendre_values", "legendre_zeros", "legendre_lobes"]
+
+
+def legendre_values(c, x) -> np.ndarray:
+    """``sum_l c_l P_l(x)``, the values of ``numpy.polynomial.legendre.legval`` bit for bit.
+
+    Parameters
+    ----------
+    c : array_like
+        The coefficients ``c_l`` from ``l = 0``.
+    x : float or array_like
+        Where to evaluate, of any shape.
+
+    Returns
+    -------
+    numpy.ndarray
+        The values, of the shape of *x* (a scalar for a scalar *x*).
+    """
+    c, x = np.asarray(c, dtype=float), np.asarray(x, dtype=float)
+    if _native is not None and c.ndim == 1 and len(c):
+        points = np.ascontiguousarray(x).ravel()
+        out = np.empty_like(points)
+        if _native.legendre_values(np.ascontiguousarray(c), points, out):
+            return out.reshape(x.shape)[()]
+    return legendre.legval(x, c)
+
+
+def legendre_zeros(c) -> np.ndarray:
+    """The real zeros of ``sum_l c_l P_l(x)`` inside (-1, 1), increasing.
+
+    Parameters
+    ----------
+    c : array_like
+        The coefficients ``c_l`` from ``l = 0``, finite.
+
+    Returns
+    -------
+    numpy.ndarray
+        The zeros: the real eigenvalues of the companion matrix. Empty where
+        ``c_0`` is above the sum of ``|c_l|``, since ``|P_l| <= 1``.
+    """
+    c = np.asarray(c, dtype=float)
+    if len(c) < 2 or c[0] > np.sum(np.abs(c[1:])) * (1 + 64 * np.finfo(float).eps):
+        return np.zeros(0)
+    z = legendre.legroots(c)
+    z = np.real(z[np.abs(np.imag(z)) < 1e-9])
+    return np.unique(z[(z > -1) & (z < 1)])
+
+
+def legendre_lobes(c, order: int = 0) -> Tuple[np.ndarray, np.ndarray]:
+    """A series cut at its zeros, with the integral of every lobe times ``x**k``.
+
+    Parameters
+    ----------
+    c : array_like
+        The coefficients ``c_l`` from ``l = 0``, finite.
+    order : int
+        The largest power ``k``.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(edges, integrals)``: -1, the zeros and 1; and, in row ``k``, the
+        integral of ``x**k`` times the series between consecutive edges. The
+        sign of row 0 is that of the series in the lobe.
+    """
+    edges = np.concatenate([[-1.0], legendre_zeros(c), [1.0]])
+    term, rows = np.asarray(c, dtype=float), []
+    for _ in range(order + 1):
+        rows.append(np.diff(legendre_values(legendre.legint(term, lbnd=-1), edges)))
+        term = legendre.legmulx(term)
+    return edges, np.array(rows)

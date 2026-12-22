@@ -79,9 +79,9 @@ maps to:
 
 ### Refinement to a tolerance
 
-A function $f$ that can be evaluated anywhere (a Legendre series, a parametrised
-spectrum) is tabulated by bisection from a set of seed points. In each pass every open
-interval $[x_l, x_{l+1}]$ is tested at $t = 1/4$, $1/2$ and $3/4$ of its width:
+A parametrised spectrum $f$, which can be evaluated anywhere, is tabulated by bisection
+from a set of seed points. In each pass every open interval $[x_l, x_{l+1}]$ is tested at
+$t = 1/4$, $1/2$ and $3/4$ of its width:
 
 $$
 \big| f(x_t) - \big[f(x_l) + t\,(f(x_{l+1}) - f(x_l))\big] \big|
@@ -97,40 +97,26 @@ $r_\text{tol} = a_\text{tol} = 10^{-3}$.
 
 ### Angular distributions
 
-- **Legendre: refinement.** The series {eq}`eq-tabulation-legendre` is evaluated exactly
-  and refined by {eq}`eq-tabulation-criterion` at a quarter of the tolerances
-  ($r_\text{tol}/4$, $a_\text{tol}/4$), from $\max(3, s, 4N+1)$ equally spaced seeds on
-  $[-1, 1]$, where $s$ is `angularSeeds` (3 by default) and $N$ the order of the series.
-- **Legendre: moment control.** The first two moments of the table, integrated exactly on
-  its lin-lin density,
-  
-  $$
-  \langle \mu^k \rangle_\text{table} = \sum_l \int_{\mu_l}^{\mu_{l+1}} \mu^k\, p(\mu)\, d\mu,
-  \qquad k = 1, 2,
-  $$ (eq-tabulation-moments)
-
-  must match those of the series within `angularMomentAtol` ($10^{-4}$ absolute). The
-  series' moments are exact: $\langle\mu\rangle = a_1$ and
-  $\langle\mu^2\rangle = 1/3 + 2a_2/3$ when $a_0$ exceeds $\sum_{\ell\ge1}(2\ell+1)|a_\ell|$
-  (the density is then positive, since $|P_\ell| \le 1$); otherwise the polynomial is
-  integrated piecewise between its real roots in $[-1, 1]$, over the intervals where it
-  is positive (with `negative="clip"`). A table that misses gets the midpoints of the
-  intervals with the largest integrated discrepancy between the density and its chord at
-  $t = 1/4, 1/2, 3/4$, the fewest that carry half of the total, and is checked again, for
-  at most 30 rounds.
-- **Legendre: thinning.** The table is then thinned
-  ({py:func}`kika.algebra.thin_common_grid`) to three quarters of $r_\text{tol}$,
-  relative to the density alone, with an absolute floor of $10^{-7}$ on the normalised
-  density, keeping $\mu = -1$, 0 and 1:
+- **Legendre.** The series {eq}`eq-tabulation-legendre` is refined until its chord is
+  within the tolerance of the density itself, minima included:
 
   $$
-  \lvert \tilde p(\mu_j) - p(\mu_j) \rvert \le \tfrac{3}{4}\, r_\text{tol}\, p(\mu_j) + 10^{-7}.
-  $$ (eq-tabulation-angular-thin)
+  \lvert \tilde p(\mu) - p(\mu) \rvert \le 0.6\, r_\text{tol}\, \max\big(p(\mu),\; 5\cdot10^{-9} P\big),
+  $$ (eq-tabulation-legendre-criterion)
 
-  The thinned table is kept only if its moments still pass the moment control; otherwise
-  the refined one is. Refinement at a quarter and thinning at three quarters keep the
-  table within $r_\text{tol}$ of the series. An isotropic series stays at three points; a
-  forward-peaked one keeps tens of points.
+  with $P$ the integral of the positive part of the series. It is tested at a quarter, the
+  half and three quarters of every panel, and a panel that fails is cut at the worst of
+  them. The seeds are $\mu_j = -\cos(\pi j / (2N+4))$, $j = 0 \dots 2N+4$, for a series of
+  order $N$: equal steps in angle, where a Legendre polynomial oscillates evenly. A series
+  of order 0 or 1 is a straight line and gets the two ends.
+- **Legendre: negative part.** The zeros of the series are the real eigenvalues of its
+  companion matrix in $(-1, 1)$. They are only looked for where
+  $a_0 \le \sum_{\ell\ge1}(2\ell+1)|a_\ell|$; elsewhere the density is positive, since
+  $|P_\ell| \le 1$. The zeros are points of the table, with density 0, and the density is 0
+  in the lobes where the series is negative, so the table is the positive part of the
+  series, normalised. In a series with zeros the panels are also tested at $1/64$ and
+  $63/64$, since next to a zero the relative error of a chord is largest at the zero. The
+  integrals of the lobes are exact, from the antiderivative of the series.
 - **Tabulated.** The stated points are kept. A table under another interpolation law is
   converted to lin-lin first ({doc}`../algebra/tabulated-functions`, tolerance
   $10^{-4}$); a histogram stays a histogram.
@@ -296,33 +282,31 @@ are used for the masses and natural carbon is taken as C-12.
 
 ### Negative densities
 
-A truncated Legendre series can turn negative. With `negative="clip"` (the default), the
-nodes where the density is negative are set to zero and the table is renormalised; with
-`negative="raise"`, the table is refused. The refinement runs on the series as stated, so
-the clipped table is lin-lin between the refined nodes of the signed function.
+A truncated Legendre series can turn negative. With `negative="clip"` (the default) an
+angular distribution is replaced by its positive part, cut at the zeros of the series
+(above). In the other tables the nodes where the density is negative are set to zero. The
+table is renormalised in both cases. With `negative="raise"` the table is refused.
 
 ## Conventions and choices
 
-- **The refinement tolerance is relative to the value and to the table's peak.** The
-  absolute term of {eq}`eq-tabulation-criterion` is relative to the largest value of the
-  table: a density a thousand times below its peak is not refined to 0.1 % of itself,
-  which would put most points where almost no particle is emitted. The bound
-  {eq}`eq-tabulation-criterion` holds at every test point.
-- **The angular thinning is relative to the density alone.** An absolute term on the
-  peak would let the backward tail of a forward-peaked law go, and move its moments; the
-  floor of $10^{-7}$ on a normalised density is NJOY's. NJOY's ACER refines a Legendre
-  law to $2\cdot10^{-4}$ and thins it to $2\cdot10^{-3}$ relative (MacFarlane et al. 2017,
-  ACER); kika refines to a quarter of $r_\text{tol}$ and thins to three quarters, so the
-  table it writes stays within $r_\text{tol} = 10^{-3}$ of the series.
-- **Seeds against cancellation, thinning against size.** The $4N+1$ seeds keep an
-  extremum of a series of order $N$ (at most $N-1$ of them) from sitting alone between
-  two seeds, but they are far more points than the shape needs: an order-60 law starts
-  at 241 cosines that a few tens reproduce. The thinning removes them, and the moment
-  control decides whether the thinned table is accepted.
-- **Moments to $10^{-4}$.** A density reproduced to $r_\text{tol} = 10^{-3}$ can move
-  $\langle\mu\rangle$ by up to $10^{-3}$; a control at $10^{-4}$ keeps the moments ten times
-  inside that, and a tighter one would refuse to thin nearly isotropic tables, whose
-  moments are close to zero.
+- **A spectrum is refined relative to its value and to its peak.** The absolute term of
+  {eq}`eq-tabulation-criterion` is relative to the largest value of the table: a density a
+  thousand times below its peak is not refined to 0.1 % of itself, which would put most
+  points where almost no particle is emitted.
+- **A cosine is refined relative to the density alone.** A point detector and a weight
+  window use the density at one cosine, not the cumulative, so the minima count as much as
+  the peak. With an absolute term of $10^{-3}$ of the peak, the density of ten reactions of
+  C-12, Fe-56, U-238 and Pb-208 is off by up to a factor of 3.8 at densities above
+  $5\cdot10^{-4}$, and {eq}`eq-tabulation-legendre-criterion` takes 1.8 times the points.
+  NJOY 2016.78 refines at the midpoint to $2\cdot10^{-4}$ relative plus $10^{-6}$ and thins to
+  $2\cdot10^{-3}$ plus $10^{-7}$ (`acecm`); FUDGE 6.14.0 refines to $0.8\cdot10^{-3}$ relative
+  from $4(N-1)+1$ seeds and the roots; FRENDY 20241030 refines to $10^{-3}$ plus $10^{-10}$
+  and thins to $10^{-3}$.
+- **0.6 of the tolerance at the test points.** The chord can be worse between them. At 0.7
+  the worst density of 71 624 series of the three libraries was off by $1.001\cdot10^{-3}$
+  (Pa-233 of JEFF-4.0); at 0.6 it is under $r_\text{tol}$ with a margin (see *Validation*).
+  One pass at that tolerance gives fewer points than a finer refinement followed by a
+  thinning, and leaves nothing to check afterwards: the moments follow from the density.
 - **Three test points per interval, not one.** A midpoint can sit on the chord by
   coincidence while the function bulges on both sides of it. With a midpoint-only test
   and three seeds, Fe-56's elastic at 1.438 MeV (ENDF/B-VIII.1) would keep $[-1, 0]$ as
@@ -332,16 +316,15 @@ the clipped table is lin-lin between the refined nodes of the signed function.
   an angular distribution: ACE has isotropic, 32 equiprobable bins and tabulated
   ($\mu$, pdf, cdf), and OpenMC reads tables. A table is also what a transport code
   samples directly, by inverting its cumulative, where a series that can turn negative
-  would need rejection sampling. After the thinning, a table holds about as many numbers
-  as the series it comes from.
+  would need rejection sampling.
 - **Correlated laws at the ordinary tolerances.** The joint refinement of `energyAngular`
   uses the same $r_\text{tol}$ and $a_\text{tol}$ as every other table, as ACER does.
-- **Negative densities are clipped and renormalised.** This is ACER's rule: its
-  Legendre-to-table conversion (`ptleg2` in NJOY 2016.78) raises every value below
-  $10^{-10}$ to $10^{-10}$ and normalises the cumulative to 1, where kika sets the value to
-  zero. It changes the distribution only where the evaluation states an unphysical
-  density. The alternative, refusing, is
-  available as `negative="raise"`.
+- **The positive part, cut at the zeros.** A negative probability cannot be sampled, and
+  the positive part is the law closest to the stated one that can. NJOY 2016.78 raises every
+  value below $10^{-10}$ to $10^{-10}$ at the points of its table (`ptleg2`), so the shape next to a zero depends on where
+  those points fall. With the zeros among the points the tolerance holds up to them, with 11
+  to 37 % fewer points than bisection needs to approach them. The report says how large the
+  negative part is; no size of it makes kika refuse the evaluation.
 - **Stated tables keep their points.** A tabulated distribution is not re-gridded: the
   evaluator's points are what the evaluation asserts, and lin-lin interpolation between
   them is what the evaluation defines (after conversion of the law when it is not
@@ -398,14 +381,11 @@ the clipped table is lin-lin between the refined nodes of the signed function.
   $1.7\times10^{-2}$ (H-2). The residual's is off by $2.4\times10^{-3}$ (H-1) and
   $1.9\times10^{-3}$ (He-3) at 20 MeV, because transport codes go to the laboratory without
   relativity.
-- `ValueError` when a table would need more than `maxPoints` nodes (the moment control
-  and the joint refinement of `energyAngular` included), when the moment control does
-  not converge in 30 rounds or the joint refinement in 40, when a density integrates to
-  zero, with `negative="raise"` and a negative density (a negative interval between the
-  roots of a series included, even where the refined nodes are all positive), when a
-  primary photon has no mass ratio, and for an unknown `negative` policy or a
-  non-finite or negative `angularMomentAtol`, or a `mixedCdfAtol` that is not positive
-  and finite.
+- `ValueError` when a table would need more than `maxPoints` nodes (the joint refinement of
+  `energyAngular` included), when the joint refinement does not converge in 40 rounds, when a
+  density integrates to zero or a series has no positive part, with `negative="raise"` and a
+  negative density, when a primary photon has no mass ratio, and for an unknown `negative`
+  policy or a `mixedCdfAtol` that is not positive and finite.
 - `TypeError` for a form with no tabulation (an angular distribution that is not
   `XYs2d`, `regions2d` or isotropic; an energy form outside the list above; a
   distribution kind outside the table above).
@@ -427,16 +407,13 @@ In `kika/processing/tabulation/tests/test_tabulation.py`:
 - `test_refine_reaches_the_tolerance`: $e^x$ on $[0, 5]$ refined at
   $r_\text{tol} = 10^{-4}$, $a_\text{tol} = 0$ is reproduced lin-lin within
   $2\times10^{-4}$ (relative) at 10 001 points.
-- `test_legendre_isotropic_is_three_points`: an isotropic series gives three points with
-  $p = 1/2$.
-- `test_forward_peaked_legendre_is_refined_and_reproduced`: a positive series of order 3
-  is reproduced within $2\times10^{-3}$ of its peak at 4 001 points, with the default
-  tolerances.
-- `test_legendre_table_keeps_the_mean_cosine_where_a_midpoint_sits_on_the_chord`: the
-  ENDF/B-VIII.1 Fe-56 elastic coefficients at 1.438 MeV give a table whose mean cosine is
-  within $2\times10^{-3}$ of $a_1$.
-- `test_negative_legendre_is_clipped_and_renormalised`: a series that turns negative is
-  clipped to a valid table, and refused with `negative="raise"`.
+- `test_a_legendre_series_of_order_one_is_two_points`.
+- `test_a_legendre_table_is_within_the_tolerance_of_its_series`: four positive series,
+  among them one of order 40 and the Fe-56 elastic at 1.438 MeV, within $10^{-3}$ of the
+  density at 20 001 cosines.
+- `test_a_negative_legendre_series_gives_its_positive_part_between_its_zeros`: the same for
+  two series that turn negative, zero where the series is negative, and the size of the
+  negative part.
 - `test_histogram_cdf_and_discrete_lines`: two lines and a histogram continuum, with the
   weights and the cumulative of {eq}`eq-tabulation-cdf`.
 - `test_angular_regions_retain_both_sides_of_a_boundary`: two regions sharing an energy
@@ -444,13 +421,6 @@ In `kika/processing/tabulation/tests/test_tabulation.py`:
   the HDF5 encoding; `test_angular_boundary_coordinates_match_openmc_lower_bound_without_source_edits`:
   OpenMC's lower-bound search selects the same law as kika's interpolation at and around
   the boundary, to $10^{-14}$, and the evaluated form is unchanged.
-- `test_angular_moment_control_matches_clipped_polynomial_integrals`,
-  `test_angular_moments_positive_proof_and_clipping_keep_exact_integrals`: the exact
-  moments of a clipped series, and the table's within $10^{-6}$ of them;
-  `test_angular_moment_control_detects_hidden_negative_interval`: a series negative only
-  between nodes is refused with `negative="raise"`;
-  `test_angular_moments_catch_midpoint_cancellation_within_capacity`: an order-6 series
-  whose midpoint test cancels gets its moments to $10^{-5}$ in under 500 points.
 - `test_mixed_histogram_retains_lines_mass_and_two_continuum_moments`: the lines' weight
   and the first two moments of the continuum to $10^{-12}$, the cumulative within
   `mixedCdfAtol`; `test_mixed_histogram_is_a_projection_maxpoints_does_not_drop`: the
@@ -479,13 +449,11 @@ In `kika/processing/tabulation/tests/test_tabulation.py`:
 - `test_energy_angular_legendre_becomes_mc`: a Legendre `energyAngular` becomes valid
   $E'$ and $\mu$ tables.
 
-The angular thinning is exercised by every Legendre test above (the isotropic series
-keeps exactly $\mu = -1$, 0 and 1).
-`test_a_thinned_high_order_legendre_table_keeps_its_series` measures it on an order-40
-series, $a_\ell = 0.7^\ell$, positive on $[-1, 1]$: the thinned table has fewer points
-than the $4N + 1$ seeds, is within $1.05\,r_\text{tol} f(\mu) + \tfrac{1}{4} a_\text{tol}
-\max f$ of the series at 20 001 cosines, and keeps its mean cosine to
-`angularMomentAtol` (passed on 2026-10-20).
+Every table is within its tolerance between the cosines where it was checked too. The series
+of the MF 4 sections of 152 evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (at most 40
+positive series per section, 71 624 in all, up to order 60) were compared with their tables at 63
+cosines inside every interval: the largest relative error of the density is $8.6\times10^{-4}$, for a
+tolerance of $10^{-3}$ (2026-12-22).
 
 Every table in these tests is checked to start at 0, end at 1, be monotone and have a
 non-negative density. The OpenMC writer's contract checker rejects a file whose
@@ -496,10 +464,11 @@ cumulative does not end at 1
 
 The conversion report passed in the {py:class}`kika.processing.tabulation.TabulationContext`
 receives, per reaction and product, an `approximated` entry
-"MT*n* *particle*: *k* tables had negative densities set to zero before normalising"
-for `angularTwoBody` and `uncorrelated` forms. It is worth reading: a large *k* means
-the evaluation's Legendre series are negative over a wide range, and the tables differ
-from the series there. In the OpenMC writer
+for every angular distribution of an `angularTwoBody` or `uncorrelated` form that is
+negative somewhere: at how many incident energies, at how many of them the negative part is
+above $10^{-3}$ of the integral, and the largest one with its energy. It is worth reading: the
+tables differ from the evaluation by that much. The spectra with a negative density are
+counted in the same way. In the OpenMC writer
 ({py:func}`kika.hdf5.processing.processSuite`, step 4), a product that could not be
 tabulated, has no distribution, or has a multiplicity that is not a function is listed as
 `lost`, with the reason, and is not written.
@@ -510,10 +479,10 @@ tabulated, has no distribution, or has a multiplicity that is not a function is 
   `kika.processing.tabulation.kalbach` (`kalbach_slope`). The licence page lists them with their notices ({doc}`/license`).
 - `kika.processing.tabulation.tables`: the options, the refinement, normalisation and
   cumulative, the negative-density rule.
-- `kika.processing.tabulation.angular`: Legendre and tabulated $P(\mu|E)$, the moment
-  control and the angular thinning, regions; the Legendre density is evaluated by a
-  native kernel when it is built (`kika.algebra._polynomial_native`), by NumPy otherwise.
-- `kika.algebra.thin`: the thinning.
+- `kika.processing.tabulation.angular`: Legendre and tabulated $P(\mu|E)$, regions.
+- `kika.algebra.legendre`: the values of a Legendre series (a native kernel when it is built,
+  NumPy otherwise), its zeros and the integrals of its lobes; `kika.algebra.refine`: the
+  refinement of the cosine.
 - `kika.processing.tabulation.energy`: $P(E'|E)$ tables, parametrised laws, photon lines,
   the histogram projection of lines with a continuum.
 - `kika.processing.tabulation.kalbach`: Kalbach's slope systematics.
