@@ -1930,9 +1930,10 @@ def _sayIncidentLaws(suite, particles, flags, report):
         report.approximated(f"{corresponding} product(s) interpolated between incident energies by corresponding "
                             f"points (INT=12): a transport code reads their tables by unit base")
     if photons or others:
-        report.approximated(f"{photons + others} product(s) of MF6 LAW=1 with INT=2 between incident energies, which "
-                            f"ENDF-6 does not admit there: read at a fixed outgoing energy for {photons} photon(s) "
-                            f"and by unit base for the other {others}")
+        ways = [f"{count} {what}" for count, what in ((photons, "photon(s) at a fixed outgoing energy"),
+                                                      (others, "other particle(s) by unit base")) if count]
+        report.approximated(f"MF6 LAW=1 with INT=2 between incident energies, which ENDF-6 does not admit there: "
+                            f"{' and '.join(ways)}")
 
 
 def _fromMF6(reaction, flags):
