@@ -123,14 +123,15 @@ def _share(negative, whole):
     return float(negative / abs(whole)) if whole else float("inf")
 
 
-def _negativePart(x, y, histogram):
-    """The integral of a table's negative values over the table's own."""
+def _negativePart(x, y, histogram, lines=0):
+    """The integral of a table's negative values over the table's own, its first points being *lines*."""
     from kika.algebra import integral
 
     if not np.any(np.asarray(y) < 0):
         return 0.0
     law = 1 if histogram else 2
-    stated, positive = integral(x, y, law), integral(x, np.maximum(y, 0.0), law)
+    stated, positive = (float(np.sum(v[:lines])) + (integral(x[lines:], v[lines:], law) if len(x) > lines else 0.0)
+                        for v in (y, np.maximum(y, 0.0)))
     return _share(positive - stated, stated)
 
 

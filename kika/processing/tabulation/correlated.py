@@ -10,12 +10,12 @@
   outgoing spectrum, and at each E' the shape tabulated in mu.
 - **energyAngular** (MF6 LAW=1 LANG=1, NA > 0): at each (E, E') the series
   ``sum (2l+1)/2 f_l P_l(mu)``; ``f_0`` is the outgoing spectrum, and the
-  angular table at E' is the series divided by it, tabulated in mu
-  (``energyAngularMC``).
+  angular table at E' is the series averaged over the energies the reader
+  gives it (:mod:`.joint`), tabulated in mu (``energyAngularMC``).
 - **angularEnergy** (MF6 LAW=7, laboratory): mu outermost, the joint density
   f(mu, E') per cosine. Re-sorted to E' outermost: on the union of the
   cosines' outgoing grids, the spectrum is the integral over mu and the
-  angular table at each E' the joint density at that E', normalised.
+  angular table at each E' the joint density there, averaged in the same way.
   OpenMC's exporter cannot write LAW=7 at all (``laboratory.py:141-142``);
   this is the re-expression the ``correlated`` layout admits.
 """
@@ -25,10 +25,14 @@ from typing import Optional, Sequence, Tuple
 
 import numpy as np
 
-from .angular import _linlinXY, muTable
+from .angular import _linlinXY, _negativePart, muTable
 from .energy import mapFunction2d
-from .kalbach import kalbachSlope, photonKalbachDensity
+from .joint import servedCosines
+from .kalbach import histogramSlopes, kalbachSlope, photonKalbachDensity
 from .tables import TabulationOptions, pdfTable, refine
+
+#: The parts of ``rtol`` left to the joint distribution of energy and cosine of one incident energy.
+JOINT_SHARE = 0.5
 
 __all__ = ["tabulateKalbachMann", "tabulatePhotonKalbachMann", "tabulateEnergyAngular",
            "tabulateAngularEnergy"]
@@ -57,9 +61,9 @@ def tabulateKalbachMann(form, options: TabulationOptions, *, zaEmitted: int, zaT
         A model ``KalbachMann`` with ``f`` (outgoing-energy tables, eV) and ``r``
         and optionally ``a``, each a two-dimensional table per incident energy.
     options : TabulationOptions
-        Only ``options.negative`` (and ``options.angularSeeds`` for a photon) is
-        used. ``rtol``, ``atol`` and ``maxPoints`` are not: the ``f`` tables keep
-        their own points, and a law other than lin-lin or histogram is converted
+        ``negative``, and ``rtol`` and ``maxPoints`` for the slope of a histogram
+        (and ``angularSeeds`` for a photon). The ``f`` tables keep their own
+        points otherwise, and a law other than lin-lin or histogram is converted
         at a fixed tolerance of 1e-4.
     zaEmitted, zaTarget
         ZA of the emitted particle and of the target, for the slope when the
@@ -71,48 +75,80 @@ def tabulateKalbachMann(form, options: TabulationOptions, *, zaEmitted: int, zaT
 
     Returns
     -------
-    KalbachMann
-        Labelled ``"MonteCarlo"``: ``f`` as normalised tables with cumulative, and
-        ``r`` and ``a`` evaluated on the nodes of ``f``'s outgoing grid (the
-        evaluator's ``a`` interpolated there, else Kalbach's systematics).
+    tuple
+        ``(form, negative)``. The ``KalbachMann``, labelled ``"MonteCarlo"``: ``f``
+        as normalised tables with cumulative, and ``r`` and ``a`` on ``f``'s
+        outgoing grid: the evaluator's ``a`` interpolated there, else Kalbach's
+        systematics at each point. A histogram has one slope per interval, the one
+        that gives its mean cosine, and an interval is cut where that is not enough
+        (:func:`.kalbach.histogramSlopes`). And ``(negative part, incident energy)``
+        where ``f`` is negative somewhere.
+
+    Raises
+    ------
+    ValueError
+        If ``options.maxPoints`` outgoing energies do not keep the joint
+        distribution of a histogram within half of ``options.rtol``.
     """
+    from kika.algebra import evaluate
+    from kika.algebra.laws import HISTOGRAM, LINLIN
+
     m = _m()
     rs, as_ = _flat(form.r), (_flat(form.a) if form.a is not None else None)
-    lines = {}
+    lines, slopes, negative = {}, {}, []
 
     def convert(f, k):
         x, y, histogram = _linlinXY(f)
         nd = int(discrete[k]) if discrete is not None and k < len(discrete) else 0
         table, _ = pdfTable(x, y, histogram=histogram, options=options, discrete=nd,
                             outer=f.outerDomainValue)
-        lines[k] = (table, histogram)
+        part = _negativePart(x, y, histogram, nd)
+        if part:
+            negative.append((part, float(f.outerDomainValue)))
+        r = onGrid(rs[k], table.xs)
+        if histogram and as_ is None and zaProjectile and len(table.xs) - nd > 1:
+            at = lambda e: kalbachSlope(float(table.outerDomainValue), e, zaEmitted, zaTarget, zaProjectile)  # noqa: E731
+            edges, interval, a = histogramSlopes(table.xs[nd:], np.diff(table.cdf[nd:]), r[nd:-1], at,
+                                                 JOINT_SHARE * options.rtol, options.maxPoints)
+            slopes[k] = np.r_[at(table.xs[:nd]), a, at(table.xs[-1:])]
+            if len(edges) > len(table.xs) - nd:
+                stated = np.r_[np.arange(nd), nd + interval, len(table.xs) - 1]
+                r = r[stated]
+                table, _ = pdfTable(np.r_[table.xs[:nd], edges], table.pdf[stated],
+                                    histogram=True, options=options, discrete=nd, outer=f.outerDomainValue)
+        lines[k] = (table, histogram, r)
         return table
+
+    def onGrid(function, energies):
+        x, y, histogram = _linlinXY(function)
+        if np.array_equal(x, energies):
+            return y
+        return evaluate(x, y, HISTOGRAM if histogram else LINLIN, energies, outside="hold")
 
     fTables = mapFunction2d(form.f, convert)
 
     def column(k, values):
-        table, histogram = lines[k]
+        table, histogram, _ = lines[k]
         law = m.Interpolation.flat if histogram else m.Interpolation.linlin
         return m.XYs1d(xs=table.xs, ys=values, interpolation=law,
                        outerDomainValue=table.outerDomainValue)
 
     def rAt(f, k):
-        r = rs[k]
-        rx, ry, _ = _linlinXY(r)
-        return column(k, np.interp(lines[k][0].xs, rx, ry))
+        return column(k, lines[k][2])
 
     def aAt(f, k):
         table = lines[k][0]
+        if k in slopes:
+            return column(k, slopes[k])
         if as_ is not None:
-            ax, ay, _ = _linlinXY(as_[k])
-            return column(k, np.interp(table.xs, ax, ay))
+            return column(k, onGrid(as_[k], table.xs))
         return column(k, kalbachSlope(float(table.outerDomainValue), table.xs, zaEmitted, zaTarget,
                                       zaProjectile))
 
     rForm = mapFunction2d(form.f, rAt)
     aForm = mapFunction2d(form.f, aAt)
     return m.KalbachMann(f=fTables, r=rForm, a=aForm, label="MonteCarlo",
-                         productFrame=form.productFrame)
+                         productFrame=form.productFrame), negative
 
 
 def tabulatePhotonKalbachMann(form, options: TabulationOptions, *, zaEmitted: int, zaTarget: int,
@@ -121,11 +157,11 @@ def tabulatePhotonKalbachMann(form, options: TabulationOptions, *, zaEmitted: in
 
     The outgoing spectrum and ``r`` are :func:`tabulateKalbachMann`'s, the slope
     the evaluator's or Eq. 6.5; at each E' point the cosine table is Eq. 6.6
-    refined to the tabulation's tolerance.
+    refined to the tabulation's tolerance. Returns ``(form, negative)`` as they do.
     """
     m = _m()
-    km = tabulateKalbachMann(form, options, zaEmitted=zaEmitted, zaTarget=zaTarget, discrete=discrete,
-                             zaProjectile=0)
+    km, negative = tabulateKalbachMann(form, options, zaEmitted=zaEmitted, zaTarget=zaTarget, discrete=discrete,
+                                       zaProjectile=0)
     fTables, rTables, aTables = (list(_flat(km.f)), list(_flat(km.r)), list(_flat(km.a)))
     seeds = np.linspace(-1.0, 1.0, max(3, options.angularSeeds))
     angular = []
@@ -148,7 +184,7 @@ def tabulatePhotonKalbachMann(form, options: TabulationOptions, *, zaEmitted: in
                              energyAngular=m.XYs3d(function2ds=angular,
                                                    interpolation=getattr(xys, "interpolation", m.Interpolation.linlin),
                                                    interpolationQualifier=getattr(xys, "interpolationQualifier", None)),
-                             label="MonteCarlo", productFrame=form.productFrame)
+                             label="MonteCarlo", productFrame=form.productFrame), negative
 
 
 def _isotropicTable(outer):
@@ -156,46 +192,13 @@ def _isotropicTable(outer):
     return table
 
 
-def _jointNodes(surface, options, discrete):
-    """Refine a linear joint Legendre law before splitting marginal/conditional PDFs.
+def _legendreBasis(order: int):
+    """``(2l+1)/2`` times the integral of ``P_l`` from -1 to 101 cosines, one row per ``l``."""
+    from numpy.polynomial import legendre
 
-    Interpolating normalised conditional coefficients alone loses the joint law
-    when its marginal changes. The coefficient L1 bound uses |P_l(mu)| <= 1.
-    Zero-marginal endpoints take the adjacent limiting conditional distribution.
-    """
-    m = _m()
-    nodes = list(surface.function1ds)
-    if discrete or surface.interpolation != m.Interpolation.linlin or not all(isinstance(n, m.Legendre) for n in nodes):
-        return nodes
-    import copy
-    order = max(len(n.coefficients) for n in nodes)
-    weights = (2*np.arange(order)+1)/2
-    pairs = [(float(n.outerDomainValue), np.pad(np.asarray(n.coefficients,float), (0,order-len(n.coefficients)))) for n in nodes]
-    peak=max(float(np.sum(weights*abs(c))) for _,c in pairs)
-    for iteration in range(40):
-        refined=[];changed=False;worst=0.;bad=None
-        for left,right in zip(pairs[:-1],pairs[1:]):
-            a,ca=left;b,cb=right;refined.append(left)
-            if b<=a:continue
-            mid=(ca+cb)/2
-            if mid[0]<=0:continue
-            na=ca/ca[0] if ca[0]>0 else cb/cb[0]
-            nb=cb/cb[0] if cb[0]>0 else na
-            linear=(na+nb)/2
-            error=float(np.sum(weights*abs(mid-mid[0]*linear)))
-            scale=max(float(np.sum(weights*abs(mid))),1e-300)
-            if error > options.rtol*scale+options.atol*peak:
-                if error/scale>worst:worst=error/scale;bad=(a,b,ca.tolist(),cb.tolist())
-                refined.append(((a+b)/2,mid));changed=True
-        refined.append(pairs[-1])
-        if len(refined)>options.maxPoints:raise ValueError("joint energy-angle refinement exceeds maxPoints")
-        pairs=refined
-        if not changed:break
-    else:raise ValueError(f"joint refinement did not converge: E={surface.outerDomainValue}, worst={worst}, panel={bad}")
-    result=[]
-    for x,c in pairs:
-        node=copy.copy(nodes[0]);node.outerDomainValue=x;node.coefficients=c.copy();result.append(node)
-    return result
+    mu = np.linspace(-1.0, 1.0, 101)
+    P = legendre.legvander(mu, order + 1)
+    return np.array([(mu + 1.0) / 2.0 if l == 0 else (P[:, l + 1] - P[:, l - 1]) / 2.0 for l in range(order + 1)])
 
 
 def tabulateEnergyAngular(form, options: TabulationOptions, *,
@@ -214,58 +217,61 @@ def tabulateEnergyAngular(form, options: TabulationOptions, *,
 
     Returns
     -------
-    EnergyAngularMC
-        Labelled ``"MonteCarlo"``: the outgoing spectrum ``f_0`` as a normalised
-        table per incident energy and, at each outgoing energy, the angular table
-        (the series divided by ``f_0``). Where ``f_0`` is zero the neighbour's
-        shape is used for a Legendre series, else an isotropic table.
+    tuple
+        ``(form, negative)``. The ``EnergyAngularMC``, labelled ``"MonteCarlo"``: the
+        outgoing spectrum ``f_0`` as a normalised table per incident energy and,
+        at each outgoing energy, an angular table. Of a Legendre series lin-lin in
+        the outgoing energy it is the average over the energies the reader gives
+        it (:mod:`.joint`); otherwise it is the density there divided by ``f_0``,
+        isotropic where ``f_0`` is zero. And ``(negative part, incident energy)``
+        where the density is negative somewhere: its negative part over the whole.
+
+    Raises
+    ------
+    ValueError
+        If ``options.maxPoints`` outgoing energies do not keep the joint
+        distribution within half of ``options.rtol``.
     """
     m = _m()
-    # The ordinary tolerances, as ACER's. Caps of 1e-4/1e-6 for this law (13-oct, 78693cf)
-    # made Fe-56's ACE 2.7 times larger (U-235's 2.1) and moved no product's <E'> by 1e-4
-    # nor the KERMA by 2e-5 (Fe-56, O-16, Be-9, U-235).
     xys3d = form.xys3d
-    spectra, angular = [], []
-    # Repeated normalized Legendre laws are common across outgoing energies.
-    # Keep this cache local and bounded; returned mutable tables own their arrays.
-    from collections import OrderedDict
-    angularCache = OrderedDict()
-    def angleTable(node, outer):
-        import copy
-        key = (np.asarray(node.coefficients,dtype=float).tobytes()
-               if isinstance(node,m.Legendre) else None)
-        if key is not None and key in angularCache:
-            angularCache.move_to_end(key)
-            table = copy.deepcopy(angularCache[key])
-            table.outerDomainValue = outer
-            return table
-        table, _ = muTable(node, options, outer=outer)
-        if key is not None:
-            angularCache[key] = table
-            if len(angularCache)>256:angularCache.popitem(last=False)
-        return table
+    spectra, angular, negative, made = [], [], [], {}
     for k, surface in enumerate(xys3d.function2ds):
         energy = surface.outerDomainValue
         nd = int(discrete[k]) if discrete is not None and k < len(discrete) else 0
-        nodes = _jointNodes(surface, options, nd)
+        nodes = list(surface.function1ds)
         eOut = np.array([n.outerDomainValue for n in nodes], dtype=float)
-        f0 = np.array([_magnitude(n) for n in nodes], dtype=float)
         histogram = surface.interpolation == m.Interpolation.flat
-        nd = int(discrete[k]) if discrete is not None and k < len(discrete) else 0
+        if all(isinstance(n, m.Legendre) for n in nodes):
+            c = np.zeros((len(nodes), max(1, max(len(n.coefficients) for n in nodes))))
+            for row, n in zip(c, nodes):
+                row[:len(n.coefficients)] = n.coefficients
+            shapes = np.divide(c, c[:, :1], out=np.zeros_like(c), where=c[:, :1] > 0)
+            if not histogram and c.shape[1] > 1 and len(nodes) - nd > 1:
+                e, f, served = servedCosines(eOut[nd:], c[nd:], _legendreBasis(c.shape[1] - 1),
+                                             JOINT_SHARE * options.rtol, options.maxPoints)
+                eOut, c, shapes = np.r_[eOut[:nd], e], np.vstack([c[:nd], f]), np.vstack([shapes[:nd], served])
+            f0, cosines = c[:, 0], [m.Legendre(coefficients=s) if s[0] > 0 else None for s in shapes]
+        else:
+            f0 = np.array([_magnitude(n) for n in nodes], dtype=float)
+            cosines = [_normalisedNode(n, f) if f > 0 else None for n, f in zip(nodes, f0)]
         table, _ = pdfTable(eOut, f0, histogram=histogram, options=options, discrete=nd, outer=energy)
         spectra.append(table)
-        tables = []
-        for inode, (node, magnitude) in enumerate(zip(nodes, f0)):
-            if magnitude > 0:
-                normalised = _normalisedNode(node, magnitude)
-                mu = angleTable(normalised, node.outerDomainValue)
-            else:
-                neighbours = [j for j in (inode-1,inode+1) if 0 <= j < len(nodes) and f0[j] > 0]
-                if not nd and not histogram and isinstance(node,m.Legendre) and neighbours:
-                    j = neighbours[0]
-                    mu = angleTable(_normalisedNode(nodes[j],f0[j]),node.outerDomainValue)
-                else:mu = _isotropicTable(node.outerDomainValue)
-            tables.append(mu)
+        tables, shares = [], np.zeros(len(eOut))
+        for i, (outer, cosine) in enumerate(zip(table.xs, cosines)):
+            if cosine is None:
+                tables.append(_isotropicTable(outer))
+                continue
+            key = np.trim_zeros(cosine.coefficients, "b").tobytes() if isinstance(cosine, m.Legendre) else None
+            if key in made:
+                muTable_, shares[i] = made[key]
+                tables.append(_copyAt(muTable_, outer))
+                continue
+            muTable_, shares[i] = muTable(cosine, options, outer=outer)
+            tables.append(muTable_)
+            if key is not None:
+                made[key] = muTable_, shares[i]
+        part = _negativePart(eOut, f0, histogram, nd) + float(shares @ _served(table, nd, histogram))
+        negative += [(part, float(energy))] if part else []
         angular.append(m.XYs2d(function1ds=tables, outerDomainValue=energy,
                                 interpolation=surface.interpolation))
     energyForm = m.XYs2d(function1ds=spectra, interpolation=xys3d.interpolation,
@@ -274,7 +280,28 @@ def tabulateEnergyAngular(form, options: TabulationOptions, *,
                              energyAngular=m.XYs3d(function2ds=angular,
                                                    interpolation=xys3d.interpolation,
                                                    interpolationQualifier=xys3d.interpolationQualifier),
-                             label="MonteCarlo", productFrame=form.productFrame)
+                             label="MonteCarlo", productFrame=form.productFrame), negative
+
+
+def _copyAt(table, outer):
+    """A table's copy, with its own arrays, at another outer value."""
+    import copy
+
+    table = copy.copy(table)
+    table.xs, table.pdf, table.cdf = table.xs.copy(), table.pdf.copy(), table.cdf.copy()
+    table.outerDomainValue = float(outer)
+    return table
+
+
+def _served(table, lines: int, histogram: bool):
+    """The probability each node of an outgoing-energy table gives its cosine table."""
+    step = np.diff(table.cdf[lines:])
+    mass = np.zeros(len(table.xs))
+    mass[:lines] = table.pdf[:lines]
+    mass[lines:-1] += step if histogram else step / 2
+    if not histogram:
+        mass[lines + 1:] += step / 2
+    return mass
 
 
 def _magnitude(node) -> float:
@@ -316,6 +343,17 @@ def _statedCurves(cosines, what):
             for x, y, laws in curves], False
 
 
+def _cosineBasis(mu, law):
+    """The integral from ``mu[0]`` to four cosines per interval of the density that is 1 at one ``mu``, one row each."""
+    from kika.algebra import cumulative_integral, evaluate
+    from kika.algebra.laws import HISTOGRAM
+
+    parts = np.arange(4) / 4
+    fine = np.append((mu[:-1, None] + parts * np.diff(mu)[:, None]).ravel(), mu[-1])
+    return np.array([cumulative_integral(fine, evaluate(mu, row, law, fine), HISTOGRAM if law == HISTOGRAM else law)
+                     for row in np.eye(len(mu))])
+
+
 def tabulateAngularEnergy(form, options: TabulationOptions):
     """angularEnergy (LAW=7, mu outermost) → energyAngularMC (E' outermost).
 
@@ -325,25 +363,29 @@ def tabulateAngularEnergy(form, options: TabulationOptions):
         A model ``AngularEnergy`` whose ``xys3d`` holds, per incident energy (eV)
         and cosine, the joint density in outgoing energy (eV).
     options : TabulationOptions
-        Only ``options.negative`` is used. There is no refinement: the grid is the
-        union of the cosines' grids, ``rtol``, ``atol`` and ``maxPoints`` are not
-        used, and a law other than lin-lin or histogram in the outgoing energy is
-        converted at a fixed tolerance of 1e-4.
+        ``negative``, and ``rtol`` and ``maxPoints`` for the outgoing energies
+        added to lin-lin tables. A law other than lin-lin or histogram in the
+        outgoing energy is converted at a fixed tolerance of 1e-4.
 
     Returns
     -------
-    EnergyAngularMC
-        Labelled ``"MonteCarlo"``, laboratory frame. The outgoing grid is the
-        union of the cosines' grids; the spectrum is the integral over mu by the
-        law stated between cosines, a histogram where the curves are; and the
-        angular table at each outgoing energy is the joint density there,
-        normalised (isotropic where the spectrum is zero).
+    tuple
+        ``(form, negative)``. The ``EnergyAngularMC``, labelled ``"MonteCarlo"``,
+        laboratory frame. The outgoing grid is the union of the cosines' grids;
+        the spectrum is the integral over mu by the law stated between cosines, a
+        histogram where the curves are. The angular table of an outgoing energy is
+        the joint density there, normalised, in a histogram, and its average over
+        the energies the reader gives it in a lin-lin table (:mod:`.joint`);
+        isotropic where there is none. And ``(negative part, incident energy)``
+        where the spectrum is negative somewhere.
 
     Raises
     ------
     ValueError
         If one incident energy mixes histograms and other laws in the outgoing
-        energy, or states a law between cosines other than lin-lin or histogram.
+        energy, or states a law between cosines other than lin-lin or histogram;
+        or if ``options.maxPoints`` outgoing energies do not keep the joint
+        distribution within half of ``options.rtol``.
     """
     from kika.algebra import integration_weights, sample_on_union, union
     from kika.algebra.laws import HISTOGRAM, LINLIN
@@ -351,7 +393,7 @@ def tabulateAngularEnergy(form, options: TabulationOptions):
     m = _m()
     xys3d = form.xys3d
     between = {m.Interpolation.linlin: LINLIN, m.Interpolation.flat: HISTOGRAM}
-    spectra, angular = [], []
+    spectra, angular, negative = [], [], []
     for surface in xys3d.function2ds:
         energy = surface.outerDomainValue
         cosines = list(surface.function1ds)
@@ -361,19 +403,22 @@ def tabulateAngularEnergy(form, options: TabulationOptions):
         mu = np.array([c.outerDomainValue for c in cosines], dtype=float)
         curves, histogram = _statedCurves(cosines, f"E={energy}")
         grid = union(x for x, _, _ in curves)
-        joint = np.array([sample_on_union(x, y, law, grid) for x, y, law in curves])
-        spectrum = integration_weights(mu, muLaw) @ joint if len(mu) > 1 else joint[0]
+        joint = np.array([sample_on_union(x, y, law, grid) for x, y, law in curves]).T
+        cosineTables = joint
+        if not histogram and len(mu) > 1:
+            grid, joint, cosineTables = servedCosines(grid, joint, _cosineBasis(mu, muLaw),
+                                                      JOINT_SHARE * options.rtol, options.maxPoints)
+        weights = integration_weights(mu, muLaw) if len(mu) > 1 else np.ones(1)
+        spectrum = joint @ weights
+        part = _negativePart(grid, spectrum, histogram)
+        if part:
+            negative.append((part, float(energy)))
         table, _ = pdfTable(grid, spectrum, histogram=histogram, options=options, outer=energy)
         spectra.append(table)
-        tables = []
-        for j, eOut in enumerate(grid):
-            if spectrum[j] > 0 and len(mu) > 1:
-                t, _ = pdfTable(mu, joint[:, j], histogram=muLaw == HISTOGRAM, options=options, outer=eOut)
-            else:
-                t = _isotropicTable(eOut)
-            tables.append(t)
+        tables = [pdfTable(mu, row, histogram=muLaw == HISTOGRAM, options=options, outer=eOut)[0]
+                  if len(mu) > 1 and row @ weights > 0 else _isotropicTable(eOut) for eOut, row in zip(grid, cosineTables)]
         angular.append(m.XYs2d(function1ds=tables, outerDomainValue=energy))
     return m.EnergyAngularMC(energy=m.XYs2d(function1ds=spectra, interpolation=xys3d.interpolation),
                              energyAngular=m.XYs3d(function2ds=angular,
                                                    interpolation=xys3d.interpolation),
-                             label="MonteCarlo", productFrame=m.Frame.lab)
+                             label="MonteCarlo", productFrame=m.Frame.lab), negative

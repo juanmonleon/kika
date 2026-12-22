@@ -38,6 +38,8 @@
   minima of forward-peaked distributions could be off by a factor of several.
 - An angular distribution that is negative somewhere is cut where it crosses zero, and the report says
   how negative it is and at which energy.
+- Distributions correlated in energy and angle (Kalbach-Mann, Legendre and LAW=7 in MF6) now keep the
+  evaluated relation between both within 0.05 %. It was up to 1 % off, and 6 % in LAW=7 of JENDL-5.
 - Where an angular distribution changes at one incident energy (usually 20 MeV), ACE tables now give two
   energies that differ in the twelfth digit. They gave the same energy twice.
 

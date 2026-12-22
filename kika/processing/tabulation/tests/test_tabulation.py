@@ -200,6 +200,82 @@ def test_angle_energy_keeps_the_laws_the_evaluation_states(inE, inMu):
         assert np.sum(np.diff(cdf) * cosine[:-1]) == pytest.approx(np.sum(weights[1] @ joint) / spectrum.sum(), abs=2e-6)
 
 
+def _sampledJoint(spectrum, tables, energies, cosines):
+    """The cumulative in energy and cosine of what a reader draws: the cosine table of the nearer node."""
+    x, p, c = np.asarray(spectrum.xs), np.asarray(spectrum.pdf), np.asarray(spectrum.cdf)
+    histogram = str(spectrum.interpolation) == "flat"
+    given = np.array([_cumulativeAt(t, cosines) for t in tables])
+    out = np.zeros((len(energies), len(cosines)))
+    for i in range(len(x) - 1):
+        u = np.clip(energies - x[i], 0.0, x[i + 1] - x[i])
+        reached = p[i] * u if histogram else p[i] * u + (p[i + 1] - p[i]) * u ** 2 / 2 / (x[i + 1] - x[i])
+        near = reached if histogram else np.minimum(reached, (c[i + 1] - c[i]) / 2)
+        out += near[:, None] * given[i] + (reached - near)[:, None] * given[i + 1]
+    return out
+
+
+def _cumulativeAt(table, q):
+    x, p, c = np.asarray(table.xs), np.asarray(table.pdf), np.asarray(table.cdf)
+    i = np.clip(np.searchsorted(x, q, side="right") - 1, 0, len(x) - 2)
+    slope = 0.0 if str(table.interpolation) == "flat" else (p[i + 1] - p[i]) / (x[i + 1] - x[i])
+    return c[i] + p[i] * (q - x[i]) + slope * (q - x[i]) ** 2 / 2
+
+
+ENERGIES = np.linspace(0.0, 1.0e6, 801)
+COSINES = np.linspace(-1.0, 1.0, 41)
+
+
+def _statedJoint(density):
+    """The cumulative of ``density(energy, cosine)`` at ENERGIES and COSINES, by Gauss quadrature."""
+    nodes, weights = np.polynomial.legendre.leggauss(3)
+    e = (ENERGIES[:-1, None] + np.diff(ENERGIES)[:, None] * (1 + nodes) / 2)
+    q = (COSINES[:-1, None] + np.diff(COSINES)[:, None] * (1 + nodes) / 2)
+    cells = np.einsum("aibj,i,j->ab", density(e[:, :, None, None], q[None, None]), weights, weights)
+    total = np.zeros((len(ENERGIES), len(COSINES)))
+    total[1:, 1:] = np.cumsum(np.cumsum(cells, axis=0), axis=1)
+    return total / total[-1, -1]
+
+
+def test_a_series_in_the_outgoing_energy_keeps_the_joint_distribution():
+    x = np.array([0.0, 2.0e5, 4.0e5, 1.0e6])
+    c = np.array([[0.0, 0.0, 0.0], [2.0, 0.2, 0.1], [1.0, 0.5, 0.2], [0.0, 0.0, 0.0]])
+    surface = m.XYs2d(function1ds=[m.Legendre(coefficients=row, outerDomainValue=e) for e, row in zip(x, c)],
+                      outerDomainValue=2e6)
+    form = m.EnergyAngular(xys3d=m.XYs3d(function2ds=[surface]), productFrame=m.Frame.centerOfMass)
+    out = tabulateDistribution(form, TabulationContext(awr=55.0, zaTarget=26056, mt=91))
+    spectrum, tables = out.energy.function1ds[0], out.energyAngular.function2ds[0].function1ds
+    assert len(spectrum.xs) == len(tables) > len(x)
+    at = lambda e, q: sum((2 * l + 1) / 2 * np.interp(e, x, c[:, l]) * np.polynomial.legendre.legval(q, np.eye(3)[l])  # noqa: E731
+                          for l in range(3))
+    np.testing.assert_allclose(_sampledJoint(spectrum, tables, ENERGIES, COSINES), _statedJoint(at), atol=6e-4)
+
+
+def test_a_kalbach_histogram_keeps_the_joint_distribution():
+    from kika.processing.tabulation import kalbachSlope
+
+    x, f, r = [0.0, 3.0e5, 1.0e6], [1.0, 2.0, 0.0], [0.1, 0.8, 0.8]
+    law = m.Interpolation.flat
+    f2, r2 = (m.XYs2d(function1ds=[m.XYs1d(xs=x, ys=y, interpolation=law, outerDomainValue=1.4e7)]) for y in (f, r))
+    out = tabulateDistribution(m.KalbachMann(f=f2, r=r2, a=None, productFrame=m.Frame.centerOfMass),
+                               TabulationContext(awr=92.1, zaTarget=41093, mt=91))
+    spectrum, a, r = out.f.function1ds[0], out.a.function1ds[0], out.r.function1ds[0]
+    q = np.linspace(-1.0, 1.0, 2001)
+    shape = lambda slope, part, mu: slope / 2 / np.sinh(slope) * (np.cosh(slope * mu) + part * np.sinh(slope * mu))  # noqa: E731
+    tables = [m.Xs_pdf_cdf1d(xs=q, pdf=p, cdf=np.r_[0.0, np.cumsum((p[1:] + p[:-1]) / 2 * np.diff(q))])
+              for p in (shape(s, k, q) for s, k in zip(a.ys, r.ys))]
+    at = lambda e, mu: np.where(e < x[1], f[0], f[1]) * shape(kalbachSlope(1.4e7, e, 1, 41093), np.where(e < x[1], 0.1, 0.8), mu)  # noqa: E731
+    np.testing.assert_allclose(_sampledJoint(spectrum, tables, ENERGIES, COSINES), _statedJoint(at), atol=6e-4)
+
+
+def test_a_negative_correlated_density_is_reported():
+    surface = m.XYs2d(function1ds=[m.Legendre(coefficients=[1.0, 0.6], outerDomainValue=e) for e in (0.0, 1.0e6)],
+                      outerDomainValue=2e6)
+    form = m.EnergyAngular(xys3d=m.XYs3d(function2ds=[surface]), productFrame=m.Frame.centerOfMass)
+    report = m.ConversionReport()
+    tabulateDistribution(form, TabulationContext(awr=55.0, zaTarget=26056, mt=91, report=report))
+    assert "distribution in energy and cosine is negative somewhere at 1 incident energies" in str(report)
+
+
 def test_angular_boundary_coordinates_match_openmc_lower_bound_without_source_edits():
     low = m.XYs2d(function1ds=[m.Legendre(coefficients=[1.], outerDomainValue=1.),
                               m.Legendre(coefficients=[1., .1], outerDomainValue=2.)])
@@ -287,7 +363,7 @@ def test_repeated_joint_angles_are_cached_with_independent_mutable_arrays(monkey
     for E in (10.,20.):
         surfaces.append(m.XYs2d(function1ds=[m.Legendre(coefficients=np.array([1.,.1]),outerDomainValue=x) for x in (0.,1.)],outerDomainValue=E))
     form=m.EnergyAngular(xys3d=m.XYs3d(function2ds=surfaces),productFrame=m.Frame.centerOfMass)
-    result=C.tabulateEnergyAngular(form,TabulationOptions())
+    result,_=C.tabulateEnergyAngular(form,TabulationOptions())
     tables=[t for surface in result.energyAngular.function2ds for t in surface.function1ds]
     assert len(calls)==1
     for t in tables[1:]:

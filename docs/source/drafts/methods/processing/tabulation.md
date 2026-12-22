@@ -249,30 +249,30 @@ from the compound) are Kalbach's mass formula (her eq. 4) minus the break-up ene
 the light particle (ENDF-6 Appendix H). As in OpenMC's implementation, mass numbers
 are used for the masses and natural carbon is taken as C-12.
 
+Where $f$ is lin-lin a transport code interpolates $a$ between the outgoing energies. Where
+$f$ is a histogram it uses one slope over the whole interval, while
+{eq}`eq-tabulation-kalbach` grows across it. The mean cosine of the Kalbach density is
+$r\,(\coth a - 1/a)$, so the slope $a_l$ written for the interval $[E'_l, E'_{l+1}]$ is the one
+that keeps the interval's mean cosine:
+
+$$
+\coth a_l - \frac{1}{a_l} = \frac{1}{E'_{l+1} - E'_l} \int_{E'_l}^{E'_{l+1}}
+\Big[\coth a(E') - \frac{1}{a(E')}\Big]\, dE',
+$$ (eq-tabulation-kalbach-histogram)
+
+by Gauss quadrature and Newton's method. If the joint distribution
+({eq}`eq-tabulation-joint`) is still off by more than $r_\text{tol}/2$, the intervals that
+contribute most are halved, with the same $f$ and $r$ in both halves.
+
 ### Correlated energy-angle distributions
 
 - **`energyAngular`** (MF 6 LAW=1 LANG=1, Legendre or tabulated in $\mu$ at each $E'$):
   at each $(E, E')$ the magnitude $f_0$ is $a_0$ of the Legendre node, or the integral of a
   tabulated node. The $E'$ table is $f_0$ on the outgoing energies, normalised by
-  {eq}`eq-tabulation-cdf`. The $\mu$ table at each $E'$ is the node divided by $f_0$,
-  tabulated as an angular distribution above; where $f_0 = 0$ it is isotropic.
-- **Joint refinement of `energyAngular`.** A transport code interpolates the spectrum and
-  the normalised angular law separately in $E'$, which is not the lin-lin interpolation
-  of the joint coefficients $f_\ell(E')$ the evaluation states. When the nodes are
-  Legendre, lin-lin in $E'$ and carry no discrete lines, outgoing energies are added at
-  midpoints until, on each interval $[E'_a, E'_b]$ with joint midpoint
-  $\bar f_\ell = (f_{\ell,a} + f_{\ell,b})/2$,
-
-  $$
-  \sum_\ell \tfrac{2\ell+1}{2}\left\lvert \bar f_\ell - \bar f_0\,
-  \tfrac{1}{2}\Big(\tfrac{f_{\ell,a}}{f_{0,a}} + \tfrac{f_{\ell,b}}{f_{0,b}}\Big)\right\rvert
-  \le r_\text{tol} \sum_\ell \tfrac{2\ell+1}{2}\lvert \bar f_\ell\rvert + a_\text{tol}\, P,
-  $$ (eq-tabulation-joint)
-
-  with $P$ the largest $\sum_\ell \tfrac{2\ell+1}{2}\lvert f_\ell\rvert$ of the surface;
-  since $\lvert P_\ell(\mu)\rvert \le 1$, the left side bounds the error of the density at
-  every $\mu$. An end where $f_0 = 0$ takes the normalised law of the other end. The
-  tolerances are the ordinary ones, as ACER's.
+  {eq}`eq-tabulation-cdf`. The $\mu$ table of a histogram, of a discrete line or of a node
+  tabulated in $\mu$ is the node divided by $f_0$, tabulated as an angular distribution
+  above; where $f_0 = 0$ it is isotropic. That of a Legendre node in a lin-lin table is
+  {eq}`eq-tabulation-served`.
 - **`angularEnergy`** (MF 6 LAW=7, $\mu$ outermost, laboratory frame): at each $E$ the
   outgoing grid is the union of the $E'$ grids of all the cosines $\mu_k$, and the joint
   density $f(\mu_k, E')$ is each cosine's table read on it with the interpolation law the
@@ -280,8 +280,37 @@ are used for the masses and natural carbon is taken as C-12.
   $\int f(\mu, E')\,d\mu$ over the $\mu_k$, by the law stated between cosines, and the
   $\mu$ table at each $E'$ is the column $f(\mu_k, E')$, normalised over the $\mu_k$
   (isotropic where the spectrum is zero or there is one cosine). Where the $E'$ tables are
-  histograms the result is a histogram too, and it is exact. The result has $E'$
+  histograms the result is a histogram too, and it is exact; where they are lin-lin the
+  column is averaged by {eq}`eq-tabulation-served`. The result has $E'$
   outermost, the order OpenMC's correlated distribution requires.
+
+**The $\mu$ table of a lin-lin node.** From a lin-lin table a transport code draws $E'$ from
+the spectrum and then takes the $\mu$ table of one node, the nearer in cumulative
+probability. Between two nodes it therefore changes table at the energy $E'_{l+1/2}$ where
+half of the interval's probability is reached, and node $l$ serves
+$[E'_{l-1/2}, E'_{l+1/2}]$. The table written for it is the average of the joint density
+over those energies,
+
+$$
+p_l(\mu) = \frac{\int_{E'_{l-1/2}}^{E'_{l+1/2}} f(\mu, E')\, dE'}
+{\int_{-1}^{1} \int_{E'_{l-1/2}}^{E'_{l+1/2}} f(\mu, E')\, dE'\, d\mu},
+$$ (eq-tabulation-served)
+
+exact because $f$ is linear in $E'$ there. The distribution of $\mu$ over the whole spectrum
+is then the evaluation's. What remains is where in $E'$ each $\mu$ comes from, and it is
+measured as the largest distance between two joint cumulatives,
+
+$$
+D = \max_{E',\,\mu} \left\lvert \int_{-1}^{\mu}\! \int_0^{E'}
+\big[\tilde f(\mu', \epsilon) - f(\mu', \epsilon)\big]\, d\epsilon\, d\mu' \right\rvert
+\Big/ \int_{-1}^{1}\! \int_0^\infty f\, d\epsilon\, d\mu',
+$$ (eq-tabulation-joint)
+
+with $\tilde f$ what the transport code draws. While $D > r_\text{tol}/2$, the intervals whose
+own contribution is at least half of the largest are cut at their middle, where the density
+is the interpolated one. The comparison is made at 101 cosines (four per interval of the
+evaluation's for `angularEnergy`) and eight energies in each half of an interval, and asks
+0.9 of the bound there.
 
 ### Negative densities
 
@@ -320,8 +349,20 @@ table is renormalised in both cases. With `negative="raise"` the table is refuse
   ($\mu$, pdf, cdf), and OpenMC reads tables. A table is also what a transport code
   samples directly, by inverting its cumulative, where a series that can turn negative
   would need rejection sampling.
-- **Correlated laws at the ordinary tolerances.** The joint refinement of `energyAngular`
-  uses the same $r_\text{tol}$ and $a_\text{tol}$ as every other table, as ACER does.
+- **The average over the energies a node serves, and few added nodes.** For LAW=7, NJOY
+  2016.78 and FRENDY 20241030 write the density at the node, on the union of the outgoing
+  energies of the cosines. That gives $D$ up to $6.0\times10^{-2}$ in N-14 (JENDL-5), and
+  bringing it to $5\times10^{-4}$ takes 22 891 outgoing energies from 13 226. The average takes
+  15 322 (see *Validation*). MCNP 6.3 and OpenMC 0.16 both take the table of the nearer node
+  (MCNP manual §2.4.3.5.4.12), which is what the average is made for.
+- **0.9 of the bound where it is compared.** With the whole bound, a comparison at 64 energies
+  per interval found $5.1\times10^{-4}$ in N-14 (JENDL-5).
+- **A cumulative is what is compared, not the density at a midpoint.** A transport code draws
+  from the tables, and a difference of the density at one energy says little when that energy
+  holds little probability. Half of the tolerance is left for the $\mu$ tables themselves.
+- **One slope per histogram interval keeps its mean cosine.** The slope of the lower edge,
+  which NJOY 2016.78 and OpenMC 0.16 write, is always too small inside the interval, and $D$
+  goes from $3.3\times10^{-3}$ to $1.3\times10^{-2}$ in the evaluations of *Validation*.
 - **The positive part, cut at the zeros.** A negative probability cannot be sampled, and
   the positive part is the law closest to the stated one that can. NJOY 2016.78 raises every
   value below $10^{-10}$ to $10^{-10}$ at the points of its table (`ptleg2`), so the shape next to a zero depends on where
@@ -384,9 +425,8 @@ table is renormalised in both cases. With `negative="raise"` the table is refuse
   $1.7\times10^{-2}$ (H-2). The residual's is off by $2.4\times10^{-3}$ (H-1) and
   $1.9\times10^{-3}$ (He-3) at 20 MeV, because transport codes go to the laboratory without
   relativity.
-- `ValueError` when a table would need more than `maxPoints` nodes (the joint refinement of
-  `energyAngular` included), when the joint refinement does not converge in 40 rounds, when a
-  density integrates to zero or a series has no positive part, with `negative="raise"` and a
+- `ValueError` when a table would need more than `maxPoints` nodes (those added for the joint
+  distribution included), when a density integrates to zero or a series has no positive part, with `negative="raise"` and a
   negative density, when a primary photon has no mass ratio, and for an unknown `negative`
   policy or a `mixedCdfAtol` that is not positive and finite.
 - `TypeError` for a form with no tabulation (an angular distribution that is not
@@ -397,9 +437,6 @@ table is renormalised in both cases. With `negative="raise"` the table is refuse
   distribution, and a two-body product that is neither elastic, nor a discrete level or
   MT 103-107 with a Q value, nor a photon with a Q value. The OpenMC writer then leaves the product out
   and says so in the report.
-- Negative densities are counted and reported only for `angularTwoBody` and
-  `uncorrelated` forms. In Kalbach-Mann and correlated forms they are clipped (or refused)
-  by the same rule, without a report entry.
 - The tables are built per incident energy of the evaluation; nothing is added between
   incident energies, which the transport code interpolates.
 
@@ -451,12 +488,35 @@ In `kika/processing/tabulation/tests/test_tabulation.py`:
 - `test_kalbach_mann_gets_a_slope_on_f_grid`: $a$ is computed on $f$'s outgoing grid.
 - `test_energy_angular_legendre_becomes_mc`: a Legendre `energyAngular` becomes valid
   $E'$ and $\mu$ tables.
+- `test_a_series_in_the_outgoing_energy_keeps_the_joint_distribution` and
+  `test_a_kalbach_histogram_keeps_the_joint_distribution`: what a transport code draws from
+  the tables against the stated density, integrated by quadrature, within $6\times10^{-4}$ in
+  the joint cumulative (the $\mu$ tables' own error included).
+- `test_a_negative_correlated_density_is_reported`.
 
 Every table is within its tolerance between the cosines where it was checked too. The series
 of the MF 4 sections of 152 evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (at most 40
 positive series per section, 71 624 in all, up to order 60) were compared with their tables at 63
 cosines inside every interval: the largest relative error of the density is $8.6\times10^{-4}$, for a
 tolerance of $10^{-3}$ (2026-12-22).
+
+The joint distribution of {eq}`eq-tabulation-joint` was computed with a second reader of the
+ENDF-6 tape, separate from kika's, at two to eight times the energies and cosines kika
+compares (2026-12-22). The bound is $5\times10^{-4}$. $D$ is the largest of all the incident energies, first with the density or
+the slope at the node:
+
+| law | evaluation | tables | $D$, node | $D$, kika | outgoing energies stated | written |
+|---|---|---|---|---|---|---|
+| `energyAngular` | Fe-56, ENDF/B-VIII.1 | 492 | $3.0\times10^{-2}$ | $4.5\times10^{-4}$ | 31 484 | 31 577 |
+| `energyAngular` | U-235, ENDF/B-VIII.1 | 437 | $1.2\times10^{-2}$ | $4.4\times10^{-4}$ | 52 422 | 52 583 |
+| Kalbach-Mann, histogram | Nb-93, ENDF/B-VIII.1 | 382 | $1.0\times10^{-2}$ | $4.3\times10^{-4}$ | 19 408 | 19 423 |
+| Kalbach-Mann, histogram | Mo-95, JEFF-4.0 | 663 | $1.3\times10^{-2}$ | $4.4\times10^{-4}$ | 28 469 | 28 502 |
+| `angularEnergy` | H-2, JEFF-4.0 | 53 | $1.2\times10^{-2}$ | $3.4\times10^{-4}$ | 5 985 | 6 026 |
+| `angularEnergy` | N-14, JENDL-5 | 173 | $6.0\times10^{-2}$ | $4.4\times10^{-4}$ | 13 226 | 15 322 |
+| `angularEnergy` | O-16, JENDL-5 | 174 | $3.7\times10^{-2}$ | $4.5\times10^{-4}$ | 13 087 | 14 991 |
+| `angularEnergy` | Pb-205, JENDL-5 | 336 | $5.0\times10^{-3}$ | $4.4\times10^{-4}$ | 46 330 | 46 440 |
+
+(intervals, not energies, in the Kalbach-Mann rows).
 
 Every table in these tests is checked to start at 0, end at 1, be monotone and have a
 non-negative density. The OpenMC writer's contract checker rejects a file whose
@@ -468,7 +528,7 @@ cumulative does not end at 1
 The conversion report passed in the {py:class}`kika.processing.tabulation.TabulationContext`
 receives, per reaction and product, an `approximated` entry
 for every angular distribution of an `angularTwoBody` or `uncorrelated` form that is
-negative somewhere: at how many incident energies, at how many of them the negative part is
+negative somewhere, and for every correlated one: at how many incident energies, at how many of them the negative part is
 above $10^{-3}$ of the integral, and the largest one with its energy. It is worth reading: the
 tables differ from the evaluation by that much. The spectra with a negative density are
 counted in the same way. The ACE writer counts the distributions that change at one incident
@@ -489,9 +549,11 @@ tabulated, has no distribution, or has a multiplicity that is not a function is 
   refinement of the cosine.
 - `kika.processing.tabulation.energy`: $P(E'|E)$ tables, parametrised laws, photon lines,
   the histogram projection of lines with a continuum.
-- `kika.processing.tabulation.kalbach`: Kalbach's slope systematics.
-- `kika.processing.tabulation.correlated`: Kalbach-Mann, `energyAngular` and its joint
-  refinement, `angularEnergy`.
+- `kika.processing.tabulation.kalbach`: Kalbach's slope systematics and the slopes of a
+  histogram.
+- `kika.processing.tabulation.joint`: the average over the energies a node serves and the
+  added nodes.
+- `kika.processing.tabulation.correlated`: Kalbach-Mann, `energyAngular`, `angularEnergy`.
 - `kika.processing.tabulation.distribution`: the dispatch on the evaluated form, the
   level kinematics.
 - `kika.processing.tabulation.two_body`: the primary photon, the residual of a capture and
@@ -512,6 +574,8 @@ tabulated, has no distribution, or has a multiplicity that is not a function is 
   doi:10.2172/2007538: §4 (MF 4), §5 (MF 5), §6 (MF 6; §6.2.3.2 Kalbach-Mann), Appendix H.
 - C. Kalbach, "Systematics of continuum angular distributions: Extensions to higher
   energies", *Physical Review C* 37, 2350-2370 (1988), doi:10.1103/PhysRevC.37.2350.
+- J. A. Kulesza (ed.), *MCNP Code Version 6.3.2 Theory & User Manual*, LA-UR-26-23119,
+  Rev. 1, Los Alamos National Laboratory (2026): §2.4.3.5.4.
 - P. K. Romano, N. E. Horelik, B. R. Herman, A. G. Nelson, B. Forget and K. Smith,
   "OpenMC: A state-of-the-art Monte Carlo code for research and development", *Annals of
   Nuclear Energy* 82, 90-97 (2015), doi:10.1016/j.anucene.2014.07.048.

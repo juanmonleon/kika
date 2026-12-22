@@ -169,11 +169,11 @@ def _say(context, message):
         context.report.approximated(message)
 
 
-def _sayNegative(context, negative):
+def _sayNegative(context, negative, what="angular distribution"):
     if negative:
         part, energy = max(negative)
         many = sum(p > NEGATIVE_NOTED for p, _ in negative)
-        _say(context, f"MT{context.mt} {context.pid}: the evaluation's angular distribution is negative somewhere at "
+        _say(context, f"MT{context.mt} {context.pid}: the evaluation's {what} is negative somewhere at "
                       f"{len(negative)} incident energies, at {many} by more than {NEGATIVE_NOTED:g} of its integral "
                       f"(up to {part:.1e}, at {energy:.4g} eV); its positive part is written, normalised")
 
@@ -283,16 +283,17 @@ def tabulateDistribution(form, context: TabulationContext):
                 terms.append(m.Weighted(weight=term.weight, functional=piece))
             return m.DistributionMixture(weighted=terms, label=MONTE_CARLO_LABEL)
         return _uncorrelated(form.angular, energy, form.productFrame, context)
-    if isinstance(form, m.KalbachMann):
-        if context.projectile == "photon":
-            return tabulatePhotonKalbachMann(form, options, zaEmitted=context.zaEmitted,
-                                             zaTarget=context.zaTarget, discrete=context.discrete)
-        return tabulateKalbachMann(form, options, zaEmitted=context.zaEmitted,
-                                   zaTarget=context.zaTarget, discrete=context.discrete)
-    if isinstance(form, m.EnergyAngular):
-        return tabulateEnergyAngular(form, options, discrete=context.discrete)
-    if isinstance(form, m.AngularEnergy):
-        return tabulateAngularEnergy(form, options)
+    if isinstance(form, (m.KalbachMann, m.EnergyAngular, m.AngularEnergy)):
+        if isinstance(form, m.KalbachMann):
+            tabulate = tabulatePhotonKalbachMann if context.projectile == "photon" else tabulateKalbachMann
+            tabulated, negative = tabulate(form, options, zaEmitted=context.zaEmitted, zaTarget=context.zaTarget,
+                                           discrete=context.discrete)
+        elif isinstance(form, m.EnergyAngular):
+            tabulated, negative = tabulateEnergyAngular(form, options, discrete=context.discrete)
+        else:
+            tabulated, negative = tabulateAngularEnergy(form, options)
+        _sayNegative(context, negative, "distribution in energy and cosine")
+        return tabulated
     if isinstance(form, (m.Unspecified, m.Branching3d)):
         return None
     raise TypeError(f"no tabulation for a {type(form).__name__}")

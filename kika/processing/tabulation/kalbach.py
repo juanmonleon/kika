@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import numpy as np
 
-__all__ = ["kalbachSlope", "separationEnergy", "photonKalbachDensity"]
+from .joint import MARGIN
+
+__all__ = ["kalbachSlope", "histogramSlopes", "separationEnergy", "photonKalbachDensity"]
 
 #: ENDF-6 Appendix H, Table 3: break-up energies of the light particles, MeV.
 _BREAKUP = {1: 0.0, 1001: 0.0, 1002: 2.224566, 1003: 8.481798, 2003: 7.718043, 2004: 28.29566}
@@ -125,6 +127,97 @@ def kalbachSlope(energyIncident, energyEmitted, zaEmitted, zaTarget, zaProjectil
     r1, r3 = min(eA, 130.0), min(eA, 41.0)
     x1, x3 = r1 * eB / eA, r3 * eB / eA
     return 0.04 * x1 + 1.8e-6 * x1 ** 3 + 6.7e-7 * M * m * x3 ** 4
+
+
+def _meanCosine(a):
+    """``coth(a) - 1/a``, the mean cosine of a Kalbach density over its ``r``."""
+    a = np.asarray(a, dtype=float)
+    small = np.abs(a) < 1.0e-2
+    big = np.where(small, 1.0, a)
+    return np.where(small, a / 3.0 - a ** 3 / 45.0, 1.0 / np.tanh(big) - 1.0 / big)
+
+
+def _slopeOfMeanCosine(value, a):
+    """The slope whose :func:`_meanCosine` is *value*, by Newton's method from *a*."""
+    for _ in range(50):
+        small = np.abs(a) < 1.0e-2
+        big = np.where(small, 1.0, a)
+        step = (_meanCosine(a) - value) / np.where(small, 1.0 / 3.0 - a ** 2 / 15.0,
+                                                   1.0 / big ** 2 - 1.0 / np.sinh(big) ** 2)
+        a = a - step
+        if np.all(np.abs(step) <= 1.0e-10 * np.maximum(np.abs(a), 1.0)):
+            return a
+    raise ValueError("the slope of a mean cosine did not converge")
+
+
+#: Four points a quarter of an interval, two of Gauss each; and the cosines where cumulatives are compared.
+_GAUSS = (np.arange(4)[:, None] + (1.0 + np.array([-1.0, 1.0]) / np.sqrt(3.0)) / 2.0) / 4.0
+_COSINES = np.linspace(-1.0, 1.0, 41)
+
+
+def _cumulativeCosine(a, r):
+    """The integral of the Kalbach density from -1 to every one of ``_COSINES`` (last axis)."""
+    a = np.where(np.abs(a) < 1.0e-6, 1.0e-6, a)[..., None]
+    r = np.asarray(r, dtype=float)[..., None]
+    return (np.sinh(a * _COSINES) + np.sinh(a) + r * (np.cosh(a * _COSINES) - np.cosh(a))) / (2.0 * np.sinh(a))
+
+
+def histogramSlopes(x, probability, r, slope, tolerance: float, maxPoints: int):
+    """One slope for every interval of a histogram in the emitted energy, and the intervals it needs.
+
+    A reader of a histogram uses one slope over the whole interval. It is the
+    one that gives the interval's mean cosine, and an interval is cut only in a
+    table whose joint cumulative in energy and cosine is still farther than
+    *tolerance* from that of the slope as a function of the energy.
+
+    Parameters
+    ----------
+    x : numpy.ndarray
+        Edges of the intervals, eV, increasing.
+    probability, r : numpy.ndarray
+        Probability and pre-compound fraction of every interval.
+    slope : callable
+        The slope at an array of emitted energies.
+    tolerance : float
+        Largest distance between the joint cumulatives, over the whole probability.
+    maxPoints : int
+        Largest number of edges.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(edges, interval, a)``: the edges, the interval of *x* each new one is in,
+        and its slope.
+
+    Raises
+    ------
+    ValueError
+        If *maxPoints* edges do not reach the tolerance.
+    """
+    parts, whole = np.ones(len(x) - 1, dtype=int), float(np.sum(probability))
+    while True:
+        interval = np.repeat(np.arange(len(parts)), parts)
+        within = np.arange(len(interval)) - np.repeat(np.cumsum(parts) - parts, parts)
+        width = np.diff(x)[interval] / parts[interval]
+        low = x[interval] + width * within
+        stated = slope(low[:, None, None] + width[:, None, None] * _GAUSS)
+        a = _slopeOfMeanCosine(_meanCosine(stated).mean(axis=(1, 2)), stated.mean(axis=(1, 2)))
+        edges = np.append(low, x[-1])
+        p = probability[interval] / parts[interval]
+        if not whole > 0:
+            return edges, interval, a
+        fraction = r[interval]
+        true = _cumulativeCosine(stated, fraction[:, None, None]).mean(axis=2) / 4.0
+        made = np.cumsum(_cumulativeCosine(a, fraction)[:, None] / 4.0 - true, axis=1) * p[:, None, None]
+        before = np.vstack([np.zeros(len(_COSINES)), np.cumsum(made[:, -1], axis=0)[:-1]])
+        if np.max(np.abs(before[:, None] + made)) <= MARGIN * tolerance * whole:
+            return edges, interval, a
+        local = np.zeros(len(parts))
+        np.maximum.at(local, interval, np.max(np.abs(made), axis=(1, 2)))
+        parts = np.where(local >= 0.5 * local.max(), 2 * parts, parts)
+        if parts.sum() >= maxPoints:
+            raise ValueError(f"{maxPoints} outgoing energies do not keep the joint distribution of energy and "
+                             f"cosine within {tolerance:.1e}")
 
 
 def photonKalbachDensity(mu, r: float, a: float):
