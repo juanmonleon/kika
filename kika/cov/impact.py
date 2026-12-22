@@ -129,7 +129,18 @@ class Impact:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "Impact":
-        """The impact of a dict made by :meth:`to_dict`."""
+        """The impact of a dict made by :meth:`to_dict`.
+
+        Parameters
+        ----------
+        data : mapping
+            The dict.
+
+        Returns
+        -------
+        Impact
+            The impact, equal to the one written.
+        """
         values = {f.name: data[f.name] for f in fields(cls)}
         values["correlation_change_at"] = tuple(values["correlation_change_at"])
         values["removed_correlation_at"] = tuple(values["removed_correlation_at"])

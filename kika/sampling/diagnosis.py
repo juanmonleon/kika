@@ -121,7 +121,18 @@ class Correction:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "Correction":
-        """The correction of a dict made by :meth:`to_dict`."""
+        """The correction of a dict made by :meth:`to_dict`.
+
+        Parameters
+        ----------
+        data : mapping
+            The dict.
+
+        Returns
+        -------
+        Correction
+            The correction, equal to the one written.
+        """
         impact = data.get("impact")
         return cls(data["label"], tuple(PlanStep.from_dict(s) for s in data["steps"]),
                    None if impact is None else Impact.from_dict(impact))
@@ -177,7 +188,18 @@ class Diagnosis:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "Diagnosis":
-        """The diagnosis of a dict made by :meth:`to_dict`."""
+        """The diagnosis of a dict made by :meth:`to_dict`.
+
+        Parameters
+        ----------
+        data : mapping
+            The dict.
+
+        Returns
+        -------
+        Diagnosis
+            The diagnosis, equal to the one written.
+        """
         correction = data.get("correction")
         return cls(data["block"], data["family"], data["confidence"], data["summary"],
                    dict(data.get("evidence") or {}),
@@ -201,7 +223,18 @@ class DiagnosisReport:
     not_checked: Tuple[str, ...] = ()
 
     def of(self, key) -> Tuple[Diagnosis, ...]:
-        """The diagnoses of one block, given by key or by its text."""
+        """The diagnoses of one block.
+
+        Parameters
+        ----------
+        key : tuple or str
+            The key of the block, or its text as in ``Diagnosis.block``.
+
+        Returns
+        -------
+        tuple of Diagnosis
+            In the order they were found; empty if the block has none.
+        """
         text = block_key_text(key)
         return tuple(d for d in self.diagnoses if d.block == text)
 
@@ -218,6 +251,16 @@ class DiagnosisReport:
     def from_dict(cls, data: Mapping[str, Any]) -> "DiagnosisReport":
         """The report of a dict made by :meth:`to_dict`.
 
+        Parameters
+        ----------
+        data : mapping
+            The dict.
+
+        Returns
+        -------
+        DiagnosisReport
+            The report, equal to the one written.
+
         Raises
         ------
         ValueError
@@ -229,14 +272,36 @@ class DiagnosisReport:
                    tuple(data.get("not_checked", ())))
 
     def write(self, path) -> Path:
-        """Write the report as JSON, replacing *path*, and return the path."""
+        """Write the report as JSON.
+
+        Parameters
+        ----------
+        path : str or Path
+            The file, replaced if it exists.
+
+        Returns
+        -------
+        Path
+            The path written.
+        """
         path = Path(path)
         path.write_text(json.dumps(self.to_dict(), indent=2, allow_nan=False), encoding="utf-8")
         return path
 
     @classmethod
     def read(cls, path) -> "DiagnosisReport":
-        """The report in a JSON file written by :meth:`write`."""
+        """Read a report.
+
+        Parameters
+        ----------
+        path : str or Path
+            A JSON file written by :meth:`write`.
+
+        Returns
+        -------
+        DiagnosisReport
+            The report, equal to the one written.
+        """
         return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
 
 
@@ -248,7 +313,7 @@ def block_findings(covariances, index) -> Optional[Tuple[Any, ...]]:
     covariances : CovarianceSuite
         The decoded covariances.
     index : mapping
-        The block index of :func:`~kika.sampling.joint_blocks.assembleRequest`.
+        The block index of ``assembleRequest``.
 
     Returns
     -------
@@ -265,7 +330,18 @@ def block_findings(covariances, index) -> Optional[Tuple[Any, ...]]:
 
 
 def resolved_upper_energy(suite) -> Optional[float]:
-    """Top of the resolved resonance range of a model evaluation, in eV; None without one."""
+    """Top of the resolved resonance range of an evaluation.
+
+    Parameters
+    ----------
+    suite : ReactionSuite
+        The evaluation as a model.
+
+    Returns
+    -------
+    float or None
+        The highest upper energy of its resolved ranges, in eV. None without one.
+    """
     from kika.sampling.model_perturbation import _modelResonanceRanges
 
     tops = [high for lru, _low, high in _modelResonanceRanges(suite) if lru == 1]
@@ -280,7 +356,7 @@ def band_probabilities(endf, index) -> Dict[Any, np.ndarray]:
     endf : ENDF
         The evaluation, with MF5 read.
     index : mapping
-        The block index of :func:`~kika.sampling.joint_blocks.assembleRequest`.
+        The block index of ``assembleRequest``.
 
     Returns
     -------
@@ -761,11 +837,11 @@ def diagnose(blocks, index, findings: Optional[Sequence[Any]] = None, *, space="
     ----------
     blocks : sequence of (key, np.ndarray)
         The covariances as the file states them, from
-        :func:`~kika.sampling.joint_blocks.assembleRequest`. Not ``log1p`` of them.
+        ``assembleRequest``. Not ``log1p`` of them.
     index : mapping
         The block index returned with them.
     findings : sequence of CovarianceFinding, optional
-        The findings of the file checks (:func:`block_findings`). None if the file was not
+        The findings of the file checks (:func:`~kika.sampling.diagnosis.block_findings`). None if the file was not
         checked, which leaves the stored triangles unrecognised.
     space : str or mapping
         The space of the draw, as in

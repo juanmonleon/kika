@@ -35,7 +35,18 @@ def row_ranges(rows: Iterable[int]) -> List[List[int]]:
 
 
 def rows_of(ranges: Sequence[Sequence[int]]) -> np.ndarray:
-    """The row indices of a list of ``[start, stop)`` ranges (see :func:`row_ranges`)."""
+    """The row indices of a list of ranges, the inverse of :func:`row_ranges`.
+
+    Parameters
+    ----------
+    ranges : sequence of [int, int]
+        The ``[start, stop)`` ranges, 0-based.
+
+    Returns
+    -------
+    ndarray of int
+        Every row of the ranges, in the order given.
+    """
     if not len(ranges):
         return np.zeros(0, dtype=int)
     return np.concatenate([np.arange(int(a), int(b)) for a, b in ranges])
