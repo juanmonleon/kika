@@ -162,6 +162,20 @@ def test_light_particle_masses_are_the_ones_ace_and_endf_state():
         assert H.PARTICLE_MASS_RATIO[key] == pytest.approx(LIGHT_PARTICLE_AWP[pid], abs=6e-6)
 
 
+def test_elastic_ignores_the_isomer_energy_stated_as_its_q(monkeypatch):
+    from types import SimpleNamespace as NS
+    monkeypatch.setattr(H, "_yield", lambda product, grid: np.ones(len(grid)))
+    E = np.array([1e3, 1e5, 2e6]); A = 130.8
+    neutron = NS(pid="n", multiplicity=None, distribution=NS(forms={"MonteCarlo": m.AngularTwoBody(
+        angular=m.Isotropic2d(), productFrame=m.Frame.centerOfMass)}))
+    run = lambda q: H.heatingOf(NS(reactions=[NS(ENDF_MT=2, outputChannel=NS(Q=NS(value=q), products=[neutron]))]),
+                                E, {2: np.ones(3)}, awr=A, Z=53, qm={2: q})
+    zero, stated = run(0.0), run(1.2e5)
+    np.testing.assert_allclose(zero.kerma, 2 * A / (A + 1) ** 2 * E, rtol=1e-12)
+    np.testing.assert_array_equal(stated.kerma, zero.kerma)
+    np.testing.assert_array_equal(stated.damage, zero.damage)
+
+
 def test_capture_cascade_does_not_take_two_body_recoil_branch():
     from types import SimpleNamespace as NS
     photon = NS(pid="photon", distribution=NS(forms={"eval": m.Uncorrelated()}))

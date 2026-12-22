@@ -3593,8 +3593,9 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         if mt is None or mt in FISSION_MTS or mt not in sigma:
             continue
         s = np.asarray(sigma[mt], dtype=float)
-        Q = float(reaction.outputChannel.Q.value or 0.0)
-        Qbal = float(qm.get(mt, Q))
+        # The elastic has none: some isomeric targets state the isomer's energy (ENDF/B-VIII.1 I-132m1).
+        Q = 0.0 if mt == 2 else float(reaction.outputChannel.Q.value or 0.0)
+        Qbal = Q if mt == 2 else float(qm.get(mt, Q))
         Qkin = qbar.get(mt, Q)
         if mt in qbar:
             Qbal = _qAt(Qkin, grid)
