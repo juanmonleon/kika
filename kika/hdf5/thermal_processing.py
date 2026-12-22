@@ -294,36 +294,12 @@ def inelasticEmax(tsl) -> float:
     return float(_law(tsl, m.IncoherentInelastic).principal.e_max.convertedTo("eV").value)
 
 
-def _acerBraggEdges(edges, cumulative, emax, nmix=1):
-    """The Bragg edges NJOY's ACER keeps (``aceth.f90:192-214``, translated; see ``NOTICE``): walking up the edges, one
-    is written when the cumulative E·σ grows by more than ``(c_last + 1)/1e6``
-    (eV·b), and the walk stops at ``emax``. An edge of zero weight never passes;
-    graphite's edges above ~1.1 eV add less than the threshold and are dropped."""
-    from kika.processing._thermal_native import endf11, sigfig
-
-    edges = np.asarray(edges, dtype=float)
-    cumulative = np.asarray(cumulative, dtype=float)
-    keptE, keptS = [], []
-    last = 0.0
-    for i, (e, c) in enumerate(zip(edges, cumulative)):
-        following = edges[i + 1] if i + 1 < len(edges) else np.inf
-        if following > emax or abs(following - emax) <= 1e-5:
-            break
-        # ACER reads THERMR's coherent σ at the point just above the edge,
-        # sigfig(E, 7, +1), as the tape stores it (NJOY's a11), and takes E·σ.
-        shaded = sigfig(e, 7, +1)
-        sigma = np.array([sigfig(c / shaded, 7, 0)])
-        endf11(sigma)
-        c = shaded * float(sigma[0])
-        if c - last > (last + 1) / 1.0e6:
-            keptE.append(shaded)
-            keptS.append(c)
-            last = c
-    # ACE stores both in MeV to 12 figures, the factors divided by nmix
-    # (aceth.f90:729-730); OpenMC multiplies by 1e6 on read.
-    keptE = [float(f"{e * 1e-6:.11e}") * 1e6 for e in keptE]
-    keptS = [float(f"{c * 1e-6 / nmix:.11e}") * 1e6 for c in keptS]
-    return np.asarray(keptE), np.asarray(keptS)
+def _braggTable(coherent, T: float, emax: float, nmix: int = 1):
+    """The evaluation's Bragg edges up to ``emax`` (eV) where S(E, T) grows, and the cumulative factors per atom."""
+    edges = np.asarray(coherent.braggEdges(), dtype=float)
+    cumulative = np.asarray(coherent.cumulativeS(T), dtype=float)
+    keep = (np.diff(cumulative, prepend=0.0) > 0) & (edges <= emax)
+    return edges[keep], cumulative[keep] / nmix
 
 
 def _evaluatedElastic(tsl, T: float, report, nmix: int = 1):
@@ -341,16 +317,7 @@ def _evaluatedElastic(tsl, T: float, report, nmix: int = 1):
         match = [t for t in coherent.temperatures if abs(t - T) < 0.05]
         if not match:
             raise HDF5FormatError(f"the coherent elastic is not tabulated at {T} K")
-        if incoherent is not None:
-            # OpenMC from_njoy(use_endf_data=True) replaces a mixed elastic
-            # law from the evaluated source, including its coherent part.
-            # Keep all physical edges and factors rather than truncating and
-            # rounding this part through ACE's coherent-only serialization.
-            edges = np.asarray(coherent.braggEdges(), dtype=float)
-            factors = np.asarray(coherent.cumulativeS(match[0]), dtype=float) / nmix
-        else:
-            edges, factors = _acerBraggEdges(coherent.braggEdges(), coherent.cumulativeS(match[0]),
-                                             float(inelasticEmax(tsl)), nmix)
+        edges, factors = _braggTable(coherent, match[0], inelasticEmax(tsl), nmix)
         coh = (m.CoherentElasticXS(braggEdges=edges, structureFactors=factors),
                m.CoherentElasticMC())
     if coh and inc:

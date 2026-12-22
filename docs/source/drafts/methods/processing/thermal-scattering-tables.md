@@ -437,7 +437,8 @@ neither dependencies of kika nor the truth.
   600 K), kika's tables, built with the same `tol`, have the same outgoing
   points at every incident energy of THERMR's grid, $E'$ equal to the last bit, cdf within
   $5\times10^{-7}$, densities within $10^{-6}$ and cosines within $10^{-8}$; the elastic
-  parts are identical (graphite's Bragg data within $7\times10^{-12}$). The inelastic
+  parts are identical on the Bragg edges both keep (graphite's within $7\times10^{-12}$;
+  the official files leave out the edges that add less than about $10^{-6}$ eV·b). The inelastic
   cross-section differs by at most 0.03 %, and by 0.69 % at the phonon kink of H in ZrH,
   for the reason given under *Conventions and choices* (measured 2026-10-11).
 - **Transport.** OpenMC 0.16.0 run with the official thermal files and with kika's tables
@@ -496,10 +497,9 @@ thermal treatment.
   temperature the law tabulates (or those asked for), the table name looked up in OpenMC's
   registry for the atoms and $n_\text{mix}$, and the elastic part from the evaluation: the
   incoherent one as $\sigma_b$ and the Debye-Waller integral $W'(T)$, the coherent one as
-  the Bragg edges and cumulative structure factors at the temperature (the edges ACER
-  keeps: walking up the edges to $E_\text{max}$, an edge is kept when the cumulative
-  $E\sigma$ grows by more than $(c_\text{last}+1)\times10^{-6}$ eV·b, each value rounded
-  as the tape stores it and divided by $n_\text{mix}$), both for a mixed one. The file's
+  the Bragg edges and cumulative structure factors at the temperature (every edge up to
+  $E_\text{max}$ where the evaluation's $E\sigma$ grows, divided by $n_\text{mix}$), both
+  for a mixed one. The file's
   atomic weight ratio is that of the principal nuclide's neutron tape when one is given,
   else B(3). With `ThermalInelasticOptions(iinc=1)` the input is instead a neutron tape:
   it is reconstructed and broadened to each temperature by kika

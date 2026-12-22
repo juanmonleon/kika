@@ -265,20 +265,21 @@ def test_thermal_processing_refuses_a_declared_but_missing_elastic_law(monkeypat
 
 
 
-def test_mixed_elastic_retains_evaluated_coherent_edges_and_zero_increments(monkeypatch):
+@pytest.mark.parametrize("mixed", [False, True])
+def test_the_bragg_table_is_the_evaluation_s_up_to_the_top_energy(monkeypatch, mixed):
     from types import SimpleNamespace as NS
     from kika.nuclear_data import model as m
     import kika.hdf5.thermal_processing as processing
-    edges=np.array([.1,.2,5.]);factors=np.array([1.,1.,2.])
+    edges=np.array([.01,.1,.2,.3,5.,6.]);factors=np.array([0.,1.,1.,1.+1e-9,2.,3.])
     coherent=NS(temperatures=[300.],braggEdges=lambda:edges,cumulativeS=lambda T:factors)
     incoherent=NS(debyeWaller=lambda T:2.,boundAtomCrossSection=NS(convertedTo=lambda u:NS(value=4.)))
-    monkeypatch.setattr(processing,"_law",lambda suite,cls:coherent if cls is m.CoherentElastic else incoherent)
-    def forbidden(*args,**kwargs):raise AssertionError("mixed elastic must retain evaluated factors")
-    monkeypatch.setattr(processing,"_acerBraggEdges",forbidden)
-    xs,distribution=processing._evaluatedElastic(NS(),300.,m.ConversionReport())
-    assert isinstance(xs,m.SumOfFunctions) and isinstance(distribution,m.MixedElasticMC)
-    assert np.array_equal(xs.functions[0].braggEdges,edges)
-    assert np.array_equal(xs.functions[0].structureFactors,factors)
+    monkeypatch.setattr(processing,"_law",lambda suite,cls:coherent if cls is m.CoherentElastic else incoherent if mixed else None)
+    monkeypatch.setattr(processing,"inelasticEmax",lambda suite:5.)
+    xs,distribution=processing._evaluatedElastic(NS(),300.,m.ConversionReport(),nmix=2)
+    assert isinstance(distribution,m.MixedElasticMC if mixed else m.CoherentElasticMC)
+    table=xs.functions[0] if mixed else xs
+    assert np.array_equal(table.braggEdges,edges[[1,3,4]])
+    assert np.array_equal(table.structureFactors,factors[[1,3,4]]/2)
 
 
 def test_lln1_distinguishes_invalid_log_ordinate_domain_from_valid_unsupported_law():
