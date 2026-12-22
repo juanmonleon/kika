@@ -329,16 +329,20 @@ def _mat(text) -> Optional[int]:
 # From kika's processed thermal suite (kika.hdf5.thermal_processing.processThermal)
 # ----------------------------------------------------------------------
 
-def incoherent_elastic_table(energies, bound_xs: float, debye_waller: float, *, bins: int = 16,
-                             nmix: int = 1):
+#: Equiprobable cosines of the incoherent elastic: whatever E and W', their P1, P2 and P3 are within 3e-3 of the law's.
+ELASTIC_COSINES = 64
+
+
+def incoherent_elastic_table(energies, bound_xs: float, debye_waller: float, *, nmix: int = 1):
     """THERMR's incoherent elastic (``iel``) as ACER writes it: σ(E)/nmix and the
-    mean cosine of each of ``bins`` equiprobable bins, on ``energies`` (eV).
+    mean cosine of each of ``ELASTIC_COSINES`` equiprobable bins, on ``energies`` (eV).
     Translated from NJOY2016 (``thermr.f90``; see ``NOTICE``).
 
     σ = σ_b/2 (1 − e^(−2c))/c and p(μ) ∝ e^(−c(1−μ)), with c = 2EW'.
     """
     from .processed import IncoherentElasticTable
 
+    bins = ELASTIC_COSINES
     e = np.asarray(energies, dtype=float)
     c2 = 2.0 * e * debye_waller
     x1 = np.exp(-2.0 * c2)
@@ -354,7 +358,7 @@ def incoherent_elastic_table(energies, bound_xs: float, debye_waller: float, *, 
     return IncoherentElasticTable(energies=e, xs=xs, cosine_energies=e, cosines=cos)
 
 
-def processed_temperature(suite, temperature: float, *, nmix: int = 1, bins: int = 16) -> ProcessedTemperature:
+def processed_temperature(suite, temperature: float, *, nmix: int = 1) -> ProcessedTemperature:
     """One temperature of a processed thermal suite as ACE holds it.
 
     The inelastic σ and continuous outgoing tables are the suite's (THERMR +
@@ -362,7 +366,7 @@ def processed_temperature(suite, temperature: float, *, nmix: int = 1, bins: int
     when the first CDF is not 0 is not ACE's and is dropped. The coherent
     elastic is the suite's ACER Bragg edges; the incoherent elastic, which the
     suite states as σ_b and W', is THERMR's ``iel`` on the inelastic incident
-    grid with ``bins`` equiprobable cosines.
+    grid.
     """
     from kika.nuclear_data import model as m
 
@@ -411,7 +415,7 @@ def processed_temperature(suite, temperature: float, *, nmix: int = 1, bins: int
             elif isinstance(part, m.IncoherentElasticXS):
                 block.incoherent = incoherent_elastic_table(
                     block.inelastic_energies, float(part.boundCrossSection), float(part.debyeWaller),
-                    bins=bins, nmix=nmix)
+                    nmix=nmix)
             else:
                 raise ValueError(f"an elastic {type(part).__name__} has no ACE form")
     return block
@@ -432,7 +436,7 @@ def ace_thermal_name(target: str) -> str:
 
 
 def write_thermal_suite(suite, path, temperature=None, *, zaid: Optional[str] = None,
-                        extension: Optional[str] = None, bins: int = 16) -> Path:
+                        extension: Optional[str] = None) -> Path:
     """``kika.write(thermal suite, path, format="ace")``: one temperature as a ``.NNt`` table.
 
     The suite is :func:`kika.hdf5.thermal_processing.processThermal`'s (or one
@@ -444,7 +448,7 @@ def write_thermal_suite(suite, path, temperature=None, *, zaid: Optional[str] = 
     is its Bragg edges. A stated incoherent elastic (bound σ and W') is turned
     into THERMR's σ(E) on the inelastic incident grid, divided by the atoms
     the table is per (the scattering law's; for a suite that does not say, the
-    registry's), with *bins* equiprobable cosines. The file is written by :func:`write_ace_thermal`,
+    registry's), with 64 equiprobable cosines. The file is written by :func:`write_ace_thermal`,
     which overwrites an existing *path*; no xsdir line is written.
 
     Parameters
@@ -464,9 +468,6 @@ def write_thermal_suite(suite, path, temperature=None, *, zaid: Optional[str] = 
         The extension, with or without its dot, used when *zaid* is None; ignored
         otherwise. None gives the suffix kika assigns to the temperature plus
         ``t``.
-    bins
-        The number of equiprobable cosines of the incoherent elastic. It has no
-        effect when the suite has none, and the inelastic cosines are the suite's.
 
     Returns
     -------
@@ -501,7 +502,7 @@ def write_thermal_suite(suite, path, temperature=None, *, zaid: Optional[str] = 
     entry = THERMAL_DATA.get(suite.target)
     attributes = getattr(suite.provenance, "attributes", None) or {}
     nmix = attributes.get("atoms_per_table") or (entry.nmix if entry is not None else 1)
-    block = processed_temperature(suite, float(temperature), nmix=nmix, bins=bins)
+    block = processed_temperature(suite, float(temperature), nmix=nmix)
     nuclides = attributes.get("nuclides") or []
     ofRegistry = entry is not None and nuclides in ([], nuclidesFromPairs([(z, 0.0) for z in entry.zaids]))
     izaw = list(entry.zaids) if ofRegistry else [_za(n) for n in nuclides]

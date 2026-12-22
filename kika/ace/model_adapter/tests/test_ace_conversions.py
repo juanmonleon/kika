@@ -96,7 +96,7 @@ def test_an_openmc_thermal_file_goes_to_ace(tmp_path, name, elastic):
     if elastic == "incoherent":
         form = next(r for r in suite.reactions if int(r.ENDF_MT) == 2).crossSection.forms[label]
         np.testing.assert_allclose(block.incoherent.xs, form.evaluate(block.incoherent.energies), rtol=1e-11)
-        assert block.incoherent.cosines.shape == (block.incoherent.energies.size, 16)
+        assert block.incoherent.cosines.shape == (block.incoherent.energies.size, 64)
         assert np.all(np.diff(block.incoherent.cosines, axis=1) > 0)
     else:
         form = next(r for r in suite.reactions if int(r.ENDF_MT) == 2).crossSection.forms[label]
@@ -105,18 +105,33 @@ def test_an_openmc_thermal_file_goes_to_ace(tmp_path, name, elastic):
 
 
 def test_thermrs_incoherent_cosines_cut_the_law_into_equal_parts():
-    """iel: the mean cosine of each of n bins of p(μ) ∝ exp(−c(1−μ)) carrying 1/n each."""
+    """iel: the mean cosine of each of 64 bins of p(μ) ∝ exp(−c(1−μ)) carrying 1/64 each."""
     from kika.tsl.ace_writer import incoherent_elastic_table
 
-    table = incoherent_elastic_table([0.01, 0.5, 4.0], bound_xs=80.0, debye_waller=0.03, bins=8)
+    table = incoherent_elastic_table([0.01, 0.5, 4.0], bound_xs=80.0, debye_waller=0.03)
     for e, row in zip(table.energies, table.cosines):
         c = 2.0 * e * 0.03
-        edges = 1.0 + np.log(np.exp(-2 * c) + np.arange(9) / 8 * (1 - np.exp(-2 * c))) / c
+        edges = 1.0 + np.log(np.exp(-2 * c) + np.arange(65) / 64 * (1 - np.exp(-2 * c))) / c
         mu = np.linspace(edges[:-1], edges[1:], 2001)
         w = np.exp(-c * (1.0 - mu))
         np.testing.assert_allclose(row, np.trapezoid(w * mu, mu, axis=0) / np.trapezoid(w, mu, axis=0), atol=1e-6)
     np.testing.assert_allclose(table.xs, 0.5 * 80.0 * -np.expm1(-4 * table.energies * 0.03)
                                / (2 * table.energies * 0.03), rtol=1e-13)
+
+
+def test_the_incoherent_elastic_cosines_hold_the_moments_of_any_law():
+    """P1, P2 and P3 within 3e-3 for every c = 2EW'; the worst, 2.2e-3, is near c = 3."""
+    from kika.tsl.ace_writer import incoherent_elastic_table
+
+    c = np.geomspace(1e-5, 1e3, 161)
+    mu = incoherent_elastic_table(c, bound_xs=80.0, debye_waller=0.5).cosines
+    x, w = np.polynomial.legendre.leggauss(200)
+    low = np.maximum(-1.0, 1 - 40 / c)[:, None]
+    u = (1 - low) / 2 * x + (1 + low) / 2
+    p = w * np.exp(-c[:, None] * (1 - u))
+    legendre = [lambda v: v, lambda v: 1.5 * v * v - 0.5, lambda v: (2.5 * v * v - 1.5) * v]
+    error = [np.abs(P(mu).mean(1) - (p * P(u)).sum(1) / p.sum(1)).max() for P in legendre]
+    assert error[0] < 2e-5 and error[1] < 1.2e-3 and 2.0e-3 < error[2] < 2.4e-3
 
 
 def test_a_gnds_photon_keeps_the_file_fudge_flagged_it_from():

@@ -338,8 +338,10 @@ half at JXS(7-9)). The σ's and factors are per atom of the scattering law (divi
 suite of kika's thermal processing (`kika.hdf5.thermal_processing.processThermal`) or
 an OpenMC thermal file, the incoherent elastic, which those state as $\sigma_b$ and $W'$,
 is written as THERMR computes it: $\sigma(E) = \tfrac{\sigma_b}{2}\,(1 - e^{-2c})/c$
-with $c = 2EW'$, on the inelastic incident grid, with the mean cosine of each of 16
-equiprobable bins of $p(\mu) \propto e^{-c(1-\mu)}$. NJOY's own table interpolates
+with $c = 2EW'$, on the inelastic incident grid, with the mean cosine of each of 64
+equiprobable bins of $p(\mu) \propto e^{-c(1-\mu)}$. The error of the second and third Legendre
+moments depends only on $c$ and on the number of bins: over every $c$ it is $2.2\times10^{-3}$ at most
+with 64, and $1.0\times10^{-2}$ with the 16 of OpenMC's NJOY input. NJOY's own table interpolates
 that σ, written to 7 digits on the free-atom PENDF grid, back to its energies; kika
 evaluates it where it is written.
 
