@@ -78,6 +78,9 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from kika.algebra.evaluate import evaluate
+from kika.algebra.laws import HISTOGRAM, LINLIN
+
 from .heating_capture import MovingRecoil, PhotonSpectrum, cascadeDamage
 from .kinematics import Boost, NEUTRON_REST_ENERGY, kineticOf, threshold as _openingEnergy
 
@@ -908,15 +911,18 @@ def _reused(function):
     return call
 
 
+def _readHeld(energies, values, grid, flat=False):
+    """A table over incident energies read at ``grid``, histogram or lin-lin, its end values held outside."""
+    return evaluate(energies, values, HISTOGRAM if flat else LINLIN, grid, outside="hold")
+
+
 def _onGrid(energies, values, grid, flat=False):
     """Values known at some incident energies (a number or a row each), read at ``grid`` (clamped at the ends)."""
     values = np.asarray(values, dtype=float)
-    if flat or len(energies) == 1:
-        out = values[np.clip(np.searchsorted(energies, grid, side="right") - 1, 0, len(energies) - 1)]
-    elif values.ndim == 2:
-        out = np.stack([np.interp(grid, energies, column) for column in values.T], axis=1)
+    if values.ndim == 2:
+        out = np.stack([_readHeld(energies, column, grid, flat) for column in values.T], axis=1)
     else:
-        out = np.interp(grid, energies, values)
+        out = _readHeld(energies, values, grid, flat)
     if _CURVE.get() is not None:
         _CURVE.get().append((out, energies, values, flat))
     return out

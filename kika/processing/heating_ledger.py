@@ -14,7 +14,7 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 
 from .heating import (_GL4, _KEPT, _LIGHT_PARTICLES, _UNIT_YIELD, _analyticSpectrumMoment,
-                      _isFlat, _levelParticle, _massRatio, _tabulateHeavy)
+                      _isFlat, _levelParticle, _massRatio, _readHeld, _tabulateHeavy)
 from .kinematics import Boost, NEUTRON_REST_ENERGY
 
 __all__ = ["Boost", "Moments", "ReactionLedger", "labEnergy", "ledgerOf", "momentsOf", "momentumRecoil"]
@@ -216,10 +216,7 @@ def _cosineOnGrid(angular, grid):
     regions = _once("mean cosines", angular, lambda: _cosineMeans(angular))
     for number, (energies, means, flat) in enumerate(regions):
         inside = ((grid >= energies[0]) | (number == 0)) & ((grid < energies[-1]) | (number == len(regions) - 1))
-        if flat or len(energies) == 1:
-            out[inside] = means[np.clip(np.searchsorted(energies, grid[inside], side="right") - 1, 0, len(means) - 1)]
-        else:
-            out[inside] = np.interp(grid[inside], energies, means)
+        out[inside] = _readHeld(energies, means, grid[inside], flat)
     return out
 
 

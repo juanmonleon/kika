@@ -5,6 +5,7 @@ from typing import List, Optional
 
 import numpy as np
 
+from .heating import _readHeld
 from .heating_ledger import _cosineOnGrid, _isFlat, _meanCosine, _regions
 
 __all__ = ["CosineCheck"]
@@ -62,7 +63,7 @@ class CosineCheck:
             right = left if flat else np.minimum(left + 1, len(energies) - 1)
 
             def read(column):
-                return column[left] if flat else np.interp(self.grid[on], energies, column)
+                return _readHeld(energies, column, self.grid[on], flat)
 
             weight = np.where(cross[on] > 0, cross[on] * slope[on], 0.0)
             self.apart[on] += weight * (ours[on] - read(positive))
