@@ -21,6 +21,7 @@ import numpy as np
 import pytest
 
 from kika.cov.conditioning import (
+    APPLIABLE_REMEDIES,
     ConditioningPlan,
     PlanStep,
     apply_plan,
@@ -337,3 +338,60 @@ def test_inspect_then_apply_is_pure_on_the_input():
         steps=(PlanStep(key="x", remedy="clip"),)
     ))
     np.testing.assert_array_equal(matrix, original)
+
+
+def _one_step(matrix, remedy, **parameters):
+    plan = ConditioningPlan(steps=(PlanStep(key=0, remedy=remedy, parameters=parameters),))
+    blocks, applied = apply_plan([matrix], plan)
+    return blocks[0][1], applied[0]
+
+
+def test_an_entry_repair_changes_what_it_names_and_counts_the_rows_it_removes():
+    matrix = np.array([[4.0, 1.0, 0.5], [1.0, 4.0, 0.5], [0.5, 0.5, 4.0]])
+    masked, record = _one_step(matrix, "zero_rows", rows=[[2, 3]])
+    np.testing.assert_array_equal(masked[:2, :2], matrix[:2, :2])
+    assert not masked[2].any() and not masked[:, 2].any()
+    assert record["n_rows_removed"] == 1
+    assert record["stated_diagonal_max_relative_change"] == 0.0
+
+    apart, _record = _one_step(matrix, "zero_regions",
+                               regions=[{"rows": [[0, 1]], "cols": [[1, 3]]}])
+    assert not apart[0, 1:].any() and apart[1, 2] == 0.5
+
+    logged = np.array([[0.1, -np.inf], [-np.inf, 0.4]])
+    bounded, record = _one_step(logged, "bounded_log")
+    assert bounded[0, 1] == pytest.approx(-0.2)
+    assert np.isfinite(record["frobenius_relative_change"])
+
+    spectrum, _record = _one_step(matrix, "restore_sum_rule", probabilities=[0.2, 0.3, 0.5])
+    np.testing.assert_allclose(spectrum.sum(axis=1), 0.0, atol=1e-14)
+
+
+def test_an_entry_repair_with_nothing_to_do_says_it_changed_nothing():
+    matrix = np.diag([1.0, 0.0, 2.0])
+    after, record = _one_step(matrix, "zero_rows", rows=[[1, 2]])
+    assert after is matrix and not record["changed"]
+
+
+@pytest.mark.parametrize("remedy, parameters", [
+    ("zero_rows", {"rows": [[2, 4]]}), ("zero_rows", {"rows": [[-1, 1]]}),
+    ("zero_rows", {"rows": [[1, 1]]}), ("zero_rows", {}),
+    ("zero_regions", {"regions": [{"rows": [[0, 1]], "cols": [[0, 9]]}]}),
+    ("bounded_log", {"floor": 0.0}),
+    ("restore_sum_rule", {"probabilities": [0.5, 0.5]}),
+])
+def test_an_entry_repair_refuses_what_does_not_fit_the_block(remedy, parameters):
+    with pytest.raises(ValueError):
+        _one_step(np.eye(3), remedy, **parameters)
+
+
+def test_the_findings_offer_only_what_a_plan_can_run():
+    beyond = np.array([[1.0, 2.0], [2.0, 1.0]])
+    crooked = np.eye(3) + 1e-9 * np.triu(np.ones((3, 3)), 1)
+    holed = np.array([[1.0, np.nan], [np.nan, 1.0]])
+    report = inspect_blocks([beyond, crooked, holed, np.ones((3, 3)), np.diag([1.0, 0.0])])
+    offered = {r.name for f in report.findings() for r in f.remedies}
+    assert offered <= set(APPLIABLE_REMEDIES) | {"preserve"}
+    notes = report.recommended_plan().notes
+    for check in ("correlation_bound", "symmetry", "finiteness"):
+        assert any(check in note for note in notes), check

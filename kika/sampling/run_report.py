@@ -525,7 +525,7 @@ def _checks(ev, options, failed_stage) -> List[Dict[str, str]]:
         remedies = sorted({r["payload"].get("remedy") for r in repairs if r["payload"].get("remedy")})
         status = "warn" if moved > 0.01 else "note"
         out.append((status, title,
-                    f"{_plural(len(repairs), 'block')} repaired before the draw "
+                    f"{_plural(len({r['subject'] for r in repairs}), 'block')} repaired before the draw "
                     f"({', '.join(_REMEDY.get(r, r) for r in remedies)}); the stated variances "
                     f"moved by up to {moved:.1%}."))
     elif head is not None:
@@ -566,7 +566,11 @@ _REMEDY = {"clip": "negative eigenvalues clipped to zero",
            "clip_rescale": "negative eigenvalues clipped, variances restored",
            "higham": "nearest positive semidefinite matrix (Higham)",
            "cap": "correlations capped", "mask_inert": "rows with no variance left out",
-           "rescale_to_family_median": "rescaled to the median of its family"}
+           "rescale_to_family_median": "rescaled to the median of its family",
+           "zero_regions": "covariances set to zero",
+           "zero_rows": "bins left unperturbed",
+           "bounded_log": "covariances with no logarithm set to the lowest value possible",
+           "restore_sum_rule": "changes of the normalisation removed"}
 
 
 def _esc_plain(text) -> str:
@@ -624,7 +628,9 @@ def _findings(ev) -> List[Dict[str, Any]]:
             p = r["payload"]
             items.append(f"{r['subject']}: {_REMEDY.get(p.get('remedy'), p.get('remedy'))}; "
                          f"stated variances moved by up to "
-                         f"{(p.get('stated_diagonal_max_relative_change') or 0.0):.1%}. "
+                         f"{(p.get('stated_diagonal_max_relative_change') or 0.0):.1%}"
+                         + (f" ({_plural(p['n_rows_removed'], 'bin')} no longer perturbed)"
+                            if p.get("n_rows_removed") else "") + ". "
                          f"Why: {p.get('reason', '')}")
         key = "__repairs__"
         order.insert(0, key)
@@ -632,11 +638,14 @@ def _findings(ev) -> List[Dict[str, Any]]:
             "status": "warn" if moved > 0.01 else "note",
             "title": "The covariance was repaired before the draw", "code": "covariance_repaired",
             "messages": [
+                "The plan passed to the run changes the covariance before the draw, so the "
+                "samples follow the changed covariance."
+                if _conditioning_mode(ev) == "explicit" else
                 "A block that is not positive semidefinite cannot be drawn as stated. kika applied "
                 "the smallest repair that makes it drawable, so the samples follow the repaired "
                 "covariance. The repair is saved as conditioning_plan.json: edit it and pass it "
                 "back to change it."],
-            "samples": [], "subjects": [r["subject"] for r in repairs],
+            "samples": [], "subjects": list(dict.fromkeys(r["subject"] for r in repairs)),
             "items": items + attribution}
 
     out = []

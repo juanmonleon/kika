@@ -2542,33 +2542,80 @@ def _readSource(source, log, covarianceSource=None, pendfSource=None):
 #: congruence (``clip_rescale``, ``cap``) maps 1 to D·1 and took it to 2.2e-3;
 #: Higham degraded it ~40x. The masks and rescales drop or move rows, which
 #: breaks the sum on the retained subspace.
-SUM_RULE_SAFE_REMEDIES = ("none", "clip")
+SUM_RULE_SAFE_REMEDIES = ("none", "clip", "restore_sum_rule")
 
 
 def _refuseSumRuleBreakingRepairs(blocks, index, plan) -> None:
-    """Raise if *plan* would repair a spectrum band with anything but ``clip``.
+    """Raise if *plan* would leave a spectrum band without its sum rule.
 
     A band of group probabilities carries ``C·1 ≈ 0`` because the probabilities
     sum to one, and that is what lets a linear draw preserve the spectrum's
     normalisation. A repair that breaks it does not fail: the projection in
     ``pfns_ratio_rule`` absorbs the drift and the run completes, with a
     covariance the file never stated. The automatic plan already chooses
-    ``clip`` for these blocks; this is for a plan a human edited.
+    ``clip`` for these blocks; this is for a plan a human edited. An entry
+    repair is taken if ``restore_sum_rule`` comes after it, and that step is
+    refused on a relative block, which has no such rule.
     """
     _factorBlocks, deltaBlocks = _splitBySemantics(blocks, index)
     absolute = {block_key_text(key) for key, _matrix in deltaBlocks}
-    bad = [step for step in plan.steps
-           if block_key_text(step.key) in absolute
-           and step.remedy not in SUM_RULE_SAFE_REMEDIES]
+    restored = [step for step in plan.steps if step.remedy == "restore_sum_rule"]
+    relative = [step for step in restored if block_key_text(step.key) not in absolute]
+    if relative:
+        raise ValueError(
+            "the conditioning plan restores the sum rule of "
+            + ", ".join(sorted({block_key_text(step.key) for step in relative}))
+            + ", which is not a fission-spectrum (MF35) band and has none")
+    bad = []
+    for key in absolute:
+        steps = plan.steps_for(key)
+        last = max((i for i, step in enumerate(steps)
+                    if step.remedy == "restore_sum_rule"), default=-1)
+        bad += [step for i, step in enumerate(steps)
+                if step.remedy not in SUM_RULE_SAFE_REMEDIES
+                and not (i < last and step.remedy in ("zero_rows", "zero_regions"))]
     if bad:
         raise ValueError(
             "the conditioning plan repairs a fission-spectrum (MF35) band with "
             + ", ".join(sorted({step.remedy for step in bad}))
             + f" on {len(bad)} block(s). An MF35 band carries a sum rule "
             "(C·1 ≈ 0, because the group probabilities sum to one) and only "
-            f"{' or '.join(SUM_RULE_SAFE_REMEDIES)} preserve it; anything else "
+            f"{', '.join(SUM_RULE_SAFE_REMEDIES)} keep it; anything else "
             "draws a covariance the file does not state and the projection "
             "hides it. Use 'clip' for these blocks.")
+
+
+def _sumRuleReference(statedBlocks, index, plan):
+    """The stated blocks, with the entry repairs of *plan* made in the spectrum bands.
+
+    The draw of a band is clamped and judged against its marginals, which a repair
+    of its entries moves on purpose and a projection does not.
+    """
+    from kika.cov.conditioning import _entry_steps_first, apply_plan
+
+    if plan is None:
+        return statedBlocks
+    _factorBlocks, deltaBlocks = _splitBySemantics(list(statedBlocks.items()), index)
+    keys = {block_key_text(key) for key, _matrix in deltaBlocks}
+    steps = tuple(step for step in _entry_steps_first(plan).steps
+                  if block_key_text(step.key) in keys)
+    repaired, _applied = apply_plan(deltaBlocks, dataclasses.replace(plan, steps=steps))
+    return {**statedBlocks, **dict(repaired)}
+
+
+def _pinRemovedRows(samples, index, plan) -> None:
+    """Make the factors of the rows a plan sets to zero exactly 1, in place.
+
+    A zero row comes out of the decomposition with rounding of the other rows in it.
+    """
+    from kika.cov.entry_repairs import rows_of
+
+    factorKeys = {block_key_text(key): key for key in samples
+                  if index[key]["components"][0].mf != 35}
+    for step in (plan.steps if plan is not None else ()):
+        key = factorKeys.get(block_key_text(step.key))
+        if step.remedy == "zero_rows" and key is not None:
+            samples[key][:, rows_of(step.parameters["rows"])] = 1.0
 
 
 def _asPlan(conditioningPlan):
@@ -2730,7 +2777,7 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
 
     Returns ``(blocks, plan, report, applied, mode, attribution)``.
     """
-    from kika.cov.conditioning import apply_plan, inspect_blocks
+    from kika.cov.conditioning import _entry_steps_first, apply_plan, inspect_blocks
     from kika.sampling.joint_blocks import rowFamilies
     from kika.sampling.section_checks import attribute
 
@@ -2789,11 +2836,17 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
         conditioningPlan = report.recommended_plan()
     else:
         conditioningPlan = _asPlan(conditioningPlan)
-        # Masking is the only repair that settles such an entry; a projection
-        # would read it as zero.
-        masks = dataclasses.replace(conditioningPlan, steps=tuple(
-            step for step in conditioningPlan.steps if step.remedy == "mask_inert"))
-        _refuseOutOfLog(apply_plan(blocks, masks)[0], index, stated or {}, labels, log)
+        # A projection would read an entry with no logarithm as zero, so it has
+        # to be settled by the steps ahead of the first one.
+        settled = apply_plan(blocks, _entry_steps_first(conditioningPlan))[0]
+        logKeys = {block_key_text(key) for key in stated or {}}
+        linear = {block_key_text(step.key) for step in conditioningPlan.steps
+                  if step.remedy == "bounded_log"} - logKeys
+        if linear:
+            raise ValueError("the conditioning plan bounds the logarithm of "
+                             + ", ".join(sorted(linear))
+                             + ", which is not drawn in log space")
+        _refuseOutOfLog(settled, index, stated or {}, labels, log)
 
     _refuseSumRuleBreakingRepairs(blocks, index, conditioningPlan)
 
@@ -2808,6 +2861,7 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
                   subject=labels.get(record["block"], record["block"]),
                   block=record["block"], remedy=record["remedy"],
                   changed=record["changed"], reason=record["reason"],
+                  n_rows_removed=record["n_rows_removed"],
                   stated_diagonal_max_relative_change=record.get(
                       "stated_diagonal_max_relative_change"))
     return blocks, conditioningPlan, report, tuple(applied), mode, attribution
@@ -3477,7 +3531,10 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         written. A :class:`~kika.cov.conditioning.ConditioningPlan`, a dict of one
         (:meth:`~kika.cov.conditioning.ConditioningPlan.to_dict`) or the path of
         its JSON, such as the ``conditioning_plan.json`` of an earlier run: apply
-        exactly that. The mode taken is on ``RunResult.conditioningMode``.
+        exactly that. A log-space block with a relative covariance of -1 or below is
+        drawn only if the plan settles it (``bounded_log``, ``zero_rows``,
+        ``zero_regions`` or ``mask_inert``) ahead of any projection.
+        The mode taken is on ``RunResult.conditioningMode``.
         Anything else raises ``TypeError``, after the covariance blocks are
         assembled.
     mat
@@ -4000,7 +4057,9 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
             blocks, index, nSamples, seed=seed, space=space,
             decompositionMethod=decompositionMethod,
             samplingMethod=samplingMethod, psdMethod=psdMethod, nullTol=nullTol,
-            logger=None, statedBlocks=statedBlocks, inDrawSpace=True)
+            logger=None, statedBlocks=_sumRuleReference(statedBlocks, index, plan),
+            inDrawSpace=True)
+        _pinRemovedRows(samples, index, plan)
         _refuseNonPositiveFactors(samples, index)
     for key, diag in drawDiagnostics.items():
         log.event("drawn", f"rank {diag['rank']} of {diag['n']}, "

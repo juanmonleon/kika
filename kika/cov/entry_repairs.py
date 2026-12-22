@@ -52,6 +52,13 @@ def rows_of(ranges: Sequence[Sequence[int]]) -> np.ndarray:
     return np.concatenate([np.arange(int(a), int(b)) for a, b in ranges])
 
 
+def _rows_within(ranges: Sequence[Sequence[int]], order: int) -> np.ndarray:
+    for a, b in ranges:
+        if not 0 <= a < b <= order:
+            raise ValueError(f"rows [{a}, {b}) are not in a block of {order} rows")
+    return rows_of(ranges)
+
+
 def zero_regions(matrix: np.ndarray, regions: Sequence[Mapping[str, Any]]
                  ) -> Tuple[np.ndarray, Dict[str, Any]]:
     """Set the blocks named by *regions*, and their transposes, to zero.
@@ -67,10 +74,16 @@ def zero_regions(matrix: np.ndarray, regions: Sequence[Mapping[str, Any]]
     -------
     tuple of (np.ndarray, dict)
         The new matrix, and ``n_zeroed``, the entries that were not zero before.
+
+    Raises
+    ------
+    ValueError
+        If a range is empty or reaches outside the matrix.
     """
     out = np.array(matrix, dtype=float)
     for region in regions:
-        rows, cols = rows_of(region["rows"]), rows_of(region["cols"])
+        rows = _rows_within(region["rows"], len(out))
+        cols = _rows_within(region["cols"], len(out))
         out[np.ix_(rows, cols)] = 0.0
         out[np.ix_(cols, rows)] = 0.0
     return out, {"n_zeroed": int(np.count_nonzero(matrix) - np.count_nonzero(out))}
@@ -91,9 +104,14 @@ def zero_rows(matrix: np.ndarray, rows: Sequence[Sequence[int]]
     -------
     tuple of (np.ndarray, dict)
         The new matrix, and ``n_rows``.
+
+    Raises
+    ------
+    ValueError
+        If a range is empty or reaches outside the matrix.
     """
-    index = rows_of(rows)
     out = np.array(matrix, dtype=float)
+    index = _rows_within(rows, len(out))
     out[index, :] = 0.0
     out[:, index] = 0.0
     return out, {"n_rows": int(index.size)}
