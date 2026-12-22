@@ -26,9 +26,12 @@ def test_displacement_energy_is_heatrs_table():
 
 
 def test_lindhard_has_a_hard_step_and_no_damage_without_charge():
-    E = np.array([10.0, 39.9, 40.0, 1e5])
+    # The step is where the damage energy reaches 40 eV, as in the NRT count.
+    E = np.array([10.0, 40.0, 45.4, 45.5, 1e5])
     d = H.lindhard(E, 26, 55.85, 26, 55.85, 40.0)
-    assert d[0] == 0 and d[1] == 0 and d[2] > 0 and 0 < d[3] < 1e5
+    assert np.all(d[:3] == 0) and d[3] >= 40.0 and 0 < d[4] < 1e5
+    np.testing.assert_array_equal(d > 0, H.DisplacementModel("nrt", 40.0).count(
+        H.lindhard(E, 26, 55.85, 26, 55.85, 0.0)) > 0)
     assert np.all(H.lindhard(E, 0, 1.0, 26, 55.85, 40.0) == 0)
     # Robinson's formula by hand at 100 keV, Fe in Fe.
     z, a = 26.0, 55.85
@@ -403,8 +406,9 @@ def test_two_body_damage_splits_displacement_threshold_and_controls_interpolatio
     # An identity partition above ed gives an exact truncated uniform-recoil
     # integral. This checks threshold clipping without copying quadrature.
     monkeypatch.setattr(H,"lindhard",lambda recoil,*args:np.where(recoil>=ed,recoil,0.)); monkeypatch.setattr(H, "_heating_native", None)  # the NumPy reference uses the stub
+    monkeypatch.setattr(H,"_thresholdOf",lambda target,*args:target)
     form=m.AngularTwoBody(angular=m.Isotropic2d(),productFrame=m.Frame.centerOfMass)
-    activation=25*(A+1)**2/(4*A)
+    activation=ed*(A+1)**2/(4*A)
     E=np.unique(np.r_[activation*np.array([.999999,1.,1.000001,1.4]),np.geomspace(activation,1e8,17)])
     maximum=4*A/(A+1)**2*E
     expected=np.where((E>=activation)&(maximum>=ed),(maximum**2-ed**2)/(2*maximum),0.)

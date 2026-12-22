@@ -81,16 +81,17 @@ def _case(rng, hist, lab, Zr):
     A = float(rng.choice([1.0, 15.86, 55.4, 235.0]))
     Z = 26 if A > 2 else 1
     ed = H.displacementEnergy(Z)
+    edge = H._thresholdOf(ed, float(Zr), 4.0 if Zr == 2 else A, float(Z), A) if Zr else ed
     denominator = 1.0 if lab or Zr != Z else A
     incident = 0.0 if lab else E
-    extra = [(np.sqrt(incident) - np.sqrt(denominator * ed)) ** 2, (np.sqrt(incident) + np.sqrt(denominator * ed)) ** 2]
+    extra = [(np.sqrt(incident) - np.sqrt(denominator * edge)) ** 2, (np.sqrt(incident) + np.sqrt(denominator * edge)) ** 2]
     cuts = np.unique(np.r_[mapped, extra, rng.uniform(mapped[0], mapped[-1], int(rng.integers(0, 300)))])
     cuts = cuts[(cuts >= mapped[0]) & (cuts <= mapped[-1])]
     order = int(rng.choice([8, 16, 32, 64]))
     g, w = np.polynomial.legendre.leggauss(order)
     mu, wm = np.polynomial.legendre.leggauss(2 * order)
     partition = (Zr, 4.0 if Zr == 2 else A, Z, A)
-    return (cuts[:257], g, w, mu, wm, x, p, low, width, oldwidth, incident, denominator, ed, partition, hist, lab)
+    return (cuts[:257], g, w, mu, wm, x, p, low, width, oldwidth, incident, denominator, edge, ed, partition, hist, lab)
 
 
 @pytest.mark.parametrize("hist", [False, True])
@@ -129,10 +130,11 @@ def test_native_two_body_chunk_equals_numpy(hist):
         c = E * A / (A + 1) ** 2
         r = rng.uniform(0.2, 1.0)
         offset, slope = c * (1 + r * r), 2 * c * r
-        last = min(1.0, (offset - ed) / slope)
+        edge = H._thresholdOf(ed, Z, A, Z, A)
+        last = min(1.0, (offset - edge) / slope)
         if last <= -1:
             continue
-        mcuts = (offset - ed * 10.0 ** np.arange(13)) / slope
+        mcuts = (offset - edge * 10.0 ** np.arange(13)) / slope
         cuts = np.unique(np.r_[-1.0, x[(x > -1) & (x < last)], mcuts[(mcuts > -1) & (mcuts < last)], last])
         u, w = np.polynomial.legendre.leggauss(int(rng.choice([8, 16, 32, 64])))
         args = (cuts, u, w, x, p, offset, slope, (Z, A, Z, A), ed, hist)
@@ -210,10 +212,9 @@ def test_joint_emission_chunk_is_numpy(lab, Zr):
         args = list(_case(rng, False, lab, Zr))
         if len(args[0]) < 2:
             continue
-        partition = args[13]
-        ed = args[12]
-        thresholds = [ed] + ([H._thresholdOf(float(m.ed), *map(float, partition)) for m in models] if Zr else [])
-        joint = (args[:12] + [thresholds, ed, partition, args[14], args[15], models])
+        edge, ed, partition, hist, inLab = args[12:]
+        thresholds = [edge] + ([H._thresholdOf(float(m.ed), *map(float, partition)) for m in models] if Zr else [])
+        joint = (args[:12] + [thresholds, ed, partition, hist, inLab, models])
         _agree(H._emissionChunkJoint(*joint), H._emissionChunkJointNumpy(*joint[:12],
                (thresholds + [thresholds[-1]] * 3)[:3], *joint[13:]))
 

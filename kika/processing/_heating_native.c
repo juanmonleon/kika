@@ -115,7 +115,7 @@ static inline double lindhard1(double E, double el, double fl, double ed)
     out *= fl;
     out += 1.0;
     out = E / out;
-    return (E >= ed) ? out : 0.;
+    return (out >= ed) ? out : 0.;
 }
 
 /* The active displacement model (kika.processing.heating.DisplacementModel):
@@ -138,7 +138,7 @@ static inline double displacements1(double T, const displacement_model *m)
     return (T < m->Ed) ? 0. : ((T < m->high) ? 1. : n);
 }
 
-/* lindhard1, or the displacements of its damage energy (no threshold on E then). */
+/* lindhard1, or the displacements of its damage energy. */
 static inline double damage1(double E, double el, double fl, double ed, const displacement_model *m)
 {
     if (m->mode == 0) return lindhard1(E, el, fl, ed);
@@ -375,8 +375,8 @@ static PyObject *twobody_chunk(PyObject *self, PyObject *args)
 }
 
 
-/* The joint damage of one recoil: MT444's damage energy (lindhard1, with its ed
- * cut on the recoil energy) and the displacements of up to two models, from one
+/* The joint damage of one recoil: MT444's damage energy (lindhard1, zero
+ * below ed) and the displacements of up to two models, from one
  * evaluation of the Lindhard partition. out[0] is bit for bit lindhard1. */
 static inline void damage3(double E, double el, double fl, double ed, const displacement_model *m1,
                            const displacement_model *m2, double out[3])
@@ -392,7 +392,7 @@ static inline void damage3(double E, double el, double fl, double ed, const disp
     T *= fl;
     T += 1.0;
     T = E / T;
-    out[0] = (E >= ed) ? T : 0.;
+    out[0] = (T >= ed) ? T : 0.;
     out[1] = m1->mode ? displacements1(T, m1) : 0.;
     out[2] = m2->mode ? displacements1(T, m2) : 0.;
 }

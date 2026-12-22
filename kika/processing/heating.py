@@ -81,9 +81,6 @@ NEUTRON_REST_ENERGY = 1.00866491595 * 931.49410242e6
 PARTICLE_MASS_RATIO = {particle: mass / 1.00866491595 for particle, mass in (
     ("p", 1.007276466621), ("d", 2.013553212745), ("t", 3.01550071621),
     ("h", 3.014932247175), ("a", 4.001506179127))}
-#: Below this incident energy the elastic recoil cannot pass 25 eV and HEATR
-#: writes no elastic damage (``disbar``, ``enx = 25·(A+1)²/(4A)``; 25 eV fixed).
-ELASTIC_DAMAGE_THRESHOLD = 25.0
 FISSION_MTS = (18, 19, 20, 21, 38)
 
 HEATR_APPROXIMATIONS = (
@@ -135,8 +132,7 @@ class DisplacementModel:
     above, with ``xi = 1`` for NRT (``b = 0, c = 1``) and, for arc-dpa,
     ``xi = (1 - c)/(2 ed/0.8)^b T_d^b + c`` (K. Nordlund et al., Nat. Commun. 9,
     1084 (2018), eqs. 4-5). ``T_d`` is the Lindhard-Robinson damage energy of the
-    recoil; ``ed`` here is the model's threshold on it, not HEATR's threshold on
-    the recoil energy that MT444 keeps.
+    recoil, the threshold is on it, as MT444's is.
 
     Attributes
     ----------
@@ -701,9 +697,8 @@ def lindhard(E, Zr, Ar, Zl, Al, ed):
     Zl, Al
         Atomic number and mass number of the lattice atoms.
     ed
-        Threshold in eV on the recoil energy: a recoil below it gives zero. It does
-        nothing under a displacement model, which applies its own threshold to the
-        damage energy.
+        Threshold displacement energy in eV: a recoil whose damage energy is below it
+        gives zero. It does nothing under a displacement model, which has its own.
 
     Returns
     -------
@@ -724,7 +719,7 @@ def lindhard(E, Zr, Ar, Zl, Al, ed):
         out = E / (1.0 + fl * (3.4008 * sixth + 0.40244 * threeQuarters + ep))
         if model is not None:
             return model.count(out)
-        return np.where(E >= ed, out, 0.0)
+        return np.where(out >= ed, out, 0.0)
     # The same expression in place, in its order of operations: the damage
     # quadratures call this on millions of recoils at a time, and the
     # temporaries cost a fifth of it.
@@ -739,10 +734,8 @@ def lindhard(E, Zr, Ar, Zl, Al, ed):
     out += 1.0
     np.divide(E, out, out=out)
     if model is not None:
-        # Displacements from the damage energy itself: the model's threshold is
-        # on T_d, so HEATR's on the recoil energy does not apply.
         return model.count(out)
-    out[~(E >= ed)] = 0.0
+    out[~(out >= ed)] = 0.0
     return out
 
 
@@ -1361,7 +1354,7 @@ def _jointValues(E, partition, ed, models):
     E = np.asarray(E, dtype=float).reshape(-1)
     T = _damageEnergy(E, *partition)
     out = np.zeros((3,) + E.shape)
-    out[0] = np.where(E >= ed, T, 0.0)
+    out[0] = np.where(T >= ed, T, 0.0)
     for k, m_ in enumerate(list(models)[:2]):
         out[1 + k] = m_.count(T)
     return out.reshape((3,) + shape)
@@ -1387,14 +1380,17 @@ def _relTol(rtol: float) -> float:
 
 
 def _recoilThreshold(ed, Zr, Ar, Zl, Al) -> float:
-    """The recoil energy at which a quadrature splits: HEATR's ``ed`` for MT444; under
-    a displacement model, the recoil energy whose damage energy is the model's
-    ``E_d``, where ``N_d`` steps from 0 to 1 (a cut there is what lets the
-    quadrature converge on the step)."""
+    """The recoil energy whose damage energy is ``ed`` (the active model's own under one),
+    where the integrand steps and a quadrature has to split."""
     model = _DISPLACEMENTS.get()
-    if model is None or Zr == 0:
+    if Zr == 0:
         return ed
-    return _thresholdOf(float(model.ed), float(Zr), float(Ar), float(Zl), float(Al))
+    return _thresholdOf(float(ed if model is None else model.ed), float(Zr), float(Ar), float(Zl), float(Al))
+
+
+def _decades(edge) -> np.ndarray:
+    """Recoil energies a decade apart from ``edge`` (from 1 eV without a threshold)."""
+    return (edge if edge > 0 else 1.0) * 10. ** np.arange(13)
 
 
 from functools import lru_cache as _lru_cache
@@ -1655,7 +1651,6 @@ def _twoBodyDamage(form,grid,A,Q,Z,ed,elastic):
  orders to .001 eV + 1e-8 relative agreement, then refine incident-energy
  interpolation at three interior probes to .01 eV + 1e-5 relative error.
  These are sampled convergence criteria, with explicit resource limits.
- The historical fixed 25 eV elastic activation convention is retained.
  """
  from functools import lru_cache
  grid=np.asarray(grid,dtype=float)
@@ -1667,7 +1662,7 @@ def _twoBodyDamage(form,grid,A,Q,Z,ed,elastic):
   values=_twoBodyDamageJoint(form,grid,A,Q,Z,ed,elastic,models)
   _jointKeep(key,models,values)
   return values[:,0]
- kink=_recoilKink(Z,A,Z,A);ed=_recoilThreshold(ed,Z,A,Z,A);scale=_damageScale();rt8=_relTol(1e-8);rt5=_relTol(1e-5)
+ kink=_recoilKink(Z,A,Z,A);edge=_recoilThreshold(ed,Z,A,Z,A);scale=_damageScale();rt8=_relTol(1e-8);rt5=_relTol(1e-5)
  angular=getattr(form,'angular',None);isotropic=angular is None or type(angular).__name__=='Isotropic2d'
  if isotropic:energies=np.array([grid[0]]);tables=None;flat=False
  else:energies,tables,flat=_tables(angular)
@@ -1678,18 +1673,18 @@ def _twoBodyDamage(form,grid,A,Q,Z,ed,elastic):
   norm=float(np.sum(np.diff(x)*(p[:-1] if hist else (p[:-1]+p[1:])/2)))
   if not norm>0:raise ValueError('angular damage requires a positive density mass')
   data.append((x,p,hist,norm))
- cutoff=25*(A+1)**2/(4*A) if elastic else 0.
+ cutoff=edge*(A+1)**2/(4*A) if elastic else 0.
  threshold=(A+1)/A*max(-Q,0.)
  @lru_cache(maxsize=30000)
  def at(E):
   if E<cutoff or E<threshold:return 0.
   r=np.sqrt(max(0.,1-threshold/max(E,1e-300)));c=E*A/(A+1)**2;offset=c*(1+r*r);slope=2*c*r
   if slope==0:return float(lindhard(offset,Z,A,Z,A,ed))
-  last=min(1.,(offset-ed)/slope)
+  last=min(1.,(offset-edge)/slope)
   if last<=-1:return 0.
   j=int(np.clip(np.searchsorted(energies,E,side='right')-1,0,len(energies)-1));k=min(j+1,len(energies)-1)
   f=float(np.clip((E-energies[j])/(energies[k]-energies[j]),0,1)) if k!=j and not flat else 0.
-  rcuts=np.r_[max(ed,1e-12)*10.**np.arange(13),kink];mcuts=(offset-rcuts)/slope;mcuts=mcuts[(mcuts>-1)&(mcuts<last)]
+  rcuts=np.r_[_decades(edge),kink];mcuts=(offset-rcuts)/slope;mcuts=mcuts[(mcuts>-1)&(mcuts<last)]
   value=0.
   for idx,weight in ((j,1-f),(k,f)):
    if weight==0:continue
@@ -1706,12 +1701,12 @@ def _twoBodyDamage(form,grid,A,Q,Z,ed,elastic):
    value+=weight*integral
   return value
  at=_twoBodyBatch(at,data if not isotropic else [(np.array([-1.,1.]),np.array([.5,.5]),False,1.)],energies,flat,A,
-                  cutoff,threshold,ed,np.r_[max(ed,1e-12)*10.**np.arange(13),kink],(Z,A,Z,A),ed,[scale],[rt8])
+                  cutoff,threshold,edge,np.r_[_decades(edge),kink],(Z,A,Z,A),ed,[scale],[rt8])
  lo,hi=float(grid.min()),float(grid.max())
  if hi==lo:return np.full(len(grid),at(lo))
  nodes=np.unique(np.r_[lo,hi,energies[(energies>lo)&(energies<hi)],_geometric(lo,hi,step=2.),cutoff,threshold]);nodes=nodes[(nodes>=lo)&(nodes<=hi)]
- for edge in (cutoff,threshold):
-  if lo<edge<=hi:nodes=np.unique(np.r_[nodes,np.nextafter(edge,-np.inf)])
+ for start in (cutoff,threshold):
+  if lo<start<=hi:nodes=np.unique(np.r_[nodes,np.nextafter(start,-np.inf)])
  values=_evaluateAll(at,nodes)
  for _ in range(30):
   additions={}
@@ -1740,7 +1735,7 @@ def _twoBodyDamageJoint(form,grid,A,Q,Z,ed,elastic,models):
  """
  from functools import lru_cache
  partition=(Z,A,Z,A)
- thresholds=[ed]+[_thresholdOf(float(m_.ed),*map(float,partition)) for m_ in models]
+ thresholds=[_thresholdOf(float(ed),*map(float,partition))]+[_thresholdOf(float(m_.ed),*map(float,partition)) for m_ in models]
  kinks=[_thresholdOf(2.*float(m_.ed)/0.8,*map(float,partition)) for m_ in models]
  edLow=min(thresholds)
  scales=np.array([1.]+[0.8/(2.*m_.ed) for m_ in models]+[1.]*(2-len(models)))
@@ -1755,7 +1750,7 @@ def _twoBodyDamageJoint(form,grid,A,Q,Z,ed,elastic,models):
   norm=float(np.sum(np.diff(x)*(p[:-1] if hist else (p[:-1]+p[1:])/2)))
   if not norm>0:raise ValueError('angular damage requires a positive density mass')
   data.append((x,p,hist,norm))
- cutoff=25*(A+1)**2/(4*A) if elastic else 0.
+ cutoff=edLow*(A+1)**2/(4*A) if elastic else 0.
  threshold=(A+1)/A*max(-Q,0.)
  zero=np.zeros(3)
  @lru_cache(maxsize=30000)
@@ -1767,7 +1762,7 @@ def _twoBodyDamageJoint(form,grid,A,Q,Z,ed,elastic,models):
   if last<=-1:return zero
   j=int(np.clip(np.searchsorted(energies,E,side='right')-1,0,len(energies)-1));k=min(j+1,len(energies)-1)
   f=float(np.clip((E-energies[j])/(energies[k]-energies[j]),0,1)) if k!=j and not flat else 0.
-  rcuts=np.r_[max(edLow,1e-12)*10.**np.arange(13),thresholds,kinks];mcuts=(offset-rcuts)/slope;mcuts=mcuts[(mcuts>-1)&(mcuts<last)]
+  rcuts=np.r_[_decades(edLow),thresholds,kinks];mcuts=(offset-rcuts)/slope;mcuts=mcuts[(mcuts>-1)&(mcuts<last)]
   value=np.zeros(3)
   for idx,weight in ((j,1-f),(k,f)):
    if weight==0:continue
@@ -1784,13 +1779,13 @@ def _twoBodyDamageJoint(form,grid,A,Q,Z,ed,elastic,models):
    value=value+weight*integral
   return value
  at=_twoBodyBatch(at,data if not isotropic else [(np.array([-1.,1.]),np.array([.5,.5]),False,1.)],energies,flat,A,
-                  cutoff,threshold,edLow,np.r_[max(edLow,1e-12)*10.**np.arange(13),thresholds,kinks],partition,ed,
+                  cutoff,threshold,edLow,np.r_[_decades(edLow),thresholds,kinks],partition,ed,
                   scales,rel8,models)
  lo,hi=float(grid.min()),float(grid.max())
  if hi==lo:return np.tile(at(lo),(len(grid),1))
  nodes=np.unique(np.r_[lo,hi,energies[(energies>lo)&(energies<hi)],_geometric(lo,hi,step=2.),cutoff,threshold]);nodes=nodes[(nodes>=lo)&(nodes<=hi)]
- for edge in (cutoff,threshold):
-  if lo<edge<=hi:nodes=np.unique(np.r_[nodes,np.nextafter(edge,-np.inf)])
+ for start in (cutoff,threshold):
+  if lo<start<=hi:nodes=np.unique(np.r_[nodes,np.nextafter(start,-np.inf)])
  values=np.array(_evaluateAllRows(at,nodes))
  for _ in range(30):
   additions={}
@@ -1840,25 +1835,25 @@ def _emissionDamage(form, grid, A, Z, ed):
     return _tabulatedEmissionDamage(spectrum, grid, A, Z, ed)
 
 
-def _emissionChunk(cuts,g,w,mu,wm,x,p,low,width,oldwidth,incident,denominator,ed,partition,hist,lab):
+def _emissionChunk(cuts,g,w,mu,wm,x,p,low,width,oldwidth,incident,denominator,edge,ed,partition,hist,lab):
     """One chunk of :func:`_tabulatedEmissionDamage`'s quadrature: the panels between
     ``cuts`` (outgoing energies; Gauss nodes ``g``/``w`` in sqrt(E')) and, unless
     ``lab``, the recoil angle (nodes ``mu``/``wm``), each recoil through
-    :func:`lindhard` with ``partition = (Zr, Ar, Zl, Al)``. The native kernel does
+    :func:`lindhard` with ``partition = (Zr, Ar, Zl, Al)``; ``edge`` is the recoil energy of ``ed``. The native kernel does
     it operation for operation; :func:`_emissionChunkNumpy` is the definition."""
     if _heating_native is None:
-        return _emissionChunkNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,incident,denominator,ed,partition,hist,lab)
+        return _emissionChunkNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,incident,denominator,edge,ed,partition,hist,lab)
     noRecoil=partition[0]==0
     el,fl=(1.,1.) if noRecoil else (float(c) for c in _lindhardConstants(*partition))
     # The kernel reads C-contiguous doubles; a model table's xs can be a strided
     # view (every ENDF-decoded MF6 recoil spectrum: Fe-56 B-VIII.1 refused).
     cuts,g,w,mu,wm,x,p=(np.ascontiguousarray(a,dtype=float) for a in (cuts,g,w,mu,wm,x,p))
     return _heating_native.emission_chunk(cuts,g,w,mu,wm,x,p,float(low),float(width),float(oldwidth),
-        float(incident),float(denominator),float(denominator*ed),el,fl,float(ed),bool(hist),bool(lab),noRecoil,
+        float(incident),float(denominator),float(denominator*edge),el,fl,float(ed),bool(hist),bool(lab),noRecoil,
         *_nativeModel())
 
 
-def _emissionChunkNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,incident,denominator,ed,partition,hist,lab):
+def _emissionChunkNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,incident,denominator,edge,ed,partition,hist,lab):
     aa=np.sqrt(cuts[:-1]);bb=np.sqrt(cuts[1:]);half=(bb-aa)/2
     v=(aa[:,None]+bb[:,None])/2+half[:,None]*g;ep=v*v
     source=x[0]+(ep-low)*oldwidth/width
@@ -1869,7 +1864,7 @@ def _emissionChunkNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,incident,denominat
         # In the laboratory frame the particle energy is angle independent.
         angular=lindhard(ep,*partition,ed)
     else:
-        root=np.sqrt(incident*ep);last=np.clip(np.divide(incident+ep-denominator*ed,2*root,out=np.ones_like(ep),where=root>0),-1.,1.)
+        root=np.sqrt(incident*ep);last=np.clip(np.divide(incident+ep-denominator*edge,2*root,out=np.ones_like(ep),where=root>0),-1.,1.)
         angle=(last[...,None]-1)/2+(last[...,None]+1)/2*mu
         recoil=np.maximum(0.,(incident+ep[...,None]-2*root[...,None]*angle)/denominator)
         angular=np.sum(wm*lindhard(recoil,*partition,ed),axis=-1)*(last+1)/4
@@ -1901,7 +1896,7 @@ def _tabulatedEmissionDamage(spectrum,grid,A,Z,ed,*,particle=None):
     # a neutron emission instead uses the target recoil divided by A.
     if particle is None:recoilZ,recoilA,denominator,incidentFactor=Z,A,A,1.
     else:recoilZ,recoilA,incidentFactor=particle;denominator=1.
-    kink=_recoilKink(recoilZ,recoilA,Z,A);ed=_recoilThreshold(ed,recoilZ,recoilA,Z,A);scale=_damageScale()
+    kink=_recoilKink(recoilZ,recoilA,Z,A);edge=_recoilThreshold(ed,recoilZ,recoilA,Z,A);scale=_damageScale()
     rt5,rt4=_relTol(1e-5),_relTol(1e-4)
     energies,tables,flat=_tables(spectrum)
     if any(getattr(t,'numberOfDiscrete',0) for t in tables):
@@ -1930,17 +1925,17 @@ def _tabulatedEmissionDamage(spectrum,grid,A,Z,ed,*,particle=None):
                 mapped=low+(x-x[0])*width/oldwidth
                 incident=incidentFactor*E
                 cuts=np.unique(np.r_[mapped,[(np.sqrt(incident)+sign*np.sqrt(denominator*r))**2
-                                             for r in [ed,*kink] for sign in (-1.,1.)]])
+                                             for r in [edge,*kink] for sign in (-1.,1.)]])
                 cuts=cuts[(cuts>=mapped[0])&(cuts<=mapped[-1])]
                 for start in range(0,len(cuts)-1,256):
                     stop=min(start+256,len(cuts)-1)
-                    value+=weight*_emissionChunk(cuts[start:stop+1],g,w,mu,wm,x,p,low,width,oldwidth,incident,denominator,ed,
+                    value+=weight*_emissionChunk(cuts[start:stop+1],g,w,mu,wm,x,p,low,width,oldwidth,incident,denominator,edge,ed,
                                                  (recoilZ,recoilA,Z,A),bool(hist),lab)
             if previous is not None and abs(value-previous)<=.01*scale+rt5*abs(value):return value
             previous=value
         raise ValueError('tabulated recoil damage quadrature did not converge')
-    at=_emissionBatch(at,prepared,energies,flat,incidentFactor,denominator,[ed,*kink],(recoilZ,recoilA,Z,A),ed,
-                      [denominator*ed],lab,[scale],[rt5])
+    at=_emissionBatch(at,prepared,energies,flat,incidentFactor,denominator,[edge,*kink],(recoilZ,recoilA,Z,A),ed,
+                      [denominator*edge],lab,[scale],[rt5])
     lo=float(grid.min());hi=float(grid.max())
     if lo==hi:return np.full(len(grid),at(lo))
     nodes=np.unique(np.r_[lo,hi,energies[(energies>lo)&(energies<hi)],_geometric(lo,hi,step=4.)]);nodes=nodes[(nodes>=lo)&(nodes<=hi)]
@@ -1973,7 +1968,7 @@ def _tabulatedEmissionDamageJoint(spectrum,grid,A,Z,ed,particle,models):
     if recoilZ==0:
         thresholds=[ed];kinks=[]
     else:
-        thresholds=[ed]+[_thresholdOf(float(m_.ed),*map(float,partition)) for m_ in models]
+        thresholds=[_thresholdOf(float(ed),*map(float,partition))]+[_thresholdOf(float(m_.ed),*map(float,partition)) for m_ in models]
         kinks=[_thresholdOf(2.*float(m_.ed)/0.8,*map(float,partition)) for m_ in models]
     edLow=min(thresholds)
     scales=np.array([1.]+[0.8/(2.*m_.ed) for m_ in models]+[1.]*(2-len(models)))
@@ -2057,7 +2052,7 @@ def _analyticEmissionDamage(spectrum, grid, A, Z, ed):
         _jointKeep(key, models, values)
         return values[:, 0]
     gauss = {n: np.polynomial.legendre.leggauss(n) for n in (16, 32, 64, 128)}
-    kink = _recoilKink(Z, A, Z, A); ed = _recoilThreshold(ed, Z, A, Z, A); scale = _damageScale()
+    kink = _recoilKink(Z, A, Z, A); edge = _recoilThreshold(ed, Z, A, Z, A); scale = _damageScale()
     rt7, rt5 = _relTol(1e-7), _relTol(1e-5)
     @lru_cache(maxsize=30000)
     def at(E):
@@ -2070,7 +2065,7 @@ def _analyticEmissionDamage(spectrum, grid, A, Z, ed):
         vmax = np.sqrt(top / theta)
         cuts = np.unique(np.r_[0., vmax, 1., 2., 4., 8.,
             [abs(np.sqrt(E) + sign * np.sqrt(A * r)) / np.sqrt(theta)
-             for r in [ed, *kink] for sign in (-1., 1.)]])
+             for r in [edge, *kink] for sign in (-1., 1.)]])
         cuts = cuts[(cuts >= 0) & (cuts <= vmax)]
         previous = None
         for order in (16, 32, 64, 128):
@@ -2080,7 +2075,7 @@ def _analyticEmissionDamage(spectrum, grid, A, Z, ed):
             w = (half[:, None] * weights).ravel()
             ep = theta * v * v
             root = np.sqrt(E * ep)
-            last = np.clip((E + ep - A * ed) / np.maximum(2 * root, 1e-300), -1., 1.)
+            last = np.clip((E + ep - A * edge) / np.maximum(2 * root, 1e-300), -1., 1.)
             mu = (last[:, None] - 1) / 2 + (last[:, None] + 1) / 2 * nodes
             recoil = np.maximum(0., (E + ep[:, None] - 2 * root[:, None] * mu) / A)
             angular = np.sum(weights * lindhard(recoil, Z, A, Z, A, ed), axis=1) * (last + 1) / 4
@@ -2128,7 +2123,7 @@ def _analyticEmissionDamageJoint(spectrum, grid, A, Z, ed, models):
     """:func:`_analyticEmissionDamage` for MT444 and the models at once, ``(len(grid), 3)``."""
     from functools import lru_cache
     partition = (Z, A, Z, A)
-    thresholds = [ed] + [_thresholdOf(float(m_.ed), *map(float, partition)) for m_ in models]
+    thresholds = [_thresholdOf(float(ed_), *map(float, partition)) for ed_ in (ed, *(m_.ed for m_ in models))]
     kinks = [_thresholdOf(2. * float(m_.ed) / 0.8, *map(float, partition)) for m_ in models]
     edLow = min(thresholds)
     scales = np.array([1.] + [0.8 / (2. * m_.ed) for m_ in models] + [1.] * (2 - len(models)))

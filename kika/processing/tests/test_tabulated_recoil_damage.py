@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 from scipy.integrate import quad
+from scipy.optimize import brentq
 from kika.nuclear_data import model as m
 from kika.processing import heating as H
 
@@ -34,11 +35,12 @@ def test_tabulated_recoil_splits_displacement_threshold_against_scalar_quad():
         factor=.0795241068*Z**(2/3)*Z**.5*(2*A)**1.5/((2*Z**(2/3))**.75*A**2)
         z=r/scale
         return r/(1+factor*(3.4008*z**(1/6)+.40244*z**.75+z))
+    edge=brentq(lambda r:partition(r)-ed,ed,50*ed,xtol=1e-12)
     def integrand(ep):
-        root=(E*ep)**.5;last=min(1.,(E+ep-A*ed)/(2*root)) if root else 1.
+        root=(E*ep)**.5;last=min(1.,(E+ep-A*edge)/(2*root)) if root else 1.
         if last<=-1:return 0.
         return quad(lambda u:partition((E+ep-2*root*u)/A),-1,last,epsabs=1e-7)[0]/2/1e5
-    cuts=sorted({0.,1e5,*[v for v in (((E**.5-(A*ed)**.5)**2),((E**.5+(A*ed)**.5)**2)) if 0<v<1e5]})
+    cuts=sorted({0.,1e5,*[v for v in (((E**.5-(A*edge)**.5)**2),((E**.5+(A*edge)**.5)**2)) if 0<v<1e5]})
     expected=sum(quad(integrand,a,b,epsabs=1e-6)[0] for a,b in zip(cuts[:-1],cuts[1:]))
     actual=H._emissionDamage(m.Uncorrelated(energy=law),np.array([E]),A,Z,ed)[0]
     assert actual==pytest.approx(expected,abs=.02,rel=2e-5)
@@ -79,7 +81,7 @@ def test_charged_lab_damage_splits_threshold_against_independent_scalar_integral
         factor=.0795241068*z**(2/3)*np.sqrt(Z)*(a+A)**1.5/((z**(2/3)+Z**(2/3))**.75*a**1.5*np.sqrt(A))
         v=r/scale
         return r/(1+factor*(3.4008*v**(1/6)+.40244*v**.75+v))
-    expected=quad(partition,ed,top,epsabs=1e-6)[0]/top
+    expected=quad(partition,brentq(lambda r:partition(r)-ed,ed,50*ed,xtol=1e-12),top,epsabs=1e-6)[0]/top
     form=m.Uncorrelated(energy=law,productFrame=m.Frame.lab)
     actual=H._particleDamage(form,np.array([1e6,3e6]),H._Kinematics(A=A,Q=0.,awp=a),z,a,Z,A,ed)
     np.testing.assert_allclose(actual,expected,atol=.02,rtol=2e-5)
