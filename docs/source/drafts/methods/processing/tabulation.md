@@ -118,8 +118,8 @@ $r_\text{tol} = a_\text{tol} = 10^{-3}$.
   $63/64$, since next to a zero the relative error of a chord is largest at the zero. The
   integrals of the lobes are exact, from the antiderivative of the series.
 - **Tabulated.** The stated points are kept. A table under another interpolation law is
-  converted to lin-lin first ({doc}`../algebra/tabulated-functions`, tolerance
-  $10^{-4}$); a histogram stays a histogram.
+  converted to lin-lin first ({doc}`../algebra/tabulated-functions`), within the same
+  $10^{-3}$ of the density; a histogram stays a histogram.
 - **Regions.** A distribution in two regions (ENDF LTT=3: Legendre below, tabulated
   above) is flattened into one list of incident energies. The boundary energy, which both
   regions state, keeps both functions: the region above at the boundary energy, the

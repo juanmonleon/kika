@@ -50,7 +50,7 @@ def legendreDensity(coefficients):
     return lambda mu: legendre_values(scaled, mu)
 
 
-def _linlinXY(function):
+def _linlinXY(function, tol=1e-4):
     """A tabulated function's nodes, refined to lin-lin if it is stated otherwise."""
     m = _m()
     if isinstance(function, m.XYs1d):
@@ -72,7 +72,7 @@ def _linlinXY(function):
     from kika.algebra import interval_laws, to_linlin
 
     x, y, pairs = regions.toEndfRegions()
-    lx, ly = to_linlin(x, y, interval_laws(len(x), pairs), tol=1e-4)
+    lx, ly = to_linlin(x, y, interval_laws(len(x), pairs), tol=tol)
     return lx, ly, False
 
 
@@ -142,7 +142,7 @@ def muTable(function, options: TabulationOptions, outer=None, what="angular"):
     ``options.rtol`` of its density at every cosine (absolutely, below 5e-9 of
     its integral). Where the series is negative the table is zero, from one
     zero of the series to the next. A tabulated function keeps its own points,
-    converted to lin-lin (tolerance 1e-4) if stated under a law other than
+    converted to lin-lin within ``options.rtol`` if stated under a law other than
     lin-lin or histogram.
 
     Parameters
@@ -175,7 +175,7 @@ def muTable(function, options: TabulationOptions, outer=None, what="angular"):
     m = _m()
     if isinstance(function, m.Legendre):
         return _seriesTable(function, options, outer, what)
-    x, y, histogram = _linlinXY(function)
+    x, y, histogram = _linlinXY(function, options.rtol)
     table, _ = pdfTable(x, y, histogram=histogram, options=options, outer=outer, what=what)
     return table, _negativePart(x, y, histogram)
 
