@@ -403,6 +403,20 @@ def test_the_free_gas_moments_are_those_of_the_kernel():
         assert got == pytest.approx(exact, abs=1e-6)
 
 
+@pytest.mark.parametrize("A, T", [(0.99917, 20.0), (15.858, 293.6)])
+def test_the_outgoing_grid_holds_the_second_and_third_moments(A, T):
+    def moments(tol):
+        options = th.ThermalInelasticOptions(iinc=1, tol=tol, capacity=400_000)
+        x, y, _ = th._calcem(th.freeGasInputs(A, T, 10.0), 9.0, options, 64)
+        areas = (y[1:, 0, None] * y[1:, -2:] + y[:-1, 0, None] * y[:-1, -2:]) / 2 * np.diff(x)[:, None]
+        return x, np.vstack([[0, 0], np.cumsum(areas, axis=0)]) / np.trapezoid(y[:, 0], x)
+
+    x, got = moments(1e-3)
+    fine, exact = moments(1e-5)
+    for l in (0, 1):
+        assert got[:, l] == pytest.approx(np.interp(x, fine, exact[:, l]), abs=6e-4)
+
+
 def test_a_table_stores_the_fewest_cosines_that_are_enough(monkeypatch):
     def cosines(A):
         form = th.freeGasTables(A, 293.6, ([1e-6, 1.0], [20.0, 20.0]), emax=0.2, options=th.ThermalInelasticOptions(iinc=1))[1]

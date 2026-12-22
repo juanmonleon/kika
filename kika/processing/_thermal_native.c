@@ -769,6 +769,10 @@ l330:
     }
     test = 2 * tol * fabs(uu) + uumin;
     if (fabs(uu - uum) > test) goto l410;
+    /* Not THERMR's: near mu = 1 cosines within tol leave P3 off by up to 6 tol. */
+    if (!(c->iinc==1 && yt[0]<1e-12*freePeak))
+        for (k = nl; k < nm; k++)
+            if (fabs(yt[k] - terp1(x[i], y[k][i], x[i - 1], y[k][i - 1], xm, 2)) > tol) goto l410;
 l360:
     j = j + 1;
     if (j > 1) xsi = xsi + (x[i] - xlast) * (y[0][i] + ylast) * half;
