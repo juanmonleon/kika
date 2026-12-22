@@ -21,8 +21,7 @@ import numpy as np
 from kika.cov.conditioning import (APPLIABLE_REMEDIES, CORRELATION_ROUNDOFF, ROUNDOFF_RATIO,
                                    PlanStep, _apply_step, _jsonable, block_key_text)
 from kika.cov.decomposition import _robust_eigh, clip_and_rescale, clip_projection
-from kika.cov.entry_repairs import (bounded_log, restore_sum_rule, row_ranges, zero_regions,
-                                    zero_rows)
+from kika.cov.entry_repairs import row_ranges
 from kika.cov.impact import Impact, measure_impact
 from kika.sampling.mean_values import MeanValues
 
@@ -67,18 +66,9 @@ _LESS_BROKEN = 0.5
 _RHO_DEFECT = 1e-3
 _LISTED = 10
 
-_ENTRY_REPAIRS = {
-    "zero_regions": zero_regions, "zero_rows": zero_rows,
-    "bounded_log": bounded_log, "restore_sum_rule": restore_sum_rule,
-}
-
 
 def apply_steps(matrix: np.ndarray, steps: Sequence[PlanStep]) -> np.ndarray:
-    """The matrix after *steps*, in order.
-
-    Takes the remedies of :data:`~kika.cov.conditioning.APPLIABLE_REMEDIES` and the
-    functions of :mod:`kika.cov.entry_repairs`, which
-    :func:`~kika.cov.conditioning.apply_plan` does not run yet.
+    """The matrix after *steps*, in order, as :func:`~kika.cov.conditioning.apply_plan` runs them.
 
     Parameters
     ----------
@@ -93,10 +83,7 @@ def apply_steps(matrix: np.ndarray, steps: Sequence[PlanStep]) -> np.ndarray:
         The corrected matrix; *matrix* itself if there are no steps.
     """
     for step in steps:
-        if step.remedy in _ENTRY_REPAIRS:
-            matrix = _ENTRY_REPAIRS[step.remedy](matrix, **step.parameters)[0]
-        else:
-            matrix = _apply_step(matrix, step, verbose=False, logger=None)[0]
+        matrix = _apply_step(matrix, step, verbose=False, logger=None)[0]
     return matrix
 
 

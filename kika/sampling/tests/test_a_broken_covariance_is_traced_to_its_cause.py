@@ -298,7 +298,7 @@ def test_a_report_survives_its_json(tmp_path):
 
 def test_a_correction_says_whether_a_plan_can_run_it():
     assert Correction("", (PlanStep("b", "clip"),)).appliable
-    assert not Correction("", (PlanStep("b", "zero_rows", {"rows": [[0, 1]]}),)).appliable
+    assert Correction("", (PlanStep("b", "zero_rows", {"rows": [[0, 1]]}),)).appliable
     assert not Correction("leave MT102 out").appliable
 
 

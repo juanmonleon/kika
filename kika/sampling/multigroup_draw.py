@@ -46,6 +46,7 @@ import numpy as np
 from kika.cov.conditioning import (
     ConditioningPlan,
     PlanStep,
+    _entry_steps_first,
     apply_plan,
     block_key_text,
     inert_row_mask,
@@ -318,7 +319,9 @@ def draw_relative_factors(
     # 5 — drop the inert rows.
     inert = inert_row_mask(repaired)
     n_inert = int(inert.sum())
-    refuse_out_of_log_domain(stated[np.ix_(~inert, ~inert)], block_key_text(key))
+    settled = apply_plan([(key, matrix)], _entry_steps_first(plan))[0][0][1]
+    open_entries = np.where(np.isfinite(settled), 0.0, stated)
+    refuse_out_of_log_domain(open_entries[np.ix_(~inert, ~inert)], block_key_text(key))
     if n_inert:
         if n_inert == inert.size:
             raise ValueError(
