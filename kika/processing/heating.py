@@ -11,7 +11,7 @@ is NJOY HEATR's (``heatr.f90``):
   its photons known, MT301 follows the stated capture branch: independent
   MF6 cascade-photon kicks, or for MF12 and an explicit two-body primary
   photon the compound recoil ``E/(A+1)`` plus the stated photon kicks.
-  MF12 primary-line kicks use their fixed binding energy, as gheat does.
+  A primary line kicks with its energy at the incident energy, ``B + A E/(A+1)``.
 - **MT901** is MT301 plus the energy of the photons emitted, ``Σ_γ y_γ Ē_γ`` --
   what OpenMC's files carry (measured on Fe-56: at thermal 901 − 301 is the
   capture photons' 7.489 MeV, where HEATR's ``local = 1`` balance would give
@@ -2204,7 +2204,7 @@ def _analyticEmissionDamageJoint(spectrum, grid, A, Z, ed, models):
     raise ValueError("analytic emission damage interpolation did not converge")
 
 
-def _captureDamage(photons, grid, A, Z, ed, Q, fixedPrimary=False):
+def _captureDamage(photons, grid, A, Z, ed, Q):
     """Capture: ``df(E/(A+1)) + Σ_γ y_γ ⟨df(E_γ²/2tm)⟩``, or ``capdam``'s single photon.
 
     HEATR's ``gheat`` sums the damage of each photon's recoil as an independent
@@ -2226,11 +2226,11 @@ def _captureDamage(photons, grid, A, Z, ed, Q, fixedPrimary=False):
     total = lindhard(grid / (A + 1.0), Z, A + 1.0, Z, A, ed)
     for product, form in photons:
         y = _yield(product, grid)
-        total = total + y * _photonRecoilDamage(form, grid, A, Z, ed, tm, fixedPrimary)
+        total = total + y * _photonRecoilDamage(form, grid, A, Z, ed, tm)
     return total
 
 
-def _photonRecoilDamage(form, grid, A, Z, ed, tm, fixedPrimary=False):
+def _photonRecoilDamage(form, grid, A, Z, ed, tm):
     from kika.nuclear_data import model as m
 
     if isinstance(form, m.DistributionMixture):
@@ -2238,12 +2238,11 @@ def _photonRecoilDamage(form, grid, A, Z, ed, tm, fixedPrimary=False):
         for term in form.weighted:
             weight = (np.asarray(term.weight.evaluate(grid), dtype=float)
                       if term.weight is not None else 1.0)
-            out = out + weight * _photonRecoilDamage(term.functional, grid, A, Z, ed, tm, fixedPrimary)
+            out = out + weight * _photonRecoilDamage(term.functional, grid, A, Z, ed, tm)
         return out
     energy = form.energy
     if isinstance(energy, m.DiscretePhotonEnergy):
-        eg = (np.full(len(grid),float(energy.energy)) if fixedPrimary and energy.primaryFlag==2
-              else np.asarray(energy.outgoingEnergy(grid), dtype=float))
+        eg = np.asarray(energy.outgoingEnergy(grid), dtype=float)
         return lindhard(eg * eg / (2.0 * tm), Z, A + 1.0, Z, A, ed)
     energies, tables, flat = _tables(energy)
     values = [_expect(t, lambda e: lindhard(e * e / (2.0 * tm), Z, A + 1.0, Z, A, ed))
@@ -3212,7 +3211,7 @@ def _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed):
 # ----------------------------------------------------------------------
 
 def _twoBodyCapture(photons, evaluation, grid, A):
-    """HEATR hgam102: compound recoil plus a discrete photon's fixed kick.
+    """Compound recoil plus the kick of the one photon of a two-body capture.
 
     This is the explicitly declared two-body capture photon (MF6 LAW2),
     not the MF12/13 gamma-cascade approximation. The line binding energy
@@ -3249,8 +3248,8 @@ def _twoBodyCapture(photons, evaluation, grid, A):
             raise ValueError("two-body capture line does not follow the declared primary kinematics")
     if not np.isfinite(binding) or binding <= 0:
         raise ValueError("two-body capture binding energy must be positive and finite")
-    return _yield(product, grid) * (grid / (A + 1) + binding * binding /
-                                   (2 * NEUTRON_REST_ENERGY * (A + 1)))
+    line = binding + A / (A + 1) * grid
+    return _yield(product, grid) * (grid / (A + 1) + line * line / (2 * NEUTRON_REST_ENERGY * (A + 1)))
 
 
 def _statedInMF6(evaluation, mt) -> bool:
@@ -3650,19 +3649,11 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         if mt == 102 and photons:
             second = np.zeros(len(grid))
             for product, form in photons:
-                energy = getattr(form,"energy",None)
-                if captureCompound and isinstance(energy,m.DiscretePhotonEnergy) and energy.primaryFlag==2:
-                    kick = np.full(len(grid),float(energy.energy)**2)
-                else:
-                    kick = _meanEnergyOf(form, grid, photon, moment=2)
-                second = second + _yield(product, grid) * kick
-            # MF6 cascades retain the measured photon-kick approximation.
-            # MF12 goes through gheat instead: its compound recoil and fixed
-            # primary-line kicks are observed separately in real HEATR.
+                second = second + _yield(product, grid) * _meanEnergyOf(form, grid, photon, moment=2)
             carried = second / (2.0 * tm)
             if captureCompound:
                 carried = carried + np.where(captureDomain,grid/(A+1),deposit)
-                notes.append("MT102: MF12 gheat branch; compound recoil and fixed primary-line photon kicks")
+                notes.append("MT102: compound recoil E/(A+1) added to the MF12 photon kicks")
             else:
                 # The compound nucleus keeps the neutron's momentum whatever file
                 # states the photons. HEATR's tabsq6 drops it for MF6, so a
@@ -3674,8 +3665,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             twoBodyCapture = _twoBodyCapture(photons, evaluation, grid, A)
             if twoBodyCapture is not None:
                 carried = twoBodyCapture
-                notes.append("MT102: explicit two-body primary photon; compound recoil "
-                             "plus fixed photon kick as NJOY HEATR hgam102")
+                notes.append("MT102: explicit two-body primary photon; compound recoil plus its kick")
         else:
             carried = deposit - gammas
         if mt == 102:
@@ -3703,7 +3693,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                     y = _yield(photons[0][0], grid)
                     recoil = np.divide(carried, y, out=np.zeros_like(carried), where=y > 0)
                     return y * lindhard(recoil, Z, A + 1, Z, A, ed)
-                d = _captureDamage(photons, grid, A, Z, ed, _qAt(Qkin, grid), fixedPrimary=captureCompound)
+                d = _captureDamage(photons, grid, A, Z, ed, _qAt(Qkin, grid))
                 if captureCompound and photons:
                     fallback=_captureDamage([],grid,A,Z,ed,_qAt(Qkin,grid))
                     d=d+np.where(captureDomain,0.,fallback)

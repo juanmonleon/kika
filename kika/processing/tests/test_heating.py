@@ -132,7 +132,7 @@ def test_unit_base_photon_moments_map_both_support_and_density():
 
 
 @pytest.mark.parametrize("explicit_primary", [False, True])
-def test_two_body_capture_includes_compound_recoil_and_fixed_photon_kick(monkeypatch, explicit_primary):
+def test_two_body_capture_includes_compound_recoil_and_photon_kick(monkeypatch, explicit_primary):
     from types import SimpleNamespace as NS
     A, binding = .9991673, 2223300.
     grid = np.array([.0253, 1e6, 2e7])
@@ -150,7 +150,7 @@ def test_two_body_capture_includes_compound_recoil_and_fixed_photon_kick(monkeyp
     monkeypatch.setattr(H, "_yield", lambda product, grid: np.ones(len(grid)))
     monkeypatch.setattr(H, "_statedInMF6", lambda evaluation, mt: True)
     result = H.heatingOf(NS(reactions=[rx]), grid, {102: np.ones(len(grid))}, awr=A, Z=1, evaluation=evaluation)
-    recoil = grid/(A+1)+binding**2/(2*H.NEUTRON_REST_ENERGY*(A+1))
+    recoil = grid/(A+1)+(binding+A/(A+1)*grid)**2/(2*H.NEUTRON_REST_ENERGY*(A+1))
     assert np.allclose(result.kerma, recoil, rtol=1e-14)
     assert np.allclose(result.kermaLocal-result.kerma, binding+A/(A+1)*grid)
     assert np.allclose(result.damage, H.lindhard(recoil, 1, A+1, 1, A, 25.))
@@ -191,7 +191,7 @@ def test_histogram_joint_cm_mean_retains_constant_density_and_angle_in_each_bin(
     np.testing.assert_allclose(H._meanEnergyOf(decoded,grid,H._Kinematics(A=2.,Q=0.)),expected,rtol=0.,atol=1e-12)
 
 
-def test_mf12_capture_uses_the_compound_recoil_and_fixed_primary_kick(monkeypatch):
+def test_mf12_capture_uses_the_compound_recoil_and_the_primary_kick_at_each_energy(monkeypatch):
     from types import SimpleNamespace as NS
     A,binding=29.,6e6
     E=np.array([.0253,1e6,2e7])
@@ -202,14 +202,13 @@ def test_mf12_capture_uses_the_compound_recoil_and_fixed_primary_kick(monkeypatc
     evaluation=NS(findReactionByENDF_MT=lambda mt:source)
     monkeypatch.setattr(H,'_yield',lambda p,E:np.ones(len(E)))
     result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=14,evaluation=evaluation,kinematic=True)
-    expected=E/(A+1)+binding**2/(2*H.NEUTRON_REST_ENERGY*(A+1))
+    expected=E/(A+1)+(binding+A*E/(A+1))**2/(2*H.NEUTRON_REST_ENERGY*(A+1))
     np.testing.assert_allclose(result.kerma,expected,rtol=1e-14)
     np.testing.assert_allclose(result.kinematicUpper[102],expected,rtol=1e-14)
-    # The damage carries the compound recoil too, as one more independent
-    # primary: HEATR's at 0.0253 eV, where E/(A+1) is far below ed.
-    kick=H.lindhard(binding**2/(2*H.NEUTRON_REST_ENERGY*(A+1)),14,A+1,14,A,25.)
+    # The damage carries the compound recoil too, as one more independent primary.
+    kick=H.lindhard((binding+A*E/(A+1))**2/(2*H.NEUTRON_REST_ENERGY*(A+1)),14,A+1,14,A,25.)
     np.testing.assert_allclose(result.damage,kick+H.lindhard(E/(A+1),14,A+1,14,A,25.),rtol=1e-14)
-    assert result.damage[0]==float(kick)
+    assert result.damage[0]==float(kick[0])
 
 
 def test_capture_damage_adds_the_compound_recoil_as_one_more_primary():
