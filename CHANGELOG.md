@@ -8,8 +8,8 @@
   top energy of the table. Earlier versions left out the weakest edges, which moved the elastic cross
   section by up to 2.5e-4 and dropped the first edge of SiO2.
 - Thermal tables at low temperature no longer carry a false tail at low outgoing energies, which held up
-  to 43 % of the spectrum at 20 K. The zeros of a tabulated S are now read by what they can add to the
-  cross section.
+  to 43 % of the spectrum at 20 K, and their inelastic cross section is no longer low near 1 eV: at 20 K
+  it rises by 10 % for polystyrene and 59 % for toluene.
 - Thermal tables now end at the upper energy of the evaluation. They ended at the last energy of a fixed
   grid below it: 9.85 eV for a law valid up to 10 eV, 4.9 eV for one valid up to 5 eV.
 - Doppler broadening no longer drops a reaction whose table is zero everywhere except at its last
