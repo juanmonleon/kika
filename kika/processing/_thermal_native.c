@@ -174,7 +174,7 @@ static void row_cell(const Ctx *c, Row *r, Py_ssize_t ia) {
 
 /* thermr.f90 sig for iinc = 2, at one cosine of the row. */
 static double row_sig(const Ctx *c, Row *r, double u) {
-    const double sigmin = 1e-10, amin = 1e-6, test1 = 0.2, test2 = 30.0;
+    const double sigmin = 1e-10, amin = 1e-6, test1 = 0.2;
     double tev = c->tev, rtev = 1.0 / tev, bb = r->bb, b = r->b;
     double a = (r->total - 2 * u * r->root) / (c->az * tev);
     if (a < amin) a = amin;
@@ -195,7 +195,7 @@ static double row_sig(const Ctx *c, Row *r, double u) {
         if (s < SABFLG) s = SABFLG;
         goto l160;
     }
-    if (r->floored && !(a * c->az < test2 && b < test2)) goto l170;
+    if (r->floored) goto l170;
     ib = r->ib;
     if (ia + 1 == na - 1) ia = ia - 1;
     if (ib + 1 == c->nb - 1) ib = ib - 1;

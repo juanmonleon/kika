@@ -9,7 +9,7 @@ import pytest
 
 native = pytest.importorskip("kika.processing._thermal_native")
 
-from kika.processing.thermal import _aceTables  # noqa: E402
+from kika.processing.thermal import SABFLG, ZERO_BOUND, _aceTables, _logS  # noqa: E402
 
 
 # -- the Python loop the native tpend + ACER kernel reproduces bit for bit ----------------
@@ -295,3 +295,29 @@ def test_thermrs_grid_misses_a_one_over_v_cross_section_by_three_percent():
         return [dict(enow=e, sigma=1 / np.sqrt(e), moments=(2 * e, .1)) for e in points]
 
     assert len(T._refine(compute(list(grid)), compute)) == 187
+
+
+def test_a_zero_is_a_value_only_where_it_cannot_matter():
+    beta = np.array([0.0, 40.0, 150.0, 300.0])
+    S = np.array([[1.0, 1.0], [1e-30, 0.0], [0.0, 1e-60], [0.0, 1e-200]])
+    lnS, zeros = _logS(S, beta, emax=200.0, lasym=0)
+    star = 2 * (np.log(ZERO_BOUND / 200.0) - np.log(1e-60))
+    assert 150.0 < star < 300.0
+    assert lnS[1, 1] == lnS[2, 0] == lnS[2, 1] == pytest.approx(np.log(1e-60))
+    assert lnS[3].tolist() == [SABFLG, SABFLG]
+    assert (zeros.values, zeros.shortTime, zeros.cut) == (2, 2, 1)
+    signed, _ = _logS(S, beta, emax=200.0, lasym=1)
+    assert signed[3, 0] == pytest.approx(np.log(1e-60)), "a gain of energy is never underflow"
+
+
+def test_a_cell_with_an_underflowed_corner_takes_the_short_collision_time_law():
+    alpha, beta, tev, az, sb = np.array([0.1, 0.4, 0.8]), np.array([0.0, 0.5, 1.0]), 0.0253, 1.0, 20.0
+    whole, corner, empty = np.full(9, -1.0), np.full(9, -1.0), np.full(9, SABFLG)
+    corner[1] = SABFLG
+    e = 0.05
+    ep = e + 0.2 * tev
+    u = (e + ep - 0.2 * az * tev) / (2 * np.sqrt(e * ep))
+    read = lambda sab: native.sig(e, ep, u, tev, tev, az, sb, 0.0, 0.0, tev, tev, 0.0, 0, 0, 3, 3,  # noqa: E731
+                                  alpha, beta, sab)
+    assert read(corner) == read(empty) > 0
+    assert read(corner) != read(whole)

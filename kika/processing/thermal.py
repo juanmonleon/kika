@@ -76,7 +76,10 @@ FREE_GAS_BETA = np.array([
 #: NJOY's Boltzmann constant (``phys.f90``) and THERMR's kT0.
 BOLTZMANN_EV = 8.617333262e-5
 KT0 = 0.0253
+#: ln S at or under this is S = 0 (THERMR's ``sabflg``).
 SABFLG = -225.0
+#: Share of the cross section that the values an S = 0 may stand for can add.
+ZERO_BOUND = 1e-4
 
 
 @dataclass(frozen=True)
@@ -141,6 +144,15 @@ class _Inputs:
     emax: float
     tev: float
     iinc: int = 2
+    zeros: Optional["_Zeros"] = None
+
+
+@dataclass
+class _Zeros:
+    """What each S = 0 of the table was read as; *cut* are the positive values under ln S = SABFLG, among them."""
+    values: int
+    shortTime: int
+    cut: int
 
 
 def _native():
@@ -167,6 +179,26 @@ def _massRatio(atom) -> float:
     return float(atom.mass.convertedTo("amu").value) / NEUTRON_MASS_AMU
 
 
+def _logS(S, beta, emax: float, lasym: int):
+    """``(ln S, counts of the zeros)``; ``beta`` and the top energy ``emax`` in units of kT.
+
+    A zero stands for some S no larger than the smallest value s of the table. Where the
+    energy lost, |beta| kT, has ``emax * exp(|beta|/2) * s <= ZERO_BOUND`` it cannot matter
+    and reads as s. Beyond, it can, and it stays at SABFLG, where the kernel takes the
+    short-collision-time law.
+    """
+    live = S > np.exp(SABFLG)
+    if not live.any():
+        raise ValueError("S(alpha, beta) has no value above zero at this temperature")
+    lnS = np.full(S.shape, SABFLG)
+    lnS[live] = np.log(S[live])
+    smallest = float(lnS[live].min())
+    lost = np.maximum(-beta, 0.0) if lasym else np.abs(beta)
+    value = ~live & (lost <= 2 * (np.log(ZERO_BOUND / emax) - smallest))[:, None]
+    lnS[value] = smallest
+    return lnS, _Zeros(int(value.sum()), int((~live & ~value).sum()), int(((S > 0) & ~live).sum()))
+
+
 def thermalInputs(law, temperature: float, awr: Optional[float] = None) -> _Inputs:
     """THERMR's inputs at one tabulated temperature (``calcem``, ``thermr.f90:1655-1964``).
 
@@ -190,18 +222,19 @@ def thermalInputs(law, temperature: float, awr: Optional[float] = None) -> _Inpu
     _Inputs
         The inputs of the calculation, with attributes ``alpha`` and ``beta``
         (grids), ``sab`` (ln S as a flat array, beta-major with alpha fastest,
-        floored at -225), ``az`` (mass ratio), ``sb`` (bound cross section of the
-        principal atom in b), ``az2``, ``sb2`` and ``teff2`` (the secondary atom,
+        -225 where S = 0 is left to the short-collision-time law), ``az`` (mass
+        ratio), ``sb`` (bound cross section of the principal atom in b), ``az2``, ``sb2`` and ``teff2`` (the secondary atom,
         zero if none), ``teff`` (effective kT in eV), ``tev`` (kT in eV), ``emax``
         (upper incident energy of the law, in eV), ``lat``, ``lasym`` and ``cliq``
-        (THERMR's flags and liquid-branch constant) and ``iinc`` (2).
+        (THERMR's flags and liquid-branch constant), ``iinc`` (2) and ``zeros``
+        (how many S = 0 were read as a value and how many were not).
 
     Raises
     ------
     ValueError
         If the principal atom's kernel is not a tabulated S(alpha, beta, T), the
-        temperature is not tabulated, or there is more than one secondary
-        short-collision-time atom.
+        temperature is not tabulated or has no S above zero, or there is more than
+        one secondary short-collision-time atom.
     """
     from kika.nuclear_data import model as m
 
@@ -219,8 +252,10 @@ def thermalInputs(law, temperature: float, awr: Optional[float] = None) -> _Inpu
                          f"interpolate in temperature); it is at {temperatures.tolist()}")
     values = np.asarray(kernel.values, dtype=float).reshape(len(temperatures), len(beta), len(alpha))
     S = values[match[0]]
-    with np.errstate(divide="ignore"):
-        lnS = np.where(S > np.exp(SABFLG), np.log(np.where(S > 0, S, 1.0)), SABFLG)
+    lasym = 0 if atom.selfScatteringKernel.symmetric in (None, True) else 1
+    lat = 1 if law.calculatedAtThermal else 0
+    tev, emax = float(temperature) * BOLTZMANN_EV, float(atom.e_max.convertedTo("eV").value)
+    lnS, zeros = _logS(S, beta * (KT0 / tev if lat else 1.0), emax / tev, lasym)
     sab = np.ascontiguousarray(lnS, dtype=float).ravel()       # [ib, ia], alpha fastest
     az = float(awr) if awr is not None else _massRatio(atom)
     sb = float(atom.boundAtomCrossSection.convertedTo("b").value)
@@ -242,16 +277,13 @@ def thermalInputs(law, temperature: float, awr: Optional[float] = None) -> _Inpu
                 * max(int(other.numberPerMolecule), 1)
             teff2 = (_valueAt(other.T_effective, temperature) * BOLTZMANN_EV
                      if other.T_effective is not None else temperature * BOLTZMANN_EV)
-    lat = 1 if law.calculatedAtThermal else 0
-    lasym = 0 if atom.selfScatteringKernel.symmetric in (None, True) else 1
     na = len(alpha)
     cliq = 0.0
     if lnS[0, 0] > lnS[0, 1]:
         cliq = (lnS[0, 0] - lnS[1, 0]) * alpha[0] / beta[1] ** 2
     return _Inputs(alpha=alpha, beta=beta, sab=sab, az=az, sb=sb, sb2=sb2, az2=az2, teff=teff,
                    teff2=teff2, lat=lat, lasym=lasym, cliq=cliq,
-                   emax=float(atom.e_max.convertedTo("eV").value),
-                   tev=float(temperature) * BOLTZMANN_EV)
+                   emax=emax, tev=tev, zeros=zeros)
 
 
 def freeGasInputs(awr: float, temperature: float, emax: float) -> _Inputs:
@@ -415,6 +447,12 @@ def inelasticTables(law, temperature: float, *, nmix: int = 1, awr: Optional[flo
         raise ValueError("emax overrides only the free gas; S(alpha, beta) takes the "
                          "evaluation's B(4)")
     inputs = thermalInputs(law, temperature, awr)
+    zeros = inputs.zeros
+    if report is not None and (zeros.values or zeros.shortTime):
+        report.warn(f"S = 0 at {temperature:g} K: {zeros.values} nodes where no value under the smallest of the table "
+                    f"adds {ZERO_BOUND:g} of the cross section, read as that value; {zeros.shortTime} where it could, "
+                    f"left to the short-collision-time law. {zeros.cut} of them are positive values with "
+                    f"ln S <= {SABFLG:g}, counted as zero")
     return _tables(inputs, temperature, nmix, options, report, None)
 
 

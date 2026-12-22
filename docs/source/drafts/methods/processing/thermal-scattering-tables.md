@@ -107,8 +107,23 @@ the final table by exact ones.
 ### Inputs from the scattering law
 
 At the requested temperature $T$ the law must hold an $S$ table within $T/500$; there is no
-interpolation in temperature. The table is stored as $\ell = \ln S$, with $\ell = -225$
-wherever $S \le e^{-225}$. The other inputs are taken from the principal atom: $A$ (by
+interpolation in temperature. The table is stored as $\ell = \ln S$, and $S \le e^{-225}$
+counts as zero.
+
+A zero inside the grid stands for some value no larger than the smallest $s$ of the table. At
+an energy loss $|\beta| kT$ such a value adds at most about $(E_\text{max}/kT)\,e^{|\beta|/2}\,s$
+of the cross-section, so with
+
+$$
+\beta^* = 2\left[\ln\!\left(10^{-4}\,\frac{kT}{E_\text{max}}\right) - \ln s\right]
+$$ (eq-thermal-scattering-tables-zeros)
+
+a zero at $|\beta| \le \beta^*$ cannot matter and is read as $s$. A zero beyond is stored as
+$\ell = -225$ and its cells go to the short-collision-time law below. With `lasym=1` only
+the side where the neutron loses energy counts. The report says how many zeros went each way,
+and how many were positive values under $e^{-225}$.
+
+The other inputs are taken from the principal atom: $A$ (by
 default its mass over the neutron mass; {py:func}`kika.hdf5.thermal_processing.processThermal`
 passes B(3) of MF 7/MT 4 exactly as the tape states it), $\sigma_b$,
 $kT_\text{eff} = k\,T_\text{eff}(T)$ (or $kT$ when the law states none), $E_\text{max}$,
@@ -136,8 +151,7 @@ $\tilde\beta = |\beta|\,kT/kT_0$; the factor $e^{-\beta/2}$ always takes the uns
 $\beta$. With `lasym=1` the lookup uses the signed $\beta$.
 
 - **SCT** when $\tilde\alpha > \alpha_\text{max}$, when $\tilde\beta$ is outside the
-  $\beta$ grid, or when $A\tilde\alpha \ge 30$ or $\tilde\beta \ge 30$ and any corner of
-  the cell holds $\ell = -225$:
+  $\beta$ grid, or when any corner of the cell holds $\ell = -225$:
 
 $$
 \sigma = \frac{\sigma_b}{2kT}\sqrt{\frac{E'}{E}}\,
@@ -338,6 +352,13 @@ tables do not depend on their number.
   principal nuclide. The difference to the official files is at most 0.03 %, and 0.69 %
   at the phonon kink of H in ZrH (see *Validation*). Which of the two is closer to the
   exact integral there has not been measured.
+- **What $S = 0$ means.** ENDF-6 does not say what a zero inside the grid is. In cold tapes most
+  are underflow at large energy losses, where the true $e^{-\beta/2}S$ is not small.
+  NJOY, and FRENDY after it, read a zero as $e^{-225}$ when $A\tilde\alpha$ and $\tilde\beta$ are
+  under 30 in the units of the file. With `lat=1` at 20 K that reaches
+  $\beta = 440$, and the written spectrum then holds up to 43 % more area than its
+  cross-section. FUDGE takes the short-collision-time law for a whole row of zeros and
+  $10^{-90}$ for the others. kika decides with the bound above. The cut at $-225$ is THERMR's.
 - **Secondary atoms as THERMR treats them.** An SCT secondary enters with
   $\sigma_{b2}/n_\text{p}$, without its own number of atoms per molecule; a free-gas
   secondary is ignored. This keeps the tables equal to NJOY's; whether the missing

@@ -194,7 +194,7 @@ def processThermal(thermal, neutron=None, *, name: str, nuclides=None, temperatu
         label = heatedLabel(temperatureName(kT))
         suite.styles.add(m.Heated(label=label, derivedFrom=EVAL_LABEL,
                                   temperature=m.PhysicalQuantity(value=kT, unit="eV/k")))
-        inXs, inDist, energyMaxT = inelasticTables(inelastic, T, nmix=atoms, awr=awr,
+        inXs, inDist, energyMaxT = inelasticTables(inelastic, T, nmix=atoms, awr=awr, report=report,
                                                    options=options or ThermalInelasticOptions())
         elXs, elDist = _evaluatedElastic(tsl, T, report, atoms)
         for kind, mt, xs, dist in (("elastic", 2, elXs, elDist), ("inelastic", 4, inXs, inDist)):

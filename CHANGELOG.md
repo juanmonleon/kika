@@ -7,6 +7,9 @@
 - Thermal tables with coherent elastic scattering keep every Bragg edge of the evaluation up to the
   top energy of the table. Earlier versions left out the weakest edges, which moved the elastic cross
   section by up to 2.5e-4 and dropped the first edge of SiO2.
+- Thermal tables at low temperature no longer carry a false tail at low outgoing energies, which held up
+  to 43 % of the spectrum at 20 K. The zeros of a tabulated S are now read by what they can add to the
+  cross section.
 - Doppler broadening no longer drops a reaction whose table is zero everywhere except at its last
   point. Versions 0.5.0 to 0.6.0 returned 0 b for it and left it out of the total. This affects 41
   evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, by up to 1 % of the total at 20 MeV.
