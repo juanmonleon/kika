@@ -701,6 +701,9 @@ def test_a_level_keeps_in_mt901_what_the_photons_of_mt3_do_not_carry(cover):
     result = H.heatingOf(suite, E, {51: cross, 3: cross}, awr=A, Z=26, qm={51: 0.})
     np.testing.assert_allclose(result.kermaLocal - result.kerma, 2. * max(cover, 1.) * level, rtol=1e-9)
     np.testing.assert_allclose(result.uncovered[3], 2. * level * (1. - cover if 0 < cover < 1 else 0.), atol=1e-3)
+    parts = result.partialsOf({51: cross, 3: cross}, (901, 446), local=True)
+    np.testing.assert_allclose(parts[901], result.kermaLocal, rtol=1e-12)
+    np.testing.assert_allclose(parts[446], result.damage, rtol=1e-12)
     assert any(note.startswith("MT3: its photons do not reach") for note in result.notes) == (cover == 0.4)
 
 
@@ -1222,6 +1225,17 @@ def test_capdam_takes_the_continuums_own_particle():
     for continuum, lumped in ((649, 103), (699, 104), (749, 105), (799, 106), (849, 107)):
         np.testing.assert_array_equal(H._absorptionDamage(continuum, grid, A, Z, 40.0, Q),
                                       H._absorptionDamage(lumped, grid, A, Z, 40.0, Q))
+
+
+def test_a_thermal_capture_of_iron_without_photons():
+    from types import SimpleNamespace as NS
+    E, A, Q = np.array([0.0253, 1.]), 55.454, 7.646e6
+    suite = NS(reactions=[NS(ENDF_MT=102, outputChannel=NS(Q=NS(value=Q), products=[]))], sums=[])
+    result = H.heatingOf(suite, E, {102: np.ones(2)}, awr=A, Z=26, displacements=True)
+    assert result.kerma[0] == pytest.approx(551., abs=0.5) and result.damage[0] == pytest.approx(458., abs=0.5)
+    assert result.kermaLocal[0] == pytest.approx(E[0] + Q, rel=1e-9) and result.defect[102][0] == pytest.approx(Q - 551., abs=1.)
+    assert result.displacements["nrt"][0] == pytest.approx(4.58, abs=0.01)
+    assert result.displacements["arc-dpa"][0] == pytest.approx(2.69, abs=0.01)
 
 
 def test_only_the_reactions_that_take_an_approximation_of_heatr_are_named():

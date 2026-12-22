@@ -628,7 +628,7 @@ class HeatingResult:
                 continue
             values = np.zeros_like(self.grid)
             damage = response in (445, 446, 447)
-            localResponse = local or response == 901
+            localResponse = (local or response == 901) and not damage
             for mt, moments in self.perReaction.items():
                 if not selected(response, mt):
                     continue
@@ -667,7 +667,7 @@ class HeatingResult:
                 if response == 442:
                     values += cross[mt] * energy
                 elif localResponse and mt not in self.perReaction:
-                    values += cross[mt] * energy
+                    values += cross[mt] * energy + self.uncovered.get(mt, 0.0)
             if response == 442:
                 for mt in self.perReaction:
                     if mt not in FISSION_MTS or not np.any(cross[mt] > 0):
@@ -843,20 +843,6 @@ def _expect(table, g: Callable[[np.ndarray], np.ndarray]) -> float:
         total += float(w.sum())
         value += float(np.sum(w * g(pts)))
     return value / total if total > 0 else 0.0
-
-
-def _pdfAt(table, x):
-    """The continuum density of a table at ``x`` (0 outside)."""
-    xs = np.asarray(table.xs, dtype=float)
-    p = np.asarray(table.pdf if hasattr(table, "pdf") else table.ys, dtype=float)
-    nd = int(getattr(table, "numberOfDiscrete", 0) or 0)
-    xs, p = xs[nd:], p[nd:]
-    if _isFlat(table):
-        i = np.clip(np.searchsorted(xs, x, side="right") - 1, 0, len(xs) - 1)
-        out = p[i]
-    else:
-        out = np.interp(x, xs, p)
-    return np.where((x >= xs[0]) & (x <= xs[-1]), out, 0.0)
 
 
 def _tables(form):

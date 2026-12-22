@@ -63,6 +63,8 @@
   its energies, where the yield kika stored was. MT301 of N-15 is no longer negative near 10.9 MeV.
 - Damage energy (MT444) of the ACE and HDF5 files: it comes from the same quadrature as the PENDF's, which is closer
   to the exact integral. It moves by up to 3e-3 just above the energy where the damage of the elastic begins.
+- `HeatingResult.partialsOf(local=True)`: the damage partials no longer include photon energy, and MT901 includes the
+  energy that the photons stated on a sum do not cover.
 - Heating of the 94 evaluations of the three libraries that have fission and no MF1/MT458: every file
   carries the damage (MT444) and none carries MT301 or MT901, whose fission part is not known. The PENDF
   had neither, and the ACE and HDF5 files had an MT301 without the fission.
