@@ -1870,10 +1870,8 @@ def _tabulatedProduct(product, reaction, mt, awr, zaTarget, options, report, del
             return None
     try:
         tabulated = _tabulate(form, context)
-    except (TypeError, ValueError) as exc:
-        report.lost(f"MT{mt} {product.label}: {type(form).__name__} not tabulated ({exc}); "
-                    f"product not written")
-        return None
+    except (TypeError, ValueError) as error:
+        raise HDF5FormatError(f"MT{mt} {product.label}: {type(form).__name__} not tabulated ({error})") from error
     if tabulated is None:
         report.lost(f"MT{mt} {product.label}: a {type(form).__name__} has no Monte Carlo form; "
                     f"product not written")

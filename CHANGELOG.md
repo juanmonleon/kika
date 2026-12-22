@@ -48,6 +48,9 @@
   photons of MF 6) are now read so by MCNP, OpenMC and Serpent from ACE and HDF5 tables.
 - Primary capture photons of MF6 now have their energy in ACE and HDF5 tables, and gain with the incident
   energy. They were written with a negative one. This affects most of JENDL-5.
+- Some evaluations lost the neutrons of a reaction because their angular distribution needed more
+  points than allowed (Zr-91, Rh-103 and Ce-139 of ENDF/B-VIII.1, Sb-126 of JENDL-5). They are written
+  now, and a distribution that cannot be tabulated stops the processing with the reason.
 - Photon spectra with discrete lines list the same lines at every incident energy in ACE tables, as MCNP
   requires, and one law per line in HDF5.
 - Distributions whose evaluation is constant or logarithmic in the incident energy now stay so in ACE

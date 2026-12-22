@@ -92,7 +92,8 @@ where the maximum runs over every value computed so far. An interval that fails 
 the three points is split at its midpoint, and its two halves stay open; the others are
 closed. An interval narrower than four units in the last place of its ends is not split.
 Refinement stops when no interval is open, and raises when the next pass would exceed
-`maxPoints` (2000 by default) nodes in one table. The defaults are
+`maxPoints` (10 000 by default) nodes in one table. The largest Legendre table of the neutron
+evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 needs 2971 (Zr-91, the continuum neutron). The defaults are
 $r_\text{tol} = a_\text{tol} = 10^{-3}$.
 
 ### Angular distributions
@@ -685,9 +686,10 @@ above $10^{-3}$ of the integral, and the largest one with its energy. It is wort
 tables differ from the evaluation by that much. The spectra with a negative density are
 counted in the same way. The ACE writer counts the distributions that change at one incident
 energy, and names the energies. In the OpenMC writer
-({py:func}`kika.hdf5.processing.processSuite`, step 4), a product that could not be
-tabulated, has no distribution, or has a multiplicity that is not a function is listed as
-`lost`, with the reason, and is not written.
+({py:func}`kika.hdf5.processing.processSuite`, step 4), a product with no distribution or with a
+multiplicity that is not a function is listed as `lost`, with the reason, and is not written. A
+distribution that cannot be tabulated stops the processing, with the reaction, the product and
+the reason: no file is written without it.
 
 ## Implementation
 

@@ -194,7 +194,7 @@ def tabulateAngular(form, options: TabulationOptions = TabulationOptions()) -> T
         mu, one per incident energy (eV); an ``Isotropic2d``; or None.
     options : TabulationOptions
         Default ``TabulationOptions()``: ``rtol=1e-3``, ``atol=1e-3``,
-        ``maxPoints=2000``, ``negative="clip"``.
+        ``maxPoints=10000``, ``negative="clip"``.
 
     Returns
     -------

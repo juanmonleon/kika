@@ -40,7 +40,7 @@ class TabulationOptions:
         Absolute tolerance as a fraction of the table's largest value. Default
         1e-3.
     maxPoints : int
-        Most points of one refined table. Default 2000. Reaching it raises
+        Most points of one refined table. Default 10000. Reaching it raises
         ``ValueError``.
     negative : {"clip", "raise"}
         What to do with a density that goes negative: ``"clip"`` (default) sets
@@ -62,7 +62,7 @@ class TabulationOptions:
     #: 1e-6 would put 271 771 (measured 2026-10-11): the error stays bounded at
     #: every point, 0.1 % of the value or of the table's peak.
     atol: float = 1.0e-3
-    maxPoints: int = 2000
+    maxPoints: int = 10_000
     negative: str = "clip"
     angularSeeds: int = 3
     #: Initial points of an outgoing-energy table refined from a law.

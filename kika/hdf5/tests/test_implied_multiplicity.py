@@ -12,6 +12,7 @@ from types import SimpleNamespace as NS
 import numpy as np
 import pytest
 
+from kika.hdf5.exceptions import HDF5FormatError
 from kika.hdf5.processing import _tabulatedProduct
 from kika.nuclear_data import model as m
 from kika.processing.tabulation import TabulationOptions
@@ -39,3 +40,12 @@ def test_an_unstated_neutron_count_is_the_mts(mt, count):
     reaction = NS(provenance=None, outputChannel=NS(Q=NS(value=-8e6)))
     new = _tabulatedProduct(_neutron(), reaction, mt, 92.1, 41093, TabulationOptions(), _Report(), qi=-8e6)
     assert float(new.multiplicity.form.evaluate([1.4e7])[0]) == count
+
+
+def test_a_product_that_cannot_be_tabulated_stops_the_processing():
+    reaction = NS(provenance=None, outputChannel=NS(Q=NS(value=-8e6)))
+    product = _neutron()
+    for table in product.distribution["eval"].energy.function1ds:
+        table.ys[:] = 0.0
+    with pytest.raises(HDF5FormatError, match="MT16 n: Uncorrelated not tabulated .*integrates to zero"):
+        _tabulatedProduct(product, reaction, 16, 92.1, 41093, TabulationOptions(), _Report(), qi=-8e6)
