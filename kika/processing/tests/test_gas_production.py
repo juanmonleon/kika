@@ -9,7 +9,7 @@ import pytest
 
 import kika
 from kika.nuclear_data.model import Constant1d, XYs1d
-from kika.processing.gas_production import _LIGHT_ZA, UNBOUND, gasMultiplicities, gasState
+from kika.processing.gas_production import _LIGHT_ZA, UNBOUND, gasMultiplicities, gasState, requireProducts
 
 GAS = {"p": 203, "d": 204, "t": 205, "h": 206, "a": 207}
 
@@ -107,3 +107,19 @@ def test_a_list_with_no_mt_behind_it_counts_as_listed_and_says_so():
     counts, status, where = gasState(_reaction(5, _product("Be8", many)), 5011)
     assert status == "overfull" and where == (2.0e7, 6.0e7)
     assert np.interp(3.0e7, counts[207].xs, counts[207].ys) == 6.0
+
+
+def _suite(reactions, sums=()):
+    return SimpleNamespace(reactions=reactions, sums=list(sums), fissionComponents=[])
+
+
+def test_a_reaction_that_leaves_its_products_to_a_missing_file_6_is_refused():
+    from kika.processing.resonances import UnsupportedResonanceError
+
+    level, whole = _reaction(610, _product("H1"), lr=1), _reaction(107, lr=1)
+    with pytest.raises(UnsupportedResonanceError, match="MT610.*LR = 1") as refused:
+        requireProducts(_suite([level]))
+    assert refused.value.category == "incomplete-reactions"
+    level.provenance.headerFields = {"mf6": {}}
+    requireProducts(_suite([level, _reaction(103), _reaction(52, lr=22)], sums=[whole]))
+    requireProducts(_suite([_reaction(610, lr=1)]), listed={610})

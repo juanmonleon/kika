@@ -120,8 +120,13 @@ A particle that no reaction produces gives no MT.
 - **Every unbound nucleus breaks up.** A residual that lives less than a femtosecond is
   gas like any emitted particle. GASPR and FRENDY do it for Be-8 left as the residual of a
   named MT. Doing it for all of them, and for those MF 6 lists, gives Li-6 of JENDL-5 its
-  (n,2n) proton and alpha (0.94 b MeV of protons up to 20 MeV, where the MT and its products alone give 0.20) and
-  Be-10 of JEFF-4.0 a third of its alphas over the whole range of the file.
+  (n,2n) proton and alpha (0.94 b MeV of protons up to 20 MeV, where the MT and its
+  products alone give 0.20) and Be-10 of JEFF-4.0 a third of its alphas over the whole
+  range of the file.
+- **Products left to an MF 6 that is not there.** A reaction with LR = 1 says its products
+  are in MF 6. If the evaluation has no such section and the reaction is not a sum of
+  others, what it emits is not known, and the evaluation is refused with a message. No
+  evaluation of ENDF/B-VIII.1, JEFF-4.0 or JENDL-5 does this.
 - **A mixture of final states is counted as listed.** 74 sections of JENDL-5 with LR = 1
   give the average yields of several final states (C-11 MT 610: one proton and 0.907
   alphas), and what they leave is no nucleus. The proportion of each final state is not

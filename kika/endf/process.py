@@ -2427,7 +2427,8 @@ def process_endf(path, plan: ProcessingPlan | None = None, progress: Progress | 
     ------
     ~kika.processing.resonances.UnsupportedResonanceError
         If the evaluation uses resonance data the reconstruction does not
-        support; its ``category`` is in ``kika.processing.REJECTION_CATEGORIES``.
+        support, or a reaction leaves its products to a File 6 that is not on
+        the tape (LR = 1); its ``category`` is in ``kika.processing.REJECTION_CATEGORIES``.
     ~kika.processing.resonances.ReconstructionConvergenceError
         If the reconstruction exhausts its point or iteration budget or fails
         its verification; same ``category`` convention.
@@ -2440,7 +2441,16 @@ def process_endf(path, plan: ProcessingPlan | None = None, progress: Progress | 
     from .reconstruction import reconstruct_endf
     plan, report = _start(plan, progress)
     rec = reconstruct_endf(path, options=plan.reconstruction, progress=report, workers=plan.workers)
+    _require_products(rec)
     return _finish(rec, plan, report, "endf")
+
+
+def _require_products(rec):
+    """:func:`~kika.processing.gas_production.requireProducts` of a tape read up to MF3."""
+    from kika.processing.gas_production import requireProducts
+    from .read_endf import read_endf
+    if any(getattr(r.provenance, "lr", None) == 1 for r in rec.suite.reactions):
+        requireProducts(rec.suite, listed=set(getattr(read_endf(str(rec.path), mf_numbers=[6]).mf.get(6), "mt", ())))
 
 
 def _start(plan, progress):

@@ -52,8 +52,10 @@ def _gas(suite, crossSections) -> Dict[int, Tuple[np.ndarray, np.ndarray]]:
     """MT 203-207 on the union grid, as :func:`kika.hdf5.processing._gas` sums them."""
     from kika.hdf5.fission_energy import evaluate
     from kika.hdf5.processing import NEVER, gasMultiplicities
+    from kika.processing.gas_production import requireProducts
     from kika.nuclear_data.model.functions.simple import Constant1d
 
+    requireProducts(suite)
     if 1 in crossSections:
         grid = np.asarray(crossSections[1][0], dtype=float)
     else:

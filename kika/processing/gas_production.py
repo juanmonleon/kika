@@ -11,7 +11,8 @@ import numpy as np
 
 from kika.algebra import interval_laws, left_limit, right_limit, to_linlin
 
-__all__ = ["EMITTED_BY_MT", "GAS_BY_ZA", "GAS_SERIES", "UNBOUND", "gasMultiplicities", "gasState"]
+__all__ = ["EMITTED_BY_MT", "GAS_BY_ZA", "GAS_SERIES", "UNBOUND", "gasMultiplicities", "gasState",
+           "requireProducts"]
 
 #: The light particles by ZA, and the gas MT that counts each.
 _LIGHT_ZA = {"n": 1, "p": 1001, "d": 1002, "t": 1003, "h": 2003, "a": 2004}
@@ -63,6 +64,30 @@ _CHARGE = np.array([_LIGHT_ZA[c] // 1000 for c in _LETTERS], dtype=float)
 _NUCLEONS = np.array([_LIGHT_ZA[c] % 1000 for c in _LETTERS], dtype=float)
 #: Yields are written to a few digits: a balance closes within this.
 _CLOSES = 1.0e-3
+
+
+def requireProducts(suite, listed=None) -> None:
+    """Refuse an evaluation with a reaction whose products (LR = 1) should be in File 6 and are not.
+
+    A sum of other reactions has its products there. ``listed`` gives the MTs of File 6 when
+    ``suite`` was decoded without it.
+    """
+    from kika.processing.resonances import UnsupportedResonanceError
+
+    missing = []
+    for container in ("reactions", "fissionComponents"):
+        for reaction in getattr(suite, container):
+            provenance = reaction.provenance
+            if int(getattr(provenance, "lr", 0) or 0) != 1:
+                continue
+            given = "mf6" in (getattr(provenance, "headerFields", None) or {}) if listed is None \
+                else reaction.ENDF_MT in listed
+            if not given:
+                missing.append(f"MT{reaction.ENDF_MT}")
+    if missing:
+        raise UnsupportedResonanceError(
+            f"{', '.join(missing)}: MF3 says the products are in MF6 (LR = 1) and the evaluation has no such "
+            f"section, so what the reaction emits is not known", category="incomplete-reactions")
 
 
 def _tally(letters: str) -> np.ndarray:

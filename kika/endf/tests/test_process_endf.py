@@ -193,6 +193,7 @@ def test_a_sum_out_of_tolerance_below_a_threshold_is_listed(monkeypatch):
 
 
 LI7 = nuclear_data("endf", "jendl5", "n_003-Li-007.dat") or Path("missing")
+C11 = nuclear_data("endf", "jendl5", "n_006-C-011.dat") or Path("missing")
 
 
 @pytest.mark.skipif(not LI7.exists(), reason="JENDL-5 Li-7 not on this machine")
@@ -926,3 +927,16 @@ def test_the_monte_carlo_outputs_omit_what_the_decoded_tape_keeps_aside(
         assert stages[fmt].status == "done"
         assert (f"not in {written}, kept only in the suite's ENDF provenance to write the tape "
                 f"back: {loss}") in stages[fmt].details["omitted"]
+
+
+@pytest.mark.skipif(not C11.exists(), reason="JENDL-5 C-11 not on this machine")
+def test_a_tape_without_the_file_6_its_lr_names_is_refused(tmp_path):
+    from kika.processing.resonances import UnsupportedResonanceError
+    lines = C11.read_bytes().splitlines(keepends=True)
+    tape = tmp_path / "c11.endf"
+    tape.write_bytes(b"".join(line for line in lines if line[70:75] != b" 6610"))
+    plan = ProcessingPlan(temperatures=(), urr=False, workers=1)
+    assert process_endf(C11, plan).stage("reconstruct").status == "done"
+    with pytest.raises(UnsupportedResonanceError, match="^MT610: .*LR = 1") as refused:
+        process_endf(tape, plan)
+    assert refused.value.category == "incomplete-reactions"

@@ -44,7 +44,7 @@ import numpy as np
 from kika import algebra
 from kika.nuclear_data.model.endf_conversion import reactionQI
 from kika.processing.gas_production import (_LIGHT_ZA, _PID_ZA, EMITTED_BY_MT, GAS_SERIES,  # noqa: F401
-                                            gasMultiplicities, gasState)
+                                            gasMultiplicities, gasState, requireProducts)
 
 from .exceptions import HDF5FormatError
 from .names import (EVAL_LABEL, FISSION_MTS, K_BOLTZMANN, MONTE_CARLO_LABEL, RECON_LABEL,
@@ -810,6 +810,7 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
     if heatingPartials and "kerma" in omit and "damage" in omit:
         raise ValueError("heatingPartials cannot be requested while all heating is omitted")
     tabOptions = tabulation or TabulationOptions()
+    requireProducts(suite)
 
     target = suite.PoPs[suite.target] if suite.target in suite.PoPs else None
     if target is None or getattr(target, "Z", None) is None:
