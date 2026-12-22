@@ -295,12 +295,27 @@ static double fg_mass(double a,double b,double beta) {
         value=fg_quad(a,b,beta,0,0,0);
     return fmax(value,0.0);
 }
-static double fg_mean_integral(double a,double b,double beta,double ulo,double scale,int depth) {
-    double coarse=fg_quad(a,b,beta,1,ulo,scale),mid=(a+b)/2;
-    double fine=fg_quad(a,mid,beta,1,ulo,scale)+fg_quad(mid,b,beta,1,ulo,scale);
-    double mass=fg_mass(a,b,beta);
-    if (fabs(fine-coarse)<=1e-11*mass+1e-300 || depth>=20) return fine;
-    return fg_mean_integral(a,mid,beta,ulo,scale,depth+1)+fg_mean_integral(mid,b,beta,ulo,scale,depth+1);
+static double fg_moment(double a,double b,double beta,double ulo,double scale,double floor,double whole,int depth) {
+    double mid=(a+b)/2,left=fg_quad(a,mid,beta,1,ulo,scale),right=fg_quad(mid,b,beta,1,ulo,scale);
+    if (fabs(left+right-whole)<=floor || depth>=20) return left+right;
+    return fg_moment(a,mid,beta,ulo,scale,floor/2,left,depth+1)+fg_moment(mid,b,beta,ulo,scale,floor/2,right,depth+1);
+}
+/* The mean cosine between a and b, which hold the mass area. */
+static double fg_mean(double a,double b,double beta,double ulo,double scale,double area) {
+    return fg_moment(a,b,beta,ulo,scale,1e-11*area,fg_quad(a,b,beta,1,ulo,scale),0)/area;
+}
+/* Where the mass from lo reaches target, between a and b, from the guess u: Newton, bisection where it leaves the bracket. */
+static double fg_edge(double lo,double a,double b,double u,double target,double beta) {
+    if(!(u>a && u<b))u=(a+b)/2;
+    for(int it=0;it<60 && b-a>2e-15*b;it++) {
+        double miss=fg_mass(lo,u,beta)-target,slope=fg_weight(u,beta);
+        if(miss<0)a=u;else b=u;
+        double next=slope>0 ? u-miss/slope : a;
+        if(!(next>a && next<b))next=(a+b)/2;
+        if(fabs(next-u)<=2e-15*b)return next;
+        u=next;
+    }
+    return u;
 }
 static void freegas_sigl(const Ctx *c,double e,double ep,int nl,double *s) {
     int bins=nl-1;
@@ -311,17 +326,12 @@ static void freegas_sigl(const Ctx *c,double e,double ep,int nl,double *s) {
     double mass=fg_mass(lo,hi,beta);
     if (!(mass>1e-290)) return;
     s[0]=c->sb*c->az/(4*e*sqrt(M_PI))*mass;
-    double upper=hi,scale=c->az*c->tev/(2*sqrt(e*ep));
+    double upper=hi,width=hi,scale=c->az*c->tev/(2*sqrt(e*ep));
     for(int j=1;j<=bins;j++) {
-        double target=mass*(1-(double)j/bins),a=lo,b=upper;
-        if(j<bins) for(int it=0;it<48;it++) {
-            double mid=(a+b)/2;
-            if(fg_mass(lo,mid,beta)<target)a=mid;else b=mid;
-        }
-        double edge=j==bins ? lo : (a+b)/2;
+        double edge=j==bins ? lo : fg_edge(lo,lo,upper,upper-width,mass*(1-(double)j/bins),beta);
         double area=fg_mass(edge,upper,beta);
-        s[j]=area>0 ? fg_mean_integral(edge,upper,beta,lo,scale,0)/area : 1-scale*((edge+upper)/2-lo)*((edge+upper)/2+lo);
-        s[j]=fmax(-1,fmin(1,s[j]));upper=edge;
+        s[j]=area>0 ? fg_mean(edge,upper,beta,lo,scale,area) : 1-scale*((edge+upper)/2-lo)*((edge+upper)/2+lo);
+        s[j]=fmax(-1,fmin(1,s[j]));width=upper-edge;upper=edge;
     }
 }
 
