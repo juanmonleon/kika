@@ -270,11 +270,8 @@ def thermalInputs(law, temperature: float, awr: Optional[float] = None) -> _Inpu
             if sb2:
                 raise ValueError("THERMR allows two SCT atoms at most")
             az2 = _massRatio(other)
-            # THERMR: sb2 = B(8)·((az2+1)/az2)² / B(12) / natom -- the bound cross
-            # section of the secondary per principal atom, without M2.
             sb2 = float(other.boundAtomCrossSection.convertedTo("b").value) \
-                / max(int(other.numberPerMolecule), 1) / max(int(atom.numberPerMolecule), 1) \
-                * max(int(other.numberPerMolecule), 1)
+                * max(int(other.numberPerMolecule), 1) / max(int(atom.numberPerMolecule), 1)
             teff2 = (_valueAt(other.T_effective, temperature) * BOLTZMANN_EV
                      if other.T_effective is not None else temperature * BOLTZMANN_EV)
     na = len(alpha)

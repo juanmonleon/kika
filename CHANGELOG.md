@@ -43,8 +43,11 @@
 ### Fixed
 
 - The 64 thermal scattering tapes of JEFF-4.0 that lost their elastic or inelastic part on reading (60
-  zirconium and tin hydrides, and ortho and para hydrogen and deuterium) are read whole. A temperature
+  of zirconium and tin in Zircaloy, and ortho and para hydrogen and deuterium) are read whole. A temperature
   whose Bragg list does not match the edges is left out with a warning.
+- In a thermal law with a second atom treated in the short-collision-time approximation, that atom now
+  counts every one of its atoms per molecule. The cross sections of benzene and SiO2 change by
+  less than 1e-6.
 - The Python 3.13 and 3.14 wheels no longer carry compiled files for older Python versions.
 - The processing report no longer blames an evaluation for a mismatch between a total and its parts
   next to a threshold when the mismatch came from kika's own check.

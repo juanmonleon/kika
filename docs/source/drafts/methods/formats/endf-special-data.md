@@ -95,8 +95,8 @@ $\Delta Y^2$.
   (the ortho and para hydrogen and deuterium of JEFF-4.0). The laws are read as the laws of $S$, a
   stored value under the float64 range is $S=0$, and the report counts both. The tape goes back out
   with its own $\ln S$.
-- **A coherent elastic list with another number of values than Bragg edges** (60 zirconium and tin
-  hydride tapes of JEFF-4.0, one value short) leaves $S(E)$ undefined at that temperature. The
+- **A coherent elastic list with another number of values than Bragg edges** (60 JEFF-4.0 tapes of
+  zirconium and tin in Zircaloy, one value short) leaves $S(E)$ undefined at that temperature. The
   model leaves the temperature out with a warning and the ENDF writer puts the list back.
 
 ## Refused

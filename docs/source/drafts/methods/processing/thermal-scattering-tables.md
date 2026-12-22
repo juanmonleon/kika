@@ -131,8 +131,8 @@ whether $S$ is symmetric (`lasym`) and whether it was computed at $T_0 = 0.0253/
 (`lat`, the model's `calculatedAtThermal`). Here $k = 8.617333262\times10^{-5}$ eV/K.
 
 A secondary atom enters only when it follows the SCT approximation: its mass ratio $A_2$,
-its effective temperature, and the weight $\sigma_{b2}/n_\text{p}$, its bound cross-section
-divided by the number $n_\text{p}$ of principal atoms per molecule. A secondary
+its effective temperature, and the weight $\sigma_{b2} n_2/n_\text{p}$, its bound cross-section
+times the $n_2$ atoms of its kind per molecule over the $n_\text{p}$ principal ones. A secondary
 free-gas atom is not used. If $\ell(\alpha_1,\beta_1) > \ell(\alpha_2,\beta_1)$ (a liquid,
 where $S$ falls with $\alpha$ at $\beta=0$), the diffusion constant is
 
@@ -159,7 +159,7 @@ $$
 {\sqrt{4\pi\alpha\,kT_\text{eff}/kT}},
 $$ (eq-thermal-scattering-tables-sct)
 
-  plus the same term with $\sigma_{b2}/n_\text{p}$, $\alpha A/A_2$ and the secondary's
+  plus the same term with $\sigma_{b2} n_2/n_\text{p}$, $\alpha A/A_2$ and the secondary's
   $T_\text{eff}$ when there is an SCT secondary.
 - **Diffusion** when $c_\text{liq}\ne 0$, $\tilde\alpha < \alpha_1$, `lasym=0` and
   $\tilde\beta \le 0.2$: $\ell = \ell(\alpha_1,\beta_1) + \tfrac12\ln(\alpha_1/\tilde\alpha)
@@ -359,10 +359,10 @@ tables do not depend on their number.
   $\beta = 440$, and the written spectrum then holds up to 43 % more area than its
   cross-section. FUDGE takes the short-collision-time law for a whole row of zeros and
   $10^{-90}$ for the others. kika decides with the bound above. The cut at $-225$ is THERMR's.
-- **Secondary atoms as THERMR treats them.** An SCT secondary enters with
-  $\sigma_{b2}/n_\text{p}$, without its own number of atoms per molecule; a free-gas
-  secondary is ignored. This keeps the tables equal to NJOY's; whether the missing
-  factor is a defect of THERMR has not been settled against an independent reference.
+- **Secondary atoms.** An SCT secondary counts all its atoms per molecule, as the B array of
+  ENDF-6 states it ($M_n\sigma_{fn}$). THERMR divides by $M_n$. On the benzene
+  and SiO₂ of ENDF/B-VIII.1 the two cross sections differ by at most $5\times10^{-7}$, because
+  the short-collision-time law hardly enters below $E_\text{max}$. A free-gas secondary is not in the table, as in THERMR.
 - **No temperature interpolation.** $S(\alpha,\beta)$ is used only at the temperatures it
   is tabulated at, as THERMR requires: interpolating a scattering law in temperature is a
   physics choice that the evaluation does not make, and OpenMC already interpolates

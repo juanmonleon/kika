@@ -321,3 +321,23 @@ def test_a_cell_with_an_underflowed_corner_takes_the_short_collision_time_law():
                                   alpha, beta, sab)
     assert read(corner) == read(empty) > 0
     assert read(corner) != read(whole)
+
+
+def test_a_secondary_atom_counts_every_one_of_its_atoms():
+    from kika.nuclear_data import model as m
+    from kika.processing.thermal import thermalInputs
+
+    axes = m.Axes([m.Grid(index, label, unit, style=m.GridStyle.points, values=np.array(values)) for index, label, unit, values in
+                   ((3, "temperature", "K", [293.6]), (2, "beta", "", [0.0, 1.0]), (1, "alpha", "", [0.5, 1.0]))]
+                  + [m.Axis(0, "S_alpha_beta", "")])
+    table = m.Gridded3d(values=np.full((1, 2, 2), 0.5), axes=axes)
+    quantity = m.PhysicalQuantity
+
+    def atom(pid, count, bound, kernel, **more):
+        return m.ScatteringAtom(pid=pid, numberPerMolecule=count, mass=quantity(16.0, "amu"), e_max=quantity(5.0, "eV"),
+                                boundAtomCrossSection=quantity(bound, "b"),
+                                selfScatteringKernel=m.SelfScatteringKernel(kernel, symmetric=True), **more)
+
+    law = m.IncoherentInelastic(primaryScatterer="a", scatteringAtoms=[
+        atom("a", 3, 80.0, table, primaryScatterer=True), atom("b", 6, 4.0, m.SCTApproximation())])
+    assert thermalInputs(law, 293.6).sb2 == pytest.approx(4.0 * 6 / 3)
