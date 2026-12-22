@@ -84,6 +84,17 @@ def test_the_window_reported_is_the_one_whose_sum_moves_most():
     assert window.where == f"row {best[1]} .. row {best[2] - 1}"
 
 
+def test_a_negligible_variance_is_judged_apart_and_within_its_component():
+    stated = np.diag([1.0, 1e-13, 1e-20, 2e-20])
+    corrected = np.diag([1.0, 2e-13, 1e-20, 2.5e-20])
+    got = measure_impact(stated, corrected,
+                         components={"a": slice(0, 2), "b": slice(2, 4)})
+    assert (got.n_stated, got.n_negligible) == (4, 1)
+    assert got.negligible_variance_change_max == pytest.approx(1.0)
+    assert got.variance_change_max == pytest.approx(0.25)
+    assert got.variance_change_at == "row 3"
+
+
 def test_an_impact_needs_two_finite_matrices_of_one_shape():
     with pytest.raises(ValueError, match="shape"):
         measure_impact(np.eye(2), np.eye(3))

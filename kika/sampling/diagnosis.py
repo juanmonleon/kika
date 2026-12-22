@@ -26,7 +26,8 @@ from kika.cov.entry_repairs import (bounded_log, restore_sum_rule, row_ranges, z
 from kika.cov.impact import Impact, measure_impact
 
 __all__ = ["Correction", "Diagnosis", "DiagnosisReport", "apply_steps",
-           "band_probabilities", "diagnose", "resolved_upper_energy", "FAMILIES"]
+           "band_probabilities", "block_findings", "diagnose", "resolved_upper_energy",
+           "FAMILIES"]
 
 #: The causes looked for, and what each one is.
 FAMILIES = {
@@ -237,6 +238,30 @@ class DiagnosisReport:
     def read(cls, path) -> "DiagnosisReport":
         """The report in a JSON file written by :meth:`write`."""
         return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def block_findings(covariances, index) -> Optional[Tuple[Any, ...]]:
+    """The findings of the file checks on the sections of a block index.
+
+    Parameters
+    ----------
+    covariances : CovarianceSuite
+        The decoded covariances.
+    index : mapping
+        The block index of :func:`~kika.sampling.joint_blocks.assembleRequest`.
+
+    Returns
+    -------
+    tuple of CovarianceFinding or None
+        None if the file was never checked, as with a suite read from GNDS or decoded with
+        ``checks=False``. An empty tuple means that it was checked and nothing was found.
+    """
+    from kika.sampling.section_checks import relevantFindings, sectionFindings
+
+    found = sectionFindings(covariances)
+    if not found and getattr(covariances, "covarianceChecks", None) is None:
+        return None
+    return tuple(relevantFindings(found, index))
 
 
 def resolved_upper_energy(suite) -> Optional[float]:
@@ -678,7 +703,8 @@ def _after_entries(block: _Block, findings) -> List[Diagnosis]:
                                    projection)
         largest = int(np.argmax(np.where(block.log, d, -np.inf)))
         out.append(block.diagnosis(
-            "log_transform", CONFIRMED,
+            # Confirmed needs the mean values: a huge relative sd can be a mean near zero.
+            "log_transform", CONSISTENT,
             f"valid as stated, but the correlation matrix of ln(1 + C) has a lowest eigenvalue "
             f"of {lowest_log:.3g} (rounding explains {allowed_log:.2g}). The largest "
             f"uncertainty is {math.sqrt(d[largest]):.0%} ({block.place(largest)})",
@@ -718,7 +744,7 @@ def _unexplained(block: _Block, findings, negative, rho_max, lowest, allowed, dr
          "file_findings": told[:_LISTED], "n_file_findings": len(told)}, alternatives=spare)
 
 
-def diagnose(blocks, index, findings: Optional[Sequence[Any]] = (), *, space="log",
+def diagnose(blocks, index, findings: Optional[Sequence[Any]] = None, *, space="log",
              resolved_upper: Optional[float] = None,
              probabilities: Optional[Mapping[Any, Sequence[float]]] = None,
              weights: Optional[Mapping[Any, Sequence[float]]] = None,
@@ -738,9 +764,8 @@ def diagnose(blocks, index, findings: Optional[Sequence[Any]] = (), *, space="lo
         :func:`~kika.sampling.joint_blocks.assembleRequest`. Not ``log1p`` of them.
     index : mapping
         The block index returned with them.
-    findings : sequence of CovarianceFinding or None
-        The findings of the file checks
-        (:func:`~kika.sampling.section_checks.relevantFindings`). None if the file was not
+    findings : sequence of CovarianceFinding, optional
+        The findings of the file checks (:func:`block_findings`). None if the file was not
         checked, which leaves the stored triangles unrecognised.
     space : str or mapping
         The space of the draw, as in

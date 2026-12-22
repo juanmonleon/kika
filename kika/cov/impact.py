@@ -12,6 +12,8 @@ __all__ = ["Impact", "SumChange", "measure_impact"]
 _CHUNK = 512
 #: A relative variance change below this is arithmetic, not a change.
 _SAME = 1e-9
+#: A variance below this share of the largest of its component is negligible.
+_NEGLIGIBLE = 1e-12
 #: The text of an impact gives a change in the sd of a sum above this.
 _SUM_SHOWN = 1e-4
 
@@ -45,7 +47,13 @@ class Impact:
     Attributes
     ----------
     n_stated : int
-        Rows with a positive stated variance; the variance figures are over these.
+        Rows with a positive stated variance.
+    n_negligible : int
+        Those among them below 1e-12 of the largest variance of their component. The
+        variance and correlation figures leave them out, because the rounding of the file
+        alone can move them by several per cent.
+    negligible_variance_change_max : float
+        Largest ``|C'_ii / C_ii - 1|`` of the negligible rows.
     variance_change_max, variance_change_median : float
         Largest and median ``|C'_ii / C_ii - 1|``.
     variance_change_at : str
@@ -75,6 +83,8 @@ class Impact:
     """
 
     n_stated: int
+    n_negligible: int
+    negligible_variance_change_max: float
     variance_change_max: float
     variance_change_median: float
     variance_change_at: str
@@ -224,9 +234,15 @@ def measure_impact(
             raise ValueError(f"{name}: {vector.size} weights for {n} rows")
 
     before, after = np.diag(stated), np.diag(corrected)
+    parts = components or {"all rows": slice(0, n)}
     live = np.flatnonzero(before > 0)
-    change = np.abs(after[live] / before[live] - 1.0)
-    worst = int(np.argmax(change)) if live.size else 0
+    small = np.zeros(n, dtype=bool)
+    for rows in parts.values():
+        small[rows] = before[rows] < _NEGLIGIBLE * np.max(before[rows], initial=0.0)
+    small = small[live]
+    changes = np.abs(after[live] / before[live] - 1.0)
+    change, judged = changes[~small], live[~small]
+    worst = int(np.argmax(change)) if judged.size else 0
 
     sd = np.sqrt(np.clip(before, 0.0, None))
     sd_after = np.sqrt(np.clip(after, 0.0, None))
@@ -247,7 +263,8 @@ def measure_impact(
             i, j = np.unravel_index(int(np.argmax(size)), size.shape)
             if size[i, j] > removed_worst[0]:
                 removed_worst = (float(size[i, j]), (int(rows[i]), int(live[j])))
-        moved = np.where(upper & ~gone, np.abs(rho_after - rho), 0.0)
+        judged_pair = ~(small[start:start + _CHUNK, None] | small[None, :])
+        moved = np.where(upper & ~gone & judged_pair, np.abs(rho_after - rho), 0.0)
         i, j = np.unravel_index(int(np.argmax(moved)), moved.shape)
         if moved[i, j] > kept[0]:
             kept = (float(moved[i, j]), (int(rows[i]), int(live[j])),
@@ -255,17 +272,18 @@ def measure_impact(
 
     flat = vectors.pop("weights")
     found = []
-    for name, rows in (components or {"all rows": slice(0, n)}).items():
+    for name, rows in parts.items():
         first = range(n)[rows].start
         found += _component_sums(name, stated[rows, rows], corrected[rows, rows], flat[rows],
                                  lambda k, first=first: place(first + k))
     found += [SumChange(name, "all", _sum_sd(stated, v), _sum_sd(corrected, v))
               for name, v in vectors.items()]
     return Impact(
-        n_stated=int(live.size),
-        variance_change_max=float(change[worst]) if live.size else 0.0,
-        variance_change_median=float(np.median(change)) if live.size else 0.0,
-        variance_change_at=place(int(live[worst])) if live.size and change[worst] > _SAME else "",
+        n_stated=int(live.size), n_negligible=int(small.sum()),
+        negligible_variance_change_max=float(np.max(changes[small], initial=0.0)),
+        variance_change_max=float(change[worst]) if judged.size else 0.0,
+        variance_change_median=float(np.median(change)) if judged.size else 0.0,
+        variance_change_at=place(int(judged[worst])) if judged.size and change[worst] > _SAME else "",
         n_variance_over_1pct=int(np.sum(change > 0.01)),
         correlation_change_max=kept[0],
         correlation_change_at=tuple(place(r) for r in kept[1]) if kept[1] else (),

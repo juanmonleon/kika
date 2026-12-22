@@ -9,10 +9,9 @@ import pytest
 from kika.cov.conditioning import PlanStep
 from kika.endf.checks.findings import CovarianceFinding, CovarianceLocation
 from kika.sampling.diagnosis import (Correction, DiagnosisReport, apply_steps,
-                                     band_probabilities, diagnose)
+                                     band_probabilities, block_findings, diagnose)
 from kika.sampling.joint_blocks import (ComponentKey, assembleRequest, collectEntries,
                                         componentDomains)
-from kika.sampling.section_checks import relevantFindings, sectionFindings
 
 GRID = np.array([1.0, 10.0, 100.0, 1000.0, 1.0e4])
 
@@ -246,15 +245,15 @@ def test_a_correction_says_whether_a_plan_can_run_it():
     assert not Correction("leave MT102 out").appliable
 
 
-def _diagnose_tape(path, request, **options):
+def _diagnose_tape(path, request, checks=True, **options):
     from kika.endf import read_endf
     from kika.endf.model_adapter.covariances import decodeCovarianceSuite
 
     endf = read_endf(str(path))
-    suite, _ = decodeCovarianceSuite(endf)
+    suite, _ = decodeCovarianceSuite(endf, checks=checks)
     blocks, index = assembleRequest(collectEntries(suite, request),
                                     domains=componentDomains(suite, request))
-    return diagnose(blocks, index, relevantFindings(sectionFindings(suite), index),
+    return diagnose(blocks, index, block_findings(suite, index),
                     probabilities=band_probabilities(endf, index), **options)
 
 
@@ -264,6 +263,15 @@ def test_neon_20_stores_its_cross_order_blocks_as_triangles():
     assert _families(report) == ["triangle_in_cross_block", "log_transform"]
     assert report.diagnoses[0].evidence["rho_max"] == pytest.approx(4.63, abs=0.01)
     assert report.diagnoses[0].evidence["rho_max_after"] <= 1.0
+
+
+def test_a_file_that_was_not_checked_says_so():
+    tape = Path(__file__).resolve().parents[2] / "endf/tests/data/micro_ne20_covcheck.endf"
+    unchecked = _diagnose_tape(tape, {34: [2]}, checks=False)
+    assert "triangle_in_cross_block" not in _families(unchecked)
+    assert any("the file was not checked" in text for text in unchecked.not_checked)
+    checked = _diagnose_tape(tape, {34: [2]})
+    assert not any("the file was not checked" in text for text in checked.not_checked)
 
 
 @pytest.mark.tape
@@ -287,3 +295,14 @@ def test_uranium_238_has_stored_triangles_and_something_else(u238_tape):
                                  "unexplained"]
     assert report.diagnoses[0].evidence["rho_max"] == pytest.approx(4.81, abs=0.01)
     assert report.diagnoses[2].evidence["rho_max"] == pytest.approx(1.478, abs=1e-3)
+
+
+@pytest.mark.tape
+def test_plutonium_239_spectra_are_rounding_except_the_first_band(pu239_b81_tape):
+    first, *others = _diagnose_tape(pu239_b81_tape, {35: [18]}).diagnoses
+    assert first.family == "broken_sum_rule"
+    assert first.correction.impact.sum_rule_after < 1e-12
+    assert len(others) == 6 and {d.family for d in others} == {"rounding"}
+    # The largest changes, up to 5 %, are in groups with 1e-13 of the largest variance.
+    assert max(d.correction.impact.variance_change_max for d in others) < 0.002
+    assert max(d.correction.impact.negligible_variance_change_max for d in others) > 0.01
