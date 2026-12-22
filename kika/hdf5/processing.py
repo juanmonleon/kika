@@ -721,8 +721,8 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
         The ``TabulationOptions`` of the distributions and yields; default
         ``TabulationOptions()``.
     ed
-        Displacement threshold of the damage energy (MT444); default HEATR's table
-        by Z.
+        Threshold displacement energy of the damage (MT444) in eV; default the element's
+        (:func:`kika.processing.heating.displacementEnergy`), 0 for none.
     heatingPartials
         Distinct integer response identifiers of HEATR to add, stored as redundant
         production reactions at every temperature.

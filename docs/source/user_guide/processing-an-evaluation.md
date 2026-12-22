@@ -120,6 +120,9 @@ What the plan controls:
   slow stage. `False` leaves them out everywhere: the ACE and HDF5 files are then much
   faster to write, an ACE table's heating numbers are 0 and a heating tally reads zero;
   the write stage's `omitted` says so.
+- `displacement_energy`: the threshold displacement energy of the damage, in eV. Not given,
+  the element's from Konobeyev et al. (2017); an element without one (oxygen, for instance)
+  gets a damage energy that counts every recoil, and no NRT displacements.
 - `reconstruction`: the {py:class}`~kika.processing.resonances.ReconstructionOptions` of the 0 K
   stage.
 

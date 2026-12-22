@@ -16,6 +16,10 @@
 - Damage energy (MT444): the threshold displacement energy applies to the damage energy of the recoil,
   as in the NRT count of displacements, where it applied to its kinetic energy. The elastic damage
   starts where a recoil can displace an atom of the material, at the energy that gives in place of a fixed 25 eV.
+- Damage energy and displacements: the threshold displacement energy of each element is that of
+  Konobeyev et al. (2017), in place of NJOY's default table. For an element they give none for, such
+  as oxygen, the damage energy counts every recoil and there are no NRT displacements, unless
+  `ProcessingPlan.displacement_energy` (new) states one.
 - A reaction whose table is zero at every point but the last, such as an (n,3n) that is zero at
   18.5 MeV and 0.0143 b at 20 MeV, is Doppler broadened. Versions
   0.5.0 to 0.6.0 gave it as 0 b at every temperature, over the whole energy range, and left it

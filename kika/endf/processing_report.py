@@ -191,7 +191,8 @@ def build(run) -> dict:
         software=dict(rd["software"], kika_revision=_revision()),
         plan=dict(temperatures=list(plan.temperatures), broaden=plan.broaden, thinning=plan.thinning,
                   thnmax=plan.thnmax, urr=plan.urr, urr_bins=plan.urr_bins,
-                  heating=plan.heating, workers=plan.workers),
+                  heating=plan.heating, workers=plan.workers,
+                  displacement_energy=plan.displacement_energy),
         temperatures=[float(t) for t in run.temperatures], thnmax_eV=run.thnmax,
         summary=summary, stages=stages, checks=checks, outputs=outputs,
         choices=_choices(run, rd, outputs), steps=_all_steps(run, rd, stages, outputs),
@@ -644,6 +645,17 @@ def _stage_line(sid, record, run, rd):
     return record.get("summary") or ""
 
 
+def _damage_choice(run):
+    stage = next((s for s in run.stages if s.stage == "heating"), None)
+    ed = (stage.details if stage is not None else {}).get("displacement_energy_eV")
+    names = sorted({name for v in (run.displacements or {}).values() for name in v}, reverse=True)
+    threshold = (f"damage energy of the recoils that reach the threshold displacement energy, {ed:g} eV" if ed else
+                 "damage energy of every recoil, since the element has no tabulated threshold displacement energy"
+                 if run.plan.displacement_energy is None else "damage energy of every recoil, as asked")
+    return threshold + (f"; displacements per atom by {' and '.join(n.replace('nrt', 'NRT') for n in names)}."
+                        if names else "; no displacements per atom.")
+
+
 def _thresholds(n):
     return "1 threshold" if n == 1 else f"{n} thresholds"
 
@@ -729,12 +741,10 @@ def _choices(run, rd, outputs):
                             "and NJOY's 20-value width table biases the self-shielding."))
     if "heating" in ran:
         out.append(dict(topic="Heating",
-                        choice="Photons carried away (NJOY's local = 0); damage energy with the displacement "
-                               "energy of each element; displacements per atom by NRT"
-                               + (" and arc-dpa" if any("arc-dpa" in v for v in (run.displacements or {}).values())
-                                  else "") + ".",
-                        why="The transport code deposits the photons where they end; the damage model is the "
-                            "one NJOY's HEATR uses, with arc-dpa added where its constants exist (Fe, Ni, Cu, Pd, Pt, W)."))
+                        choice="Photons carried away (NJOY's local = 0); " + _damage_choice(run),
+                        why="The transport code deposits the photons where they end; the threshold displacement "
+                            "energies are the averages of Konobeyev et al. (2017), and arc-dpa is added where its "
+                            "constants exist (Fe, Ni, Cu, Pd, Pt, W)."))
     if any(o["format"] == "ace" and o["written"] for o in outputs):
         out.append(dict(topic="ACE tables",
                         choice="Named ZAID plus the suffix of the temperature (.02c at 293.6 K), legacy "

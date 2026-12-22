@@ -80,7 +80,7 @@ def _case(rng, hist, lab, Zr):
     E = 10.0 ** rng.uniform(3, 7.3)
     A = float(rng.choice([1.0, 15.86, 55.4, 235.0]))
     Z = 26 if A > 2 else 1
-    ed = H.displacementEnergy(Z)
+    ed = H.displacementEnergy(Z) or 0.0
     edge = H._thresholdOf(ed, float(Zr), 4.0 if Zr == 2 else A, float(Z), A) if Zr else ed
     denominator = 1.0 if lab or Zr != Z else A
     incident = 0.0 if lab else E
@@ -125,7 +125,7 @@ def test_native_two_body_chunk_equals_numpy(hist):
         p = rng.uniform(0.0, 3.0, len(x))
         A = float(rng.choice([1.0, 11.9, 55.4, 235.0]))
         Z = 26 if A > 2 else 1
-        ed = H.displacementEnergy(Z)
+        ed = H.displacementEnergy(Z) or 0.0
         E = 10.0 ** rng.uniform(1, 7.5)
         c = E * A / (A + 1) ** 2
         r = rng.uniform(0.2, 1.0)

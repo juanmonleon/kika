@@ -17,7 +17,7 @@ is NJOY HEATR's (``heatr.f90``):
   capture photons' 7.489 MeV, where HEATR's ``local = 1`` balance would give
   ``E + Q`` = 7.646 MeV).
 - **damage**: the Lindhard–Robinson partition of each recoil (``df``) with
-  HEATR's displacement threshold per Z, integrated the way HEATR does for each
+  the threshold displacement energy of the element, integrated the way HEATR does for each
   path: two-body kinematics over the angular distribution (``disbar``), one
   isotropic emission over the prompt spectrum for fission (``tabdam``), the photon
   recoils for capture (``gheat``), particle emission up to the Coulomb barrier
@@ -58,8 +58,8 @@ keeps only neutrons and photons, as OpenMC's files do -- uses HEATR's own
 fallback for a section without them (the residual's recoil from the neutrons,
 ``capdam`` for absorption), and says so.
 
-:func:`displacementEnergy` and :func:`_absorptionDamage` are translated from
-NJOY2016 (``heatr.f90`` ``capdam``; see ``NOTICE``).
+:func:`_absorptionDamage` is translated from NJOY2016 (``heatr.f90``
+``capdam``; see ``NOTICE``).
 """
 from __future__ import annotations
 
@@ -73,7 +73,7 @@ from typing import Callable, Dict, List, Optional, Sequence
 import numpy as np
 
 __all__ = ["HeatingResult", "heatingOf", "displacementEnergy", "lindhard", "NEUTRON_REST_ENERGY",
-           "DisplacementModel", "displacementModels", "ARC_DPA", "dpa"]
+           "DisplacementModel", "displacementModels", "ARC_DPA", "DISPLACEMENT_ENERGIES", "dpa"]
 
 #: m_n c² in eV, from NJOY's constants (``phys.f90``: amassn·amu·c²/ev).
 NEUTRON_REST_ENERGY = 1.00866491595 * 931.49410242e6
@@ -183,7 +183,7 @@ ARC_DPA = {26: (40.0, -0.568, 0.286), 29: (33.0, -0.68, 0.16), 28: (39.0, -1.01,
            46: (41.0, -0.88, 0.15), 78: (42.0, -1.12, 0.11), 74: (70.0, -0.56, 0.12)}
 
 
-def displacementModels(Z: int, ed: float) -> Dict[str, DisplacementModel]:
+def displacementModels(Z: int, ed: Optional[float]) -> Dict[str, DisplacementModel]:
     """NRT with the processing's ``ed``; arc-dpa where its constants exist.
 
     Parameters
@@ -191,16 +191,16 @@ def displacementModels(Z: int, ed: float) -> Dict[str, DisplacementModel]:
     Z
         Atomic number of the target.
     ed
-        Threshold displacement energy in eV for the NRT model. The arc-dpa model
-        uses its own tabulated ``E_d`` instead.
+        Threshold displacement energy in eV for the NRT model; ``None`` or 0 for an
+        element without one. The arc-dpa model uses its own tabulated ``E_d`` instead.
 
     Returns
     -------
     dict of str to DisplacementModel
-        ``"nrt"`` always; ``"arc-dpa"`` only for Z of 26, 28, 29, 46, 74 and 78,
-        the elements with constants in ``ARC_DPA``.
+        ``"nrt"`` where there is an ``ed``; ``"arc-dpa"`` only for Z of 26, 28, 29, 46, 74
+        and 78, the elements with constants in ``ARC_DPA``.
     """
-    models = {"nrt": DisplacementModel("nrt", float(ed))}
+    models = {"nrt": DisplacementModel("nrt", float(ed))} if ed else {}
     if int(Z) in ARC_DPA:
         edArc, b, c = ARC_DPA[int(Z)]
         models["arc-dpa"] = DisplacementModel("arc-dpa", edArc, b, c)
@@ -423,8 +423,7 @@ class HeatingResult:
     kermaLocal : numpy.ndarray
         MT901 without fission, in eV·b: the photons emitted are deposited.
     damage : numpy.ndarray
-        MT444 damage energy in eV·b, with HEATR's displacement threshold. Unlike
-        the KERMA, it includes the recoil damage of fission.
+        MT444 damage energy in eV·b, with the threshold ``ed``. Unlike the KERMA, it includes the recoil damage of fission.
     notes : list of str
         What the computation did that a reader should know: the approximations
         kept, user Q values, fallbacks.
@@ -441,7 +440,7 @@ class HeatingResult:
     displacements : dict
         ``model -> array`` of ``sum_r sigma_r N_d,r`` in b (displacements times
         barn), fission included. Empty unless ``displacements=True``; the models
-        are ``"nrt"`` and, where constants exist, ``"arc-dpa"``.
+        are ``"nrt"`` where there is an ``ed`` and, where constants exist, ``"arc-dpa"``.
     displacementsPerReaction : dict
         ``model -> mt -> array`` of displacements per reaction on ``grid``.
     defect : dict
@@ -449,6 +448,9 @@ class HeatingResult:
         energy of every product the evaluation gives. Zero where it conserves
         energy; for a summed MT that states photons, minus their energy. MT5
         states no Q and has none.
+    ed : float or None
+        Threshold displacement energy of ``damage`` in eV; ``None`` where the element has
+        none and every recoil's damage energy counts.
     """
 
     grid: np.ndarray
@@ -468,12 +470,13 @@ class HeatingResult:
     #: HEATR diagnostic upper energy per collision; absent for unresolved recoils.
     kinematicUpper: Dict[int, np.ndarray] = field(default_factory=dict)
     #: ``model -> Σ_r σ_r N_d,r`` in b·displacements on ``grid``, fission included:
-    #: ``"nrt"`` always, ``"arc-dpa"`` where its constants exist (:class:`DisplacementModel`).
+    #: ``"nrt"`` with an ``ed``, ``"arc-dpa"`` where its constants exist (:class:`DisplacementModel`).
     #: A dpa rate is this times the flux and the time.
     displacements: Dict[str, np.ndarray] = field(default_factory=dict)
     #: ``model -> mt -> N_d`` displacements per reaction.
     displacementsPerReaction: Dict[str, Dict[int, np.ndarray]] = field(default_factory=dict)
     defect: Dict[int, np.ndarray] = field(default_factory=dict)
+    ed: Optional[float] = None
 
     def partialsOf(self, sigma, requested, *, fissionKerma=None,
                    fissionPhotonEnergy=None, fissionKinematicEnergy=None, local=False):
@@ -640,8 +643,25 @@ class HeatingResult:
 # Lindhard
 # ----------------------------------------------------------------------
 
-def displacementEnergy(Z: int) -> float:
-    """HEATR's default displacement threshold ``ed`` in eV (``heatr.f90:329-366``).
+#: ``Z -> (E_d, its uncertainty)`` in eV, the averaged threshold displacement energies of
+#: Konobeyev, Fischer, Korovin and Simakov, Nucl. Energy Technol. 3 (2017) 169, table 4.
+DISPLACEMENT_ENERGIES = {
+    3: (19, 4), 4: (31, 6), 5: (46, 9), 6: (69, 14), 11: (17, 4), 12: (20, 4), 13: (27, 5), 14: (37, 7),
+    15: (20, 5), 16: (20, 4), 19: (16, 4), 20: (23, 5), 21: (33, 7), 22: (30, 6), 23: (57, 11), 24: (40, 8),
+    25: (33, 7), 26: (40, 8), 27: (36, 7), 28: (33, 7), 29: (30, 6), 30: (29, 6), 31: (23, 5), 32: (35, 7),
+    33: (31, 6), 34: (23, 5), 35: (19, 4), 37: (17, 4), 38: (24, 5), 39: (36, 7), 40: (40, 8), 41: (78, 16),
+    42: (65, 13), 43: (58, 12), 44: (60, 12), 45: (51, 10), 46: (41, 8), 47: (39, 8), 48: (30, 6), 49: (12, 2),
+    50: (20, 10), 51: (22, 6), 52: (20, 5), 53: (16, 4), 55: (15, 4), 56: (22, 4), 57: (29, 6), 58: (28, 6),
+    59: (27, 5), 60: (28, 6), 61: (30, 5), 62: (27, 5), 63: (24, 5), 64: (35, 7), 65: (36, 7), 66: (34, 7),
+    67: (36, 7), 68: (37, 7), 69: (36, 7), 70: (27, 5), 71: (44, 9), 72: (61, 12), 73: (90, 18), 74: (90, 18),
+    75: (60, 12), 76: (69, 14), 77: (58, 12), 78: (44, 9), 79: (43, 9), 80: (20, 5), 81: (24, 5), 82: (25, 5),
+    83: (23, 5), 84: (22, 4), 85: (22, 4), 87: (34, 6), 88: (24, 5), 89: (33, 7), 90: (44, 9), 91: (43, 7),
+    92: (39, 8),
+}
+
+
+def displacementEnergy(Z: int) -> Optional[float]:
+    """The averaged threshold displacement energy of an element, in eV.
 
     Parameters
     ----------
@@ -650,15 +670,13 @@ def displacementEnergy(Z: int) -> float:
 
     Returns
     -------
-    float
-        Threshold in eV: 40 for Z from 22 to 29; the tabulated value for Be, C,
-        Mg, Al, Si, Ca, Zr, Nb, Mo, Ag, Ta, W, Au and Pb; 25 for every other Z.
+    float or None
+        The value of Konobeyev et al. (2017), in ``DISPLACEMENT_ENERGIES`` with its
+        uncertainty; ``None`` for an element they give none for (H, He, N, O, F, Cl, the
+        noble gases, and every Z above 92).
     """
-    table = {4: 31, 6: 31, 12: 25, 13: 27, 14: 25, 20: 40, 40: 40, 41: 40, 42: 60, 47: 60,
-             73: 90, 74: 90, 79: 30, 82: 25}
-    if 22 <= Z <= 29:
-        return 40.0
-    return float(table.get(int(Z), 25))
+    entry = DISPLACEMENT_ENERGIES.get(int(Z))
+    return None if entry is None else float(entry[0])
 
 
 #: ``E_h/(9 pi^2/128)^(1/3)`` in eV and ``(32/3 pi)(m_e/m_u)^(1/2)``, CODATA 2018 (Norgett,
@@ -1360,12 +1378,13 @@ def _jointValues(E, partition, ed, models):
     return out.reshape((3,) + shape)
 
 
-def _damageScale() -> float:
-    """What one eV of damage energy is worth in the active units: 1 for MT444,
-    ``0.8/(2 E_d)`` displacements under a model, so that the quadratures' absolute
-    tolerances (stated in eV) keep their relative weight."""
+def _damageScale(ed) -> float:
+    """Factor of the quadratures' absolute tolerances, stated in eV for values over an ``E_d``:
+    1e-5 without one, where any small value counts, and ``0.8/(2 E_d)`` for displacements."""
     model = _DISPLACEMENTS.get()
-    return 1.0 if model is None else 0.8 / (2.0 * model.ed)
+    if model is not None:
+        return 0.8 / (2.0 * model.ed)
+    return 1.0 if ed > 0 else 1e-5
 
 
 #: Relative tolerance of the displacement quadratures: N_d's own constants carry
@@ -1389,8 +1408,8 @@ def _recoilThreshold(ed, Zr, Ar, Zl, Al) -> float:
 
 
 def _decades(edge) -> np.ndarray:
-    """Recoil energies a decade apart from ``edge`` (from 1 eV without a threshold)."""
-    return (edge if edge > 0 else 1.0) * 10. ** np.arange(13)
+    """Recoil energies a decade apart from ``edge`` (from 1e-4 eV without a threshold)."""
+    return (edge if edge > 0 else 1e-4) * 10. ** np.arange(13)
 
 
 from functools import lru_cache as _lru_cache
@@ -1662,7 +1681,7 @@ def _twoBodyDamage(form,grid,A,Q,Z,ed,elastic):
   values=_twoBodyDamageJoint(form,grid,A,Q,Z,ed,elastic,models)
   _jointKeep(key,models,values)
   return values[:,0]
- kink=_recoilKink(Z,A,Z,A);edge=_recoilThreshold(ed,Z,A,Z,A);scale=_damageScale();rt8=_relTol(1e-8);rt5=_relTol(1e-5)
+ kink=_recoilKink(Z,A,Z,A);edge=_recoilThreshold(ed,Z,A,Z,A);scale=_damageScale(ed);rt8=_relTol(1e-8);rt5=_relTol(1e-5)
  angular=getattr(form,'angular',None);isotropic=angular is None or type(angular).__name__=='Isotropic2d'
  if isotropic:energies=np.array([grid[0]]);tables=None;flat=False
  else:energies,tables,flat=_tables(angular)
@@ -1738,7 +1757,7 @@ def _twoBodyDamageJoint(form,grid,A,Q,Z,ed,elastic,models):
  thresholds=[_thresholdOf(float(ed),*map(float,partition))]+[_thresholdOf(float(m_.ed),*map(float,partition)) for m_ in models]
  kinks=[_thresholdOf(2.*float(m_.ed)/0.8,*map(float,partition)) for m_ in models]
  edLow=min(thresholds)
- scales=np.array([1.]+[0.8/(2.*m_.ed) for m_ in models]+[1.]*(2-len(models)))
+ scales=np.array([1. if ed>0 else 1e-5]+[0.8/(2.*m_.ed) for m_ in models]+[1.]*(2-len(models)))
  rel8=np.array([1e-8]+[max(1e-8,DISPLACEMENT_RTOL)]*2);rel5=np.array([1e-5]+[max(1e-5,DISPLACEMENT_RTOL)]*2)
  angular=getattr(form,'angular',None);isotropic=angular is None or type(angular).__name__=='Isotropic2d'
  if isotropic:energies=np.array([grid[0]]);tables=None;flat=False
@@ -1896,7 +1915,7 @@ def _tabulatedEmissionDamage(spectrum,grid,A,Z,ed,*,particle=None):
     # a neutron emission instead uses the target recoil divided by A.
     if particle is None:recoilZ,recoilA,denominator,incidentFactor=Z,A,A,1.
     else:recoilZ,recoilA,incidentFactor=particle;denominator=1.
-    kink=_recoilKink(recoilZ,recoilA,Z,A);edge=_recoilThreshold(ed,recoilZ,recoilA,Z,A);scale=_damageScale()
+    kink=_recoilKink(recoilZ,recoilA,Z,A);edge=_recoilThreshold(ed,recoilZ,recoilA,Z,A);scale=_damageScale(ed)
     rt5,rt4=_relTol(1e-5),_relTol(1e-4)
     energies,tables,flat=_tables(spectrum)
     if any(getattr(t,'numberOfDiscrete',0) for t in tables):
@@ -1971,7 +1990,7 @@ def _tabulatedEmissionDamageJoint(spectrum,grid,A,Z,ed,particle,models):
         thresholds=[_thresholdOf(float(ed),*map(float,partition))]+[_thresholdOf(float(m_.ed),*map(float,partition)) for m_ in models]
         kinks=[_thresholdOf(2.*float(m_.ed)/0.8,*map(float,partition)) for m_ in models]
     edLow=min(thresholds)
-    scales=np.array([1.]+[0.8/(2.*m_.ed) for m_ in models]+[1.]*(2-len(models)))
+    scales=np.array([1. if ed>0 else 1e-5]+[0.8/(2.*m_.ed) for m_ in models]+[1.]*(2-len(models)))
     rel5=np.array([1e-5]+[max(1e-5,DISPLACEMENT_RTOL)]*2);rel4=np.array([1e-4]+[max(1e-4,DISPLACEMENT_RTOL)]*2)
     energies,tables,flat=_tables(spectrum)
     if any(getattr(t,'numberOfDiscrete',0) for t in tables):
@@ -2052,7 +2071,7 @@ def _analyticEmissionDamage(spectrum, grid, A, Z, ed):
         _jointKeep(key, models, values)
         return values[:, 0]
     gauss = {n: np.polynomial.legendre.leggauss(n) for n in (16, 32, 64, 128)}
-    kink = _recoilKink(Z, A, Z, A); edge = _recoilThreshold(ed, Z, A, Z, A); scale = _damageScale()
+    kink = _recoilKink(Z, A, Z, A); edge = _recoilThreshold(ed, Z, A, Z, A); scale = _damageScale(ed)
     rt7, rt5 = _relTol(1e-7), _relTol(1e-5)
     @lru_cache(maxsize=30000)
     def at(E):
@@ -2126,7 +2145,7 @@ def _analyticEmissionDamageJoint(spectrum, grid, A, Z, ed, models):
     thresholds = [_thresholdOf(float(ed_), *map(float, partition)) for ed_ in (ed, *(m_.ed for m_ in models))]
     kinks = [_thresholdOf(2. * float(m_.ed) / 0.8, *map(float, partition)) for m_ in models]
     edLow = min(thresholds)
-    scales = np.array([1.] + [0.8 / (2. * m_.ed) for m_ in models] + [1.] * (2 - len(models)))
+    scales = np.array([1. if ed > 0 else 1e-5] + [0.8 / (2. * m_.ed) for m_ in models] + [1.] * (2 - len(models)))
     rel7 = np.array([1e-7] + [max(1e-7, DISPLACEMENT_RTOL)] * 2)
     rel5 = np.array([1e-5] + [max(1e-5, DISPLACEMENT_RTOL)] * 2)
     gauss = {n: np.polynomial.legendre.leggauss(n) for n in (16, 32, 64, 128)}
@@ -3457,8 +3476,9 @@ def heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, workers: Optional[in
     **options
         Passed to the computation: ``awr`` (target mass ratio) and ``Z`` (atomic
         number), both required; ``qm`` (MT to ground-state Q in eV, default each
-        reaction's Q); ``ed`` (displacement threshold in eV, default HEATR's per
-        Z, see :func:`displacementEnergy`); ``qa`` (MT to a scalar Q in eV
+        reaction's Q); ``ed`` (threshold displacement energy in eV, default the
+        element's, see :func:`displacementEnergy`; without one, or with 0, the
+        damage energy has no threshold and there is no NRT count); ``qa`` (MT to a scalar Q in eV
         replacing the balance Q); ``qbar`` (MT to a model ``Function1d`` of Q in
         eV, covering the whole grid, replacing the balance Q); ``evaluation``
         (the evaluated suite, for charged particles and recoils); ``zaTarget``;
@@ -3504,7 +3524,7 @@ def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
     builds it): exclusive reactions with their Monte Carlo product
     distributions. ``sigma[mt]`` is each reaction's cross section on ``grid``
     at the temperature. ``qm[mt]`` is the evaluation's ground-state Q (ENDF
-    QM; default the reaction's Q). ``ed`` defaults to HEATR's table.
+    QM; default the reaction's Q). ``ed`` defaults to the element's.
     ``evaluation`` is the evaluated suite the processed one came from: its
     charged particles and recoils (which the processed suite, like OpenMC's
     files, does not keep) give MT5's deposit and the damage of every reaction
@@ -3528,7 +3548,10 @@ def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
     """
     grid = np.asarray(grid, dtype=float)
     A = float(awr)
-    ed = displacementEnergy(Z) if not ed else float(ed)
+    given = ed is not None
+    ed = float(ed) if given else (displacementEnergy(Z) or 0.0)
+    if not (np.isfinite(ed) and ed >= 0):
+        raise ValueError("ed is a threshold displacement energy in eV, 0 or above")
     qm = qm or {}
     qa, qbar = dict(qa or {}), dict(qbar or {})
     if set(qa) & set(qbar):
@@ -3562,14 +3585,24 @@ def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
     jointTokens = (_JOINT.set(jointModels), _JOINT_STORE.set({})) if jointModels else None
     try:
         return _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarget,
-                            report, kinematic, displacements, tm, auxiliaryFissions)
+                            report, kinematic, displacements, tm, auxiliaryFissions, given)
     finally:
         if jointTokens is not None:
             _JOINT.reset(jointTokens[0]); _JOINT_STORE.reset(jointTokens[1])
 
 
+def _thresholdNote(Z, ed, given) -> str:
+    if given:
+        return f"damage: E_d = {ed:g} eV, given" if ed else "damage: no threshold, as asked; no NRT displacements"
+    if ed:
+        return (f"damage: E_d = {ed:g} +- {DISPLACEMENT_ENERGIES[int(Z)][1]:g} eV for Z = {int(Z)} "
+                "(Konobeyev et al. 2017)")
+    return (f"damage: no threshold, since Konobeyev et al. (2017) give no E_d for Z = {int(Z)}; "
+            "no NRT displacements")
+
+
 def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarget, report, kinematic,
-                 displacements, tm, auxiliaryFissions):
+                 displacements, tm, auxiliaryFissions, edGiven):
     """The body of :func:`_heatingOf` (its arguments checked and prepared there)."""
     from kika.nuclear_data import model as m
     from .heating_ledger import Boost, ledgerOf
@@ -3583,8 +3616,8 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     damage = np.zeros(len(grid))
     #: (mt, sigma, live, damage function, shared key) of every damage term.
     passes: List[tuple] = []
-    notes: List[str] = [f"heating by kika (energy balance on the Monte Carlo tables; "
-                        f"damage with ed = {ed:g} eV)"] + [f"as NJOY HEATR: {a}" for a in HEATR_APPROXIMATIONS]
+    notes: List[str] = ["heating by kika (energy balance on the Monte Carlo tables)",
+                        _thresholdNote(Z, ed, edGiven)] + [f"as NJOY HEATR: {a}" for a in HEATR_APPROXIMATIONS]
     for mt in sorted(auxiliaryFissions):
         notes.append(f"MT{mt}: auxiliary fission Q accepted; MF1/458 retains authority for released energy, as NJOY HEATR")
     if evaluation is not None:
@@ -3814,7 +3847,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         notes.append("displacements: " + "; ".join(
             f"{name} with E_d = {m_.ed:g} eV" + (f", b = {m_.b:g}, c = {m_.c:g} (Nordlund et al. 2018)"
                                                  if m_.mode == 2 else "") for name, m_ in models.items()))
-    if models and "arc-dpa" not in models:
+    if wanted and int(Z) not in ARC_DPA:
         notes.append(f"no arc-dpa: Nordlund et al. 2018 give its constants for Fe, Ni, Cu, Pd, Pt "
                      f"and W only, not Z = {int(Z)}")
     if report is not None:
@@ -3823,4 +3856,4 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     return HeatingResult(grid=grid, kerma=kerma, kermaLocal=local, damage=damage, notes=notes,
                          perReaction=perReaction, photonEnergy=photonEnergy, kinematicUpper=kinematicUpper,
                          displacements=displacements, displacementsPerReaction=displacementsPerReaction,
-                         defect=defect)
+                         defect=defect, ed=ed or None)

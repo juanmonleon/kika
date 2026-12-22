@@ -227,6 +227,12 @@ class ProcessingPlan:
         table's heating numbers are then 0 and the HDF5 file has no MT301,
         MT444 or MT901, which a heating tally needs. The ``omitted`` entry of
         each file's write stage says so.
+    displacement_energy : float or None
+        Threshold displacement energy of the damage in eV. ``None`` (the default)
+        takes the element's from Konobeyev et al. (2017)
+        (:func:`kika.processing.heating.displacementEnergy`). An element without one
+        (oxygen, nitrogen, chlorine, the noble gases, Z above 92) gets a damage energy
+        that counts every recoil and no NRT displacements; 0 asks for that.
     workers : int or None
         Count for every stage: the reconstruction's workers, the processes of
         the broadening and of the URR tables, the heating's threads. The
@@ -246,6 +252,7 @@ class ProcessingPlan:
     urr_bins: int = 20
     heating: bool | None = None
     workers: int | None = None
+    displacement_energy: float | None = None
 
     def __post_init__(self):
         temps = tuple(sorted({float(t) for t in self.temperatures}))
@@ -256,6 +263,11 @@ class ProcessingPlan:
             if isinstance(self.thnmax, (bool, np.bool_)) or not isinstance(self.thnmax, Real) or not self.thnmax > 0:
                 raise ValueError("thnmax is an energy in eV > 0, or None for the whole range")
             object.__setattr__(self, "thnmax", float(self.thnmax))
+        if self.displacement_energy is not None:
+            ed = self.displacement_energy
+            if isinstance(ed, (bool, np.bool_)) or not isinstance(ed, Real) or not (np.isfinite(ed) and ed >= 0):
+                raise ValueError("displacement_energy is an energy in eV, 0 or above, or None for the element's")
+            object.__setattr__(self, "displacement_energy", float(ed))
 
 
 @dataclass
@@ -637,7 +649,7 @@ class EndfProcessing:
         """``{T: {"nrt": (E, n), "arc-dpa": (E, n)}}`` when the heating stage ran.
 
         ``Σ_r σ_r N_d,r`` in b·displacements on MT444's grid, fission included: NRT
-        with the damage's ``ed``, and arc-dpa (Nordlund et al. 2018) for Fe, Ni,
+        with the damage's threshold displacement energy, where the element has one, and arc-dpa (Nordlund et al. 2018) for Fe, Ni,
         Cu, Pd, Pt and W only, the elements its constants exist for. No ENDF MT
         holds them, so no file kika writes carries them
         (:class:`kika.processing.heating.DisplacementModel`).
@@ -920,7 +932,8 @@ class EndfProcessing:
                 work, temperatures=temps, report=report, urrTables=dict(self._urr) or None,
                 broadened={T: self._broadened[T] for T in temps}, thnmax=self.plan.thnmax,
                 context=self.reconstruction.context, thinning=self.plan.thinning,
-                workers=self.plan.workers, omit=omit, particles=ACE_PARTICLES)
+                workers=self.plan.workers, omit=omit, particles=ACE_PARTICLES,
+                ed=self.plan.displacement_energy)
         except Exception as error:
             raise ProcessingOutputError(category, f"{type(error).__name__}: {error}") from error
         self._processed = (suite, report, omit)
@@ -1877,7 +1890,8 @@ def _heating(run, plan, report):
         for i, T in enumerate(temps):
             grid, sigma = _heating_grid(run, T)
             result = heatingOf(out, grid, sigma, awr=awr, Z=Z, qm=qm, evaluation=work,
-                               zaTarget=1000 * Z + A, workers=plan.workers, displacements=True)
+                               zaTarget=1000 * Z + A, workers=plan.workers, displacements=True,
+                               ed=plan.displacement_energy)
             kerma = result.kerma
             fission = _fission_heating(out, work, grid, sigma, awr)
             if fission is not None:
@@ -1899,6 +1913,7 @@ def _heating(run, plan, report):
         return StageReport("heating", "rejected", time.perf_counter() - t0, category,
                            f"{PROCESSING_REJECTION_CATEGORIES[category]} ({error})", details), {}
     details["notes"] = list(notes)
+    details["displacement_energy_eV"] = result.ed
     details["n_points"] = {T: int(len(t[301][0])) for T, t in tables.items()}
     if negative:
         details["negative"] = negative

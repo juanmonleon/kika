@@ -5,6 +5,7 @@ the test suite (Fe-56, ENDF/B-VIII.1: elastic and capture to < 0.1 %).
 """
 import numpy as np
 import pytest
+from scipy.integrate import quad
 
 from kika.nuclear_data import model as m
 from kika.processing import heating as H
@@ -18,11 +19,32 @@ def _table(xs, pdf, E, flat=False, discrete=0):
     return table
 
 
-def test_displacement_energy_is_heatrs_table():
-    assert H.displacementEnergy(26) == 40.0
-    assert H.displacementEnergy(92) == 25.0
-    assert H.displacementEnergy(6) == 31.0
-    assert H.displacementEnergy(74) == 90.0
+def test_displacement_energy_is_konobeyevs_table_and_none_outside_it():
+    # Nucl. Energy Technol. 3 (2017) 169, table 4: 81 elements.
+    assert [H.displacementEnergy(Z) for Z in (6, 14, 26, 41, 74, 92)] == [69., 37., 40., 78., 90., 39.]
+    assert H.DISPLACEMENT_ENERGIES[50] == (20, 10)
+    assert len(H.DISPLACEMENT_ENERGIES) == 81 and min(H.DISPLACEMENT_ENERGIES) == 3 and max(H.DISPLACEMENT_ENERGIES) == 92
+    assert [Z for Z in range(3, 93) if H.displacementEnergy(Z) is None] == [7, 8, 9, 10, 17, 18, 36, 54, 86]
+    assert H.displacementModels(8, None) == {} and H.displacementModels(8, 28.0)["nrt"].ed == 28.0
+    assert set(H.displacementModels(26, 0.0)) == {"arc-dpa"}
+
+
+def test_damage_without_a_threshold_counts_every_recoil():
+    # Isotropic elastic: the recoil is uniform in [0, 4A/(A+1)^2 E].
+    A, Z = 15.858, 8
+    form = m.AngularTwoBody(angular=m.Isotropic2d(), productFrame=m.Frame.centerOfMass)
+    E = np.array([1e-3, 1., 30., 1e3, 1e5, 1e7])
+    got = H._twoBodyDamage(form, E, A, 0., Z, 0., elastic=True)
+    top = 4 * A / (A + 1) ** 2 * E
+    expected = [quad(lambda t: float(H.lindhard(np.array([t ** 3]), Z, A, Z, A, 0.)[0]) * 3 * t * t, 0., r ** (1 / 3),
+                     epsabs=0., epsrel=1e-10, limit=200)[0] / r for r in top]
+    np.testing.assert_allclose(got, expected, rtol=5e-4)
+    assert got[0] > 0
+
+
+def test_a_stated_threshold_must_be_an_energy():
+    with pytest.raises(ValueError, match="threshold displacement energy"):
+        H.heatingOf(m.ReactionSuite(projectile="n", target="Fe56", evaluation="x"), np.array([1., 2.]), {}, awr=55., Z=26, ed=-1.)
 
 
 def test_lindhard_has_a_hard_step_and_no_damage_without_charge():
@@ -599,9 +621,9 @@ def test_displacement_models_follow_nordlund():
     np.testing.assert_allclose(nrt.count(T)[5:], 0.8 * T[5:] / 80, rtol=1e-15)
     assert arc.count(np.array([100.]))[0] == pytest.approx(1.0)       # xi(2E_d/0.8) = 1
     assert arc.count(np.array([1e8]))[0] / nrt.count(np.array([1e8]))[0] == pytest.approx(0.286, rel=2e-2)
-    assert set(H.displacementModels(92, 25.0)) == {"nrt"}
+    assert set(H.displacementModels(92, 39.0)) == {"nrt"}
     assert set(H.displacementModels(74, 90.0)) == {"nrt", "arc-dpa"}
-    assert H.displacementModels(74, 90.0)["arc-dpa"].ed == 70.0       # its own E_d, not HEATR's
+    assert H.displacementModels(74, 90.0)["arc-dpa"].ed == 70.0       # its own E_d
 
 
 def test_displacements_reach_the_quadrature_threads():

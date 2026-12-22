@@ -60,7 +60,7 @@ changes. They are not the version of NJOY2016 available from LANL.
   tests the upper one. The reconstruction, the Doppler table and the thinning
   take the rule from there.
 - kika/processing/heating.py: HEATR's damage energy for charged-particle
-  absorption (capdam) and its default displacement energies (heatr.f90).
+  absorption (heatr.f90, capdam).
 - kika/energy_grids/grids.py: group structures transcribed from GROUPR's
   built-in tables (groupr.f90). The structures themselves are published standards.
 - kika/processing/tests/test_thermal.py: a Python reproduction of acesix
