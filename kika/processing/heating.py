@@ -58,8 +58,8 @@ keeps only neutrons and photons, as OpenMC's files do -- uses HEATR's own
 fallback for a section without them (the residual's recoil from the neutrons,
 ``capdam`` for absorption), and says so.
 
-:func:`displacementEnergy`, the Lindhard partition and :func:`_absorptionDamage`
-are translated from NJOY2016 (``heatr.f90`` ``df``, ``capdam``; see ``NOTICE``).
+:func:`displacementEnergy` and :func:`_absorptionDamage` are translated from
+NJOY2016 (``heatr.f90`` ``capdam``; see ``NOTICE``).
 """
 from __future__ import annotations
 
@@ -665,11 +665,17 @@ def displacementEnergy(Z: int) -> float:
     return float(table.get(int(Z), 25))
 
 
+#: ``E_h/(9 pi^2/128)^(1/3)`` in eV and ``(32/3 pi)(m_e/m_u)^(1/2)``, CODATA 2018 (Norgett,
+#: Robinson and Torrens 1975 print the second as k = 0.1337 for a self-ion, 2^(3/4) of it).
+LINDHARD_ENERGY = 27.211386245988 / (9.0 * np.pi ** 2 / 128.0) ** (1.0 / 3.0)
+LINDHARD_STOPPING = 32.0 / (3.0 * np.pi) * np.sqrt(5.48579909065e-4)
+
+
 def _lindhardConstants(Zr, Ar, Zl, Al):
     """``(el, fl)`` of :func:`lindhard`'s partition, which the native kernel takes as given."""
-    el = 30.724 * Zr * Zl * np.sqrt(Zr ** (2 / 3) + Zl ** (2 / 3)) * (Ar + Al) / Al
+    el = LINDHARD_ENERGY * Zr * Zl * np.sqrt(Zr ** (2 / 3) + Zl ** (2 / 3)) * (Ar + Al) / Al
     denom = (Zr ** (2 / 3) + Zl ** (2 / 3)) ** 0.75 * Ar ** 1.5 * np.sqrt(Al)
-    fl = 0.0793 * Zr ** (2 / 3) * np.sqrt(Zl) * (Ar + Al) ** 1.5 / denom
+    fl = LINDHARD_STOPPING * Zr ** (2 / 3) * np.sqrt(Zl) * (Ar + Al) ** 1.5 / denom
     return el, fl
 
 
@@ -682,7 +688,7 @@ def _lindhardPowers(ep):
 
 
 def lindhard(E, Zr, Ar, Zl, Al, ed):
-    """Damage energy of a recoil ``(Zr, Ar)`` of energy ``E`` in a lattice ``(Zl, Al)`` (``df``).
+    """Damage energy of a recoil ``(Zr, Ar)`` of energy ``E`` in a lattice ``(Zl, Al)``.
 
     Under a :class:`DisplacementModel` (``_DISPLACEMENTS``), its displacements instead.
 

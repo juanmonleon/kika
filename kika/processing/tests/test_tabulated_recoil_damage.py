@@ -30,8 +30,8 @@ def test_tabulated_recoil_splits_displacement_threshold_against_scalar_quad():
     E=3e4
     # Independent scalar integration, including the threshold in angle.
     def partition(r):
-        scale=30.724*Z*Z*(2*Z**(2/3))**.5*2
-        factor=.0793*Z**(2/3)*Z**.5*(2*A)**1.5/((2*Z**(2/3))**.75*A**2)
+        scale=30.735473291*Z*Z*(2*Z**(2/3))**.5*2
+        factor=.0795241068*Z**(2/3)*Z**.5*(2*A)**1.5/((2*Z**(2/3))**.75*A**2)
         z=r/scale
         return r/(1+factor*(3.4008*z**(1/6)+.40244*z**.75+z))
     def integrand(ep):
@@ -75,8 +75,8 @@ def test_charged_lab_damage_splits_threshold_against_independent_scalar_integral
     z,a,Z,A,ed=1.,1.,14,28.,25.;top=1e5
     law=m.XYs2d(function1ds=[m.Xs_pdf_cdf1d(xs=[0.,top],pdf=[1/top,1/top],cdf=[0.,1.],outerDomainValue=1e6)])
     def partition(r):
-        scale=30.724*z*Z*np.sqrt(z**(2/3)+Z**(2/3))*(a+A)/A
-        factor=.0793*z**(2/3)*np.sqrt(Z)*(a+A)**1.5/((z**(2/3)+Z**(2/3))**.75*a**1.5*np.sqrt(A))
+        scale=30.735473291*z*Z*np.sqrt(z**(2/3)+Z**(2/3))*(a+A)/A
+        factor=.0795241068*z**(2/3)*np.sqrt(Z)*(a+A)**1.5/((z**(2/3)+Z**(2/3))**.75*a**1.5*np.sqrt(A))
         v=r/scale
         return r/(1+factor*(3.4008*v**(1/6)+.40244*v**.75+v))
     expected=quad(partition,ed,top,epsabs=1e-6)[0]/top

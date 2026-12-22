@@ -11,6 +11,8 @@
 - Heating and damage of eleven isomeric targets of ENDF/B-VIII.1 (I-132m1, Al-26m1, Ag-118m1 and
   others): the energy of the isomer, which these files state as the Q-value of the elastic
   scattering, is no longer deposited in each elastic collision.
+- Damage energy and displacements: the two constants of the Lindhard partition are computed from
+  CODATA 2018, in place of the rounded ones NJOY uses. The damage energy of a recoil drops by 2e-4 to 2.5e-3.
 - A reaction whose table is zero at every point but the last, such as an (n,3n) that is zero at
   18.5 MeV and 0.0143 b at 20 MeV, is Doppler broadened. Versions
   0.5.0 to 0.6.0 gave it as 0 b at every temperature, over the whole energy range, and left it

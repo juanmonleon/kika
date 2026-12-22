@@ -32,11 +32,15 @@ def test_lindhard_has_a_hard_step_and_no_damage_without_charge():
     assert np.all(H.lindhard(E, 0, 1.0, 26, 55.85, 40.0) == 0)
     # Robinson's formula by hand at 100 keV, Fe in Fe.
     z, a = 26.0, 55.85
-    el = 30.724 * z * z * np.sqrt(2 * z ** (2 / 3)) * 2
-    kl = 0.0793 * z ** (2 / 3) * np.sqrt(z) * (2 * a) ** 1.5 / ((2 * z ** (2 / 3)) ** 0.75 * a ** 1.5 * np.sqrt(a))
+    el = 30.73547 * z * z * np.sqrt(2 * z ** (2 / 3)) * 2
+    kl = 0.07952411 * z ** (2 / 3) * np.sqrt(z) * (2 * a) ** 1.5 / ((2 * z ** (2 / 3)) ** 0.75 * a ** 1.5 * np.sqrt(a))
     eps = 1e5 / el
     assert H.lindhard(1e5, z, a, z, a, 40.0) == pytest.approx(
-        1e5 / (1 + kl * (3.4008 * eps ** (1 / 6) + 0.40244 * eps ** 0.75 + eps)))
+        1e5 / (1 + kl * (3.4008 * eps ** (1 / 6) + 0.40244 * eps ** 0.75 + eps)), rel=2e-7)
+
+
+def test_the_self_ion_stopping_constant_is_the_one_the_nrt_standard_prints():
+    assert 2 ** 0.75 * H.LINDHARD_STOPPING == pytest.approx(0.1337, abs=5e-5)
 
 
 def test_expectations_over_a_table_are_exact_for_polynomials():
