@@ -2557,6 +2557,8 @@ def _refuseSumRuleBreakingRepairs(blocks, index, plan) -> None:
     repair is taken if ``restore_sum_rule`` comes after it, and that step is
     refused on a relative block, which has no such rule.
     """
+    from kika.cov.conditioning import _entry_steps_first
+
     _factorBlocks, deltaBlocks = _splitBySemantics(blocks, index)
     absolute = {block_key_text(key) for key, _matrix in deltaBlocks}
     restored = [step for step in plan.steps if step.remedy == "restore_sum_rule"]
@@ -2566,6 +2568,10 @@ def _refuseSumRuleBreakingRepairs(blocks, index, plan) -> None:
             "the conditioning plan restores the sum rule of "
             + ", ".join(sorted({block_key_text(step.key) for step in relative}))
             + ", which is not a fission-spectrum (MF35) band and has none")
+    first = _entry_steps_first(plan).steps
+    if any(step not in first for step in restored):
+        raise ValueError("the conditioning plan restores a sum rule after projecting the "
+                         "block; put restore_sum_rule ahead of the projection")
     bad = []
     for key in absolute:
         steps = plan.steps_for(key)

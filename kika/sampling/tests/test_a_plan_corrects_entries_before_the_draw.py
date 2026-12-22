@@ -177,5 +177,8 @@ def test_plutonium_239_spectrum_is_judged_with_its_sum_rule_restored(pu239_b81_t
     with pytest.raises(ValueError, match="sum rule"):
         perturbFromModel(pu239_b81_tape, request, 1,
                          conditioningPlan=ConditioningPlan(steps=(restored[0], masked)))
+    with pytest.raises(ValueError, match="ahead of the projection"):
+        perturbFromModel(pu239_b81_tape, request, 1, conditioningPlan=ConditioningPlan(
+            steps=(PlanStep(restored[0].key, "clip"), restored[0])))
     perturbFromModel(pu239_b81_tape, request, 1,
                      conditioningPlan=ConditioningPlan(steps=(masked, restored[0])))
