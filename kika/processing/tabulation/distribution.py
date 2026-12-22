@@ -32,6 +32,7 @@ from .correlated import (tabulateAngularEnergy, tabulateEnergyAngular, tabulateK
                          tabulatePhotonKalbachMann)
 from .energy import tabulateEnergy
 from .incident import checkedLaws
+from .two_frames import tabulateTwoFrames
 from .tables import TabulationOptions
 from .two_body import captureResidual, captureResidualError, lessRecoil, mirrored
 
@@ -142,6 +143,9 @@ class TabulationContext:
     bindingEnergy : bool
         A primary photon's stated value is the binding energy (MF12, LP=2), from
         which the recoil is still to be taken; otherwise it is the photon's energy.
+    laboratoryEnergy : bool
+        The outgoing energy of an uncorrelated product is in the laboratory whatever the
+        frame of the form, which is then its cosine's (File 5 with File 4).
     """
 
     awr: float
@@ -158,6 +162,7 @@ class TabulationContext:
     awp: Optional[float] = None
     partner: Optional[tuple] = None
     bindingEnergy: bool = False
+    laboratoryEnergy: bool = False
 
     @property
     def massRatio(self) -> float:
@@ -193,6 +198,18 @@ def _uncorrelated(angular, energy, frame, context):
                       f"densities set to zero before normalising")
     return m.Uncorrelated(angular=tabAngular, energy=tabEnergy, label=MONTE_CARLO_LABEL,
                           productFrame=frame)
+
+
+def _twoFrames(form, context):
+    m = _m()
+    if not isinstance(form.angular, m.Isotropic2d) or not hasattr(form.energy, "outgoingGrid"):
+        raise ValueError("a cosine in the centre of mass with an energy in the laboratory is supported for an "
+                         "isotropic cosine and a parametrised energy law")
+    tabulated, share = tabulateTwoFrames(form.energy, context.awr, context.options)
+    _say(context, f"MT{context.mt} {context.pid}: the evaluation gives the cosine in the centre of mass and the "
+                  f"energy in the laboratory; written in the laboratory, without the cosines that cannot occur "
+                  f"(at most {share:.1e} of the emission)")
+    return tabulated
 
 
 def _recoil(context):
@@ -273,6 +290,8 @@ def tabulateDistribution(form, context: TabulationContext):
         return None
     if isinstance(form, m.Uncorrelated):
         energy = form.energy
+        if context.laboratoryEnergy and form.productFrame == m.Frame.centerOfMass:
+            return _twoFrames(form, context)
         if (context.pid == "photon" and context.mt == 102
                 and isinstance(energy, m.PrimaryGamma)):
             # Same massless-photon frame convention as the two-body branch

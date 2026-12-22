@@ -40,6 +40,8 @@
   how negative it is and at which energy.
 - Distributions correlated in energy and angle (Kalbach-Mann, Legendre and LAW=7 in MF6) now keep the
   evaluated relation between both within 0.05 %. It was up to 1 % off, and 6 % in LAW=7 of JENDL-5.
+- O-18 of ENDF/B-VIII.1: the neutrons of MT 16, 17, 22, 28, 33 and 91 have the laboratory energies the
+  evaluation states. They were read in the centre of mass, 3 to 6 % too high.
 - Madland-Nix fission spectra (Am-241 and Am-243 of ENDF/B-VII.1) are now tabulated within 0.1 %, tail
   included. The mean energy was off by 0.5 %.
 - Outgoing energy spectra that the evaluation interpolates at a fixed outgoing energy (MF 5, MF 15 and the

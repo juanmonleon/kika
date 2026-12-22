@@ -163,6 +163,22 @@ $r_\text{tol} = a_\text{tol} = 10^{-3}$.
   where it is below that floor. Tables are added between the energies of $T_M(E)$ until the
   cumulative read by unit base is within $r_\text{tol}/2$ of the law's, tested at a quarter,
   the half and three quarters of each interval, which is halved where any of them fails.
+- **Energy in the laboratory with the cosine in the centre of mass** (MF 5 with MF 4 in
+  the centre of mass: O-18 of ENDF/B-VIII.1). ENDF-6 gives the energies of MF 5 in the laboratory
+  whatever the frame of MF 4, and a transport code has one frame for both. The pair becomes
+  a joint table in the laboratory, with the stated spectrum of $E'$ and, at each $E'$, the
+  laboratory cosine of an emission isotropic in the centre of mass:
+
+  $$
+  \mu_\text{cm} = \frac{s\mu - V}{\sqrt{s^2 + V^2 - 2Vs\mu}}, \qquad
+  p(\mu|E') \propto \left|\frac{d\mu_\text{cm}}{d\mu}\right|
+  = \frac{s^2\,|s - V\mu|}{(s^2 + V^2 - 2Vs\mu)^{3/2}}, \qquad
+  s = \sqrt{E'}, \quad V = \frac{\sqrt{E}}{A+1}.
+  $$ (eq-tabulation-two-frames)
+
+  Below $E' = V^2$ only $\mu_\text{cm} \le -\sqrt{1 - s^2/V^2}$ can occur. The other cosines are left out
+  and the rest normalised. The report gives the share left out (at most 0.7 %). Incident energies
+  are added by bisection.
 - **Photon lines**: a discrete photon of energy $E_\gamma$ (ACE law 2, LP=0) and a primary
   photon (LP=2, which needs the target's mass ratio $A$; the emitted energy is then
   $E_0 + E\,A/(A+1)$, with $E_0$ from {eq}`eq-tabulation-primary`).
@@ -493,6 +509,8 @@ table is renormalised in both cases. With `negative="raise"` the table is refuse
 - `TypeError` for a form with no tabulation (an angular distribution that is not
   `XYs2d`, `regions2d` or isotropic; an energy form outside the list above; a
   distribution kind outside the table above).
+- `ValueError` for a cosine in the centre of mass with an energy in the laboratory when the cosine
+  is not isotropic or the energy law is a table. No evaluation of the three libraries has one.
 - `ValueError` for a law between incident energies with no tabulation: INT=4, 5, 13 to 15 and
   23 to 25, and INT=1 or 3 in a correlated distribution. No evaluation of ENDF/B-VIII.1,
   JEFF-4.0 or JENDL-5 has one.
@@ -587,6 +605,12 @@ In `test_incident.py`, tables read as a transport code reads them, against the s
 incident energies: the Cartesian law on histograms and lin-lin tables to $10^{-12}$, a constant law, and a logarithmic one over ratios of 1.5, $10^3$ and
 $10^9$ of the incident energy, within $5\times10^{-4}$.
 
+In `test_two_frames.py`, the spectrum and the cosine of {eq}`eq-tabulation-two-frames` in one table,
+to $5\times10^{-4}$. The six reactions of O-18 of ENDF/B-VIII.1, against a reader that
+shares no code with kika (2026-12-22): joint cumulative within $4.8\times10^{-4}$ at and between the tables, and
+mean energy within $1.1\times10^{-3}$. Read all in the centre of mass, their mean energy was 2.7 to
+5.7 % high.
+
 The Madland-Nix spectra of the evaluations that have them, against the formula computed with SciPy
 (2026-12-22): between two tables, at nine energies, the cumulative is within
 $4.1\times10^{-4}$ and the mean energy within $9.3\times10^{-4}$; at the tables, the density is within
@@ -644,6 +668,8 @@ tabulated, has no distribution, or has a multiplicity that is not a function is 
 - `kika.processing.tabulation.joint`: the average over the energies a node serves and the
   added nodes.
 - `kika.processing.tabulation.incident`: the law between incident energies.
+- `kika.processing.tabulation.two_frames`: an energy in the laboratory with a cosine in the centre
+  of mass.
 - `kika.processing.tabulation.correlated`: Kalbach-Mann, `energyAngular`, `angularEnergy`.
 - `kika.processing.tabulation.distribution`: the dispatch on the evaluated form, the
   level kinematics.

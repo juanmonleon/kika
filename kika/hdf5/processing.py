@@ -1736,6 +1736,7 @@ def _productContext(product, reaction, mt, awr, zaTarget, options, report, qi=No
                              awp=_statedMassRatio(product, record, pops)
                              if product.pid not in ("n", "photon") else None,
                              partner=_twoBodyPartner(product, reaction),
+                             laboratoryEnergy="mf5" in (getattr(product.provenance, "headerFields", None) or {}),
                              bindingEnergy=product.pid == "photon"
                              and _photonFile(reaction, record, product, flags) in (12, 13))
 

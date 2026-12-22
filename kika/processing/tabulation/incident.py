@@ -255,7 +255,7 @@ def _unitBaseMisses(a, b, table) -> float:
     return float(np.max(np.abs(read - stated)))
 
 
-def betweenEnergies(tableAt, tables: list, options: TabulationOptions) -> list:
+def betweenEnergies(tableAt, tables: list, options: TabulationOptions, misses=_unitBaseMisses) -> list:
     """The tables of a parametrised law, with those that unit base needs between them.
 
     Parameters
@@ -267,6 +267,9 @@ def betweenEnergies(tableAt, tables: list, options: TabulationOptions) -> list:
     options : TabulationOptions
         Half of ``rtol`` bounds the cumulative read at a quarter, the half and
         three quarters of every interval.
+    misses
+        ``misses(a, b, table)``: the distance of that cumulative for the tables around
+        an interval and the one inside it. Default: of two spectra.
 
     Returns
     -------
@@ -278,7 +281,7 @@ def betweenEnergies(tableAt, tables: list, options: TabulationOptions) -> list:
         a, b = out[-1], pending[-1]
         low, high = a.outerDomainValue, b.outerDomainValue
         inside = [tableAt(low + t * (high - low)) for t in (0.5, 0.25, 0.75)]
-        if high - low > 1e-9 * high and max(_unitBaseMisses(a, b, t) for t in inside) > INCIDENT_SHARE * options.rtol:
+        if high - low > 1e-9 * high and max(misses(a, b, t) for t in inside) > INCIDENT_SHARE * options.rtol:
             pending.append(inside[0])
         else:
             out.append(pending.pop())
