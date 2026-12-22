@@ -2415,18 +2415,17 @@ def _photonSpectra(form, grid, rate) -> list:
     return [PhotonSpectrum(rate, energies, [_ruleOf(table, 2) for table in tables], flat)]
 
 
-def _captureDamage(photons, grid, A, Z, ed, Q, *, single=None, lit=None):
+def _captureDamage(photons, grid, A, Z, ed, Q, *, lit=None):
     """Capture damage: one recoil with the neutron's momentum and those of the photons, added as vectors.
 
-    ``single`` is the energy of the one photon of a two-body capture. Without photons, and where ``lit`` says the
-    evaluation gives none, one photon takes all the energy available.
+    Without photons, and where ``lit`` says the evaluation gives none, one photon takes all the energy available.
     """
     boost = Boost(grid, A)
     rest = float(np.max(boost.masses - Q))
     whole = boost.twoBody(Q, 0.0)[1]
     if not photons:
         lit = np.zeros(len(grid), dtype=bool)
-    key = _jointKey("capture", grid, tuple(id(form) for _, form in photons), A, Z, ed, rest, single is not None)
+    key = _jointKey("capture", grid, tuple(id(form) for _, form in photons), A, Z, ed, rest)
     kept = _jointRecall(key)
     if kept is not None:
         return kept
@@ -2438,13 +2437,11 @@ def _captureDamage(photons, grid, A, Z, ed, Q, *, single=None, lit=None):
     spectra = [part for product, form in photons for part in _photonSpectra(form, grid, _yield(product, grid))]
     highest = [np.max(whole)] + [np.max(part.rules) if part.energies is None else max(np.max(x) for x, _ in part.rules)
                                  for part in spectra]
-    number = 1.0 if single is not None else np.ceil(np.max(sum((part.rate for part in spectra), np.ones(1))))
+    number = np.ceil(np.max(sum((part.rate for part in spectra), np.ones(1))))
     recoil = MovingRecoil((lambda T: lindhard(T, *partition, ed)) if active is not None
                           else (lambda T: _jointValues(T, partition, ed, models)),
                           rest, number * max(highest) + float(np.max(boost.P)), thresholds)
-    if single is not None:
-        values = _yield(photons[0][0], grid) * recoil(boost.P, single)
-    elif lit is not None and not np.any(lit):
+    if lit is not None and not np.any(lit):
         values = recoil(boost.P, whole)
     else:
         nodes = np.concatenate([_yieldNodes(product) for product, _ in photons]
@@ -3454,46 +3451,28 @@ def _independentRecoilAt(forms, grid, ratios, nodes, counts, A, Z, zr, ar, ed, Q
 # ----------------------------------------------------------------------
 
 def _twoBodyCapture(photons, evaluation, boost, A, Q):
-    """Heat of the compound recoil plus the kick of the one photon of a two-body capture, and that photon's energy.
-
-    This is the explicitly declared two-body capture photon (MF6 LAW2),
-    not the MF12/13 gamma-cascade approximation. The line binding energy
-    comes from the processed physical distribution, never raw sidecars.
-    """
+    """Heat of the recoil of a capture whose one photon the evaluation gives in the centre of mass (MF6 LAW=2), and
+    that photon's law; None for any other capture."""
     from kika.nuclear_data import model as m
-    grid = boost.E
+    from .heating_ledger import _cosineOnGrid
+
     source = evaluation.findReactionByENDF_MT(102) if evaluation is not None else None
     if source is None or len(photons) != 1:
         return None
     original = next((p for p in source.outputChannel.products if p.pid == "photon"), None)
     forms = getattr(getattr(original, "distribution", None), "forms", {})
     evaluated = forms.get("eval") or (next(iter(forms.values())) if forms else None)
-    explicitPrimary = (
-        isinstance(evaluated, m.Uncorrelated)
-        and isinstance(evaluated.energy, m.PrimaryGamma)
-        and (evaluated.productFrame == m.Frame.centerOfMass
-             or _statedInMF6(evaluation, 102)))
-    if not isinstance(evaluated,m.AngularTwoBody) and not explicitPrimary:
+    if not (isinstance(evaluated, m.AngularTwoBody) or (
+            isinstance(evaluated, m.Uncorrelated) and isinstance(evaluated.energy, m.PrimaryGamma)
+            and evaluated.productFrame == m.Frame.centerOfMass)):
         return None
     product, form = photons[0]
     if not isinstance(form, m.Uncorrelated):
         raise ValueError("two-body capture photon has no uncorrelated line distribution")
-    if isinstance(form.energy, m.DiscretePhotonEnergy):
-        if form.energy.primaryFlag != 2:
-            raise ValueError("two-body capture photon must be a primary line")
-        binding = float(form.energy.energy)
-    else:
-        energies, tables, flat = _tables(form.energy)
-        if not tables or any(getattr(t, "numberOfDiscrete", 0) != 1 or len(t.xs) != 1 for t in tables):
-            raise ValueError("two-body capture requires exactly one discrete photon line")
-        binding = float(tables[0].xs[0]) - A / (A + 1) * energies[0]
-        predicted = binding + A / (A + 1) * np.asarray(energies)
-        if not np.allclose([t.xs[0] for t in tables], predicted, rtol=1e-6, atol=1e-6):
-            raise ValueError("two-body capture line does not follow the declared primary kinematics")
-    if not np.isfinite(binding) or binding <= 0:
-        raise ValueError("two-body capture binding energy must be positive and finite")
-    line = binding + A / (A + 1) * grid
-    return _yield(product, grid) * kineticOf(boost.P ** 2 + line * line, boost.masses - Q), line
+    law = m.Uncorrelated(angular=form.angular, energy=m.LevelEnergy(threshold=0.0, massRatio=1.0),
+                         productFrame=m.Frame.centerOfMass)
+    T, slope = boost.partner(Q, 0.0)
+    return _yield(product, boost.E) * (T - slope * _cosineOnGrid(form.angular, boost.E)), law
 
 
 def _statedInMF6(evaluation, mt) -> bool:
@@ -4162,7 +4141,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                              "its deposit is left at zero, as NJOY HEATR leaves it")
             # ``deposit`` is with the photons in, as everywhere else.
             deposit = (heavy[0] if heavy is not None else np.zeros(len(grid))) + gammas
-        twoBodyCapture = line = None
+        twoBodyCapture = photonLaw = None
         carried = deposit - gammas
         captureCompound = mt == 102 and _mf12Capture(evaluation, mt)
         captureDomain = _mf12CaptureDomain(photons,grid) if captureCompound else None
@@ -4175,9 +4154,9 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                          "in independent directions")
             twoBodyCapture = _twoBodyCapture(photons, evaluation, boost, A, Qbal)
             if twoBodyCapture is not None:
-                carried, line = twoBodyCapture
+                carried, photonLaw = twoBodyCapture
                 twoBodyCapture = carried
-                notes.append("MT102: explicit two-body primary photon; compound recoil plus its kick")
+                notes.append("MT102: one photon given in the centre of mass; the recoil of two bodies")
         if mt == 102:
             defect[mt] = grid + Qbal - gammas - carried
             recoil = kineticOf(boost.P ** 2, boost.masses - Qbal)
@@ -4214,13 +4193,16 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         heats[mt] = carried
         # damage: MT444 now, and again under each displacement model below
         def reactionDamage(mt=mt, Q=Q, Qkin=Qkin, neutrons=neutrons, photons=photons,
-                           line=line, heavy=heavy, captureDomain=captureDomain,
+                           photonLaw=photonLaw, heavy=heavy, captureDomain=captureDomain,
                            reaction=reaction):
             if mt == 2 or (51 <= mt <= 90 and neutrons):
                 return _twoBodyDamage(neutrons[0][1], grid, A, Q, Z, ed, elastic=(mt == 2)) if neutrons \
                     else np.zeros(len(grid))
             if mt == 102:
-                return _captureDamage(photons, grid, A, Z, ed, _qAt(Qkin, grid), single=line, lit=captureDomain)
+                if photonLaw is not None:
+                    return _yield(photons[0][0], grid) * _recoilDamage(photonLaw, grid, _Kinematics(A, Q, 0.0),
+                                                                       Z, A + 1.0, Z, A, ed)
+                return _captureDamage(photons, grid, A, Z, ed, _qAt(Qkin, grid), lit=captureDomain)
             if heavy is not None:
                 if _DISPLACEMENTS.get() is None:
                     return heavy[1]

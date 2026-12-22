@@ -48,6 +48,9 @@
 - Damage of a capture (MT444, NRT and arc-dpa): each capture is one recoil, with the momenta of the neutron and of
   its photons added as vectors, where every photon had a recoil of its own. In ENDF/B-VIII.1 the thermal
   damage energy rises by 23 % in Au-197 and 49 % in Nb-93, and falls by 1 to 3 % in C-12, F-19 and Na-23.
+- Heating and damage of a capture whose one photon the evaluation gives in the centre of mass (H-1 in the three
+  libraries, He-3 in ENDF/B-VIII.1): the recoil follows from the kinematics of two bodies and the photon's angular
+  distribution. It was up to 1.9 % high at 20 MeV; the total MT301 moves by 3e-5 at most.
 - Damage energy (MT444) of the ACE and HDF5 files: it comes from the same quadrature as the PENDF's, which is closer
   to the exact integral. It moves by up to 3e-3 just above the energy where the damage of the elastic begins.
 - Heating of the 94 evaluations of the three libraries that have fission and no MF1/MT458: every file

@@ -33,6 +33,14 @@ def _kicked(E, A, Q, kick, Z, ed, points=20000):
     return float(np.mean(H.lindhard(square / (np.sqrt(mass ** 2 + square) + mass), Z, A + 1, Z, A, ed)))
 
 
+def _capturePhoton(E, A, Q):
+    """Lab energy of the one photon of a capture against its cosine in the centre of mass, from the invariant mass."""
+    m1 = H.NEUTRON_REST_ENERGY
+    P, root = np.sqrt(E * (E + 2 * m1)), np.sqrt(((A + 1) * m1) ** 2 + 2 * A * m1 * E)
+    p = (root ** 2 - ((A + 1) * m1 - Q) ** 2) / (2 * root)
+    return lambda mu: p * (np.sqrt(1 + (P / root) ** 2) + P / root * mu)
+
+
 def _exactRecoil(E, A, mass, rest, e, mu, cm):
     """Four-momentum balance of a residual of rest energy ``rest`` left by a particle ``(mass, e, mu)``."""
     m = H.NEUTRON_REST_ENERGY
@@ -210,11 +218,12 @@ def test_two_body_capture_includes_compound_recoil_and_photon_kick(monkeypatch, 
     monkeypatch.setattr(H, "_yield", lambda product, grid: np.ones(len(grid)))
     monkeypatch.setattr(H, "_statedInMF6", lambda evaluation, mt: True)
     result = H.heatingOf(NS(reactions=[rx]), grid, {102: np.ones(len(grid))}, awr=A, Z=1, evaluation=evaluation)
-    recoil = _captureRecoil(grid, A, 2224648., (binding+A/(A+1)*grid)**2)
-    np.testing.assert_allclose(result.kerma, recoil, rtol=1e-13)
+    inLab = _capturePhoton(grid, A, 2224648.)
+    np.testing.assert_allclose(result.kerma, grid + 2224648. - inLab(0.), rtol=2e-7)
     assert np.allclose(result.kermaLocal-result.kerma, binding+A/(A+1)*grid)
-    np.testing.assert_allclose(result.damage, [_kicked(E, A, 2224648., binding+A/(A+1)*E, 1, 0.0)
-                                               for E in grid], rtol=1e-6)
+    mu = -1 + (np.arange(20000) + .5) * 1e-4
+    recoils = grid + 2224648. - inLab(mu[:, None])
+    np.testing.assert_allclose(result.damage, [np.mean(H.lindhard(T, 1, A + 1, 1, A, 0.0)) for T in recoils.T], rtol=1e-4)
 
 
 def test_light_particle_masses_are_the_ones_ace_and_endf_state():
@@ -284,6 +293,28 @@ def test_mf12_capture_uses_the_compound_recoil_and_the_primary_kick_at_each_ener
     np.testing.assert_allclose(result.kinematicUpper[102],expected,rtol=1e-13)
     # One recoil: the kick at an isotropic angle to the compound's motion.
     np.testing.assert_allclose(result.damage,[_kicked(e,A,binding,binding+A*e/(A+1),14,H.displacementEnergy(14)) for e in E],rtol=1e-6)
+
+
+def test_capture_whose_photon_is_given_in_the_centre_of_mass_is_two_bodies(monkeypatch):
+    from types import SimpleNamespace as NS
+    A, Z, Q, mean = 9., 26, 2.2e6, -0.2
+    E, axes = np.array([.0253, 1e6, 2e7]), None
+    angular = m.XYs2d(function1ds=[_table([-1., 1.], [.5 - 1.5 * mean, .5 + 1.5 * mean], e) for e in (1e-5, 2e7)])
+    stated = m.Uncorrelated(angular=angular, energy=m.PrimaryGamma(value=Q, domainMin=1e-5, domainMax=2e7, axes=axes),
+                            productFrame=m.Frame.centerOfMass)
+    given = m.Uncorrelated(angular=angular, energy=m.DiscretePhotonEnergy(primaryFlag=2, energy=Q, atomicWeightRatio=A),
+                           productFrame=m.Frame.lab)
+    photon = lambda forms: NS(pid="photon", distribution=NS(forms=forms))                        # noqa: E731
+    source = NS(provenance=NS(headerFields={}), outputChannel=NS(products=[photon({"eval": stated})]))
+    monkeypatch.setattr(H, "_yield", lambda p, E: np.ones(len(E)))
+    reaction = NS(ENDF_MT=102, outputChannel=NS(Q=NS(value=Q), products=[photon({"MonteCarlo": given})]))
+    result = H.heatingOf(NS(reactions=[reaction]), E, {102: np.ones(3)}, awr=A, Z=Z,
+                         evaluation=NS(reactions=(), findReactionByENDF_MT=lambda mt: source))
+    inLab = _capturePhoton(E, A, Q)
+    np.testing.assert_allclose(result.kerma, E + Q - inLab(mean), rtol=2e-7)
+    mu = -1 + (np.arange(20000) + .5) * 1e-4
+    damages = [H.lindhard(e + Q - inLab(mu[:, None])[:, i], Z, A + 1, Z, A, H.displacementEnergy(Z)) for i, e in enumerate(E)]
+    np.testing.assert_allclose(result.damage, [np.mean((1 + 3 * mean * mu) * d) for d in damages], rtol=1e-4)
 
 
 def _photonLines(energies, A):
