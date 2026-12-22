@@ -326,9 +326,19 @@ tables do not depend on their number.
   samples; reproducing the algorithm (including `sigfig`, the 11-column tape rounding and
   the $10^{-6}$ merge) puts kika's tables on the same outgoing points as the official
   ones at every incident energy both have, so a difference in a transport result is not a
-  processing artefact. The method's own approximations at one incident energy are
-  reproduced with it: the quadratic interpolation of $\ln S$ ignores the interpolation
-  laws the tape states, and the 20-point stacks limit the resolution of long panels.
+  processing artefact. The 20-point stacks, which limit the resolution of long panels, come
+  with it.
+- **$S$ is read by quadratics in $\ln S$, whatever law the tape states.** All 1046 tapes of
+  ENDF/B-VIII.0, VIII.1 and JEFF-4.0 state $\ln S$ linear in $\alpha$ and in $\beta$
+  (INT = 4), and FUDGE reads them so. $S$ is a smooth function put on a grid, and the straight
+  lines recover it worst. In the columns where the sum rules can be tested, the median error of the
+  zeroth moment in $\beta$ is $4.0\times10^{-3}$ with INT = 4 and $6.7\times10^{-4}$ with the
+  quadratics in ENDF/B-VIII.1 ($4.6\times10^{-3}$ and $8.9\times10^{-4}$ in JEFF-4.0). With
+  exact laws put on the grids of 13 tapes, the median error of the cross section is
+  $1.8\times10^{-3}$ and $4.4\times10^{-4}$ (measured 2026-12-22). A monotone cubic does as well as the
+  quadratics. The quadratics are THERMR's (`terpq`), and so is their fall back to a straight
+  line where $\ln S$ jumps by more than 2, which has no derivation. NJOY and FRENDY read $S$ the
+  same way.
 - **The table ends at $E_\text{max}$.** The law holds up to there, and above the last node a
   transport code goes back to the free atom. THERMR and ACER end at the last of the 118
   energies below it (9.85 eV for a law that holds up to 10 eV), FRENDY goes on to 10 eV
