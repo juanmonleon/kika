@@ -198,9 +198,9 @@ def test_calcem_free_gas_integral_within_the_declared_budget(A, E):
 def test_free_gas_tables_carry_the_elastic_and_normalised_spectra():
     E = np.array([1e-6, 1.0, 20.0])
     sigma = np.array([30.0, 20.0, 20.0])
-    xs, form, emax = th.freeGasTables(15.858, 293.6, (E, sigma), emax=1.0,
+    xs, form, emax = th.freeGasTables(15.858, 293.6, (E, sigma), emax=0.05,
                                       options=th.ThermalInelasticOptions(iinc=1, workers=1))
-    assert emax < 1.0
+    assert emax < 0.05
     assert np.allclose(xs.ys, np.interp(xs.xs, E, sigma), rtol=1e-9)
     for spectrum in form.energy.function1ds:
         assert spectrum.cdf[-1] == pytest.approx(1.0, abs=1e-12)
@@ -214,7 +214,7 @@ def test_the_tables_do_not_depend_on_the_workers():
             out += [spectrum.xs, spectrum.pdf, spectrum.cdf] + [t.xs for t in angular.function1ds]
         return out
     elastic = ([1e-6, 1.0], [20.0, 20.0])
-    one, many = (flat(th.freeGasTables(15.858, 293.6, elastic, emax=0.5,
+    one, many = (flat(th.freeGasTables(15.858, 293.6, elastic, emax=0.05,
                                        options=th.ThermalInelasticOptions(iinc=1, workers=w)))
                  for w in (1, 4))
     assert len(one) == len(many)
@@ -257,44 +257,51 @@ def test_corrected_free_gas_pdf_and_cdf_describe_the_same_tail_mass():
         assert np.all(p>=0)
 
 
-def test_the_incident_grid_keeps_thermrs_nodes_and_adds_what_sigma_needs():
-    # sigma ~ 1/sqrt(E) read lin-lin between THERMR's nodes misses by up to ~1 % near 1e-5 eV;
-    # the refined grid keeps every node and reads within SIGMA_TOL at its midpoints.
-    from kika.processing import thermal as T
+def _table(e, sigma=1.0, spread=1e-7, mu=0.1):
+    """A box of half width *spread* (eV) about the incident energy, with one mean cosine."""
+    ex, cdf = np.array([e - spread, e + spread]), np.array([0.0, 1.0])
+    running = cdf[:, None] * [mu, -0.5, 0.0]
+    return dict(enow=e, sigma=sigma, ex=ex, pdf=np.full(2, 0.5 / spread), cdf=cdf, running=running, stored=running, missed=0.0)
 
-    def entry(e):
-        return dict(enow=e, sigma=1 / np.sqrt(e), moments=(2 * e, .1))
 
-    def compute(points):
-        return [entry(e) for e in points]
+@pytest.mark.parametrize("law", [lambda e: _table(e, sigma=1 / np.sqrt(e)), lambda e: _table(e, spread=0.1 * e),
+                                 lambda e: _table(e, mu=np.log(e) / 20)], ids=["sigma", "spectrum", "angle"])
+def test_the_incident_grid_keeps_thermrs_nodes_and_adds_what_reading_needs(law):
+    compute = lambda points: [law(e) for e in points]  # noqa: E731
+    grid = [native.sigfig(float(e), 8, 0) for e in th.EGRID[:20]]
+    entries, stuck = th._refine(compute(grid), compute)
+    refined = [x["enow"] for x in entries]
+    assert set(grid) < set(refined) and refined == sorted(refined) and not stuck
+    assert not any(th._misses(law(a), law(b), law((a + b) / 2)) for a, b in zip(refined, refined[1:]))
+    steady = lambda points: [_table(e, sigma=3 * e) for e in points]  # noqa: E731
+    assert [x["enow"] for x in th._refine(steady(grid), steady)[0]] == grid
 
-    grid = [native.sigfig(float(e), 8, 0) for e in T.EGRID[:20]]
-    refined = [x["enow"] for x in T._refine(compute(grid), compute)]
-    assert set(grid) <= set(refined) and len(refined) > len(grid)
-    for a, b in zip(refined[:-1], refined[1:]):
-        middle = entry(native.sigfig(float(np.sqrt(a * b)), 8, 0))
-        if a < middle["enow"] < b:
-            assert not T._misses(entry(a), entry(b), middle)
-    linear = lambda points: [dict(enow=e, sigma=3 * e, moments=(2 * e, .1)) for e in points]  # noqa: E731
-    assert [x["enow"] for x in T._refine(linear(grid), linear)] == grid      # lin-lin is exact
+
+def test_the_grid_reads_the_cosines_the_table_stores():
+    left, right, middle = (dict(_table(e)) for e in (1.0, 1.2, 1.1))
+    assert not th._misses(left, right, middle)
+    right["stored"] = right["running"] + [[0.0, 0.0, 0.0], [0.0, 5e-3, 0.0]]
+    assert th._misses(left, right, middle)
+
+
+def test_an_interval_the_least_step_does_not_solve_stops_the_run():
+    compute = lambda points, cosines: [dict(_table(e, sigma=1.0 + (e > 1.05)), cos=np.zeros((2, cosines)),  # noqa: E731
+                                            legendre=np.zeros((2, 3)), running=np.zeros((2, 3))) for e in points]
+    with pytest.raises(ValueError, match="between them still misses"):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(th, "COSINE_TOL", 1.0)
+            th._incident([1.0, 1.2], compute, 293.6)
 
 
 def test_thermrs_grid_misses_a_one_over_v_cross_section_by_three_percent():
-    # THERMR's 118 incident energies, read lin-lin at their geometric midpoints, on
-    # sigma ~ 1/sqrt(E): what the refinement of the incident grid is for, and its cost.
-    from kika.processing import thermal as T
-
-    grid = np.asarray(T.EGRID, dtype=float)
-    middle = np.sqrt(grid[:-1] * grid[1:])
+    grid = np.asarray(th.EGRID, dtype=float)
+    middle = (grid[:-1] + grid[1:]) / 2
     error = np.interp(middle, grid, 1 / np.sqrt(grid)) * np.sqrt(middle) - 1
     assert len(grid) == 118
-    assert 0.031 < error.max() < 0.032 and middle[error.argmax()] < grid[1]
-    assert (error > T.SIGMA_TOL).sum() == 45
-
-    def compute(points):
-        return [dict(enow=e, sigma=1 / np.sqrt(e), moments=(2 * e, .1)) for e in points]
-
-    assert len(T._refine(compute(list(grid)), compute)) == 187
+    assert 0.030 < error.max() < 0.032 and middle[error.argmax()] < grid[1]
+    compute = lambda points: [_table(e, sigma=1 / np.sqrt(e)) for e in points]  # noqa: E731
+    assert (error > th.SIGMA_TOL).sum() == 45
+    assert len(th._refine(compute(list(grid)), compute)[0]) == 189
 
 
 def test_a_zero_is_a_value_only_where_it_cannot_matter():
@@ -330,7 +337,7 @@ def test_the_table_ends_at_the_upper_energy_of_the_law(monkeypatch):
     def entry(kernel, enow, inputs, nmix, elastic):
         edges = np.array([0.0, 1.0])
         return dict(enow=enow, ex=edges, pdf=np.ones(2), cdf=edges, cos=np.zeros((2, 64)), sigma=1.0,
-                    moments=(0.5, 0.0), higher=np.array([[-0.5, 0.0], [-0.5, 0.0]]))
+                    legendre=np.array([[0.0, -0.5, 0.0]] * 2), running=np.array([[0.0, 0.0, 0.0], [0.0, -0.5, 0.0]]))
 
     monkeypatch.setattr(T, "_calcem", lambda *args: None)
     monkeypatch.setattr(T, "_entry", entry)
@@ -338,7 +345,8 @@ def test_the_table_ends_at_the_upper_energy_of_the_law(monkeypatch):
         xs, _, top = T._tables(NS(emax=emax, iinc=2), 293.6, 1, T.ThermalInelasticOptions(workers=1), None, None)
         energies = np.asarray(xs.xs)
         assert top == energies[-1] == pytest.approx(emax, rel=1e-12)
-        assert energies[-2] == pytest.approx(before, rel=1e-12)
+        assert before in energies.round(12)
+        assert not np.isin(T.EGRID, energies[:-1][energies[:-1] > before + 1e-9].round(12)).any()
 
 
 def test_a_secondary_atom_counts_every_one_of_its_atoms():

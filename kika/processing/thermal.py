@@ -2,8 +2,8 @@
 
 The tables of the ``incoherent_inelastic`` group of an OpenMC
 thermal file: from the model's ``IncoherentInelastic``
-law at one temperature, the inelastic cross section on THERMR's fixed incident
-grid and, at each incident energy, the outgoing-energy table with its pdf and
+law at one temperature, the inelastic cross section on THERMR's incident
+grid, refined, and, at each incident energy, the outgoing-energy table with its pdf and
 cdf and 32 to 256 equiprobable cosines at each outgoing energy -- the "continuous"
 representation (ACER ``iwt = 2``) the official libraries carry. The method is
 documented in the manual (``methods/processing/thermal-scattering-tables``).
@@ -23,11 +23,9 @@ documented in the manual (``methods/processing/thermal-scattering-tables``).
 
 **Incident grid.** THERMR's fixed 118 energies (``EGRID``) are kept up to the upper energy
 of the law, which is itself the last node (THERMR stops at the one of the 118 before it), and a
-node is added at an interval's geometric midpoint wherever sigma read lin-lin there misses
-the exact value by more than 1e-3, or the neighbours' mixed moments miss <E'> by 1e-2
-(relative) or <mu> by 1e-2 (absolute) (``_refine``). On the fixed grid sigma was up to
-3-4 % off between nodes, and OpenMC samples the closer table's spectrum. The S(alpha, beta)
-tables get it; the free gas keeps THERMR's grid.
+node is added half way between two of them wherever a transport code would misread the table that belongs
+there: sigma lin-lin, or the spectrum of either neighbour moved with the incident energy as OpenMC moves
+it (``_misses``). The free gas gets the same rule.
 
 The cross section is THERMR's integral at each incident energy. THERMR also
 writes it, Lagrange-interpolated, on the principal nuclide's PENDF grid, and
@@ -49,6 +47,8 @@ from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 import numpy as np
+
+from kika.algebra import evaluate, interval_integrals
 
 __all__ = ["ThermalInelasticOptions", "EGRID", "FREE_GAS_BETA", "inelasticTables",
            "freeGasTables", "thermalInputs", "freeGasInputs"]
@@ -422,15 +422,15 @@ def inelasticTables(law, temperature: float, *, nmix: int = 1, awr: Optional[flo
         equiprobable cosines at each outgoing energy for every incident energy;
         and the highest incident energy in eV. The incident energies are
         THERMR's fixed grid below the law's upper energy (a grid energy within
-        1e-5 eV of it or above it is left out), plus nodes added where
-        the cross section read lin-lin misses by more than 1e-3 (relative) or the
-        mean outgoing energy by 1e-2 (relative) or mean cosine by 1e-2 (absolute).
+        1e-5 eV of it or above it is left out), plus nodes added where a transport
+        code would misread the cross section or the spectrum between two of them.
 
     Raises
     ------
     ValueError
-        If ``options.iinc`` is not 2, ``options.emax`` is not None, or
-        :func:`thermalInputs` refuses the law or temperature.
+        If ``options.iinc`` is not 2, ``options.emax`` is not None,
+        :func:`thermalInputs` refuses the law or temperature, or the table misses
+        its tolerances with 256 cosines or at the least step between incident energies.
     ImportError
         If the compiled thermal extension is missing or out of date (there is no
         Python version).
@@ -472,7 +472,7 @@ def freeGasTables(awr: float, temperature: float, elastic, *, emax: float = 10.0
         used. Read lin-lin, it becomes the returned cross section.
     emax
         Highest incident energy in eV, positive. The incident energies are
-        THERMR's fixed grid below it (no refinement). ``options.emax`` is not read.
+        THERMR's fixed grid below it, plus the nodes added between them. ``options.emax`` is not read.
     nmix
         Divisor of the cross section.
     options : ThermalInelasticOptions
@@ -503,13 +503,13 @@ def freeGasTables(awr: float, temperature: float, elastic, *, emax: float = 10.0
     return _tables(inputs, temperature, nmix, options, report, (E, sigma))
 
 
-#: The incident grid's targets: between two incident energies, sigma read lin-lin and
-#: the two tables' moments mixed lin-lin must agree with the exact table at the geometric
-#: midpoint -- sigma to SIGMA_TOL relative, <E'> to MOMENT_TOL relative and <mu> to MOMENT_TOL
-#: absolute -- or the midpoint becomes a node. At most REFINE_DEPTH halvings of an interval.
+#: Between two incident energies, half way: sigma read lin-lin to SIGMA_TOL (relative), and either neighbour's
+#: spectrum, moved as OpenMC moves it, to SPECTRUM_TOL in the cdf and ANGLE_TOL in its P1, P2 and P3 accumulated up to
+#: every outgoing energy. An interval narrower than LEAST_STEP (relative) is not halved again.
 SIGMA_TOL = 1e-3
-MOMENT_TOL = 1e-2
-REFINE_DEPTH = 8
+SPECTRUM_TOL = 8e-3
+ANGLE_TOL = 4e-3
+LEAST_STEP = 1e-4
 #: Equiprobable cosines the kernel computes, and how many of them a table may store: the first number that keeps the P2 and
 #: P3 accumulated up to every outgoing energy within COSINE_TOL of the density's, at every incident energy.
 COSINES = ((64, (32, 64)), (256, (128, 256)))
@@ -517,7 +517,7 @@ COSINE_TOL = 2e-3
 
 
 def _entry(kernel, enow, inputs, nmix, elastic):
-    """One incident energy's tables, as ACER and OpenMC leave them, with their moments."""
+    """One incident energy's tables, as ACER and OpenMC leave them, with P1, P2 and P3 at each outgoing energy."""
     x, y, xsi = kernel
     cosines = y.shape[1] - 3
     if inputs.iinc==1:
@@ -535,94 +535,107 @@ def _entry(kernel, enow, inputs, nmix, elastic):
         cos=np.clip(y[:,1:],-1.,1.)
     else:
         ex, pdf, cdf, cos = _aceTables(x, y, xsi, cosines + 2)
-    means, higher, cos = cos[:, :cosines].mean(axis=1), cos[:, cosines:], cos[:, :cosines]
+    legendre = np.column_stack([cos[:, :cosines].mean(axis=1), cos[:, cosines:]])
+    cos = cos[:, :cosines]
     if len(cdf) and cdf[0] > 0.0:
         ex, pdf, cdf = np.insert(ex, 0, 0.0), np.insert(pdf, 0, 0.0), np.insert(cdf, 0, 0.0)
         dmu = 2.0 / cosines
         cos = np.vstack([np.linspace(-1 + dmu / 2, 1 - dmu / 2, cosines), cos])
-        means, higher = np.insert(means, 0, 0.0), np.vstack([np.zeros(2), higher])
+        legendre = np.vstack([np.zeros(3), legendre])
     if elastic is None:
         sigma = xsi / nmix
     else:
         # ACER's gety1 on THERMR's MT221, the PENDF elastic: lin-lin at the
         # incident energy as THERMR left it (enow, before the ACE rounding).
         sigma = _linlin(elastic, enow) / nmix
-    area = float(np.sum(np.diff(ex) * (pdf[:-1] + pdf[1:]) / 2))
-    trapz = lambda f: float(np.sum(np.diff(ex) * (f[:-1] + f[1:]) / 2)) / area  # noqa: E731
-    moments = (trapz(ex * pdf), trapz(means * pdf)) if area > 0 else (0.0, 0.0)
-    return dict(enow=enow, ex=ex, pdf=pdf, cdf=cdf, cos=cos, sigma=sigma, moments=moments, higher=higher)
+    return dict(enow=enow, ex=ex, pdf=pdf, cdf=cdf, cos=cos, sigma=sigma, legendre=legendre,
+                running=_running(cdf, legendre))
 
 
-def _joined(cos, count):
-    """*count* equiprobable cosines, the means of the neighbours in *cos*."""
-    return cos.reshape(len(cos), count, -1).mean(axis=2)
+def _running(cdf, values):
+    """The columns of *values* integrated over the spectrum up to each outgoing energy."""
+    steps = np.diff(cdf)[:, None] * (values[1:] + values[:-1]) / 2
+    return np.vstack([np.zeros(values.shape[1]), np.cumsum(steps, axis=0)])
 
 
-def _cosineError(entry, cos):
-    """The largest error of P2 and P3, accumulated up to an outgoing energy, when *cos* stand for the density in mu."""
-    error = np.column_stack([((3 * cos * cos - 1) / 2).mean(1), ((5 * cos * cos - 3) * cos / 2).mean(1)]) - entry["higher"]
-    return float(np.abs(np.cumsum(np.diff(entry["cdf"])[:, None] * (error[1:] + error[:-1]) / 2, axis=0)).max())
-
-
-def _fewestCosines(tables, temperature):
-    """The entries ``tables(computed)`` gives, with the first number of COSINES that holds COSINE_TOL at all of them."""
-    for computed, counts in COSINES:
-        entries = tables(computed)
-        for count in counts:
-            stored = [_joined(entry["cos"], count) for entry in entries]
-            error, worst = max((_cosineError(entry, cos), entry["enow"]) for entry, cos in zip(entries, stored))
-            if error <= COSINE_TOL:
-                return [dict(entry, cos=cos) for entry, cos in zip(entries, stored)]
-    raise ValueError(f"at {temperature:g} K, {count} equiprobable cosines leave {error:.1e} in the second or third "
-                     f"angular moment at {worst:.6g} eV; the limit is {COSINE_TOL:g}")
+def _store(entry, count):
+    """The entry with *count* cosines, what P1, P2 and P3 become with them, and by how much at most they move."""
+    cos = entry["cos"].reshape(len(entry["ex"]), count, -1).mean(axis=2)
+    p2, p3 = ((3 * cos * cos - 1) / 2).mean(1), ((5 * cos * cos - 3) * cos / 2).mean(1)
+    stored = _running(entry["cdf"], np.column_stack([entry["legendre"][:, 0], p2, p3]))
+    return dict(entry, cos=cos, stored=stored, missed=float(np.abs(stored - entry["running"]).max()))
 
 
 def _misses(left, right, middle):
-    """Whether the lin-lin reading between ``left`` and ``right`` misses the exact ``middle``."""
-    f = (middle["enow"] - left["enow"]) / (right["enow"] - left["enow"])
-    mix = lambda a, b: (1 - f) * a + f * b  # noqa: E731
-    sigma = middle["sigma"]
-    if sigma > 0 and abs(mix(left["sigma"], right["sigma"]) / sigma - 1) > SIGMA_TOL:
+    """Whether reading between *left* and *right* misses the exact *middle*, half way."""
+    if middle["sigma"] > 0 and abs((left["sigma"] + right["sigma"]) / 2 / middle["sigma"] - 1) > SIGMA_TOL:
         return True
-    (e0, u0), (e1, u1), (em, um) = left["moments"], right["moments"], middle["moments"]
-    if em > 0 and abs(mix(e0, e1) / em - 1) > MOMENT_TOL:
-        return True
-    return abs(mix(u0, u1) - um) > MOMENT_TOL
+    e, at = middle["enow"], middle["ex"]
+    for near in (left, right):
+        # OpenMC's ContinuousInelasticAE samples the closer table and moves E' with the incident energy.
+        en = near["enow"]
+        cdf = _cdfAt(near, np.where(at < e - en / 2, at / (2 * e / en - 1), at + en - e))
+        if np.abs(cdf - middle["cdf"]).max() > SPECTRUM_TOL:
+            return True
+        for moments in (near["running"], near["stored"]):
+            if any(np.abs(evaluate(near["cdf"], column, 2, cdf) - exact).max() > ANGLE_TOL
+                   for column, exact in zip(moments.T, middle["running"].T)):
+                return True
+    return False
+
+
+def _cdfAt(entry, q):
+    """The cdf of a table's lin-lin density at *q*."""
+    x, pdf, cdf = entry["ex"], entry["pdf"], entry["cdf"]
+    q = np.clip(q, x[0], x[-1])
+    k = np.clip(np.searchsorted(x, q, "right") - 1, 0, len(x) - 2)
+    return np.clip(cdf[k] + interval_integrals(x, pdf, 2, x[k], q), cdf[k], cdf[k + 1])
 
 
 def _refine(entries, compute):
-    """THERMR's incident energies with a node added wherever :func:`_misses` says so.
+    """The entries with a node added half way wherever :func:`_misses` asks for it.
 
-    THERMR's fixed grid (EGRID) leaves sigma read lin-lin up to 3-4 % off between its nodes
-    (H in ZrH at the 0.137 eV optical phonon, every law near 1e-5 eV), and OpenMC takes the
-    closer table's spectrum, not a mix. Every THERMR node is
-    kept; a midpoint that the neighbours already describe is not stored.
+    Returns them with the intervals that still miss at the least step.
     """
-    entries = list(entries)
-    todo = list(range(len(entries) - 1))
-    for _ in range(REFINE_DEPTH):
-        trials = []
-        for i in todo:
-            a, b = entries[i]["enow"], entries[i + 1]["enow"]
-            e = _native().sigfig(float(np.sqrt(a * b)), 8, 0)
-            if a < e < b:
-                trials.append((a, e))
-        if not trials:
-            break
-        found = compute([e for _, e in trials])
-        position = {entry["enow"]: k for k, entry in enumerate(entries)}
-        added = []
-        for (a, _), middle in zip(trials, found):
-            k = position[a]
-            if _misses(entries[k], entries[k + 1], middle):
-                added.append(middle)
-        if not added:
-            break
-        entries = sorted(entries + added, key=lambda entry: entry["enow"])
-        new = {entry["enow"] for entry in added}
-        todo = [k for k in range(len(entries) - 1)
-                if entries[k]["enow"] in new or entries[k + 1]["enow"] in new]
-    return entries
+    entries, stuck = list(entries), []
+    todo = list(zip(entries, entries[1:]))
+    while todo:
+        trials = [(a, b, float(f"{(a['enow'] + b['enow']) / 2:.7e}")) for a, b in todo]
+        todo = []
+        for (a, b, _), middle in zip(trials, compute([e for *_, e in trials])):
+            if not _misses(a, b, middle):
+                continue
+            if b["enow"] - a["enow"] < LEAST_STEP * a["enow"]:
+                stuck.append((a["enow"], b["enow"]))
+                continue
+            entries.append(middle)
+            todo += [(a, middle), (middle, b)]
+    return sorted(entries, key=lambda entry: entry["enow"]), stuck
+
+
+def _incident(energies, compute, temperature):
+    """The entries of a table: *energies* refined, with the first number of COSINES that holds COSINE_TOL at all of them."""
+    for computed, counts in COSINES:
+        known = {}
+
+        def at(points, count):
+            new = [e for e in points if e not in known]
+            known.update(zip(new, compute(new, computed)))
+            return [_store(known[e], count) for e in points]
+
+        for count in counts:
+            entries, stuck = at(energies, count), []
+            if max(entry["missed"] for entry in entries) <= COSINE_TOL:
+                entries, stuck = _refine(entries, lambda points: at(points, count))
+            missed, e = max((entry["missed"], entry["enow"]) for entry in entries)
+            if missed > COSINE_TOL:
+                continue
+            if stuck:
+                raise ValueError(f"at {temperature:g} K, the tables at {stuck[0][0]:.8g} and {stuck[0][1]:.8g} eV are closer than "
+                                 f"the least step (relative {LEAST_STEP:g}) and reading between them still misses the tolerance")
+            return entries
+    raise ValueError(f"at {temperature:g} K, {count} equiprobable cosines leave {missed:.1e} in the second or third "
+                     f"angular moment at {e:.6g} eV; the limit is {COSINE_TOL:g}")
 
 
 def _tables(inputs: _Inputs, temperature, nmix, options, report, elastic):
@@ -651,13 +664,7 @@ def _tables(inputs: _Inputs, temperature, nmix, options, report, elastic):
                 return list(pool.map(one, points))
         return [one(e) for e in points]
 
-    def tables(cosines):
-        entries = compute(energies, cosines)
-        # The S(alpha, beta) tables get the incident nodes their interpolation needs; the
-        # free gas keeps THERMR's grid, its sigma being the nuclide's elastic read lin-lin.
-        return _refine(entries, lambda points: compute(points, cosines)) if inputs.iinc == 2 else entries
-
-    entries = _fewestCosines(tables, temperature)
+    entries = _incident(energies, compute, temperature)
     xs, spectra, angular, stored = [], [], [], []
     for entry in entries:
         # ACE stores the incident energies to 12 significant figures (1PE20.11):
@@ -676,8 +683,7 @@ def _tables(inputs: _Inputs, temperature, nmix, options, report, elastic):
     if report is not None:
         kind = "free gas" if inputs.iinc == 1 else "incoherent inelastic"
         method=("singularity-free angular integration and consistent PDF/CDF" if inputs.iinc==1 else
-                "NJOY THERMR's calcem and ACER's iwt=2 (translated) on THERMR's incident grid refined until sigma reads "
-                f"lin-lin to {SIGMA_TOL:g}")
+                "NJOY THERMR's calcem and ACER's iwt=2 (translated) on THERMR's incident grid, refined")
         report.warn(f"{kind} at {temperature:g} K by kika ({method}, {len(energies)} incident energies, "
                     f"{entries[0]['cos'].shape[1]} cosines, the fewest that keep the angular moments to {COSINE_TOL:g})")
     return m.XYs1d(xs=np.asarray(stored), ys=np.asarray(xs)), form, float(stored[-1])

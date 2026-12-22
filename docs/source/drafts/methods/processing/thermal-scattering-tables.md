@@ -102,7 +102,7 @@ adds incident energies where THERMR's fixed grid is too coarse; the reasons are 
 *Conventions and choices*. There are two departures in the integral over $\mu$. A panel that holds
 more than three nodes of the $\alpha$ table is always halved, and where THERMR's `sigl` stops with
 "no legal solution" for a cosine bin, kika takes the end of the panel and goes on. The free-gas path
-keeps THERMR's incident grid and outgoing panels and replaces the angular integration and
+refines THERMR's incident grid by the same rule, keeps its outgoing panels and replaces the angular integration and
 the final table by exact ones.
 
 ### Inputs from the scattering law
@@ -266,28 +266,34 @@ the run stops and says at which energy.
 
 ### Refining the incident grid
 
-On the S(α,β) path every THERMR incident energy is kept, and nodes are added between
-them. For each interval $[E_a, E_b]$ the trial node is the geometric midpoint
-$E_m = \sqrt{E_a E_b}$, rounded to 8 significant figures, and its tables are computed as
-above. With $f = (E_m - E_a)/(E_b - E_a)$, the trial becomes a node when the lin-lin
-reading of its neighbours misses it:
+The energies of THERMR's grid are kept, and nodes are added between them, in the same way for a law
+$S(\alpha,\beta)$ and for the free gas. For each interval $[E_a, E_b]$ the trial is the arithmetic midpoint $E_m$,
+rounded to 8 significant figures, and its table is computed as above. The trial becomes a node when reading its
+neighbours there misses it. The cross-section is read lin-lin:
 
 $$
-\left\lvert \frac{(1-f)\,\sigma_a + f\,\sigma_b}{\sigma_m} - 1 \right\rvert > 10^{-3}
-\quad\text{or}\quad
-\left\lvert \frac{(1-f)\,\langle E'\rangle_a + f\,\langle E'\rangle_b}{\langle E'\rangle_m} - 1 \right\rvert > 10^{-2}
-\quad\text{or}\quad
-\big\lvert (1-f)\,\langle \mu\rangle_a + f\,\langle\mu\rangle_b - \langle\mu\rangle_m \big\rvert > 10^{-2},
+\left\lvert \frac{\sigma_a + \sigma_b}{2\,\sigma_m} - 1 \right\rvert > 10^{-3} .
 $$ (eq-thermal-scattering-tables-incident)
 
-where $\sigma$ is the table's cross-section,
-$\langle E'\rangle = \int E'\,p(E')\,dE'$ and
-$\langle\mu\rangle = \int \bar\mu(E')\,p(E')\,dE'$, with $\bar\mu(E')$ the mean of the
-cosines at $E'$, both by trapezoids on the Monte Carlo table (a test is skipped where the
-midpoint's $\sigma$ or $\langle E'\rangle$ is zero). Only the intervals next to a node just
-added are tried again, and an interval of THERMR's grid is halved at most eight times. The
-free gas keeps THERMR's grid: its cross-section is the nuclide's broadened elastic read
-lin-lin, which the grid does not limit.
+The spectrum is read as OpenMC reads it: from the table of the closer incident energy $E_n$ (at the midpoint either
+neighbour can be the closer one, so both are tested), with the sampled energy $E'_n$ moved to
+
+$$
+E' = \begin{cases} E'_n\,(2E_m/E_n - 1) & E'_n < E_n/2 \\ E'_n + E_m - E_n & \text{otherwise.} \end{cases}
+$$ (eq-thermal-scattering-tables-shift)
+
+With $C(E')$ the cumulative of the moved spectrum, $C_m(E')$ that of the midpoint's own table, and
+$M_l(E') = \int_0^{E'} P_l(\epsilon)\,p(\epsilon)\,d\epsilon$ the Legendre moment accumulated along each, the trial is
+also kept when, at some outgoing energy of its table,
+
+$$
+\lvert C - C_m \rvert > 8\times10^{-3} \quad\text{or}\quad
+\lvert M_l - M_{l,m} \rvert > 4\times10^{-3}, \quad l = 1, 2, 3 .
+$$ (eq-thermal-scattering-tables-spectrum)
+
+The moments of the neighbour are tested twice, with those of its own density in $\mu$ and with those of the cosines
+the table stores. Both halves of an interval that got a node are tried again. An interval narrower than $10^{-4}$ of its energy is
+not halved; if it still misses, the run stops and names its two energies.
 
 ### The free gas
 
@@ -381,23 +387,17 @@ tables do not depend on their number.
   transport code goes back to the free atom. THERMR and ACER end at the last of the 118
   energies below it (9.85 eV for a law that holds up to 10 eV), FRENDY goes on to 10 eV
   whatever $E_\text{max}$ is, and FUDGE takes $E_\text{max}$ but no more than 5 eV.
-- **The incident grid is refined.** THERMR's fixed grid of 118 energies is too coarse
-  where the law changes fast, at the sharp phonon features of a crystal (the optical
-  phonon of H in ZrH) and near $10^{-5}$ eV, where $\sigma_\text{in}$ read lin-lin between
-  its nodes can be off by more than the tolerance. OpenMC reads the cross-section lin-lin,
-  and for the outgoing distribution it samples the table of the closer incident energy, so
-  the spacing of the grid is part of the data. kika keeps every THERMR node, so the tables
-  still compare with the official ones node by node, and adds the midpoints
-  {eq}`eq-thermal-scattering-tables-incident` asks for. It costs more incident tables,
-  and a larger file, where the law needs them. The moment tolerances are looser than the
-  cross-section's because the closer table is sampled whole: they only catch a spectrum
-  or an angular distribution that changes shape between two nodes. On a $1/v$
-  cross-section, THERMR's 118 nodes read lin-lin are off by up to 3.1 % at the geometric
-  midpoint of its first interval ($10^{-5}$ to $1.78\times10^{-5}$ eV), 45 of its 117
-  intervals miss $10^{-3}$, and the refinement brings the grid to 187 nodes
-  (`kika/processing/tests/test_thermal.py::test_thermrs_grid_misses_a_one_over_v_cross_section_by_three_percent`).
-  The size at the phonon features of a crystal depends on the law, and no test measures
-  it.
+- **The incident grid is refined until the reader's error is small.** A transport code reads the
+  cross-section lin-lin between two incident energies and samples the spectrum of the closer one, so the
+  spacing of the grid is part of the data. The promise is $10^{-3}$ in the cross-section, $10^{-2}$ in the cumulative
+  of the spectrum and $5\times10^{-3}$ in its first three Legendre moments. The limits of the test are lower than that because
+  the table at the midpoint, which stands for the exact one, has an error of its own: up to $1.8\times10^{-3}$ in the cumulative and
+  $8\times10^{-4}$ in the moments on 22 tables of 13 tapes (measured 2026-12-22). THERMR and FRENDY use a fixed list and do not test
+  it. Read half way between THERMR's 118 energies, the free gas of hydrogen at 293.6 K misses the promise in 32 of 117
+  intervals for the cross-section, 70 for the cumulative and 77 for the moments, and the elastic cross-section of
+  U-238 reads as 4.5 b beside the 6.67 eV resonance where it is 0.58 b (ENDF/B-VIII.1, measured 2026-12-22).
+  kika keeps every THERMR node, so that the tables still compare with the official ones node by node. The cost is 1.8 to
+  8.2 times as many incident energies as THERMR, the most in para-hydrogen.
 - **The cross-section is the integral at each incident energy.** THERMR writes
   $\sigma_\text{in}$ Lagrange-interpolated (order 5) onto the principal nuclide's PENDF
   grid, and ACER reads it back lin-lin at the incident energies. kika keeps the direct
@@ -433,7 +433,7 @@ tables do not depend on their number.
   106 %).
   kika integrates the angle in closed form ({eq}`eq-thermal-scattering-tables-fg-mass`),
   refines the tails against the peak scale, and builds pdf and cdf from the same areas.
-  The free-gas law, the incident grid, the $\beta$ panels and the cross-section (the
+  The free-gas law, the $\beta$ panels and the cross-section (the
   broadened elastic) are THERMR's.
 - **The free-gas cross-section is the broadened elastic, not the kernel's integral.** This
   is what THERMR writes for `iinc=1`: the kernel gives the shape, the evaluation the
@@ -458,7 +458,8 @@ tables do not depend on their number.
   $\le 0$, `emax` $\le 0$, a temperature outside $(0, 3000]$ K (above 3000 K THERMR
   rescales its incident grid, which kika does not do), an elastic table that is not two
   equal-length 1-d arrays with ascending energies, or one that does not reach an incident
-  energy; a free-gas density that is negative or integrates to zero.
+  energy; a free-gas density that is negative or integrates to zero; 256 cosines that do not hold
+  {eq}`eq-thermal-scattering-tables-cosine-error`; an incident interval that still misses at the least step.
 - `MemoryError` when one incident energy needs more outgoing points than
   `ThermalInelasticOptions.capacity` (50 000 by default).
 - `ImportError` when the compiled kernel `kika.processing._thermal_native` is missing:
@@ -500,10 +501,15 @@ The kernel's pieces are tested in `kika/processing/tests/test_thermal.py`:
   routines kept in the test, on six random tables of 400 outgoing points.
 - `test_the_tables_do_not_depend_on_the_workers`: one thread and four give identical
   tables.
-- `test_the_incident_grid_keeps_thermrs_nodes_and_adds_what_sigma_needs`: on a
-  $1/\sqrt{E}$ cross-section the refined grid keeps every THERMR node, adds nodes, and
-  passes {eq}`eq-thermal-scattering-tables-incident` at every midpoint; a cross-section
-  linear in $E$ adds none.
+- `test_the_incident_grid_keeps_thermrs_nodes_and_adds_what_reading_needs`: for a cross-section, a spectrum
+  and an angular distribution that change with the energy, the refined grid keeps every THERMR node, adds nodes and
+  passes the test at every midpoint; tables that only move with the energy add none.
+- `test_the_grid_reads_the_cosines_the_table_stores` and
+  `test_an_interval_the_least_step_does_not_solve_stops_the_run`: the moments of the stored cosines count, and an unsolved
+  interval raises.
+- `test_the_free_gas_moments_are_those_of_the_kernel`, `test_a_table_stores_the_fewest_cosines_that_are_enough`:
+  $P_1$ to $P_3$ of the free gas against a quadrature of the kernel, to $10^{-6}$; heavy gas stores 32 cosines, hydrogen 64,
+  and a limit that 256 cannot hold raises.
 
 ### Comparison with the official OpenMC files
 
@@ -521,8 +527,8 @@ neither dependencies of kika nor the truth.
   the official files leave out the edges that add less than about $10^{-6}$ eV·b). The inelastic
   cross-section differs by at most 0.03 %, and by 0.69 % at the phonon kink of H in ZrH,
   for the reason given under *Conventions and choices* (measured 2026-10-11).
-- **Transport.** OpenMC 0.16.0 run with the official thermal files and with kika's tables
-  on the refined incident grid, the neutron data the same, $10^8$ active histories per
+- **Transport.** OpenMC 0.16.0 run with the official thermal files and with kika's tables of 16 cosines
+  on an incident grid refined for the cross-section, the neutron data the same, $10^8$ active histories per
   side and independent seeds, in five test models: a UO₂ cell in light water, a graphite
   lattice, a TRIGA-type ZrH system, a heavy-water cell and a reflected homogeneous
   UO₂-water medium. kika's tables replace H in H₂O, graphite, H and Zr in ZrH, and D in
