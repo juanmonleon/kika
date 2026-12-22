@@ -29,6 +29,10 @@ Perturbing from the model
 
 .. autoexception:: kika.sampling.run_log.RunCancelled
 
+.. autoexception:: kika.sampling.errors.BrokenCovarianceError
+
+.. autoexception:: kika.sampling.errors.LogDomainError
+
 .. autoclass:: kika.sampling.perturbation_set.PerturbationSet
    :members:
 

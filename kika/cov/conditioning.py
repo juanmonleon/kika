@@ -537,12 +537,19 @@ class PlanStep:
         negative eigenvalues untouched.
     reason : str
         Why the step was chosen, recorded with the plan.
+    family : str
+        The cause it corrects, a key of :data:`kika.sampling.diagnosis.FAMILIES`, or
+        empty.
+    chosen_by : str
+        ``"user"``, ``"default"`` (kika took it without asking) or empty (not recorded).
     """
 
     key: Hashable
     remedy: str
     parameters: Dict[str, Any] = field(default_factory=dict)
     reason: str = ""
+    family: str = ""
+    chosen_by: str = ""
 
     def __str__(self) -> str:
         head = f"{block_key_text(self.key)}: {self.remedy}"
@@ -552,12 +559,14 @@ class PlanStep:
 
     def to_dict(self) -> Dict[str, Any]:
         """The step as a JSON-ready dict: ``block`` (the key as text), ``remedy``,
-        ``parameters`` and ``reason``."""
+        ``parameters``, ``reason``, ``family`` and ``chosen_by``."""
         return {
             "block": block_key_text(self.key),
             "remedy": self.remedy,
             "parameters": _jsonable(self.parameters),
             "reason": self.reason,
+            "family": self.family,
+            "chosen_by": self.chosen_by,
         }
 
     @classmethod
@@ -567,8 +576,7 @@ class PlanStep:
         Parameters
         ----------
         data : dict
-            Needs ``block`` and ``remedy``; ``parameters`` and ``reason`` default
-            to empty.
+            Needs ``block`` and ``remedy``; the rest default to empty.
 
         Returns
         -------
@@ -580,6 +588,8 @@ class PlanStep:
             remedy=data["remedy"],
             parameters=dict(data.get("parameters") or {}),
             reason=data.get("reason", ""),
+            family=data.get("family", ""),
+            chosen_by=data.get("chosen_by", ""),
         )
 
 
@@ -604,10 +614,15 @@ class ConditioningPlan:
         The repairs, in order.
     notes : tuple of str
         What was deliberately left unrepaired, as text.
+    blocks : dict
+        Per block (its text), the space it was drawn in, its bins and the trace and norm
+        of its stated covariance. A run refuses a plan whose blocks are not its own.
+        Empty in a plan made by hand, which is applied without that check.
     """
 
     steps: Tuple[PlanStep, ...] = ()
     notes: Tuple[str, ...] = ()
+    blocks: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
     def __str__(self) -> str:
         if not self.steps:
@@ -634,11 +649,12 @@ class ConditioningPlan:
         return tuple(s for s in self.steps if block_key_text(s.key) == text)
 
     def to_dict(self) -> Dict[str, Any]:
-        """The plan as a JSON-ready dict: ``version`` (1), ``steps`` and ``notes``."""
+        """The plan as a JSON-ready dict: ``version`` (2), ``steps``, ``notes`` and ``blocks``."""
         return {
-            "version": 1,
+            "version": 2,
             "steps": [step.to_dict() for step in self.steps],
             "notes": list(self.notes),
+            "blocks": _jsonable(self.blocks),
         }
 
     @classmethod
@@ -648,7 +664,7 @@ class ConditioningPlan:
         Parameters
         ----------
         data : dict
-            Dict with ``steps`` and ``notes`` (both optional) and ``version``.
+            Dict with ``steps``, ``notes`` and ``blocks`` (all optional) and ``version``.
 
         Returns
         -------
@@ -658,10 +674,10 @@ class ConditioningPlan:
         Raises
         ------
         ValueError
-            If ``data["version"]`` is not 1 (a missing version counts as 1).
+            If ``data["version"]`` is not 1 or 2 (a missing version counts as 1).
         """
         version = data.get("version", 1)
-        if version != 1:
+        if version not in (1, 2):
             raise ValueError(
                 f"conditioning plan version {version} is not readable by this "
                 "version of kika; the plan is the authority, so this is a "
@@ -670,6 +686,7 @@ class ConditioningPlan:
         return cls(
             steps=tuple(PlanStep.from_dict(s) for s in data.get("steps", ())),
             notes=tuple(data.get("notes", ())),
+            blocks=dict(data.get("blocks") or {}),
         )
 
     @classmethod

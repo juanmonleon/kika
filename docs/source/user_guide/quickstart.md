@@ -75,13 +75,17 @@ evaluations from the covariances the file states:
 from kika.sampling.model_perturbation import perturbFromModel
 
 run = perturbFromModel("n-026_Fe_056.endf", {33: None, 34: [2]}, 100, seed=1,
-                       outputDir="samples")
+                       outputDir="samples", corrections="proposed")
 run.paths("endf-delta")    # samples/0000/n-026_Fe_056_0000.endf, ...
 ```
 
 On a tape whose resolved resonances are stated as parameters, the run first
 reconstructs them with NJOY, so that the factors act on the resonance cross-section;
 point the `NJOY_EXECUTABLE` environment variable at NJOY, or pass `njoyExe=`.
+
+This tape states covariances that no set of samples can have, and `corrections` says what to
+do with them; without it the run stops and leaves a report with the options. See
+{ref}`when-the-covariance-is-broken`.
 
 ## Transport-code files
 

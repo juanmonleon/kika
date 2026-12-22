@@ -17,12 +17,18 @@
 - A relative covariance of -1 or below is refused in every log-space draw. With
   `conditioningPlan=False`, or in the ACE, PENDF and nu-bar samplers, it was drawn as 0
   (ENDF/B-VIII.1 and JEFF-4.0 Fe-56 MT102 between 582 and 620 keV).
+- `perturbFromModel` stops with `BrokenCovarianceError` when a defect of the covariances in the file
+  changes the draw. It used to clip the negative eigenvalues and go on; `corrections="stated"` still
+  does. About 490 evaluations of JEFF-4.0 stop in MF34.
 
 ### Added
 
 - `kika.sampling.diagnosis.diagnose` looks for the cause of a covariance that cannot be sampled as
   stated and gives the correction for it, with its effect on the variances, the correlations and
-  the sums (`kika.cov.impact.measure_impact`). The sampler does not run it by itself.
+  the sums (`kika.cov.impact.measure_impact`).
+- `perturbFromModel(corrections=...)` chooses the correction for all the defects, by cause or by
+  block: `"proposed"`, `"alternative"` or `"stated"`. A run that stops leaves its report, the
+  diagnosis and a plan with the corrections proposed.
 - A conditioning plan can also run the corrections of a diagnosis: `zero_regions`, `zero_rows`,
   `bounded_log` and `restore_sum_rule`. With `bounded_log`, a relative covariance of -1 or below
   can be drawn in log space.
@@ -33,6 +39,8 @@
 - Cross sections and nu-bar are drawn in log space only: `space="linear"` is refused for MF31 and
   MF33 in every sampler, since it could write negative cross sections. MF34 keeps both. The joint
   MF33-MF34 sampler still draws linearly and stops if a cross-section factor is not positive.
+- A conditioning plan keeps the space, the bins and the size of each block, and is refused for a
+  different covariance. Plans written by earlier versions are applied without that check.
 - `DopplerOptions.max_iterations` defaults to 200 (it was 40).
 - The Windows wheels are compiled with clang and run faster.
 - The error function of the Doppler kernel now comes from fdlibm, which has a clear licence. Results
