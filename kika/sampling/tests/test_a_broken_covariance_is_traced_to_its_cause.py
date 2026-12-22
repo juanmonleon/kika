@@ -8,6 +8,7 @@ import pytest
 
 from kika.cov.conditioning import PlanStep
 from kika.endf.checks.findings import CovarianceFinding, CovarianceLocation
+from kika.sampling.mean_values import MeanValues, mean_values
 from kika.sampling.diagnosis import (Correction, DiagnosisReport, apply_steps,
                                      band_probabilities, block_findings, diagnose)
 from kika.sampling.joint_blocks import (ComponentKey, assembleRequest, collectEntries,
@@ -185,6 +186,62 @@ def test_a_valid_covariance_that_the_logarithm_breaks():
     assert diagnosis.correction.impact.variance_change_max < 1e-12
 
 
+def _means(component, lower, largest=None):
+    lower = np.asarray(lower, dtype=float)
+    return {component: MeanValues(lower, lower if largest is None else np.asarray(largest))}
+
+
+def _indefinite():
+    cov = 0.01 * np.eye(4)
+    cov[1, :] = cov[:, 1] = 0.009
+    cov[1, 1] = 0.01
+    return cov
+
+
+def test_a_legendre_bin_near_zero_that_breaks_the_block_is_masked():
+    order = ComponentKey(92238, 34, 2, 6)
+    blocks, index = _block(_indefinite(), [order])
+    diagnosis, = diagnose(blocks, index, space="linear",
+                          means=_means(order, [0.1, 1e-7, 0.1, 0.1], [0.1, 1e-4, 0.1, 0.1])
+                          ).diagnoses
+    assert (diagnosis.family, diagnosis.confidence) == ("negligible_mean_value", "confirmed")
+    fixed = apply_steps(blocks[0][1], diagnosis.correction.steps)
+    assert np.array_equal(fixed, np.diag([0.01, 0.0, 0.01, 0.01]))
+    assert diagnosis.evidence["largest_sd_given_up"] == pytest.approx(1e-5)
+    impact = diagnosis.correction.impact
+    assert (impact.n_rows_removed, impact.variance_change_max) == (1, 0.0)
+
+
+def test_a_bin_that_is_large_beyond_its_edge_is_not_masked_by_default():
+    order = ComponentKey(92238, 34, 2, 6)
+    blocks, index = _block(_indefinite(), [order])
+    near, rest = diagnose(blocks, index, space="linear",
+                          means=_means(order, [0.1, 1e-7, 0.1, 0.1], [0.1, 0.05, 0.1, 0.1])
+                          ).diagnoses
+    assert (near.confidence, near.correction) == ("consistent", None)
+    assert near.alternatives[0].steps[0].remedy == "zero_rows"
+    assert rest.family == "unexplained"
+
+
+def test_a_negligible_bin_of_a_usable_block_is_left_alone():
+    order = ComponentKey(92238, 34, 2, 6)
+    blocks, index = _block(0.01 * np.eye(4), [order])
+    report = diagnose(blocks, index, space="linear", means=_means(order, [0.1, 1e-7, 0.1, 0.1]))
+    assert report.diagnoses == ()
+    assert not any("almost zero" in text for text in report.not_checked)
+
+
+def test_a_negligible_cross_section_is_consistent_and_never_proof():
+    component, = _sections(16)
+    blocks, index = _block(_indefinite(), [component])
+    diagnosis, = diagnose(blocks, index, means=_means(component, [1.0, 1e-10, 1.0, 1.0])
+                          ).diagnoses
+    assert (diagnosis.family, diagnosis.confidence) == ("negligible_mean_value", "consistent")
+    unknown = diagnose(blocks, index, means=_means(component, [1.0, np.nan, 1.0, 1.0]))
+    assert _families(unknown) == ["unexplained"]
+    assert any("not every mean value" in text for text in unknown.not_checked)
+
+
 def _spectrum_free_correlation(n, rank):
     factors = np.random.default_rng(3).normal(size=(n, rank))
     cov = factors @ factors.T
@@ -254,6 +311,7 @@ def _diagnose_tape(path, request, checks=True, **options):
     blocks, index = assembleRequest(collectEntries(suite, request),
                                     domains=componentDomains(suite, request))
     return diagnose(blocks, index, block_findings(suite, index),
+                    means=mean_values(endf, index),
                     probabilities=band_probabilities(endf, index), **options)
 
 
@@ -289,12 +347,15 @@ def test_iron_56_capture_has_two_bins_no_pair_of_positive_factors_gives(fe56_b81
 
 
 @pytest.mark.tape
-def test_uranium_238_has_stored_triangles_and_something_else(u238_tape):
+def test_uranium_238_has_stored_triangles_and_one_bin_near_zero(u238_tape):
     report = _diagnose_tape(u238_tape, {34: [2]}, space="linear")
     assert _families(report) == ["triangle_in_cross_block", "covariance_without_variance",
-                                 "unexplained"]
-    assert report.diagnoses[0].evidence["rho_max"] == pytest.approx(4.81, abs=0.01)
-    assert report.diagnoses[2].evidence["rho_max"] == pytest.approx(1.478, abs=1e-3)
+                                 "negligible_mean_value"]
+    triangles, _no_variance, near_zero = report.diagnoses
+    assert triangles.evidence["rho_max"] == pytest.approx(4.81, abs=0.01)
+    assert triangles.evidence["rho_max_after"] == pytest.approx(1.478, abs=1e-3)
+    assert (near_zero.confidence, near_zero.evidence["n_rows"]) == ("confirmed", 1)
+    assert near_zero.evidence["largest_sd_given_up"] == pytest.approx(5e-5, rel=0.05)
 
 
 @pytest.mark.tape

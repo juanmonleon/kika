@@ -24,6 +24,7 @@ from kika.cov.decomposition import _robust_eigh, clip_and_rescale, clip_projecti
 from kika.cov.entry_repairs import (bounded_log, restore_sum_rule, row_ranges, zero_regions,
                                     zero_rows)
 from kika.cov.impact import Impact, measure_impact
+from kika.sampling.mean_values import MeanValues
 
 __all__ = ["Correction", "Diagnosis", "DiagnosisReport", "apply_steps",
            "band_probabilities", "block_findings", "diagnose", "resolved_upper_energy",
@@ -35,6 +36,8 @@ FAMILIES = {
     "covariance_without_variance": "rows with covariances and no variance",
     "cross_terms_in_resolved_range": "cross-reaction terms that do not match the variances "
                                      "in the resolved resonance range",
+    "negligible_mean_value": "rows where the cross section or the Legendre coefficient is "
+                             "almost zero",
     "broken_sum_rule": "a normalised spectrum whose covariance rows do not sum to zero",
     "rounding": "the rounding of the numbers written in the file",
     "below_log_domain": "a relative covariance of -1 or below",
@@ -43,8 +46,7 @@ FAMILIES = {
 }
 
 #: Causes this version does not look for: they need the mean values, or a guess.
-NOT_LOOKED_FOR = ("negligible mean values (cross section or Legendre coefficient near zero)",
-                  "a single wrong entry")
+NOT_LOOKED_FOR = ("a single wrong entry",)
 
 CONFIRMED = "confirmed"
 CONSISTENT = "consistent"
@@ -52,6 +54,15 @@ NO_CAUSE = "no cause"
 
 #: Row sums of a normalised spectrum's covariance above this are a defect (as in the file checks).
 _SUM_RULE_DEFECT = 1e-2
+#: Absolute standard deviations below these are negligible: ten times the root of the
+#: product cut of the TASMAN code (1e-15, in mb for a cross section), whose covariance
+#: estimator is not consistent there.
+_NEGLIGIBLE_SD = {34: 10.0 * math.sqrt(1e-15), 33: 1e-3 * 10.0 * math.sqrt(1e-15)}
+#: Masking a Legendre row is proposed if ``(2L + 1) sd(a_L)`` stays below this in the bin.
+_MASKED_LEGENDRE = 1e-2
+#: Masking that leaves a bad block bad must take away at least this share of its lowest
+#: eigenvalue, or an impossible pair of bins; if not, the bins were not the trouble.
+_LESS_BROKEN = 0.5
 #: A correlation further than this above 1 is not the rounding of the file.
 _RHO_DEFECT = 1e-3
 _LISTED = 10
@@ -436,7 +447,7 @@ def _rounding_bounds(stated: np.ndarray, log: Optional[np.ndarray] = None
 class _Block:
     """One stated block with its corrections so far, and the maps between rows and bins."""
 
-    def __init__(self, key, stated, meta, space, weights, reactions):
+    def __init__(self, key, stated, meta, space, weights, reactions, means):
         from kika.sampling.model_perturbation import logRows
 
         self.key, self.text, self.meta = key, block_key_text(key), meta
@@ -454,6 +465,19 @@ class _Block:
             for component, rows in self.parts:
                 self.weights[rows] = np.asarray(weights[component], dtype=float)
         self.reactions = reactions
+        size = self.stated.shape[0]
+        self.lower, self.largest = np.full(size, np.nan), np.full(size, np.nan)
+        self.negligible_sd, self.legendre = np.zeros(size), np.ones(size)
+        for component, rows in self.parts:
+            self.negligible_sd[rows] = _NEGLIGIBLE_SD.get(component.mf, 0.0)
+            if component.mf == 34:
+                self.legendre[rows] = 2 * int(component.index) + 1
+            if component in means:
+                self.lower[rows] = means[component].lower
+                self.largest[rows] = means[component].largest
+
+    def means_known(self, rows) -> bool:
+        return bool(np.isfinite(self.largest[rows]).all())
 
     @property
     def is_spectrum(self) -> bool:
@@ -691,6 +715,91 @@ def _lowest(correlation: np.ndarray, bounds) -> Tuple[float, float]:
     return float(values[0]), max(bounds[0], bounds[1], noise)
 
 
+def _is_usable(block: _Block, rows: np.ndarray) -> Tuple[bool, float, int]:
+    """Whether these rows are a covariance to rounding, as stated and as drawn.
+
+    With it, the lowest eigenvalue found and the pairs no covariance or draw can have.
+    """
+    d = np.diag(block.current)
+    rows = rows[d[rows] != 0]
+    if not rows.size:
+        return True, 0.0, 0
+    if np.any(d[rows] < 0):
+        return False, -np.inf, 0
+    square = np.ix_(rows, rows)
+    stated, log = block.current[square], block.log[rows]
+    rho = _correlation(block.current, rows)
+    bad = np.abs(rho) > 1.0 + _RHO_DEFECT
+    bad |= np.outer(log, log) & (stated <= -1.0)
+    n_bad = int(np.triu(bad, 1).sum())
+    lowest, allowed = _lowest(rho, _rounding_bounds(stated))
+    if n_bad or -lowest > allowed or not log.any():
+        return not n_bad and -lowest <= allowed, lowest, n_bad
+    lowest, allowed = _lowest(_correlation(block.drawn(block.current), rows),
+                              _rounding_bounds(stated, log))
+    return -lowest <= allowed, lowest, 0
+
+
+def _negligible_means(block: _Block) -> List[Diagnosis]:
+    """Rows with a mean value near zero, in the parts of the block that are not usable."""
+    from scipy.sparse.csgraph import connected_components
+
+    sd = np.sqrt(np.abs(np.diag(block.current)))
+    angular = np.repeat([c.mf == 34 for c, _rows in block.parts], int(block.meta["stride"]))
+    # The cut acts on a_L at the lower edge; no edge is known to matter for a cross section.
+    mean = np.where(angular, block.lower, block.largest)
+    with np.errstate(invalid="ignore"):
+        negligible = (sd > 0) & (sd * mean < block.negligible_sd)
+        worth = sd * block.largest
+    if not negligible.any():
+        return []
+    out: List[Diagnosis] = []
+    chosen: Dict[bool, List[Tuple[np.ndarray, bool, float, float]]] = {True: [], False: []}
+    n_parts, part = connected_components(block.current != 0, directed=False)
+    for k in np.unique(part[negligible]):
+        rows = np.flatnonzero(part == k)
+        usable, lowest, n_bad = _is_usable(block, rows)
+        if usable:
+            continue
+        masked = rows[negligible[rows]]
+        after, lowest_after, n_bad_after = _is_usable(block, np.setdiff1d(rows, masked))
+        if not (after or n_bad_after < n_bad or lowest_after > _LESS_BROKEN * lowest):
+            continue
+        small = bool(np.all(np.where(angular, block.legendre * worth, 0.0)[masked]
+                            < _MASKED_LEGENDRE))
+        chosen[small].append((masked, after, lowest, lowest_after))
+    for small, groups in chosen.items():
+        if not groups:
+            continue
+        masked = np.sort(np.concatenate([g[0] for g in groups]))
+        solved = all(g[1] for g in groups)
+        only_angular = bool(angular[masked].all())
+        step = block.step("zero_rows", "the mean value is almost zero in these bins",
+                          rows=row_ranges(masked))
+        corrected = apply_steps(block.current, [step])
+        correction = Correction("leave these bins unperturbed", (step,), block.impact(corrected))
+        top = masked[int(np.argmax((block.legendre * worth)[masked]))]
+        if small:
+            block.current = corrected
+        unit = "" if angular[top] else " b"
+        out.append(block.diagnosis(
+            "negligible_mean_value", CONFIRMED if solved and only_angular and small else CONSISTENT,
+            f"{masked.size} row(s) with an absolute standard deviation below "
+            f"{block.negligible_sd[masked].max():.2g}{unit}; without them the rows they are "
+            f"correlated with are "
+            + ("a covariance" if solved else "closer to a covariance, and still not one")
+            + f". The largest standard deviation given up is {worth[top]:.2g}{unit} "
+              f"({block.place(int(top))})"
+            + ("" if small else ", too much to leave out by default"),
+            {"n_rows": int(masked.size), "bins": block.places(masked), "solved": solved,
+             "largest_sd_given_up": float(worth[top]), "largest_sd_at": block.place(int(top)),
+             "lambda_min": min(g[2] for g in groups),
+             "lambda_min_after": min(g[3] for g in groups)},
+            correction if small else None, () if small else (correction,),
+            corrected=corrected))
+    return out
+
+
 def _after_entries(block: _Block, findings) -> List[Diagnosis]:
     """What is left once the entries with a known cause are corrected."""
     if not np.any(block.current):
@@ -779,8 +888,7 @@ def _after_entries(block: _Block, findings) -> List[Diagnosis]:
                                    projection)
         largest = int(np.argmax(np.where(block.log, d, -np.inf)))
         out.append(block.diagnosis(
-            # Confirmed needs the mean values: a huge relative sd can be a mean near zero.
-            "log_transform", CONSISTENT,
+            "log_transform", CONFIRMED if block.means_known(live) else CONSISTENT,
             f"valid as stated, but the correlation matrix of ln(1 + C) has a lowest eigenvalue "
             f"of {lowest_log:.3g} (rounding explains {allowed_log:.2g}). The largest "
             f"uncertainty is {math.sqrt(d[largest]):.0%} ({block.place(largest)})",
@@ -825,12 +933,14 @@ def diagnose(blocks, index, findings: Optional[Sequence[Any]] = None, *, space="
              probabilities: Optional[Mapping[Any, Sequence[float]]] = None,
              weights: Optional[Mapping[Any, Sequence[float]]] = None,
              reactions: Optional[Iterable[int]] = None,
+             means: Optional[Mapping[Any, MeanValues]] = None,
              max_order: int = 10000) -> DiagnosisReport:
     """Look for the cause of every defect of a set of covariance blocks.
 
     The causes are tried in a fixed order, each on the block as the corrections before it
     leave it: triangles stored in cross-order blocks, rows without variance, cross-reaction
-    terms in the resolved range, a broken sum rule; then what remains is compared with the
+    terms in the resolved range, a broken sum rule, bins with a mean value near zero (only
+    where the block is still not usable); then what remains is compared with the
     rounding of the file, and with what a log-space draw can take.
 
     Parameters
@@ -841,8 +951,8 @@ def diagnose(blocks, index, findings: Optional[Sequence[Any]] = None, *, space="
     index : mapping
         The block index returned with them.
     findings : sequence of CovarianceFinding, optional
-        The findings of the file checks (:func:`~kika.sampling.diagnosis.block_findings`). None if the file was not
-        checked, which leaves the stored triangles unrecognised.
+        The findings of the file checks (:func:`~kika.sampling.diagnosis.block_findings`).
+        None if the file was not checked, which leaves the stored triangles unrecognised.
     space : str or mapping
         The space of the draw, as in
         :func:`~kika.sampling.model_perturbation.perturbFromModel`.
@@ -857,6 +967,9 @@ def diagnose(blocks, index, findings: Optional[Sequence[Any]] = None, *, space="
         and the reactions that are sums of others are named and not measured.
     reactions : iterable of int, optional
         The reactions the evaluation has, to leave out sums it does not state.
+    means : mapping, optional
+        The mean value per component (:func:`~kika.sampling.mean_values.mean_values`),
+        needed to recognise bins where the quantity is almost zero.
     max_order : int
         Blocks with more rows are not diagnosed, and the report says so. A diagnosis holds
         about eight copies of the block in memory.
@@ -872,6 +985,15 @@ def diagnose(blocks, index, findings: Optional[Sequence[Any]] = None, *, space="
     if resolved_upper is None:
         not_checked.append(f"{FAMILIES['cross_terms_in_resolved_range']}: "
                            "no resolved resonance range given")
+    without = sorted({c.describe() for meta in index.values() for c in meta["components"]
+                      if c.mf in _NEGLIGIBLE_SD
+                      and (c not in (means or {}) or np.isnan(means[c].largest).any())})
+    if without:
+        not_checked.append(f"{FAMILIES['negligible_mean_value']}: "
+                           f"{'no' if means is None else 'not every'} mean value given for "
+                           f"{', '.join(without[:_LISTED])}"
+                           + (f" and {len(without) - _LISTED} more" if len(without) > _LISTED
+                              else ""))
     known = None if reactions is None else set(reactions)
     out: List[Diagnosis] = []
     for key, matrix in blocks:
@@ -879,7 +1001,7 @@ def diagnose(blocks, index, findings: Optional[Sequence[Any]] = None, *, space="
             not_checked.append(f"{block_key_text(key)}: {np.shape(matrix)[0]} rows, more than "
                                f"the limit of {max_order}")
             continue
-        block = _Block(key, matrix, index[key], space, weights, known)
+        block = _Block(key, matrix, index[key], space, weights, known, means or {})
         if not np.isfinite(block.stated).all():
             bad = np.argwhere(~np.isfinite(block.stated))
             out.append(block.diagnosis(
@@ -894,5 +1016,6 @@ def diagnose(blocks, index, findings: Optional[Sequence[Any]] = None, *, space="
         if resolved_upper is not None:
             out += _resolved_cross_terms(block, resolved_upper)
         out += _sum_rule(block, probabilities)
+        out += _negligible_means(block)
         out += _after_entries(block, here)
     return DiagnosisReport(tuple(out), tuple(not_checked))

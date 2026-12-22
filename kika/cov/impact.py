@@ -54,6 +54,9 @@ class Impact:
         alone can move them by several per cent.
     negligible_variance_change_max : float
         Largest ``|C'_ii / C_ii - 1|`` of the negligible rows.
+    n_rows_removed : int
+        Rows whose variance the correction sets to zero on purpose. The variance figures
+        leave them out, and so do the sums when no weights are given.
     variance_change_max, variance_change_median : float
         Largest and median ``|C'_ii / C_ii - 1|``.
     variance_change_at : str
@@ -85,6 +88,7 @@ class Impact:
     n_stated: int
     n_negligible: int
     negligible_variance_change_max: float
+    n_rows_removed: int
     variance_change_max: float
     variance_change_median: float
     variance_change_at: str
@@ -108,6 +112,8 @@ class Impact:
             parts.append(f"correlation {self.correlation_stated:+.2f} to "
                          f"{self.correlation_corrected:+.2f} at most "
                          f"({' x '.join(self.correlation_change_at)})")
+        if self.n_rows_removed:
+            parts.append(f"{self.n_rows_removed} row(s) removed")
         if self.n_removed:
             parts.append(f"{self.n_removed} covariances removed (|rho| up to "
                          f"{self.removed_correlation_max:.3g})")
@@ -251,8 +257,10 @@ def measure_impact(
     for rows in parts.values():
         small[rows] = before[rows] < _NEGLIGIBLE * np.max(before[rows], initial=0.0)
     small = small[live]
+    dropped = (after == 0 if removed is None else np.diag(removed))[live]
     changes = np.abs(after[live] / before[live] - 1.0)
-    change, judged = changes[~small], live[~small]
+    judged = ~small & ~dropped
+    change, judged = changes[judged], live[judged]
     worst = int(np.argmax(change)) if judged.size else 0
 
     sd = np.sqrt(np.clip(before, 0.0, None))
@@ -282,6 +290,8 @@ def measure_impact(
                     float(rho[i, j]), float(rho_after[i, j]))
 
     flat = vectors.pop("weights")
+    if weights is None:
+        flat[live[dropped]] = 0.0
     found = []
     for name, rows in parts.items():
         first = range(n)[rows].start
@@ -291,7 +301,8 @@ def measure_impact(
               for name, v in vectors.items()]
     return Impact(
         n_stated=int(live.size), n_negligible=int(small.sum()),
-        negligible_variance_change_max=float(np.max(changes[small], initial=0.0)),
+        negligible_variance_change_max=float(np.max(changes[small & ~dropped], initial=0.0)),
+        n_rows_removed=int(dropped.sum()),
         variance_change_max=float(change[worst]) if judged.size else 0.0,
         variance_change_median=float(np.median(change)) if judged.size else 0.0,
         variance_change_at=place(int(judged[worst])) if judged.size and change[worst] > _SAME else "",
