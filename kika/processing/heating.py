@@ -61,11 +61,7 @@ two incident energies the distribution is the one the file's interpolation law d
 (:mod:`kika.processing.heating_ledger`).
 
 Approximations kika keeps from HEATR are listed in ``HEATR_APPROXIMATIONS``
-and reported. Where HEATR uses the explicit recoil and charged-particle
-distributions of an MF6 section for the damage, kika -- whose processed suite
-keeps only neutrons and photons, as OpenMC's files do -- uses HEATR's own
-fallback for a section without them (the residual's recoil from the neutrons,
-``capdam`` for absorption), and says so.
+and reported.
 
 :func:`_absorptionDamage` is translated from NJOY2016 (``heatr.f90``
 ``capdam``; see ``NOTICE``).
@@ -78,7 +74,7 @@ import functools
 import os
 import weakref
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -726,10 +722,10 @@ def displacementEnergy(Z: int) -> Optional[float]:
     return None if entry is None else float(entry[0])
 
 
-#: ``E_h/(9 pi^2/128)^(1/3)`` in eV and ``(32/3 pi)(m_e/m_u)^(1/2)``, CODATA 2018 (Norgett,
-#: Robinson and Torrens 1975 print the second as k = 0.1337 for a self-ion, 2^(3/4) of it).
+#: ``E_h/(9 pi^2/128)^(1/3)`` in eV and ``(32/3 pi)(m_e/m_n)^(1/2)``, CODATA 2018, for masses in neutron
+#: masses (Norgett, Robinson and Torrens 1975 print 2^(3/4) of the second as 0.1337, for masses in u).
 LINDHARD_ENERGY = 27.211386245988 / (9.0 * np.pi ** 2 / 128.0) ** (1.0 / 3.0)
-LINDHARD_STOPPING = 32.0 / (3.0 * np.pi) * np.sqrt(5.48579909065e-4)
+LINDHARD_STOPPING = 32.0 / (3.0 * np.pi) * np.sqrt(5.48579909065e-4 / 1.00866491595)
 
 
 def _lindhardConstants(Zr, Ar, Zl, Al):
@@ -758,9 +754,9 @@ def lindhard(E, Zr, Ar, Zl, Al, ed):
     E
         Recoil energy in eV: a scalar or an array.
     Zr, Ar
-        Atomic number and mass number of the recoil.
+        Atomic number of the recoil, and its mass in neutron masses.
     Zl, Al
-        Atomic number and mass number of the lattice atoms.
+        Atomic number of the lattice atoms, and their mass in neutron masses.
     ed
         Threshold displacement energy in eV: a recoil whose damage energy is below it
         gives zero. It does nothing under a displacement model, which has its own.

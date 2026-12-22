@@ -1,8 +1,4 @@
-"""kika's own KERMA and damage: the pieces against closed forms.
-
-The whole calculation is checked against HEATR on real evaluations outside
-the test suite (Fe-56, ENDF/B-VIII.1: elastic and capture to < 0.1 %).
-"""
+"""kika's own KERMA and damage: the pieces against closed forms."""
 import numpy as np
 import pytest
 from scipy.integrate import quad
@@ -88,7 +84,7 @@ def test_a_stated_threshold_must_be_an_energy():
 
 def test_lindhard_has_a_hard_step_and_no_damage_without_charge():
     # The step is where the damage energy reaches 40 eV, as in the NRT count.
-    E = np.array([10.0, 40.0, 45.4, 45.5, 1e5])
+    E = np.array([10.0, 40.0, 45.3, 45.4, 1e5])
     d = H.lindhard(E, 26, 55.85, 26, 55.85, 40.0)
     assert np.all(d[:3] == 0) and d[3] >= 40.0 and 0 < d[4] < 1e5
     np.testing.assert_array_equal(d > 0, H.DisplacementModel("nrt", 40.0).count(
@@ -97,14 +93,15 @@ def test_lindhard_has_a_hard_step_and_no_damage_without_charge():
     # Robinson's formula by hand at 100 keV, Fe in Fe.
     z, a = 26.0, 55.85
     el = 30.73547 * z * z * np.sqrt(2 * z ** (2 / 3)) * 2
-    kl = 0.07952411 * z ** (2 / 3) * np.sqrt(z) * (2 * a) ** 1.5 / ((2 * z ** (2 / 3)) ** 0.75 * a ** 1.5 * np.sqrt(a))
+    kl = 0.07952411 / np.sqrt(1.00866491595) * z ** (2 / 3) * np.sqrt(z) * (2 * a) ** 1.5 / ((2 * z ** (2 / 3)) ** 0.75 * a ** 1.5 * np.sqrt(a))
     eps = 1e5 / el
     assert H.lindhard(1e5, z, a, z, a, 40.0) == pytest.approx(
         1e5 / (1 + kl * (3.4008 * eps ** (1 / 6) + 0.40244 * eps ** 0.75 + eps)), rel=2e-7)
 
 
 def test_the_self_ion_stopping_constant_is_the_one_the_nrt_standard_prints():
-    assert 2 ** 0.75 * H.LINDHARD_STOPPING == pytest.approx(0.1337, abs=5e-5)
+    neutron = 1.00866491595  # u: the constant takes masses in neutron masses
+    assert 2 ** 0.75 * H.LINDHARD_STOPPING * np.sqrt(neutron) == pytest.approx(0.1337, abs=5e-5)
 
 
 def test_expectations_over_a_table_are_exact_for_polynomials():

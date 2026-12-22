@@ -12,7 +12,8 @@
   others): the energy of the isomer, which these files state as the Q-value of the elastic
   scattering, is no longer deposited in each elastic collision.
 - Damage energy and displacements: the two constants of the Lindhard partition are computed from
-  CODATA 2018, in place of the rounded ones NJOY uses. The damage energy of a recoil drops by 2e-4 to 2.5e-3.
+  CODATA 2018, in place of the rounded ones NJOY uses, for masses in neutron masses. The damage energy of a recoil
+  rises by 1e-4 to 2e-3.
 - Damage energy (MT444): the threshold displacement energy applies to the damage energy of the recoil,
   as in the NRT count of displacements, where it applied to its kinetic energy. The elastic damage
   starts where a recoil can displace an atom of the material, at the energy that gives in place of a fixed 25 eV.
