@@ -95,6 +95,16 @@ def test_a_negligible_variance_is_judged_apart_and_within_its_component():
     assert got.variance_change_at == "row 3"
 
 
+def test_a_removed_row_is_counted_apart_and_out_of_the_unweighted_sums():
+    stated = np.diag([1.0, 100.0, 1.0])
+    got = measure_impact(stated, np.diag([1.0, 0.0, 1.0]))
+    assert (got.n_rows_removed, got.variance_change_max) == (1, 0.0)
+    assert [(s.stated_sd, s.corrected_sd) for s in got.sums] == [
+        pytest.approx((np.sqrt(0.5), np.sqrt(0.5)))]
+    weighted = measure_impact(stated, np.diag([1.0, 0.0, 1.0]), weights=[1, 1, 1])
+    assert weighted.sums[0].corrected_sd < weighted.sums[0].stated_sd
+
+
 def test_an_impact_needs_two_finite_matrices_of_one_shape():
     with pytest.raises(ValueError, match="shape"):
         measure_impact(np.eye(2), np.eye(3))

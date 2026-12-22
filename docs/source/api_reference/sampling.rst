@@ -38,6 +38,9 @@ Diagnosing a broken covariance
 .. automodule:: kika.sampling.diagnosis
    :members:
 
+.. automodule:: kika.sampling.mean_values
+   :members:
+
 Applying factors to model nodes
 -------------------------------
 
