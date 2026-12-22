@@ -3982,6 +3982,52 @@ def _ledgerNotes(ways, reasons, photonless, sigma, grid) -> List[str]:
     return out
 
 
+def _breakupQOf(mt, lr, QM, Q, zaTarget, evaluation, photons, A) -> Optional[float]:
+    """:func:`breakupQ` from the yields at the energies they are given at, the same whatever the grid."""
+    from kika.nuclear_data.model import zaFromPid
+
+    from .breakup_q import breakupQ
+    from .heating_ledger import momentsOf
+
+    def given(product):
+        nodes = np.unique(_yieldNodes(product))
+        form = product.multiplicity.form if product.multiplicity is not None else None
+        return nodes if len(nodes) or form is None else np.array([float(form.domainMax)])
+
+    source = evaluation.findReactionByENDF_MT(mt) if evaluation is not None and lr and zaTarget else None
+    if source is None:
+        return None
+    yields: Dict[int, float] = {}
+    for product in source.outputChannel.products:
+        nodes = given(product)
+        if product.pid in ("n",) + _LIGHT_PARTICLES and len(nodes):
+            za = zaFromPid(product.pid)
+            yields[za] = yields.get(za, 0.0) + float(np.max(_yield(product, nodes)))
+    energy = 0.0
+    for product, form in photons:
+        nodes = given(product)
+        if len(nodes):
+            energy += float(np.max(_yield(product, nodes) * momentsOf(form, Boost(nodes, A), 0.0, Q).energy))
+    return breakupQ(mt, lr, QM, Q, zaTarget, yields, energy)
+
+
+def _breakupNotes(found) -> List[str]:
+    if not found:
+        return []
+    return ["QM leaves out the breakup of the residual that LR and the products state; the energy balance takes the Q of "
+            "what is emitted, with the masses of AME2020: "
+            + ", ".join(f"MT{mt} {stated / 1e6:.6g} -> {used / 1e6:.6g} MeV" for mt, (stated, used) in sorted(found.items()))]
+
+
+def _negativeHeat(heats, sigma, grid) -> List[str]:
+    low = {mt: float(np.min(np.where(np.asarray(sigma[mt]) > 0, heat, 0.0))) for mt, heat in heats.items() if mt != 2}
+    below = [mt for mt, heat in low.items() if heat < -1e-6 * grid[-1]]
+    if not below:
+        return []
+    return [f"{_named(below)}: the energies the evaluation gives leave a negative heat in part of the range "
+            f"(down to {min(low.values()) / 1e6:.3g} MeV per reaction); it is kept"]
+
+
 def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarget, report, kinematic,
                  displacements, auxiliaryFissions, edGiven, gas=None):
     """The body of :func:`_heatingOf` (its arguments checked and prepared there)."""
@@ -4005,6 +4051,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     reasons: Dict[str, List[int]] = {}
     excitable: Dict[int, bool] = {}
     broken: Dict[int, int] = {}
+    breakupQs: Dict[int, tuple] = {}
     breakups = reactionBreakups(evaluation) if evaluation is not None else {}
     #: (mt, sigma, live, damage function, shared key) of every damage term.
     passes: List[tuple] = []
@@ -4049,8 +4096,14 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         photonMoments = [(_yield(p, grid), 0.0, momentsOf(f, boost, 0.0, Q)) for p, f in photons]
         neutronYield = sum((y for y, _, _ in neutronMoments), np.zeros(len(grid)))
         emitted = labEnergy(neutronMoments, boost)
-        deposit = grid + Qbal - emitted
         gammas = sum((y * photon.energy for y, _, photon in photonMoments), np.zeros(len(grid)))
+        QM = 0.0 if mt == 2 else float(qm.get(mt, Q))
+        breakup = _breakupQOf(mt, breakups.get(mt, 0), QM, Q, zaTarget, evaluation, photons, A)
+        if breakup is not None:
+            breakupQs[mt], QM = (QM, breakup), breakup
+            if mt not in qa and mt not in qbar:
+                Qbal = QM
+        deposit = grid + Qbal - emitted
         heavy = (_heavyProducts(reaction, evaluation, grid, A, Z, zaTarget or 1000 * Z, ed, notes)
                  if evaluation is not None and mt not in (2, 102) and not 51 <= mt <= 90 else None)
         if mt == 5:
@@ -4082,7 +4135,6 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             recoil = kineticOf(boost.P ** 2, boost.masses - Qbal)
             free[mt] = np.where(gammas > 0, 0.0, np.clip(carried - recoil, 0.0, None))
         elif mt != 5:
-            QM = 0.0 if mt == 2 else float(qm.get(mt, Q))
             ledger = ledgerOf(reaction, evaluation, boost, A=A, zaTarget=zaTarget or 1000 * Z, Q=Q, Qbal=QM,
                               neutrons=neutronMoments, photons=photonMoments, lr=breakups.get(mt, 0))
             defect[mt], ways[mt] = ledger.defect, ledger.way
@@ -4244,6 +4296,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         local += np.where(s > 0, s * everything, 0.0)
         perReaction[mt] = (carried, everything, damages[mt])
     notes += _ledgerNotes(ways, reasons, photonless, {mt: np.asarray(sigma[mt]) for mt in ways}, grid)
+    notes += _breakupNotes(breakupQs) + _negativeHeat(heats, sigma, grid)
     if fissionKerma is not None:
         ways[18] = "release"
         notes.append("fission: MT301 has the kinetic energy of the fragments (EFR of MF1/458) and MT901 adds the prompt "
