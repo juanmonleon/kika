@@ -4,6 +4,8 @@
 
 ### Changed results
 
+- Heating and damage: the masses of the deuteron, triton, helion and alpha particle were off by
+  7e-6, 3.7e-4, 1e-4 and 1.3e-3. They are now those of CODATA 2018.
 - A reaction whose table is zero at every point but the last, such as an (n,3n) that is zero at
   18.5 MeV and 0.0143 b at 20 MeV, is Doppler broadened. Versions
   0.5.0 to 0.6.0 gave it as 0 b at every temperature, over the whole energy range, and left it

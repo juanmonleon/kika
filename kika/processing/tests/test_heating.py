@@ -156,6 +156,12 @@ def test_two_body_capture_includes_compound_recoil_and_fixed_photon_kick(monkeyp
     assert np.allclose(result.damage, H.lindhard(recoil, 1, A+1, 1, A, 25.))
 
 
+def test_light_particle_masses_are_the_ones_ace_and_endf_state():
+    from kika.processing.tabulation.distribution import LIGHT_PARTICLE_AWP
+    for key, pid in (("p", "H1"), ("d", "H2"), ("t", "H3"), ("h", "He3"), ("a", "He4")):
+        assert H.PARTICLE_MASS_RATIO[key] == pytest.approx(LIGHT_PARTICLE_AWP[pid], abs=6e-6)
+
+
 def test_capture_cascade_does_not_take_two_body_recoil_branch():
     from types import SimpleNamespace as NS
     photon = NS(pid="photon", distribution=NS(forms={"eval": m.Uncorrelated()}))

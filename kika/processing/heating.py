@@ -77,9 +77,10 @@ __all__ = ["HeatingResult", "heatingOf", "displacementEnergy", "lindhard", "NEUT
 
 #: m_n c² in eV, from NJOY's constants (``phys.f90``: amassn·amu·c²/ev).
 NEUTRON_REST_ENERGY = 1.00866491595 * 931.49410242e6
-#: Mass ratios to the neutron of p, d, t, ³He, α (``phys.f90``).
-PARTICLE_MASS_RATIO = {"p": 0.99862347812, "d": 1.99626900810, "t": 2.99071370040,
-                       "h": 2.98931830190, "a": 3.97213205420}
+#: Mass ratios to the neutron of p, d, t, ³He, α: bare nuclei, CODATA 2018 (amu).
+PARTICLE_MASS_RATIO = {particle: mass / 1.00866491595 for particle, mass in (
+    ("p", 1.007276466621), ("d", 2.013553212745), ("t", 3.01550071621),
+    ("h", 3.014932247175), ("a", 4.001506179127))}
 #: Below this incident energy the elastic recoil cannot pass 25 eV and HEATR
 #: writes no elastic damage (``disbar``, ``enx = 25·(A+1)²/(4A)``; 25 eV fixed).
 ELASTIC_DAMAGE_THRESHOLD = 25.0
