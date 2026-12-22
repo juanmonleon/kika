@@ -176,6 +176,38 @@ def _integrate_panels(x1, x2, y1, y2, laws, weight) -> np.ndarray:
     return out
 
 
+def integration_weights(x, laws) -> np.ndarray:
+    """``w`` with ``w @ y`` the integral of ``y`` over the table, for many tables on one grid.
+
+    Parameters
+    ----------
+    x : array_like
+        Abscissae, non-decreasing.
+    laws : int or array_like
+        One interpolation law per interval, or one for all: 1 (histogram) or 2
+        (lin-lin), the two whose integral is linear in the ordinates.
+
+    Returns
+    -------
+    numpy.ndarray
+        One weight per abscissa.
+
+    Raises
+    ------
+    ValueError
+        If the abscissae are not valid (:func:`~kika.algebra.validate`), or a
+        law is not 1 or 2.
+    """
+    x, _, laws = validate(x, np.zeros(np.size(x)), laws)
+    if np.any((laws != HISTOGRAM) & (laws != LINLIN)):
+        raise ValueError("integration weights exist for laws 1 and 2 only")
+    h, w = np.diff(x), np.zeros(x.size)
+    left = np.where(laws == HISTOGRAM, h, 0.5 * h)
+    w[:-1] += left
+    w[1:] += h - left
+    return w
+
+
 def cumulative_integral(x, y, laws, weight: Optional[str] = None) -> np.ndarray:
     """``[0, int_{x0}^{x1}, int_{x0}^{x2}, ...]`` -- exact on the stated laws.
 

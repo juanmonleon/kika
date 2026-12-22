@@ -138,6 +138,40 @@ def test_energy_angular_legendre_becomes_mc():
         _assertTable(t)
 
 
+@pytest.mark.parametrize("inE, inMu", [("flat", "linlin"), ("linlin", "linlin"), ("flat", "flat")])
+def test_angle_energy_keeps_the_laws_the_evaluation_states(inE, inMu):
+    lawE, lawMu = m.Interpolation[inE], m.Interpolation[inMu]
+    mu, x = [-1.0, 0.5, 1.0], [([0.0, 1.0, 4.0], [0.3, 0.1, 0.0]), ([0.0, 2.0, 5.0], [0.1, 0.4, 0.0]),
+                               ([0.0, 1.0, 5.0], [0.6, 0.2, 0.0])]
+    surface = m.XYs2d(function1ds=[m.XYs1d(xs=a, ys=b, interpolation=lawE, outerDomainValue=c)
+                                   for c, (a, b) in zip(mu, x)], interpolation=lawMu, outerDomainValue=1e6)
+    form = m.AngularEnergy(xys3d=m.XYs3d(function2ds=[surface]), productFrame=m.Frame.lab)
+    out = tabulateDistribution(form, TabulationContext(awr=8.93, zaTarget=4009, mt=16))
+    table = out.energy.function1ds[0]
+    _assertTable(table)
+    assert table.interpolation == lawE
+
+    e = (np.arange(50000) + 0.5) * 1e-4
+    joint = np.array([np.where(e < a[-1], np.asarray(b)[np.searchsorted(a, e, side="right") - 1], 0.0)
+                      if inE == "flat" else np.interp(e, a, b, right=0.0) for a, b in x])
+    c = -1.0 + (np.arange(2000) + 0.5) * 1e-3
+    row = (np.searchsorted(mu, c, side="right") - 1)
+    weights = np.zeros((2, 3))
+    for k, factor in enumerate((np.ones_like(c), c)):
+        part = np.zeros_like(c) if inMu == "flat" else (c - np.take(mu, row)) / (np.take(mu, row + 1) - np.take(mu, row))
+        np.add.at(weights[k], row, factor * (1 - part))
+        np.add.at(weights[k], row + 1, factor * part)
+    spectrum = weights[0] @ joint
+    grid, cdf = np.asarray(table.xs), np.asarray(table.cdf)
+    expected = np.interp(grid, np.r_[0.0, e + 5e-5], np.r_[0.0, np.cumsum(spectrum)] / spectrum.sum())
+    np.testing.assert_allclose(cdf, expected, atol=1e-6)
+    if inE == "flat":
+        cosine = [np.sum(0.5 * (t.xs[1:] + t.xs[:-1]) * np.diff(t.cdf)) if inMu == "flat" else
+                  np.sum(np.diff(t.xs) * (t.pdf[:-1] * (2 * t.xs[:-1] + t.xs[1:]) + t.pdf[1:] * (t.xs[:-1] + 2 * t.xs[1:])) / 6)
+                  for t in out.energyAngular.function2ds[0].function1ds]
+        assert np.sum(np.diff(cdf) * cosine[:-1]) == pytest.approx(np.sum(weights[1] @ joint) / spectrum.sum(), abs=2e-6)
+
+
 def test_angular_moment_control_matches_clipped_polynomial_integrals():
     from kika.processing.tabulation.angular import muTable, _tableMoments
     # p(mu)=1.5*mu, clipped positive on [0,1], with moments 2/3 and 1/2.

@@ -286,10 +286,12 @@ are used for the masses and natural carbon is taken as C-12.
   tolerances are the ordinary ones, as ACER's.
 - **`angularEnergy`** (MF 6 LAW=7, $\mu$ outermost, laboratory frame): at each $E$ the
   outgoing grid is the union of the $E'$ grids of all the cosines $\mu_k$, and the joint
-  density $f(\mu_k, E')$ is each cosine's table read lin-lin on it (zero outside its own
-  range). The spectrum is $\int f(\mu, E')\,d\mu$ by trapezoids over the $\mu_k$, and the
+  density $f(\mu_k, E')$ is each cosine's table read on it with the interpolation law the
+  evaluation states (zero outside its own range). The spectrum is
+  $\int f(\mu, E')\,d\mu$ over the $\mu_k$, by the law stated between cosines, and the
   $\mu$ table at each $E'$ is the column $f(\mu_k, E')$, normalised over the $\mu_k$
-  (isotropic where the spectrum is zero or there is one cosine). The result has $E'$
+  (isotropic where the spectrum is zero or there is one cosine). Where the $E'$ tables are
+  histograms the result is a histogram too, and it is exact. The result has $E'$
   outermost, the order OpenMC's correlated distribution requires.
 
 ### Negative densities
@@ -382,8 +384,15 @@ the clipped table is lin-lin between the refined nodes of the signed function.
   level law, which hands the residual its mass share of the Q value: 2.22 MeV for the
   deuteron of H-1 at thermal energy, where it has 1.3 keV.
 
+- **Histograms in LAW=7 stay histograms.** ENDF/B-VIII.1 (Be-9), JEFF-4.0 (four evaluations)
+  and JENDL-5 (23) state the outgoing energies of LAW=7 as histograms, and N-15 of JENDL-5
+  some of the cosines as well. Reading them lin-lin moves the cumulative by up to 0.065 and
+  the mean energy by 14 % for the neutrons of Be-9(n,2n) of ENDF/B-VIII.1.
+
 ## Limits and failure modes
 
+- `ValueError` when a LAW=7 product mixes histograms and other laws in the outgoing energy
+  at one incident energy, or states between cosines a law other than lin-lin or histogram.
 - A primary photon and the residual of a capture are not exact at high energy. At 20 MeV the
   photon's mean laboratory energy is off by $2.6\times10^{-3}$ (He-3) and at 150 MeV by
   $1.7\times10^{-2}$ (H-2). The residual's is off by $2.4\times10^{-3}$ (H-1) and
@@ -460,6 +469,10 @@ In `kika/processing/tabulation/tests/test_tabulation.py`:
   two bodies of a level sharing the available energy, and the products of Li-6.
 - The light products of H-1, He-3 and Li-6 (ENDF/B-VIII.1) in a written ACE table: law 33
   has the constants of the table published with the library to its seven digits.
+- `test_angle_energy_keeps_the_laws_the_evaluation_states`: the mean energy and cosine of a
+  LAW=7 product with histograms, with lin-lin tables and with a histogram in the cosine.
+  In written ACE tables, Be-9 of ENDF/B-VIII.1 and JEFF-4.0 and N-15 of JENDL-5 reproduce the
+  evaluation's cumulative, mean energy and mean cosine to $2\times10^{-12}$.
 - `test_kalbach_slope_is_of_order_one_and_grows_with_the_emitted_energy`: the systematic
   slope is finite and increases with the emitted energy (no comparison with OpenMC).
 - `test_kalbach_mann_gets_a_slope_on_f_grid`: $a$ is computed on $f$'s outgoing grid.

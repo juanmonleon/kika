@@ -12,7 +12,7 @@ of a function that can be evaluated anywhere.
 (codes 1-5).
 
 **Entry points:** {py:func}`kika.algebra.evaluate`, {py:func}`kika.algebra.integral`,
-{py:func}`kika.algebra.group_averages`, {py:func}`kika.algebra.legendre_moments`,
+{py:func}`kika.algebra.integration_weights`, {py:func}`kika.algebra.group_averages`, {py:func}`kika.algebra.legendre_moments`,
 {py:func}`kika.algebra.to_linlin`, {py:func}`kika.algebra.add`,
 {py:func}`kika.algebra.fold_tabulated`, {py:func}`kika.algebra.thin_common_grid`,
 {py:func}`kika.algebra.refine`, {py:func}`kika.algebra.refine_steps`,

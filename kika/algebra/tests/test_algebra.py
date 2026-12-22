@@ -273,6 +273,15 @@ def test_algebra_holds_only_its_mathematical_submodules():
 # Legendre moments
 # ---------------------------------------------------------------------------
 
+def test_integration_weights_give_the_integral_of_every_table_on_the_grid():
+    x, laws = np.array([-1.0, -0.2, 0.3, 0.3, 1.0]), np.array([2, 1, 2, 1])
+    tables = np.random.default_rng(3).uniform(0.0, 2.0, (4, 5))
+    got = tables @ A.integration_weights(x, laws)
+    np.testing.assert_allclose(got, [A.integral(x, y, laws) for y in tables], rtol=1e-14)
+    with pytest.raises(ValueError, match="laws 1 and 2"):
+        A.integration_weights(x, 4)
+
+
 def test_legendre_moments_are_exact_on_a_linlin_table_with_a_step():
     from scipy.special import eval_legendre
 

@@ -32,8 +32,12 @@
 - Primary capture photons of MF12 (LP=2) are now written without the recoil energy of the residual
   nucleus, 6.9 keV in H-2 and about 1 keV in Cl-35.
 
+- Angle-energy distributions (MF6 LAW=7) stated as histograms, such as the neutrons of Be-9(n,2n), are
+  now written as histograms. Their mean energy was up to 14 % off in ENDF/B-VIII.1 and more in JEFF-4.0.
+
 ### Added
 
+- `kika.algebra.integration_weights`, to integrate many tables given on one grid.
 - `dosimetry_ace(..., temperature=)` takes a dosimetry evaluation stated at a temperature, such as
   IRDFF-II (293.6 K), to a higher one.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.

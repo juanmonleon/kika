@@ -295,6 +295,27 @@ def _normalisedNode(node, magnitude):
                    interpolation=m.Interpolation.flat if histogram else m.Interpolation.linlin)
 
 
+def _statedCurves(cosines, what):
+    """``(curves, histogram)``: every cosine's ``(x, y, law)``, one law, lin-lin or a histogram, for all of them."""
+    from kika.algebra import interval_laws, to_linlin
+    from kika.algebra.laws import HISTOGRAM, LINLIN
+
+    m = _m()
+    curves, flat = [], []
+    for c in cosines:
+        x, y, pairs = (c if isinstance(c, m.Regions1d) else m.Regions1d(function1ds=[c])).toEndfRegions()
+        laws = interval_laws(len(x), pairs)
+        flat.append(set(np.asarray(laws).tolist()))
+        curves.append((np.asarray(x, dtype=float), np.asarray(y, dtype=float), laws))
+    if all(f == {HISTOGRAM} for f in flat):
+        return curves, True
+    if any(HISTOGRAM in f for f in flat):
+        raise ValueError(f"{what}: histograms and other interpolation laws in the outgoing energy at one "
+                         f"incident energy")
+    return [(*(to_linlin(x, y, laws, tol=1e-4) if set(np.asarray(laws).tolist()) != {LINLIN} else (x, y)), LINLIN)
+            for x, y, laws in curves], False
+
+
 def tabulateAngularEnergy(form, options: TabulationOptions):
     """angularEnergy (LAW=7, mu outermost) → energyAngularMC (E' outermost).
 
@@ -306,38 +327,48 @@ def tabulateAngularEnergy(form, options: TabulationOptions):
     options : TabulationOptions
         Only ``options.negative`` is used. There is no refinement: the grid is the
         union of the cosines' grids, ``rtol``, ``atol`` and ``maxPoints`` are not
-        used, and a law other than lin-lin or histogram is converted at a fixed
-        tolerance of 1e-4.
+        used, and a law other than lin-lin or histogram in the outgoing energy is
+        converted at a fixed tolerance of 1e-4.
 
     Returns
     -------
     EnergyAngularMC
         Labelled ``"MonteCarlo"``, laboratory frame. The outgoing grid is the
-        union of the cosines' grids; the spectrum is the integral over mu
-        (trapezoid) and the angular table at each outgoing energy is the joint
-        density there, normalised (isotropic where the spectrum is zero).
+        union of the cosines' grids; the spectrum is the integral over mu by the
+        law stated between cosines, a histogram where the curves are; and the
+        angular table at each outgoing energy is the joint density there,
+        normalised (isotropic where the spectrum is zero).
+
+    Raises
+    ------
+    ValueError
+        If one incident energy mixes histograms and other laws in the outgoing
+        energy, or states a law between cosines other than lin-lin or histogram.
     """
+    from kika.algebra import integration_weights, sample_on_union, union
+    from kika.algebra.laws import HISTOGRAM, LINLIN
+
     m = _m()
     xys3d = form.xys3d
+    between = {m.Interpolation.linlin: LINLIN, m.Interpolation.flat: HISTOGRAM}
     spectra, angular = [], []
     for surface in xys3d.function2ds:
         energy = surface.outerDomainValue
         cosines = list(surface.function1ds)
+        muLaw = between.get(getattr(surface, "interpolation", None))
+        if muLaw is None:
+            raise ValueError(f"E={energy}: the law between cosines is neither lin-lin nor a histogram")
         mu = np.array([c.outerDomainValue for c in cosines], dtype=float)
-        curves = [_linlinXY(c) for c in cosines]
-        grid = np.unique(np.concatenate([x for x, _, _ in curves]))
-        joint = np.array([np.interp(grid, x, y, left=0.0, right=0.0) for x, y, _ in curves])
-        if len(mu) > 1:
-            spectrum = np.trapezoid(joint, mu, axis=0)
-        else:
-            spectrum = joint[0]
-        table, _ = pdfTable(grid, spectrum, options=options, outer=energy)
+        curves, histogram = _statedCurves(cosines, f"E={energy}")
+        grid = union(x for x, _, _ in curves)
+        joint = np.array([sample_on_union(x, y, law, grid) for x, y, law in curves])
+        spectrum = integration_weights(mu, muLaw) @ joint if len(mu) > 1 else joint[0]
+        table, _ = pdfTable(grid, spectrum, histogram=histogram, options=options, outer=energy)
         spectra.append(table)
         tables = []
         for j, eOut in enumerate(grid):
-            column = joint[:, j]
             if spectrum[j] > 0 and len(mu) > 1:
-                t, _ = pdfTable(mu, column, options=options, outer=eOut)
+                t, _ = pdfTable(mu, joint[:, j], histogram=muLaw == HISTOGRAM, options=options, outer=eOut)
             else:
                 t = _isotropicTable(eOut)
             tables.append(t)
