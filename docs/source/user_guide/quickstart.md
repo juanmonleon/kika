@@ -74,7 +74,7 @@ evaluations from the covariances the file states:
 ```python
 from kika.sampling.model_perturbation import perturbFromModel
 
-run = perturbFromModel("n-026_Fe_056.endf", {33: None, 34: [2]}, 100, seed=1,
+run = perturbFromModel("n-026_Fe_056.endf", {33: None}, 100, seed=1,
                        outputDir="samples", corrections="proposed")
 run.paths("endf-delta")    # samples/0000/n-026_Fe_056_0000.endf, ...
 ```
