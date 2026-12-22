@@ -17,8 +17,8 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 __all__ = ["ENDF_CONVERSION_INSTITUTION", "EndfConversionFlags", "EndfTapeData", "parseFlags",
-           "OMIT_FLAG", "QI_FLAGGED_MTS", "isOmitted", "isomerLevel", "levelSeries", "reactionHref", "reactionQI",
-           "MF32MT151_KEY"]
+           "LR_PRODUCTS", "OMIT_FLAG", "QI_FLAGGED_MTS", "isOmitted", "isomerLevel", "levelSeries",
+           "reactionHref", "reactionQI", "MF32MT151_KEY"]
 
 #: The ``institution`` label FUDGE files the node under.
 ENDF_CONVERSION_INSTITUTION = "LLNL"
@@ -37,6 +37,15 @@ OMIT_FLAG = "omit"
 #: other MT does.
 QI_FLAGGED_MTS = frozenset({91, 103, 104, 105, 106, 107, 649, 699, 749, 799, 849, 891})
 
+
+#: ENDF-102's LR flags, by the light particles the residual breaks up into
+#: (``endf_endl.endfLRtoC_ProductLists``). 39 and 40 are not allowed in ENDF-6.
+LR_PRODUCTS = {
+    22: {"He4": 1}, 23: {"He4": 3}, 24: {"n": 1, "He4": 1},
+    25: {"n": 2, "He4": 1}, 28: {"H1": 1}, 29: {"He4": 2},
+    30: {"n": 1, "He4": 2}, 32: {"H2": 1}, 33: {"H3": 1}, 34: {"He3": 1},
+    35: {"H2": 1, "He4": 2}, 36: {"H3": 1, "He4": 2},
+}
 
 #: First MT of each discrete-level series → the ejectile's ZA. The last MT of a
 #: series (91, 649, 699, 749, 799, 849, 891) is its continuum and has no level.

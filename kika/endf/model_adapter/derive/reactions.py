@@ -26,19 +26,11 @@ from . import DERIVED, DerivationContext, register
 
 __all__ = ["LR_PRODUCTS", "reactionHref", "deriveReaction", "reactionQValues"]
 
-#: ENDF-102's LR flags, by the light particles the residual breaks up into
-#: (``endf_endl.endfLRtoC_ProductLists``). 39 and 40 are not allowed in ENDF-6.
-LR_PRODUCTS = {
-    22: {"He4": 1}, 23: {"He4": 3}, 24: {"n": 1, "He4": 1},
-    25: {"n": 2, "He4": 1}, 28: {"H1": 1}, 29: {"He4": 2},
-    30: {"n": 1, "He4": 2}, 32: {"H2": 1}, 33: {"H3": 1}, 34: {"He3": 1},
-    35: {"H2": 1, "He4": 2}, 36: {"H3": 1, "He4": 2},
-}
 _LIGHT = {"n", "H1", "H2", "H3", "He3", "He4"}
 
 
 # The model's: kika.hdf5 and kika.processing name a reaction's flags too.
-from kika.nuclear_data.model.endf_conversion import isomerLevel, reactionHref  # noqa: E402
+from kika.nuclear_data.model.endf_conversion import LR_PRODUCTS, isomerLevel, reactionHref  # noqa: E402
 
 
 def _count(product) -> int:

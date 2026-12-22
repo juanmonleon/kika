@@ -113,7 +113,7 @@ def _nucleus(za: int) -> np.ndarray:
 
 def _named(reaction) -> Optional[np.ndarray]:
     """Counts of what the MT and its LR emit, or ``None`` for an MT with no fixed list."""
-    from kika.endf.model_adapter.derive.reactions import LR_PRODUCTS
+    from kika.nuclear_data.model.endf_conversion import LR_PRODUCTS
 
     mt = reaction.ENDF_MT
     if mt is None:
