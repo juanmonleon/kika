@@ -57,12 +57,11 @@ def _regions(form):
 
     if not hasattr(form, "function1ds") and not hasattr(form, "function2ds"):
         form = form.toPointwise()
-    out = []
-    for region in getattr(form, "function2ds", None) or [form]:
-        qualifier = getattr(region, "interpolationQualifier", None)
-        out.append((list(region.function1ds), region.interpolation == Interpolation.flat,
-                    str(getattr(qualifier, "value", qualifier)) == "unitBase"))
-    return out
+    if getattr(form, "function2ds", None):
+        return [found for region in form.function2ds for found in _regions(region)]
+    qualifier = getattr(form, "interpolationQualifier", None)
+    return [(list(form.function1ds), form.interpolation == Interpolation.flat,
+             str(getattr(qualifier, "value", qualifier)) == "unitBase")]
 
 
 def _meanCosine(table) -> float:

@@ -80,3 +80,16 @@ def test_a_negative_angular_series_is_told_apart_from_an_error_of_the_table():
     check = CosineCheck(grid)
     check.add(2, np.ones(4), np.full(4, 1e4), stated, m.XYs2d(function1ds=table))
     assert "move the heat" in check.notes(np.full(4, 1e4), 1e-3)[0]
+
+
+def test_the_cosine_check_reads_regions_inside_regions():
+    grid = np.array([1e5, 5e5, 1.5e6, 4e6])
+    law = lambda e, a: m.Legendre(coefficients=np.array([1.0, a]), outerDomainValue=e)                        # noqa: E731
+    pointwise = [m.XYs2d(function1ds=[law(1e5, 0.0), law(1e6, 0.1)]), m.XYs2d(function1ds=[law(1e6, 0.1), law(2e6, 0.2)])]
+    last = m.XYs2d(function1ds=[law(2e6, 0.2), law(2e7, 0.2)])
+    nested = m.Regions2d(function2ds=[m.Regions2d(function2ds=pointwise), last])
+    checks = [CosineCheck(grid), CosineCheck(grid)]
+    for check, stated in zip(checks, (nested, m.Regions2d(function2ds=[*pointwise, last]))):
+        check.add(51, np.ones(4), np.ones(4), stated, m.Isotropic2d())
+    np.testing.assert_allclose(checks[0].apart, -np.interp(grid, [1e5, 1e6, 2e6, 2e7], [0.0, 0.1, 0.2, 0.2]))
+    np.testing.assert_array_equal(checks[0].apart, checks[1].apart)
