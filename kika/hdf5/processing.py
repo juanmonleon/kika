@@ -1530,7 +1530,7 @@ def _products(reaction, channel, mt, awr, zaTarget, options, report, pops=None, 
             continue
         product = merged.get(product.label, product)
         new = _tabulatedProduct(product, reaction, mt, awr, zaTarget, options, report, flags=flags,
-                                qi=qi)
+                                qi=qi, pops=pops)
         if new is not None:
             channel.products.products.append(new)
             explicitPhotons |= product.pid == "photon"
@@ -1673,7 +1673,17 @@ def _cascadePhotons(pops, reaction, awr, targetLevel=0):
     return out
 
 
-def _productContext(product, reaction, mt, awr, zaTarget, options, report, qi=None):
+def _statedMassRatio(product, record, pops):
+    """The product's mass in neutron masses: its MF6 subsection's AWP, else the particle's in PoPs."""
+    from kika.endf.model_adapter.light_masses import ratioFromAtomic
+
+    if record is not None and record.get("awp"):
+        return float(record["awp"])
+    mass = getattr(pops[product.pid], "mass", None) if pops is not None and product.pid in pops else None
+    return ratioFromAtomic(_zaOf(product.pid), mass.convertedTo("amu").value) if mass is not None else None
+
+
+def _productContext(product, reaction, mt, awr, zaTarget, options, report, qi=None, pops=None):
     """The TabulationContext :func:`_tabulatedProduct` tabulates a product with."""
     from kika.processing.tabulation import TabulationContext
 
@@ -1685,7 +1695,9 @@ def _productContext(product, reaction, mt, awr, zaTarget, options, report, qi=No
                              Q=qi if qi is not None else reaction.outputChannel.Q.value,
                              pid=product.pid,
                              zaEmitted=_zaOf(product.pid) if product.pid != "photon" else 0,
-                             discrete=discrete, options=options, report=report)
+                             discrete=discrete, options=options, report=report,
+                             awp=_statedMassRatio(product, record, pops)
+                             if product.pid not in ("n", "photon") else None)
 
 
 #: The products' tabulations started on the processing's pool: key -> (form, future).
@@ -1697,7 +1709,7 @@ def _tabulationKey(form, context):
     if isinstance(discrete, list):
         discrete = tuple(discrete)
     return (id(form), context.awr, context.zaTarget, context.mt, context.Q, context.pid,
-            context.zaEmitted, discrete, context.options)
+            context.zaEmitted, discrete, context.options, context.awp)
 
 
 def _tabulationJob(job):
@@ -1764,7 +1776,7 @@ def _startPrefetch(work, leaves, awr, zaTarget, options, particles, workers, omi
             if form is None or isinstance(form, m.Isotropic2d):
                 continue
             context = _productContext(product, reaction, leaf.mt, awr, zaTarget, options, None,
-                                      qi=reactionQI(reaction, work))
+                                      qi=reactionQI(reaction, work), pops=work.PoPs)
             jobs.append((form, context))
     heavy = [] if "kerma" in omit and "damage" in omit else \
         H._heavyJobs(work, work, {leaf.mt for leaf in leaves}, awr, zaTarget)
@@ -1780,13 +1792,13 @@ def _startPrefetch(work, leaves, awr, zaTarget, options, particles, workers, omi
 
 
 def _tabulatedProduct(product, reaction, mt, awr, zaTarget, options, report, delayed=False,
-                      flags=None, qi=None):
+                      flags=None, qi=None, pops=None):
     m = _m()
     from kika.processing.tabulation import TabulationContext, tabulateDistribution
 
     form = _evaluated(product.distribution)
     record = _mf6Record(reaction, product)
-    context = _productContext(product, reaction, mt, awr, zaTarget, options, report, qi=qi)
+    context = _productContext(product, reaction, mt, awr, zaTarget, options, report, qi=qi, pops=pops)
     from kika.processing.tabulation.distribution import LIGHT_PARTICLE_AWP, isLevelMT
 
     light = product.pid in LIGHT_PARTICLE_AWP and isLevelMT(mt)

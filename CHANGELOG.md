@@ -27,6 +27,8 @@
   the twelfth digit. It was written twice.
 - Inelastic levels that give energy to the neutron (isomeric targets such as Am-242m1) are now
   written so. The ACE and HDF5 tables took that energy away from it instead.
+- The energy of light charged particles from discrete levels now uses the particle mass the
+  evaluation states. It moves by a few parts in ten thousand at most.
 
 ### Added
 

@@ -62,7 +62,7 @@ def isLevelMT(mt: int) -> bool:
         or 750 <= mt <= 798 or 800 <= mt <= 848 or 875 <= mt <= 890
 
 
-#: The light charged particles' mass ratios to the neutron, as ENDF states them (AWP)
+#: The light charged particles' mass ratios to the neutron (AWP), where the evaluation gives none
 LIGHT_PARTICLE_AWP = {"H1": 0.99862347, "H2": 1.99626, "H3": 2.98960, "He3": 2.98903, "He4": 3.96713}
 
 
@@ -127,6 +127,9 @@ class TabulationContext:
         negative densities were clipped; None records nothing.
     projectile : {"n", "photon"}
         ``"photon"`` makes a Kalbach-Mann product follow ENDF-6 Eq. 6.5 and 6.6.
+    awp : float or None
+        Mass ratio of the product to the neutron, as the evaluation states it.
+        None takes kika's own for a light charged particle.
     """
 
     awr: float
@@ -140,6 +143,7 @@ class TabulationContext:
     report: Optional[object] = None
     #: "n" or "photon": a photon's Kalbach-Mann is ENDF-6 Eq. 6.5-6.6
     projectile: str = "n"
+    awp: Optional[float] = None
 
 
 def _say(context, message):
@@ -197,7 +201,7 @@ def tabulateDistribution(form, context: TabulationContext):
             return m.AngularTwoBody(angular=tabAngular, productFrame=form.productFrame,
                                     label=MONTE_CARLO_LABEL)
         if isLevelMT(context.mt) and context.Q is not None:
-            awp = LIGHT_PARTICLE_AWP.get(context.pid, 1.0)
+            awp = 1.0 if context.pid == "n" else context.awp or LIGHT_PARTICLE_AWP.get(context.pid, 1.0)
             if isinstance(tabAngular, m.Isotropic2d) and awp != 1.0:
                 tabAngular, _ = tabulateAngular(_isotropicXYs2d(), options)
             return m.Uncorrelated(angular=tabAngular, energy=levelEnergy(context.Q, context.awr, awp),

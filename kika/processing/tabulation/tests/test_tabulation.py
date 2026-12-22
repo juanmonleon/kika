@@ -98,6 +98,15 @@ def test_a_level_gives_the_neutron_its_centre_of_mass_energy(Q):
     assert out.energy.massRatio * (E - out.energy.threshold) == pytest.approx(A / (A + 1) * available)
 
 
+@pytest.mark.parametrize("awp, mass", [(3.9682, 3.9682), (None, 3.96713)])
+def test_a_level_shares_the_energy_with_the_stated_mass_of_the_particle(awp, mass):
+    form = m.AngularTwoBody(angular=m.Isotropic2d(), productFrame=m.Frame.centerOfMass)
+    A, Q, E = 6.95, -1.0e6, 5.0e6
+    out = tabulateDistribution(form, TabulationContext(awr=A, zaTarget=4007, mt=801, Q=Q, pid="He4", awp=awp))
+    available = E * A / (A + 1) + Q
+    assert out.energy.massRatio * (E - out.energy.threshold) == pytest.approx((A + 1 - mass) / (A + 1) * available)
+
+
 def test_kalbach_slope_is_of_order_one_and_grows_with_the_emitted_energy():
     """Kalbach's systematics for n + Fe-56 at 14 MeV: finite, of order one, and
     steeper (more forward) the more energy the neutron takes out. Not a
