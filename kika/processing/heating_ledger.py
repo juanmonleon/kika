@@ -394,10 +394,10 @@ def ledgerOf(reaction, evaluation, boost: Boost, *, A: float, zaTarget: int, Q: 
             return closed(total - carried - gammas, "two-body", free=np.clip(Qbal - Q - gammas, 0.0, None))
         return balance("a level breaks up into particles without a distribution")
     level = _levelParticle(mt)
-    if level is not None:
+    if level is not None and lr != 1:
         return closed(grid + Q + _conversion(evaluation.PoPs if evaluation else None, reaction, source), "two-body")
 
-    heavy, residual, found = [], None, {1: 0.0}
+    heavy, residual, found, silent = [], None, {1: 0.0}, False
     for y, _, _ in neutrons:
         found[1] = found[1] + float(np.max(y))
     for product in (source.outputChannel.products if source is not None else ()):
@@ -407,17 +407,20 @@ def ledgerOf(reaction, evaluation, boost: Boost, *, A: float, zaTarget: int, Q: 
         form = forms.get("eval") or (next(iter(forms.values())) if forms else None)
         multiplicity = product.multiplicity.form if product.multiplicity is not None else None
         if form is None or multiplicity is None:
+            silent = silent or product.pid in _LIGHT_PARTICLES
             continue
         za = zaFromPid(product.pid)
         try:
             table = _tabulateHeavy(form, TabulationContext(awr=A, zaTarget=zaTarget, mt=mt, Q=Q, pid=product.pid,
                                                            zaEmitted=za))
             if table is None:
+                silent = silent or product.pid in _LIGHT_PARTICLES
                 continue
             mass = _massRatio(product.pid, evaluation.PoPs) * NEUTRON_REST_ENERGY
             entry = (np.asarray(multiplicity.evaluate(grid), dtype=float), mass, momentsOf(table, boost, mass, Q))
         except (TypeError, ValueError, NotImplementedError) as exc:
             notes.append(f"MT{mt} {product.pid}: {type(form).__name__} not used ({exc})")
+            silent = silent or product.pid in _LIGHT_PARTICLES
             continue
         found[za] = found.get(za, 0.0) + float(np.max(entry[0]))
         if product.pid in _LIGHT_PARTICLES:
@@ -428,12 +431,13 @@ def ledgerOf(reaction, evaluation, boost: Boost, *, A: float, zaTarget: int, Q: 
     expected = _emittedBy(mt, lr)
     if expected is None:
         return balance("its particles are not fixed by the MT")
-    if lr == 1 and not heavy:
+    more = {za: n - expected.get(za, 0) for za, n in found.items() if za < 2005}
+    if lr == 1 and (silent or max(more.values()) < 1e-6):
         return balance("its residual breaks up into particles without a distribution")
     light = [*heavy, *neutrons]
     if residual is None and abs(sum(za * n for za, n in found.items()) - compound) < 0.5:
         return closed(labEnergy(heavy, boost), "stated")
-    if any(abs(found.get(za, 0.0) - n) > 0.01 for za, n in expected.items()):
+    if any(found.get(za, 0.0) - n < -0.01 or (lr != 1 and found.get(za, 0.0) - n > 0.01) for za, n in expected.items()):
         return balance("a charged particle it emits has no distribution")
     recoil = momentumRecoil([*light, *photons], boost, Q)
     if residual is not None:

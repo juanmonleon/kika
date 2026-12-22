@@ -35,6 +35,9 @@
 - Heating: the photons that an evaluation states on a sum (MT3, MT4) no longer lower the heat of
   reactions whose products are all stated. The PENDF left out those on a sum without a cross section of its
   own: the MT301 of ENDF/B-VIII.1 Nb-93 falls by up to a factor of 30 between 1 and 10 MeV.
+- Heating of a level whose residual breaks up into particles that the evaluation states (LR = 1, six light
+  nuclides of JENDL-5): each particle is added. The MT301 of C-13 and C-14 falls by about half at 14 MeV
+  and that of C-11 rises by 5 %.
 - Heating and damage: MT301, MT901 and MT444 are linear between their energies to 1e-3, where they missed by up to 3 %
   in C-12 and by more where the damage begins or the evaluation has a step. The energies this takes join the
   grid of the ACE and HDF5 files (127 of 3567 in ENDF/B-VIII.1 C-12, 638 of 103,597 in Fe-56), whose cross
