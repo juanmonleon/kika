@@ -10,7 +10,7 @@ of OpenMC's thermal files (ACER `iwt=2`). From a tabulated $S(\alpha,\beta)$, or
 closed-form free gas of one nuclide.
 
 **Applies to:** the incoherent inelastic law of a thermal scattering evaluation (ENDF-6
-MF 7/MT 4, NSUB=12, or the GNDS TNSL form decoded into the model); for the free gas, the
+MF 7/MT 4, NSUB=12, or the thermal neutron scattering law of a GNDS file); for the free gas, the
 elastic cross-section of an incident-neutron evaluation broadened to the temperature.
 
 **Entry points:** {py:func}`kika.processing.thermal.inelasticTables`,
@@ -83,7 +83,8 @@ $$ (eq-thermal-scattering-tables-cosines)
 with $\mu_0 = -1$, $\mu_N = 1$ and $\sigma(E\to E') = \int_{-1}^{1}\sigma(E\to E',\mu)\,d\mu$.
 
 **For the free gas.** Input: the nuclide's mass ratio $A$, its elastic cross-section at
-the temperature, and an upper energy (10 eV by default). The distributions are those of
+the temperature, and an upper limit $E_\text{max}$ (10 eV by default). The incident energies are those of THERMR's
+grid below it, so the table ends at the last of them (9.85 eV by default). The distributions are those of
 {eq}`eq-thermal-scattering-tables-free-gas` for a free cross-section of 1 b
 ($\sigma_b = ((A+1)/A)^2$). The cross-section carried is not their integral: it is the
 nuclide's elastic cross-section at the temperature, read lin-lin at each incident energy
@@ -151,7 +152,7 @@ $\tilde\beta = |\beta|\,kT/kT_0$; the factor $e^{-\beta/2}$ always takes the uns
 $\beta$. With `lasym=1` the lookup uses the signed $\beta$.
 
 - **SCT** when $\tilde\alpha > \alpha_\text{max}$, when $\tilde\beta$ is outside the
-  $\beta$ grid, or when any corner of the cell holds $\ell = -225$:
+  $\beta$ grid, or when any corner of the cell holds $\ell = -225$ and the diffusion case below does not apply:
 
 $$
 \sigma = \frac{\sigma_b}{2kT}\sqrt{\frac{E'}{E}}\,
@@ -214,9 +215,10 @@ $S(\alpha,\beta)$, $E_\text{max}$ is the last one. At each $E$:
    one unit in the 8th figure.
 3. Each panel is bisected (stack of 20, midpoints to 8 figures). A midpoint is accepted
    when $\sigma(E\to E')$ is within `tol` of the chord relatively, each cosine and the row's means of $P_2$ and $P_3$ within
-   `tol` absolutely, and the sum of the 64 cosines within
+   `tol` absolutely, and the sum of the cosines within
    $2\,\texttt{tol}\,|\sum_k\bar\mu_k| + 10^{-5}$. A panel whose trapezoid area is below
-   $5\times10^{-7}$ is not subdivided, nor the first panel after crossing $E' = E$.
+   $5\times10^{-7}$ is not subdivided, nor the first panel after crossing $E' = E$, and the first points are not kept
+   while the area they add up to is below that value.
 4. $\sigma_\text{in}(E)$ is the trapezoid sum of $\sigma(E\to E')$ over the accepted
    points, rounded to 9 figures. Stored values carry THERMR's rounding (9 figures, 8
    below $10^{-9}$) and cosines are clipped to $[-1, 1]$. The last point, at
@@ -233,8 +235,8 @@ ACER does with it:
 
 1. **The tape.** The density is divided by $\sigma_\text{in}(E)$ and rounded to 7
    significant figures (6 below $10^{-9}$); every number is then rounded as NJOY's
-   11-column ENDF writer prints it (9 figures in the fixed form it uses for positive
-   values between 0.1 and $10^7$, else 7, 6 or 5 by exponent width). Two outgoing
+   11-column ENDF writer prints it (for positive values, 8 decimals between 0.1 and 1 and 9 figures from
+   there to $10^7$; else 7, 6 or 5 figures by exponent width). Two outgoing
    energies that differ beyond that precision become equal, and the second is skipped.
 2. **ACER `iwt=2`.** The cosines of the first and last points are copied from their
    neighbours (where $\sigma = 0$ they carry no information). Walking up in $E'$, the
@@ -244,7 +246,7 @@ ACER does with it:
    cosines at that $E'$. Then $c_j = \sum_{l\le j} a_l / \sum_l a_l$ and
    $p_j = y_j/\sum_l a_l$. The point $E' = 0$ is never written, so $c_1 > 0$.
 3. **OpenMC's form.** The cosines are sorted. When $c_1 > 0$, a point $E' = 0$ with
-   $p = c = 0$ and isotropic cosines $-1 + (2k-1)/64$ is put in front, as OpenMC's
+   $p = c = 0$ and isotropic cosines $-1 + (2k-1)/N$ is put in front, as OpenMC's
    `from_ace` does.
 
 ### How many cosines
@@ -355,67 +357,70 @@ tables do not depend on their number.
   lines recover it worst. In the columns where the sum rules can be tested, the median error of the
   zeroth moment in $\beta$ is $4.0\times10^{-3}$ with INT = 4 and $6.7\times10^{-4}$ with the
   quadratics in ENDF/B-VIII.1 ($4.6\times10^{-3}$ and $8.9\times10^{-4}$ in JEFF-4.0). With
-  exact laws put on the grids of 13 tapes, the median error of the cross section is
+  exact laws put on the grids of 13 tapes, the median error of the cross-section is
   $1.8\times10^{-3}$ and $4.4\times10^{-4}$ (measured 2026-12-22). A monotone cubic does as well as the
   quadratics. The quadratics are THERMR's (`terpq`), and so is their fall back to a straight
   line where $\ln S$ jumps by more than 2, which has no derivation. NJOY and FRENDY read $S$ the
   same way.
 - **The integral over $\mu$ visits the $\alpha$ table.** `sigl` starts from three cosines and accepts a
   panel when its midpoint lies close to the chord, so it can step over peaks of $S(\alpha)$. In
-  beryllium metal with coherent one-phonon scattering (ENDF/B-VIII.1, 77 K) one outgoing energy lost
-  5.8 % of its area that way, and the cross section was up to $3\times10^{-3}$ low between 4 and
-  22 meV. With at most three $\alpha$ nodes per panel the same energies agree with the converged
-  integral within $8\times10^{-5}$ (measured 2026-12-22).
+  beryllium metal with coherent one-phonon scattering (ENDF/B-VIII.1, 77 K) that rule loses 5.8 % of the area at one
+  outgoing energy, and leaves the cross-section up to $3\times10^{-3}$ low between 4 and
+  22 meV (measured 2026-12-22). With at most three $\alpha$ nodes per panel no peak of the table can be stepped over.
 - **The outgoing grid is tested in $P_2$ and $P_3$.** Near $\mu = 1$ the slope of $P_3$ is 6, so cosines that are each
   within `tol` of their chord can leave the third moment off by several times that. THERMR tests only the density and
-  the cosines. Where a light nuclide scatters nearly forward that was not enough: the accumulated $P_2$ of
-  the free gas of hydrogen at 20 K and 9 eV was off by 0.019, and $P_3$ of para-hydrogen (JEFF-4.0, 20 K) by $1.6\times10^{-3}$
-  at 63 eV. With the test they are off by $3\times10^{-6}$ and $3\times10^{-4}$, for 0.8 % more outgoing points in
-  para-hydrogen and none in most tables (measured 2026-12-22).
+  the cosines. Where a light nuclide scatters nearly forward that is not enough: with its test alone, the accumulated $P_2$ of
+  the free gas of hydrogen at 20 K and 9 eV is off by 0.019 and $P_3$ by 0.008 (measured 2026-12-22). The test in $P_2$ and $P_3$
+  costs that table 23 % more outgoing points, para-hydrogen 0.8 % and most tables none.
 - **The number of cosines is checked, not chosen.** The aim is $3\times10^{-3}$ in the first three Legendre
   moments accumulated over the spectrum, in the worse of the two readings, and OpenMC's 16 cosines
   miss it in all of 22 tables of 13 tapes (measured 2026-12-22). With 32 four of the 22 miss it, the worst
-  ($7.5\times10^{-3}$) in para-hydrogen at 14 K; with 64 none does, and the worst is $1.8\times10^{-3}$.
-  {eq}`eq-thermal-scattering-tables-cosine-error` sees the cosines alone. What it does not see (the integral over $\mu$
-  and the outgoing grid) is at most $8\times10^{-4}$ on those tables, which is why its limit is
-  $2\times10^{-3}$. More cosines than a table needs only make it larger. Solid methane (22 K) is the one that needs 256.
+  ($7.5\times10^{-3}$) in para-hydrogen at 14 K; with 64 none does.
+  {eq}`eq-thermal-scattering-tables-cosine-error` sees the cosines alone, and not the integral over $\mu$ nor
+  the outgoing grid, which is why its limit is
+  $2\times10^{-3}$. More cosines than a table needs only make it larger. Solid methane at 22 K (ENDF/B-VIII.1) needs 256.
   Its $S(\alpha,\beta)$ ends at $\alpha = 500$, where the short-collision-time law that ENDF-6 prescribes beyond
-  it is nine decades higher. Near 0.3 eV the angular distribution is then a forward peak and, across an empty gap, a
-  backward tail with about 1 % of the probability, and the one cosine whose bin holds part of both lies in the gap. Against the
-  converged kernel the error is $4.3\times10^{-3}$ with 64 cosines, $2.4\times10^{-3}$ with 128 and $1.5\times10^{-3}$
-  with 256 (ENDF/B-VIII.1, measured 2026-12-22). NJOY
+  it is up to $10^{8}$ times higher. Near 0.3 eV the angular distribution is then a forward peak and, across an empty gap, a
+  backward tail with about 1 % of the probability, and the one cosine whose bin holds part of both lies in the gap. NJOY
   takes the number from the input, FRENDY uses 30 and FUDGE 20, and none of the three tests it.
-- **The table ends at $E_\text{max}$.** The law holds up to there, and above the last node a
-  transport code goes back to the free atom. THERMR and ACER end at the last of the 118
+- **The table of a law $S(\alpha,\beta)$ ends at $E_\text{max}$.** The law holds up to there, and above the last node a
+  transport code goes back to the free atom. The free gas is that free atom, so its table needs no last node of its own. THERMR and ACER end at the last of the 118
   energies below it (9.85 eV for a law that holds up to 10 eV), FRENDY goes on to 10 eV
   whatever $E_\text{max}$ is, and FUDGE takes $E_\text{max}$ but no more than 5 eV.
 - **The incident grid is refined until the reader's error is small.** A transport code reads the
   cross-section lin-lin between two incident energies and samples the spectrum of the closer one, so the
   spacing of the grid is part of the data. The promise is $10^{-3}$ in the cross-section, $10^{-2}$ in the cumulative
   of the spectrum and $5\times10^{-3}$ in its first three Legendre moments. The limits of the test are lower than that because
-  the table at the midpoint, which stands for the exact one, has an error of its own: up to $1.8\times10^{-3}$ in the cumulative and
-  $8\times10^{-4}$ in the moments on 22 tables of 13 tapes (measured 2026-12-22). THERMR and FRENDY use a fixed list and do not test
-  it. Read half way between THERMR's 118 energies, the free gas of hydrogen at 293.6 K misses the promise in 32 of 117
+  the table at the midpoint, which stands for the exact one, has an error of its own. THERMR and FRENDY use a fixed list and do not test
+  it. {numref}`fig-thermal-incident-grid` shows what that costs in light water. Read half way between THERMR's 118 energies, the free gas of hydrogen at 293.6 K misses the promise in 32 of 117
   intervals for the cross-section, 70 for the cumulative and 77 for the moments, and the elastic cross-section of
   U-238 reads as 4.5 b beside the 6.67 eV resonance where it is 0.58 b (ENDF/B-VIII.1, measured 2026-12-22).
   kika keeps every THERMR node, so that the tables still compare with NJOY's node by node. The cost is 1.8 to
   8.2 times as many incident energies as THERMR, the most in para-hydrogen.
+
+  ```{figure} /_static/methods/thermal_incident_grid.*
+  :name: fig-thermal-incident-grid
+
+  H in H₂O of ENDF/B-VIII.1 at 293.6 K, read half way between two incident energies. Top: relative error of the
+  lin-lin cross-section. Bottom: largest error of the cumulative of the spectrum taken from either neighbour. The dashed
+  lines are the promise. Look at how many circles (THERMR's fixed grid) lie above them, and at the dots (kika's refined grid), all below.
+  ```
+
 - **The cross-section is the integral at each incident energy.** THERMR writes
   $\sigma_\text{in}$ Lagrange-interpolated (order 5) onto the principal nuclide's PENDF
   grid, and ACER reads it back lin-lin at the incident energies. kika keeps the direct
   integral, so the thermal table does not depend on the neutron evaluation of the
-  principal nuclide. On the PENDF grid of the official OpenMC files for ENDF/B-VIII.1 the difference is at most 0.03 % in H in H₂O,
-  graphite and Zr in ZrH₂, and 0.69 % at the phonon kink of H in ZrH (measured 2026-10-11).
+  principal nuclide.
 - **What $S = 0$ means.** ENDF-6 does not say what a zero inside the grid is. In cold tapes most
   are underflow at large energy losses, where the true $e^{-\beta/2}S$ is not small.
   NJOY, and FRENDY after it, read a zero as $e^{-225}$ when $A\tilde\alpha$ and $\tilde\beta$ are
   under 30 in the units of the file. With `lat=1` at 20 K that reaches
-  $\beta = 440$, and the written spectrum then holds up to 43 % more area than its
-  cross-section. FUDGE takes the short-collision-time law for a whole row of zeros and
+  $\beta = 440$, and the spectrum it writes can hold more area than its
+  cross-section: 39 % more for potassium (`K_1160` of JEFF-4.0) at 4.9 eV (NJOY 2016.78, measured 2026-12-22). FUDGE takes the short-collision-time law for a whole row of zeros and
   $10^{-90}$ for the others. kika decides with the bound above. The cut at $-225$ is THERMR's.
 - **Secondary atoms.** An SCT secondary counts all its atoms per molecule, as the B array of
   ENDF-6 states it ($M_n\sigma_{fn}$). THERMR divides by $M_n$. On the benzene
-  and SiO₂ of ENDF/B-VIII.1 the two cross sections differ by at most $5\times10^{-7}$, because
+  and SiO₂ of ENDF/B-VIII.1 the two cross-sections differ by at most $5\times10^{-7}$, because
   the short-collision-time law hardly enters below $E_\text{max}$. A free-gas secondary is not in the table, as in THERMR.
 - **No temperature interpolation.** $S(\alpha,\beta)$ is used only at the temperatures it
   is tabulated at, as THERMR requires: interpolating a scattering law in temperature is a
@@ -426,12 +431,9 @@ tables do not depend on their number.
   tabulated law, which clips the integrable singularity at $E' = E$, $\mu = 1$; its
   $5\times10^{-7}$ area threshold leaves the low-$E'$ tails of the higher incident
   energies unrefined; and ACER's merge can join a non-zero density to a distant zero, so
-  that the table's cdf no longer integrates its pdf. Against an analytic reference, the
-  pointwise density of NJOY's free-gas table is off by up to +27 % (H-1, 9.85 eV), and for
-  U-238 below $2.5\times10^{-4}$ eV $\sigma$ and $\langle E'\rangle$ are low by 0.45 % and
-  0.46 %, independently of `tol` (NJOY 2016.78, at 1200 K, measured 2026-10-12; at
-  293.6 K the H-1 density at 9.85 eV, where it exceeds 1 % of its peak, is off by up to
-  106 %).
+  that the table's cdf no longer integrates its pdf. Against a direct quadrature of the kernel for U-238 at 1200 K,
+  between $10^{-5}$ and $2\times10^{-4}$ eV, THERMR's cumulative in $E'$ is off by 2.8 to $4.4\times10^{-3}$ and kika's by
+  at most $1.5\times10^{-4}$ (NJOY 2016.78, `tol` $= 10^{-3}$, measured 2026-12-22).
   kika integrates the angle in closed form ({eq}`eq-thermal-scattering-tables-fg-mass`),
   refines the tails against the peak scale, and builds pdf and cdf from the same areas.
   The free-gas law, the $\beta$ panels and the cross-section (the
@@ -460,10 +462,13 @@ tables do not depend on their number.
   rescales its incident grid, which kika does not do), an elastic table that is not two
   equal-length 1-d arrays with ascending energies, or one that does not reach an incident
   energy; a free-gas density that is negative or integrates to zero; 256 cosines that do not hold
-  {eq}`eq-thermal-scattering-tables-cosine-error`; an incident interval that still misses at the least step.
+  {eq}`eq-thermal-scattering-tables-cosine-error`; an incident interval that still misses at the least step; an $S$ with no
+  value above zero at the temperature; a table with fewer than three nodes in $\alpha$ or in $\beta$.
+- `HDF5FormatError` when the atoms of the short-collision-time secondaries and the principal ones do not make a whole number
+  per principal atom.
 - `MemoryError` when one incident energy needs more outgoing points than
   `ThermalInelasticOptions.capacity` (50 000 by default).
-- `ImportError` when the compiled kernel `kika.processing._thermal_native` is missing:
+- `ImportError` when the compiled kernel `kika.processing._thermal_native` is missing or of another version:
   there is no Python fallback, because a pure-Python THERMR takes hours per temperature.
 - The free-gas checks are on sampled energies, temperatures and mass ratios (see
   *Validation*), not a bound over every $A$, $T$ and $E$.
@@ -505,6 +510,16 @@ The kernel's pieces are tested in `kika/processing/tests/test_thermal.py`:
 - `test_the_grid_reads_the_cosines_the_table_stores` and
   `test_an_interval_the_least_step_does_not_solve_stops_the_run`: the moments of the stored cosines count, and an unsolved
   interval raises.
+- `test_a_free_gas_spectrum_read_between_two_energies_holds_the_promise`: the free gas of hydrogen at 293.6 K up to
+  0.2 eV, read as OpenMC reads it at three places of one interval in four, against an independent
+  quadrature of the closed-form kernel: the cumulative within $10^{-2}$ and the three moments, with the stored cosines, within
+  $5\times10^{-3}$.
+- `test_thermrs_grid_misses_a_one_over_v_cross_section_by_three_percent`: what the fixed grid costs a $1/v$ cross-section.
+- `test_a_zero_is_a_value_only_where_it_cannot_matter`,
+  `test_a_cell_with_an_underflowed_corner_takes_the_short_collision_time_law`: the zeros of $S$.
+- `test_the_table_ends_at_the_upper_energy_of_the_law`, `test_a_secondary_atom_counts_every_one_of_its_atoms`: the last node and
+  the short-collision-time secondary.
+- `test_the_integral_over_mu_does_not_step_over_peaks_of_the_alpha_table`: a table of narrow peaks in $\alpha$ keeps its area.
 - `test_the_outgoing_grid_holds_the_second_and_third_moments`: the accumulated $P_2$ and $P_3$ of the free gas of hydrogen at
   20 K and of oxygen at 293.6 K, at 9 eV, against a table with a hundredth of the tolerance, to $6\times10^{-4}$.
 - `test_the_free_gas_moments_are_those_of_the_kernel`, `test_a_table_stores_the_fewest_cosines_that_are_enough`:
@@ -527,31 +542,32 @@ of the spectrum (measured 2026-12-22). The other three differ where the methods 
 - Beryllium metal with coherent one-phonon scattering at 77 K, between 4 and 22 meV: the peaks of
   $S(\alpha)$ that the integral over $\mu$ steps over. The cross-section differs by up to $3.3\times10^{-3}$.
 
-### Against the exact kernel
-
-The spectrum a transport code reads was also compared with a separate integration of the same kernel, on a uniform fine mesh in
-$\alpha$ and $E'$, at the middle and at the quarters of the incident intervals of the same tables. The cumulative stays within
-$8.4\times10^{-3}$ and the three moments, with the cosines the table stores, within $4.2\times10^{-3}$ (promises:
-$10^{-2}$ and $5\times10^{-3}$; measured 2026-12-22).
+The free gas of H-1, O-16 and U-238 at 293.6 K and 1200 K agrees with THERMR's within $1.1\times10^{-3}$ in the cumulative,
+except U-238 below $1.3\times10^{-4}$ eV, where THERMR is off (*Conventions and choices*; measured 2026-12-22).
 
 ## Diagnostics
 
 When a report is passed, {py:func}`kika.processing.thermal.inelasticTables` and
 {py:func}`kika.processing.thermal.freeGasTables` add one warning per temperature naming
 the method (THERMR `calcem` and ACER `iwt=2` on the refined incident grid, or the
-free-gas integration) and the number of incident energies, refinement included: a count
+free-gas integration), the number of cosines and the number of incident energies, refinement included: a count
 well above THERMR's 118 says the law has features the fixed grid would not resolve. {py:func}`kika.hdf5.thermal_processing.processThermal` adds one
 warning per file saying the inelastic part is kika's and where the elastic part came
-from. None of these signals a problem; they say what produced the tables. The returned
+from. These say what produced the tables and signal no problem. One more warning per temperature says how many
+zeros of $S$ were read as its smallest value, how many went to the short-collision-time law, and how many were positive values
+under $e^{-225}$: a large second count says the tape leaves out part of what the neutron can reach. The returned
 `energy_max` is the highest incident energy, which is what OpenMC uses as the top of the
 thermal treatment.
 
 ## Implementation
 
 - Translated from NJOY2016: `kika.processing._thermal_native` (THERMR's `calcem`, `sigl`,
-  `sig`, `terpq`, util's `sigfig` and ACER's `acesix`), THERMR's incident and free-gas
+  `sig`, `terpq`, `sigfig` of `util.f90`, `terp1` and `a11` of `endf.f90`, and ACER's `acesix`), THERMR's incident and free-gas
   grids in `kika.processing.thermal`, and THERMR's incoherent elastic cosines in
   `kika.tsl.ace_writer`. The licence page lists them with their notices ({doc}`/license`).
+- From OpenMC 0.16.0: the point at $E' = 0$ and the order of the cosines (`ThermalScattering.from_ace`) are adapted in
+  `kika.processing.thermal`, the order of work of `ThermalScattering.from_njoy` in `kika.hdf5.thermal_processing`, and the
+  registry of table names is copied in `kika.hdf5.thermal_names`.
 - `kika.processing.thermal`: the inputs from the model law (`thermalInputs`,
   `freeGasInputs`), the incident grid and its refinement, the free-gas table, the threads
   over incident energies, and the model forms.

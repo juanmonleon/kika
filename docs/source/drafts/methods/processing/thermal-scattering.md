@@ -3,11 +3,11 @@
 ```{admonition} At a glance
 :class: note
 **Computes:** the coherent (Bragg), incoherent and mixed elastic scattering of a neutron by
-a solid at one temperature: the cross-section in b, and the angular law as a transport code
+a solid at one temperature: the cross-section in b (barn), and the angular law as a transport code
 reads it (Bragg edges, or the Debye-Waller integral, or equiprobable cosines).
 
 **Applies to:** the elastic part of a thermal scattering evaluation (ENDF-6 MF 7/MT 2,
-LTHR = 1, 2 or 3, or the GNDS TNSL forms); written to the OpenMC HDF5 thermal file and to
+LTHR = 1, 2 or 3, or the thermal neutron scattering law of a GNDS file); written to the OpenMC HDF5 thermal file and to
 the thermal ACE table.
 
 **Entry points:** {py:meth}`kika.nuclear_data.model.thermal_scattering.CoherentElastic.crossSection`,
@@ -69,13 +69,25 @@ The cross-section tends to $\sigma_b$ as $E \to 0$.
 
 **Mixed.** The sum of the two, each with its own angular law.
 
+{numref}`fig-thermal-elastic` shows the two kinds. The coherent cross-section is zero below the first Bragg edge, jumps at each
+edge and falls as $1/E$ between them. The incoherent one is smooth and flat at $\sigma_b$ for slow neutrons. Both fall
+sooner when the solid is hot.
+
+```{figure} /_static/methods/thermal_elastic.*
+:name: fig-thermal-elastic
+
+Elastic cross-sections of ENDF/B-VIII.1 at 77 K (solid) and 1200 K (dashed). Left: coherent, beryllium metal; look at the
+steps at the Bragg edges, which stay at the same energies while their height falls with the temperature. Right:
+incoherent, H in ZrH₂, which tends to $\sigma_b = 80.05$ b at low energy.
+```
+
 ## Method
 
 1. **The coherent cross-section.** $S(E,T)$ is a staircase: between two edges it keeps the
    value of the lower one, and it is zero below the first.
    {eq}`eq-thermal-scattering-coherent-xs` is evaluated at the energy asked for, with no
    grid in between, so the only error is that of the arithmetic. The temperature must be
-   one the evaluation tabulates.
+   one the evaluation tabulates: exactly in the model's cross-section, within 0.05 K when a file is processed.
 
 2. **The Bragg table of the thermal file.** At each processed temperature the table holds
    every edge of the evaluation where $S$ grows, up to the highest energy of the inelastic
@@ -118,9 +130,9 @@ The cross-section tends to $\sigma_b$ as $E \to 0$.
 ## Conventions and choices
 
 - **Every edge that adds to $S$ is written.** The format defines $\sigma = S/E$ with no
-  threshold, and a table that drops the small steps drops cross-section. ACER leaves out the edges that add less than
-  about $10^{-6}$ eV·b, which is why the official files have fewer edges. Over the 737 purely coherent tapes of
-  ENDF/B-VIII.1 and JEFF-4.0 that rule keeps 371 896 of the 504 842 edges that add; what it
+  threshold, and a table that drops the small steps drops cross-section. ACER leaves out an edge that adds less than
+  $10^{-6}(S + 1)$ eV·b to an $S$ in eV·b, which is why the official files have fewer edges. Over the 737 purely coherent tapes of
+  ENDF/B-VIII.0, ENDF/B-VIII.1 and JEFF-4.0 that rule keeps 371 896 of the 504 842 edges that add; what it
   loses reaches $2.5\times10^{-4}$ of $E\sigma$, and in five SiO₂ evaluations the first
   edge (measured 2026-12-22). An edge that adds nothing carries no information and is left out.
 - **No temperature between two tabulated ones.** The coherent part is given only at the
@@ -142,8 +154,8 @@ The cross-section tends to $\sigma_b$ as $E \to 0$.
 - **The incoherent law has its own energies in the ACE table.** The format allows them, and the law depends only on
   $c$. THERMR writes it at the energies of the inelastic part, and FRENDY at those and the ones of the
   principal nuclide's pointwise file; neither tests it. On THERMR's 118 energies the cross-section is misread by $2.2\times10^{-3}$ to
-  $4.2\times10^{-3}$, depending on $W'$. On kika's refined inelastic grid it was up to $1.9\times10^{-3}$, in three of ten tables
-  above $10^{-3}$. Its own grid needs 42 to 163 energies in those ten, against 211 to 648 (measured 2026-12-22).
+  $4.2\times10^{-3}$, depending on $W'$, and a grid refined for the inelastic part is no guarantee for this one (measured 2026-12-22). A grid of
+  its own is also shorter: 42 to 163 energies in ten tables whose inelastic part needs 211 to 648.
 - **TODO: the number of principal atoms $\sigma_b$ stands for.**
 
 ## Limits and failure modes
@@ -155,35 +167,42 @@ The cross-section tends to $\sigma_b$ as $E \to 0$.
   in the file. They are what kika does not correct.
 - **A law that is not a staircase is refused.** If the energy grid of $S(E,T)$ declares any
   interpolation but the histogram, {eq}`eq-thermal-scattering-coherent-xs` would be read
-  wrongly and the cross-section raises an error. No evaluation of ENDF/B-VIII.1 or JEFF-4.0 does.
+  wrongly: the cross-section raises `ValueError` and the processing `HDF5FormatError`. No evaluation of ENDF/B-VIII.1 or JEFF-4.0 does.
 - **A declared elastic law that cannot be read stops the processing.** The run does not
   write a file with the inelastic part alone.
+- **The other refusals.** A temperature the coherent part does not tabulate, or one outside the table of $W'$, is a `KeyError` in
+  the model; a temperature left out by the processing, or not in the coherent part, is an `HDF5FormatError`. The grid
+  of the ACE incoherent law raises `RefinementError` if {py:func}`kika.algebra.refine` cannot close it.
 
 ## Validation
+
+In `kika/endf/model_adapter/tests/test_thermal_scattering_elastic_xs.py`:
 
 - `test_the_model_gives_the_flat_cross_sections`, `test_and_still_does_after_a_gnds_round_trip`:
   {eq}`eq-thermal-scattering-coherent-xs` and {eq}`eq-thermal-scattering-incoherent` from
   the model equal those computed directly from the ENDF-6 records to $10^{-12}$, also after writing
   the evaluation to GNDS and reading it back.
-- `test_the_bragg_table_is_the_evaluation_s_up_to_the_top_energy`: the table of the thermal
-  file has every edge that adds, however little, no edge that does not, and none above the
-  top energy, in a coherent and in a mixed evaluation.
-- `test_a_bragg_list_of_another_length_leaves_out_its_temperature_only`: the incomplete
-  list, its warning and its unchanged return to ENDF-6.
 - `test_debye_waller_is_refused_outside_its_table`,
   `test_coherent_temperatures_are_exact_and_the_staircase_is_required`: the refusals.
-- The tests of `incoherent_elastic_table` in `test_ace_conversions.py`: the cosines against
+
+In `kika/endf/model_adapter/tests/test_thermal_scattering_round_trip.py`:
+
+- `test_the_bragg_table_is_the_evaluation_s_up_to_the_top_energy`: the table of the thermal
+  file has every edge that adds, however little, no edge that does not, and none above the
+  top energy, in a coherent and in a mixed evaluation; a law that is not a staircase is refused.
+- `test_a_bragg_list_of_another_length_leaves_out_its_temperature_only`: the incomplete
+  list, its warning and its unchanged return to ENDF-6.
+
+In `kika/ace/model_adapter/tests/test_ace_conversions.py`:
+
+- The tests of `incoherent_elastic_table`: the cosines against
   the closed form, with the first three Legendre moments within $3\times10^{-3}$ for every $c$; and
   `test_the_incoherent_elastic_law_holds_between_its_energies`, the limits of step 6 at 16 places of every interval for
   four values of $W'$ from 0.05 to 3000 eV⁻¹.
 
-**Every coherent evaluation.** For the 943 tapes of ENDF/B-VIII.1 and JEFF-4.0 with a coherent
-part (737 coherent, 206 mixed), at their 3131 temperatures with a complete list, $E\sigma$ from
-the written table equals the staircase of the evaluation, read by an independent parser, with
-no difference (measured 2026-12-22).
-
-**Against the official OpenMC files.** For graphite in ENDF/B-VIII.1 (files processed with NJOY 2016.78) at 296 K and
-600 K, on the edges both keep, the two agree within $7\times10^{-12}$ (measured 2026-10-11).
+**Against the official OpenMC files.** For graphite in ENDF/B-VIII.1 at 296 K and 600 K, $S$ at the 168 and 135 edges of the
+OpenMC file and in the evaluation agree within $4.8\times10^{-7}$, a rounding of the seventh figure
+(measured 2026-12-22).
 
 ## Diagnostics
 
@@ -201,6 +220,8 @@ not the histogram is reported when the tape is read.
   {eq}`eq-thermal-scattering-bins` and {eq}`eq-thermal-scattering-bin-mean`, is translated
   from NJOY2016's THERMR (the `iel` branch of `thermr.f90`); the licence page has the notice
   ({doc}`/license`).
+- Adapted from OpenMC 0.16.0: the reading of the elastic part of an evaluation in `kika.hdf5.thermal_processing`
+  (`ThermalScattering.from_njoy`).
 
 ## References
 
