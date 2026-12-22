@@ -1821,6 +1821,9 @@ def _negative_heating(grid, kerma, sigma, result, gap=1.5, causes=2):
     no partial carries). Energies in eV, per collision in eV."""
     from kika._constants import MT_TO_REACTION
     total = sigma.get(1)
+    if 2 in result.perReaction:
+        # A slow neutron takes energy from the gas: the elastic's own negative heat is no defect.
+        kerma = np.asarray(kerma) - np.minimum(result.perReaction[2][0], 0.0) * sigma[2]
     neg = np.flatnonzero(np.asarray(kerma) < 0)
     if total is None or not len(neg):
         return []
@@ -1891,7 +1894,8 @@ def _heating(run, plan, report):
             grid, sigma = _heating_grid(run, T)
             result = heatingOf(out, grid, sigma, awr=awr, Z=Z, qm=qm, evaluation=work,
                                zaTarget=1000 * Z + A, workers=plan.workers, displacements=True,
-                               ed=plan.displacement_energy)
+                               ed=plan.displacement_energy, elastic=hp.elasticAtRest(work), temperature=T,
+                               thnmax=plan.thnmax)
             kerma = result.kerma
             fission = _fission_heating(out, work, grid, sigma, awr)
             if fission is not None:

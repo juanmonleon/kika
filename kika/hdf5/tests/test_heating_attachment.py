@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from kika.nuclear_data import model as m
 from kika.processing import heating as H
-from kika.hdf5.processing import _attachHeating,processSuite
+from kika.hdf5.processing import RECON_LABEL,_attachHeating,processSuite
 from kika.hdf5.names import heatedLabel
 
 
@@ -34,11 +34,16 @@ def test_attachment_uses_exclusive_fission_cross_sections_once_at_each_temperatu
         delayedBetaEnergy=polynomial(7.),promptGammaEnergy=polynomial(11.),delayedGammaEnergy=polynomial(13.))
     total.outputChannel.fissionFragmentData=m.FissionFragmentData(fissionEnergyReleases=[release])
     out=NS(reactions=[elastic],fissionComponents=[first,second],sums=[total],productions=[])
-    work=NS(reactions=[],sums=[],fissionComponents=[])
+    work=NS(reactions=[elastic],sums=[],fissionComponents=[])
+    rest=(np.array([1e-5,3.]),np.array([9.,8.]))
+    elastic.crossSection[RECON_LABEL]=m.XYs1d(xs=rest[0],ys=rest[1],label=RECON_LABEL)
+    seen=[]
     def calculation(suite,E,sigma,**kwargs):
         assert np.array_equal(sigma[19],np.full(2,3.))
         assert np.array_equal(sigma[20],np.full(2,5.))
         assert kwargs['qa']=={2:1.}
+        assert all(np.array_equal(a,b) for a,b in zip(kwargs['elastic'],rest)) and kwargs['thnmax']==2.
+        seen.append(kwargs['temperature'])
         return H.HeatingResult(E,np.full(2,4.),np.full(2,4.),np.full(2,38.),
             perReaction={2:(np.full(2,2.),np.full(2,2.),np.full(2,3.)),
                          19:(np.zeros(2),np.zeros(2),np.full(2,4.)),
@@ -47,7 +52,8 @@ def test_attachment_uses_exclusive_fission_cross_sections_once_at_each_temperatu
     monkeypatch.setattr(H,'fissionPhotonEnergy',
                         lambda suite,E,awr: {} if carried is None else {18:np.full(len(E),carried)})
     _attachHeating(out,work,temperatures,dict.fromkeys(labels,0.),grids,['kerma','damage'],
-        235.,92,235,None,m.ConversionReport(),heatingPartials=[302,318,442,445,901],qa={2:1.})
+        235.,92,235,None,m.ConversionReport(),heatingPartials=[302,318,442,445,901],qa={2:1.},thnmax=2.)
+    assert seen==temperatures
     response={r.ENDF_MT:r for r in out.productions}
     for name in labels:
         label=heatedLabel(name)

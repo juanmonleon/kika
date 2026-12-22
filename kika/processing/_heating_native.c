@@ -1444,7 +1444,129 @@ static PyObject *unitbase_batch(PyObject *self, PyObject *args)
     return result;
 }
 
+/* exp(-u) for u in [0, 700], to 1e-15: written out so that the compiler can take several at a time. */
+static inline double exp_minus(double u)
+{
+    double shifted = -u * 1.4426950408889634 + 6755399441055744.0;      /* round(-u/ln 2) in the low bits */
+    double k = shifted - 6755399441055744.0;
+    double r = (-u - k * 6.93147180369123816490e-01) - k * 1.90821492927058770002e-10;
+    double p = 1. + r * (1. + r * (1. / 2 + r * (1. / 6 + r * (1. / 24 + r * (1. / 120 + r * (1. / 720 +
+               r * (1. / 5040 + r * (1. / 40320 + r * (1. / 362880 + r * (1. / 3628800 + r * (1. / 39916800 +
+               r * (1. / 479001600))))))))))));
+    union { double d; uint64_t i; } bits, value;
+    bits.d = shifted;
+    value.d = p;
+    value.i += bits.i << 52;
+    return value.d;
+}
+
+/* The two integrals of _gasElasticHeatNumpy over nodes [from, to) where exp(-(x + y)^2) is nil. */
+static void gas_block(const double *x, const double *w, const double *wf, Py_ssize_t from, Py_ssize_t to,
+                      double y, double A, double *rate, double *left)
+{
+    double r[8] = {0.}, l[8] = {0.}, up = (A + 1.) * y, half = 0.5 * (A + 1.);
+    Py_ssize_t n = from;
+    for (; n + 8 <= to; n += 8)
+        for (int k = 0; k < 8; ++k) {
+            double d = x[n + k] - y, g = exp_minus(d * d);
+            r[k] += w[n + k] * g;
+            l[k] += wf[n + k] * g * (x[n + k] * (up - A * x[n + k]) - half);
+        }
+    for (int k = 0; n < to; ++n, ++k) {
+        double d = x[n] - y, g = exp_minus(d * d);
+        r[k] += w[n] * g;
+        l[k] += wf[n] * g * (x[n] * (up - A * x[n]) - half);
+    }
+    for (int k = 0; k < 8; ++k) { *rate += r[k]; *left += l[k]; }
+}
+
+static inline void gas_node(double x, double w, double wf, double y, double A, double *rate, double *left)
+{
+    double down = exp(-(x - y) * (x - y)), up = exp(-(x + y) * (x + y)), minus = down - up;
+    *rate += w * minus;
+    *left += wf * ((A + 1.) * (x * y * (down + up) - 0.5 * minus) - A * x * x * minus);
+}
+
+/* _gasElasticHeatNumpy: for every energy, the quotient of two integrals over the relative speed x, panel by
+ * panel of the 0 K cross section: the nodes of _gasNodes, or pieces of a panel too wide to have them. */
+static PyObject *gas_elastic_heat(PyObject *self, PyObject *args)
+{
+    enum { NIN = 10 };
+    PyObject *objects[NIN], *outObject;
+    Py_buffer b[NIN] = {{0}}, out = {0};
+    static const char *names[NIN] = {"grid", "xs", "sigma", "factor", "first", "x", "weight", "weighted",
+                                     "nodes", "weights"};
+    double A, kT, reach, widest;
+    PyObject *result = NULL;
+    if (!PyArg_ParseTuple(args, "OOOOOOOOOOOdddd", &objects[0], &outObject, &objects[1], &objects[2], &objects[3],
+                          &objects[4], &objects[5], &objects[6], &objects[7], &objects[8], &objects[9],
+                          &A, &kT, &reach, &widest))
+        return NULL;
+    if (buffers_in(objects, b, names, NIN) < 0 || buffer_out(outObject, &out, "out") < 0) goto done;
+    const double *grid = b[0].buf, *xs = b[1].buf, *sigma = b[2].buf, *factor = b[3].buf, *first = b[4].buf;
+    const double *px = b[5].buf, *pw = b[6].buf, *pf = b[7].buf, *t = b[8].buf, *gw = b[9].buf;
+    double *values = out.buf;
+    Py_ssize_t n = NLEN(b[1]), order = NLEN(b[8]);
+    if (NLEN(out) != NLEN(b[0]) || n < 2 || NLEN(b[2]) != n || NLEN(b[3]) != n || NLEN(b[4]) != n ||
+        NLEN(b[5]) != (Py_ssize_t)first[n - 1] || NLEN(b[6]) != NLEN(b[5]) || NLEN(b[7]) != NLEN(b[5]) ||
+        NLEN(b[9]) != order || !(A > 0) || !(kT > 0) || !(widest > 0)) {
+        PyErr_SetString(PyExc_ValueError, "native heating: inconsistent free-gas buffers");
+        goto done;
+    }
+    Py_BEGIN_ALLOW_THREADS
+    for (Py_ssize_t e = 0; e < NLEN(b[0]); ++e) {
+        double y = sqrt(A * grid[e] / kT);
+        double lo = (y - reach > 0.) ? y - reach : 0., hi = y + reach;
+        int slow = y < reach + 1.;                      /* the other exponential counts */
+        double rate = 0., left = 0.;
+        Py_ssize_t i = search_right(lo, xs, n) - 1;     /* panel -1 is below the 0 K domain, n - 1 above */
+        while (i < n && (i < 0 || xs[i] < hi)) {
+            Py_ssize_t from = 0, to = 0, last = i;
+            if (i >= 0 && i < n - 1) {                  /* the run of panels with nodes */
+                while (last < n - 1 && xs[last] < hi && (first[last + 1] > first[last] || xs[last + 1] <= xs[last]))
+                    ++last;
+                from = (Py_ssize_t)first[i];
+                to = (Py_ssize_t)first[last];
+            }
+            if (last > i) {
+                if (slow) for (Py_ssize_t k = from; k < to; ++k) gas_node(px[k], pw[k], pf[k], y, A, &rate, &left);
+                else gas_block(px, pw, pf, from, to, y, A, &rate, &left);
+                i = last;
+                continue;
+            }
+            double a = (i >= 0 && xs[i] > lo) ? xs[i] : lo, end = (i + 1 < n && xs[i + 1] < hi) ? xs[i + 1] : hi;
+            double s0, ds = 0., f0, df = 0., e0 = 0.;   /* held outside the 0 K domain */
+            if (i < 0) { s0 = sigma[0]; f0 = factor[0]; }
+            else if (i == n - 1) { s0 = sigma[i]; f0 = factor[i]; }
+            else {
+                double span = xs[i + 1] * xs[i + 1] - xs[i] * xs[i];
+                e0 = xs[i] * xs[i];
+                s0 = sigma[i]; ds = (sigma[i + 1] - sigma[i]) / span;
+                f0 = factor[i]; df = (factor[i + 1] - factor[i]) / span;
+            }
+            double pieces = ceil((end - a) / widest), half = 0.5 * (end - a) / pieces;
+            for (double piece = 0.; piece < pieces; piece += 1.)
+                for (Py_ssize_t k = 0; k < order; ++k) {
+                    double x = a + half * (2. * piece + 1. + t[k]), xx = x * x;
+                    double w = half * gw[k] * xx * (s0 + ds * (xx - e0));
+                    gas_node(x, w, w * (f0 + df * (xx - e0)), y, A, &rate, &left);
+                }
+            ++i;
+        }
+        values[e] = rate > 0 ? 2. * kT / ((A + 1.) * (A + 1.)) * left / rate : 0.;
+    }
+    Py_END_ALLOW_THREADS
+    result = Py_None;
+    Py_INCREF(result);
+ done:
+    for (int k = 0; k < NIN; ++k) if (b[k].obj) PyBuffer_Release(&b[k]);
+    if (out.obj) PyBuffer_Release(&out);
+    return result;
+}
+
 static PyMethodDef methods[] = {
+    {"gas_elastic_heat", gas_elastic_heat, METH_VARARGS,
+     "The heat an elastic collision leaves in a free gas, at many energies without the GIL."},
     {"set_sum_buffer", set_sum_buffer, METH_VARARGS,
      "How the kernels' whole-array sums go: 0 pairwise over the whole array, else per buffer of n (NumPy's way)."},
     {"total", total, METH_VARARGS, "The kernels' whole-array sum of a with buffer n (0: none)."},

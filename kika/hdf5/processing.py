@@ -1136,7 +1136,7 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
     wanted = [p for p in ("kerma", "damage") if p not in omit]
     if wanted:
         _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, ed, report,
-                       heatingPartials=heatingPartials, qa=qa, qbar=qbar, workers=workers)
+                       heatingPartials=heatingPartials, qa=qa, qbar=qbar, workers=workers, thnmax=thnmax)
     # The URR tables name the reaction whose smooth cross section stands for
     # the inelastic competition, and the C++ requires it to exist
     # (nuclide.cpp:308-320): MT4 is written for that, as the official exporter
@@ -2268,8 +2268,14 @@ def _totalOn(out, T, grid):
     return total, fission
 
 
+def elasticAtRest(work) -> Tuple[np.ndarray, np.ndarray]:
+    """The 0 K elastic (eV, barns) of a working suite, which its broadening starts from."""
+    elastic = next(r for r in work.reactions if r.ENDF_MT == 2)
+    return _strictly(*_flatten(elastic.crossSection[RECON_LABEL]))
+
+
 def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, ed, report,
-                   heatingPartials=(), qa=None, qbar=None, workers=None):
+                   heatingPartials=(), qa=None, qbar=None, workers=None, thnmax=None):
     """MT301, MT901 and MT444 by :func:`kika.processing.heating.heatingOf`, plus fission.
 
     The fission part comes from MF1/458. For 901 it is ``(EFR + EGP + EGD + EB)·σ_f``.
@@ -2315,7 +2321,7 @@ def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, e
                 sigma[reaction.ENDF_MT] = values
         result = heatingOf(out, grid, sigma, awr=awr, Z=Z, qm=qm, ed=ed, evaluation=work,
                            zaTarget=1000 * Z + A, qa=qa, qbar=qbar, kinematic=443 in heatingPartials,
-                           workers=workers)
+                           workers=workers, elastic=elasticAtRest(work), temperature=temperature, thnmax=thnmax)
         notes = result.notes
         if "kerma" in wanted:
             nonlocal_ = result.kerma

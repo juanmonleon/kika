@@ -15,6 +15,9 @@ is NJOY HEATR's (``heatr.f90``):
   what OpenMC's files carry (measured on Fe-56: at thermal 901 − 301 is the
   capture photons' 7.489 MeV, where HEATR's ``local = 1`` balance would give
   ``E + Q`` = 7.646 MeV).
+- **elastic**: the target moves as in a free gas at the temperature of the cross
+  sections, over the range they are broadened; the 0 K cross section weighs its
+  velocities, and a neutron slower than the gas takes energy from it.
 - **damage**: the Lindhard–Robinson partition of each recoil (``df``) with
   the threshold displacement energy of the element, integrated the way HEATR does for each
   path: two-body kinematics over the angular distribution (``disbar``), one
@@ -3438,6 +3441,121 @@ def _kinematicUpperOf(mt, grid, A, Q, Qbal, emitted, neutronYield, carried,
     return deposit
 
 
+# ----------------------------------------------------------------------
+# Elastic scattering on a free gas
+# ----------------------------------------------------------------------
+
+#: Half-width of the free-gas window, in the target's most probable speed.
+_GAS_WIDTH = 6.0
+
+#: ``(panel width, Gauss points)`` of the free-gas integral, widths in the same unit; a wider panel is cut.
+_GAS_RULES = ((0.02, 2), (0.15, 4), (0.5, 6))
+
+
+def _gasNodes(xs, sigma, factor):
+    """``(first, x, weight, weighted factor)``: the Gauss nodes of the panels of ``xs`` no wider than the widest
+    rule, those of panel ``i`` from ``first[i]``; a wider panel has none and is cut where it is used."""
+    width = np.diff(xs)
+    rule = np.searchsorted(np.array([h for h, _ in _GAS_RULES]) * (1 + 1e-12), width)
+    counts = np.array([n for _, n in _GAS_RULES] + [0])[rule]
+    counts[width <= 0] = 0
+    first = np.concatenate([[0], np.cumsum(counts)])
+    x, weight, weighted = (np.empty(first[-1]) for _ in range(3))
+    for k, (_, order) in enumerate(_GAS_RULES):
+        panel = np.flatnonzero((rule == k) & (width > 0))
+        t, w = np.polynomial.legendre.leggauss(order)
+        half = 0.5 * width[panel, None]
+        at = xs[panel, None] + half * (1.0 + t)
+        f = (at * at - xs[panel, None] ** 2) / (xs[panel + 1, None] ** 2 - xs[panel, None] ** 2)
+        s = sigma[panel, None] + (sigma[panel + 1] - sigma[panel])[:, None] * f
+        c = factor[panel, None] + (factor[panel + 1] - factor[panel])[:, None] * f
+        where = first[panel, None] + np.arange(order)
+        x[where], weight[where] = at, half * w * at * at * s
+        weighted[where] = weight[where] * c
+    return first.astype(float), x, weight, weighted
+
+
+def _gasElasticHeat(grid, xs, sigma, factor, A, kT):
+    """Mean energy (eV) an elastic collision leaves in a free gas at ``kT``, per incident energy.
+
+    ``xs`` is the relative speed of the 0 K points in units of the gas's most probable
+    speed, ``sigma`` lin-lin in energy between them and ``factor`` one less the mean
+    cosine there. See :func:`_gasElasticHeatNumpy`.
+    """
+    if _heating_native is None:
+        return _gasElasticHeatNumpy(grid, xs, sigma, factor, A, kT)
+    widest, order = _GAS_RULES[-1]
+    vectors = [np.ascontiguousarray(v, dtype=float) for v in (
+        xs, sigma, factor, *_gasNodes(xs, sigma, factor), *np.polynomial.legendre.leggauss(order))]
+    pieces = np.array_split(np.ascontiguousarray(grid, dtype=float), max(1, 4 * _energyThreads.get()))
+
+    def heat(piece):
+        out = np.empty(len(piece))
+        _heating_native.gas_elastic_heat(piece, out, *vectors, float(A), float(kT), _GAS_WIDTH, widest)
+        return out
+    return np.concatenate(_threadMap(heat, pieces))
+
+
+def _gasElasticHeatNumpy(grid, xs, sigma, factor, A, kT):
+    """The definition: with x, y the relative and the neutron's speed, over the gas's velocities,
+
+    ``⟨E - E'⟩ = 2 kT/(A+1)² ∫ x² σ f {(A+1)[x y (e⁻ + e⁺) - (e⁻ - e⁺)/2] - A x² (e⁻ - e⁺)} dx``
+    over ``∫ x² σ (e⁻ - e⁺) dx``, ``e∓ = exp(-(x ∓ y)²)``.
+    """
+    out = np.empty(len(grid))
+    for k, E in enumerate(grid):
+        y = np.sqrt(A * E / kT)
+        lo, hi = max(y - _GAS_WIDTH, 0.0), y + _GAS_WIDTH
+        inside = xs[np.searchsorted(xs, lo, side="right"):np.searchsorted(xs, hi)]
+        edges = np.concatenate([[lo], inside, [hi]])
+        a, b = edges[:-1], edges[1:]
+        pieces = np.maximum(np.ceil((b - a) / _GAS_RULES[-1][0]), 1).astype(int)
+        start = np.repeat(a, pieces)
+        step = np.repeat((b - a) / pieces, pieces)
+        start = start + step * (np.arange(len(start)) - np.repeat(np.cumsum(pieces) - pieces, pieces))
+        rate = left = 0.0
+        floor = 0.0
+        for width, order in _GAS_RULES:
+            use = (step > floor) & (step <= width * (1 + 1e-12))
+            floor = width * (1 + 1e-12)
+            nodes, weights = np.polynomial.legendre.leggauss(order)
+            half = 0.5 * step[use, None]
+            x = start[use, None] + half * (1.0 + nodes)
+            s, f = (np.interp(x * x, xs * xs, v) for v in (sigma, factor))
+            down, up = np.exp(-(x - y) ** 2), np.exp(-(x + y) ** 2)
+            w = half * weights * x * x * s
+            rate += float(np.sum(w * (down - up)))
+            left += float(np.sum(w * f * ((A + 1.0) * (x * y * (down + up) - 0.5 * (down - up))
+                                          - A * x * x * (down - up))))
+        out[k] = 2.0 * kT / (A + 1.0) ** 2 * left / rate if rate > 0 else 0.0
+    return out
+
+
+def _elasticHeat(grid, rest, form, A, elastic, temperature, thnmax):
+    """Elastic heat per collision on a free gas at ``temperature`` (K), the target at rest above ``thnmax``.
+
+    ``rest`` is the heat on a target at rest, ``elastic`` the 0 K cross section
+    ``(energies, barns)`` the Doppler broadening starts from. The gas is Newtonian,
+    times the relativistic over the Newtonian recoil at each incident energy.
+    """
+    from kika._constants import BOLTZMANN_CONSTANT
+    from .heating_ledger import _cosineOnGrid
+
+    kT = 1e6 * BOLTZMANN_CONSTANT * float(temperature)
+    energies, sigma = (np.asarray(v, dtype=float) for v in elastic)
+    if type(form.angular).__name__ != "Isotropic2d":
+        # The mean cosine is linear between its own tables, which the cross section's points may straddle.
+        extra = np.setdiff1d([e for e in _tables(form.angular)[0] if energies[0] < e < energies[-1]], energies)
+        at = np.searchsorted(energies, extra)
+        energies, sigma = np.insert(energies, at, extra), np.insert(sigma, at, np.interp(extra, energies, sigma))
+    moving = grid <= (np.inf if thnmax is None else float(thnmax))
+    out = np.array(rest, dtype=float)
+    E = grid[moving]
+    heat = _gasElasticHeat(E, np.sqrt(A * energies / kT), sigma, 1.0 - _cosineOnGrid(form.angular, energies), A, kT)
+    out[moving] = heat * Boost(E, A).elastic(A) * (A + 1.0) ** 2 / (2.0 * A * E)
+    return out
+
+
 def fissionPhotonEnergy(suite, grid, *, awr: float) -> Dict[int, np.ndarray]:
     """Prompt-photon energy per fission (eV) that a processed suite's tables carry.
 
@@ -3529,7 +3647,10 @@ def heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, workers: Optional[in
         (the evaluated suite, for charged particles and recoils); ``zaTarget``;
         ``report``; ``kinematic`` (also compute the MT443 arrays, default False);
         ``displacements`` (also compute NRT and arc-dpa displacements, default
-        False).
+        False); ``elastic`` (the 0 K elastic cross section, energies in eV and
+        barns) and ``temperature`` (kelvin), which put the heat of the elastic
+        on a free gas, up to ``thnmax`` in eV when it is given. Without them the
+        target is at rest.
 
     Returns
     -------
@@ -3562,7 +3683,9 @@ def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
               qm: Optional[Dict[int, float]] = None, ed: Optional[float] = None,
               qa: Optional[Dict[int, float]] = None, qbar: Optional[Dict[int, object]] = None,
               evaluation=None, zaTarget: Optional[int] = None,
-              report=None, kinematic: bool = False, displacements: bool = False) -> HeatingResult:
+              report=None, kinematic: bool = False, displacements: bool = False,
+              elastic: Optional[tuple] = None, temperature: float = 0.0,
+              thnmax: Optional[float] = None) -> HeatingResult:
     """KERMA (local and not) and damage of a processed suite on ``grid``.
 
     ``suite`` is the processed suite (:func:`kika.hdf5.processing.processSuite`
@@ -3587,6 +3710,8 @@ def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
     per model, so only the outputs that carry them ask for them.
     ``kinematic=True`` computes the additional MT443 diagnostic arrays.
     They are omitted by default, saving time and memory for normal heating.
+    ``elastic``, ``temperature`` and ``thnmax`` put the elastic heat on a free gas
+    (:func:`_elasticHeat`).
     For fission with MF1/458, that release retains authority as in HEATR;
     auxiliary fission Q is accepted and reported but does not replace its
     released-energy components. Missing release information raises explicitly.
@@ -3629,7 +3754,8 @@ def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
     jointTokens = (_JOINT.set(jointModels), _JOINT_STORE.set({})) if jointModels else None
     try:
         return _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarget,
-                            report, kinematic, displacements, auxiliaryFissions, given)
+                            report, kinematic, displacements, auxiliaryFissions, given,
+                            (elastic, temperature, thnmax) if elastic is not None and temperature else None)
     finally:
         if jointTokens is not None:
             _JOINT.reset(jointTokens[0]); _JOINT_STORE.reset(jointTokens[1])
@@ -3646,7 +3772,7 @@ def _thresholdNote(Z, ed, given) -> str:
 
 
 def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarget, report, kinematic,
-                 displacements, auxiliaryFissions, edGiven):
+                 displacements, auxiliaryFissions, edGiven, gas=None):
     """The body of :func:`_heatingOf` (its arguments checked and prepared there)."""
     from kika.nuclear_data import model as m
     from .heating_ledger import labEnergy, ledgerOf, momentsOf
@@ -3729,6 +3855,11 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                 notes.append("MT102: explicit two-body primary photon; compound recoil plus its kick")
         else:
             carried = deposit - gammas
+            if mt == 2 and gas is not None and neutrons:
+                carried = _elasticHeat(grid, carried, neutrons[0][1], A, *gas)
+                notes.append(f"MT2: heat on a free gas at {gas[1]:g} K with the 0 K cross section"
+                             + (f", at rest above {gas[2]:g} eV" if gas[2] is not None and np.isfinite(gas[2]) else "")
+                             + "; negative where the gas gives energy to the neutron")
         if mt == 102:
             defect[mt] = grid + Qbal - gammas - carried
         elif mt != 5:
