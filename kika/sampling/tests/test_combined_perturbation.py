@@ -44,7 +44,7 @@ def test_combined_smoke(tmp_path, njoy_exe, fe56_endf):
     output_dir = tmp_path / "combined_smoke"
     summary = perturb_ENDF_PENDF_combined(
         endf_files=str(fe56_endf),
-        mt_list_mf33=[2, 102],
+        mt_list_mf33=[2, 16],
         mt_list_mf34=[2],
         legendre_coeffs=[1, 2],
         num_samples=2,

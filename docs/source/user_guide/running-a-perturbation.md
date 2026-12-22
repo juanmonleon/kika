@@ -489,7 +489,7 @@ Use linear for Legendre coefficients whose uncertainty straddles zero. Cross-sec
 $\bar\nu$ are always drawn in log space, so that no sample is negative: asking for `"linear"`
 on MF 33 or MF 31 is an error. A log draw needs relative covariances above -1, and a request
 with an entry at or below that is refused whatever `conditioningPlan` says; leave the reaction
-the message names out of the request. MF 35 is always drawn linearly,
+the message names out of the request, and any sum over it (MT 1 brings its partials back in). MF 35 is always drawn linearly,
 as absolute deltas, whatever `space` says. A misspelt space is refused before the tape is
 read.
 

@@ -2684,7 +2684,11 @@ def _outOfLogAdvice(outOfLog) -> str:
     mts = sorted({mt for item in outOfLog for mt in item["reactions"]})
     message += ("Draw MF34 in linear space (space={34: 'linear'}), or leave "
                 if 34 in mfs else "Leave ")
-    return message + f"{', '.join(f'MT{mt}' for mt in mts)} out of the request. "
+    message += f"{', '.join(f'MT{mt}' for mt in mts)} out of the request"
+    if 33 in mfs:
+        message += (", and any sum over it too (naming MT1 adds the partials that "
+                    "carry a covariance)")
+    return message + ". "
 
 
 def _refuseOutOfLog(blocks, index, stated, labels, log) -> None:

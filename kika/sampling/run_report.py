@@ -911,6 +911,8 @@ def _failure(ev, error, failed_stage) -> Dict[str, Any]:
                       (f"Ask for every reaction except {', '.join(f'MT{mt}' for mt in mts)}. "
                        if mts else "Ask for every reaction except the ones in the block named "
                                    "below. ")
+                      + ("Leave out the sums over them too: naming MT1 adds the partials "
+                         "that carry a covariance. " if 33 in mfs else "")
                       + "The rest is drawn as usual; the reactions left out stay as evaluated, "
                         "so their uncertainty is missing from the results."))
         if 34 in mfs:
