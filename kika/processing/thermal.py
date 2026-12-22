@@ -4,7 +4,7 @@ The tables of the ``incoherent_inelastic`` group of an OpenMC
 thermal file: from the model's ``IncoherentInelastic``
 law at one temperature, the inelastic cross section on THERMR's fixed incident
 grid and, at each incident energy, the outgoing-energy table with its pdf and
-cdf and 32 or 64 equiprobable cosines at each outgoing energy -- the "continuous"
+cdf and 32 to 256 equiprobable cosines at each outgoing energy -- the "continuous"
 representation (ACER ``iwt = 2``) the official libraries carry. The method is
 documented in the manual (``methods/processing/thermal-scattering-tables``).
 
@@ -329,8 +329,8 @@ def freeGasInputs(awr: float, temperature: float, emax: float) -> _Inputs:
                    tev=tev, iinc=1)
 
 
-def _calcem(inputs: _Inputs, enow: float, options: ThermalInelasticOptions):
-    nl = COSINES + 1
+def _calcem(inputs: _Inputs, enow: float, options: ThermalInelasticOptions, cosines: int):
+    nl = cosines + 1
     xs = np.zeros(options.capacity)
     ys = np.zeros(options.capacity * (nl + 2))
     n, xsi = _native().calcem(
@@ -418,7 +418,7 @@ def inelasticTables(law, temperature: float, *, nmix: int = 1, awr: Optional[flo
     tuple
         ``(cross section, EnergyAngularMC, energy_max)``: an ``XYs1d`` of the
         inelastic cross section in b (per molecule) against incident energy in eV;
-        the model form holding the outgoing-energy tables and 32 or 64
+        the model form holding the outgoing-energy tables and 32, 64, 128 or 256
         equiprobable cosines at each outgoing energy for every incident energy;
         and the highest incident energy in eV. The incident energies are
         THERMR's fixed grid below the law's upper energy (a grid energy within
@@ -510,15 +510,16 @@ def freeGasTables(awr: float, temperature: float, elastic, *, emax: float = 10.0
 SIGMA_TOL = 1e-3
 MOMENT_TOL = 1e-2
 REFINE_DEPTH = 8
-#: The kernel computes COSINES equiprobable cosines. Half as many are stored where they keep the P2 and P3
-#: accumulated up to every outgoing energy within COSINE_TOL of the density's, at every incident energy.
-COSINES = 64
+#: Equiprobable cosines the kernel computes, and how many of them a table may store: the first number that keeps the P2 and
+#: P3 accumulated up to every outgoing energy within COSINE_TOL of the density's, at every incident energy.
+COSINES = ((64, (32, 64)), (256, (128, 256)))
 COSINE_TOL = 2e-3
 
 
 def _entry(kernel, enow, inputs, nmix, elastic):
     """One incident energy's tables, as ACER and OpenMC leave them, with their moments."""
     x, y, xsi = kernel
+    cosines = y.shape[1] - 3
     if inputs.iinc==1:
         # ACER skips small CDF increments and joins the last nonzero PDF to
         # a distant zero. That tail no longer integrates to its stored CDF
@@ -533,12 +534,12 @@ def _entry(kernel, enow, inputs, nmix, elastic):
         pdf=density/norm;cdf=cumulative/norm
         cos=np.clip(y[:,1:],-1.,1.)
     else:
-        ex, pdf, cdf, cos = _aceTables(x, y, xsi, COSINES + 2)
-    means, higher, cos = cos[:, :COSINES].mean(axis=1), cos[:, COSINES:], cos[:, :COSINES]
+        ex, pdf, cdf, cos = _aceTables(x, y, xsi, cosines + 2)
+    means, higher, cos = cos[:, :cosines].mean(axis=1), cos[:, cosines:], cos[:, :cosines]
     if len(cdf) and cdf[0] > 0.0:
         ex, pdf, cdf = np.insert(ex, 0, 0.0), np.insert(pdf, 0, 0.0), np.insert(cdf, 0, 0.0)
-        dmu = 2.0 / COSINES
-        cos = np.vstack([np.linspace(-1 + dmu / 2, 1 - dmu / 2, COSINES), cos])
+        dmu = 2.0 / cosines
+        cos = np.vstack([np.linspace(-1 + dmu / 2, 1 - dmu / 2, cosines), cos])
         means, higher = np.insert(means, 0, 0.0), np.vstack([np.zeros(2), higher])
     if elastic is None:
         sigma = xsi / nmix
@@ -552,8 +553,9 @@ def _entry(kernel, enow, inputs, nmix, elastic):
     return dict(enow=enow, ex=ex, pdf=pdf, cdf=cdf, cos=cos, sigma=sigma, moments=moments, higher=higher)
 
 
-def _halved(cos):
-    return (cos[:, ::2] + cos[:, 1::2]) / 2
+def _joined(cos, count):
+    """*count* equiprobable cosines, the means of the neighbours in *cos*."""
+    return cos.reshape(len(cos), count, -1).mean(axis=2)
 
 
 def _cosineError(entry, cos):
@@ -562,16 +564,17 @@ def _cosineError(entry, cos):
     return float(np.abs(np.cumsum(np.diff(entry["cdf"])[:, None] * (error[1:] + error[:-1]) / 2, axis=0)).max())
 
 
-def _storeCosines(entries, temperature):
-    halved = [_halved(entry["cos"]) for entry in entries]
-    if max(map(_cosineError, entries, halved)) <= COSINE_TOL:
-        for entry, cos in zip(entries, halved):
-            entry["cos"] = cos
-        return
-    error, worst = max((_cosineError(entry, entry["cos"]), entry["enow"]) for entry in entries)
-    if error > COSINE_TOL:
-        raise ValueError(f"at {temperature:g} K, {COSINES} equiprobable cosines leave {error:.1e} in the second or third "
-                         f"angular moment at {worst:.6g} eV; the limit is {COSINE_TOL:g}")
+def _fewestCosines(tables, temperature):
+    """The entries ``tables(computed)`` gives, with the first number of COSINES that holds COSINE_TOL at all of them."""
+    for computed, counts in COSINES:
+        entries = tables(computed)
+        for count in counts:
+            stored = [_joined(entry["cos"], count) for entry in entries]
+            error, worst = max((_cosineError(entry, cos), entry["enow"]) for entry, cos in zip(entries, stored))
+            if error <= COSINE_TOL:
+                return [dict(entry, cos=cos) for entry, cos in zip(entries, stored)]
+    raise ValueError(f"at {temperature:g} K, {count} equiprobable cosines leave {error:.1e} in the second or third "
+                     f"angular moment at {worst:.6g} eV; the limit is {COSINE_TOL:g}")
 
 
 def _misses(left, right, middle):
@@ -636,10 +639,10 @@ def _tables(inputs: _Inputs, temperature, nmix, options, report, elastic):
     from kika.processing.workers import pool_default, resolve
     workers = resolve(options.workers, pool_default())
 
-    def one(e):
-        return _entry(_calcem(inputs, e, options), e, inputs, nmix, elastic)
+    def compute(points, cosines):
+        def one(e):
+            return _entry(_calcem(inputs, e, options, cosines), e, inputs, nmix, elastic)
 
-    def compute(points):
         # calcem and the ACE thinning release the GIL: each thread takes whole energies.
         if workers > 1 and len(points) > 1:
             from concurrent.futures import ThreadPoolExecutor
@@ -648,12 +651,13 @@ def _tables(inputs: _Inputs, temperature, nmix, options, report, elastic):
                 return list(pool.map(one, points))
         return [one(e) for e in points]
 
-    entries = compute(energies)
-    # The S(alpha, beta) tables get the incident nodes their interpolation needs; the
-    # free gas keeps THERMR's grid, its sigma being the nuclide's elastic read lin-lin.
-    if inputs.iinc == 2:
-        entries = _refine(entries, compute)
-    _storeCosines(entries, temperature)
+    def tables(cosines):
+        entries = compute(energies, cosines)
+        # The S(alpha, beta) tables get the incident nodes their interpolation needs; the
+        # free gas keeps THERMR's grid, its sigma being the nuclide's elastic read lin-lin.
+        return _refine(entries, lambda points: compute(points, cosines)) if inputs.iinc == 2 else entries
+
+    entries = _fewestCosines(tables, temperature)
     xs, spectra, angular, stored = [], [], [], []
     for entry in entries:
         # ACE stores the incident energies to 12 significant figures (1PE20.11):
@@ -675,5 +679,5 @@ def _tables(inputs: _Inputs, temperature, nmix, options, report, elastic):
                 "NJOY THERMR's calcem and ACER's iwt=2 (translated) on THERMR's incident grid refined until sigma reads "
                 f"lin-lin to {SIGMA_TOL:g}")
         report.warn(f"{kind} at {temperature:g} K by kika ({method}, {len(energies)} incident energies, "
-                    f"{entries[0]['cos'].shape[1]} cosines)")
+                    f"{entries[0]['cos'].shape[1]} cosines, the fewest that keep the angular moments to {COSINE_TOL:g})")
     return m.XYs1d(xs=np.asarray(stored), ys=np.asarray(xs)), form, float(stored[-1])

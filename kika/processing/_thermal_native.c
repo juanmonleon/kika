@@ -43,7 +43,7 @@ static double p10(int k) {
 
 #define SABFLG (-225.0)
 #define IMAX 20
-#define NLMAX 65
+#define NLMAX 257
 
 typedef struct {
     double tev, tevz, az, sb, sb2, az2, teff, teff2, cliq;

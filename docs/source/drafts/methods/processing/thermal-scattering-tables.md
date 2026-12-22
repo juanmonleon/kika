@@ -5,7 +5,7 @@
 **Computes:** at one temperature, the incoherent inelastic cross-section $\sigma_\text{in}(E)$
 on THERMR's incident grid, refined where the tables need it, and, at each incident energy,
 the outgoing-energy table (pdf and
-cdf) with 32 or 64 equiprobable cosines at each outgoing energy: the "continuous" representation
+cdf) with 32 to 256 equiprobable cosines at each outgoing energy: the "continuous" representation
 of OpenMC's thermal files (ACER `iwt=2`). From a tabulated $S(\alpha,\beta)$, or from the
 closed-form free gas of one nuclide.
 
@@ -72,7 +72,7 @@ incident grid*):
   principal atom and $n_\text{mix}$ is the number of atoms whose scattering the law holds per principal one;
 - the outgoing-energy table $\{E'_j, p_j, c_j\}$, a density $p$ normalised to 1 and
   linear between nodes, with its cumulative $c$;
-- at each $E'_j$, $N$ cosines $\bar\mu_k$ ($N$ is 32 or 64, the same in the whole table), each the mean
+- at each $E'_j$, $N$ cosines $\bar\mu_k$ ($N$ is 32, 64, 128 or 256, the same in the whole table), each the mean
   of $\mu$ over one $N$-th of the angular distribution at $(E_i, E'_j)$:
 
 $$
@@ -195,7 +195,7 @@ shorter than 0.5, or when the interval is shorter than $10^{-5}$. Here $\tau$ is
 tolerance `tol`, $\bar\sigma$ the chord value and $\sigma_\text{max} \ge 10^{-3}$ the
 largest of the three starting values. The first pass gives
 $\sigma(E\to E')$ by trapezoids; below $10^{-32}$ everything at that $E'$ is zero. The
-second pass splits the same piecewise-linear $\sigma(\mu)$ into 64 bins of equal area,
+second pass splits the same piecewise-linear $\sigma(\mu)$ into 64 bins of equal area (256 when 64 are not enough),
 each edge found by solving the panel's quadratic area equation (its linear form when the
 relative slope is below $10^{-3}$), and stores the mean cosine of each bin
 {eq}`eq-thermal-scattering-tables-cosines`, integrated exactly on the linear panels. The means of
@@ -248,7 +248,7 @@ ACER does with it:
    $p = c = 0$ and isotropic cosines $-1 + (2k-1)/64$ is put in front, as OpenMC's
    `from_ace` does.
 
-### 32 cosines or 64
+### How many cosines
 
 Two readings of the cosines exist: MCNP takes them as they are, and OpenMC spreads each one toward its
 neighbours. Both keep the mean of $\mu$ exact and lose part of $P_2$ and $P_3$, the first reading more. With
@@ -259,9 +259,10 @@ $$
 \varepsilon_N = \max_{l=2,3}\;\max_{x}\;\left\lvert \int_0^{x} \big[P_l^{(N)}(E') - P_l(E')\big]\,p(E')\,dE' \right\rvert .
 $$ (eq-thermal-scattering-tables-cosine-error)
 
-The 32 cosines are the means of the 64 two by two. When $\varepsilon_{32} \le 2\times10^{-3}$ at every incident energy
-the table stores 32; otherwise it stores 64. If $\varepsilon_{64}$ is also over the limit at some energy, the run stops and
-says at which.
+The kernel computes 64 cosines, and 32 are their means two by two. The table stores 32 when
+$\varepsilon_{32} \le 2\times10^{-3}$ at every incident energy, and 64 when only $\varepsilon_{64}$ is. If 64 are not
+enough, the whole table is computed again with 256 cosines and stores 128 or 256 by the same test. If 256 are not enough,
+the run stops and says at which energy.
 
 ### Refining the incident grid
 
@@ -369,7 +370,12 @@ tables do not depend on their number.
   ($7.5\times10^{-3}$) in para-hydrogen at 14 K; with 64 none does, and the worst is $1.8\times10^{-3}$.
   {eq}`eq-thermal-scattering-tables-cosine-error` sees the cosines alone. What it does not see (the integral over $\mu$
   and the outgoing grid) is at most $8\times10^{-4}$ on those tables, which is why its limit is
-  $2\times10^{-3}$. 64 everywhere would double the size of the tables that do not need them. NJOY
+  $2\times10^{-3}$. More cosines than a table needs only make it larger. Solid methane (22 K) is the one that needs 256.
+  Its $S(\alpha,\beta)$ ends at $\alpha = 500$, where the short-collision-time law that ENDF-6 prescribes beyond
+  it is nine decades higher. Near 0.3 eV the angular distribution is then a forward peak and, across an empty gap, a
+  backward tail with about 1 % of the probability, and the one cosine whose bin holds part of both lies in the gap. Against the
+  converged kernel the error is $4.3\times10^{-3}$ with 64 cosines, $2.4\times10^{-3}$ with 128 and $1.5\times10^{-3}$
+  with 256 (ENDF/B-VIII.1, measured 2026-12-22). NJOY
   takes the number from the input, FRENDY uses 30 and FUDGE 20, and none of the three tests it.
 - **The table ends at $E_\text{max}$.** The law holds up to there, and above the last node a
   transport code goes back to the free atom. THERMR and ACER end at the last of the 118

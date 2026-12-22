@@ -490,7 +490,8 @@ class ThermalProcessing(Processing):
                      why="Every temperature the evaluation tabulates, unless others were asked for; kika does "
                          "not interpolate a scattering law between temperatures."),
                 dict(topic="Inelastic tables",
-                     choice="NJOY THERMR's calcem and ACER's iwt=2, translated, for the outgoing energies and 16 equiprobable cosines, on an "
+                     choice="NJOY THERMR's calcem and ACER's iwt=2, translated, for the outgoing energies and the equiprobable cosines (as "
+                            "many as keep the angular moments), on an "
                             "incident grid refined until the cross section reads within 0.1 % between nodes; "
                             "the inelastic cross section integrated directly.",
                      why="NJOY THERMR's fixed grid of 118 energies leaves the cross section up to 4 % off between "

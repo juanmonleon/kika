@@ -191,7 +191,7 @@ def test_calcem_free_gas_integral_within_the_declared_budget(A, E):
     # calcem's integral (sigma_f = 1) within 2e-3 of the closed form.
     options = th.ThermalInelasticOptions(iinc=1)
     inputs = th.freeGasInputs(A, 293.6, 10.0)
-    _, _, xsi = th._calcem(inputs, native.sigfig(E, 8, 0), options)
+    _, _, xsi = th._calcem(inputs, native.sigfig(E, 8, 0), options, 64)
     assert xsi == pytest.approx(_free_gas_total(A, inputs.tev, E), rel=2e-3)
 
 
@@ -329,7 +329,7 @@ def test_the_table_ends_at_the_upper_energy_of_the_law(monkeypatch):
 
     def entry(kernel, enow, inputs, nmix, elastic):
         edges = np.array([0.0, 1.0])
-        return dict(enow=enow, ex=edges, pdf=np.ones(2), cdf=edges, cos=np.zeros((2, T.COSINES)), sigma=1.0,
+        return dict(enow=enow, ex=edges, pdf=np.ones(2), cdf=edges, cos=np.zeros((2, 64)), sigma=1.0,
                     moments=(0.5, 0.0), higher=np.array([[-0.5, 0.0], [-0.5, 0.0]]))
 
     monkeypatch.setattr(T, "_calcem", lambda *args: None)
@@ -381,7 +381,7 @@ def test_the_integral_over_mu_does_not_step_over_peaks_of_the_alpha_table():
 
 def test_the_free_gas_moments_are_those_of_the_kernel():
     inputs = th.freeGasInputs(0.99917, 293.6, 10.0)
-    x, y, _ = th._calcem(inputs, 0.1, th.ThermalInelasticOptions(iinc=1))
+    x, y, _ = th._calcem(inputs, 0.1, th.ThermalInelasticOptions(iinc=1), 64)
     nodes, weights = np.polynomial.legendre.leggauss(400)
     for i in np.abs(x[:, None] - [0.02, 0.08, 0.13]).argmin(0):
         top = np.sqrt(2.0)                                       # mu = 1 - v^2 removes the peak at mu = 1
@@ -391,17 +391,19 @@ def test_the_free_gas_moments_are_those_of_the_kernel():
         beta = (x[i] - 0.1) / inputs.tev
         row = 2 * v * w * np.exp(-(alpha + beta) ** 2 / (4 * alpha)) / np.sqrt(alpha)
         exact = [(row * f).sum() / row.sum() for f in (mu, 1.5 * mu * mu - 0.5, (2.5 * mu * mu - 1.5) * mu)]
-        got = [y[i, 1:1 + th.COSINES].mean(), y[i, -2], y[i, -1]]
+        got = [y[i, 1:65].mean(), y[i, -2], y[i, -1]]
         assert got == pytest.approx(exact, abs=1e-6)
 
 
-def test_a_table_stores_32_cosines_only_where_they_are_enough(monkeypatch):
+def test_a_table_stores_the_fewest_cosines_that_are_enough(monkeypatch):
     def cosines(A):
         form = th.freeGasTables(A, 293.6, ([1e-6, 1.0], [20.0, 20.0]), emax=0.2, options=th.ThermalInelasticOptions(iinc=1))[1]
         return {len(t.xs) for angular in form.energyAngular.function2ds for t in angular.function1ds}
 
     assert cosines(236.006) == {32}
     assert cosines(0.99917) == {64}
-    monkeypatch.setattr(th, "COSINE_TOL", 5e-4)
-    with pytest.raises(ValueError, match="64 equiprobable cosines leave"):
+    monkeypatch.setattr(th, "COSINE_TOL", 9e-4)
+    assert cosines(0.99917) == {128}
+    monkeypatch.setattr(th, "COSINE_TOL", 1e-5)
+    with pytest.raises(ValueError, match="256 equiprobable cosines leave"):
         cosines(0.99917)
