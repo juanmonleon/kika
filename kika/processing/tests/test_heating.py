@@ -1224,6 +1224,15 @@ def test_capdam_takes_the_continuums_own_particle():
                                       H._absorptionDamage(lumped, grid, A, Z, 40.0, Q))
 
 
+def test_only_the_reactions_that_take_an_approximation_of_heatr_are_named():
+    from types import SimpleNamespace as NS
+    E, none = np.array([5e6, 14e6]), NS(Q=NS(value=1e6), products=[])
+    suite = NS(reactions=[NS(ENDF_MT=mt, outputChannel=none) for mt in (103, 107, 600)], sums=[])
+    said = [note for note in H.heatingOf(suite, E, {mt: np.ones(2) for mt in (103, 107, 600)}, awr=55.45, Z=26).notes
+            if "as NJOY HEATR" in note]
+    assert len(said) == 1 and said[0].startswith("damage of MT103, MT107, as NJOY HEATR: one particle")
+
+
 def test_a_mixture_below_its_weights_domain_is_read_at_its_first_energy():
     # O-17 MT16: two laws weighted from 4.39 MeV, read at the grid's 1e-5 eV
     # by the neutron recoil; every weight is zero there and nothing was drawn.

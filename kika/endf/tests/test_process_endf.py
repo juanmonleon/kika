@@ -797,6 +797,7 @@ def test_the_heating_stage_gives_mt301_and_mt444_on_each_mt1_grid(heated_run):
     balance = stage.details["energy_balance"]
     assert balance[2]["way"] == "two-body" and abs(balance[2]["defect_share"]) < 1e-9
     assert all(entry["energy_eV"] <= 2e7 for entry in balance.values() if "energy_eV" in entry)
+    assert not any("as NJOY HEATR" in note for note in stage.details["notes"])  # elastic and capture alone
 
 
 def test_a_fission_without_its_energy_release_gives_the_damage_alone(monkeypatch, tmp_path):

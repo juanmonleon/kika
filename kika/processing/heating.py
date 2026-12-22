@@ -90,12 +90,12 @@ PARTICLE_MASS_RATIO = {particle: mass / 1.00866491595 for particle, mass in (
     ("h", 3.014932247175), ("a", 4.001506179127))}
 FISSION_MTS = (18, 19, 20, 21, 38)
 
-HEATR_APPROXIMATIONS = (
-    "damage of fission: one isotropic emission from the prompt spectrum in the lab, the "
-    "target's Z and A for the recoil, the fragments not followed (NJOY HEATR's tabdam)",
-    "damage of particle emission stated by MF3 alone: capdam's single particle at "
-    "min(Q + AE/(A+1), Coulomb barrier)",
-)
+HEATR_APPROXIMATIONS = {
+    "fission": "one isotropic emission from the prompt spectrum in the lab, the target's Z and A for the recoil, "
+               "the fragments not followed",
+    "absorption": "one particle, isotropic in the centre of mass, with the energy available or the Coulomb barrier's, "
+                  "because only the cross section is stated",
+}
 
 from kika._native import load as _load_native
 # The NumPy reference path stays the definition.
@@ -4200,7 +4200,8 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     #: (mt, sigma, live, damage function, shared key) of every damage term.
     passes: List[tuple] = []
     notes: List[str] = ["heating by kika (energy of the products left behind, on the Monte Carlo tables)",
-                        _thresholdNote(Z, ed, edGiven)] + [f"as NJOY HEATR: {a}" for a in HEATR_APPROXIMATIONS]
+                        _thresholdNote(Z, ed, edGiven)]
+    approximated: Dict[str, List[int]] = {}
     for mt in sorted(auxiliaryFissions):
         notes.append(f"MT{mt}: auxiliary fission Q accepted; MF1/458 retains authority for released energy, as NJOY HEATR")
     if evaluation is not None:
@@ -4332,6 +4333,8 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             if mt > 102:
                 return _absorptionDamage(mt, grid, A, Z, ed, _qAt(Qkin, grid))
             return np.zeros(len(grid))
+        if mt > 102 and heavy is None and not neutrons and _levelParticle(mt) is None:
+            approximated.setdefault("absorption", []).append(mt)
         d = reactionDamage()
         passes.append((mt, s, live, reactionDamage, None))
         damage += np.where(live, s * d, 0.0)
@@ -4373,6 +4376,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             notes.append(f"MT{mt}: fission damage uses the common MT18 prompt spectrum")
         if prompt is None:
             continue
+        approximated.setdefault("fission", []).append(mt)
         s = np.asarray(sigma[mt], dtype=float)
         key = id(prompt[1])
         if key not in fissionDamage:
@@ -4381,6 +4385,8 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         passes.append((mt, s, s > 0, lambda form=prompt[1]: _emissionDamage(form, grid, A, Z, ed), key))
         damage += np.where(s > 0, s * d, 0.0)
         perReaction[mt] = (np.zeros(len(grid)), np.zeros(len(grid)), d)
+    notes += [f"damage of {', '.join(f'MT{mt}' for mt in mts)}, as NJOY HEATR: {HEATR_APPROXIMATIONS[kind]}"
+              for kind, mts in approximated.items()]
     # Photons stated on a sum (MF13 on MT3, MT4, 103-107), or on a reaction without a
     # cross section, whose own is that of the photons. A summed MT18's are fission's
     # (fissionPhotonEnergy).

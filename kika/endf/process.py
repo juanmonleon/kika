@@ -1818,6 +1818,8 @@ def _energyBalance(grid, sigma, result, kerma, upTo=2.0e7):
             worst = int(np.argmax(np.abs(share)))
             entry.update(defect_share=float(share[worst]), energy_eV=float(grid[worst]))
         table[int(mt)] = entry
+    if 5 in result.perReaction:  # its Q describes no single reaction: there is no defect to give
+        table[5] = dict(way="stated" if np.any(result.perReaction[5][0]) else "nothing stated", photonless=False)
     return table
 
 
