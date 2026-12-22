@@ -131,7 +131,7 @@ def _tabulateLaw(law, options: TabulationOptions, incident: Optional[Sequence[fl
 
 
 def tabulateEnergy(form, options: TabulationOptions = TabulationOptions(), *, awr: float = None,
-                   discrete=None, what: str = "P(E'|E)") -> Tuple[object, int]:
+                   discrete=None, cartesian: bool = True, what: str = "P(E'|E)") -> Tuple[object, int]:
     """``P(E'|E)`` → ``(processed form, number of tables clipped)``.
 
     ``discrete`` gives, per incident energy, how many leading points are lines
@@ -154,6 +154,9 @@ def tabulateEnergy(form, options: TabulationOptions = TabulationOptions(), *, aw
     discrete
         Per incident energy, how many leading points of a table are lines. None
         means none.
+    cartesian
+        An INT=2 between incident energies interpolates at a fixed outgoing energy;
+        False reads it by unit base.
     what
         Name of the law, used in error messages.
 
@@ -177,7 +180,7 @@ def tabulateEnergy(form, options: TabulationOptions = TabulationOptions(), *, aw
     clipped = [0]
     if isinstance(form, (m.XYs2d, m.Regions2d)):
         tables = mapFunction2d(form, lambda f, k: _tableAt(f, k, options, discrete, clipped))
-        return forUnitBase(tables, options, cartesian=False, what=what), clipped[0]
+        return forUnitBase(tables, options, cartesian=cartesian, what=what), clipped[0]
     if isinstance(form, (m.SimpleMaxwellianFission, m.Evaporation, m.Watt)):
         return form, 0
     if isinstance(form, (m.GeneralEvaporation, m.MadlandNix)):

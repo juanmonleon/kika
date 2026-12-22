@@ -151,10 +151,10 @@ def _commonRange(tables: list) -> list:
         below, above = x[0] > lo, x[-1] < hi
         zero = np.zeros
         if below:
-            step = not flat and p[0] != 0
+            step = int(not flat and p[0] != 0)
             x, p, c = (np.r_[lo, x[:1][:step], x], np.r_[zero(1 + step), p], np.r_[c[:1], c[:1][:step], c])
         if above:
-            step = not flat and p[-1] != 0
+            step = int(not flat and p[-1] != 0)
             if flat:
                 p = np.r_[p[:-1], 0.0]
             x, p, c = (np.r_[x, x[-1:][:step], hi], np.r_[p, zero(1 + step)], np.r_[c, c[-1:][:step], c[-1]])

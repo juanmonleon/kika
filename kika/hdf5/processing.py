@@ -1100,6 +1100,8 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
         _products(proxy, target.outputChannel, mt, awr, zaTarget, tabOptions, report, flags=photonFlags,
                   particles=particles)
 
+    _sayIncidentLaws(work, particles, photonFlags, report)
+
     # --- gas production -----------------------------------------------------
     gas = _gas(yields, heated, grids)
     # Kept beside the report, as numbers: the processing report of
@@ -1881,6 +1883,35 @@ def _tabulatedProduct(product, reaction, mt, awr, zaTarget, options, report, del
     if product.pid == "photon":
         new.provenance.attributes["MFTYPE"] = _photonFile(reaction, record, product, flags)
     return new
+
+
+def _sayIncidentLaws(suite, particles, flags, report):
+    """How many products are not read between incident energies by the law their evaluation states."""
+    from kika.processing.tabulation.incident import incidentLaws
+
+    m = _m()
+    corresponding, photons, others = 0, 0, 0
+    for reaction in [*suite.reactions, *suite.fissionComponents, *suite.sums, *suite.orphanProducts]:
+        fromMF6 = _fromMF6(reaction, flags)
+        for product in reaction.outputChannel.products if reaction.outputChannel is not None else ():
+            form = _evaluated(product.distribution) if product.pid in particles else None
+            table = form.energy if isinstance(form, m.Uncorrelated) else form.f if isinstance(form, m.KalbachMann) \
+                else form.xys3d if isinstance(form, m.EnergyAngular) else None
+            if not isinstance(table, (m.XYs2d, m.Regions2d, m.XYs3d)):
+                continue
+            laws = incidentLaws(table)
+            corresponding += 12 in laws
+            if 2 in laws and (not isinstance(form, m.Uncorrelated) or _mf6Record(reaction, product) is not None
+                              or fromMF6 is not None and fromMF6(product.label)):
+                photons += product.pid == "photon"
+                others += product.pid != "photon"
+    if corresponding:
+        report.approximated(f"{corresponding} product(s) interpolated between incident energies by corresponding "
+                            f"points (INT=12): a transport code reads their tables by unit base")
+    if photons or others:
+        report.approximated(f"{photons + others} product(s) of MF6 LAW=1 with INT=2 between incident energies, which "
+                            f"ENDF-6 does not admit there: read at a fixed outgoing energy for {photons} photon(s) "
+                            f"and by unit base for the other {others}")
 
 
 def _fromMF6(reaction, flags):

@@ -31,7 +31,7 @@ from .angular import tabulateAngular
 from .correlated import (tabulateAngularEnergy, tabulateEnergyAngular, tabulateKalbachMann,
                          tabulatePhotonKalbachMann)
 from .energy import tabulateEnergy
-from .incident import checkedLaws, incidentLaws
+from .incident import checkedLaws
 from .tables import TabulationOptions
 from .two_body import captureResidual, captureResidualError, lessRecoil, mirrored
 
@@ -179,20 +179,13 @@ def _sayNegative(context, negative, what="angular distribution"):
                       f"(up to {part:.1e}, at {energy:.4g} eV); its positive part is written, normalised")
 
 
-def _sayCorrespondingPoints(context, laws):
-    if 12 in laws:
-        _say(context, f"MT{context.mt} {context.pid}: the evaluation interpolates between incident energies by "
-                      f"corresponding points (INT=12); a transport code reads its tables by unit base")
-
-
 def _uncorrelated(angular, energy, frame, context):
     m = _m()
-    if isinstance(energy, (m.XYs2d, m.Regions2d)):
-        _sayCorrespondingPoints(context, incidentLaws(energy))
     tabAngular, negative = tabulateAngular(angular, context.options)
     _sayNegative(context, negative)
     tabEnergy, clippedE = tabulateEnergy(energy, context.options, awr=context.awr,
-                                         discrete=context.discrete, what=f"MT{context.mt} {context.pid}")
+                                         discrete=context.discrete, cartesian=context.pid in ("n", "photon"),
+                                         what=f"MT{context.mt} {context.pid}")
     if context.bindingEnergy and isinstance(energy, m.PrimaryGamma):
         tabEnergy.energy = lessRecoil(energy.value, context.awr)
     if clippedE:
@@ -293,8 +286,8 @@ def tabulateDistribution(form, context: TabulationContext):
             return m.DistributionMixture(weighted=terms, label=MONTE_CARLO_LABEL)
         return _uncorrelated(form.angular, energy, form.productFrame, context)
     if isinstance(form, (m.KalbachMann, m.EnergyAngular, m.AngularEnergy)):
-        _sayCorrespondingPoints(context, checkedLaws(form.f if isinstance(form, m.KalbachMann) else form.xys3d,
-                                                     (2, 12, 22), f"MT{context.mt} {context.pid}"))
+        checkedLaws(form.f if isinstance(form, m.KalbachMann) else form.xys3d, (2, 12, 22),
+                    f"MT{context.mt} {context.pid}")
         if isinstance(form, m.KalbachMann):
             tabulate = tabulatePhotonKalbachMann if context.projectile == "photon" else tabulateKalbachMann
             tabulated, negative = tabulate(form, options, zaEmitted=context.zaEmitted, zaTarget=context.zaTarget,

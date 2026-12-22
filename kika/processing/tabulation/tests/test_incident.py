@@ -8,6 +8,7 @@ from kika.nuclear_data import model as m
 from kika.processing.tabulation import TabulationContext, TabulationOptions, tabulateAngular, tabulateDistribution
 
 FLAT, LINLIN, LINLOG = m.Interpolation.flat, m.Interpolation.linlin, m.Interpolation.linlog
+UNIT = m.InterpolationQualifier.unitBase
 
 
 def _spectra(tables, law, qualifier=None, inner=LINLIN):
@@ -34,9 +35,9 @@ def _read(form, E, x):
     return sum(w * _cumulative(t, t.xs[0] + (x - lo) * (t.xs[-1] - t.xs[0]) / (hi - lo)) for t, w in ((a, 1 - r), (b, r)))
 
 
-def _tabulated(energy, pid="photon", report=None):
+def _tabulated(energy, pid="photon"):
     form = m.Uncorrelated(angular=m.Isotropic2d(), energy=energy, productFrame=m.Frame.lab)
-    return tabulateDistribution(form, TabulationContext(awr=55.0, zaTarget=26056, mt=91, pid=pid, report=report)).energy
+    return tabulateDistribution(form, TabulationContext(awr=55.0, zaTarget=26056, mt=91, pid=pid)).energy
 
 
 def test_a_constant_law_repeats_the_table_just_below_the_next_energy():
@@ -62,11 +63,25 @@ def test_a_law_in_the_logarithm_of_the_energy_is_kept_between_the_energies(span)
     assert len(tables.function1ds) < 60
 
 
-def test_corresponding_points_are_reported_and_a_law_without_tables_is_refused():
+@pytest.mark.parametrize("inner", [FLAT, LINLIN])
+def test_a_fixed_outgoing_energy_is_what_a_reader_by_unit_base_finds(inner):
+    first, second = (1e6, [1e5, 5e5, 1e6], [1, 3, 1]), (3e6, [0, 2e6, 6e6], [2, 1, 1])
+    form = _tabulated(_spectra([first, second], LINLIN, inner=inner))
+    alone = [_tabulated(_spectra([t, (t[0] + 1, *t[1:])], LINLIN, UNIT, inner)).function1ds[0] for t in (first, second)]
+    x = np.linspace(0, 6e6, 601)
+    for r in (0.0, 0.3, 0.9):
+        stated = (1 - r) * np.where(x > 1e6, 1.0, _cumulative(alone[0], np.minimum(x, 1e6))) + r * _cumulative(alone[1], x)
+        np.testing.assert_allclose(_read(form, 1e6 + r * 2e6, x), stated, atol=1e-12)
+
+
+def test_a_charged_particle_keeps_its_range():
+    tables = [(1e6, [0, 1e6], [1, 1]), (3e6, [0, 6e6], [1, 1])]
+    form = _tabulated(_spectra(tables, LINLIN), pid="H1")
+    assert [t.xs[-1] for t in form.function1ds] == [1e6, 6e6]
+
+
+def test_a_law_without_tables_is_refused():
     tables = [(1e6, [0, 1e6], [1, 1]), (2e6, [0, 4e6], [1, 0])]
-    report = m.ConversionReport()
     points = m.InterpolationQualifier.correspondingPoints
-    _tabulated(_spectra(tables, LINLIN, points), report=report)
-    assert ["INT=12" in line for line in report.approximations] == [True]
     with pytest.raises(ValueError, match="INT=14"):
         _tabulated(_spectra(tables, m.Interpolation.loglin, points))

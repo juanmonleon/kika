@@ -181,6 +181,9 @@ table to the range at $E$, whose ends are interpolated with the same $r$ (MCNP 6
 INT=22, and those tables are written as they are. The other laws are turned into tables
 that this reading reproduces:
 
+- **Linear at a fixed $E'$** (Cartesian, INT=2): the tables of a region get one common range
+  of $E'$, with zero density where a table had none. Unit base between two tables with
+  the same ends is Cartesian interpolation.
 - **Constant** (INT=1): each table is written again just below the next incident energy, at
   the largest floating-point number under it (the twelve-digit number under it in ACE).
 - **Linear in $\ln E$** (INT=3): tables are added between $E_i$ and $E_{i+1}$, equally spaced
@@ -196,6 +199,10 @@ that this reading reproduces:
   The bracket is the largest distance between $\ln E$ and its chord in one part, and $D$ bounds
   the distance between the two cumulatives. $n$ is the smallest number that brings the
   product to $r_\text{tol}/2 = 5\times10^{-4}$.
+
+INT=2 is Cartesian in MF 5, in MF 15 and for the photons of MF 6. ENDF-6 does not admit it for
+MF 6 LAW=1, where some evaluations write it all the same. There kika reads the particles and
+the residuals by unit base, and the report counts them.
 
 A distribution in several regions of incident energy, each with its law, becomes one list of
 tables. Where two regions end in different tables at their common energy, the one below is
@@ -427,6 +434,14 @@ table is renormalised in both cases. With `negative="raise"` the table is refuse
   not use the INT the file gives, and OpenMC follows it only for a constant law in one region.
   NJOY 2016.78, FUDGE 6.14.0, FRENDY 20241030 and OpenMC's converter write the evaluation's
   tables and add no incident energy.
+- **INT=2 in MF 6 depends on the product.** The format gives no meaning to it there, so the
+  physics decides. The largest $E'$ of a particle grows with the incident energy, and the Cartesian
+  mixture puts probability above it: more than $10^{-3}$ in 21.5 % of the intervals of neutrons and
+  39.4 % of those of protons to alpha particles in ENDF/B-VIII.1, against 0.3 % and at most 0.6 % by
+  unit base (kinematic limit at the middle of each interval, 2026-12-22). For photons,
+  whose spectrum has features at fixed energies, a table left out is better predicted from its
+  neighbours by the Cartesian mixture (median distance between cumulatives $1.21\times10^{-2}$, against
+  $2.39\times10^{-2}$).
 - **Lines with a lin-lin continuum become a histogram.** OpenMC 0.16 interpolates the
   discrete entries of such a table on its lin-lin branch; a histogram continuum avoids
   that, and the two-piece projection keeps the mass and the first two moments of every
@@ -482,7 +497,7 @@ table is renormalised in both cases. With `negative="raise"` the table is refuse
   MT 103-107 with a Q value, nor a photon with a Q value. The OpenMC writer then leaves the product out
   and says so in the report.
 - Corresponding points (INT=12) between incident energies are not kept: the tables are the
-  evaluation's, and the transport code reads them by unit base. The report names the products
+  evaluation's, and the transport code reads them by unit base. The report counts the products
   (F-19 and Si-28, Si-29 and Si-30 in ENDF/B-VIII.1 and JEFF-4.0).
 
 ## Validation
@@ -564,7 +579,7 @@ the slope at the node:
 (intervals, not energies, in the Kalbach-Mann rows).
 
 In `test_incident.py`, tables read as a transport code reads them, against the stated law between
-incident energies: a constant law, and a logarithmic one over ratios of 1.5, $10^3$ and
+incident energies: the Cartesian law on histograms and lin-lin tables to $10^{-12}$, a constant law, and a logarithmic one over ratios of 1.5, $10^3$ and
 $10^9$ of the incident energy, within $5\times10^{-4}$.
 
 On evaluations, the same reading at three energies inside every interval, against a reader
@@ -576,6 +591,8 @@ the tables as stated and with those written:
 | INT=3, elastic | Xe-130, ENDF/B-VIII.1 | 34 | $8.8\times10^{-3}$ | $4.2\times10^{-4}$ |
 | INT=3, elastic | Lu-175, ENDF/B-VIII.1 | 30 | $1.1\times10^{-2}$ | $4.7\times10^{-4}$ |
 | INT=3, elastic | Lu-176, ENDF/B-VIII.1 | 30 | $1.1\times10^{-2}$ | $4.2\times10^{-4}$ |
+| INT=2, photons | N-14, ENDF/B-VIII.1 | 31 | 0.80 | $7\times10^{-16}$ |
+| INT=2, capture photons | Xe-130, ENDF/B-VIII.1 | 36 | $1.5\times10^{-2}$ | $7\times10^{-16}$ |
 | INT=1, neutrons | N-15, JEFF-4.0 | 37 | 0.93 | $6\times10^{-16}$ |
 | INT=1, photons | C-12, JENDL-5 | 21 | 0.37 | $6\times10^{-16}$ |
 
