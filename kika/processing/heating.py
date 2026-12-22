@@ -4034,6 +4034,8 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     from kika.nuclear_data import model as m
     from kika.endf.model_adapter.derive.reactions import reactionBreakups
 
+    from .heating_cosines import CosineCheck
+    from .heating_grid import HEATING_TOLERANCE
     from .heating_ledger import labEnergy, ledgerOf, momentsOf, residualMassNumber
     boost = Boost(grid, A)
     defect: Dict[int, np.ndarray] = {}
@@ -4052,6 +4054,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     excitable: Dict[int, bool] = {}
     broken: Dict[int, int] = {}
     breakupQs: Dict[int, tuple] = {}
+    cosines, gasHeat = CosineCheck(grid, _KEPT.get()), 0.0
     breakups = reactionBreakups(evaluation) if evaluation is not None else {}
     #: (mt, sigma, live, damage function, shared key) of every damage term.
     passes: List[tuple] = []
@@ -4143,6 +4146,12 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             left = residualMassNumber(mt, lr, zaTarget or 1000 * Z + round(A * 1.00866))
             excitable[mt] = left is None or left > 5  # no lighter nucleus has a bound excited state
             carried = ledger.deposit + (Qbal - QM)
+            source = evaluation.findReactionByENDF_MT(mt) if evaluation is not None else None
+            if ledger.way == "two-body" and neutrons and source is not None:
+                stated = next((p.distribution.forms.get("eval") for p in source.outputChannel.products
+                               if p.pid == "n" and p.distribution is not None), None)
+                cosines.add(mt, np.asarray(s), boost.partner(Q, NEUTRON_REST_ENERGY)[1],
+                            getattr(stated, "angular", None), getattr(neutrons[0][1], "angular", None))
             if ledger.free is not None:
                 free[mt] = np.where(gammas > 0, 0.0, ledger.free)
                 if lr:
@@ -4150,10 +4159,12 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             if ledger.way == "balance":
                 reasons.setdefault(ledger.why, []).append(mt)
             if mt == 2 and gas is not None and neutrons:
+                atRest = carried
                 carried = _elasticHeat(grid, carried, neutrons[0][1], A, *gas)
                 notes.append(f"MT2: heat on a free gas at {gas[1]:g} K with the 0 K cross section"
                              + (f", at rest above {gas[2]:g} eV" if gas[2] is not None and np.isfinite(gas[2]) else "")
                              + "; negative where the gas gives energy to the neutron")
+                gasHeat = s * (carried - atRest)
         live = s > 0
         heats[mt] = carried
         # damage: MT444 now, and again under each displacement model below
@@ -4297,6 +4308,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         perReaction[mt] = (carried, everything, damages[mt])
     notes += _ledgerNotes(ways, reasons, photonless, {mt: np.asarray(sigma[mt]) for mt in ways}, grid)
     notes += _breakupNotes(breakupQs) + _negativeHeat(heats, sigma, grid)
+    notes += cosines.notes(kerma - gasHeat + (0.0 if fissionKerma is None else fissionKerma), HEATING_TOLERANCE)
     if fissionKerma is not None:
         ways[18] = "release"
         notes.append("fission: MT301 has the kinetic energy of the fragments (EFR of MF1/458) and MT901 adds the prompt "
