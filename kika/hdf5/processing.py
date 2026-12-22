@@ -1927,6 +1927,23 @@ def _gas(leaves, heated, grids, zaTarget, report):
     return out
 
 
+def gasDifference(stated, summed):
+    """``(b, eV, b)``: the largest difference of a stated gas production from the sum over the reactions,
+    where it is, and the stated peak. ``stated`` is ``(E, sigma)``; ``summed`` the same or ``None`` (no gas)."""
+    x, y = (np.asarray(v, dtype=float) for v in stated)
+    if summed is not None:
+        xs, ys = (np.asarray(v, dtype=float) for v in summed)
+        on = np.interp(x, xs, ys, left=0.0, right=0.0)
+        steps = np.concatenate([x[1:][np.diff(x) == 0], xs[1:][np.diff(xs) == 0]])
+    else:
+        on, steps = np.zeros_like(y), np.zeros(0)
+    # Not at a step (an energy given twice): there the two sides of the
+    # jump, Li-7's MT104 threshold at 9.98 MeV, are not the same point.
+    diff = np.where(np.isin(x, steps), 0.0, np.abs(on - y))
+    k = int(np.argmax(diff))
+    return float(diff[k]), float(x[k]), float(y.max())
+
+
 def _replacedGas(stated, summed, report):
     """How far the evaluation's own MT203-207 is from the sum over its reactions that replaces it.
 
@@ -1942,19 +1959,8 @@ def _replacedGas(stated, summed, report):
     """
     rows = []
     for mt, reaction in sorted(stated.items()):
-        x, y = (np.asarray(v, dtype=float) for v in _flatten(reaction.crossSection[RECON_LABEL]))
-        peak = float(y.max()) if y.size else 0.0
-        if mt in summed:
-            xs, ys = (np.asarray(v, dtype=float) for v in _flatten(summed[mt][next(iter(summed[mt]))]))
-            on = np.interp(x, xs, ys, left=0.0, right=0.0)
-            steps = np.concatenate([x[1:][np.diff(x) == 0], xs[1:][np.diff(xs) == 0]])
-        else:
-            on, steps = np.zeros_like(y), np.zeros(0)
-        # Not at a step (an energy given twice): there the two sides of the
-        # jump, Li-7's MT104 threshold at 9.98 MeV, are not the same point.
-        diff = np.where(np.isin(x, steps), 0.0, np.abs(on - y))
-        worst = float(np.max(diff)) if y.size else 0.0
-        at = float(x[int(np.argmax(diff))]) if y.size else 0.0
+        worst, at, peak = gasDifference(_flatten(reaction.crossSection[RECON_LABEL]),
+                                        _flatten(summed[mt][next(iter(summed[mt]))]) if mt in summed else None)
         fraction = worst / peak if peak > 0 else 0.0
         report.warn(f"MT{mt}: the gas production the evaluation states is replaced by the sum over "
                     f"its reactions, as GASPR replaces it; they differ by at most {worst:.2g} b at "

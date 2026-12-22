@@ -80,6 +80,29 @@ def test_a_level_sum_the_tape_leaves_out_is_added(run, table):
         np.testing.assert_allclose(r.cross_section, want, rtol=1e-11, atol=1e-30)
 
 
+def test_a_stated_gas_production_is_replaced_by_the_sum_and_the_difference_is_said(run, monkeypatch):
+    from kika.ace.model_adapter import dosimetry
+
+    x = np.array([1.0e6, 1.0e7, 2.0e7])
+    monkeypatch.setattr(dosimetry, "_gas", lambda suite, tables: {207: (x, np.array([0.0, 0.1, 0.2]))})
+    xs = {**run.cross_sections(293.6), 207: (x, np.array([0.0, 0.1, 0.27]))}
+    reactions, notes = dosimetry.dosimetryReactions(run._full_suite(), xs, [])
+    got = [r for r in reactions if r.mt == 207]
+    assert len(got) == 1
+    np.testing.assert_array_equal(got[0].cross_section, [0.0, 0.1, 0.2])
+    assert any(n.startswith("MT207: the gas production the evaluation states") and "0.07 b at 2e+07 eV" in n for n in notes)
+
+
+def test_a_cross_section_zero_everywhere_is_left_out_and_named(run):
+    from kika.ace.model_adapter.dosimetry import dosimetryReactions
+
+    xs = {mt: t for mt, t in run.cross_sections(293.6).items()}
+    xs[102] = (xs[102][0], np.zeros_like(xs[102][1]))
+    reactions, notes = dosimetryReactions(run._full_suite(), xs, [])
+    assert 102 not in [r.mt for r in reactions]
+    assert any("zero everywhere" in n and "102" in n for n in notes)
+
+
 def test_an_unprocessed_temperature_is_refused(run, tmp_path):
     with pytest.raises(ProcessingOutputError) as error:
         run.write_dosimetry_ace(tmp_path, temperatures=600.0)
@@ -112,7 +135,7 @@ def test_a_pointwise_tape_is_written_as_stated(tmp_path):
             sigma = next(iter(host.forms.values()))
             want = np.asarray(mult.evaluate(mid, outOfRange="zero")) * np.asarray(sigma.evaluate(mid, outOfRange="zero"))
             got = 0.5 * (r.cross_section[:-1] + r.cross_section[1:])
-            wide = r.energies[1:] > r.energies[:-1]                  # a step has no inside
+            wide = r.energies[1:] > r.energies[:-1] * (1.0 + 1e-10)  # a step has no inside
             assert np.all((np.abs(got - want) <= 1e-3 * np.abs(want) + 1e-30)[wide])
         else:
             mf10 += 1

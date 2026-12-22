@@ -53,6 +53,42 @@ def test_production_numbers_follow_acer():
     assert is_dosimetry_extension(".80y") and not is_dosimetry_extension(".80c")
 
 
+def test_an_energy_given_twice_is_written_one_unit_lower_the_first_time():
+    from kika.ace.model_adapter.dosimetry import _separated
+
+    e = np.array([1.0e-5, 1.0, 1.0, 1.0, 2.0e7, 2.0e7 * (1 + 1e-15), 2.1e7])
+    row, moved = _separated(DosimetryReaction(16, e, np.array([1.0, 2.0, 8.0, 3.0, 4.0, 5.0, 6.0]),
+                                              breakpoints=[4, 7], interpolation=[5, 2]))
+    assert moved == 2
+    assert [f"{v / 1e6:.11E}" for v in row.energies] == [
+        "1.00000000000E-11", "9.99999999999E-07", "1.00000000000E-06", "1.99999999999E+01", "2.00000000000E+01",
+        "2.10000000000E+01"]
+    np.testing.assert_array_equal(row.cross_section, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    assert (row.breakpoints, row.interpolation) == ([2, 6], [5, 2])
+
+
+def test_two_energies_that_round_to_one_power_of_ten_are_one_energy():
+    from kika.ace.model_adapter.dosimetry import _separated
+
+    row, moved = _separated(DosimetryReaction(16, np.array([5.0, np.nextafter(10.0, 0.0), 10.0, 12.0]), np.arange(1.0, 5.0)))
+    assert moved == 1 and len({f"{v / 1e6:.11E}" for v in row.energies}) == 4
+    np.testing.assert_array_equal(row.cross_section, [1.0, 2.0, 3.0, 4.0])
+
+
+def test_a_first_value_whose_place_is_taken_is_left_out():
+    from kika.ace.model_adapter.dosimetry import _separated
+
+    row, moved = _separated(DosimetryReaction(16, np.array([1.0, 1.99999999999, 2.0, 2.0, 3.0]), np.arange(1.0, 6.0)))
+    assert moved == 1
+    np.testing.assert_array_equal(row.cross_section, [1.0, 2.0, 4.0, 5.0])
+
+
+def test_a_level_above_98_has_its_number():
+    assert production_mt(103, 99, 1001) == 109103 and split_production_mt(109103) == (103, 99)
+    assert production_mt(5, 120, 73182) == 170073182 and split_production_mt(170073182) == (5, 120)
+    assert production_za(170073182) == 73182
+
+
 def test_layout_is_dosout():
     t = _table()
     nxs, jxs, xss = t.header.nxs_array, t.header.jxs_array, t.xss_data

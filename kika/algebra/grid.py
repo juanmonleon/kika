@@ -221,7 +221,8 @@ def one_sided_limits(x, y, laws):
     """A table whose every abscissa appears at most twice: the first and the last of its copies.
 
     Those are the limits from the left and from the right. A value between them belongs to no
-    interval, so the function is the same everywhere else.
+    interval, so the function is the same everywhere else. The first abscissa keeps its last
+    value and the last abscissa its first, since the table has nothing on the other side.
 
     Parameters
     ----------
@@ -232,7 +233,7 @@ def one_sided_limits(x, y, laws):
     Returns
     -------
     tuple of numpy.ndarray
-        ``(x, y, laws)`` without the inner copies.
+        ``(x, y, laws)`` without the copies that belong to no interval.
 
     Raises
     ------
@@ -241,7 +242,10 @@ def one_sided_limits(x, y, laws):
     """
     x, y, laws = validate(x, y, laws)
     same = np.diff(x) == 0
-    keep = np.flatnonzero(~(np.r_[False, same] & np.r_[same, False]))
+    if same.all():
+        return x, y, laws
+    keep = np.flatnonzero(~(np.r_[False, same] & np.r_[same, False]) & ~((x == x[0]) & np.r_[same, False])
+                          & ~((x == x[-1]) & np.r_[False, same]))
     return x[keep], y[keep], laws[keep[1:] - 1]
 
 

@@ -19,6 +19,10 @@
 
 - Dosimetry tables: the cross sections of isomers and other radionuclides (MF9, MF10) are now
   Doppler-broadened. MF10 was written at 0 K, and MF9 was multiplied after broadening.
+- Dosimetry tables: gas production (MT203-207) is always the sum over the reactions, as in the other
+  tables. The writer kept the evaluation's own when it stated one.
+- Dosimetry tables: an energy where a cross section steps is written as two energies that differ in
+  the twelfth digit. It was written twice.
 
 ### Added
 
@@ -37,6 +41,7 @@
 
 - `write_dosimetry_ace` no longer fails on evaluations whose File 8 takes a yield from File 6
   (LMF=6), which is most of JEFF-4.0 and JENDL-5. Those radionuclides are now in the table.
+- Dosimetry tables take a radionuclide in a level above the 98th. The writer refused the whole table.
 - The Python 3.13 and 3.14 wheels no longer carry compiled files for older Python versions.
 - The processing report no longer blames an evaluation for a mismatch between a total and its parts
   next to a threshold when the mismatch came from kika's own check.

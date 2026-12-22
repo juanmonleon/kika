@@ -55,7 +55,8 @@ def production_mt(mt: int, lfs: int, za: Optional[int] = None) -> int:
     mt : int
         The ENDF reaction number.
     lfs : int
-        The final-state (isomer) index of the product, 0 to 98.
+        The final state of the product, 0 or more: the ground state is 0 and an excited
+        state has the number of its level.
     za : int, optional
         1000·Z + A of the product, between 1 and 999999. Used for MT 5 only, where it
         names the product; ignored for any other ``mt``.
@@ -68,11 +69,11 @@ def production_mt(mt: int, lfs: int, za: Optional[int] = None) -> int:
     Raises
     ------
     ValueError
-        If ``lfs`` is outside 0-98, or ``mt`` is 5 and ``za`` is ``None`` or outside
+        If ``lfs`` is negative, or ``mt`` is 5 and ``za`` is ``None`` or outside
         1-999999.
     """
-    if not 0 <= int(lfs) <= 98:
-        raise ValueError(f"LFS = {lfs} is not a final state (0-98)")
+    if int(lfs) < 0:
+        raise ValueError(f"LFS = {lfs} is not a final state")
     if int(mt) == MANY_PRODUCTS_MT:
         if za is None or not 0 < int(za) < 1000000:
             raise ValueError(f"a production of MT 5 is numbered by its product; ZA = {za} is not one")

@@ -38,7 +38,8 @@ N = \begin{cases}
 \end{cases}
 $$ (eq-dosimetry-tables-number)
 
-MT 4 to the first isomer is 11004, as ACER and FRENDY number it too. MT 5 is the one
+LFS counts the levels of the residual nucleus from the ground state, 0, and has no upper
+limit here. MT 4 to the first excited state is 11004, as ACER and FRENDY number it too. MT 5 is the one
 reaction with many products, so its products are told apart by what they are: Mg(n,x)Na-24
 is 50011024.
 
@@ -121,12 +122,17 @@ The table is assembled from the processed suite at one temperature.
    one product shares (two products of one MT other than 5 and one LFS, which no
    evaluation known states) is not written, and each such product is named in the omitted
    list.
-6. **Encoding.** The reactions are laid out in the order above. Counts, locators,
+6. **Zeros and steps.** A cross section that is zero everywhere is not written. An energy
+   given more than once, in the twelve digits the file has, keeps its first and its last
+   value, and the first moves to the twelve-digit number below. If a node already holds that
+   number, the first value is left out. The omitted list names the cross sections of both
+   kinds and counts the energies moved.
+7. **Encoding.** The reactions are laid out in the order above. Counts, locators,
    reaction numbers and interpolation tables are integer words (I20), energies (in MeV)
    and cross sections are reals (E20.11). The header follows {doc}`../formats/ace`: ZAID
    $1000Z + A$ (an isomer $+\,300 + 100m$), the suffix of the temperature with the letter
    `y` (`.02y` at 293.6 K, `.01y` at 0 K), the temperature as $kT$ in MeV.
-7. **Writing.** The table is written through a temporary file, read back in strict mode
+8. **Writing.** The table is written through a temporary file, read back in strict mode
    and compared word for word before it replaces an existing one. Its line is added to the
    `xsdir` of the directory.
 
@@ -137,6 +143,13 @@ The table is assembled from the processed suite at one temperature.
 - **Level sums are written when the evaluation does not state them.** RECONR adds them to
   the PENDF that ACER copies, so NJOY's table has them. A table without MT 103 for Fe-56
   would leave out the dosimetry reaction itself.
+- **Gas production is computed, not copied.** Some evaluations state MT 203-207, and what
+  they state can differ from the sum over their own reactions. The table has the sum, as the
+  continuous-energy and HDF5 tables do, and the omitted list gives the largest difference.
+  A pointwise evaluation is written as stated: the reactions IRDFF-II gives do not add up to
+  its gas production.
+- **Every energy is written once.** How a reader treats a repeated energy in this table is
+  not documented. A step one unit wide in the twelfth digit reads the same in all of them.
 - **MF 9 productions are written.** ACER reads only MF 10. An MF 9 production is the
   same physical quantity under another ENDF spelling (a yield instead of a cross section),
   and Al-27 of ENDF/B-VIII.1 states its activation products that way.

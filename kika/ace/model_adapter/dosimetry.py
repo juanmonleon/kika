@@ -44,6 +44,56 @@ from kika.ace.classes.dosimetry import DosimetryReaction, production_mt
 PRODUCT_RTOL = 1.0e-3
 
 
+def _separated(reaction: DosimetryReaction) -> Tuple[DosimetryReaction, int]:
+    """The table with every energy distinct in the file's twelve digits, and how many were not.
+
+    Of an energy given more than once, the first and the last value stay, and the first moves to the
+    twelve-digit number below. Where a node already holds that number, the first value is left out.
+    """
+    from kika.algebra import LINLIN, interval_laws, pairs_from_laws
+
+    x, y = np.asarray(reaction.energies, dtype=float), np.asarray(reaction.cross_section, dtype=float)
+    power = np.floor(np.log10(x)) - 11
+    digits = np.rint(x / 10.0 ** power)
+    power, digits = np.where(digits >= 1e12, power + 1, power), np.where(digits >= 1e12, 1e11, digits)
+    same = (np.diff(digits) == 0) & (np.diff(power) == 0)
+    if not same.any():
+        return reaction, 0
+    first, last = np.r_[same, False] & ~np.r_[False, same], np.r_[False, same] & ~np.r_[same, False]
+    laws = interval_laws(len(x), list(zip(reaction.breakpoints, reaction.interpolation)) or [(len(x), LINLIN)]).copy()
+    lowered = np.where(digits == 1e11, (1e12 - 1.0) * 10.0 ** (power - 1), (digits - 1.0) * 10.0 ** power)
+    taken = first & np.r_[False, lowered[1:] <= (digits * 10.0 ** power)[:-1] * (1.0 + 1e-13)]
+    x = np.where(first, lowered, x)
+    keep = np.flatnonzero(~(np.r_[False, same] & np.r_[same, False]) & ~taken)
+    laws = np.where(last[keep[1:]], LINLIN, laws[keep[1:] - 1])
+    pairs = [] if np.all(laws == LINLIN) else pairs_from_laws(laws)
+    return DosimetryReaction(reaction.mt, x[keep], y[keep], breakpoints=[int(n) for n, _ in pairs],
+                             interpolation=[int(i) for _, i in pairs]), int(first.sum())
+
+
+def _finished(reactions, notes) -> List[DosimetryReaction]:
+    """The rows as they are written: without those that are zero everywhere, each energy once."""
+    zero = [r.mt for r in reactions if not _nonzero(r.cross_section)]
+    if zero:
+        notes.append(f"{len(zero)} cross sections are zero everywhere and are not written: {_numbers(zero)}")
+    rows, steps = [], {}
+    for reaction in reactions:
+        if _nonzero(reaction.cross_section):
+            reaction, n = _separated(reaction)
+            rows.append(reaction)
+            if n:
+                steps[reaction.mt] = n
+    if steps:
+        notes.append(f"{sum(steps.values())} energies are given twice (steps) in {len(steps)} cross sections; the first "
+                     f"of the two is written one unit lower in the twelfth digit: {_numbers(steps)}")
+    return rows
+
+
+def _numbers(mts, most=12) -> str:
+    mts = [str(mt) for mt in mts]
+    return ", ".join(mts[:most]) + (f" and {len(mts) - most} more" if len(mts) > most else "")
+
+
 def _nonzero(y) -> bool:
     return bool(np.any(np.asarray(y) != 0.0))
 
@@ -117,6 +167,7 @@ def _productions(suite, tables, omitted) -> List[DosimetryReaction]:
     from kika.nuclear_data.model.pops import zaFromPid
 
     found: List[Tuple[int, str, DosimetryReaction]] = []
+    zero: List[str] = []
     for production, table in zip(suite.productions, tables):
         if production.ENDF_MT is None or isinstance(table, str):
             omitted.append(f"{production.label}: {table if isinstance(table, str) else 'no MT'}")
@@ -128,6 +179,10 @@ def _productions(suite, tables, omitted) -> List[DosimetryReaction]:
         reaction = table(production_mt(production.ENDF_MT, lfs, za))
         if _nonzero(reaction.cross_section):
             found.append((reaction.mt, production.label, reaction))
+        else:
+            zero.append(production.label)
+    if zero:
+        omitted.append(f"{len(zero)} productions are zero everywhere and are not written: {_numbers(zero)}")
     counts: Dict[int, int] = {}
     for number, _, _ in found:
         counts[number] = counts.get(number, 0) + 1
@@ -195,32 +250,38 @@ def dosimetryReactions(suite, crossSections, productions, heating: Optional[dict
         ``(reactions, omitted)``. ``reactions`` is a list of
         :class:`~kika.ace.classes.dosimetry.DosimetryReaction`: first those
         of MF 3 (with the level sums the tape lacks), MT 301 and 444 and the gas
-        production MT 203-207, in ascending MT (a gas MT the cross sections already
-        state is left as stated), then the production cross sections in the order of
-        ``suite.productions``. A cross section zero everywhere is dropped.
-        ``omitted`` is a list of messages, one per production not written: the
+        production MT 203-207, in ascending MT, then the production cross sections in
+        the order of ``suite.productions``. Each energy appears once in the twelve
+        digits of the file.
+        ``omitted`` is a list of messages: each production not written and why (the
         reason *productions* gives, no ``ENDF_MT``, or a number shared by several
-        products of one MT and LFS.
+        products of one MT and LFS), each stated MT 203-207 the computed one
+        replaces and how far apart they are, the cross sections that are zero
+        everywhere, which are not written, and the energies moved at a step.
     """
+    from kika.hdf5.processing import GAS_MTS, gasDifference
+
     omitted: List[str] = []
     rows: Dict[int, DosimetryReaction] = {}
     for mt, (e, sigma) in crossSections.items():
         e, sigma = np.asarray(e, dtype=float), np.asarray(sigma, dtype=float)
-        if e.size and _nonzero(sigma):
+        if e.size and int(mt) not in GAS_MTS:
             rows[int(mt)] = DosimetryReaction(int(mt), e, sigma)
     for mt, (e, values) in _levelSums(crossSections).items():
         rows[mt] = DosimetryReaction(mt, e, values)
     for mt, (e, values) in (heating or {}).items():
-        if _nonzero(values):
-            rows[int(mt)] = DosimetryReaction(int(mt), np.asarray(e, dtype=float), np.asarray(values, dtype=float))
-    for mt, (e, values) in _gas(suite, crossSections).items():
-        if mt in rows:
-            continue                      # the evaluation states it: MF 3 wins, as in the .c table
+        rows[int(mt)] = DosimetryReaction(int(mt), np.asarray(e, dtype=float), np.asarray(values, dtype=float))
+    computed = _gas(suite, crossSections)
+    for mt, (e, values) in computed.items():
         rows[mt] = DosimetryReaction(mt, e, values)
+    for mt in sorted(GAS_MTS.keys() & crossSections.keys()):
+        worst, at, peak = gasDifference(crossSections[mt], computed.get(mt))
+        omitted.append(f"MT{mt}: the gas production the evaluation states is replaced by the sum over its reactions; "
+                       f"they differ by at most {worst:.2g} b at {at:.3g} eV ({peak:.2g} b is the stated peak)")
     reactions = [rows[mt] for mt in sorted(rows)]
     reactions += _productions(suite, [t if isinstance(t, str) else partial(DosimetryReaction, energies=t[0], cross_section=t[1])
                                       for t in productions], omitted)
-    return reactions, omitted
+    return _finished(reactions, omitted), omitted
 
 
 def pointwiseDosimetryReactions(suite) -> Tuple[List[DosimetryReaction], List[str]]:
@@ -245,9 +306,8 @@ def pointwiseDosimetryReactions(suite) -> Tuple[List[DosimetryReaction], List[st
     tuple
         ``(reactions, omitted)`` as :func:`dosimetryReactions` returns them, with
         energies in eV and cross sections in barns: the reactions of MF 3 in
-        ascending MT, then the productions. A reaction whose cross section is
-        zero everywhere is dropped. ``omitted`` also names each reaction that has
-        no tabulated cross section.
+        ascending MT, then the productions. A stated MT 203-207 is written as stated.
+        ``omitted`` also names each reaction that has no tabulated cross section.
     """
     from kika.nuclear_data.model import EVAL_LABEL
 
@@ -264,9 +324,7 @@ def pointwiseDosimetryReactions(suite) -> Tuple[List[DosimetryReaction], List[st
                 omitted.append(f"{reaction.label}: no tabulated cross section")
                 continue
             forms[mt] = form
-            row = _ownTable(int(mt), form)
-            if _nonzero(row.cross_section):
-                rows[int(mt)] = row
+            rows[int(mt)] = _ownTable(int(mt), form)
     reactions = [rows[mt] for mt in sorted(rows)]
     reactions += _productions(suite, _asStated(suite, forms), omitted)
-    return reactions, omitted
+    return _finished(reactions, omitted), omitted
