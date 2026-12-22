@@ -788,7 +788,9 @@ def test_the_heating_stage_gives_mt301_and_mt444_on_each_mt1_grid(heated_run):
         assert set(tables) == {301, 444}
         e1, _ = heated_run.cross_sections(T)[1]
         x, h = tables[301]
-        assert len(x) == len(e1) and np.allclose(x, e1, rtol=1e-11)
+        added = stage.details["added_points"][f"{T:g}"]
+        assert 0 < added < 0.02 * len(e1) and len(x) == len(e1) + added
+        assert np.all(np.min(np.abs(x[np.clip(np.searchsorted(x, e1) + np.array([[-1], [0]]), 0, len(x) - 1)] / e1 - 1), axis=0) < 1e-11)
         assert np.all(np.isfinite(h)) and np.all(np.isfinite(tables[444][1]))
         # Elastic and capture heat a structural nuclide at every energy.
         assert np.all(h[x > 1.0] > 0)

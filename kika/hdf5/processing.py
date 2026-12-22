@@ -1132,11 +1132,6 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
     if urrTables:
         _attachURR(out, urrTables)
 
-    # --- KERMA and damage -----------------------------------------------------
-    wanted = [p for p in ("kerma", "damage") if p not in omit]
-    if wanted:
-        _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, ed, report,
-                       heatingPartials=heatingPartials, qa=qa, qbar=qbar, workers=workers, thnmax=thnmax)
     # The URR tables name the reaction whose smooth cross section stands for
     # the inelastic competition, and the C++ requires it to exist
     # (nuclide.cpp:308-320): MT4 is written for that, as the official exporter
@@ -1154,6 +1149,11 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
             provenance=m.Hdf5Provenance(attributes=_sumAttributes(inelastic, True))))
         report.warn(f"MT{inelastic} written as the redundant sum of {len(levels)} levels, "
                     f"because the URR tables name it")
+    # --- KERMA and damage -----------------------------------------------------
+    wanted = [p for p in ("kerma", "damage") if p not in omit]
+    if wanted:
+        _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, ed, report,
+                       heatingPartials=heatingPartials, qa=qa, qbar=qbar, workers=workers, thnmax=thnmax)
     for piece in omit:
         report.lost(f"{piece} was not written: omitted on request")
     # Photons the ENDF reader kept verbatim (no cross section to hang from:
@@ -2263,6 +2263,15 @@ def elasticAtRest(work) -> Tuple[np.ndarray, np.ndarray]:
     return _strictly(*_flatten(elastic.crossSection[RECON_LABEL]))
 
 
+def _moveTo(grid, label, out):
+    """Reads every cross section of the temperature ``label`` on ``grid``, which has all the energies of its own."""
+    for reaction in [*out.reactions, *out.fissionComponents, *out.sums, *out.productions]:
+        form = reaction.crossSection.forms.get(label)
+        if form is not None:
+            xs = grid[np.searchsorted(grid, form.xs[0]):]
+            reaction.crossSection[label] = _m().XYs1d(xs=xs, ys=np.interp(xs, form.xs, form.ys), axes=form.axes, label=label)
+
+
 def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, ed, report,
                    heatingPartials=(), qa=None, qbar=None, workers=None, thnmax=None):
     """MT301, MT901 and MT444 by :func:`kika.processing.heating.heatingOf`, plus fission.
@@ -2272,7 +2281,8 @@ def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, e
     (EB) in both: the ``fission_heating`` attribute of 301 tells the two apart.
     """
     m = _m()
-    from kika.processing.heating import fissionRelease, heatingOf
+    from kika.processing.heating import fissionRelease
+    from kika.processing.heating_grid import heatingOnGrid
     from .fission_energy import evaluate
 
     # QM from the model when there is no MF3 header (a GNDS evaluation).
@@ -2281,7 +2291,7 @@ def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, e
 
     release = fissionRelease(out)
     responses = {mt: m.CrossSection() for mt in dict.fromkeys((301, 901, 444, *heatingPartials))}
-    notes = None
+    notes, kept = None, {}
     for temperature, (T, kT) in zip(temperatures, styleKT.items()):
         grid = grids[T]
         label = heatedLabel(T)
@@ -2298,9 +2308,15 @@ def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, e
                 values = np.zeros_like(grid)
                 values[len(grid) - len(form):] = form.ys
                 sigma[reaction.ENDF_MT] = values
-        result = heatingOf(out, grid, sigma, awr=awr, Z=Z, qm=qm, ed=ed, evaluation=work,
-                           zaTarget=1000 * Z + A, qa=qa, qbar=qbar, kinematic=443 in heatingPartials,
-                           workers=workers, elastic=elasticAtRest(work), temperature=temperature, thnmax=thnmax)
+        grid, sigma, result, steps = heatingOnGrid(
+            out, grid, sigma, awr=awr, Z=Z, qm=qm, ed=ed, evaluation=work, zaTarget=1000 * Z + A, qa=qa, qbar=qbar,
+            kinematic=443 in heatingPartials, workers=workers, elastic=elasticAtRest(work), temperature=temperature,
+            thnmax=thnmax, kept=kept)
+        if len(grid) > len(grids[T]):
+            _moveTo(grid, label, out)
+            grids[T] = grid
+        for energy, error in steps:
+            report.approximated(f"{T}: the heating or the damage has a step at {energy:.9g} eV, between two energies")
         notes = result.notes
         if "kerma" in wanted and not result.complete:
             report.lost("a fission without MF1/458, which says the heat of its fragments: no KERMA (MT301, MT901)")

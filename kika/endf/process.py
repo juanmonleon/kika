@@ -328,7 +328,9 @@ class StageReport:
       background takes below zero, total at or below; only energies with some),
       ``error`` when rejected.
     - ``heating``: ``temperatures`` (0 K included), ``mts``, ``local``,
-      ``n_points``, ``notes``, ``error`` when rejected.
+      ``n_points``, ``added_points`` (``{T: n}``: the energies that MT301, MT901 and MT444 need between those of
+      the cross sections to be lin-lin to 1e-3), ``steps_inside`` (``{T: [(energy_eV, error)]}``: the steps of the
+      evaluation that two of them 1e-9 apart still hold), ``notes``, ``error`` when rejected.
     - ``write`` (one stage per file written): ``format`` (``pendf``, ``hdf5``,
       ``ace``, ``gnds``), ``path``, ``temperatures`` written, ``files`` (ACE: the
       tables), ``omitted`` (what the format could not carry), ``error`` when
@@ -644,7 +646,8 @@ class EndfProcessing:
 
         ``T`` in kelvin, ``0.0`` for the reconstruction. MT301 is the heating
         (KERMA times cross section) and MT444 the damage energy production,
-        both eV·b on the temperature's MT1 grid. MT301 is the energy of the charged
+        both eV·b on the temperature's MT1 grid and the energies it takes for them to be
+        linear between points to 1e-3. MT301 is the energy of the charged
         particles and residuals: photons carried away, fission as ``sigma_f EFR`` from
         MF1/458. The HDF5 and ACE files carry the same MT301. The files of OpenMC's own
         tools count the delayed betas too, ``sigma_f (EFR + EB)``. A material with
@@ -1853,9 +1856,9 @@ def _heating(run, plan, report):
     The product distributions come from the OpenMC processing
     (:func:`kika.hdf5.processing.processSuite`, the slow part), reusing this
     run's broadening; the KERMA from :func:`kika.processing.heating.heatingOf`
-    on each temperature's MT1 grid."""
+    on each temperature's MT1 grid, with the energies lin-lin needs added."""
     from kika.hdf5 import processing as hp
-    from kika.processing.heating import heatingOf
+    from kika.processing.heating_grid import heatingOnGrid
     from kika.processing.resonances import UnsupportedResonanceError
     from kika.processing.resonances.suite import _entries
     from kika.endf.model_adapter.derive.reactions import reactionQValues
@@ -1877,13 +1880,16 @@ def _heating(run, plan, report):
         # with Q in its place the balance of every level was off by its
         # excitation (Fe-56 by GNDS: KERMA x21 above MT51's threshold).
         qm = {mt: q for mt, (_, q) in reactionQValues(work).items() if q is not None}
-        tables, notes, negative = {}, [], {}
+        tables, notes, negative, kept = {}, [], {}, {}
+        details["added_points"], details["steps_inside"] = {}, {}
         for i, T in enumerate(temps):
             grid, sigma = _heating_grid(run, T)
-            result = heatingOf(out, grid, sigma, awr=awr, Z=Z, qm=qm, evaluation=work,
-                               zaTarget=1000 * Z + A, workers=plan.workers, displacements=True,
-                               ed=plan.displacement_energy, elastic=hp.elasticAtRest(work), temperature=T,
-                               thnmax=plan.thnmax)
+            before = len(grid)
+            grid, sigma, result, steps = heatingOnGrid(
+                out, grid, sigma, awr=awr, Z=Z, qm=qm, evaluation=work, zaTarget=1000 * Z + A, workers=plan.workers,
+                displacements=True, ed=plan.displacement_energy, elastic=hp.elasticAtRest(work), temperature=T,
+                thnmax=plan.thnmax, kept=kept)
+            details["added_points"][f"{T:g}"], details["steps_inside"][f"{T:g}"] = len(grid) - before, steps
             kerma = result.kerma if result.fissionKerma is None else result.kerma + result.fissionKerma
             grid = _contiguous(grid)
             if i == 0:

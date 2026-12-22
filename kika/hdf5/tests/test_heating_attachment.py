@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from kika.nuclear_data import model as m
 from kika.processing import heating as H
-from kika.hdf5.processing import RECON_LABEL,_attachHeating,processSuite
+from kika.hdf5.processing import RECON_LABEL,_attachHeating,_moveTo,processSuite
 from kika.hdf5.names import heatedLabel
 
 
@@ -35,20 +35,21 @@ def test_attachment_uses_exclusive_fission_cross_sections_once_at_each_temperatu
     elastic.crossSection[RECON_LABEL]=m.XYs1d(xs=rest[0],ys=rest[1],label=RECON_LABEL)
     seen=[]
     def calculation(suite,E,sigma,**kwargs):
-        assert np.array_equal(sigma[19],np.full(2,3.))
-        assert np.array_equal(sigma[20],np.full(2,5.))
+        n=len(E)
+        assert np.array_equal(sigma[19],np.full(n,3.))
+        assert np.array_equal(sigma[20],np.full(n,5.))
         assert kwargs['qa']=={2:1.}
         assert all(np.array_equal(a,b) for a,b in zip(kwargs['elastic'],rest)) and kwargs['thnmax']==2.
         seen.append(kwargs['temperature'])
-        return H.HeatingResult(E,np.full(2,4.),np.full(2,4.),np.full(2,38.),
-            fissionKerma=np.full(2,800.),fissionKermaLocal=np.full(2,888.),
-            perReaction={2:(np.full(2,2.),np.full(2,2.),np.full(2,3.)),
-                         19:(np.zeros(2),np.zeros(2),np.full(2,4.)),
-                         20:(np.zeros(2),np.zeros(2),np.full(2,4.))})
+        return H.HeatingResult(E,np.full(n,4.),np.full(n,4.),np.full(n,38.),
+            fissionKerma=np.full(n,800.),fissionKermaLocal=np.full(n,888.),
+            perReaction={2:(np.full(n,2.),np.full(n,2.),np.full(n,3.)),
+                         19:(np.zeros(n),np.zeros(n),np.full(n,4.)),
+                         20:(np.zeros(n),np.zeros(n),np.full(n,4.))})
     monkeypatch.setattr(H,'heatingOf',calculation)
     _attachHeating(out,work,temperatures,dict.fromkeys(labels,0.),grids,['kerma','damage'],
         235.,92,235,None,m.ConversionReport(),heatingPartials=[302,318,442,445,901],qa={2:1.},thnmax=2.)
-    assert seen==temperatures
+    assert list(dict.fromkeys(seen))==temperatures
     response={r.ENDF_MT:r for r in out.productions}
     for name in labels:
         label=heatedLabel(name)
@@ -61,6 +62,21 @@ def test_attachment_uses_exclusive_fission_cross_sections_once_at_each_temperatu
         assert np.array_equal(response[444].crossSection[label].ys,np.full(2,38.))
     assert response[445].provenance.attributes['center_of_mass']==0
     assert response[301].provenance.attributes['fission_heating']=='EFR'
+
+
+def test_an_energy_added_for_the_heat_leaves_every_cross_section_as_it_was():
+    grid=np.array([1.,2.,4.,8.]); label=heatedLabel('293K')
+    def rx(mt,xs,ys):
+        cs=m.CrossSection(); cs[label]=m.XYs1d(xs=xs,ys=ys,label=label)
+        return m.Reaction(id=m.ReactionId(label=str(mt),ENDF_MT=mt),crossSection=cs,
+                          outputChannel=m.OutputChannel(Q=m.Q(value=0.)))
+    out=NS(reactions=[rx(2,grid,np.array([9.,7.,5.,3.])),rx(51,grid[2:],np.array([0.,6.]))],fissionComponents=[],sums=[],
+           productions=[rx(207,grid[1:],np.array([0.,1.,2.]))])
+    _moveTo(np.array([1.,1.5,2.,3.,4.,8.]),label,out)
+    elastic,level=(r.crossSection[label] for r in out.reactions); gas=out.productions[0].crossSection[label]
+    assert (elastic.xs.tolist(),elastic.ys.tolist())==([1.,1.5,2.,3.,4.,8.],[9.,8.,7.,6.,5.,3.])
+    assert (level.xs.tolist(),level.ys.tolist())==([4.,8.],[0.,6.])
+    assert (gas.xs.tolist(),gas.ys.tolist())==([2.,3.,4.,8.],[0.,.5,1.,2.])
 
 
 @pytest.mark.parametrize('ids',[[302,302],[True],[302.0]])
