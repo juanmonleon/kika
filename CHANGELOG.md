@@ -31,11 +31,13 @@
 - Heating: the heat of a reaction is the energy of the charged particles and the residual nucleus it
   leaves, where it was the energy balance `E + Q` minus neutrons and photons. An evaluation whose
   products do not add up no longer puts the difference in MT301: it is reported by reaction. The energy of a
-  level without photon data goes to MT901 alone; where most levels lack them, as in ENDF/B-VIII.1
-  Nb-93, MT301 falls by up to a factor of 30 between 1 and 10 MeV.
-- Heating: the photons that an evaluation states on a sum (MT3, MT4) or on a reaction without a
-  cross section (ENDF/B-VIII.1 N-14 MT28) no longer lower the heat of reactions whose products are
-  all stated.
+  level without photon data goes to MT901 alone.
+- Heating: the photons that an evaluation states on a sum (MT3, MT4) no longer lower the heat of
+  reactions whose products are all stated. The PENDF left out those on a sum without a cross section of its
+  own: the MT301 of ENDF/B-VIII.1 Nb-93 falls by up to a factor of 30 between 1 and 10 MeV.
+- Heating of fission: MT301 is the kinetic energy of the fragments (EFR of MF1/MT458) in the PENDF, ACE and
+  HDF5 files alike, and MT901 adds the prompt photons (EGP). The HDF5 file no longer counts the delayed betas: its
+  MT301 for ENDF/B-VIII.1 U-235 falls by 3.7 %, below that of OpenMC's own tools.
 - A reaction whose table is zero at every point but the last, such as an (n,3n) that is zero at
   18.5 MeV and 0.0143 b at 20 MeV, is Doppler broadened. Versions
   0.5.0 to 0.6.0 gave it as 0 b at every temperature, over the whole energy range, and left it

@@ -12,12 +12,8 @@ def polynomial(value):
     return m.Polynomial1d(coefficients=np.array([value]),domainMin_=0.,domainMax_=1e8)
 
 
-@pytest.mark.parametrize('carried',[None,9.])
-def test_attachment_uses_exclusive_fission_cross_sections_once_at_each_temperature(monkeypatch,carried):
-    # Fission's MT301 is HEATR's EFR + EGP less the prompt photons the tables
-    # carry for fission (none: all of EGP stays, as Pu-238 of ENDF/B-VIII.1),
-    # plus OpenMC's local delayed betas; MT901 and MT442 do not depend on them.
-    released=100.+7.+11.-(carried or 0.)
+def test_attachment_uses_exclusive_fission_cross_sections_once_at_each_temperature(monkeypatch):
+    # EFR in MT301 and EFR + EGP in MT901; EB (7) and EGD (13) in neither.
     grid=np.array([1.,2.]); temperatures=[293.6,600.]
     labels=['293K','600K']; grids={name:grid for name in labels}
     def rx(mt,value):
@@ -45,26 +41,26 @@ def test_attachment_uses_exclusive_fission_cross_sections_once_at_each_temperatu
         assert all(np.array_equal(a,b) for a,b in zip(kwargs['elastic'],rest)) and kwargs['thnmax']==2.
         seen.append(kwargs['temperature'])
         return H.HeatingResult(E,np.full(2,4.),np.full(2,4.),np.full(2,38.),
+            fissionKerma=np.full(2,800.),fissionKermaLocal=np.full(2,888.),
             perReaction={2:(np.full(2,2.),np.full(2,2.),np.full(2,3.)),
                          19:(np.zeros(2),np.zeros(2),np.full(2,4.)),
                          20:(np.zeros(2),np.zeros(2),np.full(2,4.))})
     monkeypatch.setattr(H,'heatingOf',calculation)
-    monkeypatch.setattr(H,'fissionPhotonEnergy',
-                        lambda suite,E,awr: {} if carried is None else {18:np.full(len(E),carried)})
     _attachHeating(out,work,temperatures,dict.fromkeys(labels,0.),grids,['kerma','damage'],
         235.,92,235,None,m.ConversionReport(),heatingPartials=[302,318,442,445,901],qa={2:1.},thnmax=2.)
     assert seen==temperatures
     response={r.ENDF_MT:r for r in out.productions}
     for name in labels:
         label=heatedLabel(name)
-        assert np.array_equal(response[301].crossSection[label].ys,np.full(2,4.+8.*released))
-        assert np.array_equal(response[901].crossSection[label].ys,np.full(2,4.+8.*131.))
-        assert np.array_equal(response[318].crossSection[label].ys,np.full(2,8.*released))
-        assert np.array_equal(response[442].crossSection[label].ys,np.full(2,8.*24.))
+        assert np.array_equal(response[301].crossSection[label].ys,np.full(2,4.+800.))
+        assert np.array_equal(response[901].crossSection[label].ys,np.full(2,4.+888.))
+        assert np.array_equal(response[318].crossSection[label].ys,np.full(2,800.))
+        assert np.array_equal(response[442].crossSection[label].ys,np.full(2,88.))
         assert np.array_equal(response[302].crossSection[label].ys,np.full(2,4.))
         assert np.array_equal(response[445].crossSection[label].ys,np.full(2,6.))
         assert np.array_equal(response[444].crossSection[label].ys,np.full(2,38.))
     assert response[445].provenance.attributes['center_of_mass']==0
+    assert response[301].provenance.attributes['fission_heating']=='EFR'
 
 
 @pytest.mark.parametrize('ids',[[302,302],[True],[302.0]])

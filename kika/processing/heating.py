@@ -1,8 +1,7 @@
 """KERMA and damage energy from a processed suite: products left behind and Lindhard partition.
 
-What OpenMC's files carry as MT301 (heating, photons transported), MT901
-(heating with the photons deposited locally) and MT444 (damage energy), minus
-fission, which the writer adds from MF1/458:
+MT301 (heating, photons transported), MT901 (heating with the photons
+deposited locally) and MT444 (damage energy):
 
 - **heat** (MT301): the kinetic energy of what stays, the charged particles and the
   residual nucleus, reaction by reaction (:mod:`kika.processing.heating_ledger`). A
@@ -16,8 +15,11 @@ fission, which the writer adds from MF1/458:
 - **photons stated on a sum** (MF13 on MT3, MT4, 103-107) come out of the members whose heat
   is a balance, one fraction of their free energy for all, after those with a direct sum
   have given what they leave to photons.
-- **MT901** is MT301 plus the energy of the photons emitted, ``Σ_γ y_γ Ē_γ``, and, for a
-  reaction left excited without any photon data, plus its defect.
+- **MT901** is MT301 plus the energy of the photons emitted, ``Σ_γ y_γ Ē_γ``, and, at the
+  energies where the evaluation states no photons for a reaction, plus its defect.
+- **fission**: the kinetic energy of the fragments (EFR of MF1/458) in MT301, and the
+  prompt photons (EGP) too in MT901. What is released later, the delayed betas and
+  photons (EB, EGD), is in neither (ENDF-102, section 1.5).
 - **elastic**: the target moves as in a free gas at the temperature of the cross
   sections, over the range they are broadened; the 0 K cross section weighs its
   velocities, and a neutron slower than the gas takes energy from it.
@@ -461,8 +463,13 @@ class HeatingResult:
         ``"momentum"`` (the residual's recoil from the momentum of what is emitted) or
         ``"balance"`` (a charged particle without a distribution).
     photonless : tuple of int
-        Reactions left excited for which the evaluation gives no photons: that energy
-        is in ``kermaLocal`` and in ``defect``, not in ``kerma``.
+        Reactions left excited for which the evaluation gives no photons at any energy. That
+        energy is in ``kermaLocal`` and in ``defect``, not in ``kerma``.
+    fissionKerma, fissionKermaLocal : numpy.ndarray or None
+        The fission part of MT301 and MT901 in eV·b, not in ``kerma`` nor ``kermaLocal``: the
+        kinetic energy of the fragments, ``EFR`` of MF1/458, and that plus the prompt
+        photons, ``EFR + EGP``. Where the evaluation states the photons of fission on MT3,
+        they are in ``kermaLocal`` already. ``None`` without fission or without MF1/458.
     ed : float or None
         Threshold displacement energy of ``damage`` in eV; ``None`` where the element has
         none and every recoil's damage energy counts.
@@ -481,6 +488,8 @@ class HeatingResult:
     perReaction: Dict[int, tuple] = field(default_factory=dict)
     #: Photon energy per reaction, including photons declared on redundant sums.
     photonEnergy: Dict[int, np.ndarray] = field(default_factory=dict)
+    fissionKerma: Optional[np.ndarray] = None
+    fissionKermaLocal: Optional[np.ndarray] = None
     #: Cross section (b) of each sum, or reaction without one, that states photons.
     photonCross: Dict[int, np.ndarray] = field(default_factory=dict)
 
@@ -3577,15 +3586,10 @@ def _elasticHeat(grid, rest, form, A, elastic, temperature, thnmax):
 def fissionPhotonEnergy(suite, grid, *, awr: float) -> Dict[int, np.ndarray]:
     """Prompt-photon energy per fission (eV) that a processed suite's tables carry.
 
-    HEATR's fission KERMA is ``(EFR + EGP)·σ_f`` from MF1/458 less the photons the
-    evaluation states, wherever it states them (``heatr.f90`` nheat, gheat): the
-    release keeps authority, and only the photons actually transported leave.
     Fission's own photons are stated once, on MT18 (as a reaction or as the sum of
     its chances) or else on each chance; this gives ``{18: E}`` in the first case,
     ``{mt: E}`` per chance in the second, ``{}`` when fission states none (Pu-238 of
-    ENDF/B-VIII.1: all of EGP stays local). Photons on MT3 are not fission's here:
-    :func:`heatingOf` takes them out of MT301 as any photons stated on a sum.
-    Delayed photons are left out, as EGD is not in MT301.
+    ENDF/B-VIII.1). Photons on MT3 are not in it, nor are the delayed ones.
     """
     from .heating_ledger import momentsOf
 
@@ -3613,20 +3617,31 @@ def fissionPhotonEnergy(suite, grid, *, awr: float) -> Dict[int, np.ndarray]:
     return found
 
 
-def fissionPhotonKerma(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float) -> np.ndarray:
-    """``Σ σ·E_γ`` (eV·b) of :func:`fissionPhotonEnergy` on ``grid``: MT18's photons
-    with the whole fission cross section, a chance's with its own."""
-    energies = fissionPhotonEnergy(suite, grid, awr=awr)
-    term = np.zeros(len(np.asarray(grid)))
+def fissionRelease(suite):
+    """The MF1/458 energy release of a suite, or ``None``."""
+    for container in (suite.reactions, getattr(suite, "sums", ()), getattr(suite, "fissionComponents", ())):
+        for reaction in container:
+            data = getattr(reaction.outputChannel, "fissionFragmentData", None)
+            if reaction.ENDF_MT in FISSION_MTS and data is not None and data.fissionEnergyReleases:
+                return data.fissionEnergyReleases[0]
+    return None
+
+
+def _fissionCross(sigma, grid):
+    """The fission cross section, MT18 or the sum of its chances; ``None`` without fission."""
+    if 18 in sigma:
+        return np.asarray(sigma[18], dtype=float)
+    chances = [np.asarray(sigma[mt], dtype=float) for mt in FISSION_MTS if mt in sigma]
+    return np.sum(chances, axis=0) if chances else None
+
+
+def _statedFissionPhotons(suite, grid, sigma, cross, A):
+    """Prompt-photon energy per fission (eV) stated on MT18 or on its chances."""
+    energies = fissionPhotonEnergy(suite, grid, awr=A)
     if 18 in energies:
-        sigmaF = sigma.get(18)
-        if sigmaF is None:
-            sigmaF = np.sum([sigma[mt] for mt in FISSION_MTS if mt != 18 and mt in sigma], axis=0)
-        return np.where(sigmaF > 0, sigmaF * energies[18], 0.0)
-    for mt, energy in energies.items():
-        if mt in sigma:
-            term = term + np.where(sigma[mt] > 0, sigma[mt] * energy, 0.0)
-    return term
+        return energies[18]
+    term = sum((np.asarray(sigma[mt]) * energy for mt, energy in energies.items() if mt in sigma), np.zeros(len(grid)))
+    return np.divide(term, cross, out=np.zeros(len(grid)), where=cross > 0)
 
 
 def heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, workers: Optional[int] = None,
@@ -3674,7 +3689,7 @@ def heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, workers: Optional[in
     -------
     HeatingResult
         KERMA and damage factors in eV·b on *grid*. The KERMA arrays exclude
-        fission. ``damage`` and the per-reaction damage include the recoil damage
+        fission, whose own are ``fissionKerma`` and ``fissionKermaLocal``. ``damage`` and the per-reaction damage include the recoil damage
         of fission (one emission from the prompt-neutron spectrum).
 
     Raises
@@ -4079,8 +4094,9 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         elif mt in sigma:
             s = np.asarray(sigma[mt], dtype=float)
         else:
-            s = sum((np.asarray(sigma[r.ENDF_MT], dtype=float) for r in [*suite.reactions, *fissions]
-                     if r.ENDF_MT in sigma and r.ENDF_MT in SUM_MEMBERS.get(mt, ())), np.zeros(len(grid)))
+            parts = {r.ENDF_MT for r in [*suite.reactions, *fissions]} & set(SUM_MEMBERS.get(mt, ()))
+            s = sum((np.asarray(sigma[part], dtype=float) for part in sorted(parts) if part in sigma),
+                    np.zeros(len(grid)))
         crossOf[mt] = s
         gammas = sum(_yield(product, grid) * momentsOf(form, boost, 0.0, 0.0).energy for product, form in photons)
         local += np.where(s > 0, s * gammas, 0.0)
@@ -4088,18 +4104,42 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         defect[mt] = -gammas
         notes.append(f"MT{mt}: {len(photons)} photons stated on the sum")
     membersOf = _lumpMembers(lumps, broken)
-    _shareLumps(lumps, membersOf, crossOf, heats, free, defect, photonEnergy)
-    covered = {mt for members in membersOf.values() for mt in members}
-    unlit = {mt for mt in heats if mt not in (2, 5, 102) and mt not in covered and not np.any(photonEnergy[mt])}
-    photonless = tuple(mt for mt in unlit if excitable.get(mt, True) and np.any(
+    release, fissionKerma, fissionLocal = fissionRelease(suite), None, None
+    sigmaF = _fissionCross(sigma, grid)
+    if release is None or sigmaF is None:
+        _shareLumps(lumps, membersOf, crossOf, heats, free, defect, photonEnergy)
+    else:
+        from kika.hdf5.fission_energy import evaluate
+
+        fragments, prompt = evaluate(release.promptProductKE, grid), evaluate(release.promptGammaEnergy, grid)
+        stated = _statedFissionPhotons(suite, grid, sigma, sigmaF, A)
+        defect[18] = prompt - stated
+        _shareLumps(lumps, membersOf, {**crossOf, 18: sigmaF}, joined := {18: fragments, **heats}, free, defect,
+                    {**photonEnergy, 18: stated})
+        heats.update((mt, joined[mt]) for mt in heats)
+        inSum = (stated == 0) & (lumps.get(3, np.zeros(len(grid))) > 0)
+        fissionKerma = np.where(sigmaF > 0, sigmaF * fragments, 0.0)
+        fissionLocal = fissionKerma + np.where((sigmaF > 0) & ~inSum, sigmaF * prompt, 0.0)
+    unlit = {}
+    for mt in heats:
+        if mt not in (2, 5, 102):
+            unlit[mt] = photonEnergy[mt] == 0
+            for lump, members in membersOf.items():
+                if mt in members:
+                    unlit[mt] &= lumps[lump] == 0
+    photonless = tuple(mt for mt in unlit if np.all(unlit[mt]) and excitable.get(mt, True) and np.any(
         (np.asarray(sigma[mt]) > 0) & (np.abs(defect[mt]) > 1e-3 * grid)))
     for mt, carried in heats.items():
         s = np.asarray(sigma[mt], dtype=float)
-        everything = carried + photonEnergy[mt] + (defect[mt] if mt in unlit else 0.0)
+        everything = carried + photonEnergy[mt] + (np.where(unlit[mt], defect[mt], 0.0) if mt in unlit else 0.0)
         kerma += np.where(s > 0, s * carried, 0.0)
         local += np.where(s > 0, s * everything, 0.0)
         perReaction[mt] = (carried, everything, damages[mt])
     notes += _ledgerNotes(ways, reasons, photonless, {mt: np.asarray(sigma[mt]) for mt in ways}, grid)
+    if fissionKerma is not None:
+        ways[18] = "release"
+        notes.append("fission: MT301 has the kinetic energy of the fragments (EFR of MF1/458) and MT901 adds the prompt "
+                     "photons (EGP); the delayed betas and photons (EB, EGD) are in neither")
     # Displacements: the same damage terms, with each model's N_d(T_d) for each
     # recoil in place of T_d (NRT always; arc-dpa where Nordlund's constants exist).
     wanted = displacements
@@ -4139,5 +4179,6 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     return HeatingResult(grid=grid, kerma=kerma, kermaLocal=local, damage=damage, notes=notes,
                          perReaction=perReaction, photonEnergy=photonEnergy, kinematicUpper=kinematicUpper,
                          photonCross={mt: crossOf[mt] for mt in lumps},
+                         fissionKerma=fissionKerma, fissionKermaLocal=fissionLocal,
                          displacements=displacements, displacementsPerReaction=displacementsPerReaction,
                          defect=defect, ways=ways, photonless=photonless, ed=ed or None)

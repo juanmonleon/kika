@@ -552,12 +552,12 @@ def test_zero_lower_unit_base_support_has_closed_incident_dependence():
     np.testing.assert_allclose(H._meanEnergyOf(form,E,H._Kinematics(A=2.,Q=0.)),expected,rtol=2e-15,atol=1e-14)
 
 
-def test_fission_photons_are_taken_out_once_against_the_release():
-    # MT18 as the sum of its chances carries fission's photons; MT3 carries others.
-    # heatingOf deposits MT3's in MT901 alone and leaves MT18's to fissionPhotonKerma,
-    # which the release's EGP balances; delayed photons are not EGP's.
+@pytest.mark.parametrize("own", (True, False))
+def test_fission_leaves_its_fragments_and_its_photons_are_counted_once(own):
+    # MT3 states photons that reactions closed by balance (MT28) share. Where fission states
+    # none, they include fission's, of which EGP says how many.
     from types import SimpleNamespace as NS
-    E = np.array([1., 1e5, 1e7]); one = np.ones(len(E))
+    E = np.array([1e6, 1e7]); one = np.ones(len(E))
 
     def line(energy, count, mode="prompt"):
         form = m.Uncorrelated(energy=m.DiscretePhotonEnergy(primaryFlag=0, energy=energy, atomicWeightRatio=239.),
@@ -566,20 +566,31 @@ def test_fission_photons_are_taken_out_once_against_the_release():
                   multiplicity=m.Multiplicity(form=m.Constant1d(constant=count, domainMin_=0., domainMax_=2e7)),
                   distribution=NS(forms={"MonteCarlo": form}))
 
+    def term(value):
+        return m.Polynomial1d(coefficients=np.array([value]), domainMin_=0., domainMax_=2e7)
+
+    release = m.FissionEnergyRelease(label="MonteCarlo", promptProductKE=term(1.7e8), promptGammaEnergy=term(7e6),
+                                     delayedBetaEnergy=term(6e6), delayedGammaEnergy=term(5e6))
     chance = NS(ENDF_MT=19, outputChannel=NS(Q=NS(value=2e8), products=[]))
-    fission = NS(ENDF_MT=18, outputChannel=NS(Q=NS(value=2e8), products=[line(1e6, 7.), line(4e5, 3., "delayed")]))
-    nonelastic = NS(ENDF_MT=3, outputChannel=NS(Q=NS(value=0.), products=[line(5e5, 2.)]))
-    suite = NS(reactions=[], fissionComponents=[chance], sums=[fission, nonelastic])
-    sigma = {19: 2 * one, 18: 2 * one, 3: 5 * one}
-    result = H.heatingOf(suite, E, sigma, awr=239., Z=94)
-    assert not np.any(result.kerma)
-    np.testing.assert_allclose(result.kermaLocal, 5 * 2 * 5e5 * one, rtol=1e-14)
+    photons = [line(1e6, 6.), line(4e5, 3., "delayed")] if own else []
+    fission = NS(ENDF_MT=18, outputChannel=NS(Q=NS(value=2e8), products=photons,
+                 fissionFragmentData=NS(fissionEnergyReleases=[release])))
+    balance = NS(ENDF_MT=28, outputChannel=NS(Q=NS(value=1e6), products=[]))
+    nonelastic = NS(ENDF_MT=3, outputChannel=NS(Q=NS(value=0.), products=[line(5e5, 32.)]))
+    suite = NS(reactions=[balance], fissionComponents=[chance], sums=[fission, nonelastic])
+    result = H.heatingOf(suite, E, {28: 40 * one, 19: 2 * one, 18: 2 * one, 3: one}, awr=239., Z=94)
+    np.testing.assert_allclose(result.fissionKerma, 2 * 1.7e8 * one, rtol=1e-14)
+    np.testing.assert_allclose(result.fissionKermaLocal, 2 * (1.7e8 + (7e6 if own else 0.)) * one, rtol=1e-14)
+    np.testing.assert_allclose(result.kerma, 40 * (E + 1e6) - (1.6e7 if own else 1.6e7 - 2 * 7e6), rtol=1e-12)
+    np.testing.assert_allclose(result.defect[18], 1e6 if own else 7e6, rtol=1e-12)
+    np.testing.assert_allclose(result.kermaLocal - result.kerma, 1.6e7, rtol=1e-9)
     assert 18 not in result.photonEnergy
-    np.testing.assert_allclose(H.fissionPhotonEnergy(suite, E, awr=239.)[18], 7e6 * one, rtol=1e-14)
-    np.testing.assert_allclose(H.fissionPhotonKerma(suite, E, sigma, awr=239.), 2 * 7e6 * one, rtol=1e-14)
-    fission.outputChannel.products = []
-    assert H.fissionPhotonEnergy(suite, E, awr=239.) == {}
-    np.testing.assert_array_equal(H.fissionPhotonKerma(suite, E, sigma, awr=239.), 0 * one)
+
+    # The sum's own cross section, when MF3 does not give it, has fission once.
+    fission.outputChannel.products = photons
+    whole = NS(reactions=[balance, fission], fissionComponents=[], sums=[nonelastic])
+    rebuilt = H.heatingOf(whole, E, {28: 40 * one, 18: 2 * one}, awr=239., Z=94)
+    np.testing.assert_allclose(rebuilt.photonCross[3], 42 * one, rtol=1e-14)
 
 
 def test_heavy_tabulation_is_done_once_per_form_and_forgotten_with_it(monkeypatch):

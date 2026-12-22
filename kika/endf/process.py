@@ -636,9 +636,9 @@ class EndfProcessing:
         ``T`` in kelvin, ``0.0`` for the reconstruction. MT301 is the heating
         (KERMA times cross section) and MT444 the damage energy production,
         both eV·b on the temperature's MT1 grid. MT301 is the energy of the charged
-        particles and residuals: photons carried away, fission as ``sigma_f (EFR + EGP)``
-        from MF1/458 less its prompt photons. Not OpenMC's MT301, whose fission
-        part is ``(EFR + EB) sigma_f``; ``write_hdf5`` computes that one itself.
+        particles and residuals: photons carried away, fission as ``sigma_f EFR`` from
+        MF1/458. The HDF5 and ACE files carry the same MT301. The files of OpenMC's own
+        tools count the delayed betas too, ``sigma_f (EFR + EB)``.
         """
         if not self._heating:
             return None
@@ -1775,32 +1775,16 @@ def _heating_grid(run, T):
     return grid, {mt: _on_grid(x, y, grid) for mt, (x, y) in tables.items()}
 
 
-def _fission_heating(out, work, grid, sigma, A):
-    """HEATR's fission KERMA, MT318 with ``local = 0`` (``heatr.f90`` nheat, gheat):
-    ``sigma_f (EFR + EGP)`` from MF1/458, less the energy of the prompt photons the
-    evaluation states for fission. ``None`` for a material that does not fission."""
-    from kika.hdf5.fission_energy import evaluate
+def _fission_heating(result, sigma):
+    """MT301 of fission (eV·b), ``None`` for a material that does not fission."""
     from kika.processing import heating as h
     from kika.processing.resonances import UnsupportedResonanceError
-    from kika.processing.resonances.suite import _entries
-    chances = [mt for mt in (19, 20, 21, 38) if mt in sigma]
-    if 18 in sigma:
-        sigma_f = sigma[18]
-    elif chances:
-        sigma_f = np.sum([sigma[mt] for mt in chances], axis=0)
-    else:
+    if not any(mt in sigma for mt in h.FISSION_MTS):
         return None
-    release = None
-    for reaction in _entries(work).values():
-        data = getattr(reaction.outputChannel, "fissionFragmentData", None)
-        if reaction.ENDF_MT in h.FISSION_MTS and data is not None and data.fissionEnergyReleases:
-            release = data.fissionEnergyReleases[0]
-            break
-    if release is None:
-        raise UnsupportedResonanceError("a fission with no MF1/458: HEATR's fission heating needs "
-                                        "its energy release", category="heating-unsupported")
-    h0 = evaluate(release.promptProductKE, grid) + evaluate(release.promptGammaEnergy, grid)
-    return np.where(sigma_f > 0, sigma_f * h0, 0.0) - h.fissionPhotonKerma(out, grid, sigma, awr=A)
+    if result.fissionKerma is None:
+        raise UnsupportedResonanceError("a fission with no MF1/458: the heat of fission is the kinetic energy of "
+                                        "its fragments, which only MF1/458 gives", category="heating-unsupported")
+    return result.fissionKerma
 
 
 #: Negative heating deeper than this fraction of the incident energy, per
@@ -1898,7 +1882,7 @@ def _heating(run, plan, report):
                                ed=plan.displacement_energy, elastic=hp.elasticAtRest(work), temperature=T,
                                thnmax=plan.thnmax)
             kerma = result.kerma
-            fission = _fission_heating(out, work, grid, sigma, awr)
+            fission = _fission_heating(result, sigma)
             if fission is not None:
                 kerma = kerma + fission
             grid = _contiguous(grid)
@@ -1927,7 +1911,7 @@ def _heating(run, plan, report):
     fissile = any(r.ENDF_MT in (18, 19) for r in _entries(work).values())
     models = sorted({name for v in run._displacements.values() for name in v})
     summary = (f"MT301 (KERMA) and MT444 (damage) at {', '.join(f'{T:g}' for T in temps)} K, "
-               f"photons carried away" + ("; fission from MF1/458 (EFR + EGP) less its prompt photons"
+               f"photons carried away" + ("; fission with the kinetic energy of its fragments (MF1/458)"
                                           if fissile else "")
                + (f"; displacements per atom ({', '.join(models)}) computed, which no ENDF or ACE "
                   f"section carries" if models else ""))

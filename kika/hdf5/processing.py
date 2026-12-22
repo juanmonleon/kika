@@ -2253,19 +2253,8 @@ def _transportColumns(values, n, inelastic) -> np.ndarray:
     return result
 
 
-def _totalOn(out, T, grid):
-    """σ_t and σ_f of the processed suite at one temperature, on ``grid``."""
-    total = np.zeros_like(grid)
-    fission = np.zeros_like(grid)
-    for container in (out.reactions, out.fissionComponents):
-        for reaction in container:
-            form = reaction.crossSection[heatedLabel(T)]
-            values = np.zeros_like(grid)
-            values[len(grid) - len(form):] = form.ys
-            total += values
-            if reaction.ENDF_MT in FISSION_MTS:
-                fission += values
-    return total, fission
+#: What ``fission_heating`` of MT301 says in a file of kika: the fragments' kinetic energy alone.
+FISSION_HEATING = "EFR"
 
 
 def elasticAtRest(work) -> Tuple[np.ndarray, np.ndarray]:
@@ -2278,33 +2267,23 @@ def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, e
                    heatingPartials=(), qa=None, qbar=None, workers=None, thnmax=None):
     """MT301, MT901 and MT444 by :func:`kika.processing.heating.heatingOf`, plus fission.
 
-    The fission part comes from MF1/458. For 901 it is ``(EFR + EGP + EGD + EB)·σ_f``.
-    For 301 it is HEATR's ``(EFR + EGP)·σ_f`` less the prompt photons the tables
-    carry for fission (:func:`~kika.processing.heating.fissionPhotonKerma`), plus
-    the delayed betas OpenMC counts locally, ``EB·σ_f``. Taking only ``EFR + EB``
-    is right only when those photons carry exactly EGP: Pu-238 of ENDF/B-VIII.1
-    states none and lost all of EGP (−3.8 % of its KERMA), and fission photons
-    stated on MT3 (Pu-240/241 above 100 keV) were taken out twice.
+    The fission part is the kinetic energy of the fragments (EFR of MF1/458) in 301 and
+    that plus the prompt photons (EGP) in 901. OpenMC's own tools count the delayed betas
+    (EB) in both: the ``fission_heating`` attribute of 301 tells the two apart.
     """
     m = _m()
-    from kika.processing.heating import fissionPhotonEnergy, fissionPhotonKerma, heatingOf
+    from kika.processing.heating import fissionRelease, heatingOf
     from .fission_energy import evaluate
 
     # QM from the model when there is no MF3 header (a GNDS evaluation).
     from kika.endf.model_adapter.derive.reactions import reactionQValues
     qm = {mt: q for mt, (_, q) in reactionQValues(work).items() if q is not None}
 
-    release = None
-    fission = (next((r for r in out.reactions if r.ENDF_MT in FISSION_MTS), None)
-               or next((r for r in out.sums if r.ENDF_MT == 18), None))
-    if fission is not None and fission.outputChannel.fissionFragmentData is not None:
-        releases = fission.outputChannel.fissionFragmentData.fissionEnergyReleases
-        release = releases[0] if releases else None
+    release = fissionRelease(out)
     responses = {mt: m.CrossSection() for mt in dict.fromkeys((301, 901, 444, *heatingPartials))}
     notes = None
     for temperature, (T, kT) in zip(temperatures, styleKT.items()):
         grid = grids[T]
-        total, sigmaF = _totalOn(out, T, grid)
         label = heatedLabel(T)
         sigma = {}
         for reaction in list(out.reactions) + list(out.fissionComponents):
@@ -2324,16 +2303,9 @@ def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, e
                            workers=workers, elastic=elasticAtRest(work), temperature=temperature, thnmax=thnmax)
         notes = result.notes
         if "kerma" in wanted:
-            nonlocal_ = result.kerma
-            local = result.kermaLocal
-            if release is not None:
-                efr = evaluate(release.promptProductKE, grid)
-                eb = evaluate(release.delayedBetaEnergy, grid)
-                egp = evaluate(release.promptGammaEnergy, grid)
-                egd = evaluate(release.delayedGammaEnergy, grid)
-                nonlocal_ = (nonlocal_ + (efr + egp + eb) * sigmaF
-                             - fissionPhotonKerma(out, grid, sigma, awr=awr))
-                local = local + (efr + egp + egd + eb) * sigmaF
+            nonlocal_, local = result.kerma, result.kermaLocal
+            if result.fissionKerma is not None:
+                nonlocal_, local = nonlocal_ + result.fissionKerma, local + result.fissionKermaLocal
             responses[301][label] = m.XYs1d(xs=grid, ys=nonlocal_, label=label)
             responses[901][label] = m.XYs1d(xs=grid, ys=local, label=label)
         if "damage" in wanted:
@@ -2341,24 +2313,15 @@ def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, e
         if heatingPartials:
             fissionKerma, fissionPhotons, fissionKinematic = {}, {}, {}
             if release is not None:
-                egpF = evaluate(release.promptGammaEnergy, grid)
-                releasedF = evaluate(release.promptProductKE, grid) + egpF + evaluate(release.delayedBetaEnergy, grid)
-                photonF = egpF + evaluate(release.delayedGammaEnergy, grid)
-                carriedF = fissionPhotonEnergy(out, grid, awr=awr)
+                fragments, prompt = evaluate(release.promptProductKE, grid), evaluate(release.promptGammaEnergy, grid)
                 for mt in result.perReaction:
                     if mt in FISSION_MTS:
-                        carried = carriedF.get(18, carriedF.get(mt, 0.0))
-                        fissionKerma[mt], fissionPhotons[mt] = releasedF - carried, photonF
-                        fissionKinematic[mt] = evaluate(release.promptProductKE, grid) + evaluate(release.promptGammaEnergy, grid)
+                        fissionKerma[mt], fissionPhotons[mt] = fragments, prompt
+                        fissionKinematic[mt] = fragments + prompt
             partials = result.partialsOf(sigma, heatingPartials, fissionKerma=fissionKerma,
                                          fissionPhotonEnergy=fissionPhotons, fissionKinematicEnergy=fissionKinematic)
-            # MT301/901 are the existing OpenMC total definitions; their
-            # release already includes the local/nonlocal fission convention.
             if 901 in partials:
-                totalLocal = result.kermaLocal.copy()
-                if release is not None:
-                    totalLocal += (releasedF - egpF + photonF) * sigmaF
-                partials[901] = totalLocal
+                partials[901] = result.kermaLocal + (0.0 if result.fissionKermaLocal is None else result.fissionKermaLocal)
             for mt, values in partials.items():
                 responses[mt][label] = m.XYs1d(xs=grid, ys=values, label=label)
     names = {301: "heating", 901: "heating-local", 444: "damage-energy"}
@@ -2368,7 +2331,8 @@ def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, e
                 id=m.ReactionId(label=names.get(mt, f"heating-response-{mt}"), ENDF_MT=mt), crossSection=cs,
                 outputChannel=m.OutputChannel(Q=m.Q(value=0.0)),
                 provenance=m.Hdf5Provenance(attributes={
-                    "redundant": 1, "center_of_mass": 0 if 444 <= mt <= 447 else 1})))
+                    "redundant": 1, "center_of_mass": 0 if 444 <= mt <= 447 else 1,
+                    **({"fission_heating": FISSION_HEATING} if mt == 301 else {})})))
     for note in notes or ():
         report.warn(note)
 
