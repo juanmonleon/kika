@@ -54,19 +54,28 @@ typedef struct {
 
 #define SAB(c, ia, ib) ((c)->sab[(ia) + (c)->na * (ib)])
 
+/* floor(log10(ax)), stepped down once more on an exact negative power as THERMR does; log10 only next to a power of ten. */
+static int decade(double ax) {
+    int two = 0;
+    frexp(ax, &two);
+    int k = ((two - 1) * 1233) >> 12;
+    if (two > -900 && two < 900) {
+        if (ax >= p10(k + 1)) k++;
+        else if (ax < p10(k)) k--;
+        if (ax > p10(k) * (1 + 1e-12) && ax < p10(k + 1) * (1 - 1e-12)) return k;
+    }
+    double aa = log10(ax);
+    return aa < 0 ? (int)aa - 1 : (int)aa;
+}
+
 /* util.f90 sigfig */
 static double sigfig(double x, int ndig, int idig) {
     double xx = 0.0;
     if (x != 0.0) {
-        double aa = log10(fabs(x));
-        int ipwr = (int)aa;
-        if (aa < 0) ipwr = ipwr - 1;
-        ipwr = ndig - 1 - ipwr;
+        int ipwr = ndig - 1 - decade(fabs(x));
         double v = x * p10(ipwr) + p10(ndig - 11);
-        long long ii = (long long)(v >= 0 ? floor(v + 0.5) : -floor(-v + 0.5));
-        long long lim = 1;
-        for (int k = 0; k < ndig; k++) lim *= 10;
-        if (ii >= lim) { ii = ii / 10; ipwr = ipwr - 1; }
+        long long ii = v >= 0 ? (long long)(v + 0.5) : -(long long)(-v + 0.5);
+        if ((double)ii >= p10(ndig)) { ii = ii / 10; ipwr = ipwr - 1; }
         ii = ii + idig;
         xx = (double)ii * p10(-ipwr);
     }
