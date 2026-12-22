@@ -25,6 +25,8 @@
   tables. The writer kept the evaluation's own when it stated one.
 - Dosimetry tables: an energy where a cross section steps is written as two energies that differ in
   the twelfth digit. It was written twice.
+- Inelastic levels that give energy to the neutron (isomeric targets such as Am-242m1) are now
+  written so. The ACE and HDF5 tables took that energy away from it instead.
 
 ### Added
 

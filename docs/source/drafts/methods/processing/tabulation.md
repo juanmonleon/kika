@@ -178,12 +178,17 @@ $r_\text{tol} = a_\text{tol} = 10^{-3}$.
 ### Discrete-level and two-body kinematics
 
 A neutron emitted from a discrete level of a two-body reaction gets no $E'$ table: its
-energy follows from the Q value, as OpenMC's level-inelastic law states it, with
+energy follows from the Q value of the level, with its sign:
 
 $$
-E_\text{th} = \frac{A+1}{A}\,|Q|, \qquad m = \left(\frac{A}{A+1}\right)^2, \qquad
+E_\text{th} = -\frac{A+1}{A}\,Q, \qquad m = \left(\frac{A}{A+1}\right)^2, \qquad
 E' = m\,(E - E_\text{th}) \ \text{(centre of mass)}.
 $$ (eq-tabulation-level)
+
+For an isomeric target the levels below the isomer have $Q > 0$: $E_\text{th}$ is then
+negative and the neutron gains energy. ACE law 3 and the level law of OpenMC's HDF5 store
+$E_\text{th}$ and $m$ and evaluate {eq}`eq-tabulation-level`, so they take a negative
+$E_\text{th}$ as it is.
 
 The two-body photon of radiative capture (MF 6 LAW=2 for a photon, H-1 capture) is a
 primary photon with binding energy $E_\gamma = Q - Q^2/(2(A+1)m_nc^2)$, $m_nc^2$ the
@@ -318,6 +323,13 @@ the clipped table is lin-lin between the refined nodes of the signed function.
   that, and the two-piece projection keeps the mass and the first two moments of every
   panel exactly, so the mean energy and the heating it feeds do not move.
 
+- **The Q value of a level keeps its sign.** OpenMC's Python converter takes $|Q|$
+  (`LevelInelastic` from ENDF, version 0.16.0), which turns the energy gained from an
+  isomeric target into a loss; NJOY 2016.78 and FRENDY 20241030 keep the sign, as kika
+  does. ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 have 439 such levels. For the first level of
+  Am-242m1 (ENDF/B-VIII.1, $Q = 48.6$ keV) a 1 MeV neutron leaves with 1.040 MeV in the
+  centre of mass, and with $|Q|$ it would leave with 0.943 MeV.
+
 ## Limits and failure modes
 
 - `ValueError` when a table would need more than `maxPoints` nodes (the moment control
@@ -381,8 +393,8 @@ In `kika/processing/tabulation/tests/test_tabulation.py`:
   `test_pure_lines_do_not_enter_the_continuum_interpolation_branch`.
 - `test_evaporation_table_from_a_law`: every table of a general evaporation is
   normalised, starts at 0, ends at 1 and is monotone.
-- `test_level_reaction_gets_openmcs_kinematics`: the threshold and mass ratio of
-  {eq}`eq-tabulation-level` for Fe-56 MT 51.
+- `test_a_level_gives_the_neutron_its_centre_of_mass_energy`: {eq}`eq-tabulation-level`
+  against the energy left in the centre of mass, for a negative and a positive Q value.
 - `test_kalbach_slope_is_of_order_one_and_grows_with_the_emitted_energy`: the systematic
   slope is finite and increases with the emitted energy (no comparison with OpenMC).
 - `test_kalbach_mann_gets_a_slope_on_f_grid`: $a$ is computed on $f$'s outgoing grid.

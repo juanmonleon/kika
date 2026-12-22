@@ -15,8 +15,8 @@ KalbachMann                            KalbachMann of tables, slope added
 energyAngular / angularEnergy          energyAngularMC
 =====================================  =========================================
 
-The level kinematics are OpenMC's (``reaction.py:1211-1222``):
-``threshold = (A+1)/A |Q|``, ``massRatio = (A/(A+1))**2``, ``A`` the target's
+The level kinematics are two-body ones, ``threshold = -(A+1)/A Q`` with the sign
+of ``Q`` and ``massRatio = (A/(A+1))**2`` for a neutron, ``A`` the target's
 atomic weight ratio. A product kika does not tabulate (``unspecified``, a
 recoil link, a branching) is reported and left without a Monte Carlo form.
 """
@@ -69,10 +69,9 @@ LIGHT_PARTICLE_AWP = {"H1": 0.99862347, "H2": 1.99626, "H3": 2.98960, "He3": 2.9
 def levelEnergy(Q: float, awr: float, awp: float = 1.0):
     """The centre-of-mass energy of the particle a level reaction emits, ``C2 (E - C1)``.
 
-    A neutron: OpenMC's ``LevelInelastic``, ``C1 = (A+1)/A |Q|`` and ``C2 = (A/(A+1))²``.
-    A particle of mass ratio ``awp`` (ACE law 33, as NJOY's ACER writes it for
-    p, d, t, ³He, α): ``C1 = -(A+1)/A Q``, signed, and ``C2 = A (A+1-awp)/(A+1)²``,
-    the residual taking the rest of the mass.
+    ``C1 = -(A+1)/A Q``, negative where the reaction gives energy out (a level below
+    an isomeric target's), and ``C2 = A (A+1-awp)/(A+1)²``, the residual taking the
+    rest of the mass: ``(A/(A+1))²`` for a neutron. ACE laws 3 and 33.
 
     Parameters
     ----------
@@ -92,9 +91,10 @@ def levelEnergy(Q: float, awr: float, awp: float = 1.0):
         ``massRatio * (E - threshold)`` for an incident energy ``E`` in eV.
     """
     A = float(awr)
+    threshold = -(A + 1.0) / A * float(Q)
     if awp == 1.0:
-        return _m().LevelEnergy(threshold=(A + 1.0) / A * abs(float(Q)), massRatio=(A / (A + 1.0)) ** 2)
-    return _m().LevelEnergy(threshold=-(A + 1.0) / A * float(Q),
+        return _m().LevelEnergy(threshold=threshold, massRatio=(A / (A + 1.0)) ** 2)
+    return _m().LevelEnergy(threshold=threshold,
                             massRatio=A * (A + 1.0 - float(awp)) / (A + 1.0) ** 2)
 
 

@@ -88,13 +88,14 @@ def test_evaporation_table_from_a_law():
         _assertTable(table)
 
 
-def test_level_reaction_gets_openmcs_kinematics():
+@pytest.mark.parametrize("Q", [-846778.0, 48600.0])
+def test_a_level_gives_the_neutron_its_centre_of_mass_energy(Q):
     form = m.AngularTwoBody(angular=m.Isotropic2d(), productFrame=m.Frame.centerOfMass)
-    out = tabulateDistribution(form, TabulationContext(awr=55.45, zaTarget=26056, mt=51, Q=-846778.0))
+    out = tabulateDistribution(form, TabulationContext(awr=55.45, zaTarget=26056, mt=51, Q=Q))
     assert isinstance(out.energy, m.LevelEnergy)
-    A = 55.45
-    assert out.energy.threshold == pytest.approx((A + 1) / A * 846778.0)
-    assert out.energy.massRatio == pytest.approx((A / (A + 1)) ** 2)
+    A, E = 55.45, 2.0e6
+    available = E * A / (A + 1) + Q
+    assert out.energy.massRatio * (E - out.energy.threshold) == pytest.approx(A / (A + 1) * available)
 
 
 def test_kalbach_slope_is_of_order_one_and_grows_with_the_emitted_energy():
