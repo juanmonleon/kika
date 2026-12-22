@@ -308,9 +308,11 @@ def _magnitude(node) -> float:
     m = _m()
     if isinstance(node, m.Legendre):
         return float(node.coefficients[0]) if node.coefficients.size else 0.0
+    from kika.algebra import panel_integrals
+    from kika.algebra.laws import HISTOGRAM, LINLIN
+
     x, y, histogram = _linlinXY(node)
-    dx = np.diff(x)
-    return float(np.sum(y[:-1] * dx) if histogram else np.sum(0.5 * (y[:-1] + y[1:]) * dx))
+    return float(np.sum(panel_integrals(x, y, HISTOGRAM if histogram else LINLIN)))
 
 
 def _normalisedNode(node, magnitude):

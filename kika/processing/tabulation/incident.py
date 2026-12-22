@@ -236,9 +236,12 @@ def _constant(tables: list) -> list:
 
 def _unitCumulative(table, u):
     """The cumulative of a lin-lin table at fractions ``u`` of its range."""
-    x = table.xs[0] + u * (table.xs[-1] - table.xs[0])
+    from kika.algebra import evaluate
+    from kika.algebra.laws import LINLIN
+
+    x = np.clip(table.xs[0] + u * (table.xs[-1] - table.xs[0]), table.xs[0], table.xs[-1])
     i = np.clip(np.searchsorted(table.xs, x, side="right") - 1, 0, len(table.xs) - 2)
-    p = np.interp(x, table.xs, table.pdf)
+    p = evaluate(table.xs, table.pdf, LINLIN, x)
     return table.cdf[i] + 0.5 * (x - table.xs[i]) * (table.pdf[i] + p)
 
 

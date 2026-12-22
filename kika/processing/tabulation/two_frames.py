@@ -53,8 +53,11 @@ def _cosineDensity(eOut, speed: float):
 
 
 def _jointDensity(law, energy: float, speed: float, eOut):
+    from kika.algebra import integration_weights
+    from kika.algebra.laws import LINLIN
+
     density, share = _cosineDensity(eOut, speed)
-    whole = np.trapezoid(density, COSINES, axis=1)
+    whole = density @ integration_weights(COSINES, LINLIN)
     return law.evaluate(energy, eOut)[:, None] * density / whole[:, None], share
 
 
@@ -84,7 +87,8 @@ def tabulateTwoFrames(law, awr: float, options: TabulationOptions):
         If the law has no outgoing energy at one of its incident energies, or
         ``options.maxPoints`` outgoing energies do not keep the joint distribution.
     """
-    from kika.algebra import thin_common_grid
+    from kika.algebra import integral, thin_common_grid
+    from kika.algebra.laws import LINLIN
 
     m = _m()
     grid = _FRACTIONS ** 2
@@ -100,7 +104,7 @@ def tabulateTwoFrames(law, awr: float, options: TabulationOptions):
         cells = (density[1:, 1:] + density[:-1, 1:] + density[1:, :-1] + density[:-1, :-1]) / 4.0
         joint = np.cumsum(np.cumsum(cells * np.diff(x)[:, None] * np.diff(COSINES), axis=0), axis=1)
         p = law.evaluate(energy, x)
-        out = 1.0 - np.trapezoid(p * share, x) / np.trapezoid(p, x)
+        out = 1.0 - integral(x, p * share, LINLIN) / integral(x, p, LINLIN)
         return SimpleNamespace(outerDomainValue=energy, seeds=seeds, speed=speed,
                                joint=joint / joint[-1, -1], out=float(out))
 
