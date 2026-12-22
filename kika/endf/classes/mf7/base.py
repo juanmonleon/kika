@@ -147,6 +147,9 @@ class TemperatureTable:
         """
         for index, value in enumerate(self.temperatures):
             if value == temperature:
+                if len(self.values[index]) != len(self.x):
+                    raise ValueError(f"{temperature} K lists {len(self.values[index])} values "
+                                     f"for a grid of {len(self.x)}")
                 return self.values[index]
         raise KeyError(
             f"{temperature} K is not tabulated; have "

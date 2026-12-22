@@ -37,6 +37,9 @@
 
 ### Fixed
 
+- The 64 thermal scattering tapes of JEFF-4.0 that lost their elastic or inelastic part on reading (60
+  zirconium and tin hydrides, and ortho and para hydrogen and deuterium) are read whole. A temperature
+  whose Bragg list does not match the edges is left out with a warning.
 - The Python 3.13 and 3.14 wheels no longer carry compiled files for older Python versions.
 - The processing report no longer blames an evaluation for a mismatch between a total and its parts
   next to a threshold when the mismatch came from kika's own check.

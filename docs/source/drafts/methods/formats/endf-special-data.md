@@ -91,12 +91,19 @@ $\Delta Y^2$.
   $10^{-4}$ eV (FUDGE's tolerance), never by position. A reaction whose photons have no MF 14
   at all is reported as a loss; a single photon left without a match is not reported.
 - **MF 13 reached by division** is an approximation, and the report says so.
+- **LLN=1 with INT=4 or 5 over nonpositive $\ln S$** asks for the logarithm of a negative number
+  (the ortho and para hydrogen and deuterium of JEFF-4.0). The laws are read as the laws of $S$, a
+  stored value under the float64 range is $S=0$, and the report counts both. The tape goes back out
+  with its own $\ln S$.
+- **A coherent elastic list with another number of values than Bragg edges** (60 zirconium and tin
+  hydride tapes of JEFF-4.0, one value short) leaves $S(E)$ undefined at that temperature. The
+  model leaves the temperature out with a warning and the ENDF writer puts the list back.
 
 ## Refused
 
-- Thermal scattering: LLN=1 (logarithm of $S$ stored), a diffusive secondary scatterer
-  ($B(6i+1)=2$), and $\alpha$ grids that differ between $\beta$ values, each by name.
-  FUDGE refuses the same three.
+- Thermal scattering: a diffusive secondary scatterer ($B(6i+1)=2$), $\alpha$ grids that differ
+  between $\beta$ values, and a stored $\ln S$ (LLN=1) whose interpolation laws or range have no
+  equivalent on $S$ in float64, each by name. FUDGE refuses the first two and every LLN=1.
 
 ## Writing
 

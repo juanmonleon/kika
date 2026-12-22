@@ -21,6 +21,7 @@ import numpy as np
 import pytest
 
 from kika.endf.model_adapter import decodeReactionSuite
+from kika.endf.model_adapter.tape_only import tapeOnlyData
 from kika.endf.model_adapter.thermal_scattering import LLN_REFUSAL
 from kika.endf.read_endf import read_endf
 from kika.endf.writers.assemble import encodeTapeSections, writeEndfTape
@@ -55,6 +56,12 @@ def _form(suite, kind):
 def _mf7(suite):
     sections, report, _mat = encodeTapeSections(suite)
     return {mt: section for mf, mt, section in sections if mf == 7}, report
+
+
+def _throughGnds(suite, tmp_path):
+    import kika
+    kika.write(suite, tmp_path / "tsl.xml", format="gnds")
+    return kika.read(tmp_path / "tsl.xml")
 
 
 @pytest.fixture(params=_TAPES)
@@ -195,6 +202,33 @@ def test_the_model_fixed_point_through_a_whole_tape(tape, tmp_path):
             assert [x.pid for x in a.scatteringAtoms] == [x.pid for x in b.scatteringAtoms]
 
 
+def test_a_bragg_list_of_another_length_leaves_out_its_temperature_only(tmp_path):
+    from kika.endf.parsers.parse_mf7 import parse_mf7_mt
+    from kika.hdf5.thermal_processing import _undefinedElasticTemperatures
+
+    endf = read_endf(str(_DATA / "micro_tsl_bemetal_elastic.endf"))
+    table = endf.mf[7].mt[2].coherent.table
+    table.values[1] = table.values[1][:-1]
+    source = str(endf.mf[7].mt[2])
+    endf.mf[7].mt[2] = parse_mf7_mt(source.splitlines()[:-1], 2)
+    assert str(endf.mf[7].mt[2]) == source
+    with pytest.raises(ValueError, match="grid of"):
+        endf.mf[7].mt[2].coherent.cross_section([1.0], table.temperatures[1])
+
+    suite, report = decodeReactionSuite(endf)
+    form = next(f for r in suite.reactions for f in r.doubleDifferentialCrossSection.forms.values()
+                if isinstance(f, CoherentElastic))
+    left = [T for i, T in enumerate(table.temperatures) if i != 1]
+    assert form.temperatures.tolist() == left
+    assert np.array_equal(form.cumulativeS(left[1]), table.values[2])
+    assert any("lists" in w and "Bragg edges" in w for w in report.warnings)
+    assert _undefinedElasticTemperatures(suite) == {table.temperatures[1]: (len(table.x) - 1, len(table.x))}
+    assert any("MF7/MT2: the lists at" in line for line in tapeOnlyData(suite))
+    written, _ = _mf7(suite)
+    assert str(written[2]) == source
+    assert str(_mf7(_throughGnds(suite, tmp_path))[0][2]) == source
+
+
 def _logarithmic_tape():
     endf = read_endf(str(_DATA / "micro_tsl_sch4.endf"))
     section = endf.mf[7].mt[4]
@@ -224,6 +258,26 @@ def test_lln1_preserves_nodes_and_transforms_interpolation_on_physical_s():
                                kernel.values, rtol=2e-15)
     assert written[4].blocks[0].table.interp[0][1] == 5
     assert written[4].beta_interp[0][1] == 4
+
+
+def test_lln1_with_untransformed_laws_is_read_as_laws_of_s_and_written_back(tmp_path):
+    endf = _logarithmic_tape()
+    section = endf.mf[7].mt[4]
+    section.beta_interp = [(n, 4) for n, _ in section.beta_interp]
+    for block in section.blocks:
+        block.table.interp = [(n, 4) for n, _ in block.table.interp]
+    section.blocks[0].table.values[0][:2] = [-999.0, -1234.567]
+    source = str(section)
+    suite, report = decodeReactionSuite(endf)
+    assert any("INT=4" in w and "2 values are S = 0, 1 of them" in w for w in report.warnings)
+    _, form = _form(suite, IncoherentInelastic)
+    kernel = form.principal.selfScatteringKernel.kernel
+    assert kernel.values[0, 0, :2].tolist() == [0.0, 0.0]
+    assert any("1 values of ln(S)" in line for line in tapeOnlyData(suite))
+    assert str(kernel.grids[2].interpolation) == str(kernel.grids[1].interpolation) == "log-lin"
+    written, _ = _mf7(suite)
+    assert str(written[4]) == source
+    assert str(_mf7(_throughGnds(suite, tmp_path))[0][4]) == source
 
 
 def test_lln1_refuses_unrepresentable_interpolation_instead_of_guessing():

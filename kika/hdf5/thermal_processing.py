@@ -89,7 +89,8 @@ def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
         The OpenMC table name (``c_H_in_H2O``). It must be in OpenMC's thermal
         registry, except for free gas, where it is the caller's.
     temperatures
-        Temperatures in K. By default every temperature the evaluation tabulates;
+        Temperatures in K. By default every temperature the evaluation defines (one whose
+        coherent elastic list does not match the Bragg edges is left out with a warning);
         for free gas they are required. Each is named and valued as
         :func:`kika.hdf5.processing.aceKT` gives (kT in eV).
     useEndfData
@@ -157,6 +158,12 @@ def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
         detail = "; decoder: " + "; ".join(issues[:3]) if issues else ""
         raise HDF5FormatError("the thermal evaluation has no incoherent inelastic law" + detail)
     temps = [float(t) for t in (temperatures or _evaluationTemperatures(tsl))]
+    if not temperatures:
+        undefined = _undefinedElasticTemperatures(tsl)
+        for T in undefined:
+            report.warn(f"{T:g} K is not processed: the coherent elastic list of that temperature "
+                        f"has {undefined[T][0]} values for {undefined[T][1]} Bragg edges")
+        temps = [T for T in temps if T not in undefined]
     awr = _principalAwr(tsl, inelastic)
     # The table's AWR is ACER's: the principal nuclide's, read from its neutron
     # tape (graphite 11.89365, Zr 89.1324), where the scattering law's B(3)
@@ -292,6 +299,19 @@ def _principalAwr(tsl, law) -> float:
 def inelasticEmax(tsl) -> float:
     m = _m()
     return float(_law(tsl, m.IncoherentInelastic).principal.e_max.convertedTo("eV").value)
+
+
+def _undefinedElasticTemperatures(suite) -> dict:
+    """``{T: (values, edges)}`` of the coherent elastic lists that do not match the Bragg grid of their tape."""
+    from kika.endf.model_adapter.thermal_scattering import MF7_KEY
+
+    found = {}
+    for reaction in suite.reactions:
+        header = getattr(reaction.provenance, "headerFields", None) or {}
+        book = header.get(MF7_KEY, {})
+        for _, T, _, row in book.get("short", ()):
+            found[float(T)] = (len(row), book["decoded"][1])
+    return found
 
 
 def _braggTable(coherent, T: float, emax: float, nmix: int = 1):
