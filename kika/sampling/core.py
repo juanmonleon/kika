@@ -33,6 +33,7 @@ from ..cov.decomposition import eigen_decomposition, svd_decomposition
 # The QMC draw, shared rather than copied. It belongs here and will move when
 # ``generate_samples`` is migrated onto this module; today the dependency runs
 # core → generators and generators does not import core, so there is no cycle.
+from .errors import LogDomainError
 from .generators import _uncorrelated
 
 __all__ = ["draw_samples", "draw_prepared_samples", "prepare_blocks",
@@ -47,6 +48,30 @@ BLOCK_SEED_STRIDE = 1009
 
 #: Singular values at or below ``null_tol × S.max()`` count as null directions.
 DEFAULT_NULL_TOL = 1e-10
+
+
+def require_log_space(space: str, what: str) -> None:
+    """Refuse any space but ``"log"`` for *what*, a quantity that must stay positive."""
+    if space == "linear":
+        raise ValueError(
+            f"{what} can only be drawn in log space: a linear factor 1 + X can be "
+            f"zero or negative, and so would the perturbed value. Use space='log'")
+    if space != "log":
+        raise ValueError(f"space must be 'log' for {what}, got {space!r}")
+
+
+def refuse_out_of_log_domain(matrix: np.ndarray, label: str) -> None:
+    """Raise if the relative covariance *matrix* has an entry at -1 or below."""
+    bad = np.triu(matrix <= -1.0)
+    if not bad.any():
+        return
+    rows, cols = np.nonzero(bad)
+    worst = int(np.argmin(matrix[rows, cols]))
+    raise LogDomainError(
+        f"{label}: {rows.size} relative covariance(s) at -1 or below, the lowest "
+        f"{matrix[rows[worst], cols[worst]]:.4g} at row {rows[worst]}, column "
+        f"{cols[worst]}. A log-normal draw takes ln(1 + C), which needs C above -1, "
+        f"and no pair of positive factors of mean 1 has such a covariance")
 
 
 #: What a caller may hand in as *blocks*, resolved to ``(key, matrix)`` pairs.
@@ -226,6 +251,8 @@ def draw_samples(
         # A relative covariance Σ is the covariance of f = exp(g) with
         # Cov(g) = log1p(Σ): Cov(f)_ij = exp(Cov(g)_ij) - 1. Drawing g from Σ
         # itself would give Cov(f) = expm1(Σ), 14 % too wide at 50 %.
+        for key, matrix in items:
+            refuse_out_of_log_domain(np.asarray(matrix, dtype=float), str(key))
         items = [(key, np.log1p(np.asarray(matrix, dtype=float)))
                  for key, matrix in items]
     return draw_prepared_samples(

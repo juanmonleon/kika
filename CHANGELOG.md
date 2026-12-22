@@ -15,12 +15,19 @@
 - A probability table with a slightly negative sample between interfering resonances is now corrected
   where possible. Version 0.6.0 refused the whole table (JENDL-5 Ce-144).
 
+- A relative covariance of -1 or below is refused in every log-space draw. With
+  `conditioningPlan=False`, or in the ACE, PENDF and nu-bar samplers, it was drawn as 0
+  (ENDF/B-VIII.1 and JEFF-4.0 Fe-56 MT102 between 582 and 620 keV).
+
 ### Added
 
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 
 ### Changed
 
+- Cross sections and nu-bar are drawn in log space only: `space="linear"` is refused for MF31 and
+  MF33 in every sampler, since it could write negative cross sections. MF34 keeps both. The joint
+  MF33-MF34 sampler still draws linearly and stops if a cross-section factor is not positive.
 - `DopplerOptions.max_iterations` defaults to 200 (it was 40).
 - The Windows wheels are compiled with clang and run faster.
 - The error function of the Doppler kernel now comes from fdlibm, which has a clear licence. Results
