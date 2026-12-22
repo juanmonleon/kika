@@ -1230,6 +1230,8 @@ def clip_and_rescale(
     M: np.ndarray,
     *,
     eigval_floor: float = 0.0,
+    eigvals: Optional[np.ndarray] = None,
+    eigvecs: Optional[np.ndarray] = None,
     verbose: bool = False,
     logger=None,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
@@ -1260,6 +1262,9 @@ def clip_and_rescale(
     eigval_floor : float
         Lower bound of the clipped eigenvalues (see
         :func:`~kika.cov.decomposition.clip_projection`).
+    eigvals, eigvecs : np.ndarray, optional
+        An eigendecomposition of *M* already in hand, used instead of computing one.
+        Both are needed; with one of them missing both are ignored.
     verbose : bool
         Print one line with the number of clipped eigenvalues and the diagonal
         error before and after the rescale.
@@ -1278,9 +1283,10 @@ def clip_and_rescale(
     M = np.asarray(M, dtype=float)
     original = np.diag(M).copy()
 
-    eigvals, eigvecs = _robust_eigh(
-        M, label="clip_rescale", verbose=verbose, logger=logger,
-    )
+    if eigvals is None or eigvecs is None:
+        eigvals, eigvecs = _robust_eigh(
+            M, label="clip_rescale", verbose=verbose, logger=logger,
+        )
     n_negative = int(np.sum(eigvals < 0))
     projected, _clip_info = clip_projection(
         M, floor=eigval_floor, eigvals=eigvals, eigvecs=eigvecs, verbose=False,
