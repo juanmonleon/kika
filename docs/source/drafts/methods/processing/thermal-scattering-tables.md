@@ -391,8 +391,8 @@ tables do not depend on their number.
   cross-section lin-lin between two incident energies and samples the spectrum of the closer one, so the
   spacing of the grid is part of the data. The promise is $10^{-3}$ in the cross-section, $10^{-2}$ in the cumulative
   of the spectrum and $5\times10^{-3}$ in its first three Legendre moments. The limits of the test are lower than that because
-  the table at the midpoint, which stands for the exact one, has an error of its own. THERMR and FRENDY use a fixed list and do not test
-  it. {numref}`fig-thermal-incident-grid` shows what that costs in light water. Read half way between THERMR's 118 energies, the free gas of hydrogen at 293.6 K misses the promise in 32 of 117
+  the table at the midpoint, which stands for the exact one, has an error of its own. THERMR uses a fixed list, and FRENDY and FUDGE
+  add energies where the cross-section needs them, without testing the spectrum. {numref}`fig-thermal-incident-grid` shows what the fixed list costs in light water. Read half way between THERMR's 118 energies, the free gas of hydrogen at 293.6 K misses the promise in 32 of 117
   intervals for the cross-section, 70 for the cumulative and 77 for the moments, and the elastic cross-section of
   U-238 reads as 4.5 b beside the 6.67 eV resonance where it is 0.58 b (ENDF/B-VIII.1, measured 2026-12-22).
   kika keeps every THERMR node, so that the tables still compare with NJOY's node by node. The cost is 1.8 to
