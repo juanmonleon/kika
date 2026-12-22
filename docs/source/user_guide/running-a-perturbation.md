@@ -261,7 +261,7 @@ sorted(p.relative_to(run.outputDir).as_posix() for p in run.outputDir.rglob("*.*
 
 ```text
 ['0000/hdf5/Fe56.h5', '0000/hdf5/cross_sections.xml', '0001/hdf5/Fe56.h5',
- '0001/hdf5/cross_sections.xml', 'conditioning_plan.json', 'factors.parquet', 'run.log',
+ '0001/hdf5/cross_sections.xml', 'conditioning_plan.json', 'factors.parquet', 'report.html',
  'run.log.jsonl', 'run_metadata.json']
 ```
 
@@ -288,7 +288,8 @@ sorted(p.name for p in dry.outputDir.iterdir())
 ```
 
 ```text
-['conditioning_plan.json', 'factors.parquet', 'run.log', 'run.log.jsonl', 'run_metadata.json']
+['conditioning_plan.json', 'covariance_diagnosis.json', 'factors.parquet', 'report.html',
+ 'run.log.jsonl', 'run_metadata.json']
 ```
 
 The factors are the ones the full run draws with the same arguments. Sample 2 of the dry
@@ -305,11 +306,14 @@ all(np.array_equal(a.factors[c], b.factors[c]) for c in a.components())   # True
 So a run can be checked on a laptop, and launched where the time is, with the same
 arguments.
 
-## Reading the run log
+## Reading the report and the log
 
-Every stage of a run is a timed event with its numbers, kept on `run.log` (a
-`kika.sampling.run_log.RunLog`) and written twice from the same events: `run.log.jsonl`
-for a program and `run.log` for a person.
+`report.html` is written by every run with an `outputDir`, also by one that fails. It opens with
+the verdict, and then gives the checks, the warnings with what they mean for the samples, what
+was perturbed, how it was drawn and what was corrected in the covariance first.
+
+The report is built from the run log: every stage of a run is a timed event with its numbers,
+kept on `run.log` (a `kika.sampling.run_log.RunLog`) and written as `run.log.jsonl`.
 
 ```python
 print(dry.log.verdict())
@@ -317,39 +321,12 @@ print(dry.log.summary())
 ```
 
 ```text
-DRY RUN OK, 9 warning(s) -- read them below
-49 event(s): 1 started, 1 read, 3 warning, 1 request, 3 assembled, 11 inspected,
-3 conditioned, 3 drawn, 4 applied, 16 checked, 2 written, 1 finished; 9 warning(s)/error(s)
+DRY RUN OK, 8 warning(s) -- read them below
+54 event(s): 1 started, 1 read, 2 warning, 1 request, 3 assembled, 14 inspected, 3 written,
+3 conditioned, 3 drawn, 4 applied, 16 checked, 2 note, 1 finished; 8 warning(s)/error(s)
 ```
 
-The text file starts with the verdict and a summary of the run, then one section per
-stage. The opening of `run1/run.log`:
-
-```text
-kika perturbation run  [realization]
-============================================================
-RUN OK, 9 warning(s) -- read them below
-
-Source     Fe56.endf (endf)
-Request    crossSection: every reaction stated; angularDistribution: MT2 orders 1, 2, 3
-Draw       4 sample(s), seed 1, log space, sobol/svd, psd_method=none
-Output     run1  (endf-delta)
-Elapsed    3.4 s
-
-1  Read           0.355 s
-...
-2  Blocks         2 independent draw(s), grouping='mf'; no section states a block across two files
-     MF33: MT2 (ZA 26056)                         3x3  union=global
-     MF34: MT2 L=1, MT2 L=2, MT2 L=3 (ZA 26056)   126x126  union=per-component
-
-3  Pre-flight     (auto) 2 block(s) samplable; 1 would not reproduce the stated covariance without a repair
-   ! MF34: MT2 L=1, MT2 L=2, MT2 L=3 (ZA 26056): definiteness: not PSD: λ_min/λ_max = -3.445e-05 ...  -> clip (stated variances moved up to 4.4%)
-     MF34: MT2 L=1, MT2 L=2, MT2 L=3 (ZA 26056): rank: rank 119 of 126 — 7 null direction(s) at tol 1e-10
-     MF33: MT2 (ZA 26056): none (no change)
-```
-
-Lines marked `!` are warnings; they are repeated at the end under
-`WARNINGS AND ERRORS`. The event kinds are a closed set
+The event kinds are a closed set
 (`kika.sampling.run_log.EVENT_KINDS`): `started`, `read`, `request`, `assembled`,
 `inspected`, `conditioned`, `drawn`, `applied`, `checked`, `emitted`, `written`, `note`,
 `warning`, `error`, `finished`. To select events in a program:
@@ -385,7 +362,7 @@ run1/
 ├── conditioning_plan.json     the repairs made before the draw
 ├── covariance_diagnosis.json  the defects found, if there were any
 ├── run_metadata.json          the arguments, the blocks, the notes, the files
-├── run.log                    the log, for a person
+├── report.html                what the run did, for a person
 └── run.log.jsonl              the log, one JSON event per line
 ```
 
@@ -405,7 +382,7 @@ run1/
   the decode reports.
 
 The same paths are on `run.files` (`factors`, `conditioning-plan`, `metadata`, `log`,
-`log-text`), and each sample's on `run.samples[i]["files"]`.
+`report`), and each sample's on `run.samples[i]["files"]`.
 
 ## Getting the factors back
 
@@ -419,7 +396,7 @@ pset = readFactorsTable("run1", 2)          # or PerturbationSet.fromRun("run1",
 pset                                        # PerturbationSet('realization-0002', 4 component(s),
                                             #   angularDistribution+crossSection)
 factors, edges = pset.block(2)              # MF 33, MT 2
-factors                                     # [0.86178889 1.18159197 0.98114893]
+factors                                     # [1.31777011 1.28189674 1.24120527]
 edges                                       # [ 850000. 1500000. 2500000. 4000000.]
 
 index = readFactorsIndex("run1")
@@ -449,7 +426,7 @@ info
 ```
 
 ```text
-{'min_factor': 0.8617888934556927, 'max_factor': 1.1815919703066156,
+{'min_factor': 1.0, 'max_factor': 1.3177701080223916,
  'frac_out_of_coverage': 0.11414523951896882, 'n_inserted': 3}
 ```
 

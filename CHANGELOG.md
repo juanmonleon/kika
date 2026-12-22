@@ -19,7 +19,7 @@
   (ENDF/B-VIII.1 and JEFF-4.0 Fe-56 MT102 between 582 and 620 keV).
 - `perturbFromModel` stops with `BrokenCovarianceError` when a defect of the covariances in the file
   changes the draw. It used to clip the negative eigenvalues and go on; `corrections="stated"` still
-  does. About 490 evaluations of JEFF-4.0 stop in MF34.
+  does.
 - `perturbFromModel` keeps the variances of a covariance that is valid as stated and not after
   ln(1 + C), and warns. They used to grow (up to 38 % in JEFF-4.0 Pt-190 MT54).
 
