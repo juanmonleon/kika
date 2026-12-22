@@ -115,13 +115,31 @@ static double terpq(double x1, double y1, double x2, double y2,
     return y;
 }
 
-/* What thermr.f90 sig recomputes at every cosine and depends on E and E' alone, and the last alpha cell read. */
+/* sigfig(x, 8, 0) for a cosine, without looking for its decade. */
+static double cosine8(double x) {
+    double ax = fabs(x);
+    if (!(ax > 0.1 * (1 + 1e-12) && ax < 1 - 1e-7)) return sigfig(x, 8, 0);
+    double v = x * p10(8) + p10(-3);
+    long long ii = v >= 0 ? (long long)(v + 0.5) : -(long long)(-v + 0.5);
+    return (double)ii * p10(-8) * 1.0000000000001;
+}
+
+/* terpq's coefficients in alpha on the three beta rows around one alpha cell. */
 typedef struct {
-    double bb, b, bbb, bsct, total, root, sigc;
+    Py_ssize_t ia;                      /* -1: empty */
+    int floored, linear[3];
+    double first[3], slope[3], curve[3];
+} Cell;
+
+#define CELLS 32
+
+/* What thermr.f90 sig recomputes at every cosine and depends on E and E' alone, and the alpha cells read. */
+typedef struct {
+    double bb, b, bbb, bsct, total, root, sigc, atev, anode;
+    double b1, b2, b3, b31, b21, den2, den3;  /* the beta nodes terpq reads and its denominators */
     int outside;
     Py_ssize_t ib, ia;                  /* ia = -1: no cell read yet */
-    int floored, linear[3];
-    double slope[3], curve[3];
+    Cell cells[CELLS];
 } Row;
 
 static void row_start(const Ctx *c, double e, double ep, Row *r) {
@@ -135,7 +153,10 @@ static void row_start(const Ctx *c, double e, double ep, Row *r) {
     if (c->lat == 1) r->b = r->b * tev / c->tevz;
     r->bsct = r->b;
     if (c->lat == 1) r->bsct = r->b * c->tevz * rtev;
+    r->atev = c->az * tev;
+    r->anode = c->az * (c->lat == 1 ? c->tevz : tev);
     r->ia = -1;
+    for (int k = 0; k < CELLS; k++) r->cells[k].ia = -1;
     if (c->lasym == 1) {
         double bbm = r->bb;
         if (c->lat == 1) bbm = r->bb * tev / c->tevz;
@@ -151,66 +172,87 @@ static void row_start(const Ctx *c, double e, double ep, Row *r) {
     Py_ssize_t lo = 0, hi = nb - 2, mid;
     while (lo < hi) { mid = (lo + hi) / 2; if (r->bbb < c->beta[mid + 1]) hi = mid; else lo = mid + 1; }
     r->ib = lo;
+    if (lo + 1 == nb - 1) lo = lo - 1;
+    r->b1 = c->beta[lo];
+    r->b2 = c->beta[lo + 1];
+    r->b3 = c->beta[lo + 2];
+    r->b31 = r->b3 - r->b1;
+    r->b21 = r->b2 - r->b1;
+    r->den2 = r->b21 * (r->b3 - r->b2);
+    r->den3 = r->b31 * (r->b3 - r->b2);
 }
 
-/* terpq's coefficients in alpha on the three beta rows around the cell. */
-static void row_cell(const Ctx *c, Row *r, Py_ssize_t ia) {
+static void row_cell(const Ctx *c, const Row *r, Cell *cell, Py_ssize_t ia) {
     Py_ssize_t ib = r->ib;
-    r->ia = ia;
-    r->floored = SAB(c, ia, ib) <= SABFLG || SAB(c, ia + 1, ib) <= SABFLG
+    cell->ia = ia;
+    cell->floored = SAB(c, ia, ib) <= SABFLG || SAB(c, ia + 1, ib) <= SABFLG
                  || SAB(c, ia, ib + 1) <= SABFLG || SAB(c, ia + 1, ib + 1) <= SABFLG;
     if (ia + 1 == c->na - 1) ia = ia - 1;
     if (ib + 1 == c->nb - 1) ib = ib - 1;
     double x1 = c->alpha[ia], x2 = c->alpha[ia + 1], x3 = c->alpha[ia + 2];
     for (int k = 0; k < 3; k++) {
         double y1 = SAB(c, ia, ib + k), y2 = SAB(c, ia + 1, ib + k), y3 = SAB(c, ia + 2, ib + k);
-        r->linear[k] = fabs(y1 - y2) > 2.0 || fabs(y2 - y3) > 2.0;
+        cell->first[k] = y1;
+        cell->linear[k] = fabs(y1 - y2) > 2.0 || fabs(y2 - y3) > 2.0;
         double b = (y2 - y1) * (x3 - x1) / ((x2 - x1) * (x3 - x2));
-        r->slope[k] = b - (y3 - y1) * (x2 - x1) / ((x3 - x1) * (x3 - x2));
+        cell->slope[k] = b - (y3 - y1) * (x2 - x1) / ((x3 - x1) * (x3 - x2));
         double q = (y3 - y1) / ((x3 - x1) * (x3 - x2));
-        r->curve[k] = q - (y2 - y1) / ((x2 - x1) * (x3 - x2));
+        cell->curve[k] = q - (y2 - y1) / ((x2 - x1) * (x3 - x2));
     }
+}
+
+/* terpq in beta at the row's own beta. */
+static double row_beta(const Row *r, double y1, double y2, double y3) {
+    double x = r->bbb;
+    if (x < r->b1 || x > r->b3 || fabs(y1 - y2) > 2.0 || fabs(y2 - y3) > 2.0)
+        return terpq(r->b1, y1, r->b2, y2, r->b3, y3, x);
+    double b = (y2 - y1) * r->b31 / r->den2 - (y3 - y1) * r->b21 / r->den3;
+    double q = (y3 - y1) / r->den3 - (y2 - y1) / r->den2;
+    double y = y1 + b * (x - r->b1) + q * (x - r->b1) * (x - r->b1);
+    return y < SABFLG ? SABFLG : y;
 }
 
 /* thermr.f90 sig for iinc = 2, at one cosine of the row. */
 static double row_sig(const Ctx *c, Row *r, double u) {
     const double sigmin = 1e-10, amin = 1e-6, test1 = 0.2;
     double tev = c->tev, rtev = 1.0 / tev, bb = r->bb, b = r->b;
-    double a = (r->total - 2 * u * r->root) / (c->az * tev);
+    double a = (r->total - 2 * u * r->root) / r->atev;
     if (a < amin) a = amin;
     double cc = sqrt(4 * M_PI);
     double s, s2, arg, out, row[3];
     Py_ssize_t na = c->na, ia, ib;
+    Cell *cell;
     if (c->lat == 1) a = a * tev / c->tevz;
     if (a > c->alpha[na - 1] || r->outside) goto l170;
     ia = r->ia;
     if (ia < 0 || (ia > 0 && a < c->alpha[ia]) || (ia < na - 2 && a >= c->alpha[ia + 1])) {
         Py_ssize_t lo = 0, hi = na - 2, mid;
         while (lo < hi) { mid = (lo + hi) / 2; if (a < c->alpha[mid + 1]) hi = mid; else lo = mid + 1; }
-        row_cell(c, r, lo);
-        ia = lo;
+        r->ia = ia = lo;
     }
+    cell = &r->cells[ia % CELLS];
+    if (cell->ia != ia) row_cell(c, r, cell, ia);
     if (c->cliq != 0.0 && a < c->alpha[0] && c->lasym != 1 && b <= test1) {
         s = SAB(c, 0, 0) + log(c->alpha[0] / a) / 2 - c->cliq * b * b / a;
         if (s < SABFLG) s = SABFLG;
         goto l160;
     }
-    if (r->floored) goto l170;
+    if (cell->floored) goto l170;
     ib = r->ib;
     if (ia + 1 == na - 1) ia = ia - 1;
     if (ib + 1 == c->nb - 1) ib = ib - 1;
     {
         double x1 = c->alpha[ia], x2 = c->alpha[ia + 1], x3 = c->alpha[ia + 2], x = a - x1;
         for (int k = 0; k < 3; k++) {
-            if (a < x1 || a > x3 || r->linear[k]) {
+            if (a < x1 || a > x3 || cell->linear[k]) {
                 row[k] = terpq(x1, SAB(c, ia, ib + k), x2, SAB(c, ia + 1, ib + k), x3, SAB(c, ia + 2, ib + k), a);
             } else {
-                row[k] = SAB(c, ia, ib + k) + r->slope[k] * x + r->curve[k] * x * x;
+                row[k] = cell->first[k] + cell->slope[k] * x + cell->curve[k] * x * x;
                 if (row[k] < SABFLG) row[k] = SABFLG;
             }
         }
     }
-    s = terpq(c->beta[ib], row[0], c->beta[ib + 1], row[1], c->beta[ib + 2], row[2], r->bbb);
+    s = row_beta(r, row[0], row[1], row[2]);
 l160:
     out = 0;
     if (s - bb / 2 > SABFLG) out = exp(s - bb / 2);
@@ -433,15 +475,16 @@ static void sigl_bins(int nl, double total, const Accepted *pts, double *s) {
 /* Most alpha nodes of the table a panel in mu may hold and still be accepted by its midpoint. */
 #define PANEL_ALPHAS 3
 
-static int alphas_below(const Ctx *c, double e, double ep, double u) {
-    double a = (e + ep - 2 * u * sqrt(e * ep)) / (c->az * (c->lat == 1 ? c->tevz : c->tev));
-    Py_ssize_t lo = 0, hi = c->na;
+/* The alpha nodes below the cosine u, known to be from lo to hi. */
+static int alphas_below(const Ctx *c, const Row *r, double u, int lo, int hi) {
+    if (lo == hi) return lo;
+    double a = (r->total - 2 * u * r->root) / r->anode;
     while (lo < hi) {
-        Py_ssize_t mid = (lo + hi) / 2;
+        int mid = (lo + hi) / 2;
         if (c->alpha[mid] < a) lo = mid + 1;
         else hi = mid;
     }
-    return (int)lo;
+    return lo;
 }
 
 /* P2 and P3 averaged over the lin-lin density the bins divide: what the bins' centroids approximate. */
@@ -497,11 +540,11 @@ static void sigl(const Ctx *c, double e, double ep, int nl, double tolin, double
     if (y[1] > ymax) ymax = y[1];
     if (y[3] > ymax) ymax = y[3];
     if (ymax < eps) ymax = eps;
-    for (j = 1; j <= 3; j++) below[j] = alphas_below(c, e, ep, x[j]);
+    for (j = 1; j <= 3; j++) below[j] = alphas_below(c, &row, x[j], 0, (int)c->na);
 l110:
     if (i == IMAX) goto l120;
     xm = half * (x[i - 1] + x[i]);
-    xm = sigfig(xm, 8, 0);
+    xm = cosine8(xm);
     ym = half * (y[i - 1] + y[i]);
     yt = row_sig(c, &row, xm);
     test = tol * fabs(yt) + tol * ymax / 50;
@@ -515,7 +558,7 @@ l110:
     x[i - 1] = xm;
     y[i - 1] = yt;
     below[i] = below[i - 1];
-    below[i - 1] = alphas_below(c, e, ep, xm);
+    below[i - 1] = alphas_below(c, &row, xm, below[i - 2], below[i]);
     goto l110;
 l120:
     accepted_push(&accepted, x[i], y[i]);
@@ -566,11 +609,11 @@ l130:
      * reset yl here; at this point yl is y(1) of the first pass (mu = +1). The
      * first panel of the second pass starts at xl = -1, so add() uses y(3)
      * through yl only after the first accepted point. Keep THERMR's value. */
-    for (il = 1; il <= 3; il++) below[il] = alphas_below(c, e, ep, x[il]);
+    for (il = 1; il <= 3; il++) below[il] = alphas_below(c, &row, x[il], 0, (int)c->na);
 l150:
     if (i == IMAX) goto l160;
     xm = half * (x[i - 1] + x[i]);
-    xm = sigfig(xm, 8, 0);
+    xm = cosine8(xm);
     ym = half * (y[i - 1] + y[i]);
     yt = row_sig(c, &row, xm);
     test = tol * fabs(yt) + tol * ymax / 50;
@@ -584,7 +627,7 @@ l150:
     x[i - 1] = xm;
     y[i - 1] = yt;
     below[i] = below[i - 1];
-    below[i - 1] = alphas_below(c, e, ep, xm);
+    below[i - 1] = alphas_below(c, &row, xm, below[i - 2], below[i]);
     goto l150;
 l160:
     add = half * (y[i] + yl) * (x[i] - xl);
