@@ -14,9 +14,9 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 
 from .heating import (NEUTRON_REST_ENERGY, _GL4, _LIGHT_PARTICLES, _UNIT_YIELD, _analyticSpectrumMoment,
-                      _distribution, _isFlat, _levelParticle, _massRatio, _tabulateHeavy, _yield)
+                      _isFlat, _levelParticle, _massRatio, _tabulateHeavy)
 
-__all__ = ["Boost", "Moments", "ReactionLedger", "ledgerOf", "momentsOf", "momentumRecoil"]
+__all__ = ["Boost", "Moments", "ReactionLedger", "labEnergy", "ledgerOf", "momentsOf", "momentumRecoil"]
 
 #: Points in the incident fraction where a unit-base moment that does not scale is computed.
 _CHEBYSHEV = 0.5 * (1.0 - np.cos(np.pi * (np.arange(12) + 0.5) / 12))
@@ -380,27 +380,22 @@ def _conversion(pops, reaction, source) -> float:
                      for pid in levels if pid in pops for line in m.cascadeLines(pops, pid)))
 
 
-def ledgerOf(reaction, evaluation, boost: Boost, *, A: float, Z: int, zaTarget: int, Q: float,
-             Qbal, photons, gammas) -> ReactionLedger:
+def ledgerOf(reaction, evaluation, boost: Boost, *, A: float, zaTarget: int, Q: float,
+             Qbal, neutrons: Sequence[tuple], photons: Sequence[tuple]) -> ReactionLedger:
     """The ledger of one reaction of a processed suite (not MT5, capture or fission).
 
     ``Q`` is the reaction's QI and ``Qbal`` the Q its whole balance closes with (QM), in eV.
-    ``photons`` holds its ``(yield, form)`` pairs and ``gammas`` their energy per reaction.
+    ``neutrons`` and ``photons`` hold ``(yield, rest energy, Moments)`` of each it emits.
     """
-    from kika.nuclear_data.model import Isotropic2d, zaFromPid
+    from kika.nuclear_data.model import zaFromPid
     from kika.processing.tabulation import TabulationContext
 
     grid, mt = boost.E, reaction.ENDF_MT
     notes: List[str] = []
     if mt == 2:
         Q = Qbal = 0.0  # some isomeric targets state the isomer's energy here (ENDF/B-VIII.1 I-132m1)
-    neutrons = []
-    for product in reaction.outputChannel.products:
-        form = _distribution(product) if product.pid == "n" else None
-        if form is not None:
-            neutrons.append((_yield(product, grid), NEUTRON_REST_ENERGY,
-                             momentsOf(form, boost, NEUTRON_REST_ENERGY, Q)))
-    carried = _labEnergy(neutrons, boost)
+    gammas = sum((y * moments.energy for y, _, moments in photons), np.zeros(len(grid)))
+    carried = labEnergy(neutrons, boost)
     total = grid + Qbal
     source = evaluation.findReactionByENDF_MT(mt) if evaluation is not None else None
     lr = int(getattr(getattr(reaction, "provenance", None), "lr", 0) or 0)
@@ -457,21 +452,21 @@ def ledgerOf(reaction, evaluation, boost: Boost, *, A: float, Z: int, zaTarget: 
     if expected is None:
         return balance("its particles are not fixed by the MT")
     left = compound - sum(za * n for za, n in expected.items())
-    light = heavy + neutrons
+    light = [*heavy, *neutrons]
     if residual is None and abs(sum(za * n for za, n in found.items()) - compound) < 0.5:
-        return closed(_labEnergy(heavy, boost), "stated")
+        return closed(labEnergy(heavy, boost), "stated")
     if any(abs(found.get(za, 0.0) - n) > 0.01 for za, n in expected.items()):
         return balance("a charged particle it emits has no distribution")
-    photonMoments = [(y, 0.0, momentsOf(form, boost, 0.0, Q)) for y, form in photons]
-    recoil = momentumRecoil(light + photonMoments, boost, Q)
+    recoil = momentumRecoil([*light, *photons], boost, Q)
     if residual is not None:
-        own = _labEnergy([residual], boost)
-        return closed(_labEnergy(heavy, boost) + own, "stated", momentum=recoil, stated=own)
+        own = labEnergy([residual], boost)
+        return closed(labEnergy(heavy, boost) + own, "stated", momentum=recoil, stated=own)
     notes.append(f"MT{mt}: residual {left} not stated; its recoil from the momentum of what is emitted")
-    return closed(_labEnergy(heavy, boost) + recoil, "momentum")
+    return closed(labEnergy(heavy, boost) + recoil, "momentum")
 
 
-def _labEnergy(products, boost):
+def labEnergy(products: Sequence[tuple], boost: Boost) -> np.ndarray:
+    """Mean lab energy (eV per reaction) of the products ``(yield, rest energy, Moments)``."""
     out = np.zeros(len(boost.E))
     for y, mass, moments in products:
         T = boost.toLab(moments.energy, moments.forward, mass) if moments.cm else moments.energy

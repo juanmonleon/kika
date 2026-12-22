@@ -8,9 +8,8 @@ is NJOY HEATR's (``heatr.f90``):
 - **energy balance** (MT301): a reaction deposits ``E + Q_M − Σ_n y_n Ē_n −
   Σ_γ y_γ Ē_γ`` -- everything but the neutrons and photons it emits (HEATR's
   ``nheat`` and then ``gheat``, ``local = 0``). Capture is the exception: with
-  its photons known, MT301 follows the stated capture branch: independent
-  MF6 cascade-photon kicks, or for MF12 and an explicit two-body primary
-  photon the compound recoil ``E/(A+1)`` plus the stated photon kicks.
+  its photons known, its heat is the recoil of the compound nucleus, whose squared
+  momentum is the neutron's plus the sum of the photons', in independent directions.
   A primary line kicks with its energy at the incident energy, ``B + A E/(A+1)``.
 - **MT901** is MT301 plus the energy of the photons emitted, ``Σ_γ y_γ Ē_γ`` --
   what OpenMC's files carry (measured on Fe-56: at thermal 901 − 301 is the
@@ -47,9 +46,9 @@ The mean energies integrate the processed suite's Monte Carlo densities exactly
 for polynomial moments on flat/linear panels (including MF6), from the
 distributions OpenMC samples, not from re-reading each ENDF law: one
 integral over a tabulated density covers every MF4/MF5/MF6 law the
-tabulation produced. HEATR's own interpolation between nodes (×1.1 in
-``disbar``) is not copied; the moments are interpolated between the tables'
-incident energies, lin-lin, as OpenMC interpolates the tables themselves.
+tabulation produced. Kinematics are relativistic (ENDF-102, appendix E), and between
+two incident energies the distribution is the one the file's interpolation law defines
+(:mod:`kika.processing.heating_ledger`).
 
 Approximations kika keeps from HEATR are listed in ``HEATR_APPROXIMATIONS``
 and reported. Where HEATR uses the explicit recoil and charged-particle
@@ -2454,7 +2453,9 @@ def _heavyProducts(reaction, evaluation, grid, A, Z, zaTarget, ed, notes, damage
     if source is None:
         return None
     from kika.nuclear_data.model.endf_conversion import reactionQI
+    from .heating_ledger import Boost, labEnergy, momentsOf
     Q = float(reactionQI(source, evaluation) or 0.0)
+    boost = Boost(grid, A)
     deposit = np.zeros(len(grid))
     damage = np.zeros(len(grid))
     found = False
@@ -2500,11 +2501,11 @@ def _heavyProducts(reaction, evaluation, grid, A, Z, zaTarget, ed, notes, damage
         if not damageOnly:
             # The displacement passes need the damage alone; the deposit is MT444's pass's.
             try:
-                mean = _meanEnergyOf(tabulated, grid, k)
+                mass = awp * NEUTRON_REST_ENERGY
+                deposit = deposit + labEnergy([(y, mass, momentsOf(tabulated, boost, mass, Q))], boost)
             except (ValueError, NotImplementedError) as exc:
                 notes.append(f"MT{reaction.ENDF_MT} {product.pid}: no mean energy ({exc}); left out")
                 continue
-            deposit = deposit + y * mean
         found = True
         if product.pid in _LIGHT_PARTICLES:
             light.append((awp, tabulated, k, y, za // 1000))
@@ -3230,7 +3231,12 @@ def _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed):
 # The whole suite
 # ----------------------------------------------------------------------
 
-def _twoBodyCapture(photons, evaluation, grid, A):
+def _recoilOf(square, mass):
+    """Kinetic energy (eV) of a residual of rest energy ``mass`` and squared momentum ``square`` (eV²/c²)."""
+    return square / (np.sqrt(mass * mass + square) + mass)
+
+
+def _twoBodyCapture(photons, evaluation, boost, A, Q):
     """Compound recoil plus the kick of the one photon of a two-body capture.
 
     This is the explicitly declared two-body capture photon (MF6 LAW2),
@@ -3238,6 +3244,7 @@ def _twoBodyCapture(photons, evaluation, grid, A):
     comes from the processed physical distribution, never raw sidecars.
     """
     from kika.nuclear_data import model as m
+    grid = boost.E
     source = evaluation.findReactionByENDF_MT(102) if evaluation is not None else None
     if source is None or len(photons) != 1:
         return None
@@ -3269,7 +3276,7 @@ def _twoBodyCapture(photons, evaluation, grid, A):
     if not np.isfinite(binding) or binding <= 0:
         raise ValueError("two-body capture binding energy must be positive and finite")
     line = binding + A / (A + 1) * grid
-    return _yield(product, grid) * (grid / (A + 1) + line * line / (2 * NEUTRON_REST_ENERGY * (A + 1)))
+    return _yield(product, grid) * _recoilOf(boost.P ** 2 + line * line, boost.masses - Q)
 
 
 def _statedInMF6(evaluation, mt) -> bool:
@@ -3408,8 +3415,10 @@ def fissionPhotonEnergy(suite, grid, *, awr: float) -> Dict[int, np.ndarray]:
     :func:`heatingOf` takes them out of MT301 as any photons stated on a sum.
     Delayed photons are left out, as EGD is not in MT301.
     """
+    from .heating_ledger import Boost, momentsOf
+
     grid = np.asarray(grid, dtype=float)
-    photon = _Kinematics(A=float(awr), Q=0.0, awp=0.0)
+    boost = Boost(grid, float(awr))
     fissions = [r for c in (suite.reactions, getattr(suite, "fissionComponents", ()),
                             getattr(suite, "sums", ()))
                 for r in c if r.ENDF_MT in FISSION_MTS]
@@ -3423,7 +3432,7 @@ def fissionPhotonEnergy(suite, grid, *, awr: float) -> Dict[int, np.ndarray]:
             mode = (getattr(provenance, "attributes", None) or {}).get("emission_mode", "prompt")
             form = _distribution(product) if mode == "prompt" else None
             if form is not None:
-                energy = energy + _yield(product, grid) * _meanEnergyOf(form, grid, photon)
+                energy = energy + _yield(product, grid) * momentsOf(form, boost, 0.0, 0.0).energy
                 stated = True
         if stated:
             found[reaction.ENDF_MT] = energy
@@ -3605,7 +3614,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                  displacements, tm, auxiliaryFissions, edGiven):
     """The body of :func:`_heatingOf` (its arguments checked and prepared there)."""
     from kika.nuclear_data import model as m
-    from .heating_ledger import Boost, ledgerOf
+    from .heating_ledger import Boost, labEnergy, ledgerOf, momentsOf
     boost = Boost(grid, A)
     defect: Dict[int, np.ndarray] = {}
     perReaction: Dict[int, tuple] = {}
@@ -3644,8 +3653,6 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         # qbar is read at each energy. Auxiliary heating Q does not rewrite
         # the processed Monte Carlo neutron distribution.
         k = _Kinematics(A=A, Q=Q)
-        # A photon has no mass: a centre-of-mass photon spectrum is its lab one.
-        photon = _Kinematics(A=A, Q=Q, awp=0.0)
         neutrons, photons = [], []
         for product in reaction.outputChannel.products:
             if product.pid not in ("n", "photon"):
@@ -3654,20 +3661,13 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             if form is None:
                 continue
             (neutrons if product.pid == "n" else photons).append((product, form))
-        emitted = np.zeros(len(grid))
-        neutronYield = np.zeros(len(grid)) if kinematic else None
-        for product, form in neutrons:
-            multiplicity = _yield(product, grid)
-            if kinematic:
-                neutronYield += multiplicity
-            emitted = emitted + multiplicity * _meanEnergyOf(form, grid, k)
+        neutronMoments = [(_yield(p, grid), NEUTRON_REST_ENERGY, momentsOf(f, boost, NEUTRON_REST_ENERGY, Q))
+                          for p, f in neutrons]
+        photonMoments = [(_yield(p, grid), 0.0, momentsOf(f, boost, 0.0, Q)) for p, f in photons]
+        neutronYield = sum((y for y, _, _ in neutronMoments), np.zeros(len(grid)))
+        emitted = labEnergy(neutronMoments, boost)
         deposit = grid + Qbal - emitted
-        gammas = np.zeros(len(grid))
-        exact = np.zeros(len(grid))
-        for product, form in photons:
-            y = _yield(product, grid)
-            gammas = gammas + y * _meanEnergyOf(form, grid, photon)
-            exact = gammas
+        gammas = sum((y * photon.energy for y, _, photon in photonMoments), np.zeros(len(grid)))
         heavy = (_heavyProducts(reaction, evaluation, grid, A, Z, zaTarget or 1000 * Z, ed, notes)
                  if evaluation is not None and mt not in (2, 102) and not 51 <= mt <= 90 else None)
         if mt == 5:
@@ -3682,22 +3682,13 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         captureCompound = mt == 102 and _mf12Capture(evaluation, mt)
         captureDomain = _mf12CaptureDomain(photons,grid) if captureCompound else None
         if mt == 102 and photons:
-            second = np.zeros(len(grid))
-            for product, form in photons:
-                second = second + _yield(product, grid) * _meanEnergyOf(form, grid, photon, moment=2)
-            carried = second / (2.0 * tm)
+            kicks = sum(y * photon.square for y, _, photon in photonMoments)
+            carried = _recoilOf(boost.P ** 2 + kicks, boost.masses - Qbal)
             if captureCompound:
-                carried = carried + np.where(captureDomain,grid/(A+1),deposit)
-                notes.append("MT102: compound recoil E/(A+1) added to the MF12 photon kicks")
-            else:
-                # The compound nucleus keeps the neutron's momentum whatever file
-                # states the photons. HEATR's tabsq6 drops it for MF6, so a
-                # GNDS evaluation, which never says MF12, lost it too (Cl-35 at
-                # 22.4 keV: KERMA 16 % below NJOY's, which went through gheat).
-                carried = carried + grid / (A + 1.0)
-                notes.append("MT102: compound recoil E/(A+1) added to the MF6 photon kicks; "
-                             "NJOY HEATR's tabsq6 leaves it out")
-            twoBodyCapture = _twoBodyCapture(photons, evaluation, grid, A)
+                carried = np.where(captureDomain, carried, _recoilOf(kicks, boost.masses - Qbal) + deposit)
+            notes.append("MT102: one recoil from the neutron's momentum and those of the photons, "
+                         "in independent directions")
+            twoBodyCapture = _twoBodyCapture(photons, evaluation, boost, A, Qbal)
             if twoBodyCapture is not None:
                 carried = twoBodyCapture
                 notes.append("MT102: explicit two-body primary photon; compound recoil plus its kick")
@@ -3706,15 +3697,15 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         if mt == 102:
             defect[mt] = grid + Qbal - gammas - carried
         elif mt != 5:
-            defect[mt] = ledgerOf(reaction, evaluation, boost, A=A, Z=Z, zaTarget=zaTarget or 1000 * Z, Q=Q, Qbal=Qbal,
-                                  photons=[(_yield(p, grid), form) for p, form in photons], gammas=gammas).defect
+            defect[mt] = ledgerOf(reaction, evaluation, boost, A=A, zaTarget=zaTarget or 1000 * Z, Q=Q, Qbal=Qbal,
+                                  neutrons=neutronMoments, photons=photonMoments).defect
         live = s > 0
         kerma += np.where(live, s * carried, 0.0)
         # MT901 is HEATR's MT301 plus the energy of the photons the reaction
         # emits, taken exactly from the tables -- what OpenMC's files carry
         # (Fe-56 capture at 0.0253 eV: 901 - 301 is the photons' 7.489 MeV, not
         # HEATR's local=1 balance E + Q = 7.646 MeV).
-        local += np.where(live, s * (carried + exact), 0.0)
+        local += np.where(live, s * (carried + gammas), 0.0)
         # damage: MT444 now, and again under each displacement model below
         def reactionDamage(mt=mt, Q=Q, Qkin=Qkin, neutrons=neutrons, photons=photons,
                            twoBodyCapture=twoBodyCapture, carried=carried, heavy=heavy,
@@ -3749,8 +3740,8 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         d = reactionDamage()
         passes.append((mt, s, live, reactionDamage, None))
         damage += np.where(live, s * d, 0.0)
-        perReaction[mt] = (carried, carried + exact, d)
-        photonEnergy[mt] = exact
+        perReaction[mt] = (carried, carried + gammas, d)
+        photonEnergy[mt] = gammas
         if kinematic:
             fields = getattr(getattr(reaction, "provenance", None), "headerFields", None) or {}
             mf6 = _statedInMF6(evaluation, mt) or bool(fields.get("mf6"))
@@ -3809,10 +3800,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         if not photons:
             continue
         s = np.asarray(sigma[mt], dtype=float)
-        photon = _Kinematics(A=A, Q=0.0, awp=0.0)
-        gammas = np.zeros(len(grid))
-        for product, form in photons:
-            gammas = gammas + _yield(product, grid) * _meanEnergyOf(form, grid, photon)
+        gammas = sum(_yield(product, grid) * momentsOf(form, boost, 0.0, 0.0).energy for product, form in photons)
         kerma -= np.where(s > 0, s * gammas, 0.0)
         photonEnergy[mt] = gammas
         defect[mt] = -gammas

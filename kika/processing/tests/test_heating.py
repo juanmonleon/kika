@@ -19,6 +19,12 @@ def _table(xs, pdf, E, flat=False, discrete=0):
     return table
 
 
+def _captureRecoil(E, A, Q, kicks):
+    """Recoil of the capture's compound from P² = E(E + 2m) plus the squares of its photons' energies."""
+    mass, square = (A + 1) * H.NEUTRON_REST_ENERGY - Q, E * (E + 2 * H.NEUTRON_REST_ENERGY) + kicks
+    return square / (np.sqrt(mass ** 2 + square) + mass)
+
+
 def test_displacement_energy_is_konobeyevs_table_and_none_outside_it():
     # Nucl. Energy Technol. 3 (2017) 169, table 4: 81 elements.
     assert [H.displacementEnergy(Z) for Z in (6, 14, 26, 41, 74, 92)] == [69., 37., 40., 78., 90., 39.]
@@ -179,8 +185,8 @@ def test_two_body_capture_includes_compound_recoil_and_photon_kick(monkeypatch, 
     monkeypatch.setattr(H, "_yield", lambda product, grid: np.ones(len(grid)))
     monkeypatch.setattr(H, "_statedInMF6", lambda evaluation, mt: True)
     result = H.heatingOf(NS(reactions=[rx]), grid, {102: np.ones(len(grid))}, awr=A, Z=1, evaluation=evaluation)
-    recoil = grid/(A+1)+(binding+A/(A+1)*grid)**2/(2*H.NEUTRON_REST_ENERGY*(A+1))
-    assert np.allclose(result.kerma, recoil, rtol=1e-14)
+    recoil = _captureRecoil(grid, A, 2224648., (binding+A/(A+1)*grid)**2)
+    np.testing.assert_allclose(result.kerma, recoil, rtol=1e-13)
     assert np.allclose(result.kermaLocal-result.kerma, binding+A/(A+1)*grid)
     assert np.allclose(result.damage, H.lindhard(recoil, 1, A+1, 1, A, 25.))
 
@@ -200,7 +206,8 @@ def test_elastic_ignores_the_isomer_energy_stated_as_its_q(monkeypatch):
     run = lambda q: H.heatingOf(NS(reactions=[NS(ENDF_MT=2, outputChannel=NS(Q=NS(value=q), products=[neutron]))]),
                                 E, {2: np.ones(3)}, awr=A, Z=53, qm={2: q})
     zero, stated = run(0.0), run(1.2e5)
-    np.testing.assert_allclose(zero.kerma, 2 * A / (A + 1) ** 2 * E, rtol=1e-12)
+    m1 = H.NEUTRON_REST_ENERGY; m2 = A * m1
+    np.testing.assert_allclose(zero.kerma, m2 * E * (E + 2 * m1) / ((m1 + m2) ** 2 + 2 * m2 * E), rtol=1e-11)
     np.testing.assert_array_equal(stated.kerma, zero.kerma)
     np.testing.assert_array_equal(stated.damage, zero.damage)
 
@@ -209,7 +216,8 @@ def test_capture_cascade_does_not_take_two_body_recoil_branch():
     from types import SimpleNamespace as NS
     photon = NS(pid="photon", distribution=NS(forms={"eval": m.Uncorrelated()}))
     evaluation = NS(findReactionByENDF_MT=lambda mt: NS(outputChannel=NS(products=[photon])))
-    assert H._twoBodyCapture([(photon,m.Uncorrelated())], evaluation, np.array([1.]), 55.) is None
+    from kika.processing.heating_ledger import Boost
+    assert H._twoBodyCapture([(photon,m.Uncorrelated())], evaluation, Boost(np.array([1.]), 55.), 55., 7e6) is None
 
 
 def test_histogram_joint_cm_mean_retains_constant_density_and_angle_in_each_bin():
@@ -245,9 +253,9 @@ def test_mf12_capture_uses_the_compound_recoil_and_the_primary_kick_at_each_ener
     evaluation=NS(findReactionByENDF_MT=lambda mt:source)
     monkeypatch.setattr(H,'_yield',lambda p,E:np.ones(len(E)))
     result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=14,evaluation=evaluation,kinematic=True)
-    expected=E/(A+1)+(binding+A*E/(A+1))**2/(2*H.NEUTRON_REST_ENERGY*(A+1))
-    np.testing.assert_allclose(result.kerma,expected,rtol=1e-14)
-    np.testing.assert_allclose(result.kinematicUpper[102],expected,rtol=1e-14)
+    expected=_captureRecoil(E,A,binding,(binding+A*E/(A+1))**2)
+    np.testing.assert_allclose(result.kerma,expected,rtol=1e-13)
+    np.testing.assert_allclose(result.kinematicUpper[102],expected,rtol=1e-13)
     # The damage carries the compound recoil too, as one more independent primary.
     kick=H.lindhard((binding+A*E/(A+1))**2/(2*H.NEUTRON_REST_ENERGY*(A+1)),14,A+1,14,A,25.)
     np.testing.assert_allclose(result.damage,kick+H.lindhard(E/(A+1),14,A+1,14,A,25.),rtol=1e-14)
@@ -300,7 +308,7 @@ def test_mf12_zero_tail_keeps_its_shared_support_endpoint_in_the_correction():
     source=NS(provenance=NS(headerFields={'mf12':{'lo':1}}),outputChannel=NS(products=[]))
     result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=1,evaluation=NS(findReactionByENDF_MT=lambda mt:source))
     np.testing.assert_array_equal(H._yield(p,E),[0.,0.])
-    np.testing.assert_allclose(result.kerma,[E[0]/(A+1),E[1]+binding],rtol=1e-14)
+    np.testing.assert_allclose(result.kerma,[_captureRecoil(E[0],A,binding,0.),E[1]+binding],rtol=1e-13)
 
 
 @pytest.mark.parametrize("name,shape", [("SimpleMaxwellianFission", 1.5), ("Evaporation", 2.)])
@@ -417,10 +425,9 @@ def test_mf6_capture_443_uses_independent_photon_kicks_and_the_compound_recoil()
     reaction = NS(ENDF_MT=102,outputChannel=NS(Q=NS(value=5e6),products=[product]))
     result = H.heatingOf(NS(reactions=[reaction]),E,{102:np.ones(len(E))},awr=A,Z=26,
                         evaluation=NS(findReactionByENDF_MT=lambda mt:source),kinematic=True)
-    # The compound recoil E/(A+1) is no longer dropped for MF6.
-    expected = E/(A+1)+2*binding**2/(2*(A+1)*H.NEUTRON_REST_ENERGY)
-    np.testing.assert_allclose(result.kinematicUpper[102],expected,rtol=1e-14)
-    np.testing.assert_allclose(result.kerma,expected,rtol=1e-14)
+    expected = _captureRecoil(E, A, 5e6, 2 * binding ** 2)
+    np.testing.assert_allclose(result.kinematicUpper[102],expected,rtol=1e-13)
+    np.testing.assert_allclose(result.kerma,expected,rtol=1e-13)
 
 
 @pytest.mark.parametrize("A,ed", [(1.,25.), (55.,40.), (238.,25.)])
@@ -591,7 +598,7 @@ def test_mf12_capture_support_is_every_subsection_not_the_last():
     source=NS(provenance=NS(headerFields={'mf12':{'lo':1}}),outputChannel=NS(products=[]))
     result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=17,evaluation=NS(findReactionByENDF_MT=lambda mt:source))
     np.testing.assert_array_equal(H._mf12CaptureDomain([(p,None) for p in rx.outputChannel.products],E),[True,True,True])
-    expected=E/(A+1)+binding**2/(2*H.NEUTRON_REST_ENERGY*(A+1))
+    expected=_captureRecoil(E,A,binding,binding**2)
     np.testing.assert_allclose(result.kerma,expected,rtol=1e-12)
 
 
@@ -606,7 +613,7 @@ def test_an_mf6_capture_keeps_the_compound_recoil():
     rx=NS(ENDF_MT=102,outputChannel=NS(Q=NS(value=binding),products=[p]))
     source=NS(provenance=NS(headerFields={'mf6':True}),outputChannel=NS(products=[]))
     result=H.heatingOf(NS(reactions=[rx]),E,{102:np.ones(len(E))},awr=A,Z=17,evaluation=NS(findReactionByENDF_MT=lambda mt:source))
-    expected=E/(A+1)+binding**2/(2*H.NEUTRON_REST_ENERGY*(A+1))
+    expected=_captureRecoil(E,A,binding,binding**2)
     np.testing.assert_allclose(result.kerma,expected,rtol=1e-12)
 
 
