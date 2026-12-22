@@ -79,7 +79,7 @@ maps to:
 
 ### Refinement to a tolerance
 
-A parametrised spectrum $f$, which can be evaluated anywhere, is tabulated by bisection
+A parametrised spectrum $f$, which can be evaluated anywhere, is refined
 from a set of seed points. In each pass every open interval $[x_l, x_{l+1}]$ is tested at
 $t = 1/4$, $1/2$ and $3/4$ of its width:
 
@@ -89,7 +89,7 @@ $$
 $$ (eq-tabulation-criterion)
 
 where the maximum runs over every value computed so far. An interval that fails at any of
-the three points is split at its midpoint, and its two halves stay open; the others are
+the three points gains the worst of them as a node, and its two parts stay open; the others are
 closed. An interval narrower than four units in the last place of its ends is not split.
 Refinement stops when no interval is open, and raises when the next pass would exceed
 `maxPoints` (10 000 by default) nodes in one table. The largest Legendre table of the neutron
@@ -660,8 +660,8 @@ $10^9$ of the incident energy, within $5\times10^{-4}$.
 
 In `test_two_frames.py`, the spectrum and the cosine of {eq}`eq-tabulation-two-frames` in one table,
 to $5\times10^{-4}$. The six reactions of O-18 of ENDF/B-VIII.1, against a reader that
-shares no code with kika (2026-12-22): joint cumulative within $4.8\times10^{-4}$ at and between the tables, and
-mean energy within $1.1\times10^{-3}$. Read all in the centre of mass, their mean energy was 2.7 to
+shares no code with kika (2026-12-22): joint cumulative within $4.6\times10^{-4}$ at and between the tables, and
+mean energy within $8.7\times10^{-4}$. Read all in the centre of mass, their mean energy was 2.7 to
 5.7 % high.
 
 The Madland-Nix spectra of the evaluations that have them, against the formula computed with SciPy
@@ -669,7 +669,7 @@ The Madland-Nix spectra of the evaluations that have them, against the formula c
 $4.1\times10^{-4}$ and the mean energy within $9.3\times10^{-4}$; at the tables, the density is within
 $9.5\times10^{-4}$ above $5\times10^{-9}$ of its peak, the cumulative within $1.5\times10^{-4}$ and the
 mean energy within $1.8\times10^{-4}$. Am-241 and Am-243 of ENDF/B-VII.1 state 55 energies each and
-get 83 tables of 911 to 914 points.
+get 83 tables of 927 to 931 points.
 
 On evaluations, the same reading at three energies inside every interval, against a reader
 that shares no code with kika (2026-12-22). $D$ is the largest distance between cumulatives, with
@@ -733,6 +733,9 @@ the reason: no file is written without it.
 
 - Translated from OpenMC: Kalbach's slope systematics in
   `kika.processing.tabulation.kalbach` (`kalbach_slope`). The licence page lists them with their notices ({doc}`/license`).
+- Following another code's routine, without its code: the discrete-level laws
+  (`openmc/data/reaction.py`) and the re-sorting of `angularEnergy` to outgoing energy outermost
+  (`topfil` of NJOY's ACER). The rest is kika's own or the ENDF-6 manual's.
 - `kika.processing.tabulation.tables`: the options, the refinement, normalisation and
   cumulative, the negative-density rule.
 - `kika.processing.tabulation.angular`: Legendre and tabulated $P(\mu|E)$, regions.

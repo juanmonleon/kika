@@ -75,15 +75,11 @@ class TabulationOptions:
 
 def refine(function: Callable[[np.ndarray], np.ndarray], grid: Sequence[float],
            options: TabulationOptions) -> Tuple[np.ndarray, np.ndarray]:
-    """``(x, f(x))`` on ``grid`` bisected until lin-lin reproduces ``function``.
+    """``(x, f(x))`` on ``grid`` with the nodes that lin-lin needs to reproduce ``function``.
 
-    Each pass tests every interval still open at a quarter, the half and three
-    quarters of its width, all at once, and splits at the half those where any
-    of the three misses the chord by more than the tolerance. A midpoint alone
-    can sit on the chord by coincidence while the function bulges on both
-    sides of it (Fe-56's elastic at 1.438 MeV: [-1, 0] passed as one segment,
-    and the mean cosine came out +0.10 off). Raises when ``maxPoints`` would be
-    exceeded.
+    :func:`kika.algebra.refine` with the tolerances of a table: every interval is tested
+    at a quarter, the half and three quarters of its width, and one that fails gains the
+    worst of the three.
 
     Parameters
     ----------
@@ -106,37 +102,28 @@ def refine(function: Callable[[np.ndarray], np.ndarray], grid: Sequence[float],
     ValueError
         If the table would need more than ``options.maxPoints`` points.
     """
+    from kika.algebra import RefinementError
+    from kika.algebra import refine as refined
+
     x = np.unique(np.asarray(grid, dtype=float))
     y = np.asarray(function(x), dtype=float)
-    scale = max(float(np.max(np.abs(y))) if y.size else 0.0, 1e-300)
-    open_ = np.ones(len(x) - 1, dtype=bool)
-    while open_.any():
-        lo = np.flatnonzero(open_)
-        mid = 0.5 * (x[lo] + x[lo + 1])
-        fm = np.asarray(function(mid), dtype=float)
-        bad = np.zeros(len(lo), dtype=bool)
-        for t, ft in ((0.5, fm),
-                      (0.25, np.asarray(function(x[lo] + 0.25 * (x[lo + 1] - x[lo])), dtype=float)),
-                      (0.75, np.asarray(function(x[lo] + 0.75 * (x[lo + 1] - x[lo])), dtype=float))):
-            chord = y[lo] + t * (y[lo + 1] - y[lo])
-            bad |= np.abs(ft - chord) > options.rtol * np.abs(ft) + options.atol * scale
-        # Intervals already at floating-point resolution cannot split further.
-        bad &= (x[lo + 1] - x[lo]) > 4 * np.spacing(np.maximum(np.abs(x[lo]), np.abs(x[lo + 1])))
-        if not bad.any():
-            break
-        if len(x) + int(bad.sum()) > options.maxPoints:
-            raise ValueError(f"tabulation needs more than {options.maxPoints} points to reach "
-                             f"rtol={options.rtol}")
-        newX = np.concatenate([x, mid[bad]])
-        newY = np.concatenate([y, fm[bad]])
-        order = np.argsort(newX, kind="stable")
-        x, y = newX[order], newY[order]
-        scale = max(scale, float(np.max(np.abs(fm[bad]))))
-        # Re-open the two halves of every split interval, close the rest.
-        isNew = np.zeros(len(x), dtype=bool)
-        isNew[np.searchsorted(x, mid[bad])] = True
-        open_ = isNew[1:] | isNew[:-1]
-    return x, y
+    peak = [max(float(np.max(np.abs(y), initial=0.0)), 1e-300)]
+
+    def values(q, _):
+        got = np.asarray(function(q), dtype=float)
+        peak[0] = max(peak[0], float(np.max(np.abs(got), initial=0.0)))
+        return got
+
+    def exceeds(actual, chord):
+        return np.abs(actual - chord) / (options.rtol * np.abs(actual) + options.atol * peak[0])
+
+    try:
+        found = refined(x, y, values, exceeds, max_points=options.maxPoints, max_passes=100, min_width_ulps=4.0,
+                        unresolvable="accept")
+    except RefinementError as error:
+        raise ValueError(f"tabulation needs more than {options.maxPoints} points to reach "
+                         f"rtol={options.rtol}") from error
+    return found.x, found.y
 
 
 def normalisedTable(x, p, *, histogram: bool = False, options: Optional[TabulationOptions] = None,

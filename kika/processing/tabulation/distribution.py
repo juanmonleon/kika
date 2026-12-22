@@ -80,7 +80,8 @@ def levelEnergy(Q: float, awr: float, awp: float = 1.0):
 
     ``C1 = -(A+1)/A Q``, negative where the reaction gives energy out (a level below
     an isomeric target's), and ``C2 = A (A+1-awp)/(A+1)²``, the residual taking the
-    rest of the mass: ``(A/(A+1))²`` for a neutron. ACE laws 3 and 33.
+    rest of the mass: ``(A/(A+1))²`` for a neutron. ACE laws 3 and 33, after
+    ``openmc/data/reaction.py``, with the sign of Q.
 
     Parameters
     ----------

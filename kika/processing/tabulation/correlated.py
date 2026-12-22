@@ -13,7 +13,7 @@
   angular table at E' is the series averaged over the energies the reader
   gives it (:mod:`.joint`), tabulated in mu (``energyAngularMC``).
 - **angularEnergy** (MF6 LAW=7, laboratory): mu outermost, the joint density
-  f(mu, E') per cosine. Re-sorted to E' outermost: on the union of the
+  f(mu, E') per cosine. Re-sorted to E' outermost, as ACER's ``topfil`` does: on the union of the
   cosines' outgoing grids, the spectrum is the integral over mu and the
   angular table at each E' the joint density there, averaged in the same way.
   OpenMC's exporter cannot write LAW=7 at all (``laboratory.py:141-142``);
