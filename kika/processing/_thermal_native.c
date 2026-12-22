@@ -106,94 +106,138 @@ static double terpq(double x1, double y1, double x2, double y2,
     return y;
 }
 
-/* thermr.f90 sig for iinc = 2; iinc = 1 is its label 200 without the alpha floor and the sigmin cut */
-static double sig(const Ctx *c, double e, double ep, double u) {
-    const double sigmin = 1e-10, amin = 1e-6, test1 = 0.2, test2 = 30.0;
+/* What thermr.f90 sig recomputes at every cosine and depends on E and E' alone, and the last alpha cell read. */
+typedef struct {
+    double bb, b, bbb, bsct, total, root, sigc;
+    int outside;
+    Py_ssize_t ib, ia;                  /* ia = -1: no cell read yet */
+    int floored, linear[3];
+    double slope[3], curve[3];
+} Row;
+
+static void row_start(const Ctx *c, double e, double ep, Row *r) {
     double tev = c->tev, rtev = 1.0 / tev;
-    double bb = (ep - e) * rtev;
-    double a = (e + ep - 2 * u * sqrt(e * ep)) / (c->az * tev);
-    if (c->iinc != 1 && a < amin) a = amin;
-    double sigc = sqrt(ep / e) * rtev / 2;
-    double b = fabs(bb);
-    double cc = sqrt(4 * M_PI);
-    double s, s1, s2, s3, bbb, arg, out;
-    Py_ssize_t na = c->na, nb = c->nb, ia = 0, ib = 0;
-    if (c->iinc == 1) {
-        /* label 200: free gas, sb = ((az+1)/az)**2 per unit free cross section */
-        if(ep==0) return 0;
-        if(a<=0) return bb==0 ? INFINITY : 0;
-        s = 0;
-        arg = (a + bb) * (a + bb) / (4 * a);
-        if (-arg > SABFLG) s = exp(-arg) / (cc * sqrt(a));
-        out = sigc * c->sb * s;
-        return out;
-    }
-    if (c->lat == 1) { b = b * tev / c->tevz; a = a * tev / c->tevz; }
-    if (a > c->alpha[na - 1]) goto l170;
+    Py_ssize_t nb = c->nb;
+    r->bb = (ep - e) * rtev;
+    r->total = e + ep;
+    r->root = sqrt(e * ep);
+    r->sigc = sqrt(ep / e) * rtev / 2;
+    r->b = fabs(r->bb);
+    if (c->lat == 1) r->b = r->b * tev / c->tevz;
+    r->bsct = r->b;
+    if (c->lat == 1) r->bsct = r->b * c->tevz * rtev;
+    r->ia = -1;
     if (c->lasym == 1) {
-        double bbm = bb;
-        if (c->lat == 1) bbm = bb * tev / c->tevz;
-        if (bbm > c->beta[nb - 1]) goto l170;
-        if (bbm < c->beta[0]) goto l170;
+        double bbm = r->bb;
+        if (c->lat == 1) bbm = r->bb * tev / c->tevz;
+        r->outside = bbm > c->beta[nb - 1] || bbm < c->beta[0];
     } else {
-        if (b > c->beta[nb - 1]) goto l170;
+        r->outside = r->b > c->beta[nb - 1];
     }
-    bbb = b;
-    if (c->lasym == 1 && bb < 0) bbb = -b;
+    if (r->outside) return;
+    r->bbb = (c->lasym == 1 && r->bb < 0) ? -r->b : r->b;
     /* THERMR scans for the first i in [0, n-2] with x < grid[i+1], else n-2 (0 when
      * n < 2). The grids ascend, so the test is monotone and a bisection finds the
      * same i in log(n) steps instead of ~n/2. */
-    {
-        Py_ssize_t lo = 0, hi = nb - 2, mid;
-        while (lo < hi) { mid = (lo + hi) / 2; if (bbb < c->beta[mid + 1]) hi = mid; else lo = mid + 1; }
-        ib = lo;
-        lo = 0; hi = na - 2;
+    Py_ssize_t lo = 0, hi = nb - 2, mid;
+    while (lo < hi) { mid = (lo + hi) / 2; if (r->bbb < c->beta[mid + 1]) hi = mid; else lo = mid + 1; }
+    r->ib = lo;
+}
+
+/* terpq's coefficients in alpha on the three beta rows around the cell. */
+static void row_cell(const Ctx *c, Row *r, Py_ssize_t ia) {
+    Py_ssize_t ib = r->ib;
+    r->ia = ia;
+    r->floored = SAB(c, ia, ib) <= SABFLG || SAB(c, ia + 1, ib) <= SABFLG
+                 || SAB(c, ia, ib + 1) <= SABFLG || SAB(c, ia + 1, ib + 1) <= SABFLG;
+    if (ia + 1 == c->na - 1) ia = ia - 1;
+    if (ib + 1 == c->nb - 1) ib = ib - 1;
+    double x1 = c->alpha[ia], x2 = c->alpha[ia + 1], x3 = c->alpha[ia + 2];
+    for (int k = 0; k < 3; k++) {
+        double y1 = SAB(c, ia, ib + k), y2 = SAB(c, ia + 1, ib + k), y3 = SAB(c, ia + 2, ib + k);
+        r->linear[k] = fabs(y1 - y2) > 2.0 || fabs(y2 - y3) > 2.0;
+        double b = (y2 - y1) * (x3 - x1) / ((x2 - x1) * (x3 - x2));
+        r->slope[k] = b - (y3 - y1) * (x2 - x1) / ((x3 - x1) * (x3 - x2));
+        double q = (y3 - y1) / ((x3 - x1) * (x3 - x2));
+        r->curve[k] = q - (y2 - y1) / ((x2 - x1) * (x3 - x2));
+    }
+}
+
+/* thermr.f90 sig for iinc = 2, at one cosine of the row. */
+static double row_sig(const Ctx *c, Row *r, double u) {
+    const double sigmin = 1e-10, amin = 1e-6, test1 = 0.2, test2 = 30.0;
+    double tev = c->tev, rtev = 1.0 / tev, bb = r->bb, b = r->b;
+    double a = (r->total - 2 * u * r->root) / (c->az * tev);
+    if (a < amin) a = amin;
+    double cc = sqrt(4 * M_PI);
+    double s, s2, arg, out, row[3];
+    Py_ssize_t na = c->na, ia, ib;
+    if (c->lat == 1) a = a * tev / c->tevz;
+    if (a > c->alpha[na - 1] || r->outside) goto l170;
+    ia = r->ia;
+    if (ia < 0 || (ia > 0 && a < c->alpha[ia]) || (ia < na - 2 && a >= c->alpha[ia + 1])) {
+        Py_ssize_t lo = 0, hi = na - 2, mid;
         while (lo < hi) { mid = (lo + hi) / 2; if (a < c->alpha[mid + 1]) hi = mid; else lo = mid + 1; }
+        row_cell(c, r, lo);
         ia = lo;
     }
-    if (c->cliq == 0.0 || a >= c->alpha[0]) goto l150;
-    if (c->lasym == 1) goto l150;
-    if (b > test1) goto l150;
-    s = SAB(c, 0, 0) + log(c->alpha[0] / a) / 2 - c->cliq * b * b / a;
-    if (s < SABFLG) s = SABFLG;
-    goto l160;
-l150:
-    if (a * c->az < test2 && b < test2) goto l155;
-    if (SAB(c, ia, ib) <= SABFLG) goto l170;
-    if (SAB(c, ia + 1, ib) <= SABFLG) goto l170;
-    if (SAB(c, ia, ib + 1) <= SABFLG) goto l170;
-    if (SAB(c, ia + 1, ib + 1) <= SABFLG) goto l170;
-l155:
+    if (c->cliq != 0.0 && a < c->alpha[0] && c->lasym != 1 && b <= test1) {
+        s = SAB(c, 0, 0) + log(c->alpha[0] / a) / 2 - c->cliq * b * b / a;
+        if (s < SABFLG) s = SABFLG;
+        goto l160;
+    }
+    if (r->floored && !(a * c->az < test2 && b < test2)) goto l170;
+    ib = r->ib;
     if (ia + 1 == na - 1) ia = ia - 1;
-    if (ib + 1 == nb - 1) ib = ib - 1;
-    s1 = terpq(c->alpha[ia], SAB(c, ia, ib), c->alpha[ia + 1], SAB(c, ia + 1, ib),
-               c->alpha[ia + 2], SAB(c, ia + 2, ib), a);
-    s2 = terpq(c->alpha[ia], SAB(c, ia, ib + 1), c->alpha[ia + 1], SAB(c, ia + 1, ib + 1),
-               c->alpha[ia + 2], SAB(c, ia + 2, ib + 1), a);
-    s3 = terpq(c->alpha[ia], SAB(c, ia, ib + 2), c->alpha[ia + 1], SAB(c, ia + 1, ib + 2),
-               c->alpha[ia + 2], SAB(c, ia + 2, ib + 2), a);
-    s = terpq(c->beta[ib], s1, c->beta[ib + 1], s2, c->beta[ib + 2], s3, bbb);
+    if (ib + 1 == c->nb - 1) ib = ib - 1;
+    {
+        double x1 = c->alpha[ia], x2 = c->alpha[ia + 1], x3 = c->alpha[ia + 2], x = a - x1;
+        for (int k = 0; k < 3; k++) {
+            if (a < x1 || a > x3 || r->linear[k]) {
+                row[k] = terpq(x1, SAB(c, ia, ib + k), x2, SAB(c, ia + 1, ib + k), x3, SAB(c, ia + 2, ib + k), a);
+            } else {
+                row[k] = SAB(c, ia, ib + k) + r->slope[k] * x + r->curve[k] * x * x;
+                if (row[k] < SABFLG) row[k] = SABFLG;
+            }
+        }
+    }
+    s = terpq(c->beta[ib], row[0], c->beta[ib + 1], row[1], c->beta[ib + 2], row[2], r->bbb);
 l160:
     out = 0;
     if (s - bb / 2 > SABFLG) out = exp(s - bb / 2);
-    out = sigc * c->sb * out;
+    out = r->sigc * c->sb * out;
     if (out < sigmin) out = 0;
     return out;
 l170:
-    if (c->lat == 1) { b = b * c->tevz * rtev; a = a * c->tevz * rtev; }
+    b = r->bsct;
+    if (c->lat == 1) a = a * c->tevz * rtev;
     s = 0;
     arg = (a - b) * (a - b) * tev / (4 * a * c->teff) + (b + bb) / 2;
     if (-arg > SABFLG) s = exp(-arg) / (cc * sqrt(a * c->teff * rtev));
-    out = sigc * c->sb * s;
+    out = r->sigc * c->sb * s;
     if (c->sb2 > 0) {
         a = a * c->az / c->az2;
         arg = (a - b) * (a - b) * tev / (4 * a * c->teff2) + (b + bb) / 2;
         s2 = 0;
         if (-arg > SABFLG) s2 = exp(-arg) / (cc * sqrt(a * c->teff2 * rtev));
-        out = out + sigc * c->sb2 * s2;
+        out = out + r->sigc * c->sb2 * s2;
     }
     if (out < sigmin) out = 0;
     return out;
+}
+
+/* thermr.f90 sig at label 200, the free gas, without its alpha floor and its sigmin cut;
+ * sb = ((az+1)/az)**2 per unit free cross section */
+static double gas_sig(const Ctx *c, double e, double ep, double u) {
+    double tev = c->tev, rtev = 1.0 / tev;
+    double bb = (ep - e) * rtev;
+    double a = (e + ep - 2 * u * sqrt(e * ep)) / (c->az * tev);
+    double sigc = sqrt(ep / e) * rtev / 2, cc = sqrt(4 * M_PI), s = 0, arg;
+    if (ep == 0) return 0;
+    if (a <= 0) return bb == 0 ? INFINITY : 0;
+    arg = (a + bb) * (a + bb) / (4 * a);
+    if (-arg > SABFLG) s = exp(-arg) / (cc * sqrt(a));
+    return sigc * c->sb * s;
 }
 
 /* thermr.f90 sigl with nlin < 0: s[0] = sigma(E->E'), s[1..nl-1] equiprobable cosines.
@@ -378,21 +422,23 @@ static void sigl(const Ctx *c, double e, double ep, int nl, double tolin, double
     double s1bb = sqrt(1 + b * b);
     if (ep != 0) seep = 1 / sqrt(e * ep);
     Accepted accepted = {0};
+    Row row;
+    row_start(c, e, ep, &row);
 
     /* adaptive calculation of cross section */
     i = 3;
     sum = 0;
     x[3] = -1;
     xl = x[3];
-    y[3] = sig(c, e, ep, x[3]);
+    y[3] = row_sig(c, &row, x[3]);
     yl = y[3];
     if (ep == 0) x[2] = 0;
     if (ep != 0) x[2] = half * (e + ep - (s1bb - 1) * c->az * c->tev) * seep;
     if (fabs(x[2]) > 1 - eps) x[2] = 0.99;
     x[2] = sigfig(x[2], 8, 0);
-    y[2] = sig(c, e, ep, x[2]);
+    y[2] = row_sig(c, &row, x[2]);
     x[1] = +1;
-    y[1] = sig(c, e, ep, x[1]);
+    y[1] = row_sig(c, &row, x[1]);
     ymax = y[2];
     if (y[1] > ymax) ymax = y[1];
     if (y[3] > ymax) ymax = y[3];
@@ -402,7 +448,7 @@ l110:
     xm = half * (x[i - 1] + x[i]);
     xm = sigfig(xm, 8, 0);
     ym = half * (y[i - 1] + y[i]);
-    yt = sig(c, e, ep, xm);
+    yt = row_sig(c, &row, xm);
     test = tol * fabs(yt) + tol * ymax / 50;
     test2 = ym + ymax / 100;
     if (fabs(yt - ym) <= test && fabs(y[i - 1] - y[i]) <= test2 && (x[i - 1] - x[i]) < half) goto l120;
@@ -445,14 +491,14 @@ l130:
     i = 3;
     x[3] = -1;
     xl = x[3];
-    y[3] = sig(c, e, ep, x[3]);
+    y[3] = row_sig(c, &row, x[3]);
     if (ep == 0) x[2] = 0;
     if (ep != 0) x[2] = half * (e + ep - (s1bb - 1) * c->az * c->tev) * seep;
     if (fabs(x[2]) > 1 - eps) x[2] = 0.99;
     x[2] = sigfig(x[2], 8, 0);
-    y[2] = sig(c, e, ep, x[2]);
+    y[2] = row_sig(c, &row, x[2]);
     x[1] = +1;
-    y[1] = sig(c, e, ep, x[1]);
+    y[1] = row_sig(c, &row, x[1]);
     ymax = y[1];
     if (y[2] > ymax) ymax = y[2];
     if (y[3] > ymax) ymax = y[3];
@@ -466,7 +512,7 @@ l150:
     xm = half * (x[i - 1] + x[i]);
     xm = sigfig(xm, 8, 0);
     ym = half * (y[i - 1] + y[i]);
-    yt = sig(c, e, ep, xm);
+    yt = row_sig(c, &row, xm);
     test = tol * fabs(yt) + tol * ymax / 50;
     test2 = ym + ymax / 100;
     if (fabs(yt - ym) <= test && fabs(y[i - 1] - y[i]) <= test2 && (x[i - 1] - x[i]) < half) goto l160;
@@ -733,7 +779,9 @@ static PyObject *py_sig(PyObject *self, PyObject *args) {
     }
     Ctx c = {tev, tevz, az, sb, sb2, az2, teff, teff2, cliq, lat, lasym, iinc, na, nb,
              b[0].buf, b[1].buf, b[2].buf};
-    double v = sig(&c, e, ep, u);
+    double v;
+    if (iinc == 1) v = gas_sig(&c, e, ep, u);
+    else { Row row; row_start(&c, e, ep, &row); v = row_sig(&c, &row, u); }
     for (int r = 0; r < 3; r++) if (b[r].obj) PyBuffer_Release(&b[r]);
     return PyFloat_FromDouble(v);
 }
@@ -748,7 +796,7 @@ static PyObject *py_sigfig(PyObject *self, PyObject *args) {
 /* endf.f90 a11: the value an 11-column ENDF field written by NJOY reads back as.
  * Positive values in (0.1, 1e7): the extended 9-figure fixed form (8 decimals
  * below 1); everything else: 7, 6 or 5 significant figures by exponent width. */
-static double endf11(double x) {
+static double endf11_text(double x) {
     char buf[64];
     if (x == 0.0) return 0.0;
     if (x > 0.1 && x < 0.999999999e7) {
@@ -762,6 +810,28 @@ static double endf11(double x) {
     int digits = e < 10 ? 7 : (e < 100 ? 6 : 5);
     snprintf(buf, sizeof buf, "%.*e", digits - 1, x);
     return strtod(buf, NULL);
+}
+
+/* endf11_text without the text: x rounds to N/10^d with N and 10^d exact doubles, so one division gives the double the
+ * text reads back as. Near a tie, a power of ten or outside d = 0..22 the text decides. */
+static double endf11(double x) {
+    static const double ten[] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+                                 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
+    double ax = fabs(x), low, high;
+    int d;
+    if (x > 0.1 && x < 0.999999999) {
+        d = 8; low = 0; high = 1e9;
+    } else {
+        if (!(ax > 1e-17 && ax < 0.999999999e7)) return endf11_text(x);
+        int n = (int)floor(log10(ax)), digits = x > 0.1 ? 9 : (n > -10 ? 7 : 6);
+        d = digits - 1 - n;
+        if (d < 0 || d > 22) return endf11_text(x);
+        low = ten[digits - 1]; high = ten[digits];
+    }
+    double m = ax * ten[d], whole = floor(m), part = m - whole;
+    if (m < low + 1 || m > high - 1 || fabs(part - 0.5) < 1e-6) return endf11_text(x);
+    if (part > 0.5) whole += 1;
+    return x < 0 ? -(whole / ten[d]) : whole / ten[d];
 }
 
 static PyObject *py_endf11(PyObject *self, PyObject *args) {
@@ -810,31 +880,38 @@ static int ace_push(AceOut *o, double x, double y, double f, const double *c) {
     return 1;
 }
 
+/* The cosines of THERMR point k as ACER holds them: read back from the tape, the first and last points taking their neighbour's. */
+static const double *tape_cosines(const double *yin, Py_ssize_t nep, int nl, int nang, double *cos, char *ready,
+                                  Py_ssize_t k) {
+    double *row = cos + k * nang;
+    if (!ready[k]) {
+        Py_ssize_t from = nep < 3 ? k : (k == 0 ? 1 : (k == nep - 1 ? nep - 2 : k));
+        for (int j = 0; j < nang; j++) row[j] = endf11(yin[from * nl + 1 + j]);
+        ready[k] = 1;
+    }
+    return row;
+}
+
 static int ace_energy(const double *xin, const double *yin, Py_ssize_t nep, int nl, double xsi,
                       int nang, AceOut *o) {
     double *x = malloc((nep ? nep : 1) * sizeof(double));
-    double *y = malloc((nep ? nep : 1) * nl * sizeof(double));
+    double *y = malloc((nep ? nep : 1) * sizeof(double));
     double *cos = malloc((nep ? nep : 1) * nang * sizeof(double));
     double *c = malloc((nang ? nang : 1) * sizeof(double));
-    int ok = x && y && cos && c;
+    char *ready = calloc(nep ? nep : 1, 1);
+    int ok = x && y && cos && c && ready;
     if (!ok) goto done;
     double rx = 1.0 / xsi;
     for (Py_ssize_t i = 0; i < nep; i++) {
         x[i] = endf11(xin[i]);
         double v = yin[i * nl] * rx;
-        y[i * nl] = endf11(v >= 1e-9 ? sigfig(v, 7, 0) : sigfig(v, 6, 0));
-        for (int j = 1; j < nl; j++) y[i * nl + j] = endf11(yin[i * nl + j]);
-        for (int j = 0; j < nang; j++) cos[i * nang + j] = y[i * nl + 1 + j];
-    }
-    if (nep >= 3) {
-        memcpy(cos, cos + nang, nang * sizeof(double));
-        memcpy(cos + (nep - 1) * nang, cos + (nep - 2) * nang, nang * sizeof(double));
+        y[i] = endf11(v >= 1e-9 ? sigfig(v, 7, 0) : sigfig(v, 6, 0));
     }
     const double eps = 1e-5;
     double xl = nep ? x[0] : 0, yl = nep ? y[0] : 0, total = 0.0, fract = 1.0;
     Py_ssize_t i = 0, k = 1;
     while (i < nep) {
-        double xi = x[i], yi = y[i * nl], xn;
+        double xi = x[i], yi = y[i], xn;
         i++;
         for (;;) {
             double add = (yi + yl) * (xi - xl) / 2;
@@ -859,7 +936,8 @@ static int ace_energy(const double *xin, const double *yin, Py_ssize_t nep, int 
             /* the first THERMR point at or above xn (aceth.f90:432-443); xn only grows */
             while (k < nep - 1 && x[k] < xn) k++;
             double lo = x[k - 1], hi = x[k];
-            const double *ck = cos + k * nang, *cl = cos + (k - 1) * nang;
+            const double *ck = tape_cosines(yin, nep, nl, nang, cos, ready, k);
+            const double *cl = tape_cosines(yin, nep, nl, nang, cos, ready, k - 1);
             if (fabs(xn - hi) < eps) memcpy(c, ck, nang * sizeof(double));
             else if (fabs(xn - lo) < eps) memcpy(c, cl, nang * sizeof(double));
             else for (int j = 0; j < nang; j++) c[j] = cl[j] + (ck[j] - cl[j]) * (xn - lo) / (hi - lo);
@@ -871,7 +949,7 @@ static int ace_energy(const double *xin, const double *yin, Py_ssize_t nep, int 
         xl = xi; yl = yi;
     }
  done:
-    free(x); free(y); free(cos); free(c);
+    free(x); free(y); free(cos); free(c); free(ready);
     return ok;
 }
 

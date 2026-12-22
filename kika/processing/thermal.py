@@ -349,8 +349,7 @@ def _linlin(table, x: float) -> float:
 
 
 def _discreteTables(cos, ex):
-    """:func:`_discrete` of each row of ``cos`` at its ``ex``, in one pass: the rows sorted
-    at once, and one read-only pdf and cdf shared by the tables, all of ``nang`` lines."""
+    """One table of equiprobable lines per row of ``cos`` at its ``ex``, sharing one read-only pdf and cdf."""
     from kika.nuclear_data import model as m
 
     values = np.sort(np.asarray(cos, dtype=float), axis=1)
@@ -361,16 +360,6 @@ def _discreteTables(cos, ex):
     return [m.Xs_pdf_cdf1d(xs=row, pdf=pdf, cdf=cdf, interpolation=m.Interpolation.flat,
                            numberOfDiscrete=n, outerDomainValue=float(outer))
             for row, outer in zip(values, ex)]
-
-
-def _discrete(values, outer):
-    from kika.nuclear_data import model as m
-
-    values = np.sort(np.asarray(values, dtype=float))
-    n = len(values)
-    return m.Xs_pdf_cdf1d(xs=values, pdf=np.full(n, 1.0 / n), cdf=np.arange(1, n + 1) / n,
-                          interpolation=m.Interpolation.flat, numberOfDiscrete=n,
-                          outerDomainValue=float(outer))
 
 
 def inelasticTables(law, temperature: float, *, nmix: int = 1, awr: Optional[float] = None,
@@ -492,8 +481,6 @@ REFINE_DEPTH = 8
 
 def _entry(kernel, enow, inputs, nang, nmix, elastic):
     """One incident energy's tables, as ACER and OpenMC leave them, with their moments."""
-    from kika.nuclear_data import model as m
-
     x, y, xsi = kernel
     if inputs.iinc==1:
         # ACER skips small CDF increments and joins the last nonzero PDF to
@@ -510,12 +497,11 @@ def _entry(kernel, enow, inputs, nang, nmix, elastic):
         cos=np.clip(y[:,1:1+nang],-1.,1.)
     else:
         ex, pdf, cdf, cos = _aceTables(x, y, xsi, nang)
-    tables = _discreteTables(cos, ex)
     means = cos.mean(axis=1)
     if len(cdf) and cdf[0] > 0.0:
         ex, pdf, cdf = np.insert(ex, 0, 0.0), np.insert(pdf, 0, 0.0), np.insert(cdf, 0, 0.0)
         dmu = 2.0 / nang
-        tables.insert(0, _discrete(np.linspace(-1 + dmu / 2, 1 - dmu / 2, nang), 0.0))
+        cos = np.vstack([np.linspace(-1 + dmu / 2, 1 - dmu / 2, nang), cos])
         means = np.insert(means, 0, 0.0)
     if elastic is None:
         sigma = xsi / nmix
@@ -526,7 +512,7 @@ def _entry(kernel, enow, inputs, nang, nmix, elastic):
     area = float(np.sum(np.diff(ex) * (pdf[:-1] + pdf[1:]) / 2))
     trapz = lambda f: float(np.sum(np.diff(ex) * (f[:-1] + f[1:]) / 2)) / area  # noqa: E731
     moments = (trapz(ex * pdf), trapz(means * pdf)) if area > 0 else (0.0, 0.0)
-    return dict(enow=enow, ex=ex, pdf=pdf, cdf=cdf, tables=tables, sigma=sigma, moments=moments)
+    return dict(enow=enow, ex=ex, pdf=pdf, cdf=cdf, cos=cos, sigma=sigma, moments=moments)
 
 
 def _misses(left, right, middle):
@@ -617,7 +603,7 @@ def _tables(inputs: _Inputs, temperature, nmix, options, report, elastic):
         stored.append(eout)
         spectra.append(m.Xs_pdf_cdf1d(xs=entry["ex"], pdf=entry["pdf"], cdf=entry["cdf"],
                                       interpolation=m.Interpolation.linlin, outerDomainValue=eout))
-        angular.append(m.XYs2d(function1ds=entry["tables"], outerDomainValue=eout))
+        angular.append(m.XYs2d(function1ds=_discreteTables(entry["cos"], entry["ex"]), outerDomainValue=eout))
         xs.append(entry["sigma"])
     energies = stored
     form = m.EnergyAngularMC(energy=m.XYs2d(function1ds=spectra),
