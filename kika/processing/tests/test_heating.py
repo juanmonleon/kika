@@ -641,6 +641,38 @@ def test_zero_lower_unit_base_support_has_closed_incident_dependence():
     np.testing.assert_allclose(H._meanEnergyOf(form,E,H._Kinematics(A=2.,Q=0.)),expected,rtol=2e-15,atol=1e-14)
 
 
+def test_what_the_photons_of_a_sum_do_not_cover_is_uncovered_once():
+    one = np.ones(4)
+    sigma = {51: 2. * one, 91: one, 107: one, 18: one, 4: 3. * one, 3: 5. * one}
+    left = {51: 3. * one, 91: 4. * one, 107: -1. * one, 18: 7. * one}  # 10 eV-barn under MT4, 6 more under MT3
+    lumps = {4: np.array([0., 1., 5., 1.]), 3: np.array([1., 0., 1., 4.])}
+    photons = {**{mt: 0. * one for mt in left}, **lumps}
+    got = H._uncovered(lumps, H._lumpMembers(lumps, {}), sigma, left, photons)
+    np.testing.assert_allclose(got[4], [0., 7., 0., 0.])  # its photons carry 3 and 15
+    np.testing.assert_allclose(got[3], [16. - 5., 0., 6. - 5., 0.])
+    alone = H._uncovered({3: lumps[3]}, H._lumpMembers({3: lumps[3]}, {}), sigma, left, {**photons, 18: one})
+    np.testing.assert_allclose(alone[3], [9. - 5., 0., 9. - 5., 0.])  # fission has photons of its own
+
+
+@pytest.mark.parametrize("cover", (0.0, 0.4, 1.0, 1.3))
+def test_a_level_keeps_in_mt901_what_the_photons_of_mt3_do_not_carry(cover):
+    from types import SimpleNamespace as NS
+    A, level, E = 55.45, 1e6, np.array([2e6, 5e6])
+    law = m.AngularTwoBody(angular=m.XYs2d(function1ds=[m.XYs1d(xs=[-1., 1.], ys=[.5, .5], outerDomainValue=e) for e in (1e6, 2e7)]))
+    neutron = NS(pid="n", multiplicity=m.Multiplicity(form=m.Constant1d(constant=1., domainMin_=0., domainMax_=2e7)),
+                 distribution=NS(forms={"MonteCarlo": law}))
+    line = m.Uncorrelated(energy=m.DiscretePhotonEnergy(primaryFlag=0, energy=level, atomicWeightRatio=A), productFrame=m.Frame.lab)
+    photon = NS(pid="photon", distribution=NS(forms={"MonteCarlo": line}),
+                multiplicity=m.Multiplicity(form=m.Constant1d(constant=cover, domainMin_=0., domainMax_=2e7)))
+    suite = NS(reactions=[NS(ENDF_MT=51, outputChannel=NS(Q=NS(value=-level), products=[neutron]))],
+               sums=[NS(ENDF_MT=3, outputChannel=NS(Q=NS(value=0.), products=[photon]))])
+    cross = 2. * np.ones(2)
+    result = H.heatingOf(suite, E, {51: cross, 3: cross}, awr=A, Z=26, qm={51: 0.})
+    np.testing.assert_allclose(result.kermaLocal - result.kerma, 2. * max(cover, 1.) * level, rtol=1e-9)
+    np.testing.assert_allclose(result.uncovered[3], 2. * level * (1. - cover if 0 < cover < 1 else 0.), atol=1e-3)
+    assert any(note.startswith("MT3: its photons do not reach") for note in result.notes) == (cover == 0.4)
+
+
 @pytest.mark.parametrize("own", (True, False))
 def test_fission_leaves_its_fragments_and_its_photons_are_counted_once(own):
     # MT3 states photons that reactions closed by balance (MT28) share. Where fission states

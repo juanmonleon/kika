@@ -55,6 +55,9 @@
   (97 evaluations, 95 of them in JENDL-5), its recoil has their spectrum; where there are none (28), it is that of a single
   photon. The energy that no stated photon carries is in MT901 and no longer in MT301, and the report says how much:
   the thermal MT301 of JENDL-5 Ra-226 falls from 5.8e7 to 630 eV-barn.
+- MT901 where the evaluation gives the photons of several reactions together (MT3, MT4, MT103 to MT107; 159 evaluations)
+  and they do not carry all the energy: the rest is now in MT901, and the report says how much. It matters above 0.1 MeV:
+  up to 36 % of MT901 at 14 MeV (Na-23 of ENDF/B-VIII.1).
 - Damage energy (MT444) of the ACE and HDF5 files: it comes from the same quadrature as the PENDF's, which is closer
   to the exact integral. It moves by up to 3e-3 just above the energy where the damage of the elastic begins.
 - Heating of the 94 evaluations of the three libraries that have fission and no MF1/MT458: every file
