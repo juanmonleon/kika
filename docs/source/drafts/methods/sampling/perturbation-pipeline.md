@@ -113,14 +113,15 @@ run** until the caller chooses. These always stop it: a non-finite entry, a nega
 $|\rho| > 1 + 10^{-4}$, a relative covariance of $-1$ or below in log space, a cross-block
 stated as a triangle, and a covariance with no variance to go with it. Any other cause stops it
 when its correction empties a row, changes a variance by more than 1 % or changes a correlation
-by more than 0.01. The rounding of the file and the logarithm of a covariance that was sound
-never stop it.
+by more than 0.01. The rounding of the file never stops it, and neither does the logarithm of
+a covariance that was sound: that block is projected with `clip_rescale`, and the run warns with
+what the projection changed.
 
 The choice is `corrections`: the correction proposed, the alternative where the cause has one, or
 the covariance as stated. The run then applies the corrections of the entries, looks at the block
 again, and projects what is left onto the positive semi-definite cone if it still has negative
 eigenvalues. That projection is `clip_rescale`, which keeps the variances, for a correction, and
-`clip` for a block drawn as stated or one that carries a sum rule, because a congruence destroys
+`clip` for rounding, for a block drawn as stated or one that carries a sum rule, because a congruence destroys
 $\Sigma\mathbf{1} = 0$. The plan is written to the run directory with a fingerprint of each block
 (its space, its bins, its trace and its norm), and a plan handed back is refused if the block
 is not the one it was made for. `conditioningPlan=False` draws every block exactly as stated. In

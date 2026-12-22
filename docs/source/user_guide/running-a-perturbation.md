@@ -508,7 +508,9 @@ a negative variance, has no correction: leave its reactions out of the request.
 
 A run does not stop for rounding in the file, or for a defect whose correction moves the
 variances by less than 1 % and the correlations by less than 0.01. It says so in the report and
-goes on.
+goes on. Nor does it stop for a covariance that is valid as stated and cannot be drawn in log
+space: it keeps the variances, changes the correlations as little as it can, and warns with how
+much they changed.
 
 ## Handing in a conditioning plan
 

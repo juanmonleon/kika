@@ -156,6 +156,22 @@ def test_drawing_as_stated_does_not_exist_below_minus_one(changed_block):
     assert all((f > 0).all() for f in _factors(run).values())
 
 
+def test_the_logarithm_of_a_sound_covariance_keeps_its_variances_and_warns(changed_block):
+    sd = np.array([0.2, 1.0, 2.0])
+
+    def edit(matrix):
+        matrix[:] = np.outer(sd, sd)
+    changed_block(edit)
+    run = perturbFromModel(TAPE, {33: None}, 1)
+    (step,) = run.conditioningPlan.steps
+    assert (step.remedy, step.family, step.chosen_by) == ("clip_rescale", "log_transform",
+                                                          "default")
+    (warned,) = [e for e in run.log.problems() if e.payload.get("code") == "log_transform"]
+    assert "variances up to 0.00%" in warned.message
+    stated = perturbFromModel(TAPE, {33: None}, 1, corrections="stated")
+    assert stated.conditioningPlan.steps[0].remedy == "clip"
+
+
 @pytest.mark.parametrize("value", [-0.01, np.nan])
 def test_nothing_draws_a_negative_or_missing_variance(changed_block, tmp_path, value):
     def edit(matrix):

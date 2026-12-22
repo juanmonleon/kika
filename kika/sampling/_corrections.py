@@ -23,7 +23,7 @@ _SUM_MOVED = 0.10
 _PROJECTIONS = ("clip", "clip_rescale", "higham")
 _ALWAYS_STOP = ("triangle_in_cross_block", "covariance_without_variance", "below_log_domain")
 #: The causes that never stop a run, and what it does about them.
-_DEFAULTS = {"rounding": STATED, "log_transform": STATED}
+_DEFAULTS = {"rounding": STATED, "log_transform": PROPOSED}
 #: The causes whose way out includes a projection, first the one that explains it best.
 _PROJECTED = ("unexplained", "log_transform", "below_log_domain")
 
@@ -85,7 +85,12 @@ def stops(diagnosis: Diagnosis) -> bool:
         return False
     option = diagnosis.correction or _alternative(diagnosis)
     impact = option.impact if option is not None else None
-    return impact is None or bool(
+    return impact is None or moves(impact)
+
+
+def moves(impact: Impact) -> bool:
+    """Whether a correction changes the draw enough to tell the user."""
+    return bool(
         impact.n_rows_removed or impact.variance_change_max > _VARIANCE_MOVED
         or max(impact.correlation_change_max, impact.removed_correlation_max)
         > _CORRELATION_MOVED)

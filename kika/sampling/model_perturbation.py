@@ -2984,6 +2984,13 @@ def _logDecisions(decisions, made, labels, log) -> None:
                       subject=labels.get(text, text), block=text, code="correction",
                       recommended=block.recommended, pending=pending,
                       impact=block.impact.to_dict() if block.impact is not None else None)
+            by_default = any(d.diagnosis.family == "log_transform" and not d.by_user for d in each)
+            if by_default and not pending and block.impact is not None \
+                    and _corrections.moves(block.impact):
+                log.warning(f"{labels.get(text, text)}: the covariance is valid as stated and "
+                            f"ln(1 + C) is not, so it was projected keeping its variances "
+                            f"[{block.impact}]", subject=labels.get(text, text),
+                            code="log_transform")
 
 
 def _logSectionFindings(findings, log) -> None:
@@ -3640,8 +3647,9 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         that the run can say which projection it used.
     conditioningPlan
         ``None`` (default): inspect the assembled blocks and look for the cause of what
-        is wrong with them. A block whose definiteness is only a matter of rounding, or of
-        the logarithm, is projected (``clip``). The run stops with
+        is wrong with them. A block that only the rounding of the file spoils is projected
+        (``clip``). One that is valid as stated and not after the logarithm is projected
+        keeping its variances (``clip_rescale``), with a warning. The run stops with
         :class:`~kika.sampling.errors.BrokenCovarianceError` at any other defect that
         changes the draw, unless *corrections* says what to do about it. The plan applied,
         or the one proposed if the run stops, is written to the run directory as
