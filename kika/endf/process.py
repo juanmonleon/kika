@@ -1264,6 +1264,7 @@ class EndfProcessing:
         from kika.ace.xsdir import XsdirEntryExists, add_xsdir_entry, xsdir_line_for
         from kika.hdf5.names import K_BOLTZMANN
         from kika.hdf5.processing import metastableIndex, sourceTemperature
+        from kika.processing.productions import heated_productions
 
         t0 = time.perf_counter()
         directory = Path(directory)
@@ -1308,7 +1309,10 @@ class EndfProcessing:
                         # Nothing was processed: the table is the evaluation's, as dosimetry_ace writes it.
                         reactions, dropped = pointwiseDosimetryReactions(work)
                     else:
-                        reactions, dropped = dosimetryReactions(work, self.cross_sections(T), heating.get(T))
+                        tables = self.cross_sections(T)
+                        reactions, dropped = dosimetryReactions(
+                            work, tables, heated_productions(work, T, tables, thnmax=self.plan.thnmax,
+                                                             thinning=self.plan.thinning), heating.get(T))
                     suffix = extension or ace_temperature_suffix(T) + "y"
                     comment = " ".join(x for x in (work.target, work.evaluation,
                                                    f"dosimetry (kika {__version__})") if x)

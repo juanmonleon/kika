@@ -64,10 +64,10 @@ this order:
    the gas production MT 203-207, computed as for the continuous-energy table (see
    {doc}`heating` and {doc}`gas-production`), for the MTs the tape does not state.
 4. The production cross sections, numbered by {eq}`eq-dosimetry-tables-number`:
-   - MF 10 as the evaluation tabulates it, with its own interpolation laws;
-   - MF 9 as the multiplicity times the reaction's processed cross section,
-     $\sigma_{\mathrm{MT}\to\mathrm{LFS}}(E) = y(E)\,\sigma_{\mathrm{MT}}(E)$, tabulated
-     lin-lin as described under *Method*.
+   - MF 10, broadened to $T$ as any other cross section;
+   - MF 9, and the MF 6 yields that MF 8 names with LMF = 6: the yield times the cross
+     section of its reaction, $\sigma_{\mathrm{MT}\to\mathrm{LFS}}(E) =
+     y(E)\,\sigma_{\mathrm{MT}}(E)$, multiplied before broadening and broadened to $T$.
 
 From an evaluation stated pointwise (no resonance parameters to reconstruct), the table
 holds every MF 3 cross section and every MF 9 and MF 10 production as the evaluation
@@ -91,18 +91,32 @@ The table is assembled from the processed suite at one temperature.
    union grid, where $k_r$ is the number of light particles of the gas's kind that
    reaction $r$ emits (its products' multiplicities, or the number its MT fixes when it
    states none). This is the computation of {doc}`processing-chain`.
-4. **MF 9 products.** On the union of the cross section's nodes and the multiplicity's
-   nodes, the product is tabulated and every interval is tested at its midpoint:
+4. **Productions.** The rate of a state is the thermal average of its own cross section
+   at rest,
 
    $$
-   \left|\tfrac{1}{2}\big(p(E_i) + p(E_{i+1})\big) - y(\bar E)\,\sigma(\bar E)\right|
-   \le 10^{-3}\,|y(\bar E)\,\sigma(\bar E)|,\qquad \bar E = \tfrac{1}{2}(E_i + E_{i+1}).
+   \sigma_{\mathrm{MT}\to\mathrm{LFS}}(E, T) =
+   \mathcal{B}_{T - T_0}\big[\,y\,\sigma_{\mathrm{MT}}(\cdot, T_0)\,\big](E),
    $$ (eq-dosimetry-tables-product)
 
-   An interval that fails is split at its midpoint, up to 40 times. A step of either
-   factor stays a step: the product is tabulated piece by piece between the steps (a node
-   written twice, or an edge of the multiplicity's domain), each piece evaluated from
-   inside it, and the pieces meet at a repeated node.
+   where $\mathcal{B}$ is the free-gas broadening of {doc}`doppler-broadening` and $T_0$ the
+   temperature the evaluation states its tables at (0 K, or 293.6 K for IRDFF-II). The
+   yield $y$ is a function of the relative energy, as the cross section is, so
+   $y(E)\,\mathcal{B}[\sigma](E)$ differs from {eq}`eq-dosimetry-tables-product` wherever
+   $y$ changes within a Doppler width.
+
+   - The product at $T_0$ is made lin-lin with the bound of
+     {eq}`eq-tabulated-functions-product` to 10⁻⁵, zero where the yield is not tabulated.
+     A step of either factor stays a step.
+   - MF 10 is linearised to half the run's tolerance (0.5·10⁻³ by default), as the
+     reconstruction does with MF 3.
+   - Each table is broadened with the kernel, the tolerance and the energy ceiling of the
+     reactions, cut at its own first energy, thinned to the remaining tolerance and compared
+     with its broadened form, like a reaction.
+   - A yield that is constant over the whole range multiplies the reaction's broadened
+     table, which is the same function.
+   - At $T = T_0$ nothing is broadened: MF 10 keeps its nodes and laws, and a yield is
+     multiplied to 10⁻³.
 5. **Numbers that collide.** A number of {eq}`eq-dosimetry-tables-number` that more than
    one product shares (two products of one MT other than 5 and one LFS, which no
    evaluation known states) is not written, and each such product is named in the omitted
@@ -126,9 +140,13 @@ The table is assembled from the processed suite at one temperature.
 - **MF 9 productions are written.** ACER reads only MF 10. An MF 9 production is the
   same physical quantity under another ENDF spelling (a yield instead of a cross section),
   and Al-27 of ENDF/B-VIII.1 states its activation products that way.
-- **MF 10 keeps its own laws.** The format carries them, and copying them is exact, which
-  is what ACER does. FRENDY refuses any law but lin-lin. NJOY's PENDF holds MF 10
-  linearised on the reconstruction grid; both tables describe the same function.
+- **MF 10 is broadened.** It is a cross section like those of MF 3, stated at 0 K. BROADR
+  leaves it at 0 K and ACER copies it, so NJOY's table holds it unbroadened beside
+  broadened reactions. At the temperature of the evaluation it is copied with its own laws,
+  as ACER does. FRENDY refuses any law but lin-lin.
+- **The yield is multiplied before broadening.** Multiplying the broadened cross section by
+  the yield at the laboratory energy is cheaper and is what a user of an NJOY table does by
+  hand. It is exact only for a yield that does not change within a Doppler width.
 - **MT 5 products are numbered by their product.** NJOY2016 writes every MT 5 product of
   one LFS under one number (Cr-52 of ENDF/B-VIII.1 has 24 under 10005), and FRENDY
   declines to process the evaluation. A code that looks a number up finds one of them. The
@@ -174,8 +192,10 @@ The table is assembled from the processed suite at one temperature.
   is the sum of its levels
   (`kika/endf/tests/test_dosimetry_tables.py::test_processed_cross_sections_come_out_as_processed`,
   `::test_a_level_sum_the_tape_leaves_out_is_added`); a pointwise tape is written as
-  stated, and its MF 9 products meet {eq}`eq-dosimetry-tables-product`
-  (`::test_a_pointwise_tape_is_written_as_stated`).
+  stated, and its MF 9 products are within 10⁻³ of the exact ones
+  (`::test_a_pointwise_tape_is_written_as_stated`); from 293.6 K to 600 K, the MF 9 and
+  MF 10 productions of Co-59 are within 10⁻³ of a free-gas quadrature written for the test
+  (`::test_above_the_tapes_temperature_a_production_is_broadened_as_a_cross_section`).
 - Against NJOY2016.78 ACER `iopt = 3`, RECONR and BROADR with the official cards
   (`err` 0.001, `errmax` 0.01) at 293.6 K, on eleven ENDF/B-VIII.1 evaluations (Al-27,
   Si-29, Cr-52, Fe-56, Fe-58, Co-59, Ni-58, Nb-93, Rh-103, Au-197, U-235), each reaction of
@@ -224,7 +244,8 @@ It is not empty for an NJOY table that writes several products under one number,
 ## Implementation
 
 - {py:mod}`kika.ace.model_adapter.dosimetry`: which reactions, the level sums, gas
-  production, MF 9 products and the colliding numbers.
+  production and the colliding numbers.
+- {py:func}`kika.processing.productions.heated_productions`: the productions at a temperature.
 - {py:mod}`kika.ace.encoders.dosimetry`: the layout.
 - {py:mod}`kika.ace.parsers.parse_dosimetry` and {py:mod}`kika.ace.classes.dosimetry`:
   decoding and the decoded table.

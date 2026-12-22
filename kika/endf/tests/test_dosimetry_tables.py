@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -22,10 +23,12 @@ import pytest
 
 from kika._nuclear_data import nuclear_data
 
+from kika import algebra
 from kika._text import read_text
 from kika.ace import read_ace
-from kika.ace.classes.dosimetry import DosimetryAce, split_production_mt
+from kika.ace.classes.dosimetry import DosimetryAce, production_mt, split_production_mt
 from kika.endf import ProcessingOutputError, ProcessingPlan, dosimetry_ace, process_endf
+from kika.nuclear_data.model.pops import zaFromPid
 
 DATA = Path(__file__).resolve().parent / "data"
 STRUCTURAL = DATA / "micro_fe56_structural.endf"
@@ -145,6 +148,45 @@ def test_a_run_at_the_tapes_own_temperature_writes_the_table_as_stated(stated, t
     assert [r.mt for r in processed.reactions] == [r.mt for r in direct.reactions]
     for a, b in zip(processed.reactions, direct.reactions):
         assert np.array_equal(a.energies, b.energies) and np.array_equal(a.cross_section, b.cross_section)
+
+
+def _freeGas(energy, sigma, breaks, awr, kelvin):
+    """The free-gas integral of ``sigma(E)`` at one energy, by Gauss-Legendre between ``breaks`` (eV)."""
+    a = awr / (8.617333262e-5 * kelvin)
+    u, nodes = np.sqrt(a * energy), np.polynomial.legendre.leggauss(8)
+    lo, hi = max(u - 7.0, 0.0), u + 7.0
+    cuts = np.unique(np.r_[np.linspace(lo, hi, 60), np.sqrt(a * breaks[(a * breaks > lo**2) & (a * breaks < hi**2)])])
+    half, mid = np.diff(cuts) / 2, (cuts[1:] + cuts[:-1]) / 2
+    w = mid[:, None] + half[:, None] * nodes[0]
+    kernel = np.exp(-((w - u) ** 2)) - np.exp(-((w + u) ** 2))
+    return np.sum(half[:, None] * nodes[1] * kernel * w * w * sigma(w * w / a)) / (np.sqrt(np.pi) * u * u)
+
+
+def test_above_the_tapes_temperature_a_production_is_broadened_as_a_cross_section(stated, tmp_path):
+    from kika.endf.model_adapter import decodeReactionSuite
+    from kika.endf.read_endf import read_endf
+    from kika.processing.productions import production_yield, tabulated
+
+    path, run = stated
+    table = read_ace(str(run.write_dosimetry_ace(tmp_path, temperatures=600.0)[0]))
+    suite, _ = decodeReactionSuite(read_endf(str(path)))
+    host = {mt: (*xs, algebra.LINLIN) for mt, xs in run.cross_sections().items()}
+    seen = {"MF9": 0, "MF10": 0}
+    for production in suite.productions:
+        mt, own = production.ENDF_MT, production_yield(suite, production)
+        if own is None:
+            own = tabulated(next(iter(production.crossSection.forms.values())))
+            cold, breaks = partial(algebra.evaluate, *own), own[0]
+        else:
+            cold = lambda e, s=host[mt], y=own: algebra.evaluate(*s, e) * algebra.evaluate(*y, e)  # noqa: E731
+            breaks = np.union1d(host[mt][0], own[0])
+        r = table.reaction(production_mt(mt, _lfs(suite, production), zaFromPid(production.outputChannel.products[0].pid)))
+        q = 0.5 * (r.energies[1:] + r.energies[:-1])[:: max(1, len(r.energies) // 25)]
+        q = q[(q > 1.001 * r.energies[0]) & (q < 0.99 * r.energies[-1])]
+        want = np.array([_freeGas(e, cold, breaks, run.reconstruction.suite.provenance.awr, 600.0 - 293.6) for e in q])
+        np.testing.assert_allclose(np.interp(q, r.energies, r.cross_section), want, rtol=1e-3, atol=1e-11)
+        seen["MF10" if own[0] is breaks else "MF9"] += len(q)
+    assert min(seen.values()) > 20
 
 
 def test_a_temperature_below_the_tapes_is_refused(stated):

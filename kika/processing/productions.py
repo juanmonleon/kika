@@ -15,6 +15,9 @@ the new label instead, after the reactions have theirs:
   mf23 only") and BROADR leaves it as it is, so the reconstruction re-expresses
   it lin-lin as it tabulates File 3 (half its relative tolerance, five times
   tighter below 0.4999 eV) and Doppler broadening copies it.
+
+:func:`heated_productions` gives the cross section of each production at a
+temperature, which is what a table of them needs.
 """
 from __future__ import annotations
 
@@ -23,7 +26,10 @@ from typing import List, Mapping, Optional, Tuple
 
 import numpy as np
 
-__all__ = ["production_forms", "publish_production_forms"]
+__all__ = ["heated_productions", "production_forms", "publish_production_forms"]
+
+#: eV: where an incident-neutron table starts; below its own first energy a production is zero down to here.
+LOWEST_ENERGY = 1.0e-5
 
 
 def _linlin(form, label: str, tolerance: float):
@@ -100,3 +106,155 @@ def publish_production_forms(pending) -> None:
     """Set each ``(production, form)`` of :func:`production_forms`. Cannot fail."""
     for production, form in pending:
         production.crossSection[form.label] = form
+
+
+def heated_productions(suite, temperature: float, cross_sections: Mapping, *, thnmax: Optional[float] = None,
+                       thinning: Optional[float] = 1.0e-3) -> List[object]:
+    """The cross section of every production of *suite* at *temperature*, in the order of ``suite.productions``.
+
+    A production is broadened as the cross section it is: a yield times the
+    cross section of its reaction is multiplied at the temperature the evaluation
+    states, and the product is broadened. ``y(E) sigma(E, T)`` is not the rate
+    where both change within a Doppler width.
+
+    Parameters
+    ----------
+    suite : ReactionSuite
+        The evaluation, its reactions with their ``recon`` forms.
+    temperature : float
+        Kelvin, above the temperature the evaluation states its tables at.
+    cross_sections : mapping of int to tuple of numpy.ndarray
+        ``{MT: (E, sigma)}`` of the reactions at *temperature*, eV and b.
+    thnmax : float, optional
+        Energy in eV above which nothing is broadened. ``None`` is no limit.
+    thinning : float, optional
+        Relative tolerance of each table, five times tighter below 0.4999 eV and
+        shared among the stages as for a reaction (:mod:`kika.processing.tolerances`).
+        ``None`` keeps every point.
+
+    Returns
+    -------
+    list
+        For each production ``(E, sigma)``, or a string that says why it has none.
+
+    Raises
+    ------
+    DopplerInputError, UnsupportedDopplerError, DopplerConvergenceError
+        As :func:`kika.processing.doppler.broaden_curve`, and
+        ``DopplerConvergenceError`` when a thinned table drifts from its broadened form.
+    """
+    from kika.algebra import to_linlin
+    from kika.hdf5.processing import RECON_LABEL, sourceTemperature
+
+    from .doppler.suite import _mass
+    from .tolerances import DOPPLER_SHARE, SOURCE_SHARE, THERMAL_FACTOR, thermalFactor
+
+    tolerance = 1.0e-3 if thinning is None else float(thinning)
+    ceiling = np.inf if thnmax is None else float(thnmax)
+    context, source = _mass(suite, None), sourceTemperature(suite)
+    out = []
+    for production in suite.productions:
+        stated = production_yield(suite, production)
+        if isinstance(stated, str):
+            out.append(stated)
+            continue
+        if stated is None:
+            table = to_linlin(*tabulated(next(iter(production.crossSection.forms.values()))),
+                              SOURCE_SHARE * tolerance, scale=thermalFactor)
+        else:
+            mt, hot = production.ENDF_MT, cross_sections.get(production.ENDF_MT)
+            cold = next((r.crossSection[RECON_LABEL] for name in ("reactions", "sums", "fissionComponents")
+                         for r in getattr(suite, name) if r.ENDF_MT == mt and RECON_LABEL in r.crossSection), None)
+            if hot is None or cold is None:
+                out.append(f"MT {mt} has no processed cross section")
+                continue
+            sigma = tabulated(cold)
+            if constant_over(stated, sigma[0]):
+                out.append((np.asarray(hot[0], float), stated[1][0] * np.asarray(hot[1], float)))
+                continue
+            table = times_yield(sigma, stated, DOPPLER_SHARE * tolerance / THERMAL_FACTOR)
+        out.append(_broadened(*table, context, source, float(temperature), ceiling, thinning, production.label))
+    return out
+
+
+def tabulated(form):
+    """``(x, y, laws)`` of a tabulated form or a constant, one law per interval; of an energy given
+    more than twice (IRDFF-II's seven digits at 60 MeV), its first and last values."""
+    from kika.algebra import interval_laws, one_sided_limits
+    from kika.nuclear_data.model.functions.simple import Constant1d
+
+    if isinstance(form, Constant1d):
+        return (np.array([form.domainMin, form.domainMax], float), np.full(2, float(form.constant)), np.array([2]))
+    x, y, regions = form.toEndfRegions()
+    return one_sided_limits(x, y, interval_laws(len(x), regions))
+
+
+def production_yield(suite, production):
+    """The yield table of a production (MF9, or the MF6 product that MF8 LMF=6 names), ``None`` when
+    its cross section is stated (MF10), or a string that says why it has neither."""
+    from kika.nuclear_data.model.cross_section_forms import Reference
+
+    products = [p for p in production.outputChannel.products if p.pid != "photon"]
+    if len(products) != 1:
+        return "no single product"
+    form = next(iter(production.crossSection.forms.values()), None)
+    if form is None:
+        return "no cross section"
+    if not isinstance(form, Reference):
+        return None
+    if products[0].multiplicity is None:
+        return "no yield"
+    multiplicity = products[0].multiplicity.form
+    if isinstance(multiplicity, Reference):
+        multiplicity = suite._referredMultiplicity(multiplicity).form
+    try:
+        return tabulated(multiplicity)
+    except AttributeError:
+        return f"its yield is a {type(multiplicity).__name__}, not a table"
+
+
+def constant_over(table, energies) -> bool:
+    """Whether a yield has one value over the whole range of *energies*."""
+    x, y, _ = table
+    return bool(x[0] <= energies[0] and x[-1] >= energies[-1] and np.all(y == y[0]))
+
+
+def times_yield(sigma, table, tolerance: float):
+    """The product over the whole range of the cross section, lin-lin; a yield is zero outside its own table."""
+    from kika.algebra import LINLIN, multiply
+    from kika.hdf5.processing import HEATED_FLOOR
+
+    x, y, laws = table
+    lo, hi = float(sigma[0][0]), float(sigma[0][-1])
+    if x[0] > lo:
+        x, y, laws = np.r_[lo, x[0], x], np.r_[0.0, 0.0, y], np.r_[LINLIN, LINLIN, laws]
+    if x[-1] < hi:
+        x, y, laws = np.r_[x, x[-1], hi], np.r_[y, 0.0, 0.0], np.r_[laws, LINLIN, LINLIN]
+    return multiply(sigma, (x, y, laws), tol=tolerance, floor=HEATED_FLOOR)
+
+
+def _broadened(x, y, context, source, temperature, ceiling, thinning, name):
+    """One lin-lin table broadened up to *ceiling*, as given above it, and thinned and checked as a reaction's."""
+    from kika.hdf5 import processing as hp
+
+    from .doppler import SupportPolicy, broaden_curve, prepare_curve
+    from .tolerances import DOPPLER_SHARE
+
+    hi = min(ceiling, float(x[-1]))
+    if hi <= x[0] or not np.any(y):
+        return hp._strictly(x, y)
+    curve = prepare_curve(hp._dopplerSource(None, min(LOWEST_ENERGY, float(x[0])), float(x[-1]), (x, y)),
+                          context=context, source_temperature=source,
+                          support=SupportPolicy("two_point", "constant"), negative_policy="preserve_signed")
+    form = broaden_curve(curve, temperature=temperature, options=hp.dopplerOptions(thinning),
+                         output_domain=(float(x[0]), hi)).form
+    e, sigma = hp._strictly(*hp._flatten(form))
+    if hi < x[-1]:
+        above, cold = hp._strictly(x, y)
+        e, sigma = np.r_[e, above[above > hi]], np.r_[sigma, cold[above > hi]]
+    if thinning is None:
+        return e, sigma
+    # The product took a share of its own.
+    e, rows = hp._thin(e, {0: (sigma, 0)}, hp.heatedTolerances(thinning)[1] - DOPPLER_SHARE * thinning)
+    hp._thinningCheck({name: form}, {name: (e, rows[0][0])}, hi, thinning, temperature)
+    return e, rows[0][0]

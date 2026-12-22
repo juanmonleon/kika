@@ -217,6 +217,34 @@ def discontinuities(x: np.ndarray) -> np.ndarray:
     return np.flatnonzero(np.diff(x) == 0)
 
 
+def one_sided_limits(x, y, laws):
+    """A table whose every abscissa appears at most twice: the first and the last of its copies.
+
+    Those are the limits from the left and from the right. A value between them belongs to no
+    interval, so the function is the same everywhere else.
+
+    Parameters
+    ----------
+    x, y, laws
+        The table: abscissae (non-decreasing), ordinates, and one interpolation law per interval
+        (codes 1-5). A single code applies to every interval.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(x, y, laws)`` without the inner copies.
+
+    Raises
+    ------
+    ValueError
+        If the table is not valid (:func:`~kika.algebra.validate`).
+    """
+    x, y, laws = validate(x, y, laws)
+    same = np.diff(x) == 0
+    keep = np.flatnonzero(~(np.r_[False, same] & np.r_[same, False]))
+    return x[keep], y[keep], laws[keep[1:] - 1]
+
+
 def split_at_discontinuities(x, y, laws) -> List[Tuple[np.ndarray, np.ndarray, np.ndarray]]:
     """The continuous pieces of a table, cut at every repeated abscissa.
 

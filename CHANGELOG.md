@@ -17,6 +17,9 @@
 - A probability table with a slightly negative sample between interfering resonances is now corrected
   where possible. Version 0.6.0 refused the whole table (JENDL-5 Ce-144).
 
+- Dosimetry tables: the cross sections of isomers and other radionuclides (MF9, MF10) are now
+  Doppler-broadened. MF10 was written at 0 K, and MF9 was multiplied after broadening.
+
 ### Added
 
 - `process_endf` broadens evaluations whose tables are stated at a temperature, such as IRDFF-II
@@ -32,6 +35,8 @@
 
 ### Fixed
 
+- `write_dosimetry_ace` no longer fails on evaluations whose File 8 takes a yield from File 6
+  (LMF=6), which is most of JEFF-4.0 and JENDL-5. Those radionuclides are now in the table.
 - The Python 3.13 and 3.14 wheels no longer carry compiled files for older Python versions.
 - The processing report no longer blames an evaluation for a mismatch between a total and its parts
   next to a threshold when the mismatch came from kika's own check.

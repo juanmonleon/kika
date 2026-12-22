@@ -184,7 +184,9 @@ to it. The Doppler broadening reads its tables from such polynomials
   what evaluations write.
 - **The default linearisation tolerance, $10^{-4}$**, sits an order of magnitude above the
   round-off of a seven-digit ENDF float.
-- **Steps are repeated abscissae** and survive every operation.
+- **Steps are repeated abscissae** and survive every operation. Of an abscissa given more
+  than twice, {py:func}`~kika.algebra.one_sided_limits` keeps the first and the last value,
+  which are the two limits.
 
 ## Limits and failure modes
 

@@ -19,12 +19,11 @@ What goes in, in this order (the order ACER writes MF 3 then MF 10):
 3. **Production cross sections**, numbered ``MT + 1000·(10 + LFS)``, or
    ``(50 + LFS)·10⁶ + ZA`` for the products of MT 5
    (:func:`kika.ace.classes.dosimetry.production_mt`, IRDFF-II's numbering):
-
-   - MF 10 as the evaluation tabulates it, with its own interpolation laws
-     (exact, and what ACER copies);
-   - MF 9, which ACER ignores: the multiplicity times the reaction's processed
-     σ, on the union of both grids, refined where the product read lin-lin
-     misses the exact one by more than the processing tolerance.
+   MF 10, MF 9 (which ACER ignores) and the MF 6 yields that MF 8 names, each
+   broadened to the table's temperature as a cross section
+   (:func:`kika.processing.productions.heated_productions`). At the
+   temperature the evaluation states its tables at, MF 10 keeps its own nodes and
+   interpolation laws, as ACER copies it.
 
 A number the table cannot tell apart (two products of one MT and LFS other
 than MT 5, which no evaluation known states) is not written: whoever reads
@@ -34,13 +33,14 @@ written either.
 """
 from __future__ import annotations
 
+from functools import partial
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
 from kika.ace.classes.dosimetry import DosimetryReaction, production_mt
 
-#: The processing tolerance the MF 9 products are refined to (lin-lin against the exact product).
+#: The relative tolerance of the MF 9 products of a pointwise evaluation (lin-lin against the exact product).
 PRODUCT_RTOL = 1.0e-3
 
 
@@ -100,100 +100,34 @@ def _levelSums(crossSections) -> Dict[int, Tuple[np.ndarray, np.ndarray]]:
     return out
 
 
-def _refinedProduct(multiplicity, e, sigma, rtol=PRODUCT_RTOL, rounds=40, sigmaAt=None):
-    """``m(E)·σ(E)`` tabulated lin-lin to ``rtol``: m follows its own law, σ is lin-lin on ``e``
-    (or ``sigmaAt(x)`` when given, a table under its own laws).
-
-    A step of either (a node written twice, or the edge of the multiplicity's
-    domain) stays a step: the product is tabulated piece by piece between the
-    steps, each piece read from inside, and the pieces meet at a repeated node.
-    """
-    e = np.asarray(e, dtype=float)
-    mx = np.asarray(multiplicity.toEndfRegions()[0], dtype=float) if hasattr(multiplicity, "toEndfRegions")         else np.empty(0)
-    lo, hi = float(e[0]), float(e[-1])
-    cuts = set(e[1:][np.diff(e) == 0.0]) | set(mx[1:][np.diff(mx) == 0.0])
-    cuts |= {float(multiplicity.domainMin), float(multiplicity.domainMax)}
-    bounds = [lo] + sorted(c for c in cuts if lo < c < hi) + [hi]
-
-    def exact(x, a, b):
-        inside = np.clip(x, np.nextafter(a, b), np.nextafter(b, a))      # read each piece from inside
-        on = sigmaAt(inside) if sigmaAt is not None else np.interp(inside, e, sigma)
-        return np.asarray(multiplicity.evaluate(inside, outOfRange="zero"), dtype=float) * on
-
-    xs, ys = [], []
-    for a, b in zip(bounds[:-1], bounds[1:]):
-        if b <= a:
-            continue
-        nodes = np.concatenate([[a, b], e[(e > a) & (e < b)], mx[(mx > a) & (mx < b)]])
-        grid = np.unique(nodes)
-        y = exact(grid, a, b)
-        for _ in range(rounds):
-            mid = 0.5 * (grid[:-1] + grid[1:])
-            want = exact(mid, a, b)
-            bad = np.abs(0.5 * (y[:-1] + y[1:]) - want) > rtol * np.abs(want) + 1e-30
-            bad &= mid > grid[:-1]
-            if not bad.any():
-                break
-            grid = np.insert(grid, np.flatnonzero(bad) + 1, mid[bad])
-            y = exact(grid, a, b)
-        if xs and xs[-1][-1] == grid[0] and ys[-1][-1] == y[0]:
-            grid, y = grid[1:], y[1:]                                  # no step here after all
-        xs.append(grid)
-        ys.append(y)
-    return np.concatenate(xs), np.concatenate(ys)
-
-
-def _ownTable(number, form) -> DosimetryReaction:
-    """A table as the evaluation states it: its nodes and its interpolation laws."""
+def _ownTable(number, form, factor=1.0) -> DosimetryReaction:
+    """A table as the evaluation states it, its nodes and its interpolation laws, times a constant."""
     x, y, regions = form.toEndfRegions()
     nbt = [int(n) for n, _ in regions]
     law = [int(i) for _, i in regions]
     if len(law) == 1 and law[0] == 2:
         nbt, law = [], []
-    return DosimetryReaction(number, np.asarray(x, dtype=float), np.asarray(y, dtype=float),
+    return DosimetryReaction(number, np.asarray(x, dtype=float), factor * np.asarray(y, dtype=float),
                              breakpoints=nbt, interpolation=law)
 
 
-def _productions(suite, crossSections, omitted, sigmaForms=None) -> List[DosimetryReaction]:
+def _productions(suite, tables, omitted) -> List[DosimetryReaction]:
+    """``tables`` gives, for each production of the suite, ``number -> DosimetryReaction`` or why it has no table."""
     from kika.endf.model_adapter.productions import _levelOf
-    from kika.nuclear_data.model.cross_section_forms import Reference
     from kika.nuclear_data.model.pops import zaFromPid
 
     found: List[Tuple[int, str, DosimetryReaction]] = []
-    for production in suite.productions:
-        mt = production.ENDF_MT
-        products = [p for p in production.outputChannel.products if p.pid != "photon"]
-        if mt is None or len(products) != 1:
-            omitted.append(f"{production.label}: no single product, no dosimetry number")
+    for production, table in zip(suite.productions, tables):
+        if production.ENDF_MT is None or isinstance(table, str):
+            omitted.append(f"{production.label}: {table if isinstance(table, str) else 'no MT'}")
             continue
-        product = products[0]
+        product = next(p for p in production.outputChannel.products if p.pid != "photon")
         lfs, _ = _levelOf(suite, product.pid)
         particle = suite.PoPs.particles.get(product.pid) if suite.PoPs is not None else None
         za = getattr(particle, "ZA", None) or zaFromPid(product.pid)
-        number = production_mt(mt, lfs, za)
-        forms = production.crossSection.forms
-        form = next(iter(forms.values()), None) if forms else None
-        if form is None:
-            omitted.append(f"{production.label}: no cross section")
-            continue
-        if isinstance(form, Reference):
-            if mt not in crossSections:
-                omitted.append(f"{production.label}: MF 9 of MT {mt}, which has no processed cross section")
-                continue
-            mult = product.multiplicity.form if product.multiplicity is not None else None
-            if mult is None:
-                omitted.append(f"{production.label}: MF 9 without a multiplicity")
-                continue
-            e, sigma = (np.asarray(v, dtype=float) for v in crossSections[mt])
-            host = (sigmaForms or {}).get(mt)
-            sigmaAt = (lambda x, f=host: np.asarray(f.evaluate(x, outOfRange="zero"), dtype=float)) if host else None
-            x, y = _refinedProduct(mult, e, sigma, sigmaAt=sigmaAt)
-            reaction = DosimetryReaction(number, x, y)
-        else:
-            reaction = _ownTable(number, form)
-        if not _nonzero(reaction.cross_section):
-            continue
-        found.append((number, production.label, reaction))
+        reaction = table(production_mt(production.ENDF_MT, lfs, za))
+        if _nonzero(reaction.cross_section):
+            found.append((reaction.mt, production.label, reaction))
     counts: Dict[int, int] = {}
     for number, _, _ in found:
         counts[number] = counts.get(number, 0) + 1
@@ -207,7 +141,29 @@ def _productions(suite, crossSections, omitted, sigmaForms=None) -> List[Dosimet
     return out
 
 
-def dosimetryReactions(suite, crossSections, heating: Optional[dict] = None
+def _asStated(suite, forms):
+    """Each production of a pointwise evaluation: its own table, or its yield times the stated cross section."""
+    from kika.processing.productions import constant_over, production_yield, tabulated, times_yield
+
+    out = []
+    for production in suite.productions:
+        stated = production_yield(suite, production)
+        host = forms.get(production.ENDF_MT)
+        if isinstance(stated, str):
+            out.append(stated)
+        elif stated is None:
+            out.append(partial(_ownTable, form=next(iter(production.crossSection.forms.values()))))
+        elif host is None:
+            out.append(f"MT {production.ENDF_MT} has no cross section")
+        elif constant_over(stated, (host.domainMin, host.domainMax)):
+            out.append(partial(_ownTable, form=host, factor=float(stated[1][0])))
+        else:
+            x, y = times_yield(tabulated(host), stated, PRODUCT_RTOL)
+            out.append(partial(DosimetryReaction, energies=x, cross_section=y))
+    return out
+
+
+def dosimetryReactions(suite, crossSections, productions, heating: Optional[dict] = None
                        ) -> Tuple[List[DosimetryReaction], List[str]]:
     """``(reactions, omitted)`` of the dosimetry table of ``suite`` at one temperature.
 
@@ -225,6 +181,10 @@ def dosimetryReactions(suite, crossSections, heating: Optional[dict] = None
         ``{MT: (E, sigma)}`` at the table's temperature. Energies in eV and cross
         sections in barns: they are stored unchanged in the
         :class:`~kika.ace.classes.dosimetry.DosimetryReaction`, which holds eV.
+    productions : list
+        For each production of ``suite.productions``, its ``(E, sigma)`` at the
+        table's temperature or a string that says why it has none
+        (:func:`kika.processing.productions.heated_productions`).
     heating : dict of int to tuple of numpy.ndarray, optional
         ``{301: (E, h), 444: (E, d)}``, in eV and eV·b, stored unchanged. A
         quantity that is zero everywhere is not written. Default: none.
@@ -238,10 +198,8 @@ def dosimetryReactions(suite, crossSections, heating: Optional[dict] = None
         production MT 203-207, in ascending MT (a gas MT the cross sections already
         state is left as stated), then the production cross sections in the order of
         ``suite.productions``. A cross section zero everywhere is dropped.
-        ``omitted`` is a list of messages, one per production not written: more than
-        more than one non-photon product, none, or no ``ENDF_MT`` (all three give the
-        message "no single product"), no cross section, an MF 9 whose reaction has
-        no processed cross section or no multiplicity, or a number shared by several
+        ``omitted`` is a list of messages, one per production not written: the
+        reason *productions* gives, no ``ENDF_MT``, or a number shared by several
         products of one MT and LFS.
     """
     omitted: List[str] = []
@@ -260,7 +218,8 @@ def dosimetryReactions(suite, crossSections, heating: Optional[dict] = None
             continue                      # the evaluation states it: MF 3 wins, as in the .c table
         rows[mt] = DosimetryReaction(mt, e, values)
     reactions = [rows[mt] for mt in sorted(rows)]
-    reactions += _productions(suite, crossSections, omitted)
+    reactions += _productions(suite, [t if isinstance(t, str) else partial(DosimetryReaction, energies=t[0], cross_section=t[1])
+                                      for t in productions], omitted)
     return reactions, omitted
 
 
@@ -308,7 +267,6 @@ def pointwiseDosimetryReactions(suite) -> Tuple[List[DosimetryReaction], List[st
             row = _ownTable(int(mt), form)
             if _nonzero(row.cross_section):
                 rows[int(mt)] = row
-    crossSections = {mt: (r.energies, r.cross_section) for mt, r in rows.items()}
     reactions = [rows[mt] for mt in sorted(rows)]
-    reactions += _productions(suite, crossSections, omitted, sigmaForms=forms)
+    reactions += _productions(suite, _asStated(suite, forms), omitted)
     return reactions, omitted
