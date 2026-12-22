@@ -334,7 +334,7 @@ ITXE (continuous outgoing tables: NE locators, each one word before its block, N
 then $E'$, pdf, cdf and the equiprobable cosines per outgoing energy), and the elastic
 part at ITCE: the Bragg edges and cumulative structure factors of a coherent one, σ(E)
 and its equiprobable cosines for an incoherent one, both for a mixed one (the incoherent
-half at JXS(7-9)). The σ's and factors are per molecule (divided by `nmix`). From a
+half at JXS(7-9)). The σ's and factors are per atom of the scattering law (divided by `nmix`). From a
 suite of kika's thermal processing (`kika.hdf5.thermal_processing.processThermal`) or
 an OpenMC thermal file, the incoherent elastic, which those state as $\sigma_b$ and $W'$,
 is written as THERMR computes it: $\sigma(E) = \tfrac{\sigma_b}{2}\,(1 - e^{-2c})/c$

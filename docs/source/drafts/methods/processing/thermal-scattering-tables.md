@@ -69,7 +69,7 @@ incident grid*):
 
 - the cross-section $\sigma_\text{in}(E_i)/n_\text{mix}$, where
   $\sigma_\text{in}(E) = \int\!\!\int \sigma(E\to E',\mu)\,d\mu\,dE'$ is computed per
-  principal atom and $n_\text{mix}$ is the number of atom types the OpenMC table mixes;
+  principal atom and $n_\text{mix}$ is the number of atoms whose scattering the law holds per principal one;
 - the outgoing-energy table $\{E'_j, p_j, c_j\}$, a density $p$ normalised to 1 and
   linear between nodes, with its cumulative $c$;
 - at each $E'_j$, 16 cosines $\bar\mu_k$, each the mean of $\mu$ over one sixteenth of the
@@ -364,9 +364,15 @@ tables do not depend on their number.
 - **The free-gas cross-section is the broadened elastic, not the kernel's integral.** This
   is what THERMR writes for `iinc=1`: the kernel gives the shape, the evaluation the
   magnitude. The integral is computed and used only as the normalisation of each table.
-- **Per molecule, as OpenMC stores it.** THERMR's cross-section is per principal atom;
-  dividing by $n_\text{mix}$ is ACER's step, and $n_\text{mix}$ comes from OpenMC's
-  registry of table names.
+- **Per atom of what the law holds.** THERMR's cross-section is per principal atom, and a table
+  is applied to every nuclide it names, so it is divided by
+  $n_\text{mix} = (M_0 + \sum_n M_n)/M_0$ over the secondaries treated in the short-collision-time
+  approximation ($a_n = 0$), all from the B array: 3 for the SiO₂ law of ENDF/B-VIII, 2 for
+  benzene, 1 for every other tape of ENDF/B-VIII.0, VIII.1 and JEFF-4.0. ACER divides by a number the
+  user gives, which OpenMC keeps by table name; the two agree on every tape of those names.
+- **The nuclides come from the name or from the user.** No section of the evaluation says which
+  nuclides a table applies to. OpenMC's registry does for its names, and any other name needs
+  `nuclides=`.
 
 ## Limits and failure modes
 
@@ -494,8 +500,8 @@ thermal treatment.
   stays bit for bit equal to the transcription its test compares it with.
 - `kika.hdf5.thermal_processing`: the whole OpenMC thermal file. For a scattering law, the
   inelastic part from {py:func}`kika.processing.thermal.inelasticTables` at each
-  temperature the law tabulates (or those asked for), the table name looked up in OpenMC's
-  registry for the atoms and $n_\text{mix}$, and the elastic part from the evaluation: the
+  temperature the law tabulates (or those asked for), the nuclides from OpenMC's registry
+  of table names or from the user, $n_\text{mix}$ from the B array, and the elastic part from the evaluation: the
   incoherent one as $\sigma_b$ and the Debye-Waller integral $W'(T)$, the coherent one as
   the Bragg edges and cumulative structure factors at the temperature (every edge up to
   $E_\text{max}$ where the evaluation's $E\sigma$ grows, divided by $n_\text{mix}$), both

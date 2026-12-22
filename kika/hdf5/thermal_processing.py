@@ -12,8 +12,9 @@ As OpenMC's ``ThermalScattering.from_njoy`` builds its official files
   edges and the cumulative structure factors at the temperature for a
   coherent one, both for a mixed one.
 
-The table's name (``c_H_in_H2O``) keys OpenMC's registry
-(``kika.hdf5.thermal_names``) for the ZAIDs and ``nmix``.
+A table name of OpenMC's registry (``kika.hdf5.thermal_names``) brings the nuclides
+the table applies to; any other name needs them from the caller. The atoms a table
+is per come from the scattering law.
 
 With ``ThermalInelasticOptions(iinc=1)`` the table is THERMR's **free gas** of
 a nuclide instead (:func:`kika.processing.thermal.freeGasTables`): the input is
@@ -23,6 +24,7 @@ name is the caller's (it is not in OpenMC's registry).
 """
 from __future__ import annotations
 
+import re
 from typing import List
 
 import numpy as np
@@ -63,7 +65,7 @@ def _evaluationTemperatures(suite) -> List[float]:
     return [float(t) * conversion_factor(grid.unit or "K", "K") for t in grid.values]
 
 
-def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
+def processThermal(thermal, neutron=None, *, name: str, nuclides=None, temperatures=None,
                    useEndfData: bool = True, report=None, options=None, workers=None):
     """The processed thermal suite of the evaluation at ``thermal`` (path).
 
@@ -86,8 +88,12 @@ def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
         scattering law's B(3) is 11.898). Without it the header carries B(3). Not
         used for free gas.
     name
-        The OpenMC table name (``c_H_in_H2O``). It must be in OpenMC's thermal
-        registry, except for free gas, where it is the caller's.
+        The table's name. One of OpenMC's thermal registry (``c_H_in_H2O``)
+        brings its nuclides; any other needs *nuclides*, except for free gas.
+    nuclides
+        The nuclides the table applies to (``["Zr90"]``, ``["C0", "C12", "C13"]``),
+        which no section of the evaluation states. ``None`` takes the registry's
+        for *name*. Not used for free gas.
     temperatures
         Temperatures in K. By default every temperature the evaluation defines (one whose
         coherent elastic list does not match the Bragg edges is left out with a warning);
@@ -121,7 +127,8 @@ def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
     Raises
     ------
     HDF5FormatError
-        If ``name`` is not in the registry (not free gas); the evaluation declares
+        If ``name`` is not in the registry and no *nuclides* are given (not free
+        gas), or one is not a nuclide name; the evaluation declares
         MF7/MT2 but its elastic law was not decoded; it has no incoherent inelastic
         law; a coherent elastic is not tabulated at a requested temperature; for
         free gas, no temperatures are given; or a tape has no MF1/MT451.
@@ -141,10 +148,16 @@ def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
     if options is not None and options.iinc == 1:
         return _processFreeGas(thermal, name=name, temperatures=temperatures, report=report,
                                options=options)
-    if name not in THERMAL_DATA:
-        raise HDF5FormatError(f"{name!r} is not in OpenMC's thermal registry; known: "
-                              f"{sorted(THERMAL_DATA)[:5]}...")
-    entry = THERMAL_DATA[name]
+    if nuclides is not None:
+        nuclides = [nuclides] if isinstance(nuclides, str) else list(nuclides)
+        bad = [n for n in nuclides if not re.fullmatch(r"[A-Z][a-z]?\d+", str(n))]
+        if bad or not nuclides:
+            raise HDF5FormatError(f"nuclides= takes names such as 'H1' or 'C0'; got {bad or nuclides}")
+    elif name in THERMAL_DATA:
+        nuclides = nuclidesFromPairs([(z, 0.0) for z in THERMAL_DATA[name].zaids])
+    else:
+        raise HDF5FormatError(f"{name!r} is not in OpenMC's thermal registry, and the evaluation does not say "
+                              f"which nuclides its table applies to: pass them as nuclides=['H1', ...]")
     tsl = kika.read(str(thermal), covariances=False)
     # The low-level ENDF reader can report a malformed MT2 and continue with
     # MT4. A valid inelastic kernel must not hide the missing elastic physics.
@@ -157,6 +170,7 @@ def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
         issues = getattr(getattr(tsl, "report", None), "unsupported", [])
         detail = "; decoder: " + "; ".join(issues[:3]) if issues else ""
         raise HDF5FormatError("the thermal evaluation has no incoherent inelastic law" + detail)
+    atoms = _atomsPerTable(inelastic)
     temps = [float(t) for t in (temperatures or _evaluationTemperatures(tsl))]
     if not temperatures:
         undefined = _undefinedElasticTemperatures(tsl)
@@ -180,9 +194,9 @@ def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
         label = heatedLabel(temperatureName(kT))
         suite.styles.add(m.Heated(label=label, derivedFrom=EVAL_LABEL,
                                   temperature=m.PhysicalQuantity(value=kT, unit="eV/k")))
-        inXs, inDist, energyMaxT = inelasticTables(inelastic, T, nmix=entry.nmix, awr=awr,
+        inXs, inDist, energyMaxT = inelasticTables(inelastic, T, nmix=atoms, awr=awr,
                                                    options=options or ThermalInelasticOptions())
-        elXs, elDist = _evaluatedElastic(tsl, T, report, entry.nmix)
+        elXs, elDist = _evaluatedElastic(tsl, T, report, atoms)
         for kind, mt, xs, dist in (("elastic", 2, elXs, elDist), ("inelastic", 4, inXs, inDist)):
             if xs is None:
                 continue
@@ -203,7 +217,7 @@ def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
     suite.provenance = m.Hdf5Provenance(attributes={
         # The ACE header's AWR, written with six decimals (ACER's f12.6).
         "atomic_weight_ratio": round(float(headerAwr), 6), "energy_max": float(energyMax),
-        "nuclides": nuclidesFromPairs([(z, 0.0) for z in entry.zaids])})
+        "nuclides": nuclides, "atoms_per_table": atoms})
     report.warn("thermal inelastic by kika (NJOY THERMR's calcem and ACER's iwt=2, translated); "
                 "elastic from the evaluation (use_endf_data)")
     suite.report = report
@@ -282,6 +296,20 @@ def _tapeAwr(path) -> float:
                 match = re.fullmatch(r"([+-]?[\d.]+)([+-]\d+)", field)
                 return float(f"{match.group(1)}e{match.group(2)}") if match else float(field)
     raise HDF5FormatError(f"no MF1/MT451 in {path}")
+
+
+def _atomsPerTable(law) -> int:
+    """Atoms whose scattering S(α, β) holds per principal atom: its own and those of the SCT secondaries."""
+    m = _m()
+    principal = law.principal
+    held = principal.numberPerMolecule + sum(
+        a.numberPerMolecule for a in law.scatteringAtoms
+        if a is not principal and isinstance(a.selfScatteringKernel.kernel, m.SCTApproximation))
+    atoms, rest = divmod(held, principal.numberPerMolecule)
+    if rest:
+        raise HDF5FormatError(f"{held} scattering atoms for {principal.numberPerMolecule} principal ones: "
+                              f"the table has no whole number of atoms")
+    return int(atoms)
 
 
 def _principalAwr(tsl, law) -> float:

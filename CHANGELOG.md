@@ -23,6 +23,8 @@
 
 ### Added
 
+- `nuclides=` in `kika.process` and `processThermal`: a thermal scattering table takes any name when its
+  nuclides are given, not only the names of OpenMC's registry.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 
 ### Changed

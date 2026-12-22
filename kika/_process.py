@@ -52,7 +52,8 @@ class ProcessingRouteError(ValueError):
 # --------------------------------------------------------------------------- the call
 
 def process(source, *, kind: Optional[str] = None, temperatures: Optional[Sequence[float]] = None,
-            heating: Optional[bool] = None, name: Optional[str] = None, neutron=None,
+            heating: Optional[bool] = None, name: Optional[str] = None,
+            nuclides: Optional[Sequence[str]] = None, neutron=None,
             relaxation=None, electrons=None, workers: Optional[int] = None, progress=None, plan=None):
     """Process the evaluation at ``source`` and return a :class:`~kika._process.Processing`.
 
@@ -85,8 +86,12 @@ def process(source, *, kind: Optional[str] = None, temperatures: Optional[Sequen
         write; an ACE table's heating numbers are then 0
         (``ProcessingPlan.heating``).
     name
-        Thermal only: the OpenMC name of the table (``"c_H_in_H2O"``), when kika
+        Thermal only: the name of the table (``"c_H_in_H2O"``), when kika
         cannot tell it from the tape. Ignored on the neutron route.
+    nuclides
+        Thermal only: the nuclides the table applies to (``["Zr90"]``), which a
+        *name* outside OpenMC's registry needs because the tape does not state them.
+        Ignored on the neutron route.
     neutron
         Thermal only: the principal nuclide's neutron tape, whose mass ratio ACER
         writes in the table's header (otherwise the scattering law's). Ignored on
@@ -139,11 +144,11 @@ def process(source, *, kind: Optional[str] = None, temperatures: Optional[Sequen
         tape's relaxation or electro-atomic tape is not found, or a thermal
         table's name is not recognised; or if an option is given on a route that
         refuses it. *plan* and *heating* are refused on every route but neutron;
-        *temperatures* with photonuclear; *name* and *neutron* on the
+        *temperatures* with photonuclear; *name*, *nuclides* and *neutron* on the
         photo-atomic, photonuclear and dosimetry routes; *relaxation* and
         *electrons* on the photonuclear and dosimetry routes. The neutron route
-        returns before those checks, so it ignores *name*, *neutron*, *relaxation*
-        and *electrons*; the thermal route ignores *relaxation* and *electrons*.
+        returns before those checks, so it ignores *name*, *nuclides*, *neutron*,
+        *relaxation* and *electrons*; the thermal route ignores *relaxation* and *electrons*.
         It is a ``ValueError``.
     """
     path = Path(os.fspath(source))
@@ -157,8 +162,8 @@ def process(source, *, kind: Optional[str] = None, temperatures: Optional[Sequen
     if heating is not None:
         raise ProcessingRouteError(f"heating= is for neutron evaluations; this is {route}")
     if route == "thermal":
-        return _thermal(path, header, temperatures, name, neutron, workers, progress)
-    for option, value in (("name", name), ("neutron", neutron)):
+        return _thermal(path, header, temperatures, name, nuclides, neutron, workers, progress)
+    for option, value in (("name", name), ("nuclides", nuclides), ("neutron", neutron)):
         if value is not None:
             raise ProcessingRouteError(f"{option}= is for thermal evaluations; this is {route}")
     if route == "photoatomic":
@@ -475,7 +480,9 @@ class ThermalProcessing(Processing):
 
     def _report_parts(self):
         from kika.hdf5.thermal_names import THERMAL_DATA
-        entry = THERMAL_DATA.get(self.name)
+        from kika.tsl.ace_writer import ace_thermal_name
+        attributes = getattr(getattr(self.suite, "provenance", None), "attributes", None) or {}
+        atoms = attributes.get("atoms_per_table", 1)
         return dict(
             title="Thermal scattering", what=f"{self.name}",
             choices=[
@@ -491,14 +498,17 @@ class ThermalProcessing(Processing):
                 dict(topic="Elastic", choice="From the evaluation: Bragg edges (coherent) and the "
                                              "Debye-Waller integral (incoherent).",
                      why="As OpenMC's libraries take it, exact rather than tabulated."),
-                dict(topic="ACE names", choice="The registry's short name and the suffix of the temperature "
+                dict(topic="ACE names", choice="The registry's short name (for a name outside it, its first six "
+                                                "letters and digits) and the suffix of the temperature "
                                                 "(.02t at 293.6 K); temperatures with no standard suffix are "
                                                 "numbered .40t, .41t, ... in increasing order.",
                      why="A table names one temperature, and kika does not reuse a suffix that names another."),
-            ] + ([dict(topic="Table name", choice=f"{self.name} ({entry.name} in ACE), mixing {entry.nmix} atom "
-                                                  f"type{'s' if entry.nmix > 1 else ''}",
-                       why="OpenMC's registry of thermal tables, which also names the nuclides the table applies to.")]
-                 if entry else []),
+                dict(topic="Table name", choice=f"{self.name} ({ace_thermal_name(self.name)} in ACE), for "
+                                                f"{', '.join(attributes.get('nuclides', []))}, per {atoms} "
+                                                f"atom{'s' if atoms > 1 else ''} of the scattering law",
+                     why=("The name is in OpenMC's registry of thermal tables. " if self.name in THERMAL_DATA else "")
+                         + "The atoms are those whose scattering the law holds for each principal one."),
+            ],
             steps=[f"Read the scattering law of {self.name}.",
                    f"Computed the inelastic and elastic tables at {', '.join(f'{T:g} K' for T in self.temperatures)}."])
 
@@ -522,10 +532,10 @@ def thermal_table_name(path) -> str:
     raise ProcessingRouteError(
         f"kika cannot tell which OpenMC thermal table {Path(path).name} ({header.name!r}) is"
         + (f"; the closest are {', '.join(names)}" if names else "")
-        + ". Pass it as name='c_...'.")
+        + ". Pass it as name='c_...', or any other name with nuclides=['H1', ...].")
 
 
-def _thermal(path, header, temperatures, name, neutron, workers, progress):
+def _thermal(path, header, temperatures, name, nuclides, neutron, workers, progress):
     from kika.hdf5.thermal_processing import processThermal
     name = name or thermal_table_name(path)
     run = ThermalProcessing(path, name)
@@ -533,7 +543,8 @@ def _thermal(path, header, temperatures, name, neutron, workers, progress):
     if progress:
         progress("thermal", None)
     try:
-        run.suite = processThermal(path, neutron, name=name, temperatures=temperatures, workers=workers)
+        run.suite = processThermal(path, neutron, name=name, nuclides=nuclides, temperatures=temperatures,
+                                   workers=workers)
     except Exception as error:
         run._stage("thermal", t0, error=error, category="thermal-failed")
         return run
