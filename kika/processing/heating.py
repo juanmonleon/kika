@@ -447,6 +447,11 @@ class HeatingResult:
         are ``"nrt"`` and, where constants exist, ``"arc-dpa"``.
     displacementsPerReaction : dict
         ``model -> mt -> array`` of displacements per reaction on ``grid``.
+    defect : dict
+        ``mt -> array`` in eV per reaction: the available energy minus the mean
+        energy of every product the evaluation gives. Zero where it conserves
+        energy; for a summed MT that states photons, minus their energy. MT5
+        states no Q and has none.
     """
 
     grid: np.ndarray
@@ -471,6 +476,7 @@ class HeatingResult:
     displacements: Dict[str, np.ndarray] = field(default_factory=dict)
     #: ``model -> mt -> N_d`` displacements per reaction.
     displacementsPerReaction: Dict[str, Dict[int, np.ndarray]] = field(default_factory=dict)
+    defect: Dict[int, np.ndarray] = field(default_factory=dict)
 
     def partialsOf(self, sigma, requested, *, fissionKerma=None,
                    fissionPhotonEnergy=None, fissionKinematicEnergy=None, local=False):
@@ -3565,6 +3571,9 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                  displacements, tm, auxiliaryFissions):
     """The body of :func:`_heatingOf` (its arguments checked and prepared there)."""
     from kika.nuclear_data import model as m
+    from .heating_ledger import Boost, ledgerOf
+    boost = Boost(grid, A)
+    defect: Dict[int, np.ndarray] = {}
     perReaction: Dict[int, tuple] = {}
     photonEnergy: Dict[int, np.ndarray] = {}
     kinematicUpper: Dict[int, np.ndarray] = {}
@@ -3668,6 +3677,11 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                              "plus fixed photon kick as NJOY HEATR hgam102")
         else:
             carried = deposit - gammas
+        if mt == 102:
+            defect[mt] = grid + Qbal - gammas - carried
+        elif mt != 5:
+            defect[mt] = ledgerOf(reaction, evaluation, boost, A=A, Z=Z, zaTarget=zaTarget or 1000 * Z, Q=Q, Qbal=Qbal,
+                                  photons=[(_yield(p, grid), form) for p, form in photons], gammas=gammas).defect
         live = s > 0
         kerma += np.where(live, s * carried, 0.0)
         # MT901 is HEATR's MT301 plus the energy of the photons the reaction
@@ -3775,6 +3789,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             gammas = gammas + _yield(product, grid) * _meanEnergyOf(form, grid, photon)
         kerma -= np.where(s > 0, s * gammas, 0.0)
         photonEnergy[mt] = gammas
+        defect[mt] = -gammas
         notes.append(f"MT{mt}: {len(photons)} photons stated on the sum, taken out of MT301")
     # Displacements: the same damage terms, with each model's N_d(T_d) for each
     # recoil in place of T_d (NRT always; arc-dpa where Nordlund's constants exist).
@@ -3814,4 +3829,5 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             report.warn(note)
     return HeatingResult(grid=grid, kerma=kerma, kermaLocal=local, damage=damage, notes=notes,
                          perReaction=perReaction, photonEnergy=photonEnergy, kinematicUpper=kinematicUpper,
-                         displacements=displacements, displacementsPerReaction=displacementsPerReaction)
+                         displacements=displacements, displacementsPerReaction=displacementsPerReaction,
+                         defect=defect)

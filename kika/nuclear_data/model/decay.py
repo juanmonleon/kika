@@ -228,13 +228,15 @@ class CascadeLine:
     the cascade started from: the probability of reaching ``initial``, times
     the transition's probability (TP), times its photon emission probability
     (GP, 1 when the level states none). ``energy`` is ENDF's E_i - E_f, in eV,
-    without the recoil the nucleus takes.
+    without the recoil the nucleus takes. ``decays`` counts the transitions,
+    those that convert included.
     """
 
     initial: str
     final: str
     energy: float
     photons: float
+    decays: float = 0.0
 
 
 def _levelEnergy(particle) -> Optional[float]:
@@ -263,6 +265,7 @@ def cascadeLines(pops, pid: str) -> List[CascadeLine]:
     particles = pops.particles
     population: Dict[str, float] = {pid: 1.0}
     lines: Dict[tuple, float] = {}
+    decays: Dict[tuple, float] = {}
     # Visit levels from the top down, so a level's population is complete
     # (every path into it summed) before its own transitions spread it on.
     pending = {pid}
@@ -287,11 +290,12 @@ def cascadeLines(pops, pid: str) -> List[CascadeLine]:
                   if mode.photonEmissionProbabilities is not None else None)
             key = (current, final)
             lines[key] = lines.get(key, 0.0) + reach * (1.0 if gp is None else float(gp))
+            decays[key] = decays.get(key, 0.0) + reach
             population[final] = population.get(final, 0.0) + reach
             pending.add(final)
     out = [CascadeLine(initial=i, final=f,
                        energy=_levelEnergy(particles[i]) - _levelEnergy(particles[f]),
-                       photons=n)
+                       photons=n, decays=decays[i, f])
            for (i, f), n in lines.items()]
     out.sort(key=lambda line: -line.energy)
     return out
