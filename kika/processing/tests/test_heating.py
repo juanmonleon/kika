@@ -638,6 +638,40 @@ def test_zero_lower_unit_base_support_has_closed_incident_dependence():
     np.testing.assert_allclose(H._meanEnergyOf(form,E,H._Kinematics(A=2.,Q=0.)),expected,rtol=2e-15,atol=1e-14)
 
 
+@pytest.mark.parametrize("host", ("reaction", "sum", "sum without a section", "neither"))
+def test_the_photons_of_mf13_are_linear_in_their_production_not_in_its_quotient(host):
+    from types import SimpleNamespace as NS
+    x = np.array([1e6, 2e6, 3e6])
+    sigma, production = np.array([0., 1e-8, 1e-2]), np.array([0., 2e-4, 3e-2])
+    own = m.XYs1d(xs=x, ys=sigma if host != "neither" else production)
+    quotient = np.divide(production, own.ys, out=np.zeros(3), where=own.ys > 0)
+
+    def reaction(forms, mf13=False):
+        photon = NS(pid="photon", multiplicity=m.Multiplicity(form=m.XYs1d(xs=x, ys=quotient)))
+        return NS(ENDF_MT=3, crossSection=NS(forms=forms), outputChannel=NS(products=[photon]),
+                  provenance=NS(headerFields={"mf13": {}} if mf13 else {}))
+
+    whole = reaction({"eval": own})
+    stated = {"reaction": {"eval": own}, "sum": {"eval": m.Reference(href="/sum")},
+              "sum without a section": {"eval": m.XYs1d(xs=x, ys=production)}, "neither": {"eval": own}}[host]
+    given = NS(reactions=[], orphanProducts=[], findReactionByENDF_MT=lambda mt: whole)
+    (given.reactions if host == "reaction" else given.orphanProducts).append(reaction(stated, mf13=True))
+    out = NS(reactions=[], sums=[], orphanProducts=[])
+    {"reaction": out.reactions, "neither": out.orphanProducts}.get(host, out.sums).append(reaction({"heated_294K": own}))
+    hung = (out.reactions + out.sums + out.orphanProducts)[0].outputChannel.products[0]
+    E = np.linspace(1.01e6, 3e6, 50)
+    token = H._PRODUCED.set(H._producedPhotons(out, given))
+    try:
+        got = H._yield(hung, E) * np.interp(E, x, own.ys)
+        extra = own.evaluate(E) * H._quotientError([(hung, None)], [NS(energy=1e6)], E)
+    finally:
+        H._PRODUCED.reset(token)
+    np.testing.assert_allclose(got, np.interp(E, x, production), rtol=1e-12)
+    np.testing.assert_allclose(extra, 1e6 * (own.evaluate(E) * hung.multiplicity.form.evaluate(E) - got), atol=1e-6)
+    said = H._quotientNotes({105: extra}, np.full(len(E), 1e5), E)
+    assert (len(said) == 1 and "MT105 by up to" in said[0]) == (host != "neither")
+
+
 def test_what_the_photons_of_a_sum_do_not_cover_is_uncovered_once():
     one = np.ones(4)
     sigma = {51: 2. * one, 91: one, 107: one, 18: one, 4: 3. * one, 3: 5. * one}

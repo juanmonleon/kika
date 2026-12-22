@@ -1368,7 +1368,7 @@ def _meanEnergyOf(form, grid, k: _Kinematics, moment=1):
 MONTE_CARLO = "MonteCarlo"
 
 
-def _yield(product, grid):
+def _tabulatedYield(product, grid):
     """The product's multiplicity on ``grid``: its Monte Carlo form, else the evaluated one."""
     multiplicity = product.multiplicity
     if multiplicity is None:
@@ -1377,6 +1377,58 @@ def _yield(product, grid):
     if function is None:
         return np.zeros(len(grid))
     return np.asarray(function.evaluate(grid), dtype=float)
+
+
+def _yield(product, grid):
+    """The product's multiplicity on ``grid``; of a photon of MF13, its production over the reaction (:func:`_producedPhotons`)."""
+    plain = _tabulatedYield(product, grid)
+    produced, divisor = _PRODUCED.get().get(id(product), (None, None))
+    if produced is None:
+        return plain
+    under = np.asarray(divisor.evaluate(grid), dtype=float)
+    return np.where(under > 0, np.asarray(produced.evaluate(grid), dtype=float) / np.where(under > 0, under, 1.0), plain)
+
+
+def _producedPhotons(suite, evaluation) -> dict:
+    """``{id(product): (production, divisor)}`` of the photons of MF13, whose multiplicity is their quotient at its nodes.
+
+    ENDF makes the production linear between them, not the quotient, which can change by decades above a threshold.
+    """
+    from kika.algebra.evaluate import sample_on_union
+    from kika.algebra.laws import LINLIN, interval_laws
+    from kika.algebra.refine import to_linlin
+    from kika.nuclear_data.model import Reference, XYs1d
+
+    def table(form):
+        x, y, pairs = form.toEndfRegions()
+        return to_linlin(np.asarray(x, dtype=float), np.asarray(y, dtype=float), interval_laws(len(x), pairs))
+
+    found = {}
+    if evaluation is None:
+        return found
+    orphans = list(getattr(evaluation, "orphanProducts", None) or ())
+    for source in [*evaluation.reactions, *orphans]:
+        fields = getattr(getattr(source, "provenance", None), "headerFields", None) or {}
+        if "mf13" not in fields:
+            continue
+        mt = source.ENDF_MT
+        summed = next((r for r in [*suite.reactions, *suite.sums] if r.ENDF_MT == mt), None)
+        host = summed or next((r for r in getattr(suite, "orphanProducts", None) or () if r.ENDF_MT == mt), None)
+        if host is None:
+            continue
+        divisor = source.crossSection.forms.get("eval")
+        if isinstance(divisor, Reference):
+            divisor = evaluation.findReactionByENDF_MT(mt).crossSection.forms.get("eval")
+        elif summed is not None and any(source is orphan for orphan in orphans):
+            divisor = next(iter(summed.crossSection.forms.values()))
+        if divisor is None:
+            continue
+        sx, sy = table(divisor)
+        for product in host.outputChannel.products:
+            if product.pid == "photon" and product.multiplicity is not None and product.multiplicity.form is not None:
+                x, y = table(product.multiplicity.form)
+                found[id(product)] = (XYs1d(xs=x, ys=y * sample_on_union(sx, sy, LINLIN, x)), XYs1d(xs=sx, ys=sy))
+    return found
 
 
 def _distribution(product):
@@ -1394,6 +1446,8 @@ def _distribution(product):
 #: and where it keeps their values for the models' own passes to take: set by
 #: _heatingOf when displacements are asked for. A quadrature that has a joint form
 #: then evaluates the damage energy once per recoil for all of them.
+#: What :func:`_producedPhotons` found in the suite being heated.
+_PRODUCED = contextvars.ContextVar("kika_produced_photons", default={})
 _JOINT = contextvars.ContextVar("kika_joint_displacements", default=None)
 _JOINT_STORE = contextvars.ContextVar("kika_joint_store", default=None)
 
@@ -3909,11 +3963,13 @@ def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
     # their displacements are asked for, and keeps them for their own passes when they are.
     jointModels = tuple(displacementModels(Z, ed).values())
     jointTokens = (_JOINT.set(jointModels), _JOINT_STORE.set({} if displacements else None)) if jointModels else None
+    produced = _PRODUCED.set(_producedPhotons(suite, evaluation))
     try:
         return _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarget,
                             report, kinematic, displacements, auxiliaryFissions, given,
                             (elastic, temperature, thnmax) if elastic is not None and temperature else None)
     finally:
+        _PRODUCED.reset(produced)
         if jointTokens is not None:
             _JOINT.reset(jointTokens[0]); _JOINT_STORE.reset(jointTokens[1])
 
@@ -4073,6 +4129,27 @@ def _uncoveredNotes(short, local, grid) -> List[str]:
     return out
 
 
+def _quotientError(photons, moments, grid) -> np.ndarray:
+    """Photon energy (eV) that the tabulated yields give above the one of :func:`_yield`."""
+    return sum(((_tabulatedYield(product, grid) - _yield(product, grid)) * photon.energy
+                for (product, _), photon in zip(photons, moments) if id(product) in _PRODUCED.get()), np.zeros(len(grid)))
+
+
+def _quotientNotes(quotients, local, grid) -> List[str]:
+    found = []
+    for mt, extra in sorted(quotients.items()):
+        here = np.flatnonzero(np.abs(extra) > 1e-3 * np.maximum(local, 0.0))
+        if len(here) and grid[here[-1]] > grid[here[0]] * (1.0 + 1e-5):  # not the few eV of a step
+            worst = here[np.argmax(np.abs(extra[here]))]
+            found.append((abs(extra[worst]), f"MT{mt} by up to {extra[worst]:+.2g} eV-barn at {grid[worst]:g} eV "
+                                             f"(from {grid[here[0]]:g} to {grid[here[-1]]:g} eV)"))
+    if not found:
+        return []
+    return ["the evaluation gives the production of these photons (MF13), and the heat uses it; the ACE and HDF5 files carry "
+            "a yield linear between its energies, whose photon energy differs from it: "
+            + ", ".join(text for _, text in sorted(found, reverse=True))]
+
+
 def _breakupNotes(found) -> List[str]:
     if not found:
         return []
@@ -4116,6 +4193,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     excitable: Dict[int, bool] = {}
     broken: Dict[int, int] = {}
     breakupQs: Dict[int, tuple] = {}
+    quotients: Dict[int, np.ndarray] = {}
     captured = None
     cosines, gasHeat = CosineCheck(grid, _KEPT.get()), 0.0
     breakups = reactionBreakups(evaluation) if evaluation is not None else {}
@@ -4163,6 +4241,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         neutronYield = sum((y for y, _, _ in neutronMoments), np.zeros(len(grid)))
         emitted = labEnergy(neutronMoments, boost)
         gammas = sum((y * photon.energy for y, _, photon in photonMoments), np.zeros(len(grid)))
+        quotients[mt] = s * _quotientError(photons, [photon for _, _, photon in photonMoments], grid)
         QM = 0.0 if mt == 2 else float(qm.get(mt, Q))
         breakup = _breakupQOf(mt, breakups.get(mt, 0), QM, Q, zaTarget, evaluation, photons, A)
         if breakup is not None:
@@ -4327,7 +4406,9 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             s = sum((np.asarray(sigma[part], dtype=float) for part in sorted(parts) if part in sigma),
                     np.zeros(len(grid)))
         crossOf[mt] = s
-        gammas = sum(_yield(product, grid) * momentsOf(form, boost, 0.0, 0.0).energy for product, form in photons)
+        moments = [momentsOf(form, boost, 0.0, 0.0) for _, form in photons]
+        gammas = sum(_yield(product, grid) * photon.energy for (product, _), photon in zip(photons, moments))
+        quotients[mt] = s * _quotientError(photons, moments, grid)
         local += np.where(s > 0, s * gammas, 0.0)
         photonEnergy[mt] = lumps[mt] = gammas
         defect[mt] = -gammas
@@ -4377,7 +4458,8 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         local += np.where(s > 0, s * everything, 0.0)
         perReaction[mt] = (carried, everything, damages[mt])
     local += sum(uncovered.values(), np.zeros(len(grid)))
-    notes += _uncoveredNotes(uncovered, local + (0.0 if fissionLocal is None else fissionLocal), grid)
+    whole = local + (0.0 if fissionLocal is None else fissionLocal)
+    notes += _uncoveredNotes(uncovered, whole, grid) + _quotientNotes(quotients, whole, grid)
     notes += _ledgerNotes(ways, reasons, photonless, {mt: np.asarray(sigma[mt]) for mt in ways}, grid)
     if captured is not None:
         notes += _captureNote(missing, captured[1], np.asarray(sigma[102]),
