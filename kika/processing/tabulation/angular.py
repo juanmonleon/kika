@@ -10,13 +10,14 @@ retained, since their densities may differ. Negative densities follow
 """
 from __future__ import annotations
 
-from typing import List, Tuple
+from typing import Tuple
 
 import numpy as np
 
 from kika._native import load as _load_native
 from kika.algebra import RefinementError, legendre_lobes, legendre_values, refine
 
+from .incident import forUnitBase, mapFunction2d
 from .tables import TabulationOptions, pdfTable
 
 _load_native("kika.algebra._polynomial_native", 1)
@@ -180,18 +181,6 @@ def muTable(function, options: TabulationOptions, outer=None, what="angular"):
     return table, _negativePart(x, y, histogram)
 
 
-def _functions(form) -> List:
-    """Per-energy functions in source order, including both sides of a jump."""
-    m = _m()
-    if isinstance(form, m.XYs2d):
-        return list(form.function1ds)
-    out: List = []
-    for region in form.function2ds:
-        for f in _functions(region):
-            out.append(f)
-    return out
-
-
 def tabulateAngular(form, options: TabulationOptions = TabulationOptions()) -> Tuple[object, list]:
     """P(mu|E) → ``(XYs2d of Xs_pdf_cdf1d, negative parts)``.
 
@@ -214,37 +203,31 @@ def tabulateAngular(form, options: TabulationOptions = TabulationOptions()) -> T
         ``Xs_pdf_cdf1d`` per incident energy, and one ``(negative part, incident
         energy)`` for every law that is negative somewhere (:func:`muTable`); or
         ``(Isotropic2d(), [])``. Where an incident energy repeats (a jump), the
-        left table is moved to the previous representable energy.
+        left table is moved to the previous representable energy. Between the energies,
+        :mod:`.incident`.
 
     Raises
     ------
     TypeError
         If *form* is of another type.
     ValueError
-        If the incident energies decrease, or a table cannot be made (see
-        :func:`muTable`).
+        If the incident energies decrease, the law between them has no tabulation
+        (:mod:`.incident`), or a table cannot be made (see :func:`muTable`).
     """
     m = _m()
     if form is None or isinstance(form, m.Isotropic2d):
         return m.Isotropic2d(), []
     if not isinstance(form, (m.XYs2d, m.Regions2d)):
         raise TypeError(f"an angular distribution as a {type(form).__name__}")
-    tables, negative = [], []
-    for function in _functions(form):
+    negative = []
+
+    def table(function, _):
         energy = function.outerDomainValue
-        table, part = muTable(function, options, outer=energy, what=f"P(mu|E={energy:g} eV)")
-        tables.append(table)
+        made, part = muTable(function, options, outer=energy, what=f"P(mu|E={energy:g} eV)")
         if part:
             negative.append((part, float(energy)))
-    # OpenMC searches with lower_bound: a repeated coordinate selects the
-    # left law at the exact boundary, while NumPy/model interpolation selects
-    # the right one. Store the left limits on adjacent representable energies
-    # so both consumers retain each side and choose the right law at the jump.
-    # Only the processed table coordinates move; source functions are untouched.
-    if any(a.outerDomainValue > b.outerDomainValue for a, b in zip(tables, tables[1:])):
-        raise ValueError("angular incident energies must be nondecreasing")
-    for i in range(len(tables) - 2, -1, -1):
-        if tables[i].outerDomainValue >= tables[i + 1].outerDomainValue:
-            tables[i].outerDomainValue = float(np.nextafter(
-                tables[i + 1].outerDomainValue, -np.inf))
-    return m.XYs2d(function1ds=tables, label="MonteCarlo"), negative
+        return made
+
+    tables = forUnitBase(mapFunction2d(form, table), options, what="P(mu|E)")
+    tables.label = "MonteCarlo"
+    return tables, negative

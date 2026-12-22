@@ -40,6 +40,9 @@
   how negative it is and at which energy.
 - Distributions correlated in energy and angle (Kalbach-Mann, Legendre and LAW=7 in MF6) now keep the
   evaluated relation between both within 0.05 %. It was up to 1 % off, and 6 % in LAW=7 of JENDL-5.
+- Distributions whose evaluation is constant or logarithmic in the incident energy now stay so in ACE
+  and HDF5 tables. They were read as linear, which moved the elastic cosines of Xe-130, Lu-175 and
+  Lu-176 of ENDF/B-VIII.1 by up to 1 % and the neutrons of N-15 of JEFF-4.0 by much more.
 - Where an angular distribution changes at one incident energy (usually 20 MeV), ACE tables now give two
   energies that differ in the twelfth digit. They gave the same energy twice.
 

@@ -17,7 +17,8 @@ the conversion report says where and how much (:attr:`TabulationOptions.negative
 """
 from .tables import NEGATIVE_POLICIES, TabulationOptions, normalisedTable, pdfTable, refine
 from .angular import legendreDensity, muTable, tabulateAngular
-from .energy import mapFunction2d, tabulateEnergy
+from .energy import tabulateEnergy
+from .incident import mapFunction2d
 from .kalbach import kalbachSlope, separationEnergy
 from .correlated import tabulateAngularEnergy, tabulateEnergyAngular, tabulateKalbachMann
 from .distribution import (MONTE_CARLO_LABEL, TabulationContext, isLevelMT, levelEnergy,

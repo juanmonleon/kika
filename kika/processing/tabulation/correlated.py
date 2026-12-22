@@ -26,7 +26,7 @@ from typing import Optional, Sequence, Tuple
 import numpy as np
 
 from .angular import _linlinXY, _negativePart, muTable
-from .energy import mapFunction2d
+from .incident import mapFunction2d
 from .joint import servedCosines
 from .kalbach import histogramSlopes, kalbachSlope, photonKalbachDensity
 from .tables import TabulationOptions, pdfTable, refine

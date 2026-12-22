@@ -115,6 +115,6 @@ def mirrored(angular):
             g.ys = np.append(y[-2::-1], y[-1]) if f.interpolation == m.Interpolation.flat else y[::-1].copy()
         return g
 
-    from .energy import mapFunction2d
+    from .incident import mapFunction2d
 
     return mapFunction2d(angular, lambda f, k: flip(f))

@@ -165,6 +165,42 @@ $r_\text{tol} = a_\text{tol} = 10^{-3}$.
 - **A sum of weighted spectra** (ENDF NK > 1) becomes a mixture: one `uncorrelated` term
   per spectrum, each with the same angular tables and its own weight $p_k(E)$.
 
+### Between incident energies
+
+An evaluation gives tables at some incident energies and a law between them (the INT of
+the ENDF-6 TAB2 record). A transport code has one law. At an incident energy $E$ between
+$E_i$ and $E_{i+1}$ it takes the table $i+1$ with probability
+
+$$
+r = \frac{E - E_i}{E_{i+1} - E_i},
+$$ (eq-tabulation-incident-fraction)
+
+the table $i$ otherwise, and scales the sampled energy linearly from the range of that
+table to the range at $E$, whose ends are interpolated with the same $r$ (MCNP 6.3.2 manual,
+§2.4.3.5.4; OpenMC 0.16, `ContinuousTabular::sample`). That is unit-base interpolation,
+INT=22, and those tables are written as they are. The other laws are turned into tables
+that this reading reproduces:
+
+- **Constant** (INT=1): each table is written again just below the next incident energy, at
+  the largest floating-point number under it (the twelve-digit number under it in ACE).
+- **Linear in $\ln E$** (INT=3): tables are added between $E_i$ and $E_{i+1}$, equally spaced
+  in $\ln E$, each one the stated mixture of the two. With $n$ parts of ratio
+  $\rho = (E_{i+1}/E_i)^{1/n}$ and $u = \ln\rho$, the cumulative read between two of them
+  differs from the stated one by at most
+
+  $$
+  \frac{D}{n}\left[\frac{1}{u}\ln\frac{\rho - 1}{u} - \frac{1}{u} + \frac{1}{\rho - 1}\right],
+  \qquad D = \frac12\int |p_{i+1} - p_i|\,dx .
+  $$ (eq-tabulation-incident-logarithm)
+
+  The bracket is the largest distance between $\ln E$ and its chord in one part, and $D$ bounds
+  the distance between the two cumulatives. $n$ is the smallest number that brings the
+  product to $r_\text{tol}/2 = 5\times10^{-4}$.
+
+A distribution in several regions of incident energy, each with its law, becomes one list of
+tables. Where two regions end in different tables at their common energy, the one below is
+moved just under it, as for angular regions.
+
 ### Discrete-level and two-body kinematics
 
 A neutron emitted from a discrete level of a two-body reaction gets no $E'$ table: its
@@ -386,6 +422,11 @@ table is renormalised in both cases. With `negative="raise"` the table is refuse
   floating-point number under the boundary keeps both, and OpenMC and kika's own
   interpolation then both use the law above at and beyond the boundary. Only the
   processed table's coordinate moves; the evaluated form is not changed.
+- **Tables carry the law between incident energies.** Neither file can state one
+  between the cosine tables. For outgoing energies the sampling described in the MCNP manual does
+  not use the INT the file gives, and OpenMC follows it only for a constant law in one region.
+  NJOY 2016.78, FUDGE 6.14.0, FRENDY 20241030 and OpenMC's converter write the evaluation's
+  tables and add no incident energy.
 - **Lines with a lin-lin continuum become a histogram.** OpenMC 0.16 interpolates the
   discrete entries of such a table on its lin-lin branch; a histogram continuum avoids
   that, and the two-piece projection keeps the mass and the first two moments of every
@@ -432,13 +473,17 @@ table is renormalised in both cases. With `negative="raise"` the table is refuse
 - `TypeError` for a form with no tabulation (an angular distribution that is not
   `XYs2d`, `regions2d` or isotropic; an energy form outside the list above; a
   distribution kind outside the table above).
+- `ValueError` for a law between incident energies with no tabulation: INT=4, 5, 13 to 15 and
+  23 to 25, and INT=1 or 3 in a correlated distribution. No evaluation of ENDF/B-VIII.1,
+  JEFF-4.0 or JENDL-5 has one.
 - `NotImplementedError` for Kalbach's systematics with a projectile other than a neutron.
 - `None` (no Monte Carlo form) for a heavy recoil product, an `unspecified` or branching
   distribution, and a two-body product that is neither elastic, nor a discrete level or
   MT 103-107 with a Q value, nor a photon with a Q value. The OpenMC writer then leaves the product out
   and says so in the report.
-- The tables are built per incident energy of the evaluation; nothing is added between
-  incident energies, which the transport code interpolates.
+- Corresponding points (INT=12) between incident energies are not kept: the tables are the
+  evaluation's, and the transport code reads them by unit base. The report names the products
+  (F-19 and Si-28, Si-29 and Si-30 in ENDF/B-VIII.1 and JEFF-4.0).
 
 ## Validation
 
@@ -518,6 +563,22 @@ the slope at the node:
 
 (intervals, not energies, in the Kalbach-Mann rows).
 
+In `test_incident.py`, tables read as a transport code reads them, against the stated law between
+incident energies: a constant law, and a logarithmic one over ratios of 1.5, $10^3$ and
+$10^9$ of the incident energy, within $5\times10^{-4}$.
+
+On evaluations, the same reading at three energies inside every interval, against a reader
+that shares no code with kika (2026-12-22). $D$ is the largest distance between cumulatives, with
+the tables as stated and with those written:
+
+| law | evaluation | intervals | $D$, as stated | $D$, written |
+|---|---|---|---|---|
+| INT=3, elastic | Xe-130, ENDF/B-VIII.1 | 34 | $8.8\times10^{-3}$ | $4.2\times10^{-4}$ |
+| INT=3, elastic | Lu-175, ENDF/B-VIII.1 | 30 | $1.1\times10^{-2}$ | $4.7\times10^{-4}$ |
+| INT=3, elastic | Lu-176, ENDF/B-VIII.1 | 30 | $1.1\times10^{-2}$ | $4.2\times10^{-4}$ |
+| INT=1, neutrons | N-15, JEFF-4.0 | 37 | 0.93 | $6\times10^{-16}$ |
+| INT=1, photons | C-12, JENDL-5 | 21 | 0.37 | $6\times10^{-16}$ |
+
 Every table in these tests is checked to start at 0, end at 1, be monotone and have a
 non-negative density. The OpenMC writer's contract checker rejects a file whose
 cumulative does not end at 1
@@ -553,6 +614,7 @@ tabulated, has no distribution, or has a multiplicity that is not a function is 
   histogram.
 - `kika.processing.tabulation.joint`: the average over the energies a node serves and the
   added nodes.
+- `kika.processing.tabulation.incident`: the law between incident energies.
 - `kika.processing.tabulation.correlated`: Kalbach-Mann, `energyAngular`, `angularEnergy`.
 - `kika.processing.tabulation.distribution`: the dispatch on the evaluated form, the
   level kinematics.

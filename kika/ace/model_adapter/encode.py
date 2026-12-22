@@ -375,7 +375,7 @@ def _eoutTables(form, incidentWhat: str, linesOnlyINTT: int = 0):
         intt = linesOnlyINTT if nd == len(pdf) else _intt(t.interpolation)
         out.append({"e_out": _mev(t.xs), "pdf": pdf, "cdf": np.array(t.cdf, dtype=float),
                     "intt": intt, "n_discrete": nd})
-    return _mev([t.outerDomainValue for t in tables]), nbt, interp, out, tables
+    return _distinctMeV([t.outerDomainValue for t in tables])[0], nbt, interp, out, tables
 
 
 def _law(functional, lawNumber: Optional[int], attributes: dict, where: str) -> NS:

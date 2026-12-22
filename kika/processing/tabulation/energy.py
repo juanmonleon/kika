@@ -5,7 +5,8 @@ evaluated form                         processed form
 =====================================  =========================================
 table per incident energy (MF5 LF=1,   the same points, normalised, with the
 MF6 LAW=1 NA=0, MF15)                  cumulative (``xs_pdf_cdf1d``); the first
-                                       ND points kept as discrete lines
+                                       ND points kept as discrete lines; between
+                                       energies, :mod:`.incident`
 Maxwell (LF=7), evaporation (LF=9),    kept: OpenMC samples them analytically
 Watt (LF=11)                           (``maxwell``, ``evaporation``, ``watt``)
 general evaporation (LF=5),            tabulated on an adaptive grid in E' at the
@@ -26,57 +27,16 @@ from typing import Optional, Sequence, Tuple
 import numpy as np
 
 from .angular import _linlinXY
+from .incident import forUnitBase, mapFunction2d
 from .tables import TabulationOptions, pdfTable, refine
 
-__all__ = ["tabulateEnergy", "mapFunction2d"]
+__all__ = ["tabulateEnergy"]
 
 
 def _m():
     from kika.nuclear_data import model
 
     return model
-
-
-def mapFunction2d(form, convert):
-    """The same XYs2d / regions2d with every inner function replaced by ``convert(f, k)``.
-
-    Parameters
-    ----------
-    form
-        A model ``XYs2d`` or ``Regions2d``.
-    convert
-        ``convert(f, k)`` takes an inner function and its running index ``k``
-        (counted from 0 over all regions, in order) and returns its replacement.
-
-    Returns
-    -------
-    XYs2d or Regions2d
-        A new object of the same structure, with the outer coordinates and
-        interpolation of the original.
-
-    Raises
-    ------
-    TypeError
-        If *form* is not a two-dimensional table.
-    """
-    m = _m()
-    counter = [0]
-
-    def walk(node):
-        if isinstance(node, m.XYs2d):
-            out = []
-            for f in node.function1ds:
-                out.append(convert(f, counter[0]))
-                counter[0] += 1
-            return m.XYs2d(function1ds=out, interpolation=node.interpolation,
-                           interpolationQualifier=node.interpolationQualifier,
-                           outerDomainValue=node.outerDomainValue, index=node.index)
-        if isinstance(node, m.Regions2d):
-            return m.Regions2d(function2ds=[walk(r) for r in node.function2ds],
-                               outerDomainValue=node.outerDomainValue, index=node.index)
-        raise TypeError(f"a {type(node).__name__} is not a two-dimensional table")
-
-    return walk(form)
 
 
 def _tableAt(function, k, options, discrete, clipped):
@@ -171,7 +131,7 @@ def _tabulateLaw(law, options: TabulationOptions, incident: Optional[Sequence[fl
 
 
 def tabulateEnergy(form, options: TabulationOptions = TabulationOptions(), *, awr: float = None,
-                   discrete=None) -> Tuple[object, int]:
+                   discrete=None, what: str = "P(E'|E)") -> Tuple[object, int]:
     """``P(E'|E)`` → ``(processed form, number of tables clipped)``.
 
     ``discrete`` gives, per incident energy, how many leading points are lines
@@ -194,6 +154,8 @@ def tabulateEnergy(form, options: TabulationOptions = TabulationOptions(), *, aw
     discrete
         Per incident energy, how many leading points of a table are lines. None
         means none.
+    what
+        Name of the law, used in error messages.
 
     Returns
     -------
@@ -205,15 +167,17 @@ def tabulateEnergy(form, options: TabulationOptions = TabulationOptions(), *, aw
     Raises
     ------
     ValueError
-        If a primary photon has no *awr*, or a table cannot be made (see
-        :func:`normalisedTable` and :func:`refine`).
+        If a primary photon has no *awr*, a table cannot be made (see
+        :func:`normalisedTable` and :func:`refine`), or the law between incident
+        energies has no tabulation (:mod:`.incident`).
     TypeError
         If the energy distribution is of a type with no tabulation.
     """
     m = _m()
     clipped = [0]
     if isinstance(form, (m.XYs2d, m.Regions2d)):
-        return mapFunction2d(form, lambda f, k: _tableAt(f, k, options, discrete, clipped)), clipped[0]
+        tables = mapFunction2d(form, lambda f, k: _tableAt(f, k, options, discrete, clipped))
+        return forUnitBase(tables, options, cartesian=False, what=what), clipped[0]
     if isinstance(form, (m.SimpleMaxwellianFission, m.Evaporation, m.Watt)):
         return form, 0
     if isinstance(form, (m.GeneralEvaporation, m.MadlandNix)):
