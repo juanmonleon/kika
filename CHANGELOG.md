@@ -20,6 +20,9 @@
 
 ### Added
 
+- `kika.sampling.diagnosis.diagnose` looks for the cause of a covariance that cannot be sampled as
+  stated and gives the correction for it, with its effect on the variances, the correlations and
+  the sums (`kika.cov.impact.measure_impact`). The sampler does not use it yet.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 
 ### Changed
