@@ -452,14 +452,42 @@ def inelasticTables(law, temperature: float, *, nmix: int = 1, awr: Optional[flo
     return _tables(inputs, temperature, nmix, options, report, None)
 
 
-def freeGasTables(awr: float, temperature: float, elastic, *, emax: float = 10.0, nmix: int = 1,
+#: Above this estimate of the error of a free-gas spectrum's cdf, a resonance of the nuclide is not negligible.
+RESONANCE_TOL = 1e-2
+
+
+def _resonanceError(awr, temperature, elastic, energies):
+    """The most that taking the 0 K *elastic* constant can cost any cumulative of the free gas at each energy: half the
+    mean of ``|σ(relative energy)/<σ> - 1|`` over the target velocities a neutron meets."""
+    scale = temperature * BOLTZMANN_EV / awr
+    y, t = np.sqrt(np.asarray(energies) / scale)[:, None], np.linspace(-5.0, 5.0, 201)
+    r = np.maximum(y + t, 0.0)
+    weight = r * r * (np.exp(-t * t) - np.exp(-np.minimum((y + r) ** 2, 700.0)))
+    value = evaluate(*elastic, 2, r * r * scale, outside="hold") * weight
+    return np.abs(value / value.sum(1, keepdims=True) - weight / weight.sum(1, keepdims=True)).sum(1) / 2
+
+
+def _resonantRanges(awr, temperature, elastic, emax):
+    """``[(low, high, largest estimate)]``, in eV: where :func:`_resonanceError` is above ``RESONANCE_TOL``."""
+    scale = temperature * BOLTZMANN_EV / awr
+    first, last = np.sqrt(max(EGRID[0], elastic[0][0]) / scale), np.sqrt(emax / scale)
+    energies = np.linspace(first, last, int(2 * (last - first)) + 2) ** 2 * scale
+    error = _resonanceError(awr, temperature, elastic, energies)
+    over = np.flatnonzero(error > RESONANCE_TOL)
+    return [(energies[run[0]], energies[run[-1]], error[run].max())
+            for run in np.split(over, np.flatnonzero(np.diff(over) > 1) + 1) if len(run)]
+
+
+def freeGasTables(awr: float, temperature: float, elastic, *, elastic0K=None, emax: float = 10.0, nmix: int = 1,
                   options: ThermalInelasticOptions = ThermalInelasticOptions(iinc=1), report=None):
     """Free-gas law with singularity-free angular integration: ``(cross section, EnergyAngularMC, energy_max)`` at ``temperature``.
 
     ``awr`` is the nuclide's mass ratio; ``elastic`` its elastic cross section
     at ``temperature`` as ``(E, sigma)`` arrays in eV and b (BROADR's MT2,
     which THERMR writes as the inelastic cross section); ``emax`` is THERMR's
-    card-4 ``emax`` in eV. The distributions do not depend on ``elastic``.
+    card-4 ``emax`` in eV. The distributions do not depend on ``elastic``: they are those of a
+    nucleus that scatters with the same cross section at every relative energy, and beside a
+    resonance they are wrong. ``elastic0K`` finds where.
 
     Parameters
     ----------
@@ -471,6 +499,10 @@ def freeGasTables(awr: float, temperature: float, elastic, *, emax: float = 10.0
         ``(E, sigma)``: energies in eV (one-dimensional, non-decreasing, at least
         two) and elastic cross sections in b. It must cover every incident energy
         used. Read lin-lin, it becomes the returned cross section.
+    elastic0K
+        ``(E, sigma)`` at 0 K, lin-lin. With it, *report* names the ranges of energy where a
+        resonance can move the cdf of the outgoing energy by more than ``RESONANCE_TOL``;
+        without it, *report* says that they were not looked for.
     emax
         Upper limit of the incident energies in eV, positive. They are those of THERMR's
         fixed grid below it (9.85 eV is the last by default), plus the nodes added between
@@ -502,6 +534,14 @@ def freeGasTables(awr: float, temperature: float, elastic, *, emax: float = 10.0
     if E.ndim != 1 or E.shape != sigma.shape or len(E) < 2 or np.any(np.diff(E) < 0):
         raise ValueError("elastic is (E, sigma): two 1-d arrays of equal length, E ascending")
     inputs = freeGasInputs(awr, temperature, emax)
+    if report is not None:
+        if elastic0K is None:
+            report.warn(f"free gas at {temperature:g} K: no elastic at 0 K, so the energies where a resonance spoils the "
+                        f"spectra were not looked for")
+        elif ranges := _resonantRanges(awr, temperature, elastic0K, emax):
+            report.warn(f"free gas at {temperature:g} K: beside a resonance the spectra are not those of the nuclide, because the law "
+                        f"takes a constant cross section. Error of the cdf up to: "
+                        + ", ".join(f"{error:.2g} at {low:.3g}-{high:.3g} eV" for low, high, error in ranges))
     return _tables(inputs, temperature, nmix, options, report, (E, sigma))
 
 

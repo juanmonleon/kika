@@ -441,6 +441,18 @@ tables do not depend on their number.
 - **The free-gas cross-section is the broadened elastic, not the kernel's integral.** This
   is what THERMR writes for `iinc=1`: the kernel gives the shape, the evaluation the
   magnitude. The integral is computed and used only as the normalisation of each table.
+- **The free gas scatters with a constant cross-section, and kika says where that fails.** The exact law weights each target velocity
+  with the 0 K elastic at the relative energy. Beside a resonance that changes the spectrum: at 6.52 eV, next to the 6.67 eV
+  resonance of U-238, the cumulative of the constant law is off by 0.36 at 293.6 K and 0.52 at 1200 K, while at 5 and 8 eV it is within
+  $3\times10^{-3}$ (one Breit-Wigner level, measured 2026-12-22). THERMR and FRENDY tabulate the same law without a word, and OpenMC treats its free gas during the
+  transport, with the resonances if asked. With $w(v_r)$ the distribution of the relative speed in the collisions of a gas of constant
+  cross-section, no cumulative can be off by more than
+
+  $$
+  \Delta(E) = \frac12 \int \left\lvert \frac{\sigma_0(E_r)}{\int \sigma_0\, w\, dv_r} - 1 \right\rvert w(v_r)\, dv_r ,
+  $$ (eq-thermal-scattering-tables-resonance)
+
+  with $\sigma_0$ the elastic at 0 K and $E_r$ the energy of $v_r$. The run names every range of energy where $\Delta$ passes $10^{-2}$, with its largest value.
 - **Per atom of what the law holds.** THERMR's cross-section is per principal atom, and a table
   is applied to every nuclide it names, so it is divided by
   $n_\text{mix} = (M_0 + \sum_n M_n)/M_0$ over the secondaries treated in the short-collision-time
@@ -470,6 +482,8 @@ tables do not depend on their number.
   `ThermalInelasticOptions.capacity` (50 000 by default).
 - `ImportError` when the compiled kernel `kika.processing._thermal_native` is missing or of another version:
   there is no Python fallback, because a pure-Python THERMR takes hours per temperature.
+- The free-gas spectra are wrong in the ranges {eq}`eq-thermal-scattering-tables-resonance` names.
+  {py:func}`kika.processing.thermal.freeGasTables` needs the elastic at 0 K to find them; the processing of a neutron tape passes it.
 - The free-gas checks are on sampled energies, temperatures and mass ratios (see
   *Validation*), not a bound over every $A$, $T$ and $E$.
 
@@ -484,6 +498,10 @@ The kernel's pieces are tested in `kika/processing/tests/test_thermal.py`:
   significant figures and the 11-column ENDF form, on fixed values.
 - `test_acer_merges_intervals_below_one_millionth_of_the_area`: intervals carrying less
   than $10^{-6}$ of the area are merged into the next point, and the cdf ends at 1.
+- `test_both_sides_of_a_step_of_the_density_are_kept`: two points $10^{-9}$ eV apart with densities 1 and 0.1 both stay, with
+  the area and the cosines of their own side.
+- `test_the_energies_where_a_resonance_spoils_the_free_gas_are_named`: {eq}`eq-thermal-scattering-tables-resonance` is zero for a
+  constant cross-section and marks one range around a narrow level.
 - `test_sig_free_gas_is_the_closed_form_kernel`: the free-gas kernel equals
   {eq}`eq-thermal-scattering-tables-free-gas` to $10^{-13}$.
 - `test_calcem_free_gas_integral_within_the_declared_budget`: the integral of the

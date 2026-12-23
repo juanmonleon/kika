@@ -45,6 +45,8 @@
 
 - `nuclides=` in `kika.process` and `processThermal`: a thermal scattering table takes any name when its
   nuclides are given, not only the names of OpenMC's registry.
+- A free-gas table names in its report the energies where a resonance of the nuclide spoils its spectra, which take a
+  constant cross section. `freeGasTables` takes the elastic at 0 K for it (`elastic0K=`).
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 
 ### Changed

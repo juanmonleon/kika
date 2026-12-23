@@ -255,9 +255,8 @@ def _processFreeGas(path, *, name: str, temperatures, report, options):
         label = heatedLabel(temperatureName(kT))
         suite.styles.add(m.Heated(label=label, derivedFrom=EVAL_LABEL,
                                   temperature=m.PhysicalQuantity(value=kT, unit="eV/k")))
-        elastic = processed.cross_sections(T)[2]
-        xs, dist, energyMaxT = freeGasTables(awr, T, elastic, emax=emax, options=options,
-                                             report=report)
+        xs, dist, energyMaxT = freeGasTables(awr, T, processed.cross_sections(T)[2], elastic0K=processed.cross_sections()[2],
+                                             emax=emax, options=options, report=report)
         reaction.crossSection[label] = xs
         product.distribution[label] = dist
         if energyMax is None:
@@ -352,6 +351,7 @@ def _braggTable(coherent, T: float, emax: float, nmix: int = 1):
     keep = (np.diff(cumulative, prepend=0.0) > 0) & (edges <= emax)
     return edges[keep], cumulative[keep] / nmix
 
+
 def _incoherentBound(tsl, incoherent, report) -> float:
     """The bound cross section of the incoherent elastic for one principal atom, in b.
 
@@ -370,7 +370,6 @@ def _incoherentBound(tsl, incoherent, report) -> float:
                     f"of the {count} of the molecule (MF7/MT4 gives {perAtom:g} b per atom): taken as it is")
         return declared
     return declared / count
-
 
 
 def _evaluatedElastic(tsl, T: float, report, nmix: int = 1):

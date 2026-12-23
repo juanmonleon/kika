@@ -429,6 +429,23 @@ def test_a_table_stores_the_fewest_cosines_that_are_enough(monkeypatch):
         cosines(0.99917)
 
 
+def test_the_energies_where_a_resonance_spoils_the_free_gas_are_named():
+    from kika.nuclear_data.model import ConversionReport
+    E = np.unique(np.r_[np.geomspace(1e-6, 30.0, 3000), 6.67 + np.linspace(-0.5, 0.5, 2001)])
+    level = 10.0 + 5000.0 / (1 + ((E - 6.67) / 0.012) ** 2)
+    assert th._resonanceError(236.0, 293.6, (E, np.full(len(E), 10.0)), [1e-5, 0.0253, 6.67]) == pytest.approx(0.0, abs=1e-12)
+    (low, high, error), = th._resonantRanges(236.0, 293.6, (E, level), 10.0)
+    assert 5.5 < low < 6.6 and 6.75 < high < 8.0 and 0.3 < error < 1.0
+
+    def told(**cold):
+        report = ConversionReport()
+        th.freeGasTables(236.0, 293.6, ([1e-6, 1.0], [10.0, 10.0]), emax=3e-5, report=report,
+                         options=th.ThermalInelasticOptions(iinc=1, workers=1), **cold)
+        return " ".join(report.warnings)
+    assert "not looked for" in told()
+    assert "resonance" not in told(elastic0K=(E, level))
+
+
 def test_a_free_gas_spectrum_read_between_two_energies_holds_the_promise():
     A, T = 0.99917, 293.6
     form = th.freeGasTables(A, T, ([1e-6, 1.0], [20.0, 20.0]), emax=0.2, options=th.ThermalInelasticOptions(iinc=1))[1]
