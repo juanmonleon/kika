@@ -155,7 +155,7 @@ def process_photoatomic(photoat, relaxation, electrons) -> PhotoatomicProcessing
 
     from .coherent import COHERENT_RTOL, MOMENT_FLOOR
     from .electrons import electronBlocks
-    from .tables import photoatomicTable
+    from .tables import photoatomicData, photoatomicTable
 
     photo = _model(photoat, "photo-atomic")
     relax = _model(relaxation, "atomic relaxation")
@@ -170,8 +170,8 @@ def process_photoatomic(photoat, relaxation, electrons) -> PhotoatomicProcessing
     if len(zs) != 1 or None in zs:
         raise ValueError(f"the three evaluations are not of one element (Z = {sorted(z for z in zs if z)})")
     comment = f"{photo.target} photo-atomic, relaxation and electro-atomic data (kika {__version__})"
-    table, notes = photoatomicTable(photo, relax, extension=".00p", comment=comment[:70],
-                                    date=datetime.date.today().strftime("%d/%m/%y"))
+    data = photoatomicData(photo, relax)
+    table, notes = photoatomicTable(data, comment=comment[:70]), data.notes
     table.electron_nxs, table.electron_words, table.electron_jxs = electronBlocks(elec)
     messages = list(notes.compton)
     if notes.unboundBelow:

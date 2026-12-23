@@ -196,12 +196,12 @@ def _rel(a, b):
 def test_blocks_agree_with_eprdata25(z):
     import kika
     from kika.ace import read_ace
-    from kika.ace.processing.photoatomic import photoatomicTable
+    from kika.ace.processing.photoatomic import photoatomicData, photoatomicTable
 
     found = _library(z)
     if found is None:
         pytest.skip("no ENDF/B-VIII.1 photoat/atomic_relax or eprdata25 (set KIKA_NUCLEAR_DATA)")
-    k, _ = photoatomicTable(kika.read(found[0]), kika.read(found[1]))
+    k = photoatomicTable(photoatomicData(kika.read(found[0]), kika.read(found[1])))
     e = read_ace(str(found[2]))
     # kika's grid is eprdata25's plus the nodes the log-log reading needs: compare on eprdata25's
     at = _nodes(k.energies, e.energies)

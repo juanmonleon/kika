@@ -95,7 +95,7 @@ Photo-atomic tables
 -------------------
 
 .. automodule:: kika.ace.processing.photoatomic
-   :members: photoatomicTable, PhotoatomicNotes, comptonShells, ComptonShell, bmmProfiles, unionGrid, refinedGrid
+   :members: photoatomicData, photoatomicTable, PhotoatomicData, PhotoatomicNotes, comptonShells, ComptonShell, bmmProfiles, unionGrid, refinedGrid
    :exclude-members: PhotoatomicProcessing, process_photoatomic, ELECTRON_REST_ENERGY
 
 .. automodule:: kika.ace.processing.photoatomic.tables

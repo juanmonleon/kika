@@ -416,7 +416,7 @@ for which electrons.
 
 - {py:mod}`kika.ace.processing.photoatomic.tables`: grid, cross-sections, form factors,
   relaxation, fluorescence and heating numbers, Compton shells, and the header
-  ({py:func}`~kika.ace.processing.photoatomic.photoatomicTable`).
+  ({py:func}`~kika.ace.processing.photoatomic.photoatomicData`).
 - {py:mod}`kika.ace.processing.photoatomic.compton`: the BMM table and its matching to the
   subshells. The data file is `data/bmm_compton_profiles.npz`, regenerated from NJOY3's
   transcription by `data/make_bmm_table.py`.

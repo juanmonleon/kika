@@ -50,7 +50,7 @@ from .coherent import coherentNodes
 from .compton import comptonShells
 from .incoherent import bindingShift
 
-__all__ = ["photoatomicTable", "PhotoatomicNotes", "ELECTRON_REST_ENERGY", "unionGrid", "refinedGrid",
+__all__ = ["photoatomicData", "photoatomicTable", "PhotoatomicData", "PhotoatomicNotes", "ELECTRON_REST_ENERGY", "unionGrid", "refinedGrid",
            "LOGLOG_RTOL", "cascadeXrayEnergies"]
 
 #: m_e c² in eV: CODATA 2022 electron mass, as NJOY3 evaluates it (5.485799090441e-4 amu).
@@ -84,6 +84,67 @@ class PhotoatomicNotes:
     nonPositiveTransitions: int = 0
     unboundBelow: float = 0.0
     forgivenPanels: int = 0
+
+
+@dataclass
+class PhotoatomicData:
+    """The photon and relaxation data of an element on one energy grid, in no file format.
+
+    Energies are in eV, cross sections in barns and x in 1/Å.
+
+    Attributes
+    ----------
+    z : int
+        The atomic number.
+    target : str
+        The target the evaluation names.
+    awr : float or None
+        The atomic weight ratio its provenance states.
+    energies : numpy.ndarray
+        The grid; an energy is repeated where a cross section steps.
+    coherent, incoherent, pairElectron, pairNuclear, photoelectric : numpy.ndarray
+        The cross sections on ``energies``.
+    subshellPhotoelectric : dict
+        The cross section of each subshell on ``energies``, by its designator.
+    deposited : numpy.ndarray
+        The energy deposited locally times the total cross section, in eV b.
+    incoherentX, scatteringFunction : numpy.ndarray
+        The incoherent scattering function S(x), as tabulated.
+    coherentX, formFactor : numpy.ndarray
+        The form factor F(x) on the nodes of :func:`~.coherent.coherentNodes`.
+    integratedFormFactor : numpy.ndarray
+        The integral of F² over x² from 0 to each node, divided by Z².
+    realAnomalousFactor, imaginaryAnomalousFactor
+        The anomalous factors of the evaluation, or None.
+    comptonShells : list of ~kika.ace.processing.photoatomic.compton.ComptonShell
+        One per subshell, in the order of ``subshells``.
+    subshells : list
+        Each subshell's designator, electrons, binding energy and transitions.
+    notes : PhotoatomicNotes
+        What the build did that a user should know.
+    """
+
+    z: int
+    target: str
+    awr: Optional[float]
+    energies: np.ndarray
+    coherent: np.ndarray
+    incoherent: np.ndarray
+    pairElectron: np.ndarray
+    pairNuclear: np.ndarray
+    photoelectric: np.ndarray
+    subshellPhotoelectric: Dict[int, np.ndarray]
+    deposited: np.ndarray
+    incoherentX: np.ndarray
+    scatteringFunction: np.ndarray
+    coherentX: np.ndarray
+    formFactor: np.ndarray
+    integratedFormFactor: np.ndarray
+    realAnomalousFactor: object
+    imaginaryAnomalousFactor: object
+    comptonShells: list
+    subshells: list
+    notes: PhotoatomicNotes
 
 
 # ---------------------------------------------------------------------------
@@ -474,14 +535,8 @@ def _incoherentDeposit(lowest, highest, sx, sy, compton, xray, notes: Photoatomi
 # The table
 # ---------------------------------------------------------------------------
 
-def photoatomicTable(photoat, relaxation, *, extension: str = ".00p", awr: Optional[float] = None,
-                     comment: Optional[str] = None, date: Optional[str] = None
-                     ) -> Tuple[PhotoatomicAce, PhotoatomicNotes]:
-    """The photon and relaxation blocks of the EPRDATA table of ``photoat`` and ``relaxation``.
-
-    ``photoat`` is a photo-atomic ``reactionSuite`` (interaction ``atomic``) and
-    ``relaxation`` the element's atomic-relaxation PoPs, both from the model. The
-    electron blocks are not part of this table; ``electron_words`` is empty.
+def photoatomicData(photoat, relaxation) -> PhotoatomicData:
+    """The photon and relaxation data of ``photoat`` and ``relaxation`` on one energy grid.
 
     The energy grid is the union of the evaluation's grids (eprdata25's) with
     nodes added where a table read log-log, as the transport reads it, would
@@ -494,23 +549,10 @@ def photoatomicTable(photoat, relaxation, *, extension: str = ".00p", awr: Optio
         with every cross section lin-lin and energies in eV.
     relaxation : ~kika.nuclear_data.model.pops.PoPs
         The element's atomic-relaxation data; one element with atomic data.
-    extension : str, optional
-        The ZAID suffix of the header. Default: ``".00p"``.
-    awr : float, optional
-        The atomic weight ratio. Default: the one the evaluation's provenance
-        states, or 0.0 when it states none.
-    comment : str, optional
-        The header comment, cut to 70 characters. Default: the target and
-        "photo-atomic, kika".
-    date : str, optional
-        The header date. Default: today, as ``dd/mm/yy``.
 
     Returns
     -------
-    tuple
-        ``(table, notes)``: the ``PhotoatomicAce``
-        (energies in eV; the header has ZAID 1000·Z, temperature 0 and a legacy
-        format) and the :class:`PhotoatomicNotes`.
+    PhotoatomicData
 
     Raises
     ------
@@ -521,7 +563,6 @@ def photoatomicTable(photoat, relaxation, *, extension: str = ".00p", awr: Optio
         are not the photo-ionisation subshells of ``photoat``, or the grid cannot
         be refined (see :func:`refinedGrid`).
     """
-    from kika.ace.classes.header import Header
     from kika.nuclear_data.model import ATOMIC_INTERACTION
 
     if getattr(photoat, "interaction", None) != ATOMIC_INTERACTION or photoat.projectile != "photon":
@@ -544,47 +585,88 @@ def photoatomicTable(photoat, relaxation, *, extension: str = ".00p", awr: Optio
                                        [xray[s.designator] for s in shells], notes)
 
     def crossSections(g, read):
-        """Coherent, incoherent, pair, photo-electric and each subshell's."""
+        """Coherent, incoherent, pair in the electrons' and in the nucleus's field, photo-electric and each subshell's."""
         zero = np.zeros(g.size)
         on = {mt: read(*tables[mt]) for mt in subshellMts}
-        pair = sum((read(*tables[mt]) for mt in (515, 517) if mt in tables), zero)
-        return read(*tables[502]), read(*tables[504]), pair, sum(on.values(), zero), on
+        pair = (read(*tables[mt]) if mt in tables else zero for mt in (515, 517))
+        return (read(*tables[502]), read(*tables[504]), *pair, sum(on.values(), zero), on)
 
     def heat(g, sections, left):
         """Energy deposited per atom, σ H: ``left`` is what an incoherent collision deposits."""
-        _, inc, pair, _, on = sections
+        _, inc, triplet, pair, _, on = sections
         photo = sum((on[mt] * (g - xray[mt - 533]) for mt in subshellMts), np.zeros(g.size))
-        return left(g) * inc + (g - 2.0 * ELECTRON_REST_ENERGY) * pair + photo
+        return left(g) * inc + (g - 2.0 * ELECTRON_REST_ENERGY) * (triplet + pair) + photo
 
     def columns(g, read):
         """What the transport interpolates: the cross sections, and the heating per collision and per atom."""
         sections = crossSections(g, read)
-        coh, inc, pair, pe, on = sections
+        coh, inc, triplet, nuclear, pe, on = sections
+        pair = triplet + nuclear
         kerma = heat(g, sections, near)
         with np.errstate(divide="ignore", invalid="ignore"):
             return [coh, inc, pair, pe, *on.values(), kerma, kerma / (((coh + inc) + pair) + pe)]
 
     grid = refinedGrid([tables[mt] for mt in sorted(tables)], columns)
     sections = crossSections(grid, lambda x, y: sample_on_union(x, y, LINLIN, grid))
-    coh, inc, pair, pe, on = sections
-
-    t = PhotoatomicAce()
-    t.z, t.layout, t.format_flag = int(z), "eprdata", 3
-    t.energies, t.incoherent, t.coherent, t.photoelectric, t.pair_production = grid, inc, coh, pe, pair
-    t.incoherent_x, t.incoherent_scattering_function = sx, sy
-    coherent = reactions[502].doubleDifferentialCrossSection["eval"].formFactor
-    cx, cf, _ = coherent.toEndfRegions()
+    coh, inc, triplet, pair, pe, on = sections
+    coherent = reactions[502].doubleDifferentialCrossSection["eval"]
+    cx, cf, _ = coherent.formFactor.toEndfRegions()
     cx, cf = np.asarray(cx, float), np.asarray(cf, float)
-    t.coherent_x, integrated, notes.forgivenPanels = coherentNodes(cx, cf)
-    t.coherent_form_factor = evaluate(cx, cf, LINLIN, t.coherent_x)
-    t.coherent_integrated_form_factor = integrated / z ** 2
+    nodes, integrated, notes.forgivenPanels = coherentNodes(cx, cf)
+    return PhotoatomicData(
+        z=int(z), target=photoat.target, awr=getattr(photoat.provenance, "awr", None), energies=grid,
+        coherent=coh, incoherent=inc, pairElectron=triplet, pairNuclear=pair, photoelectric=pe,
+        subshellPhotoelectric={mt - 533: on[mt] for mt in subshellMts}, deposited=heat(grid, sections, deposit),
+        incoherentX=sx, scatteringFunction=sy, coherentX=nodes, formFactor=evaluate(cx, cf, LINLIN, nodes),
+        integratedFormFactor=integrated / z ** 2, realAnomalousFactor=coherent.realAnomalousFactor,
+        imaginaryAnomalousFactor=coherent.imaginaryAnomalousFactor, comptonShells=compton, subshells=shells,
+        notes=notes)
+
+
+def photoatomicTable(data: PhotoatomicData, *, extension: str = ".00p", awr: Optional[float] = None,
+                     comment: Optional[str] = None, date: Optional[str] = None) -> PhotoatomicAce:
+    """The photon and relaxation blocks of an EPRDATA table.
+
+    The electron blocks are not part of it; ``electron_words`` is empty.
+
+    Parameters
+    ----------
+    data : PhotoatomicData
+        The element's data (:func:`photoatomicData`).
+    extension : str, optional
+        The ZAID suffix of the header. Default: ``".00p"``.
+    awr : float, optional
+        The atomic weight ratio. Default: the one the evaluation's provenance
+        states, or 0.0 when it states none.
+    comment : str, optional
+        The header comment, cut to 70 characters. Default: the target and
+        "photo-atomic, kika".
+    date : str, optional
+        The header date. Default: today, as ``dd/mm/yy``.
+
+    Returns
+    -------
+    PhotoatomicAce
+        The table, with energies in eV; the header has ZAID 1000·Z, temperature 0
+        and a legacy format.
+    """
+    from kika.ace.classes.header import Header
+
+    z, shells, compton, grid = data.z, data.subshells, data.comptonShells, data.energies
+    coh, inc, pe, pair = data.coherent, data.incoherent, data.photoelectric, data.pairElectron + data.pairNuclear
+    t = PhotoatomicAce()
+    t.z, t.layout, t.format_flag = z, "eprdata", 3
+    t.energies, t.incoherent, t.coherent, t.photoelectric, t.pair_production = grid, inc, coh, pe, pair
+    t.incoherent_x, t.incoherent_scattering_function = data.incoherentX, data.scatteringFunction
+    t.coherent_x, t.coherent_form_factor = data.coherentX, data.formFactor
+    t.coherent_integrated_form_factor = data.integratedFormFactor
 
     edges, probs, yields, lines = _fluorescence(z, shells, grid, pe)
     t.fluorescence_edge_energies, t.fluorescence_ejection_probabilities = edges, probs
     t.fluorescence_yields, t.fluorescence_energies = yields, lines
 
     total = ((coh + inc) + pair) + pe
-    t.heating = np.where(total > 0.0, heat(grid, sections, deposit) / np.where(total > 0.0, total, 1.0), 0.0)
+    t.heating = np.where(total > 0.0, data.deposited / np.where(total > 0.0, total, 1.0), 0.0)
 
     t.shell_electrons = np.array([c.electrons for c in compton])
     t.shell_binding_energies = np.array([c.bindingEnergy for c in compton])
@@ -597,7 +679,7 @@ def photoatomicTable(photoat, relaxation, *, extension: str = ".00p", awr: Optio
     t.subshell_binding_energies = np.array([s.binding for s in shells])
     t.subshell_vacancy_probabilities = np.cumsum(electrons) / electrons.sum()
     t.subshell_num_transitions = np.array([len(s.transitions) for s in shells], dtype=int)
-    t.subshell_photoelectric = {mt - 533: on[mt] for mt in subshellMts}
+    t.subshell_photoelectric = dict(data.subshellPhotoelectric)
     for s in shells:
         cumulative, rows = 0.0, []
         for i, tr in enumerate(s.transitions):
@@ -608,12 +690,12 @@ def photoatomicTable(photoat, relaxation, *, extension: str = ".00p", awr: Optio
 
     h = Header()
     h.format_version = "legacy"
-    h.zaid, h.extension = 1000 * int(z), extension
-    awr = awr if awr is not None else float(getattr(photoat.provenance, "awr", None) or 0.0)
+    h.zaid, h.extension = 1000 * z, extension
+    awr = awr if awr is not None else float(data.awr or 0.0)
     h.atomic_weight_ratio, h.temperature = float(awr), 0.0
     h.date = date or datetime.date.today().strftime("%d/%m/%y")
-    h.comment = (comment or f"{photoat.target} photo-atomic, kika")[:70]
-    h.matid, h.mat_packed = 100 * int(z), True
+    h.comment = (comment or f"{data.target} photo-atomic, kika")[:70]
+    h.matid, h.mat_packed = 100 * z, True
     h.izaw_array, h.izaw_decimals = [(0, 0.0)] * 17, 7
     t.header = h
-    return t, notes
+    return t
