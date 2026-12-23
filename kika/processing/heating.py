@@ -15,8 +15,9 @@ deposited locally) and MT444 (damage energy):
 - **photons stated on a sum** (MF13 on MT3, MT4, 103-107) come out of the members whose heat
   is a balance, one fraction of their free energy for all, after those with a direct sum
   have given what they leave to photons.
-- **MT901** is MT301 plus the energy of the photons emitted, ``Σ_γ y_γ Ē_γ``, and the
-  defect of each reaction where it is positive: energy that no stated product carries.
+- **MT901** is what the neutrons leave, ``Σ_r σ_r (E + Q_r - N_r)``: MT301, the photons
+  emitted and the defect of each reaction, with its sign. MT5 states no Q and gives the
+  heat and the photons it states.
 - **fission**: the kinetic energy of the fragments (EFR of MF1/458) in MT301, and the
   prompt photons (EGP) too in MT901. What is released later, the delayed betas and
   photons (EB, EGD), is in neither (ENDF-102, section 1.5).
@@ -431,7 +432,7 @@ class HeatingResult:
     kerma : numpy.ndarray
         MT301 without fission, in eV·b: the photons are carried away.
     kermaLocal : numpy.ndarray
-        MT901 without fission, in eV·b: the photons emitted are deposited.
+        MT901 without fission, in eV·b: ``E + Q`` minus the neutrons of each reaction, and what MT5 states.
     damage : numpy.ndarray
         MT444 damage energy in eV·b, with the threshold ``ed``. Unlike the KERMA, it includes the recoil damage of fission.
     notes : list of str
@@ -442,7 +443,7 @@ class HeatingResult:
         reaction (multiply by the cross section for its share).
     photonEnergy : dict
         ``mt -> array`` of photon energy per reaction in eV, including photons
-        declared on redundant sums, which are in ``kermaLocal``.
+        declared on redundant sums.
     photonCross : dict
         ``mt -> array`` in b: the cross section of each sum, or reaction without one of its
         own, on which the evaluation states photons.
@@ -460,7 +461,7 @@ class HeatingResult:
         ``mt -> array`` in eV per reaction: the available energy minus the mean
         energy of every product the evaluation gives. Zero where it conserves
         energy; for a summed MT that states photons, minus their energy. MT5
-        states no Q and has none. Where positive it is in ``kermaLocal``; never in ``kerma``.
+        states no Q and has none. It is in ``kermaLocal`` with its sign; never in ``kerma``.
     ways : dict
         ``mt -> str``, how the energy left behind was had: ``"two-body"``, ``"stated"``,
         ``"momentum"`` (the residual's recoil from the momentum of what is emitted) or
@@ -471,12 +472,11 @@ class HeatingResult:
     uncovered : dict
         ``mt -> array`` in eV·b for each sum with photons: the energy that the products of its reactions
         leave to them and those photons do not carry, but for a capture without photons (``defect``).
-        It is in ``kermaLocal``, in no entry of ``perReaction``, and not in ``kerma``.
+        It is in ``kermaLocal`` and not in ``kerma``.
     fissionKerma, fissionKermaLocal : numpy.ndarray or None
         The fission part of MT301 and MT901 in eV·b, not in ``kerma`` nor ``kermaLocal``: the
         kinetic energy of the fragments, ``EFR`` of MF1/458, and that plus the prompt
-        photons, ``EFR + EGP``. Where the evaluation states the photons of fission on MT3,
-        they are in ``kermaLocal`` already. ``None`` without fission or without MF1/458.
+        photons, ``EFR + EGP``. ``None`` without fission or without MF1/458.
     fissionWithoutHeat : float or None
         Lowest energy in eV at which the material fissions, when the evaluation has no
         MF1/458 to say what heat that leaves; ``None`` otherwise.
@@ -528,8 +528,8 @@ class HeatingResult:
         """Requested heating/damage responses in eV·b, using already computed moments.
 
         ENDF-6 HEATR's selection rules apply, including charged-particle level
-        families in 401/403–407/447. Photon corrections declared on sums are
-        counted once. ``local`` deposits transported photons as well.
+        families in 401/403–407/447. ``local`` gives what the neutrons of each
+        reaction leave, as MT901 does.
 
         ``fissionKerma`` supplies independently calculated fission energy per
         collision, keyed by the exclusive fission MTs. It is required for a
@@ -562,7 +562,7 @@ class HeatingResult:
         fissionKinematicEnergy
             Mapping from fission MT to the recoil bound in eV on ``grid``, for 443.
         local
-            If True, the transported photons are deposited too (MT901 convention).
+            If True, the heat of each reaction is all its neutrons leave (MT901 convention).
 
         Returns
         -------
@@ -659,18 +659,13 @@ class HeatingResult:
                 else:
                     energy = moments[1 if localResponse else 0]
                 values += cross[mt] * energy
-            # The photons stated on a sum are in no reaction's own moments.
-            for mt, energy in (() if response == 443 else self.photonEnergy.items()):
+            for mt, energy in self.photonEnergy.items() if response == 442 else ():
                 # HEATR gheat maps MT4 photon production onto MT51 for
                 # partial selection, and MT3 onto the total. These are
                 # photon-production labels, never extra neutron reactions.
                 selectionMt = (51 if mt == 4 else 1 if mt == 3 else mt)
-                if not selected(response, selectionMt):
-                    continue
-                if response == 442:
+                if selected(response, selectionMt):
                     values += cross[mt] * energy
-                elif localResponse and mt not in self.perReaction:
-                    values += cross[mt] * energy + self.uncovered.get(mt, 0.0)
             if response == 442:
                 for mt in self.perReaction:
                     if mt not in FISSION_MTS or not np.any(cross[mt] > 0):
@@ -4139,7 +4134,7 @@ def _uncoveredNotes(short, local, grid) -> List[str]:
     return out
 
 
-def _closureNotes(local, moved, available, short, charged, left, heats, lumps, sigma, defect, photonEnergy, grid) -> List[str]:
+def _closureNotes(gross, local, moved, short, charged, left, heats, lumps, sigma, defect, photonEnergy, grid) -> List[str]:
     """Where the stated products carry over 1 % of MT901 more, or less, than the reactions have, and which section does it."""
     def where(gap):
         share = np.divide(gap, local, out=np.zeros(len(grid)), where=local > 0)
@@ -4151,18 +4146,22 @@ def _closureNotes(local, moved, available, short, charged, left, heats, lumps, s
                     f"MT901, at {grid[at]:g} eV, mostly ")
 
     out = []
-    if (over := where(local - available)) is not None:
+    if (over := where(gross - local)) is not None:
         at, text = over
         parts = {mt: -float(sigma[mt][at] * defect[mt][at]) for mt in heats if mt in defect}
         whose = max(parts, key=parts.get, default=None)
         source = f"MT{whose}"
-        if lumps and (whose is None or parts[whose] < 0.5 * (local[at] - available[at])):
+        if lumps and (whose is None or parts[whose] < 0.5 * (gross[at] - local[at])):
             whose = max(lumps, key=lambda mt: sigma[mt][at] * lumps[mt][at])
             source = f"the photons stated on MT{whose}"
             if whose == 3 and 102 in photonEnergy and photonEnergy[102][at] > 0:
                 source += ", while MT102 states photons of its own"
         out.append(f"the evaluation gives the products more energy than the reactions have, {text}{source}); "
-                   "it is in MT901 as stated")
+                   "MT901 leaves the excess out")
+    lower = np.flatnonzero(local < moved * (1.0 - 1e-3))
+    if len(lower):
+        out.append(f"MT901 is below MT301 in part of the range between {grid[lower[0]]:g} and {grid[lower[-1]]:g} eV: the "
+                   "evaluation gives the neutrons more energy than the reactions have")
     if (under := where(short)) is not None:
         at, text = under
         whose = max(left, key=lambda mt: sigma[mt][at] * left[mt][at])
@@ -4217,7 +4216,7 @@ def _productionNotes(suite, temperature) -> List[str]:
              if r.outputChannel is not None and any(id(p) in _PRODUCED.get() for p in r.outputChannel.products)}
     if not given or not temperature:
         return []
-    bound = ("broadening it would move MT901 by less than 5e-4 and MT301 by less than 2e-4, away from the energies where the "
+    bound = ("broadening it would move MT301 by less than 2e-4, away from the energies where the "
              "evaluation starts or stops giving these photons" if temperature <= 3000.0 else
              "what broadening it would move is only known up to 3000 K")
     return [f"the photons of {', '.join(f'MT{mt}' for mt in sorted(given))} are the production that the evaluation gives (MF13), "
@@ -4272,6 +4271,8 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     kinematicUpper: Dict[int, np.ndarray] = {}
     kerma = np.zeros(len(grid))
     local = np.zeros(len(grid))
+    #: The energy of every product that is stated, and of what they leave out: MT901 where none exceeds its reaction.
+    gross = np.zeros(len(grid))
     damage = np.zeros(len(grid))
     damages: Dict[int, np.ndarray] = {}
     #: Per reaction: the energy left behind and, where it closes by balance, the part photons can take.
@@ -4498,7 +4499,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         moments = [momentsOf(form, boost, 0.0, 0.0) for _, form in photons]
         gammas = sum(_yield(product, grid) * photon.energy for (product, _), photon in zip(photons, moments))
         quotients[mt], dark[mt] = s * _quotientError(photons, moments, grid), _darkProduction(photons, moments, s)
-        local += np.where(s > 0, s * gammas, 0.0)
+        gross += np.where(s > 0, s * gammas, 0.0)
         photonEnergy[mt] = lumps[mt] = gammas
         defect[mt] = -gammas
         notes.append(f"MT{mt}: {len(photons)} photons stated on the sum")
@@ -4526,13 +4527,13 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         uncovered = _uncovered(lumps, membersOf, {**crossOf, 18: sigmaF}, defect, {**photonEnergy, 18: stated})
         inSum = (stated == 0) & (lumps.get(3, np.zeros(len(grid))) > 0)
         fissionKerma = np.where(sigmaF > 0, sigmaF * fragments, 0.0)
-        fissionLocal = fissionKerma + np.where((sigmaF > 0) & ~inSum, sigmaF * prompt, 0.0)
-    unlit, missing, available = {}, np.zeros(len(grid)), np.zeros(len(grid))
-    if release is not None and sigmaF is not None:
-        available = np.where(sigmaF > 0, sigmaF * (fragments + prompt), 0.0)
+        fissionLocal = fissionKerma + np.where(sigmaF > 0, sigmaF * prompt, 0.0)
+    unlit, missing = {}, np.zeros(len(grid))
     if captured is not None:
         missing, heats[102] = heats[102] - captured[0], captured[0]
         defect[102] = defect[102] + missing
+    if fissionLocal is not None:
+        gross += np.where((sigmaF > 0) & ~inSum, sigmaF * (fragments + prompt), 0.0) + np.where(inSum, fissionKerma, 0.0)
     left, short, charged = {}, np.zeros(len(grid)), np.zeros(len(grid))
     for mt in heats:
         if mt in (2, 5):
@@ -4551,16 +4552,20 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         (np.asarray(sigma[mt]) > 0) & (np.abs(defect[mt]) > 1e-3 * grid)))
     for mt, carried in heats.items():
         s = np.asarray(sigma[mt], dtype=float)
-        everything = carried + photonEnergy[mt] + left.get(mt, 0.0)
+        everything = carried + photonEnergy[mt] + defect.get(mt, 0.0)
         kerma += np.where(s > 0, s * carried, 0.0)
         local += np.where(s > 0, s * everything, 0.0)
-        available += np.where(s > 0, s * (carried + photonEnergy[mt] + defect.get(mt, 0.0)), 0.0)
+        gross += np.where(s > 0, s * (carried + photonEnergy[mt] + left.get(mt, 0.0)), 0.0)
         if mt in left:
             short += np.where((s > 0) & ((mt != 102) | (photonEnergy[mt] > 0)), s * left[mt], 0.0)
             if _emitsCharged(mt):
                 charged += np.where(s > 0, s * left[mt], 0.0)
         perReaction[mt] = (carried, everything, damages[mt])
-    local += sum(uncovered.values(), np.zeros(len(grid)))
+    for lump, members in membersOf.items():
+        if not any(mt in heats or mt in FISSION_MTS and sigmaF is not None for mt in members):
+            perReaction[lump] = (np.zeros(len(grid)), lumps[lump], np.zeros(len(grid)))
+            local += np.where(crossOf[lump] > 0, crossOf[lump] * lumps[lump], 0.0)
+    gross += sum(uncovered.values(), np.zeros(len(grid)))
     whole = local + (0.0 if fissionLocal is None else fissionLocal)
     notes += (_uncoveredNotes(uncovered, whole, grid) + _productionNotes(suite, temperature)
               + _quotientNotes(quotients, whole, grid) + _darkNotes(dark, whole, grid))
@@ -4570,7 +4575,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                               kerma + (0.0 if fissionKerma is None else fissionKerma), grid, 3 in lumps)
     notes += _breakupNotes(breakupQs) + _negativeHeat(heats, sigma, grid)
     if withoutHeat is None:
-        notes += _closureNotes(whole, kerma + (0.0 if fissionKerma is None else fissionKerma), available, short,
+        notes += _closureNotes(gross, whole, kerma + (0.0 if fissionKerma is None else fissionKerma), short,
                                charged, left, heats, lumps, crossOf, defect, photonEnergy, grid)
     notes += cosines.notes(kerma - gasHeat + (0.0 if fissionKerma is None else fissionKerma), HEATING_TOLERANCE)
     if fissionKerma is not None:

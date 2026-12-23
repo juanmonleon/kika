@@ -194,7 +194,7 @@ def test_an_excitation_without_photons_is_in_mt901_alone():
 
 
 @pytest.mark.parametrize("cover", (0., 1e-9, .4, 4.))
-def test_what_the_products_leave_out_is_in_mt901_however_few_photons_are_given(cover):
+def test_mt901_is_what_the_neutrons_leave_whatever_photons_are_given(cover):
     A, level, Q = 36.649, 1.5e6, 4.6e6
     E = np.array([1e3, 1e6])
     constant = lambda value: m.Multiplicity(form=m.Constant1d(constant=value, domainMin_=0., domainMax_=2e7))
@@ -212,9 +212,8 @@ def test_what_the_products_leave_out_is_in_mt901_however_few_photons_are_given(c
                          evaluation=evaluation)
     assert result.ways[107] == "stated"
     np.testing.assert_allclose(result.kerma, 5. * 6e5, rtol=1e-6)  # two boxes of 3e5 eV
-    stated = 6e5 + cover * level
-    np.testing.assert_allclose(result.kermaLocal / 5., np.maximum(E + Q, stated), rtol=1e-6)
-    np.testing.assert_allclose(result.defect[107], E + Q - stated, atol=1.)
+    np.testing.assert_allclose(result.kermaLocal / 5., E + Q, rtol=1e-6)
+    np.testing.assert_allclose(result.defect[107], E + Q - 6e5 - cover * level, atol=1.)
     said = [note for note in result.notes if "less energy than the reactions have" in note]
     assert len(said) == (cover < 4.) and all("MT107" in note and "not in MT301" in note for note in said)
     assert any("MT301 can be too low" in note for note in result.notes) == (cover < 4.)
@@ -251,3 +250,35 @@ def test_a_level_that_breaks_up_leaves_its_energy_in_the_fragments(photons):
     np.testing.assert_allclose(partials[301], result.kerma, rtol=1e-12)
     np.testing.assert_allclose(partials[901], result.kermaLocal, rtol=1e-12)
     np.testing.assert_allclose(partials[442], .5 * line if photons else 0., rtol=1e-12)
+
+
+@pytest.mark.parametrize("neutron, photons", ((3e5, 0.), (3e6, 0.), (3e6, 1e6)))
+def test_neutrons_with_more_energy_than_their_reaction_lower_mt901_below_mt301(neutron, photons):
+    A, Q, E = 100., -5e6, np.array([1e7, 1.2e7])
+    constant = lambda value: m.Multiplicity(form=m.Constant1d(constant=value, domainMin_=0., domainMax_=2e7))
+    flat = m.XYs2d(function1ds=[m.XYs1d(xs=[0., 2. * neutron], ys=[.5 / neutron] * 2, outerDomainValue=e)
+                                for e in (1e-5, 2e7)])
+    line = m.Uncorrelated(energy=m.DiscretePhotonEnergy(primaryFlag=0, energy=1e6, atomicWeightRatio=A),
+                          productFrame=m.Frame.lab)
+    products = [NS(pid="n", multiplicity=constant(3.), distribution=NS(forms={
+        "MonteCarlo": m.Uncorrelated(angular=m.Isotropic2d(), energy=flat, productFrame=m.Frame.lab)}))]
+    if photons:
+        products.append(NS(pid="photon", multiplicity=constant(photons / 1e6), distribution=NS(forms={"MonteCarlo": line})))
+    rx = NS(ENDF_MT=17, outputChannel=NS(Q=NS(value=Q), products=products))
+    result = H.heatingOf(NS(reactions=[rx]), E, {17: np.ones(2)}, awr=A, Z=40, qm={17: Q}, zaTarget=40101)
+    np.testing.assert_allclose(result.kermaLocal, E + Q - 3 * neutron, atol=10.)
+    assert np.all(result.kerma > 0)
+    assert any("MT901 is below MT301" in note for note in result.notes) == (neutron > 1e6)
+
+
+def test_photons_on_a_sum_that_no_reaction_makes_stay_as_stated():
+    line = m.Uncorrelated(energy=m.DiscretePhotonEnergy(primaryFlag=0, energy=1e6, atomicWeightRatio=50.),
+                          productFrame=m.Frame.lab)
+    photon = NS(pid="photon", distribution=NS(forms={"MonteCarlo": line}),
+                multiplicity=m.Multiplicity(form=m.Constant1d(constant=2., domainMin_=0., domainMax_=2e7)))
+    E, cross = np.array([1e6, 5e6]), np.full(2, 3.)
+    result = H.heatingOf(NS(reactions=[], sums=[NS(ENDF_MT=103, outputChannel=NS(Q=NS(value=0.), products=[photon]))]),
+                         E, {103: cross}, awr=50., Z=22)
+    np.testing.assert_allclose(result.kermaLocal, 6e6)
+    assert not np.any(result.kerma)
+    np.testing.assert_allclose(result.partialsOf({103: cross}, (901,))[901], 6e6)

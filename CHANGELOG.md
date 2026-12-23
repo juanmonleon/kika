@@ -31,8 +31,7 @@
   the elastic is negative where the gas gives energy to the neutron.
 - Heating: the heat of a reaction is the energy of the charged particles and the residual nucleus it
   leaves, where it was the energy balance `E + Q` minus neutrons and photons. An evaluation whose
-  products do not add up no longer puts the difference in MT301: it is reported by reaction, and where energy
-  is missing it is in MT901 alone. MT301 can be much too low where the evaluation gives a charged particle a
+  products do not add up no longer puts the difference in MT301: it is in MT901 alone, and reported by reaction. MT301 can be much too low where the evaluation gives a charged particle a
   placeholder spectrum (Ar-37 and Na-22 at thermal energies, by a factor above 10); the report says so.
 - Heating: the photons that an evaluation states on a sum (MT3, MT4) no longer lower the heat of
   reactions whose products are all stated. The PENDF left out those on a sum without a cross section of its
@@ -57,16 +56,16 @@
   (97 evaluations, 95 of them in JENDL-5), its recoil has their spectrum; where there are none (28), it is that of a single
   photon. The energy that no stated photon carries is in MT901 and no longer in MT301, and the report says how much:
   the thermal MT301 of JENDL-5 Ra-226 falls from 5.8e7 to 630 eV-barn.
-- MT901 where the evaluation gives the photons of several reactions together (MT3, MT4, MT103 to MT107; 159 evaluations)
-  and they do not carry all the energy: the rest is now in MT901, and the report says how much. It matters above 0.1 MeV:
-  up to 36 % of MT901 at 14 MeV (Na-23 of ENDF/B-VIII.1).
+- MT901 where the evaluation gives the photons of several reactions together (MT3, MT4, MT103 to MT107; 159 evaluations):
+  it is what the neutrons leave of the available energy, whatever those photons carry. It rises by up to 36 % at 14 MeV
+  (Na-23 of ENDF/B-VIII.1), and at thermal energies it halves in 17 evaluations of ENDF/B-VIII.1 that give the photons of
+  the capture twice (Se-78, Hf-176).
 - Heating where the evaluation gives the photons as a production cross section (MF13, 44 evaluations): the photons are
-  that production at every energy and temperature. MT301 of N-15 is no longer negative near 10.9 MeV, and MT901 moves by
-  up to 1.7 % (U-234 of JEFF-4.0).
+  that production at every energy and temperature. MT301 of N-15 is no longer negative near 10.9 MeV.
 - Damage energy (MT444) of the ACE and HDF5 files: it comes from the same quadrature as the PENDF's, which is closer
   to the exact integral. It moves by up to 3e-3 just above the energy where the damage of the elastic begins.
-- `HeatingResult.partialsOf(local=True)`: the damage partials no longer include photon energy, and MT901 includes the
-  energy that the photons stated on a sum do not cover.
+- `HeatingResult.partialsOf(local=True)`: the damage partials no longer include photon energy, and the heat of a reaction is
+  all that its neutrons leave, with no photons of a sum added.
 - Heating of the free neutron as a target (ENDF/B-VIII.1): the stage no longer stops for lack of a Z.
 - Heating of the 94 evaluations of the three libraries that have fission and no MF1/MT458: every file
   carries the damage (MT444) and none carries MT301 or MT901, whose fission part is not known. The PENDF

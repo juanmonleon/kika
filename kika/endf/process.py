@@ -1811,7 +1811,7 @@ def _energyBalance(grid, sigma, result, kerma, upTo=2.0e7):
     here = (grid <= upTo) & (kerma > 0)
     table = {}
     for mt, defect in sorted(result.defect.items()):
-        entry = dict(way=result.ways.get(mt, "photons of a sum" if mt not in result.perReaction else "recoil"),
+        entry = dict(way=result.ways.get(mt, "photons of a sum" if mt in result.photonCross else "recoil"),
                      photonless=mt in result.photonless)
         if mt in sigma and np.any(here):
             share = np.where(here, sigma[mt] * defect / np.where(here, kerma, 1.0), 0.0)

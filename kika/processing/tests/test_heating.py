@@ -406,8 +406,7 @@ def test_a_capture_with_its_photons_on_mt3_recoils_from_their_spectrum(cover):
     kicks = (E + binding) * (16. + 3.) / 7. * 1e6 if cover else whole
     recoil = _captureRecoil(E, A, binding, kicks)
     np.testing.assert_allclose(result.kerma, sigma[102] * recoil, rtol=1e-12)
-    photons = np.maximum(cover * 7e6, E + binding - recoil)  # what MT3 does not cover is deposited too
-    np.testing.assert_allclose(result.kermaLocal, sigma[102] * (recoil + photons), rtol=1e-12)
+    np.testing.assert_allclose(result.kermaLocal, sigma[102] * (E + binding), rtol=1e-12)
     np.testing.assert_allclose(result.defect[102] + result.defect[3], E + binding - recoil - cover * 7e6, rtol=1e-9)
     assert any("in MT901 and not in MT301" in note for note in result.notes) == (cover < 1.0)
     own = [NS(pid="photon", multiplicity=number(y), distribution=line(e)) for y, e in ((1., 4e6), (3., 1e6))] if cover else []
@@ -689,14 +688,13 @@ def test_the_photons_of_mf13_are_the_production_of_the_tape_at_every_temperature
         cold, hot, above = (H._productionNotes(out, T) for T in (0.0, 293.6, 4000.0))
     finally:
         H._PRODUCED.reset(token)
-    assert cold == [] and "MT3 " in hot[0] and "less than 5e-4" in hot[0] and "only known up to 3000 K" in above[0]
+    assert cold == [] and "MT3 " in hot[0] and "less than 2e-4" in hot[0] and "only known up to 3000 K" in above[0]
 
 
 @pytest.mark.tape
 @pytest.mark.slow
-@pytest.mark.parametrize("name, bound", (("endfb81/n-005_B_011.endf", 5e-4), ("jendl5/n_009-F-019.dat", 2e-4)))
-def test_the_production_of_mf13_hardly_needs_the_doppler_broadening(name, bound, monkeypatch):
-    """The worst of the 44 evaluations with MF13, away from the steps of the production: MT901 of B-11, MT301 of F-19."""
+def test_the_production_of_mf13_hardly_needs_the_doppler_broadening(monkeypatch):
+    """F-19 has the worst MT301 of the 44 evaluations with MF13, away from the steps of the production."""
     from pathlib import Path
 
     from kika._nuclear_data import nuclear_data
@@ -705,7 +703,7 @@ def test_the_production_of_mf13_hardly_needs_the_doppler_broadening(name, bound,
     from kika.processing.doppler import DopplerContext, DopplerOptions, SupportPolicy
     from kika.processing.doppler.core import evaluate_broadened, prepare_curve
 
-    path = (nuclear_data("endf") or Path("missing")) / name
+    path = (nuclear_data("endf") or Path("missing")) / "jendl5/n_009-F-019.dat"
     if not path.exists():
         pytest.skip(f"{path} not available")
     given, compute, seen = H._producedPhotons, heating_grid.heatingOnGrid, []
@@ -734,13 +732,13 @@ def test_the_production_of_mf13_hardly_needs_the_doppler_broadening(name, bound,
                 hot = H.heatingOf(suite, points, cross, **{**pick, "workers": 1})
             cold = as_given[2]
             here = points < 1.9e7
-            seen.append(max(float(np.max(np.abs(getattr(cold, q) - getattr(hot, q))[here] / np.abs(getattr(hot, q))[here]))
-                            for q in ("kerma", "kermaLocal")))
+            seen.append([float(np.max(np.abs(getattr(cold, q) - getattr(hot, q))[here] / np.abs(getattr(hot, q))[here]))
+                         for q in ("kerma", "kermaLocal")])
         return as_given
 
     monkeypatch.setattr(heating_grid, "heatingOnGrid", both)
     process_endf(str(path), ProcessingPlan(temperatures=(293.6, 3000.0), heating=True, workers=1, urr=False))
-    assert len(seen) == 2 and 0 < max(seen) < bound, seen
+    assert len(seen) == 2 and all(0 < heat < 2e-4 and local < 1e-12 for heat, local in seen), seen
 
 
 def test_what_the_photons_of_a_sum_do_not_cover_is_uncovered_once():
@@ -772,12 +770,14 @@ def test_a_level_keeps_in_mt901_what_the_photons_of_mt3_do_not_carry(cover):
                sums=[NS(ENDF_MT=3, outputChannel=NS(Q=NS(value=0.), products=[photon]))])
     cross = 2. * np.ones(2)
     result = H.heatingOf(suite, E, {51: cross, 3: cross}, awr=A, Z=26, qm={51: 0.})
-    np.testing.assert_allclose(result.kermaLocal - result.kerma, 2. * max(cover, 1.) * level, rtol=1e-9)
+    np.testing.assert_allclose(result.kermaLocal - result.kerma, 2. * level, rtol=1e-9)
     np.testing.assert_allclose(result.uncovered[3], 2. * level * (1. - cover if 0 < cover < 1 else 0.), atol=1e-3)
     parts = result.partialsOf({51: cross, 3: cross}, (901, 446), local=True)
     np.testing.assert_allclose(parts[901], result.kermaLocal, rtol=1e-12)
     np.testing.assert_allclose(parts[446], result.damage, rtol=1e-12)
     assert any(note.startswith("MT3: its photons do not reach") for note in result.notes) == (cover == 0.4)
+    over = [note for note in result.notes if "MT901 leaves the excess out" in note]
+    assert len(over) == (cover == 1.3) and all("the photons stated on MT3" in note for note in over)
 
 
 @pytest.mark.parametrize("own", (True, False))
@@ -808,10 +808,10 @@ def test_fission_leaves_its_fragments_and_its_photons_are_counted_once(own):
     suite = NS(reactions=[balance], fissionComponents=[chance], sums=[fission, nonelastic])
     result = H.heatingOf(suite, E, {28: 40 * one, 19: 2 * one, 18: 2 * one, 3: one}, awr=239., Z=94)
     np.testing.assert_allclose(result.fissionKerma, 2 * 1.7e8 * one, rtol=1e-14)
-    np.testing.assert_allclose(result.fissionKermaLocal, 2 * (1.7e8 + (7e6 if own else 0.)) * one, rtol=1e-14)
+    np.testing.assert_allclose(result.fissionKermaLocal, 2 * (1.7e8 + 7e6) * one, rtol=1e-14)
     np.testing.assert_allclose(result.kerma, 40 * (E + 1e6) - (1.6e7 if own else 1.6e7 - 2 * 7e6), rtol=1e-12)
     np.testing.assert_allclose(result.defect[18], 1e6 if own else 7e6, rtol=1e-12)
-    np.testing.assert_allclose(result.kermaLocal - result.kerma, 1.6e7, rtol=1e-9)
+    np.testing.assert_allclose(result.kermaLocal, 40 * (E + 1e6), rtol=1e-12)
     assert 18 not in result.photonEnergy
 
     # Without the release only fission above 20 MeV leaves an MT301 to give.
