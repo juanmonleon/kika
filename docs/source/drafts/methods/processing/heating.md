@@ -414,7 +414,8 @@ for no threshold.
 MT 444 averages $T_d$ over every charged product. The partition is not linear, so the mean energy
 of a recoil is not enough and the average runs over the distribution. The exception is an emitted
 particle that the evaluation gives with one energy or with N-body phase space, taken at its mean
-laboratory energy. A centre-of-mass spectrum goes to the laboratory with isotropic directions.
+laboratory energy. A centre-of-mass spectrum goes to the laboratory with the
+angle that the evaluation gives with it.
 
 - **Elastic and inelastic levels:** the two-body recoil over the angular distribution, with the
   target at rest, by Gauss-Legendre rules whose order is doubled from 8 up to 64 until two agree.

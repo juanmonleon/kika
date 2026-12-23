@@ -1369,3 +1369,47 @@ def test_the_recoils_on_threads_are_the_sequential_ones_bit_for_bit():
 
     for a, b in zip(run(1), run(4)):
         np.testing.assert_array_equal(a, b)
+
+
+@pytest.mark.parametrize("law", ["table", "kalbach", "apart"])
+def test_the_damage_of_a_residual_follows_the_angle_that_the_evaluation_states(law):
+    """Against a plain sum over energy and angle; leaving backwards, isotropic directions give a third too much."""
+    A, E, rest = 125.8, np.array([8e6, 1.4e7]), 939565420.5
+    k = H._Kinematics(A=A, Q=0., awp=A)
+    top, cosine, slope, share = 1e5, -.27, 1., -.9
+    x, cm = np.linspace(0., top, 41), m.Frame.centerOfMass
+
+    def pdf(mu, mean):
+        if law == "kalbach" and mean:
+            return slope / (2. * np.sinh(slope)) * (np.cosh(slope * mu) + share * np.sinh(slope * mu))
+        return .5 * (1. + 3. * mean * mu)
+
+    def spectrum(e):
+        return m.Xs_pdf_cdf1d(xs=x, pdf=np.full(len(x), 1. / top), cdf=x / top, outerDomainValue=e)
+
+    def angle(value, mean):
+        mu = np.array([-1., 1.])
+        return m.Xs_pdf_cdf1d(xs=mu, pdf=pdf(mu, mean), cdf=np.array([0., 1.]), outerDomainValue=value)
+
+    def form(mean):
+        energy = m.XYs2d(function1ds=[spectrum(e) for e in E])
+        if law == "kalbach":
+            r, a = (m.XYs2d(function1ds=[m.XYs1d(xs=x, ys=np.full(len(x), v), outerDomainValue=e) for e in E])
+                    for v in ((share, slope) if mean else (0., 1e-9)))
+            return m.KalbachMann(f=energy, r=r, a=a, productFrame=cm)
+        if law == "apart":
+            return m.Uncorrelated(angular=m.XYs2d(function1ds=[angle(e, mean) for e in E]), energy=energy, productFrame=cm)
+        angles = m.XYs3d(function2ds=[m.XYs2d(function1ds=[angle(v, mean) for v in x], outerDomainValue=e) for e in E])
+        return m.EnergyAngularMC(energy=energy, energyAngular=angles, productFrame=cm)
+
+    got, isotropic = (H._particleDamage(form(mean), E, k, 53, A, 53, A, 30.) for mean in (cosine, 0.))
+    emitted, mu = (np.arange(4000) + .5) / 4000 * top, (np.arange(400) + .5) / 200 - 1.
+    for value, energy in zip(got, E):
+        momentum = np.sqrt(energy * (energy + 2. * rest))
+        total = np.sqrt((energy + (A + 1.) * rest) ** 2 - momentum ** 2)
+        gamma, boost = (energy + (A + 1.) * rest) / total, momentum / total
+        inside = np.sqrt(emitted * (emitted + 2. * A * rest))[:, None]
+        lab = gamma * emitted[:, None] + (gamma - 1.) * A * rest + boost * inside * mu
+        expected = np.mean(H.lindhard(lab, 53, A, 53, A, 30.) * 2. * pdf(mu, cosine))
+        assert value == pytest.approx(expected, rel=3e-4)
+    assert isotropic[1] > 1.2 * got[1]

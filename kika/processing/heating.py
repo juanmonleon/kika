@@ -2936,8 +2936,8 @@ def _neutronResidualDamage(mt, neutrons, grid, A, Z, ed, Q, notes=None):
 
 @_reused
 def _particleDamage(form, grid, k, zp, ap, Z, A, ed):
-    """``⟨df(E'_lab)⟩`` of a particle ``(zp, ap)`` in the lattice; a centre-of-mass
-    spectrum taken to the lab over an isotropic centre-of-mass angle."""
+    """``⟨df(E'_lab)⟩`` of a particle ``(zp, ap)`` in the lattice; a centre-of-mass spectrum goes to the lab
+    over the angle that comes with it."""
     from kika.nuclear_data import model as m
 
     if isinstance(form, m.DistributionMixture):
@@ -2955,8 +2955,9 @@ def _particleDamage(form, grid, k, zp, ap, Z, A, ed):
         return lindhard(labEnergy([(1.0, mass, momentsOf(form, boost, mass, k.Q))], boost), zp, ap, Z, A, ed)
     frame = getattr(form, "productFrame", None)
     cm = str(getattr(frame, "value", frame)) in ("centerOfMass", "Frame.centerOfMass")
+    angular = _angularDamage(form, grid, k, zp, ap, Z, A, ed) if cm else 0.0
     if isinstance(spectrum,m.XYs2d):
-        return _tabulatedEmissionDamage(spectrum,grid,A,Z,ed,particle=(zp,ap,cm))
+        return angular + _tabulatedEmissionDamage(spectrum,grid,A,Z,ed,particle=(zp,ap,cm))
     energies, tables, flat = _tables(spectrum)
     u, wu = _GL8
 
@@ -2968,11 +2969,32 @@ def _particleDamage(form, grid, k, zp, ap, Z, A, ed):
         return np.sum(wu * lindhard(lab, zp, ap, Z, A, ed), axis=-1) / 2.0
 
     values = [_expect(t, lambda e, E=E: labDamage(e, E)) for E, t in zip(energies, tables)]
-    return _onGrid(energies, values, grid, flat)
+    return angular + _onGrid(energies, values, grid, flat)
 
 
 #: The angular rule of an isotropic emission: Gauss-Legendre on [-1, 1], weights summing to 1.
 _ISOTROPIC_MU = (_gaussRule(16)[0], _gaussRule(16)[1] / 2.0)
+
+
+@_reused
+def _angularDamage(form, grid, k, zp, ap, Z, A, ed):
+    """What the centre-of-mass angle of ``form`` adds to the damage of a particle that leaves isotropically."""
+    from kika.nuclear_data import model as m
+
+    if isinstance(form, m.Uncorrelated) and (form.angular is None or isinstance(form.angular, m.Isotropic2d)):
+        return np.zeros(len(grid))
+    even, evenWeights = _ISOTROPIC_MU
+    energies = _incidentNodes(form)
+    values = []
+    for n, E in enumerate(energies):
+        emitted, mu, weights = _emissionRule(form, n, E)
+        law = _emissionLaw(E, k.A, k.awp * NEUTRON_REST_ENERGY, True)
+        centre, spread = _lawAt(law, emitted)
+        each, back = np.unique(emitted, return_inverse=True)
+        c, s = _lawAt(law, each)
+        isotropic = lindhard(c[:, None] + s[:, None] * even, zp, ap, Z, A, ed) @ evenWeights
+        values.append(np.dot(weights, lindhard(centre + spread * mu, zp, ap, Z, A, ed) - isotropic[back]))
+    return _onGrid(energies, values, grid, _tables(getattr(form, "f", None) or form.energy)[2])
 
 
 def _ruleOf(table, split=1):
