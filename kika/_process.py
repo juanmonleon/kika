@@ -633,8 +633,9 @@ class PhotoatomicProcessing(TableProcessing):
                  why="An EPRDATA table needs the photo-atomic, atomic-relaxation and electro-atomic "
                      "evaluations of the same element; kika found them by sublibrary and element."),
             dict(topic="Heating", choice="From the full relaxation cascade.",
-                 why="NJOY and eprdata25 let the L shell overwrite the K shell above Z = 30, which overstates "
-                     "the heating (lead at 100 keV by 71 %).")],
+                 why="The transport follows the x-rays of the whole cascade, so their energy is not deposited. "
+                     "eprdata25 subtracts only the L lines above Z = 30 (lead at 100 keV: 91 keV a collision "
+                     "against 36).")],
             steps=[f"Read the photo-atomic, relaxation and electron evaluations of {self.source.stem}.",
                    "Built the EPRDATA blocks: cross sections, form factors, Compton profiles, "
                    "fluorescence and the electron data."])

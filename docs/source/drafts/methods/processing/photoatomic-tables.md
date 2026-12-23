@@ -298,13 +298,13 @@ assumes without checking (`kika.hdf5.contract.checkPhotonTree`).
   at $p_z = 30$ a.u. as `4.61-03`, which C++ evaluates as 1.61. The paper's value is
   $4.61\cdot10^{-3}$.
 - **The heating number follows the relaxation cascade, not NJOY's fluorescence model.**
-  - NJOY's model subtracts one shell's fluorescence from the whole photo-electric
-    cross-section. For Z > 30, above the K edge it subtracts the L lines only, as the
-    L value overwrites the K one. eprdata25 does the same.
+  - NJOY's model subtracts an average fluorescence energy from the whole photo-electric
+    cross-section. Above the K edge, for Z > 30, NJOY 2016.78 subtracts the K and the L
+    lines (`acepa.f90`, `alax`). eprdata25 subtracts the L lines only.
   - The transport samples the whole cascade from the subshell that was ionised, and
     follows the x-rays it emits. A heating number that also counts their energy as
     deposited counts it twice, wherever a collision tally uses it.
-  - In lead at 100 keV (ENDF/B-VIII.1, eprdata25, 2026-10-20), NJOY's number is 91 keV per
+  - In lead at 100 keV (ENDF/B-VIII.1, 2026-12-23), eprdata25's number is 91 keV per
     collision against 36 keV with the cascade.
   - Vacancies the evaluation gives no transitions for are filled locally, with no
     radiation. A code may emit a photon there instead (OpenMC does), and that is the
