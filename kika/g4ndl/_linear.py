@@ -34,11 +34,13 @@ def linearTable(form, what: str) -> Tuple[np.ndarray, np.ndarray]:
 
 @contextmanager
 def linearCrossSections(suite, label: str, report):
-    """*suite* with its *label* cross sections lin-lin while the block runs: a
-    reconstruction keeps MF3's own laws outside the resonances (U-235's MT800)."""
+    """*suite* with its *label* cross sections lin-lin and not negative while the block runs: a
+    reconstruction keeps MF3's own laws outside the resonances (U-235's MT800) and the values
+    a formalism takes below zero. A suite read from G4NDL keeps its own."""
     from kika.algebra import interval_laws, to_linlin
 
-    kept = []
+    kept, linearised = [], []
+    fromG4NDL = getattr(getattr(suite, "provenance", None), "sourceFormat", None) == "g4ndl"
     try:
         for reaction in [*suite.sums, *suite.reactions]:
             forms = getattr(reaction.crossSection, "forms", None) or {}
@@ -46,16 +48,26 @@ def linearCrossSections(suite, label: str, report):
             if not isinstance(form, (XYs1d, Regions1d)):
                 continue
             x, y, pairs = form.toEndfRegions()
-            if {int(c) for _, c in pairs} <= {2}:
+            x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+            linear = {int(c) for _, c in pairs} <= {2}
+            negative = not fromG4NDL and bool(np.any(y < 0))
+            if linear and not negative:
                 continue
-            x, y = to_linlin(x, y, interval_laws(len(x), pairs), tol=SIGMA_TOLERANCE)
+            if not linear:
+                x, y = to_linlin(x, y, interval_laws(len(x), pairs), tol=SIGMA_TOLERANCE)
+                linearised.append(reaction.ENDF_MT)
+            if negative:
+                lowest = int(np.argmin(y))
+                report.approximated(f"MT{reaction.ENDF_MT}: {int(np.sum(y < 0))} negative cross-section "
+                                    f"value(s), down to {y[lowest]:.3e} b at {x[lowest]:g} eV, set to 0")
+                y = np.maximum(y, 0.0)
             axes = form.axes
             if axes is None and isinstance(form, Regions1d) and form.function1ds:
                 axes = form.function1ds[0].axes
             kept.append((reaction, form))
             forms[label] = XYs1d(xs=x, ys=y, axes=axes, label=form.label)
-        if kept:
-            report.approximated(f"cross sections of MT{[r.ENDF_MT for r, _ in kept]} made lin-lin "
+        if linearised:
+            report.approximated(f"cross sections of MT{linearised} made lin-lin "
                                 f"to {SIGMA_TOLERANCE:g}: Geant4 reads every one lin-lin")
         yield suite
     finally:

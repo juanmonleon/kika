@@ -64,6 +64,7 @@ from __future__ import annotations
 import os
 import re
 import zlib
+from contextlib import contextmanager
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
@@ -653,6 +654,34 @@ def writeElastic(suite, root, *, compressed: bool = False,
 
 # ------------------------------------------------------------------ the whole suite
 
+def isotopeFiles(suite, root, elementName: Optional[str] = None) -> List[Path]:
+    """The files the library directory ``root`` already holds for the target of ``suite``."""
+    from kika.g4ndl.library import _indexedSubdirs
+
+    stem = file_name(targetKey(suite))
+    if elementName is not None:
+        stem = stem.rsplit("_", 1)[0] + "_" + elementName
+    candidates = (Path(root) / sub / name for sub in _indexedSubdirs() for name in (stem, stem + ".z"))
+    return [path for path in candidates if path.is_file()]
+
+
+@contextmanager
+def _allOrNothing(suite, root, elementName):
+    """The isotope's files in ``root`` put back as they were when the block fails: Geant4 reads half an
+    isotope without a word."""
+    before = {path: path.read_bytes() for path in isotopeFiles(suite, root, elementName)}
+    try:
+        yield
+    except BaseException:
+        for path in isotopeFiles(suite, root, elementName):
+            if path not in before:
+                path.unlink()
+        for path, payload in before.items():
+            if not path.is_file() or path.read_bytes() != payload:
+                _replaceFile(path, payload)
+        raise
+
+
 _SINGLE_MT = {102: "capture", 18: "fission"}
 
 
@@ -691,7 +720,8 @@ def writeSuite(suite, root, *, processes: Optional[Sequence[str]] = None,
     through :func:`kika.g4ndl.capture.writeCapture`, MT18 and its chances through
     :func:`kika.g4ndl.fission_model.writeFission`. This is
     ``kika.write(suite, root, format="g4ndl")``. Every file is encoded and
-    read back before any is written, process by process.
+    read back before it is written, process by process; if one process fails, the
+    isotope's files in ``root`` are left as they were.
     """
     from kika.g4ndl.capture import writeCapture
     from kika.g4ndl.fission_model import writeFission
@@ -711,7 +741,8 @@ def writeSuite(suite, root, *, processes: Optional[Sequence[str]] = None,
             if process not in wanted and suite.findReactionByENDF_MT(mt) is not None:
                 report.warn(f"MT{mt}: the suite has only a radionuclide production for it, no "
                             f"reaction cross section, so no {process} is written")
-    with linearCrossSections(suite, crossSectionLabel or RECONSTRUCTED_LABEL, report):
+    with (_allOrNothing(suite, root, elementName),
+          linearCrossSections(suite, crossSectionLabel or RECONSTRUCTED_LABEL, report)):
         if "elastic" in wanted:
             report.extend(writeElastic(suite, root, compressed=compressed,
                                        crossSectionLabel=crossSectionLabel,
