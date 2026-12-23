@@ -125,7 +125,7 @@ def _decayChannel(residualZA: int, lr: int, q: float, report, mt: int, domain):
             f"MT{mt}: LR=1, a breakup whose products are MF6's; they stay as products of the "
             f"reaction and not of its residual. GNDS has no node for LR and QM, which a GNDS "
             f"file keeps in kika's own block",
-            unaffectedScopes=("cross-sections",),
+            unaffectedScopes=("cross-sections",), routine=True,
         )
         return None
     if light is None:
@@ -134,7 +134,7 @@ def _decayChannel(residualZA: int, lr: int, q: float, report, mt: int, domain):
             f"residual's decay is not modelled. A GNDS file keeps LR in kika's own block",
             # LR names the residual's decay, never the reaction's cross section
             # (B-10 MT604, LR=40, was refused by reconstruction for it).
-            unaffectedScopes=("cross-sections",),
+            unaffectedScopes=("cross-sections",), routine=True,
         )
         return None
     if domain is None:

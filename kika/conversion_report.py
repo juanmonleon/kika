@@ -89,9 +89,9 @@ def _status(entry) -> str:
     if entry["error"] is not None:
         return FAIL
     stages = [s for s in entry["stages"].values() if s]
-    if any(s["lost"] for s in stages):
+    if any(s["lost"] for s in stages) or _flagged(entry, FAIL):
         return WARN
-    if any(s["changed"] or s["notes"] for s in stages) or _flagged(entry, NOTE, WARN, FAIL):
+    if any(s["changed"] or s["notes"] for s in stages) or _flagged(entry, NOTE, WARN):
         return NOTE
     return PASS
 
@@ -168,7 +168,7 @@ class ConversionRunReport:
 # --------------------------------------------------------------------------- page content
 
 _HEADLINE = {PASS: "Converted without loss", NOTE: "Converted, with changes or notes to read",
-             WARN: "Converted, with data lost", FAIL: "Not converted"}
+             WARN: "Converted, with data lost or a failed check", FAIL: "Not converted"}
 
 _GROUP_MEANING = {
     "lost": "Data in the source that is not in the result, or a construct the reader could not handle.",
@@ -205,9 +205,9 @@ def _headline(d):
     by = {s: sum(1 for f in files if f["status"] == s) for s in (PASS, NOTE, WARN, FAIL)}
     parts = [f"{n} {text}" for s, n, text in (
         (PASS, by[PASS], "without loss"), (NOTE, by[NOTE], "with changes or notes"),
-        (WARN, by[WARN], "with data lost"), (FAIL, by[FAIL], "not converted")) if n]
+        (WARN, by[WARN], "with data lost or a failed check"), (FAIL, by[FAIL], "not converted")) if n]
     head = {FAIL: f"{by[FAIL]} of {len(files)} files not converted",
-            WARN: f"{len(files) - by[FAIL]} files converted, {by[WARN]} with data lost",
+            WARN: f"{len(files) - by[FAIL]} files converted, {by[WARN]} with data lost or a failed check",
             NOTE: f"{len(files)} files converted, with changes or notes to read",
             PASS: f"{len(files)} files converted without loss"}[status]
     return status, head, "; ".join(parts) + "."
