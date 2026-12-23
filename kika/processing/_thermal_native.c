@@ -131,6 +131,7 @@ typedef struct {
     double first[3], slope[3], curve[3];
 } Cell;
 
+#define LIQUID_BETA 0.2                 /* THERMR's rule for liquids ends here */
 #define CELLS 32
 
 /* What thermr.f90 sig recomputes at every cosine and depends on E and E' alone, and the alpha cells read. */
@@ -214,7 +215,7 @@ static double row_beta(const Row *r, double y1, double y2, double y3) {
 
 /* thermr.f90 sig for iinc = 2, at one cosine of the row. */
 static double row_sig(const Ctx *c, Row *r, double u) {
-    const double sigmin = 1e-10, amin = 1e-6, test1 = 0.2;
+    const double sigmin = 1e-10, amin = 1e-6;
     double tev = c->tev, rtev = 1.0 / tev, bb = r->bb, b = r->b;
     double a = (r->total - 2 * u * r->root) / r->atev;
     if (a < amin) a = amin;
@@ -232,7 +233,7 @@ static double row_sig(const Ctx *c, Row *r, double u) {
     }
     cell = &r->cells[ia % CELLS];
     if (cell->ia != ia) row_cell(c, r, cell, ia);
-    if (c->cliq != 0.0 && a < c->alpha[0] && c->lasym != 1 && b <= test1) {
+    if (c->cliq != 0.0 && a < c->alpha[0] && c->lasym != 1 && b <= LIQUID_BETA) {
         s = SAB(c, 0, 0) + log(c->alpha[0] / a) / 2 - c->cliq * b * b / a;
         if (s < SABFLG) s = SABFLG;
         goto l160;
@@ -685,15 +686,20 @@ l250:
     return;
 }
 
+/* Outgoing energies closer than this, relatively, are one: a diffusion peak is narrower than 1e-8 of E' = E. */
+#define EP_GAP 1e-10
+
 /* thermr.f90 calcem, one incident energy (labels 310-430). Writes up to cap
  * points (E', y[0..nl-1]) into xs/ys and returns the count; xsi gets the
- * integrated cross section. Points carry THERMR's sigfig rounding. */
+ * integrated cross section. Not THERMR's: E' is not rounded, no panel is left
+ * whole for its small area, and the edges of the rule for liquids are nodes. */
 static Py_ssize_t calcem_energy(const Ctx *c, double enow, int nl, double tol,
                                 double *xs, double *ys, Py_ssize_t cap, double *xsiOut, int *overflow) {
-    const double tolmin = c->iinc==1 ? 0.0 : 5e-7, em9 = 1e-9, half = 0.5, uumin = 1e-5;
+    const double em9 = 1e-9, half = 0.5, uumin = 1e-5;
+    const double reach = c->cliq != 0.0 && c->lasym != 1 ? LIQUID_BETA * (c->lat == 1 ? c->tevz : c->tev) : 0;
     double x[IMAX + 1], y[NLMAX + 2][IMAX + 1], yt[NLMAX + 2];
     Py_ssize_t j = 0, jnz = 0;
-    int i, il, k, jbeta, iskip = 0, nm = nl + 2;
+    int i, il, k, jbeta, iskip = 0, edge = 0, nm = nl + 2;
     double xsi = 0, ep, xm, ym, uu, uum, test, test2, xlast = 0, ylast = 0;
     Py_ssize_t nb = c->nb;
     /* Numerical floors apply only far below the reference checker’s 1%-of-peak
@@ -730,19 +736,21 @@ l313:
     if (jbeta <= 0) {
         if (c->lat == 1) ep = enow - c->beta[-jbeta - 1] * c->tevz;
         else ep = enow - c->beta[-jbeta - 1] * c->tev;
-        if (ep == enow) ep = sigfig(enow, 8, -1);
-        else ep = sigfig(ep, 8, 0);
+        if (ep == enow) ep = enow * (1 - EP_GAP);
     } else {
         if (c->lat == 1) ep = enow + c->beta[jbeta - 1] * c->tevz;
         else ep = enow + c->beta[jbeta - 1] * c->tev;
-        if (ep == enow) { ep = sigfig(enow, 8, +1); iskip = 1; }
-        else ep = sigfig(ep, 8, 0);
+        if (ep == enow) { ep = enow * (1 + EP_GAP); iskip = 1; }
     }
     if (ep > x[2]) goto l316;
     jbeta = jbeta + 1;
     goto l313;
 l316:
-    ep = sigfig(ep, 8, 0);
+    edge = 0;
+    if (reach > 0) {
+        if (enow - reach > x[2] && enow - reach < ep) { ep = enow - reach; edge = 1; }
+        else if (enow + reach > x[2] && enow + reach < ep) { ep = enow + reach; edge = 1; }
+    }
     x[1] = ep;
     sigl(c, enow, ep, nl, tol, yt);
     for (il = 0; il < nm; il++) y[il][1] = yt[il];
@@ -750,10 +758,8 @@ l316:
 l330:
     if (i == IMAX) goto l360;
     if (iskip == 1) { iskip = 0; goto l360; }
-    if (half * (y[0][i - 1] + y[0][i]) * (x[i - 1] - x[i]) < tolmin) goto l360;
+    if (x[i - 1] - x[i] <= EP_GAP * x[i - 1]) goto l360;
     xm = half * (x[i - 1] + x[i]);
-    xm = sigfig(xm, 8, 0);
-    if (xm <= x[i] || xm >= x[i - 1]) goto l360;
     sigl(c, enow, xm, nl, tol, yt);
     uu = 0;
     uum = 0;
@@ -776,7 +782,6 @@ l330:
 l360:
     j = j + 1;
     if (j > 1) xsi = xsi + (x[i] - xlast) * (y[0][i] + ylast) * half;
-    if (j == 3 && xsi < tolmin) j = 2;
     {
         double v[NLMAX + 2];
         for (il = 0; il < nm; il++) v[il] = y[il][i];
@@ -787,7 +792,7 @@ l360:
     if (ylast != 0) jnz = j;
     i = i - 1;
     if (i >= 2) goto l330;
-    jbeta = jbeta + 1;
+    if (!edge) jbeta = jbeta + 1;
     if (jbeta <= (int)nb) goto l311;
     for (il = 0; il < nm; il++) y[il][i] = 0;
     goto l430;

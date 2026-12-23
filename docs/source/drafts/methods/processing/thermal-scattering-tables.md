@@ -219,14 +219,14 @@ $S(\alpha,\beta)$, $E_\text{max}$ is the last one. At each $E$:
 1. The first outgoing point is $E' = 0$, where $\sigma(E\to E') = 0$.
 2. Panels end at $E' = E \mp \beta_j kT$ for every tabulated $\beta_j$ (with `lat=1`,
    $kT_0$ instead of $kT$; with `lasym=1`, only $E + \beta_j kT$), skipping nodes not above
-   the previous one; each node is rounded to 8 figures, and the node at $E' = E$ is moved
-   one unit in the 8th figure.
-3. Each panel is bisected (stack of 20, midpoints to 8 figures). A midpoint is accepted
+   the previous one. The node at $E' = E$ is two nodes, at $E(1 \mp 10^{-10})$. Where the rule for
+   liquids of {eq}`eq-thermal-scattering-tables-cliq` applies, its edges $\tilde\beta = 0.2$ are nodes too.
+3. Each panel is bisected (stack of 20, down to a relative width of $10^{-10}$). A midpoint is accepted
    when $\sigma(E\to E')$ is within `tol` of the chord relatively, each cosine and the row's means of $P_2$ and $P_3$ within
    `tol` absolutely, and the sum of the cosines within
-   $2\,\texttt{tol}\,|\sum_k\bar\mu_k| + 10^{-5}$. A panel whose trapezoid area is below
-   $5\times10^{-7}$ is not subdivided, nor the first panel after crossing $E' = E$, and the first points are not kept
-   while the area they add up to is below that value.
+   $2\,\texttt{tol}\,|\sum_k\bar\mu_k| + 10^{-5}$. The panel between the two nodes at $E' = E$ is not subdivided.
+   At a step of the density the stack always ends first: over ENDF/B-VIII.1 and JEFF-4.0 the panels left there hold
+   at most $4\times10^{-7}$ of $\sigma_\text{in}$ (measured 2026-12-23).
 4. $\sigma_\text{in}(E)$ is the trapezoid sum of $\sigma(E\to E')$ over the accepted
    points, rounded to 9 figures. Stored values carry THERMR's rounding (9 figures, 8
    below $10^{-9}$) and cosines are clipped to $[-1, 1]$. The last point, at
@@ -337,8 +337,7 @@ $$ (eq-thermal-scattering-tables-fg-mass)
   8-point Gauss-Legendre quadrature to $10^{-11}$ of the bin's mass. The row's means of $P_2$ and $P_3$ use
   the same quadrature to $10^{-7}$. At $E' = 0$ the cosines
   are the isotropic midpoints.
-- **Outgoing grid.** No area threshold stops the bisection (THERMR's $5\times10^{-7}$ is
-  0 here); instead, with the scale
+- **Outgoing grid.** With the scale
   $\sigma_\text{pk} = \frac{\sigma_b A}{4E}\operatorname{erf}\sqrt{E/(AkT)}$, the cosine
   tests are skipped where $\sigma(E\to E') < 10^{-12}\sigma_\text{pk}$ and
   $\texttt{tol}\cdot10^{-8}\sigma_\text{pk}$ is added to the cross-section test.
@@ -435,6 +434,12 @@ tables do not depend on their number.
   ENDF-6 states it ($M_n\sigma_{fn}$). THERMR divides by $M_n$. On the benzene
   and SiO₂ of ENDF/B-VIII.1 the two cross-sections differ by at most $5\times10^{-7}$, because
   the short-collision-time law hardly enters below $E_\text{max}$. A free-gas secondary is not in the table, as in THERMR.
+- **Panels of outgoing energy.** THERMR rounds $E'$ to 8 figures and drops a panel when the trapezoid between its
+  end points holds less than $5\times10^{-7}$ b. The first is too coarse for the diffusion peak of a liquid at
+  $E' = E$: for hydrogen in paraffinic oil (ENDF/B-VIII.1, 293.6 K) it adds 1.5 % to the cross-section at 4.85 eV,
+  where kika is within 0.01 % of a direct integration of the kernel. The second misses the mass inside a panel whose
+  density steps at one end, as it does where the short-collision-time law gives way to the table, and at 20 K it is 1.7 % of the cross-section of diamond.
+  kika bisects every panel down to `tol` (NJOY 2016.78, `tol` $= 10^{-3}$, measured 2026-12-23).
 - **No temperature interpolation.** $S(\alpha,\beta)$ is used only at the temperatures it
   is tabulated at, as THERMR requires: interpolating a scattering law in temperature is a
   physics choice that the evaluation does not make, and OpenMC already interpolates
@@ -588,6 +593,11 @@ free-gas integration), the number of cosines and the number of incident energies
 well above THERMR's 118 says the law has features the fixed grid would not resolve. {py:func}`kika.hdf5.thermal_processing.processThermal` adds one
 warning per file saying the inelastic part is kika's and where the elastic part came
 from. These say what produced the tables and signal no problem.
+
+When more than 1 % of a Maxwellian flux at the temperature lies below $\alpha_1 A kT/4$, a warning gives that energy and that
+share ($kT_0$ with `lat=1`). A neutron of less energy that keeps it scatters with $\alpha < \alpha_1$ at every angle, so that its
+cross-section comes from the extrapolation of the table. At 293.6 K that is the case of Ca in CaH₂ (96 %) and of Zr in two
+hydrides of JEFF-4.0 (20 %).
 
 For the free gas, another warning lists each range of energy where {eq}`eq-thermal-scattering-tables-resonance` passes $10^{-2}$,
 with its largest value: there the spectra can be off by that much. Without the elastic at 0 K the warning says that the ranges

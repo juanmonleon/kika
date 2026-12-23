@@ -12,7 +12,8 @@ documented in the manual (``methods/processing/thermal-scattering-tables``).
   (``kika/processing/_thermal_native.c``, derived from NJOY2016: see ``NOTICE``),
   step by step for S(alpha, beta): the quadratic interpolation of ln S, the
   liquid (diffusion) branch, the short-collision-time tail, the adaptive
-  outgoing-energy and cosine grids with their ``sigfig`` roundings. Where THERMR
+  outgoing-energy and cosine grids. The outgoing energies are not rounded, and no panel of them
+  is left whole because its area is small. Where THERMR
   stops with "no legal solution" for a cosine bin, the kernel takes the panel end.
 - **ACER** (``aceth.f90`` ``acesix``, ``iwt = 2``) is the merge of every
   interval whose accumulated area is below 1e-6 into the next, except that both
@@ -43,6 +44,7 @@ of this code.
 """
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
@@ -450,7 +452,19 @@ def inelasticTables(law, temperature: float, *, nmix: int = 1, awr: Optional[flo
                     f"adds {ZERO_BOUND:g} of the cross section, read as that value; {zeros.shortTime} where it could, "
                     f"left to the short-collision-time law. {zeros.cut} of them are positive values with "
                     f"ln S <= {SABFLG:g}, counted as zero")
+    below = _belowTheAlphaGrid(inputs)
+    if report is not None and below[1] > 0.01:
+        report.warn(f"the alpha grid of the evaluation starts at {inputs.alpha[0]:g}: at {temperature:g} K, under {below[0]:.3g} eV "
+                    f"every neutron that keeps its energy scatters below it, and S is extrapolated there. That is "
+                    f"{100 * below[1]:.0f} % of a Maxwellian flux at that temperature")
     return _tables(inputs, temperature, nmix, options, report, None)
+
+
+def _belowTheAlphaGrid(q: _Inputs):
+    """The energy where backscattering at E' = E reaches the first alpha of the table, and the Maxwellian flux under it."""
+    energy = float(q.alpha[0]) * q.az * (KT0 if q.lat == 1 else q.tev) / 4
+    x = energy / q.tev
+    return energy, -math.expm1(-x) - x * math.exp(-x)
 
 
 #: Above this estimate of the error of a free-gas spectrum's cdf, a resonance of the nuclide is not negligible.

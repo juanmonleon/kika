@@ -27,8 +27,8 @@ changes. They are not the version of NJOY2016 available from LANL.
   adds a closed-form free-gas integration that is not NJOY's, it continues where
   THERMR stops with an error, and a zero of S beyond kika's own bound goes to the
   short-collision-time law, where THERMR reads it as exp(-225) in part of the grid.
-  The outgoing energies are not rounded, and the thinning keeps both sides of a
-  step of the density.
+  The outgoing energies are not rounded, no panel of them is left whole because
+  its area is small, and the thinning keeps both sides of a step of the density.
 - kika/processing/thermal.py: THERMR's incident-energy grid, free-gas beta grid
   and cut of ln S at -225, copied; the inputs calcem prepares from MF7 (ln S,
   the bound cross sections, the effective temperatures and the diffusion

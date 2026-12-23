@@ -6,6 +6,8 @@
 
 - A thermal table is read at the tabulated temperature nearest to the one asked for. Above 500 K, in evaluations with
   temperatures 1 K apart (UO2, PuO2 and Zircaloy in JEFF-4.0), it took the lower one: up to 1.4 % in the cross section.
+- Thermal tables resolve a narrow quasi-elastic peak and very small cross sections. That of hydrogen in paraffinic oil was
+  up to 1.5 % too high above 1 eV, and up to 0.7 % of the spectrum of diamond at 20 K was misplaced.
 - Thermal tables with coherent elastic scattering keep every Bragg edge of the evaluation up to the
   top energy of the table. Earlier versions left out the weakest edges, which moved the elastic cross
   section by up to 2.5e-4 and dropped the first edge of SiO2.
@@ -50,6 +52,8 @@
   nuclides are given, not only the names of OpenMC's registry.
 - A free-gas table names in its report the energies where a resonance of the nuclide spoils its spectra, which take a
   constant cross section. `freeGasTables` takes the elastic at 0 K for it (`elastic0K=`).
+- The report of a thermal table says when the alpha grid of the evaluation starts so high that the cross section at
+  thermal energies is an extrapolation (calcium in CaH2 of JEFF-4.0).
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 
 ### Changed

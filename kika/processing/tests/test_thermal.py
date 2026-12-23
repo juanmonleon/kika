@@ -390,6 +390,58 @@ def test_the_law_is_read_at_the_nearest_tabulated_temperature(temperature, S):
     assert np.exp(np.asarray(th.thermalInputs(law, temperature).sab)) == pytest.approx(S)
 
 
+@pytest.mark.parametrize("first, warned", [(0.5, True), (0.005, False)])
+def test_an_alpha_grid_that_starts_out_of_reach_is_reported(first, warned):
+    from types import SimpleNamespace
+
+    q = SimpleNamespace(alpha=[first], az=40.0, lat=0, tev=0.0253)
+    energy, flux = th._belowTheAlphaGrid(q)
+    speed = np.linspace(0.0, energy / q.tev, 20001)
+    assert energy == pytest.approx(first * 40.0 * 0.0253 / 4)
+    assert flux == pytest.approx(np.trapezoid(speed * np.exp(-speed), speed), rel=1e-6)
+    assert (flux > 0.01) == warned
+
+
+def _spectrum(e, law, alpha, beta, sab, tol=1e-3):
+    x, y = np.zeros(50000), np.zeros(50000 * 11)
+    n, sigma = native.calcem(e, *law, 9, tol, len(alpha), len(beta), 50000, alpha, beta, sab, x, y, 2)
+    return x[:n], y[:n * 11].reshape(n, 11)[:, 0], sigma
+
+
+def _density(e, outgoing, law, alpha, beta, sab):
+    mu, w = np.polynomial.legendre.leggauss(40)
+    return np.dot(w, [native.sig(e, outgoing, u, *law, len(alpha), len(beta), alpha, beta, sab, 2) for u in mu])
+
+
+def test_a_step_of_the_density_inside_the_first_panel_is_not_lost():
+    kT, e = 0.0253, 0.0060
+    alpha, beta = np.array([0.5, 1.0, 1.5, 2.0]), np.array([0.0, 0.08, 0.16, 0.24, 0.4, 1.0])
+    sab = (np.array([[-1.0], [-1.1], [-1.3], [-1.6], [-2.2], [-4.0]]) + np.log(alpha / alpha[0])).ravel()
+    law = (kT, kT, 40.0, 20.0, 0.0, 0.0, kT, 0.0, 30.0, 1, 0)   # cliq = 30: |beta| > 0.2 is another rule
+    x, y, _ = _spectrum(e, law, alpha, beta, sab)
+    at = 0.9 * (e - 0.2 * kT)
+    assert np.interp(at, x, y) == pytest.approx(_density(e, at, law, alpha, beta, sab), rel=2e-3)
+
+
+def test_a_diffusion_peak_narrower_than_eight_digits_keeps_its_area():
+    kT, e, bound = 0.0253, 2.0, 20.0
+    alpha, beta = np.geomspace(1e-9, 400.0, 120), np.concatenate([[0.0], np.geomspace(1e-9, 90.0, 150)])
+    width = 1e-6 * alpha
+    sab = (np.log(width / (np.pi * (beta[:, None] ** 2 + width ** 2))) - beta[:, None] / 2).ravel()
+    law = (kT, kT, 1.0, bound, 0.0, 0.0, kT, 0.0, 0.0, 0, 0)
+    assert _spectrum(e, law, alpha, beta, sab)[2] == pytest.approx(bound, rel=2e-3)
+
+
+def test_the_spectrum_does_not_depend_on_the_size_of_the_cross_section():
+    alpha, beta = np.geomspace(0.01, 50.0, 40), np.linspace(0.0, 40.0, 60)
+    sab = (-alpha - beta[:, None] ** 2 / (4 * alpha)).ravel()
+    cumulative = []
+    for bound in (1.0, 1e-5):
+        x, y, sigma = _spectrum(0.03, (0.0253, 0.0253, 12.0, bound, 0.0, 0.0, 0.0253, 0.0, 0.0, 0, 0), alpha, beta, sab)
+        cumulative.append(np.interp(np.linspace(0.0, 0.2, 50), x, np.r_[0.0, np.cumsum(np.diff(x) * (y[1:] + y[:-1]) / 2)] / sigma))
+    assert np.abs(cumulative[0] - cumulative[1]).max() < 1e-4
+
+
 def test_the_integral_over_mu_does_not_step_over_peaks_of_the_alpha_table():
     kT, A, e = 0.0253, 9.0, 0.05
     alpha, beta = np.arange(0.01, 1.8, 0.01), np.array([0.0, 0.3, 0.6])
