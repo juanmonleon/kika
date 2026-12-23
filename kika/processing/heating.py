@@ -4082,7 +4082,7 @@ def _named(mts) -> str:
     return "MT" + ", ".join(f"{a}" if a == b else f"{a}-{b}" for a, b in runs)
 
 
-def _ledgerNotes(ways, reasons, photonless, sigma, grid) -> List[str]:
+def _ledgerNotes(ways, reasons, photonless, lost, sigma, grid) -> List[str]:
     out = []
     momentum = [mt for mt, way in ways.items() if way == "momentum" and np.any(sigma[mt] > 0)]
     if momentum:
@@ -4094,6 +4094,9 @@ def _ledgerNotes(ways, reasons, photonless, sigma, grid) -> List[str]:
             out.append(f"{_named(above)}: that recoil is also used above 20 MeV, where its error was not measured")
     for why, mts in reasons.items():
         out.append(f"{_named(mts)}: {why}; the heat is the energy balance")
+    if lost:
+        out.append(f"{_named(lost)}: a neutron leaves and none of its distributions could be used; "
+                   "all the energy of the reaction is counted as heat, which is too much")
     if photonless:
         out.append(f"{_named(photonless)}: the evaluation gives no photons, and the other products carry less than the "
                    "energy of the reaction; the rest is in MT901, not in MT301")
@@ -4303,6 +4306,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     free: Dict[int, np.ndarray] = {}
     ways: Dict[int, str] = {}
     reasons: Dict[str, List[int]] = {}
+    lost: List[int] = []
     excitable: Dict[int, bool] = {}
     broken: Dict[int, int] = {}
     breakupQs: Dict[int, tuple] = {}
@@ -4397,6 +4401,8 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             ledger = ledgerOf(reaction, evaluation, boost, A=A, zaTarget=zaTarget or 1000 * Z, Q=Q, Qbal=QM,
                               neutrons=neutronMoments, photons=photonMoments, lr=breakups.get(mt, 0))
             defect[mt], ways[mt] = ledger.defect, ledger.way
+            if not neutrons and m.impliedMultiplicity(mt, "n") and np.any(s > 0):
+                lost.append(mt)
             notes += ledger.notes
             lr = breakups.get(mt, 0)
             left = residualMassNumber(mt, lr, zaTarget or 1000 * Z + round(A * 1.00866))
@@ -4592,7 +4598,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     whole = local + (0.0 if fissionLocal is None else fissionLocal)
     notes += (_uncoveredNotes(uncovered, whole, grid) + _productionNotes(suite, temperature)
               + _quotientNotes(quotients, whole, grid) + _darkNotes(dark, whole, grid))
-    notes += _ledgerNotes(ways, reasons, photonless, {mt: np.asarray(sigma[mt]) for mt in ways}, grid)
+    notes += _ledgerNotes(ways, reasons, photonless, lost, {mt: np.asarray(sigma[mt]) for mt in ways}, grid)
     if captured is not None:
         notes += _captureNote(missing, captured[1], np.asarray(sigma[102]),
                               kerma + (0.0 if fissionKerma is None else fissionKerma), grid, 3 in lumps)

@@ -245,6 +245,15 @@ def test_elastic_ignores_the_isomer_energy_stated_as_its_q(monkeypatch):
     np.testing.assert_array_equal(stated.damage, zero.damage)
 
 
+def test_an_elastic_whose_neutron_could_not_be_tabulated_says_so():
+    from types import SimpleNamespace as NS
+    E = np.array([1e3, 2e6])
+    result = H.heatingOf(NS(reactions=[NS(ENDF_MT=2, outputChannel=NS(Q=NS(value=0.0), products=[]))]),
+                         E, {2: np.ones(2)}, awr=176.4, Z=72)
+    np.testing.assert_array_equal(result.kerma, E)
+    assert any(note.startswith("MT2: a neutron leaves") for note in result.notes)
+
+
 def test_capture_cascade_does_not_take_two_body_recoil_branch():
     from types import SimpleNamespace as NS
     photon = NS(pid="photon", distribution=NS(forms={"eval": m.Uncorrelated()}))
