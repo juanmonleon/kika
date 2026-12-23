@@ -226,6 +226,38 @@ def test_above_the_tapes_temperature_each_table_is_broadened_on_its_own(stated, 
     assert min(seen.values()) > 20
 
 
+def test_a_processed_yield_is_broadened_with_its_cross_section(tmp_path):
+    from kika.endf.model_adapter import decodeReactionSuite
+    from kika.endf.read_endf import read_endf
+    from kika.processing.productions import production_yield
+
+    lines = ACTIVATION.read_bytes().split(b"\n")
+    lines[1] = lines[1][:22] + b"%11d" % 0 + lines[1][33:]
+    tape = tmp_path / "co59.endf"
+    tape.write_bytes(b"\n".join(lines))
+    run = process_endf(tape, ProcessingPlan(temperatures=(600.0,), heating=False, urr=False, workers=1))
+    table = read_ace(str(run.write_dosimetry_ace(tmp_path)[0]))
+    suite, compared = decodeReactionSuite(read_endf(str(tape)))[0], 0
+    for production in suite.productions:
+        own = production_yield(suite, production)
+        if own is None or np.ptp(own[1]) == 0.0:
+            continue
+        mt = production.ENDF_MT
+        e, sigma = run.cross_sections(0.0)[mt]
+        cold = lambda x: np.interp(x, e, sigma, left=0.0, right=0.0) * algebra.evaluate(*own, x)  # noqa: E731
+        r = table.reaction(production_mt(mt, _lfs(suite, production), zaFromPid(production.outputChannel.products[0].pid)))
+        q = np.sqrt(r.energies[1:] * r.energies[:-1])[:: max(1, len(r.energies) // 40)]
+        steps = own[0][1:][np.diff(own[0]) <= 0]
+        q = np.r_[q[(q > 1.001 * r.energies[0]) & (q < 0.9 * r.energies[-1])],
+                  np.outer(steps, 1.0 + np.array([-1e-5, -4e-6, 4e-6, 1e-5])).ravel()]
+        want = np.array([_freeGas(x, cold, np.union1d(e, own[0]), suite.provenance.awr, 600.0) for x in q])
+        np.testing.assert_allclose(np.interp(q, r.energies, r.cross_section), want, rtol=1e-3, atol=1e-11)
+        after = np.interp(q, *run.cross_sections(600.0)[mt]) * algebra.evaluate(*own, q)
+        assert np.max(np.abs(after - want) / want) > 0.1
+        compared += len(q)
+    assert compared > 20
+
+
 def test_a_natural_element_says_what_its_mean_mass_is_worth(stated, tmp_path):
     lines = stated.read_bytes().split(b"\n")
     natural = tmp_path / "cd.endf"

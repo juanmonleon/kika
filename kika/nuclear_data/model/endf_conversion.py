@@ -38,8 +38,8 @@ OMIT_FLAG = "omit"
 QI_FLAGGED_MTS = frozenset({91, 103, 104, 105, 106, 107, 649, 699, 749, 799, 849, 891})
 
 
-#: ENDF-102's LR flags, by the light particles the residual breaks up into
-#: (``endf_endl.endfLRtoC_ProductLists``). 39 and 40 are not allowed in ENDF-6.
+#: The light particles each LR flag of MF3 says the residual breaks up into (ENDF-6 Appendix B.2);
+#: 31, 39 and 40 name none.
 LR_PRODUCTS = {
     22: {"He4": 1}, 23: {"He4": 3}, 24: {"n": 1, "He4": 1},
     25: {"n": 2, "He4": 1}, 28: {"H1": 1}, 29: {"He4": 2},
