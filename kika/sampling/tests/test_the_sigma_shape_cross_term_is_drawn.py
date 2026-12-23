@@ -32,7 +32,7 @@ from kika.sampling.model_perturbation import (_drawEverything, _touchedFiles,
                                               perturbFromModel)
 from test_the_magnitude_order_of_mf34 import FE56
 
-perturbFromModel = partial(perturbFromModel, resonanceRegion="evaluated", corrections="stated")
+perturbFromModel = partial(perturbFromModel, resonanceRegion="evaluated")
 
 ZA, MT = l0_fixture.ZA, l0_fixture.MT
 SIGMA = ComponentKey(ZA, 33, MT, 0)

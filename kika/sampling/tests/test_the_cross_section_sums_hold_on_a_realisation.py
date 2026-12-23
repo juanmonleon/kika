@@ -708,7 +708,7 @@ def test_jendl5_fe56_elastic_is_the_remainder_it_is_stated_as(fe56_jendl_tape, t
     """
     run = perturbFromModel(str(fe56_jendl_tape), {33: None}, 1, seed=11,
                            outputDir=tmp_path, formats=("endf-delta",),
-                           resonanceRegion="reconstructed", corrections="stated")
+                           resonanceRegion="reconstructed")
     base = json.loads((tmp_path / "run_metadata.json").read_text(
         encoding="utf-8"))["resonanceRegion"]["base"]
     sample = run.samples[0]

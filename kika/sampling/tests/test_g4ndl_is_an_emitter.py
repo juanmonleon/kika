@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 import shutil
-from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -34,8 +33,6 @@ from kika.sampling.mf4_positivity import legendre_minimum
 from kika.sampling.model_perturbation import (G4NDLOptions, _g4ndlScope, _sumStatements,
                                               _zeroVarianceNotes, perturbFromModel)
 from kika.sampling.run_log import RunLog
-
-perturbFromModel = partial(perturbFromModel, corrections="stated")
 
 ROOT = Path(__file__).resolve().parents[2]
 TAPE = ROOT / "endf" / "tests" / "data" / "micro_fe56_xs_and_angular.endf"

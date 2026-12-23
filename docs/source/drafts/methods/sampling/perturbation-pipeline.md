@@ -106,28 +106,17 @@ concave, so two bins stated fully correlated with different standard deviations 
 of {eq}`eq-perturbation-pipeline-logcov` with a correlation above 1. No log-normal pair
 reproduces such a pair exactly, the file is not at fault, and the finding is a note left
 to the definiteness repair below, whose projection brings every $|\rho|$ back to at most 1
-and only raises variances.
-A block with a finding is diagnosed (`kika.sampling.diagnosis`), which gives each defect a
-cause, its evidence and a correction. **A defect of the file that changes the draw stops the
-run** until the caller chooses. These always stop it: a non-finite entry, a negative variance,
-$|\rho| > 1 + 10^{-4}$, a relative covariance of $-1$ or below in log space, a cross-block
-stated as a triangle, and a covariance with no variance to go with it. Any other cause stops it
-when its correction empties a row, changes a variance by more than 1 % or changes a correlation
-by more than 0.01. The rounding of the file never stops it, and neither does the logarithm of
-a covariance that was sound: that block is projected with `clip_rescale`, and the run warns with
-what the projection changed.
-
-The choice is `corrections`: the correction proposed, the alternative where the cause has one, or
-the covariance as stated. The run then applies the corrections of the entries, looks at the block
-again, and projects what is left onto the positive semi-definite cone if it still has negative
-eigenvalues. That projection is `clip_rescale`, which keeps the variances, for a correction, and
-`clip` for rounding, for a block drawn as stated or one that carries a sum rule, because a congruence destroys
-$\Sigma\mathbf{1} = 0$. The plan is written to the run directory with a fingerprint of each block
-(its space, its bins, its trace and its norm), and a plan handed back is refused if the block
-is not the one it was made for. `conditioningPlan=False` draws every block exactly as stated. In
-log space a relative covariance of $-1$ or below is drawn only through `bounded_log`, since
-$\ln(1+\Sigma)$ does not exist there and no pair of positive factors of mean 1 has such a
-covariance.
+and only raises variances. A correlation above 1 that the file states still blocks the
+draw. The recommended
+**conditioning plan repairs definiteness and nothing else**: a block with a negative
+eigenvalue is projected onto the positive semi-definite cone by clipping the eigenvalues
+when $|\lambda_\text{min}|/\lambda_\text{max} < 10^{-2}$, and by Higham's nearest-PSD
+projection (keeping the diagonal) above; a block that carries a sum rule is always
+clipped, because a congruence destroys $\Sigma\mathbf{1} = 0$. The plan is written to the
+run directory. A caller may hand in an edited plan, or `conditioningPlan=False` to draw
+every block exactly as stated. In log space a relative covariance of $-1$ or below is
+refused in all three cases, since $\ln(1+\Sigma)$ does not exist there and no pair of
+positive factors of mean 1 has such a covariance.
 
 **5. Draw.** Each block $M$ ($n \times n$: $\Sigma^{\ln}$ of
 {eq}`eq-perturbation-pipeline-logcov` in log space, $\Sigma$ otherwise) is decomposed by
@@ -403,8 +392,7 @@ The tests below passed on 2026-10-11 unless marked.
   `realised_covariance_error` or a negative `min_over_max_eigenvalue`** means the matrix
   was not drawn as stated; read `conditioning`.
 - `conditioningPlan`, `conditioning`, `conditioningMode`, `report`: the plan, the steps it
-  ran, how it came to be (`auto`, `chosen`, `explicit`, `none`), and the pre-flight findings.
-- `diagnosis`: the defects of the blocks, with their evidence and corrections.
+  ran, how it came to be (`auto`, `explicit`, `none`), and the pre-flight findings.
 - `sectionFindings`, `attribution`: the structural checks of the covariance sections as
   written, and each pre-flight finding traced to the sections that explain it.
 - `notes`: things true of every sample that no file states (a stale sum, a dropped
@@ -414,8 +402,7 @@ The tests below passed on 2026-10-11 unless marked.
 - `log` and `files`: the run log and the run-level files.
 
 In the run directory: `factors.parquet` (every realisation's factors, one table per run,
-with its index in the file's metadata; `readFactorsIndex` reads it), `conditioning_plan.json`,
-`covariance_diagnosis.json` when there was something to diagnose, `run.log` and `run.log.jsonl`,
+with its index in the file's metadata; `readFactorsIndex` reads it), `conditioning_plan.json`, `run.log` and `run.log.jsonl`,
 `run_metadata.json`, and one directory per sample with its files.
 
 ## Implementation

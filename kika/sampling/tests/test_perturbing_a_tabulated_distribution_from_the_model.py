@@ -20,7 +20,6 @@ So the covariance is taken from another library, and of two kinds:
 """
 from __future__ import annotations
 
-from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -31,8 +30,6 @@ from kika._legendre_frames import twoBodyGamma
 from kika.endf import read_endf
 from kika.nuclear_data.model.angular_tables import legendreMoments
 from kika.sampling.model_perturbation import perturbFromModel
-
-perturbFromModel = partial(perturbFromModel, corrections="stated")
 
 TAPE = (Path(__file__).resolve().parents[2] / "endf" / "tests" / "data"
         / "micro_u238_ltt2_mf34.endf")

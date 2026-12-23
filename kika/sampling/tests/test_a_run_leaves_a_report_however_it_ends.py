@@ -30,8 +30,7 @@ def _events(directory):
 
 
 def test_a_finished_run_reports_its_samples(tmp_path):
-    run = perturbFromModel(TAPE, REQUEST, 2, seed=5, outputDir=tmp_path,
-                           corrections="stated")
+    run = perturbFromModel(TAPE, REQUEST, 2, seed=5, outputDir=tmp_path)
     report = PerturbationReport.read(tmp_path)
     data = report.to_dict()
     assert report.status in ("pass", "warn")
@@ -77,7 +76,7 @@ def test_a_stopped_run_is_cancelled_not_failed(tmp_path):
             return recorded
 
     with pytest.raises(RunCancelled):
-        perturbFromModel(TAPE, REQUEST, 3, seed=5, outputDir=tmp_path, corrections="stated",
+        perturbFromModel(TAPE, REQUEST, 3, seed=5, outputDir=tmp_path,
                          runLog=StopAtFirstSample())
     kinds = [e["kind"] for e in _events(tmp_path)]
     assert "cancelled" in kinds and "error" not in kinds

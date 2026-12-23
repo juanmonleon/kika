@@ -113,7 +113,7 @@ def test_the_sampler_shows_layer1_and_names_the_cause_when_it_refuses(tmp_path, 
     monkeypatch.setattr(mp, "_readSource",
                         lambda source, log, covarianceSource=None, pendfSource=None:
                         (None, suite, endf, None, "endf", (covReport, None)))
-    with pytest.raises(ValueError, match="triangle_in_cross_block"):
+    with pytest.raises(ValueError, match="Traced to the file:.*ls1_in_cross_block"):
         mp.perturbFromModel("tape.endf", {34: None}, 1, dryRun=True)
 
 

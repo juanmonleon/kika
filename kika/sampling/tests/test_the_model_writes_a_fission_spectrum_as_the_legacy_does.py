@@ -27,7 +27,6 @@ accident:
 """
 from __future__ import annotations
 
-from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -39,8 +38,6 @@ from kika.sampling.mf35_sampling import (band_grids, build_pfns_covariance,
                                          generate_pfns_samples)
 from kika.sampling.model_perturbation import perturbFromModel
 from kika.sampling.pfns_perturbation import perturb_pfns_files
-
-perturbFromModel = partial(perturbFromModel, corrections="stated")
 
 DATA = Path(__file__).resolve().parents[2] / "endf" / "tests" / "data"
 CF252_MICRO = DATA / "micro_cf252_pfns.endf"

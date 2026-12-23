@@ -168,7 +168,7 @@ def test_a_plan_round_trips_through_json_with_its_order_intact():
 
 def test_a_plan_from_a_future_version_is_refused_not_guessed_at():
     with pytest.raises(ValueError, match="version"):
-        ConditioningPlan.from_dict({"version": 3, "steps": []})
+        ConditioningPlan.from_dict({"version": 2, "steps": []})
 
 
 def test_numpy_parameters_are_written_as_json_types():

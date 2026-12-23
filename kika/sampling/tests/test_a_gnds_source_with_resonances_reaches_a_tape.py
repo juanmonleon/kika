@@ -8,7 +8,6 @@ cannot state refuses, with its reason; a declared approximation (LAD) does not.
 """
 from __future__ import annotations
 
-from functools import partial
 from pathlib import Path
 
 import pytest
@@ -16,8 +15,6 @@ import pytest
 import kika
 from kika.endf import read_endf
 from kika.sampling.model_perturbation import _resonanceRefusal, perturbFromModel
-
-perturbFromModel = partial(perturbFromModel, corrections="stated")
 
 DATA = Path(__file__).resolve().parents[2] / "endf" / "tests" / "data"
 BY_FILE = {33: None, 34: {"mt": [2], "index": [1, 2, 3]}}

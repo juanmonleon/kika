@@ -45,7 +45,7 @@ def _tape(tmp_path: Path, newline: bytes) -> Path:
 def _run(tape: Path, out: Path):
     mp._TAPES.clear()
     return perturbFromModel(str(tape), REQUEST, 2, seed=20260906, outputDir=out,
-                            formats=("endf-delta",), corrections="stated")
+                            formats=("endf-delta",))
 
 
 @pytest.mark.parametrize("newline", [b"\r\n", b"\n"], ids=["crlf", "lf"])

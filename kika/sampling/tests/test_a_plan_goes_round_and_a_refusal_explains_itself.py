@@ -1,7 +1,7 @@
 """The plan a run writes can be handed back, and a refused pre-flight says why.
 
 A relative covariance of -1 or below has no logarithm, so a log-normal draw
-cannot take it as stated. The micro-tape states none, so one entry
+cannot take it and no repair applies. The micro-tape states none, so one entry
 of its MF33 block is set to -2 on the way out of the assembly.
 """
 from __future__ import annotations
@@ -16,7 +16,6 @@ import pytest
 
 from kika.cov.conditioning import ConditioningPlan
 from kika.sampling import model_perturbation
-from kika.sampling.errors import BrokenCovarianceError
 from kika.sampling.model_perturbation import perturbFromModel
 from kika.sampling.run_report import PerturbationReport
 
@@ -64,19 +63,19 @@ def test_a_refusal_names_the_entry_and_leaves_the_plan(below_minus_one, tmp_path
     assert "conditioning_plan.json" in message
 
     plan = ConditioningPlan.read(tmp_path / "conditioning_plan.json")
-    assert "bounded_log" in [step.remedy for step in plan.steps]
+    assert plan.steps and plan.notes, "one step per block and the refusal in the notes"
 
     data = PerturbationReport.read(tmp_path).to_dict()
     failure = data["failure"]
     assert failure["stage"] == "inspected"
-    assert any("-2 in MF33" in b["message"] for b in failure["blocking"])
+    assert "relative covariance -2" in failure["blocking"][0]["message"]
     assert not any("non-finite" in b["message"] for b in failure["blocking"]
                    if b["subject"] == failure["blocking"][0]["subject"])
     fixes = {f["title"]: f["text"] for f in failure["fixes"]}
     assert f"MT{mt}" in fixes["Leave those reactions out"]
     assert not any("linear" in text for text in fixes.values())
     assert "conditioning_plan.json" in failure["lead"]
-    assert "the corrections proposed" in {f["name"]: f["what"] for f in data["files"]}[
+    assert "refusal in its notes" in {f["name"]: f["what"] for f in data["files"]}[
         "conditioning_plan.json"]
 
 
@@ -101,16 +100,14 @@ def test_no_plan_lets_such_an_entry_be_drawn_as_zero(below_minus_one, tmp_path, 
     assert not list(out.rglob("*.endf"))
 
 
-def test_without_a_folder_the_refusal_carries_the_plan(below_minus_one):
-    with pytest.raises(BrokenCovarianceError, match="corrections=") as refused:
+def test_without_a_folder_the_refusal_points_to_the_inspection(below_minus_one):
+    with pytest.raises(ValueError, match="recommended_plan"):
         perturbFromModel(TAPE, REQUEST, 1, seed=SEED)
-    assert refused.value.plan.steps and refused.value.diagnosis.diagnoses
 
 
 @pytest.mark.parametrize("handBack", ["path", "str", "dict"])
 def test_the_written_plan_goes_back_in_as_a_path_or_a_dict(tmp_path, handBack):
-    first = perturbFromModel(TAPE, REQUEST, 1, seed=SEED, outputDir=tmp_path / "first",
-                             corrections="stated")
+    first = perturbFromModel(TAPE, REQUEST, 1, seed=SEED, outputDir=tmp_path / "first")
     written = tmp_path / "first" / "conditioning_plan.json"
     plan = {"path": written, "str": str(written),
             "dict": ConditioningPlan.read(written).to_dict()}[handBack]
