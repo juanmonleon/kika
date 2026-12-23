@@ -665,6 +665,11 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
   threshold and it makes no difference; without a threshold (oxygen, say) the small damage there
   is that of a target at rest.
 - **The damage of fission** follows no fragments, which carry nearly all the energy.
+- **MT 301 is as good as the spectra of the charged particles.** Many evaluations made with a nuclear
+  model code give the products of an exothermic (n,p) or (n,α) a flat spectrum below a few keV that does not
+  add up to $Q$. The sum of the products is then far too low: in Ar-37 of ENDF/B-VIII.1 and Na-22 of
+  JEFF-4.0 they carry 7 % of $E+Q$ at thermal energies, where JENDL-5 gives the charged particles all of
+  it (Ar-37) and 71 % (Na-22). MT 901 is complete, and the report says how much MT 301 may lack.
 - **The single recoil without photons** is an upper bound, both for the heat and for the damage
   of a capture.
 - **The displacement cross-sections are not covered by the tolerance** {eq}`eq-heating-tolerance`:
