@@ -217,7 +217,8 @@ def test_two_body_capture_includes_compound_recoil_and_photon_kick(monkeypatch, 
     result = H.heatingOf(NS(reactions=[rx]), grid, {102: np.ones(len(grid))}, awr=A, Z=1, evaluation=evaluation)
     inLab = _capturePhoton(grid, A, 2224648.)
     np.testing.assert_allclose(result.kerma, grid + 2224648. - inLab(0.), rtol=2e-7)
-    assert np.allclose(result.kermaLocal-result.kerma, binding+A/(A+1)*grid)
+    np.testing.assert_allclose(result.kermaLocal, grid + 2224648., rtol=1e-12)
+    np.testing.assert_allclose(result.kermaLocal - result.kerma - result.defect[102], binding+A/(A+1)*grid, rtol=1e-9)
     mu = -1 + (np.arange(20000) + .5) * 1e-4
     recoils = grid + 2224648. - inLab(mu[:, None])
     np.testing.assert_allclose(result.damage, [np.mean(H.lindhard(T, 1, A + 1, 1, A, 0.0)) for T in recoils.T], rtol=1e-4)
@@ -745,14 +746,16 @@ def test_the_production_of_mf13_hardly_needs_the_doppler_broadening(name, bound,
 def test_what_the_photons_of_a_sum_do_not_cover_is_uncovered_once():
     one = np.ones(4)
     sigma = {51: 2. * one, 91: one, 107: one, 18: one, 4: 3. * one, 3: 5. * one}
-    left = {51: 3. * one, 91: 4. * one, 107: -1. * one, 18: 7. * one}  # 10 eV-barn under MT4, 6 more under MT3
+    left = {51: 3. * one, 91: 4. * one, 107: -1. * one, 18: 7. * one}  # 10 eV-barn under MT4, 7 more under MT3
     lumps = {4: np.array([0., 1., 5., 1.]), 3: np.array([1., 0., 1., 4.])}
     photons = {**{mt: 0. * one for mt in left}, **lumps}
     got = H._uncovered(lumps, H._lumpMembers(lumps, {}), sigma, left, photons)
     np.testing.assert_allclose(got[4], [0., 7., 0., 0.])  # its photons carry 3 and 15
-    np.testing.assert_allclose(got[3], [16. - 5., 0., 6. - 5., 0.])
+    np.testing.assert_allclose(got[3], [17. - 5., 0., 7. - 5., 0.])
+    few = H._uncovered(lumps, H._lumpMembers(lumps, {}), sigma, left, {**photons, 91: 1e-3 * one})
+    np.testing.assert_allclose(few[4], got[4])  # a few photons of its own do not take a reaction out of the sum
     alone = H._uncovered({3: lumps[3]}, H._lumpMembers({3: lumps[3]}, {}), sigma, left, {**photons, 18: one})
-    np.testing.assert_allclose(alone[3], [9. - 5., 0., 9. - 5., 0.])  # fission has photons of its own
+    np.testing.assert_allclose(alone[3], [10. - 5., 0., 10. - 5., 0.])  # fission has photons of its own
 
 
 @pytest.mark.parametrize("cover", (0.0, 0.4, 1.0, 1.3))

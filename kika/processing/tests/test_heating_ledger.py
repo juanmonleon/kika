@@ -193,6 +193,33 @@ def test_an_excitation_without_photons_is_in_mt901_alone():
     np.testing.assert_allclose(summed.defect[51] + summed.defect[4], 0., atol=1e-3)
 
 
+@pytest.mark.parametrize("cover", (0., 1e-9, .4, 4.))
+def test_what_the_products_leave_out_is_in_mt901_however_few_photons_are_given(cover):
+    A, level, Q = 36.649, 1.5e6, 4.6e6
+    E = np.array([1e3, 1e6])
+    constant = lambda value: m.Multiplicity(form=m.Constant1d(constant=value, domainMin_=0., domainMax_=2e7))
+    line = m.Uncorrelated(energy=m.DiscretePhotonEnergy(primaryFlag=0, energy=level, atomicWeightRatio=A),
+                          productFrame=m.Frame.lab)
+    flat = m.XYs2d(function1ds=[m.XYs1d(xs=[0., 6e5], ys=[1 / 6e5, 1 / 6e5], outerDomainValue=e) for e in (1e-5, 2e7)])
+    alpha = NS(pid="He4", multiplicity=constant(1.), distribution=NS(forms={
+        "eval": m.Uncorrelated(angular=m.Isotropic2d(), energy=flat, productFrame=m.Frame.lab)}))
+    recoil = NS(pid="S34", multiplicity=constant(1.), distribution=alpha.distribution)
+    photon = NS(pid="photon", multiplicity=constant(cover), distribution=NS(forms={"MonteCarlo": line}))
+    rx = NS(ENDF_MT=107, label="107", outputChannel=NS(Q=NS(value=Q), products=[alpha, recoil, photon]),
+            provenance=m.EndfProvenance(mat=1828, awr=A, za=18037, qm=Q, lr=0))
+    evaluation = NS(reactions=(rx,), findReactionByENDF_MT=lambda mt: rx, PoPs=m.PoPs())
+    result = H.heatingOf(NS(reactions=[rx]), E, {107: 5. * np.ones(2)}, awr=A, Z=18, qm={107: Q}, zaTarget=18037,
+                         evaluation=evaluation)
+    assert result.ways[107] == "stated"
+    np.testing.assert_allclose(result.kerma, 5. * 6e5, rtol=1e-6)  # two boxes of 3e5 eV
+    stated = 6e5 + cover * level
+    np.testing.assert_allclose(result.kermaLocal / 5., np.maximum(E + Q, stated), rtol=1e-6)
+    np.testing.assert_allclose(result.defect[107], E + Q - stated, atol=1.)
+    said = [note for note in result.notes if "less energy than the reactions have" in note]
+    assert len(said) == (cover < 4.) and all("MT107" in note and "not in MT301" in note for note in said)
+    assert any("more energy than the reactions have" in note for note in result.notes) == (cover == 4.)
+
+
 @pytest.mark.parametrize("photons", (False, True))
 def test_a_level_that_breaks_up_leaves_its_energy_in_the_fragments(photons):
     """LR=28 with no photons, and with those that MF13 states on an MT28 without a cross section."""

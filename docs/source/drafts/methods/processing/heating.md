@@ -63,8 +63,8 @@ counted again through a sum such as MT 4); in the first two they leave out fissi
 own term. $\sigma_f$ is the fission cross-section, and
 $E_{FR}$, $E_{GP}$ the kinetic energy of the fission fragments and the prompt photon energy per
 fission. The sum over $s$ is over the summed reactions with photons of their own (MT 3, 4,
-103-107, ...), $U_s$ (eV·b) is the energy those photons do not cover, and $u_r$ the photon energy of
-a reaction that no photon of the evaluation accounts for; both are defined below. $T_d$ is the
+103-107, ...), $U_s$ (eV·b) is the energy those photons do not cover, and $u_r$ the energy of
+a reaction that no product of the evaluation carries; both are defined below. $T_d$ is the
 damage energy of a recoil and $\langle\cdot\rangle_r$ the mean over what reaction $r$ emits.
 
 **MT 301 is for a calculation that transports the photons.** MT 901 is for one that does not:
@@ -83,8 +83,9 @@ the photon energy. MT 443 is HEATR's kinematic check of the heat; it is a diagno
 bound.
 
 The energy defect is delivered per reaction and per energy, and is not in MT 301. MT 901 is
-MT 301 plus the photon energy, plus only those pieces of the defect that must be photon energy
-the evaluation does not state ($u_r$ and $U_s$).
+MT 301 plus the photon energy, plus the part of the defect that is positive ($u_r$ and $U_s$): with
+the energy the evaluation gives the neutrons, it adds up to at least $E+Q$ in every reaction but
+MT 5, which states no $Q$.
 
 ## Method
 
@@ -311,7 +312,7 @@ Which photons are in the sum depends on what the evaluation gives at that energy
 
 In the last two cases the rest of the energy, $E+Q-H_{102}$, is photon energy. The photons of
 MT 3 take what they cover of it (next section). What nobody covers is in MT 901 and in
-$\Delta_{102}$, never in MT 301.
+$\Delta_{102}$, never in MT 301. So is the positive $\Delta_{102}$ of a capture with photons of its own.
 
 ### Photons stated on a sum of reactions
 
@@ -344,25 +345,29 @@ $$ (eq-heating-share)
    $\Delta_r$ of step 2,
 
 $$
-U_s=\max\Bigl(\sum_r\sigma_r\Delta_r-\sigma_sG_s+\sum_{s'\subset s}U_{s'},\,0\Bigr) .
+U_s=\max\Bigl(\sum_r\sigma_r\max(\Delta_r,0)-\sigma_sG_s+\sum_{s'\subset s}U_{s'},\,0\Bigr) .
 $$ (eq-heating-uncovered)
 
+   Here $r$ is every member not served by a smaller sum, also those with photons of their own: what
+   their products leave out is asked of the sum first. The exception is a fission with its own
+   photons, whose energy release MF 1/MT 458 states.
+
 The shortfall of a smaller sum $s'$ is first asked of the larger one that contains it, and only
-the last one remains. This is the **uncovered energy**. It must have left as photons, since the
-heat of those reactions is already known, and no file states them. So it is in MT 901, which
-keeps all the photon energy, and not in MT 301. A photon transport calculation loses it, and
-the report says how much and where.
+the last one remains. This is the **uncovered energy**. It is in MT 901 and not in MT 301. A
+photon transport calculation loses it, and the report says how much and where.
 
 A photon section whose MT has no cross-section of its own is treated as a sum, over the levels
 whose LR is that MT, and is served before the others.
 
-Where no photon is stated for a reaction anywhere, neither on itself nor on a sum it belongs to,
-the residual is left excited with nothing to carry the energy away. Then $u_r=\Delta_r$ in MT 901.
+### Energy that no product carries
+
+Where no sum with photons covers a reaction, $u_r=\max(\Delta_r,0)$, whether or not the evaluation
+gives it photons of its own.
 For a capture without photons of its own, $u_{102}=(1-\kappa_s)(E+Q-H_{102})$, with $\kappa_s=0$ if
 no sum has photons either; this part joins $\Delta_{102}$ at the end and is not in $U_s$.
-Where the reaction has photons
-of its own, $u_r=0$: a defect that remains is an inconsistency of the evaluation, and it is in
-neither MT 301 nor MT 901.
+A negative defect (products with more energy than the reaction has) is corrected nowhere: the
+products are in both outputs as stated. The report names both cases above 1 % of MT 901, with the
+reaction, the energies and, for a positive defect, how much MT 301 may lack.
 
 ### Fission
 
@@ -598,10 +603,13 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
   and the capture closes by balance; kika takes their spectrum for the recoil. The spectrum of
   MT 3 mixes the photons of all its reactions; at low energies, where capture is all there is of
   it, that is no approximation.
-- **Excitation without photons is photon energy.** A level that the evaluation leaves excited
-  will emit, so its energy is in MT 901 and in the defect, not in MT 301. In a residual of mass
-  number 5 or less there is no bound excited state, and the energy left over is not announced as
-  missing photons.
+- **Energy that no stated product carries is in MT 901 alone.** In a level that the evaluation
+  leaves excited it is photon energy. Elsewhere the file does not say whose it is: a photon, or a
+  product whose spectrum is too soft. MT 901 is the energy that stays when the photons do, so it
+  needs no answer, and one small photon in the file does not change it. MT 301 would, so it keeps
+  to what is stated, and the report says by how much it may be low. HEATR puts all of it in both. In
+  a residual of mass number 5 or less there is no bound excited state, and the energy left over is
+  not announced as missing photons.
 - **Fission deposits $E_{FR}$ in MT 301.** It is the definition of the format manual (ENDF-6
   §1.5), and the prompt photons are transported like any others. HEATR starts from
   $E_{FR}+E_{GP}$ and subtracts the photons of MF 12 and 13, which gives $E_{FR}$ when the photon
