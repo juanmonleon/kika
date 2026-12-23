@@ -329,16 +329,20 @@ def _mat(text) -> Optional[int]:
 # From kika's processed thermal suite (kika.hdf5.thermal_processing.processThermal)
 # ----------------------------------------------------------------------
 
-def incoherent_elastic_table(energies, bound_xs: float, debye_waller: float, *, bins: int = 16,
-                             nmix: int = 1):
+#: Equiprobable cosines of the incoherent elastic: whatever E and W', their P1, P2 and P3 are within 3e-3 of the law's.
+ELASTIC_COSINES = 64
+
+
+def incoherent_elastic_table(energies, bound_xs: float, debye_waller: float, *, nmix: int = 1):
     """THERMR's incoherent elastic (``iel``) as ACER writes it: σ(E)/nmix and the
-    mean cosine of each of ``bins`` equiprobable bins, on ``energies`` (eV).
+    mean cosine of each of ``ELASTIC_COSINES`` equiprobable bins, on ``energies`` (eV).
     Translated from NJOY2016 (``thermr.f90``; see ``NOTICE``).
 
     σ = σ_b/2 (1 − e^(−2c))/c and p(μ) ∝ e^(−c(1−μ)), with c = 2EW'.
     """
     from .processed import IncoherentElasticTable
 
+    bins = ELASTIC_COSINES
     e = np.asarray(energies, dtype=float)
     c2 = 2.0 * e * debye_waller
     x1 = np.exp(-2.0 * c2)
@@ -354,15 +358,37 @@ def incoherent_elastic_table(energies, bound_xs: float, debye_waller: float, *, 
     return IncoherentElasticTable(energies=e, xs=xs, cosine_energies=e, cosines=cos)
 
 
-def processed_temperature(suite, temperature: float, *, nmix: int = 1, bins: int = 16) -> ProcessedTemperature:
+def _incoherent_elastic_energies(bottom: float, top: float, debye_waller: float):
+    """Energies (eV) between which σ read lin-lin and each cosine read lin-lin, as MCNP and OpenMC do, hold the law.
+
+    σ within 1e-3; P1 to P3 within 1.6e-3 of the cosines at the energy itself, which are within 2.4e-3 of the law's.
+    """
+    from ..algebra import refine
+
+    def law(energies, owner=None):
+        table = incoherent_elastic_table(energies, 1.0, debye_waller)
+        return np.column_stack([table.xs, table.cosines])
+
+    def moments(u):
+        return np.stack([u.mean(-1), (1.5 * u * u - 0.5).mean(-1), ((2.5 * u * u - 1.5) * u).mean(-1)])
+
+    def exceeds(actual, chord):
+        cross_section = np.abs(chord[..., 0] / actual[..., 0] - 1) / 1e-3
+        angle = np.abs(moments(chord[..., 1:]) - moments(actual[..., 1:])).max(axis=0) / 1.6e-3
+        return np.broadcast_to(np.maximum(cross_section, angle)[..., None], actual.shape)
+
+    ends = np.array([bottom, top], dtype=float)
+    return refine(ends, law(ends), law, exceeds).x
+
+
+def processed_temperature(suite, temperature: float, *, nmix: int = 1) -> ProcessedTemperature:
     """One temperature of a processed thermal suite as ACE holds it.
 
     The inelastic σ and continuous outgoing tables are the suite's (THERMR +
     ACER ``iwt = 2`` by kika); the leading E' = 0 line OpenMC's form carries
     when the first CDF is not 0 is not ACE's and is dropped. The coherent
     elastic is the suite's ACER Bragg edges; the incoherent elastic, which the
-    suite states as σ_b and W', is THERMR's ``iel`` on the inelastic incident
-    grid with ``bins`` equiprobable cosines.
+    suite states as σ_b and W', is THERMR's ``iel`` on energies of its own.
     """
     from kika.nuclear_data import model as m
 
@@ -409,28 +435,42 @@ def processed_temperature(suite, temperature: float, *, nmix: int = 1, bins: int
                 block.coherent = BraggTable(edges=np.asarray(part.braggEdges, dtype=float),
                                             s=np.asarray(part.structureFactors, dtype=float))
             elif isinstance(part, m.IncoherentElasticXS):
+                energies = _incoherent_elastic_energies(*block.inelastic_energies[[0, -1]], float(part.debyeWaller))
                 block.incoherent = incoherent_elastic_table(
-                    block.inelastic_energies, float(part.boundCrossSection), float(part.debyeWaller),
-                    bins=bins, nmix=nmix)
+                    energies, float(part.boundCrossSection), float(part.debyeWaller), nmix=nmix)
             else:
                 raise ValueError(f"an elastic {type(part).__name__} has no ACE form")
     return block
 
 
+def ace_thermal_name(target: str) -> str:
+    """The ACE name of a thermal table: the registry's, or the first six letters and digits of *target*."""
+    import re
+
+    from kika.hdf5.thermal_names import THERMAL_DATA
+
+    if target in THERMAL_DATA:
+        return THERMAL_DATA[target].name
+    name = re.sub(r"[^a-z0-9]", "", re.sub(r"^c_", "", target.lower()))[:6]
+    if not name:
+        raise ValueError(f"{target!r} gives no ACE name; pass zaid=")
+    return name
+
+
 def write_thermal_suite(suite, path, temperature=None, *, zaid: Optional[str] = None,
-                        extension: Optional[str] = None, bins: int = 16) -> Path:
+                        extension: Optional[str] = None) -> Path:
     """``kika.write(thermal suite, path, format="ace")``: one temperature as a ``.NNt`` table.
 
     The suite is :func:`kika.hdf5.thermal_processing.processThermal`'s (or one
     read from an OpenMC thermal file with the same forms). ``zaid`` names the
-    table (``"hh2o.02t"``); by default the registry's short name with the
+    table (``"hh2o.02t"``); by default :func:`ace_thermal_name` with the
     temperature's suffix (``ace_temperature_suffix``), or ``extension``.
 
     The inelastic σ and outgoing tables are the suite's. The coherent elastic
     is its Bragg edges. A stated incoherent elastic (bound σ and W') is turned
-    into THERMR's σ(E) on the inelastic incident grid, divided by the
-    registry's number of mixed atoms (1 for a target not in it), with *bins*
-    equiprobable cosines. The file is written by :func:`write_ace_thermal`,
+    into THERMR's σ(E) on energies of its own, divided by the atoms
+    the table is per (the scattering law's; for a suite that does not say, the
+    registry's), with 64 equiprobable cosines. The file is written by :func:`write_ace_thermal`,
     which overwrites an existing *path*; no xsdir line is written.
 
     Parameters
@@ -444,15 +484,12 @@ def write_thermal_suite(suite, path, temperature=None, *, zaid: Optional[str] = 
         In K, matched to a heated style within a relative 1e-3. None is accepted
         only when the suite has exactly one.
     zaid
-        The table's name with its extension. None builds it from the registry's
-        name for the suite's target and the extension.
+        The table's name with its extension. None builds it from
+        :func:`ace_thermal_name` and the extension.
     extension
         The extension, with or without its dot, used when *zaid* is None; ignored
         otherwise. None gives the suffix kika assigns to the temperature plus
         ``t``.
-    bins
-        The number of equiprobable cosines of the incoherent elastic. It has no
-        effect when the suite has none, and the inelastic cosines are the suite's.
 
     Returns
     -------
@@ -464,14 +501,14 @@ def write_thermal_suite(suite, path, temperature=None, *, zaid: Optional[str] = 
     ValueError
         If *temperature* is None and the suite has not exactly one temperature;
         if no heated style is at *temperature*; if an elastic part is neither
-        coherent nor incoherent; if *zaid* is None and the target is not in the
-        registry, or the temperature has no suffix within 1 K and *extension* is
-        None; if the suite's provenance gives no atomic weight ratio, or a
-        nuclide name is not like ``"H1"`` (nuclides are read only for a target
-        not in the registry); or for any condition of :func:`write_ace_thermal`.
+        coherent nor incoherent; if *zaid* and *extension* are None and the
+        temperature has no suffix within 1 K; if the suite's provenance gives no
+        atomic weight ratio, or a nuclide name is not like ``"H1"``; or for any
+        condition of :func:`write_ace_thermal`.
     StopIteration
         If the suite has no MT4 reaction.
     """
+    from kika.hdf5.ace_thermal import nuclidesFromPairs
     from kika.hdf5.names import K_BOLTZMANN
     from kika.hdf5.thermal_names import THERMAL_DATA
 
@@ -485,18 +522,17 @@ def write_thermal_suite(suite, path, temperature=None, *, zaid: Optional[str] = 
             raise ValueError(f"the suite has {len(temps)} temperatures {temps}; an ACE table holds one")
         temperature = temps[0]
     entry = THERMAL_DATA.get(suite.target)
-    nmix = entry.nmix if entry is not None else 1
-    block = processed_temperature(suite, float(temperature), nmix=nmix, bins=bins)
     attributes = getattr(suite.provenance, "attributes", None) or {}
+    nmix = attributes.get("atoms_per_table") or (entry.nmix if entry is not None else 1)
+    block = processed_temperature(suite, float(temperature), nmix=nmix)
     nuclides = attributes.get("nuclides") or []
-    izaw = list(entry.zaids) if entry is not None else [_za(n) for n in nuclides]
+    ofRegistry = entry is not None and nuclides in ([], nuclidesFromPairs([(z, 0.0) for z in entry.zaids]))
+    izaw = list(entry.zaids) if ofRegistry else [_za(n) for n in nuclides]
     if zaid is None:
-        if entry is None:
-            raise ValueError(f"{suite.target!r} is not in OpenMC's thermal registry; pass zaid=")
         if extension is None:
             from kika._utils import ace_temperature_suffix
             extension = ace_temperature_suffix(float(temperature)) + "t"
-        zaid = f"{entry.name}{extension if extension.startswith('.') else '.' + extension}"
+        zaid = f"{ace_thermal_name(suite.target)}{extension if extension.startswith('.') else '.' + extension}"
     title = f"{suite.target} {suite.evaluation or ''}".strip()
     return write_ace_thermal(block, path, zaid=zaid, awr=attributes.get("atomic_weight_ratio"),
                              kt=float(temperature) * K_MEV, title=title, izaw=izaw, nieb=64)

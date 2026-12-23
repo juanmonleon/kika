@@ -43,6 +43,7 @@ from kika.sampling.mf33_sampling import (
     extract_mt_param_blocks,
     load_mf33_covariance,
 )
+from kika.sampling.core import require_log_space
 from kika.sampling.multigroup_draw import (
     apply_legacy_autofix,
     draw_relative_factors,
@@ -226,9 +227,9 @@ def perturb_PENDF_files(
         RECONR tolerance (``err``) of the cached PENDF.
     pendf_timeout_s : float
         Time limit of the RECONR run, in seconds.
-    space : {"log", "linear"}
-        ``"log"`` draws lognormal factors that reproduce the relative covariance
-        (unit mean); ``"linear"`` draws ``1 + X``.
+    space : {"log"}
+        Lognormal factors of unit mean that reproduce the relative covariance.
+        Any other value raises ``ValueError``.
     decomposition_method : {"svd", "eigen"}
         As in :func:`kika.sampling.core.draw_samples`.
     sampling_method : {"sobol", "lhs", "random"}
@@ -327,6 +328,9 @@ def perturb_PENDF_files(
       xsdir lines) and, with *xsdir_file*, ``xsdir/<stem>_<NNNN>``.
     """
     global _logger
+
+    if precomputed is None:
+        require_log_space(space, "a cross section")
 
     # ------------------------------------------------------------------
     # 1. Setup: output dir, logger, normalize inputs

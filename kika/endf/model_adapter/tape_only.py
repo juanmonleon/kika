@@ -88,6 +88,11 @@ def tapeOnlyData(suite, written: str = "the GNDS file", tapeData=None) -> List[s
         sentences.append(f"MF7: the B array's digits, LLN, each TAB1 and TAB2's interpolation "
                          f"regions and each temperature's LI "
                          f"({', '.join(f'MT{mt}' for mt in dict.fromkeys(found['mf7']))})")
+    for lists in found["mf7short"]:
+        sentences.append(f"MF7/MT2: the lists at {', '.join(f'{T:g} K' for T in lists)}, whose number of values "
+                         f"is not the number of Bragg edges")
+    for count in found["mf7underflow"]:
+        sentences.append(f"MF7/MT4 (LLN=1): {count} values of ln(S) whose S is under the float64 range")
     if found["mf7mt451"]:
         sentences.append("MF7/MT451: NAS and the digits of SFI as the tape writes them")
     for mf2 in found["mf2"]:
@@ -110,6 +115,8 @@ KEYS = {
     "photons": (PHOTONS_VERBATIM_KEY,),
     "cascades": (CASCADES_VERBATIM_KEY,),
     "mf7": ("mf7",),
+    "mf7short": ("mf7",),
+    "mf7underflow": ("mf7",),
     "mf7mt451": ("mf7mt451",),
     "mf2": (MF2_TAPE_KEY,),
 }
@@ -147,6 +154,10 @@ def tapeOnlyNodes(suite, nodes=None) -> Iterator[Tuple[str, str, object]]:
                 yield path, "mf5", (_mt(path), raw)
         if "mf7" in fields:
             yield path, "mf7", getattr(node, "ENDF_MT", None) or _mt(path)
+            if fields["mf7"].get("short"):
+                yield path, "mf7short", [T for _, T, _, _ in fields["mf7"]["short"]]
+            if fields["mf7"].get("underflowed"):
+                yield path, "mf7underflow", len(fields["mf7"]["underflowed"])
         mf6 = fields.get("mf6")
         if isinstance(mf6, dict):
             # Only the negative LAWs: a positive one kika does not map leaves its

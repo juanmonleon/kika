@@ -4,11 +4,40 @@
 
 ### Changed results
 
+- A thermal table is read at the tabulated temperature nearest to the one asked for. Above 500 K, in evaluations with
+  temperatures 1 K apart (UO2, PuO2 and Zircaloy in JEFF-4.0), it took the lower one: up to 1.4 % in the cross section.
+- Thermal tables resolve a narrow quasi-elastic peak and very small cross sections. That of hydrogen in paraffinic oil was
+  up to 1.5 % too high above 1 eV, and up to 0.7 % of the spectrum of diamond at 20 K was misplaced.
+- Thermal tables with coherent elastic scattering keep every Bragg edge of the evaluation up to the
+  top energy of the table. Earlier versions left out the weakest edges, which moved the elastic cross
+  section by up to 2.5e-4 and dropped the first edge of SiO2.
+- Thermal tables at low temperature no longer carry a false tail at low outgoing energies, which held up
+  to 43 % of the spectrum at 20 K, and their inelastic cross section is no longer low near 1 eV: at 20 K
+  it rises by 10 % for polystyrene and 59 % for toluene.
+- Thermal tables now end at the upper energy of the evaluation. They ended at the last energy of a fixed
+  grid below it: 9.85 eV for a law valid up to 10 eV, 4.9 eV for one valid up to 5 eV.
+- The inelastic cross section of beryllium metal with coherent one-phonon scattering rises by up to 0.3 %
+  between 4 and 22 meV at 77 K. Peaks of the scattering law were stepped over in the integral over angle.
+- Thermal tables store 32, 64, 128 or 256 equiprobable cosines per outgoing energy, the fewest that keep the angular
+  moments; they stored 16, which was not enough in any table tested. Most files are two to four times larger.
+  `ThermalInelasticOptions` no longer takes `nbin`.
+- Thermal tables have incident energies wherever a transport code would misread the spectrum or the angles between two of
+  them, not only the cross section, and the free gas is refined too. They have 1.3 to 4.2 times as many energies.
+- Thermal tables of light nuclides scattering nearly forward are finer in outgoing energy. The second angular moment
+  of the free gas of hydrogen at 20 K was off by up to 0.019 at 9 eV.
+- Thermal ACE tables carry the incoherent elastic scattering with 64 equiprobable cosines (16 before) and on energies of
+  its own. On those of the inelastic part its cross section was misread by up to 0.2 % between two of them.
+  `write_thermal_suite` no longer takes `bins`.
+- The incoherent elastic cross section of a thermal table is now per atom in the evaluations that give it for the whole
+  molecule. Versions 0.5.0 to 0.6.0 wrote it 2 to 12 times too high for polyethylene (CH2), lucite, ice, mesitylene, toluene and Al2O3.
+- Thermal tables no longer spread a step of the outgoing spectrum over the next interval, which moved the angular moments of
+  para-hydrogen at 14 K by up to 1e-3. They have up to 1.6 % more outgoing energies.
 - Doppler broadening no longer drops a reaction whose table is zero everywhere except at its last
   point. Versions 0.5.0 to 0.6.0 returned 0 b for it and left it out of the total. This affects 41
   evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, by up to 1 % of the total at 20 MeV.
-- Reconstruction and Doppler broadening are about ten times faster over a whole library. The
-  tolerance is the same, and the tables move within it.
+- Processing a library up to the heated PENDF is about ten times faster, mostly in the Doppler
+  broadening. The tolerance is the same, the tables move within it, and each reaction keeps fewer
+  points.
 - Probability tables are about five times faster. The tables are a new random draw, within their
   statistical error.
 - Gas production (MT203-207) now counts the particles an evaluation leaves out of a reaction's products,
@@ -16,6 +45,9 @@
   evaluations, mostly of JENDL-5 and JEFF-4.0: Li-6 of JENDL-5 has 4.8 times the protons up to 20 MeV.
 - A probability table with a slightly negative sample between interfering resonances is now corrected
   where possible. Version 0.6.0 refused the whole table (JENDL-5 Ce-144).
+- A relative covariance of -1 or below is refused in every log-space draw. With
+  `conditioningPlan=False`, or in the ACE, PENDF and nu-bar samplers, it was drawn as 0
+  (ENDF/B-VIII.1 and JEFF-4.0 Fe-56 MT102 between 582 and 620 keV).
 
 - Dosimetry tables: the cross sections of isomers and other radionuclides (MF9, MF10) are now
   Doppler-broadened. MF10 was written at 0 K, and MF9 was multiplied after broadening.
@@ -102,11 +134,26 @@
 - `kika.algebra.integration_weights`, to integrate many tables given on one grid.
 - `dosimetry_ace(..., temperature=)` takes a dosimetry evaluation stated at a temperature, such as
   IRDFF-II (293.6 K), to a higher one.
+- `nuclides=` in `kika.process` and `processThermal`: a thermal scattering table takes any name when its
+  nuclides are given, not only the names of OpenMC's registry.
+- A free-gas table names in its report the energies where a resonance of the nuclide spoils its spectra, which take a
+  constant cross section. `freeGasTables` takes the elastic at 0 K for it (`elastic0K=`).
+- The report of a thermal table says when the alpha grid of the evaluation starts so high that the cross section at
+  thermal energies is an extrapolation (calcium in CaH2 of JEFF-4.0).
+- `kika.sampling.diagnosis.diagnose` looks for the cause of a covariance that cannot be sampled as
+  stated and gives the correction for it, with its effect on the variances, the correlations and
+  the sums (`kika.cov.impact.measure_impact`). The sampler does not run it by itself.
+- A conditioning plan can also run the corrections of a diagnosis: `zero_regions`, `zero_rows`,
+  `bounded_log` and `restore_sum_rule`. With `bounded_log`, a relative covariance of -1 or below
+  can be drawn in log space.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 - `kika.algebra.legendre_values`, `legendre_zeros` and `legendre_lobes`, for Legendre series.
 
 ### Changed
 
+- Cross sections and nu-bar are drawn in log space only: `space="linear"` is refused for MF31 and
+  MF33 in every sampler, since it could write negative cross sections. MF34 keeps both. The joint
+  MF33-MF34 sampler still draws linearly and stops if a cross-section factor is not positive.
 - `DopplerOptions.max_iterations` defaults to 200 (it was 40).
 - `TabulationOptions` no longer has `angularMomentAtol`.
 - The Windows wheels are compiled with clang and run faster.
@@ -120,6 +167,12 @@
 - Dosimetry tables take a radionuclide in a level above the 98th. The writer refused the whole table.
 - ACE tables now carry the light products of two-body reactions that were left out: the triton and
   alpha of Li-6(n,t), the triton of He-3(n,p), and the deuteron and alpha of capture in H-1 and He-3.
+- The 64 thermal scattering tapes of JEFF-4.0 that lost their elastic or inelastic part on reading (60
+  of zirconium and tin in Zircaloy, and ortho and para hydrogen and deuterium) are read whole. A temperature
+  whose Bragg list does not match the edges is left out with a warning.
+- In a thermal law with a second atom treated in the short-collision-time approximation, that atom now
+  counts every one of its atoms per molecule. The cross sections of benzene and SiO2 change by
+  less than 1e-6.
 - The Python 3.13 and 3.14 wheels no longer carry compiled files for older Python versions.
 - The processing report no longer blames an evaluation for a mismatch between a total and its parts
   next to a threshold when the mismatch came from kika's own check.

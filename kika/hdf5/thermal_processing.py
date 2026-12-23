@@ -5,15 +5,16 @@ As OpenMC's ``ThermalScattering.from_njoy`` builds its official files
 
 - the **inelastic** part from the scattering law
   (:func:`kika.processing.thermal.inelasticTables`): continuous outgoing
-  energies with 16 equiprobable cosines (ACER ``iwt=2``), on THERMR's incident
-  grid, at each temperature the evaluation tabulates;
+  energies with 32 to 256 equiprobable cosines (ACER ``iwt=2``), on THERMR's incident
+  grid with the nodes its reading needs, at each temperature the evaluation tabulates;
 - the **elastic** part from the evaluation (``use_endf_data``): σ_b and W'(T)
   of MF7/MT2 for an incoherent one (``IncoherentElasticXS``), the Bragg
   edges and the cumulative structure factors at the temperature for a
   coherent one, both for a mixed one.
 
-The table's name (``c_H_in_H2O``) keys OpenMC's registry
-(``kika.hdf5.thermal_names``) for the ZAIDs and ``nmix``.
+A table name of OpenMC's registry (``kika.hdf5.thermal_names``) brings the nuclides
+the table applies to; any other name needs them from the caller. The atoms a table
+is per come from the scattering law.
 
 With ``ThermalInelasticOptions(iinc=1)`` the table is THERMR's **free gas** of
 a nuclide instead (:func:`kika.processing.thermal.freeGasTables`): the input is
@@ -23,6 +24,7 @@ name is the caller's (it is not in OpenMC's registry).
 """
 from __future__ import annotations
 
+import re
 from typing import List
 
 import numpy as np
@@ -63,7 +65,7 @@ def _evaluationTemperatures(suite) -> List[float]:
     return [float(t) * conversion_factor(grid.unit or "K", "K") for t in grid.values]
 
 
-def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
+def processThermal(thermal, neutron=None, *, name: str, nuclides=None, temperatures=None,
                    useEndfData: bool = True, report=None, options=None, workers=None):
     """The processed thermal suite of the evaluation at ``thermal`` (path).
 
@@ -86,10 +88,15 @@ def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
         scattering law's B(3) is 11.898). Without it the header carries B(3). Not
         used for free gas.
     name
-        The OpenMC table name (``c_H_in_H2O``). It must be in OpenMC's thermal
-        registry, except for free gas, where it is the caller's.
+        The table's name. One of OpenMC's thermal registry (``c_H_in_H2O``)
+        brings its nuclides; any other needs *nuclides*, except for free gas.
+    nuclides
+        The nuclides the table applies to (``["Zr90"]``, ``["C0", "C12", "C13"]``),
+        which no section of the evaluation states. ``None`` takes the registry's
+        for *name*. Not used for free gas.
     temperatures
-        Temperatures in K. By default every temperature the evaluation tabulates;
+        Temperatures in K. By default every temperature the evaluation defines (one whose
+        coherent elastic list does not match the Bragg edges is left out with a warning);
         for free gas they are required. Each is named and valued as
         :func:`kika.hdf5.processing.aceKT` gives (kT in eV).
     useEndfData
@@ -120,7 +127,8 @@ def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
     Raises
     ------
     HDF5FormatError
-        If ``name`` is not in the registry (not free gas); the evaluation declares
+        If ``name`` is not in the registry and no *nuclides* are given (not free
+        gas), or one is not a nuclide name; the evaluation declares
         MF7/MT2 but its elastic law was not decoded; it has no incoherent inelastic
         law; a coherent elastic is not tabulated at a requested temperature; for
         free gas, no temperatures are given; or a tape has no MF1/MT451.
@@ -140,10 +148,16 @@ def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
     if options is not None and options.iinc == 1:
         return _processFreeGas(thermal, name=name, temperatures=temperatures, report=report,
                                options=options)
-    if name not in THERMAL_DATA:
-        raise HDF5FormatError(f"{name!r} is not in OpenMC's thermal registry; known: "
-                              f"{sorted(THERMAL_DATA)[:5]}...")
-    entry = THERMAL_DATA[name]
+    if nuclides is not None:
+        nuclides = [nuclides] if isinstance(nuclides, str) else list(nuclides)
+        bad = [n for n in nuclides if not re.fullmatch(r"[A-Z][a-z]?\d+", str(n))]
+        if bad or not nuclides:
+            raise HDF5FormatError(f"nuclides= takes names such as 'H1' or 'C0'; got {bad or nuclides}")
+    elif name in THERMAL_DATA:
+        nuclides = nuclidesFromPairs([(z, 0.0) for z in THERMAL_DATA[name].zaids])
+    else:
+        raise HDF5FormatError(f"{name!r} is not in OpenMC's thermal registry, and the evaluation does not say "
+                              f"which nuclides its table applies to: pass them as nuclides=['H1', ...]")
     tsl = kika.read(str(thermal), covariances=False)
     # The low-level ENDF reader can report a malformed MT2 and continue with
     # MT4. A valid inelastic kernel must not hide the missing elastic physics.
@@ -156,7 +170,14 @@ def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
         issues = getattr(getattr(tsl, "report", None), "unsupported", [])
         detail = "; decoder: " + "; ".join(issues[:3]) if issues else ""
         raise HDF5FormatError("the thermal evaluation has no incoherent inelastic law" + detail)
+    atoms = _atomsPerTable(inelastic)
     temps = [float(t) for t in (temperatures or _evaluationTemperatures(tsl))]
+    if not temperatures:
+        undefined = _undefinedElasticTemperatures(tsl)
+        for T in undefined:
+            report.warn(f"{T:g} K is not processed: the coherent elastic list of that temperature "
+                        f"has {undefined[T][0]} values for {undefined[T][1]} Bragg edges")
+        temps = [T for T in temps if T not in undefined]
     awr = _principalAwr(tsl, inelastic)
     # The table's AWR is ACER's: the principal nuclide's, read from its neutron
     # tape (graphite 11.89365, Zr 89.1324), where the scattering law's B(3)
@@ -173,9 +194,9 @@ def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
         label = heatedLabel(temperatureName(kT))
         suite.styles.add(m.Heated(label=label, derivedFrom=EVAL_LABEL,
                                   temperature=m.PhysicalQuantity(value=kT, unit="eV/k")))
-        inXs, inDist, energyMaxT = inelasticTables(inelastic, T, nmix=entry.nmix, awr=awr,
+        inXs, inDist, energyMaxT = inelasticTables(inelastic, T, nmix=atoms, awr=awr, report=report,
                                                    options=options or ThermalInelasticOptions())
-        elXs, elDist = _evaluatedElastic(tsl, T, report, entry.nmix)
+        elXs, elDist = _evaluatedElastic(tsl, T, report, atoms)
         for kind, mt, xs, dist in (("elastic", 2, elXs, elDist), ("inelastic", 4, inXs, inDist)):
             if xs is None:
                 continue
@@ -196,7 +217,7 @@ def processThermal(thermal, neutron=None, *, name: str, temperatures=None,
     suite.provenance = m.Hdf5Provenance(attributes={
         # The ACE header's AWR, written with six decimals (ACER's f12.6).
         "atomic_weight_ratio": round(float(headerAwr), 6), "energy_max": float(energyMax),
-        "nuclides": nuclidesFromPairs([(z, 0.0) for z in entry.zaids])})
+        "nuclides": nuclides, "atoms_per_table": atoms})
     report.warn("thermal inelastic by kika (NJOY THERMR's calcem and ACER's iwt=2, translated); "
                 "elastic from the evaluation (use_endf_data)")
     suite.report = report
@@ -234,9 +255,8 @@ def _processFreeGas(path, *, name: str, temperatures, report, options):
         label = heatedLabel(temperatureName(kT))
         suite.styles.add(m.Heated(label=label, derivedFrom=EVAL_LABEL,
                                   temperature=m.PhysicalQuantity(value=kT, unit="eV/k")))
-        elastic = processed.cross_sections(T)[2]
-        xs, dist, energyMaxT = freeGasTables(awr, T, elastic, emax=emax, options=options,
-                                             report=report)
+        xs, dist, energyMaxT = freeGasTables(awr, T, processed.cross_sections(T)[2], elastic0K=processed.cross_sections()[2],
+                                             emax=emax, options=options, report=report)
         reaction.crossSection[label] = xs
         product.distribution[label] = dist
         if energyMax is None:
@@ -277,6 +297,20 @@ def _tapeAwr(path) -> float:
     raise HDF5FormatError(f"no MF1/MT451 in {path}")
 
 
+def _atomsPerTable(law) -> int:
+    """Atoms whose scattering S(α, β) holds per principal atom: its own and those of the SCT secondaries."""
+    m = _m()
+    principal = law.principal
+    held = principal.numberPerMolecule + sum(
+        a.numberPerMolecule for a in law.scatteringAtoms
+        if a is not principal and isinstance(a.selfScatteringKernel.kernel, m.SCTApproximation))
+    atoms, rest = divmod(held, principal.numberPerMolecule)
+    if rest:
+        raise HDF5FormatError(f"{held} scattering atoms for {principal.numberPerMolecule} principal ones: "
+                              f"the table has no whole number of atoms")
+    return int(atoms)
+
+
 def _principalAwr(tsl, law) -> float:
     """The principal atom's mass ratio as the tape states it (B(3)), else its mass."""
     from kika._constants import NEUTRON_MASS_AMU
@@ -294,36 +328,48 @@ def inelasticEmax(tsl) -> float:
     return float(_law(tsl, m.IncoherentInelastic).principal.e_max.convertedTo("eV").value)
 
 
-def _acerBraggEdges(edges, cumulative, emax, nmix=1):
-    """The Bragg edges NJOY's ACER keeps (``aceth.f90:192-214``, translated; see ``NOTICE``): walking up the edges, one
-    is written when the cumulative E·σ grows by more than ``(c_last + 1)/1e6``
-    (eV·b), and the walk stops at ``emax``. An edge of zero weight never passes;
-    graphite's edges above ~1.1 eV add less than the threshold and are dropped."""
-    from kika.processing._thermal_native import endf11, sigfig
+def _undefinedElasticTemperatures(suite) -> dict:
+    """``{T: (values, edges)}`` of the coherent elastic lists that do not match the Bragg grid of their tape."""
+    from kika.endf.model_adapter.thermal_scattering import MF7_KEY
 
-    edges = np.asarray(edges, dtype=float)
-    cumulative = np.asarray(cumulative, dtype=float)
-    keptE, keptS = [], []
-    last = 0.0
-    for i, (e, c) in enumerate(zip(edges, cumulative)):
-        following = edges[i + 1] if i + 1 < len(edges) else np.inf
-        if following > emax or abs(following - emax) <= 1e-5:
-            break
-        # ACER reads THERMR's coherent σ at the point just above the edge,
-        # sigfig(E, 7, +1), as the tape stores it (NJOY's a11), and takes E·σ.
-        shaded = sigfig(e, 7, +1)
-        sigma = np.array([sigfig(c / shaded, 7, 0)])
-        endf11(sigma)
-        c = shaded * float(sigma[0])
-        if c - last > (last + 1) / 1.0e6:
-            keptE.append(shaded)
-            keptS.append(c)
-            last = c
-    # ACE stores both in MeV to 12 figures, the factors divided by nmix
-    # (aceth.f90:729-730); OpenMC multiplies by 1e6 on read.
-    keptE = [float(f"{e * 1e-6:.11e}") * 1e6 for e in keptE]
-    keptS = [float(f"{c * 1e-6 / nmix:.11e}") * 1e6 for c in keptS]
-    return np.asarray(keptE), np.asarray(keptS)
+    found = {}
+    for reaction in suite.reactions:
+        header = getattr(reaction.provenance, "headerFields", None) or {}
+        book = header.get(MF7_KEY, {})
+        for _, T, _, row in book.get("short", ()):
+            found[float(T)] = (len(row), book["decoded"][1])
+    return found
+
+
+def _braggTable(coherent, T: float, emax: float, nmix: int = 1):
+    """The evaluation's Bragg edges up to ``emax`` (eV) where S(E, T) grows, and the cumulative factors per atom."""
+    law = coherent.S_table.grids[1].interpolation
+    if law is not _m().Interpolation.flat:
+        raise HDF5FormatError(f"the coherent elastic S(E) is interpolated {law.value}; a Bragg table needs the histogram")
+    edges = np.asarray(coherent.braggEdges(), dtype=float)
+    cumulative = np.asarray(coherent.cumulativeS(T), dtype=float)
+    keep = (np.diff(cumulative, prepend=0.0) > 0) & (edges <= emax)
+    return edges[keep], cumulative[keep] / nmix
+
+
+def _incoherentBound(tsl, incoherent, report) -> float:
+    """The bound cross section of the incoherent elastic for one principal atom, in b.
+
+    MF7/MT2 gives SB for the M0 principal atoms of the molecule. An SB that is already the bound cross section
+    of one atom in the same tape's MF7/MT4 is taken as it is.
+    """
+    m = _m()
+    declared = float(incoherent.boundAtomCrossSection.convertedTo("b").value)
+    principal = _law(tsl, m.IncoherentInelastic).principal
+    count = int(principal.numberPerMolecule)
+    if count == 1:
+        return declared
+    perAtom = float(principal.boundAtomCrossSection.convertedTo("b").value)
+    if _law(tsl, m.CoherentElastic) is None and abs(declared / perAtom - 1) <= 0.05:
+        report.warn(f"the bound cross section of the incoherent elastic, {declared:g} b, is that of one atom and not "
+                    f"of the {count} of the molecule (MF7/MT4 gives {perAtom:g} b per atom): taken as it is")
+        return declared
+    return declared / count
 
 
 def _evaluatedElastic(tsl, T: float, report, nmix: int = 1):
@@ -334,23 +380,14 @@ def _evaluatedElastic(tsl, T: float, report, nmix: int = 1):
     inc = coh = None
     if incoherent is not None:
         W = incoherent.debyeWaller(float(T))
-        sigma = float(incoherent.boundAtomCrossSection.convertedTo("b").value)
+        sigma = _incoherentBound(tsl, incoherent, report)
         inc = (m.IncoherentElasticXS(boundCrossSection=sigma, debyeWaller=W),
                m.IncoherentElasticMC(debyeWaller=W))
     if coherent is not None:
         match = [t for t in coherent.temperatures if abs(t - T) < 0.05]
         if not match:
             raise HDF5FormatError(f"the coherent elastic is not tabulated at {T} K")
-        if incoherent is not None:
-            # OpenMC from_njoy(use_endf_data=True) replaces a mixed elastic
-            # law from the evaluated source, including its coherent part.
-            # Keep all physical edges and factors rather than truncating and
-            # rounding this part through ACE's coherent-only serialization.
-            edges = np.asarray(coherent.braggEdges(), dtype=float)
-            factors = np.asarray(coherent.cumulativeS(match[0]), dtype=float) / nmix
-        else:
-            edges, factors = _acerBraggEdges(coherent.braggEdges(), coherent.cumulativeS(match[0]),
-                                             float(inelasticEmax(tsl)), nmix)
+        edges, factors = _braggTable(coherent, match[0], inelasticEmax(tsl), nmix)
         coh = (m.CoherentElasticXS(braggEdges=edges, structureFactors=factors),
                m.CoherentElasticMC())
     if coh and inc:

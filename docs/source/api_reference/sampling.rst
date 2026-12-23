@@ -32,6 +32,15 @@ Perturbing from the model
 .. autoclass:: kika.sampling.perturbation_set.PerturbationSet
    :members:
 
+Diagnosing a broken covariance
+------------------------------
+
+.. automodule:: kika.sampling.diagnosis
+   :members:
+
+.. automodule:: kika.sampling.mean_values
+   :members:
+
 Applying factors to model nodes
 -------------------------------
 

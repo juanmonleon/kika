@@ -28,6 +28,7 @@ are in Part II.
 - {doc}`tabulation`: evaluated distributions as the tables Monte Carlo codes sample.
 - {doc}`thermal-scattering-tables`: thermal inelastic scattering as cross-sections and
   outgoing tables.
+- {doc}`thermal-scattering`: thermal elastic scattering, coherent and incoherent.
 - {doc}`dosimetry-tables`: dosimetry ACE tables.
 - {doc}`photoatomic-tables`: photo-atomic ACE tables.
 - {doc}`photonuclear-tables`: photonuclear ACE tables.
@@ -49,6 +50,7 @@ gas-production
 photon-production
 tabulation
 thermal-scattering-tables
+thermal-scattering
 dosimetry-tables
 photoatomic-tables
 photonuclear-tables

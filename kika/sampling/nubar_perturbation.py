@@ -31,6 +31,7 @@ from kika.sampling.carrier_blocks import (
     cross_section_carrier_blocks,
     cross_section_carrier_index,
 )
+from kika.sampling.core import require_log_space
 from kika.sampling.multigroup_draw import (
     apply_legacy_autofix,
     draw_relative_factors,
@@ -153,9 +154,9 @@ def perturb_nubar_files(
         with a warning. An empty list selects nothing and fails each file.
     generate_ace : bool
         Run NJOY on each perturbed tape, for each temperature. Needs *njoy_exe*.
-    space : {"log", "linear"}
-        ``"log"`` draws lognormal factors of unit mean that reproduce the
-        relative covariance; ``"linear"`` draws ``1 + X``.
+    space : {"log"}
+        Lognormal factors of unit mean that reproduce the relative covariance.
+        Any other value raises ``ValueError``.
     decomposition_method : {"svd", "eigen"}
         As in :func:`kika.sampling.core.draw_samples`.
     sampling_method : {"sobol", "lhs", "random"}
@@ -237,6 +238,7 @@ def perturb_nubar_files(
     """
     global _logger
 
+    require_log_space(space, "nu-bar")
     os.makedirs(output_dir, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     if log_file is None:
