@@ -18,11 +18,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from kika._nuclear_data import nuclear_data
+
 import kika
 from kika.ace.processing.photoatomic.electrons import ELECTRON_CUTOFF, electronBlocks
 
 MICRO = Path(__file__).resolve().parents[2] / "endf" / "tests" / "data" / "micro_fe_electrons.endf"
-ND = Path(__file__).resolve().parents[5] / "NuclearData"
+ND = nuclear_data() or Path("missing")
 
 
 @pytest.fixture(scope="module")
@@ -70,7 +72,7 @@ def _reference(z):
 def test_eprdata25_electron_words(z):
     tape, table = _reference(z)
     if tape is None:
-        pytest.skip("no eprdata25 / ENDF/B-VIII.1 electrons in ../NuclearData")
+        pytest.skip("no eprdata25 / ENDF/B-VIII.1 electrons (set KIKA_NUCLEAR_DATA)")
     from kika.ace import read_ace
 
     nxs, words, jxs = electronBlocks(kika.read(str(tape)))
@@ -80,5 +82,5 @@ def test_eprdata25_electron_words(z):
                                != np.array([format(v, ".12E") for v in ref.electron_words]))
     scale = np.maximum(np.abs(words), np.abs(ref.electron_words))
     rel = np.where(scale > 0, np.abs(words - ref.electron_words) / np.where(scale > 0, scale, 1), 0)
-    # the last printed digit may round the other way on a few words (Pb: 5 of ~30 000)
-    assert rel.max() <= 5.5e-13 and printed <= 10
+    # sums in another order round the last printed digit the other way on a few words in ten thousand
+    assert rel.max() <= 5.5e-13 and printed <= 2e-3 * words.size

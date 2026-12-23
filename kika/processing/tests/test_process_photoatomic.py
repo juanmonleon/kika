@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from kika._nuclear_data import nuclear_data
 from kika.ace import read_ace
 from kika.endf import process_photoatomic
 
@@ -21,7 +22,7 @@ DATA = Path(__file__).resolve().parents[2] / "endf" / "tests" / "data"
 PHOTOAT = DATA / "b81_h_photoatomic.endf"
 RELAX = DATA / "b81_h_relaxation.endf"
 ELECTRONS = DATA / "b81_h_electrons.endf"
-EPRDATA25 = Path(__file__).resolve().parents[5] / "NuclearData" / "ace" / "eprdata25" / "eprdata25" / "1000.25p"
+EPRDATA25 = nuclear_data("ace", "eprdata25", "eprdata25", "1000.25p") or Path("missing")
 
 
 @pytest.fixture(scope="module")
@@ -71,7 +72,7 @@ def test_hydrogen_agrees_with_eprdata25(run, tmp_path):
     """On eprdata25's nodes, every block but the heating numbers to print precision; the
     electron words to print precision; the heating to its quadrature (<= 3e-5)."""
     if not EPRDATA25.exists():
-        pytest.skip("no eprdata25 in ../NuclearData")
+        pytest.skip("no eprdata25 (set KIKA_NUCLEAR_DATA)")
     mine = read_ace(str(run.write_ace(tmp_path)))
     ref = read_ace(str(EPRDATA25))
     at = np.searchsorted(mine.energies, ref.energies * (1 - 1e-11))

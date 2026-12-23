@@ -7,7 +7,7 @@ same blocks, and every word is spelled ``%20.12E`` as the EPRDATA libraries
 spell it.
 
 LANL's ``eprdata25`` (looked for in ``$KIKA_EPRDATA25`` or
-``../NuclearData/ace/eprdata25`` beside the repo) must come back byte for byte,
+``$KIKA_NUCLEAR_DATA/ace/eprdata25``) must come back byte for byte,
 read and written, for every table; re-encoded from the blocks, byte for byte
 for every table whose Compton blocks have the lengths NXS(5) states. The ~25
 that do not (LNEPS/LBEPS/LPIPS laid out over more words than NXS(5)) are
@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from kika._nuclear_data import nuclear_data
 from kika.ace import read_ace
 from kika.ace.encoders.photoatomic import encode_photoatomic
 from kika.ace.tests.test_photoatomic_ace import build_photoatomic, write_photoatomic
@@ -66,14 +67,14 @@ def test_mismatched_blocks_are_refused(tmp_path):
 
 def _eprdata25():
     root = os.environ.get("KIKA_EPRDATA25")
-    root = Path(root) if root else Path(__file__).resolve().parents[3] / ".." / ".." / "NuclearData" / "ace" / "eprdata25"
+    root = Path(root) if root else nuclear_data("ace", "eprdata25") or Path("missing")
     return sorted((root / "eprdata25").glob("*.25p")) if (root / "eprdata25").is_dir() else []
 
 
 @pytest.mark.parametrize("path", _eprdata25() or [None], ids=lambda p: p.name if p else "none")
 def test_eprdata25_writes_back(path, tmp_path):
     if path is None:
-        pytest.skip("no eprdata25 ($KIKA_EPRDATA25 or ../NuclearData/ace/eprdata25)")
+        pytest.skip("no eprdata25 ($KIKA_EPRDATA25 or $KIKA_NUCLEAR_DATA/ace/eprdata25)")
     reference = path.read_bytes().replace(b"\r\n", b"\n")
     t = read_ace(str(path))
     out = tmp_path / "rt"
