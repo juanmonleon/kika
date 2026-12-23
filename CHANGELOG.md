@@ -54,6 +54,12 @@
   constant cross section. `freeGasTables` takes the elastic at 0 K for it (`elastic0K=`).
 - The report of a thermal table says when the alpha grid of the evaluation starts so high that the cross section at
   thermal energies is an extrapolation (calcium in CaH2 of JEFF-4.0).
+- `kika.sampling.diagnosis.diagnose` looks for the cause of a covariance that cannot be sampled as
+  stated and gives the correction for it, with its effect on the variances, the correlations and
+  the sums (`kika.cov.impact.measure_impact`). The sampler does not run it by itself.
+- A conditioning plan can also run the corrections of a diagnosis: `zero_regions`, `zero_rows`,
+  `bounded_log` and `restore_sum_rule`. With `bounded_log`, a relative covariance of -1 or below
+  can be drawn in log space.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 
 ### Changed
