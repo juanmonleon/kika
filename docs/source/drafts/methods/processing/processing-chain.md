@@ -176,6 +176,17 @@ grid comes afterwards:
   files, which are then not written; there the reference is the broadened value clipped at zero, as
   those tables are. It measures the thinning only: an error of the 0 K source, of the
   kernel or below the absolute floor of the table is not seen here.
+- **Nodes for the photons.** MCNP and OpenMC interpolate the total photon production
+  $\sum_r \sigma_r(E)\,Y_r(E)$ linearly between the nodes of the grid, with $Y_r$ the photons
+  that reaction $r$ emits. Where both factors change it is a parabola. The grid of the HDF5 and
+  ACE files therefore gets, after the thinning and its check, the energies of the photon yields
+  and the points that keep that total within $10^{-3}$
+  ({py:func}`kika.algebra.add_products`). A reaction whose table starts above zero gets a
+  node $10^{-12}$ below its first energy where the total notices the jump. The energies of
+  MF 13 enter too, so a photon stated as a cross-section is exact on the grid. The
+  cross-sections are read lin-lin at the new nodes, so they are the same functions.
+  A photon yield whose table does not cover its reaction is zero beyond it in both files, and
+  the report says so: both codes would otherwise hold its last value.
 - **The budget.** The 0 K source carries at most half of $\varepsilon$ (the
   reconstruction tabulates at half its relative tolerance, {doc}`resonance-reconstruction`,
   and that tolerance is no larger than $\varepsilon$; the two are separate options, both

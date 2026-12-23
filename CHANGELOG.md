@@ -36,6 +36,10 @@
 - Photons that an evaluation gives as cross sections (MF13, for example in N-14, O-16 and B-10) now
   keep that cross section at every temperature. It was off by up to 18 times (N-15). OpenMC files
   carry these photons on MT202, including those of N-14 that were left out before.
+- The total photon production read between the energies of an ACE or HDF5 table is now within 0.1 %.
+  The grids have a few more points, 13 in C-12 and 133 in Au-197.
+- A photon yield is now zero outside the energies where the evaluation gives it, and the report
+  says so. The transport codes held its last value (7 evaluations of JEFF-4.0, such as Th-227).
 - The report now says how much energy of delayed fission photons the photon yields leave out.
 - Primary capture photons of MF12 (LP=2) are now written without the recoil energy of the residual
   nucleus, 6.9 keV in H-2 and about 1 keV in Cl-35.

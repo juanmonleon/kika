@@ -46,7 +46,7 @@ from kika import algebra
 from kika.nuclear_data.model.endf_conversion import reactionQI
 from kika.processing.gas_production import (_LIGHT_ZA, _PID_ZA, EMITTED_BY_MT, GAS_SERIES,  # noqa: F401
                                             gasMultiplicities, gasState, requireProducts)
-from kika.processing.photon_production import SIGMA_GAMMA, noteDelayedPhotons, productions, requirePhotons
+from kika.processing.photon_production import SIGMA_GAMMA, noteDelayedPhotons, productionOf, productions, requirePhotons
 
 from .exceptions import HDF5FormatError
 from .names import (EVAL_LABEL, FISSION_MTS, K_BOLTZMANN, MONTE_CARLO_LABEL, PHOTON_LINES, RECON_LABEL,
@@ -548,6 +548,8 @@ def heatedTolerances(thinning):
 
 #: b: the absolute floor of a heated table, sums included, and of its thinning: far below any reaction transport uses.
 HEATED_FLOOR = 1.0e-12
+#: Relative tolerance of the total photon production read lin-lin between the nodes of a grid.
+PHOTON_TOTAL_TOLERANCE = 1.0e-3
 
 
 def dopplerOptions(thinning):
@@ -1114,6 +1116,8 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
         for product in host.outputChannel.products:
             if product.pid == "photon" and product.provenance.attributes.get("MFTYPE") == 13:
                 product.provenance.attributes[SIGMA_GAMMA] = stated[int(host.ENDF_MT), product.label]
+    _photonYields(out, report)
+    _withPhotonNodes(out, grids, heated)
 
     # --- gas production -----------------------------------------------------
     gas = _gas(yields, heated, grids)
@@ -2055,6 +2059,70 @@ def _withGasNodes(grid, values, yields, rtol):
                               floor=HEATED_FLOOR)[0] for mt, _, count in varying]
     finer, values = _withNodes(grid, nodes, values)
     return finer, values, _gasSums(yields, values, finer, {gasMT for _, gasMT, _ in varying})
+
+
+def _photonYields(out, report):
+    """The photon yields of ``out`` as the transport codes must read them: a table that does not cover the
+    reaction is zero beyond its ends, and a step is two energies."""
+    m = _m()
+    for host in (*out.reactions, *out.fissionComponents, *out.sums):
+        sigmas = [form for label, form in host.crossSection.forms.items() if label != RECON_LABEL]
+        cut = {}
+        for product in host.outputChannel.products:
+            form = product.multiplicity.form
+            if product.pid != "photon" or productionOf(product) is not None or not isinstance(form, (m.XYs1d, m.Regions1d)):
+                continue
+            x, y = _linlinOf(form)
+            below = max(float(np.max(s.ys[s.xs < x[0]], initial=0.0)) for s in sigmas)
+            above = max(float(np.max(s.ys[s.xs > x[-1]], initial=0.0)) for s in sigmas)
+            fuller = _closed(x, y, 0.0 if below > 0 else x[0], math.inf if above > 0 else x[-1])
+            if fuller[0].size > x.size:
+                for side, end, held in (("below", x[0], y[0] if below > 0 else 0), ("above", x[-1], y[-1] if above > 0 else 0)):
+                    if held:
+                        cut[side, float(end)] = cut.get((side, float(end)), 0) + 1
+            elif not np.any(np.diff(x) == 0):
+                continue
+            product.multiplicity = m.Multiplicity(form=m.XYs1d(*_strictly(*fuller), axes=m.multiplicityAxes()))
+        for (side, end), count in sorted(cut.items()):
+            report.approximated(f"MT{host.ENDF_MT}: the yield of {count} photon(s) is not given {side} {end:.6g} eV, where the "
+                                f"cross section is not zero; it is zero there", unaffectedScopes=("cross-sections",))
+
+
+def _withPhotonNodes(out, grids, heated):
+    """Add to every grid the energies of the photon yields and those that keep the total photon production,
+    which a transport code interpolates between nodes, within ``PHOTON_TOTAL_TOLERANCE``."""
+    m = _m()
+    hosts = [*out.reactions, *out.fissionComponents, *out.sums, *out.orphanProducts]
+    yields = []
+    for host in hosts:
+        forms = [product.multiplicity.form for product in host.outputChannel.products
+                 if product.pid == "photon" and productionOf(product) is None]
+        if forms:
+            sigmas = [form.xs for label, form in host.crossSection.forms.items() if label != RECON_LABEL]
+            span = np.array([min(x[0] for x in sigmas), max(x[-1] for x in sigmas)])
+            tables = [_linlinOf(form) if isinstance(form, (m.XYs1d, m.Regions1d)) else
+                      (span, np.polynomial.polynomial.polyval(span, form.coefficients
+                                                              if isinstance(form, m.Polynomial1d) else [form.constant]))
+                      for form in forms]
+            yields.append((host, (*algebra.add([(x, y, algebra.LINLIN) for x, y in tables]), algebra.LINLIN)))
+    for T, grid in grids.items() if yields else ():
+        label = heatedLabel(T)
+        pairs = []
+        for host, total in yields:
+            form = host.crossSection.forms[label]
+            pairs.append(((form.xs, form.ys, algebra.LINLIN), total))
+        x, y = algebra.add_products(pairs, tol=PHOTON_TOTAL_TOLERANCE, floor=HEATED_FLOOR)
+        # a reaction whose table starts above zero: its first value is on that node, so the zero goes just below
+        starts = np.flatnonzero((np.diff(x) == 0) & (np.abs(np.diff(y)) > PHOTON_TOTAL_TOLERANCE * np.abs(y[:-1]) + HEATED_FLOOR))
+        finer, heated[T] = _withNodes(grid, [x, x[starts] * (1.0 - 1.0e-12)], heated[T])
+        if finer.size == grid.size:
+            continue
+        grids[T] = finer
+        for host in hosts:
+            form = host.crossSection.forms[label]
+            on = finer[int(np.searchsorted(finer, form.xs[0])):]
+            host.crossSection[label] = m.XYs1d(xs=on, ys=algebra.evaluate(form.xs, form.ys, algebra.LINLIN, on),
+                                               axes=m.crossSectionAxes(), label=label)
 
 
 def _gas(yields, heated, grids):
