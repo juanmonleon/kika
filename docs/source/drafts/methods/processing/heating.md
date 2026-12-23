@@ -664,6 +664,9 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
   tabulated (the tables of the evaluation are all zero, for instance), the energy the neutron takes is
   not known and all the energy of the reaction counts as heat, which is too much. A note names the
   reaction.
+- **An isomer keeps its energy.** When a reaction leaves the residual in an isomeric state, its
+  excitation is in MT 901 as if it were released at once. The 661 keV of Ba-137m, which lives for
+  minutes, are 11 % of MT 901 in the Ba-137 of JENDL-5 at 1 MeV.
 - **The damage of a level that breaks up** is that of the whole recoil before it breaks up, although
   its heat counts the fragments.
 - **Mean over orders:** {eq}`eq-heating-momentum` does not know the order of emission nor the
