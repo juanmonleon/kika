@@ -100,6 +100,17 @@ def test_what_two_processings_of_a_suite_share_changes_neither():
     assert tabulated and {key for key in kept if key[0]=='tabulated'}<=tabulated
 
 
+def test_the_free_neutron_is_a_target_with_no_charge():
+    from kika.endf.model_adapter import decodeReactionSuite
+    from kika.endf.read_endf import read_endf
+
+    suite=decodeReactionSuite(read_endf(str(TAPE)))[0]
+    suite.target,suite.resonances='n',None
+    out=processSuite(suite,workers=1,omit=('urr',),awr=1.)
+    assert [out.provenance.attributes[key] for key in ('Z','A')]==[0,1]
+    assert {301,444}<={r.ENDF_MT for r in out.productions}
+
+
 @pytest.mark.parametrize('ids',[[302,302],[True],[302.0]])
 def test_invalid_request_is_rejected_before_processing(ids):
     with pytest.raises(ValueError,match='distinct integer'):

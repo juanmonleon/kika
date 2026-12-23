@@ -817,9 +817,12 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
     tabOptions = tabulation or TabulationOptions()
 
     target = suite.PoPs[suite.target] if suite.target in suite.PoPs else None
-    if target is None or getattr(target, "Z", None) is None:
+    if suite.target == "n":
+        Z, A = 0, 1
+    elif target is None or getattr(target, "Z", None) is None:
         raise HDF5FormatError(f"the target {suite.target!r} has no Z/A in PoPs")
-    Z, A = int(target.Z), int(target.A)
+    else:
+        Z, A = int(target.Z), int(target.A)
     metastable = metastableIndex(suite)
     if awr is None:
         awr = getattr(suite.provenance, "awr", None)

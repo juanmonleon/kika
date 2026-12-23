@@ -1883,7 +1883,7 @@ def _heating(run, plan, report):
                               broadened={T: run._broadened[T] for T in run.temperatures}, kept=kept)
         report("heating", 0.5)
         target = work.PoPs[work.target]
-        Z, A = int(target.Z), int(target.A)
+        Z, A = (0, 1) if work.target == "n" else (int(target.Z), int(target.A))
         awr = float(out.provenance.attributes["atomic_weight_ratio"])
         # QM from the model when there is no MF3 header (a GNDS evaluation):
         # with Q in its place the balance of every level was off by its
