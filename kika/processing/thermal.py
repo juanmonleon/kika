@@ -51,7 +51,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
-from kika.algebra import evaluate, interval_integrals
+from kika.algebra import cumulative_integral, evaluate, interval_integrals
 
 __all__ = ["ThermalInelasticOptions", "EGRID", "FREE_GAS_BETA", "inelasticTables",
            "freeGasTables", "thermalInputs", "freeGasInputs"]
@@ -371,11 +371,7 @@ def _linlin(table, x: float) -> float:
     if not E[0] <= x <= E[-1]:
         raise ValueError(f"the elastic cross section does not reach {x} eV "
                          f"(it spans {E[0]}-{E[-1]} eV)")
-    i = int(np.searchsorted(E, x, side="right")) - 1
-    i = min(max(i, 0), len(E) - 2)
-    if E[i + 1] == E[i]:
-        return float(sigma[i + 1])
-    return float(sigma[i] + (sigma[i + 1] - sigma[i]) * (x - E[i]) / (E[i + 1] - E[i]))
+    return float(evaluate(E, sigma, 2, x))
 
 
 def _discreteTables(cos, ex):
@@ -584,8 +580,7 @@ def _entry(kernel, enow, inputs, nmix, elastic):
         # The corrected free-gas grid already controls density interpolation.
         ex=np.asarray(x,dtype=float)
         density=np.asarray(y[:,0],dtype=float)
-        areas=np.diff(ex)*(density[:-1]+density[1:])/2
-        cumulative=np.r_[0.,np.cumsum(areas)]
+        cumulative=cumulative_integral(ex,density,2)
         norm=float(cumulative[-1])
         if not norm>0 or np.any(density<0):raise ValueError("invalid free-gas density")
         pdf=density/norm;cdf=cumulative/norm
@@ -611,8 +606,7 @@ def _entry(kernel, enow, inputs, nmix, elastic):
 
 def _running(cdf, values):
     """The columns of *values* integrated over the spectrum up to each outgoing energy."""
-    steps = np.diff(cdf)[:, None] * (values[1:] + values[:-1]) / 2
-    return np.vstack([np.zeros(values.shape[1]), np.cumsum(steps, axis=0)])
+    return np.column_stack([cumulative_integral(cdf, column, 2) for column in values.T])
 
 
 def _store(entry, count):

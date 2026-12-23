@@ -45,6 +45,7 @@ from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
+from kika.algebra import cumulative_integral
 from kika.g4ndl.exceptions import G4NDLUnsupportedError
 
 from .processed import (BraggTable, IncoherentElasticTable, OutgoingTable, ProcessedTemperature,
@@ -184,7 +185,7 @@ def _trapezoid_cdf(energies: np.ndarray, pdf: np.ndarray) -> np.ndarray:
     """Geant4's ``secondary_energy_cdf``: trapezoids over every row, normalised."""
     if energies.size < 2:
         return np.ones(energies.size)
-    c = np.concatenate([[0.0], np.cumsum(0.5 * (pdf[1:] + pdf[:-1]) * np.diff(energies))])
+    c = cumulative_integral(energies, pdf, 2)
     return c / c[-1] if c[-1] > 0 else c
 
 
