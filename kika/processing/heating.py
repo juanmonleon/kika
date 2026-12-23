@@ -440,7 +440,8 @@ class HeatingResult:
         kept, user Q values, fallbacks.
     perReaction : dict
         ``mt -> (kerma, kermaLocal, damage)``, each an array on ``grid`` in eV per
-        reaction (multiply by the cross section for its share).
+        reaction (multiply by the cross section for its share, in ``photonCross`` for a sum: its
+        photons are there when the evaluation gives none of its reactions).
     photonEnergy : dict
         ``mt -> array`` of photon energy per reaction in eV, including photons
         declared on redundant sums.
@@ -4562,7 +4563,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                 charged += np.where(s > 0, s * left[mt], 0.0)
         perReaction[mt] = (carried, everything, damages[mt])
     for lump, members in membersOf.items():
-        if not any(mt in heats or mt in FISSION_MTS and sigmaF is not None for mt in members):
+        if not any(mt in members or breakups.get(mt) == lump for mt in heats) and (sigmaF is None or 18 not in members):
             perReaction[lump] = (np.zeros(len(grid)), lumps[lump], np.zeros(len(grid)))
             local += np.where(crossOf[lump] > 0, crossOf[lump] * lumps[lump], 0.0)
     gross += sum(uncovered.values(), np.zeros(len(grid)))
