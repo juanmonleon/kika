@@ -670,7 +670,10 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
   3000 K the difference with broadening each continuous stretch of it stays below
   $5\cdot10^{-4}$ of MT 901 and $2\cdot10^{-4}$ of MT 301. Many evaluations move the photons of a
   reaction from one file to another at some energy, and the production has a step there. Within
-  a Doppler width of such a step, broadening would move the photons of one side only.
+  a Doppler width of such a step, or of a ramp narrower than that width, broadening would move the
+  photons of one side only, and the bound does not hold (Pu-241 of ENDF/B-VIII.1 has a ramp of
+  10 eV at 0.1 MeV). A note names the reactions, and says so when the temperature is above 3000 K,
+  where the difference is not known.
 - **Photons of MF 13 where the cross-section is zero.** Where the reaction delivered has no
   cross-section the photons are in no heat, and a note gives the energies and the size. Where MF 3
   itself is zero, as under resolved resonances, the reading cannot turn the production into a

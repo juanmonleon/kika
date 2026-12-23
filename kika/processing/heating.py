@@ -3976,7 +3976,7 @@ def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
     try:
         return _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarget,
                             report, kinematic, displacements, auxiliaryFissions, given,
-                            (elastic, temperature, thnmax) if elastic is not None and temperature else None)
+                            (elastic, temperature, thnmax) if elastic is not None and temperature else None, temperature)
     finally:
         _PRODUCED.reset(produced)
         if jointTokens is not None:
@@ -4163,6 +4163,20 @@ def _darkNotes(dark, local, grid) -> List[str]:
     return out
 
 
+def _productionNotes(suite, temperature) -> List[str]:
+    """That the production of MF13 is not broadened, with the bound that the test of the 44 evaluations with MF13 checks."""
+    given = {r.ENDF_MT for r in [*suite.reactions, *getattr(suite, "fissionComponents", ()), *getattr(suite, "sums", ()),
+                                 *getattr(suite, "orphanProducts", ())]
+             if r.outputChannel is not None and any(id(p) in _PRODUCED.get() for p in r.outputChannel.products)}
+    if not given or not temperature:
+        return []
+    bound = ("broadening it would move MT901 by less than 5e-4 and MT301 by less than 2e-4, away from the energies where the "
+             "evaluation starts or stops giving these photons" if temperature <= 3000.0 else
+             "what broadening it would move is only known up to 3000 K")
+    return [f"the photons of {', '.join(f'MT{mt}' for mt in sorted(given))} are the production that the evaluation gives (MF13), "
+            f"not broadened at {temperature:g} K: {bound}"]
+
+
 def _quotientNotes(quotients, local, grid) -> List[str]:
     found = []
     for mt, extra in sorted(quotients.items()):
@@ -4173,8 +4187,8 @@ def _quotientNotes(quotients, local, grid) -> List[str]:
                                              f"(from {grid[here[0]]:g} to {grid[here[-1]]:g} eV)"))
     if not found:
         return []
-    return ["the evaluation gives the production of these photons (MF13), and the heat uses it as given, not broadened; the "
-            "ACE and HDF5 files carry a yield linear between its energies, whose photon energy differs from it: "
+    return ["the evaluation gives the production of these photons (MF13), and the heat uses it; the ACE and HDF5 files carry "
+            "a yield linear between its energies, whose photon energy differs from it: "
             + ", ".join(text for _, text in sorted(found, reverse=True))]
 
 
@@ -4196,7 +4210,7 @@ def _negativeHeat(heats, sigma, grid) -> List[str]:
 
 
 def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarget, report, kinematic,
-                 displacements, auxiliaryFissions, edGiven, gas=None):
+                 displacements, auxiliaryFissions, edGiven, gas=None, temperature=0.0):
     """The body of :func:`_heatingOf` (its arguments checked and prepared there)."""
     from kika.nuclear_data import model as m
     from kika.endf.model_adapter.derive.reactions import reactionBreakups
@@ -4487,7 +4501,8 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         perReaction[mt] = (carried, everything, damages[mt])
     local += sum(uncovered.values(), np.zeros(len(grid)))
     whole = local + (0.0 if fissionLocal is None else fissionLocal)
-    notes += _uncoveredNotes(uncovered, whole, grid) + _quotientNotes(quotients, whole, grid) + _darkNotes(dark, whole, grid)
+    notes += (_uncoveredNotes(uncovered, whole, grid) + _productionNotes(suite, temperature)
+              + _quotientNotes(quotients, whole, grid) + _darkNotes(dark, whole, grid))
     notes += _ledgerNotes(ways, reasons, photonless, {mt: np.asarray(sigma[mt]) for mt in ways}, grid)
     if captured is not None:
         notes += _captureNote(missing, captured[1], np.asarray(sigma[102]),

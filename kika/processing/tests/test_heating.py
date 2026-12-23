@@ -656,7 +656,7 @@ def test_the_photons_of_mf13_are_the_production_of_the_tape_at_every_temperature
               "sum without a section": {"eval": m.XYs1d(xs=x, ys=production)}, "neither": {"eval": own}}[host]
     given = NS(reactions=[], orphanProducts=[], findReactionByENDF_MT=lambda mt: whole)
     (given.reactions if host == "reaction" else given.orphanProducts).append(reaction(stated, mf13=True))
-    out = NS(reactions=[NS(ENDF_MT=mt) for mt in (51, 103)], sums=[], orphanProducts=[])
+    out = NS(reactions=[NS(ENDF_MT=mt, outputChannel=None) for mt in (51, 103)], sums=[], orphanProducts=[])
     hung = reaction({"heated_294K": own})
     {"reaction": out.reactions, "neither": out.orphanProducts}.get(host, out.sums).append(hung)
     product = hung.outputChannel.products[0]
@@ -683,6 +683,12 @@ def test_the_photons_of_mf13_are_the_production_of_the_tape_at_every_temperature
     assert (len(said) == 1 and "MT105 by up to" in said[0]) == (host != "neither")
     said = H._darkNotes({105: dark}, np.full(len(E), 1e5), E)
     assert (len(said) == 1 and "MT105" in said[0]) == (host != "neither")
+    token = H._PRODUCED.set({id(product): (tape, section)})
+    try:
+        cold, hot, above = (H._productionNotes(out, T) for T in (0.0, 293.6, 4000.0))
+    finally:
+        H._PRODUCED.reset(token)
+    assert cold == [] and "MT3 " in hot[0] and "less than 5e-4" in hot[0] and "only known up to 3000 K" in above[0]
 
 
 @pytest.mark.tape
