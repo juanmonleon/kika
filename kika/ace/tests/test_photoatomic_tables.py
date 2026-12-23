@@ -196,7 +196,13 @@ def test_blocks_agree_with_eprdata25(z):
         a, b = getattr(k, name)[at], getattr(e, name)
         assert np.array_equal(a == 0, b == 0)
         assert np.max(np.abs(np.log(a[a > 0]) - np.log(b[b > 0]))) < 1e-11
-    assert _rel(k.coherent_integrated_form_factor, e.coherent_integrated_form_factor) < 1e-12
+    # eprdata25 has the evaluation's nodes and the trapezoid in x^2; kika adds nodes and integrates exactly
+    on = np.searchsorted(k.coherent_x, e.coherent_x)
+    x, f = k.coherent_x[on], k.coherent_form_factor[on]
+    assert _rel(x, e.coherent_x) < 1e-12 and _rel(f, e.coherent_form_factor) < 1e-12
+    trapezoid = np.concatenate(([0.0], np.cumsum(0.5 * np.diff(x * x) * (f[1:] ** 2 + f[:-1] ** 2)))) / z ** 2
+    assert _rel(trapezoid, e.coherent_integrated_form_factor) < 1e-12
+    assert _rel(k.coherent_integrated_form_factor[on], e.coherent_integrated_form_factor) < 2e-3
     assert _rel(k.fluorescence_yields, e.fluorescence_yields) < 1e-12
     assert _rel(k.subshell_binding_energies, e.subshell_binding_energies) < 1e-12
     for d, rows in e.relaxation.items():

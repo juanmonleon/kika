@@ -153,6 +153,7 @@ def process_photoatomic(photoat, relaxation, electrons) -> PhotoatomicProcessing
     from kika import __version__
     from kika.nuclear_data.model import ATOMIC_INTERACTION, PoPs
 
+    from .coherent import COHERENT_RTOL, MOMENT_FLOOR
     from .electrons import electronBlocks
     from .tables import photoatomicTable
 
@@ -176,6 +177,9 @@ def process_photoatomic(photoat, relaxation, electrons) -> PhotoatomicProcessing
     if notes.unboundBelow:
         messages.append(f"below {notes.unboundBelow:.3g} eV no electron can be struck in the impulse approximation; "
                         f"the heating counts incoherent collisions there off a free electron")
+    if notes.forgivenPanels:
+        messages.append(f"coherent form factor: {notes.forgivenPanels} panel(s) read their first moment of x^2 more than "
+                        f"{COHERENT_RTOL:g} off, by less than {MOMENT_FLOOR:g} of the moment up to each")
     if notes.nonPositiveTransitions:
         messages.append(f"{notes.nonPositiveTransitions} relaxation transition(s) have an energy <= 0 from the "
                         f"binding energies; written as they come out")

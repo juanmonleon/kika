@@ -93,12 +93,23 @@ collision (see *Method*). Here $m_ec^2 = 510\,998.950\,69$ eV.
 
 ### Form factors
 
-$S(x)$ and $F(x)$ are written as the evaluation tabulates them. $I$ is the trapezoid in
-$u = x^2$:
+$S(x)$ is written as the evaluation tabulates it. $F(x)$ keeps every node of the evaluation
+and gains the ones its integral needs. With $F$ linear in $x$ between the evaluation's nodes,
 
 $$
-I_k = I_{k-1} + \tfrac12\,(x_k^2 - x_{k-1}^2)\,\frac{F_{k-1}^2 + F_k^2}{Z^2},\qquad I_1 = 0.
+I(x) = \frac{1}{Z^2}\int_0^x 2t\,F(t)^2\,dt
 $$ (eq-photoatomic-tables-coherent)
+
+is integrated exactly in each interval. A transport code draws $x^2$ by inverting $I$ between
+nodes. An interval is split at the midpoint of $x^2$ until three readings of it hold within
+$10^{-3}$:
+
+- $I$ read linearly in $x^2$, at a quarter, half and three quarters of the interval;
+- $I$ read log-log in $x^2$, at the same points;
+- the first moment $\int x^2\,dI$ of the interval when $I$ is read linearly,
+  $\Delta I\,(x_1^2 + x_2^2)/2$. The mean of $1 - \cos\theta$ goes as this moment, and it
+  weighs the tail, where $I$ hardly changes. An interval that misses it by less than
+  $10^{-7}$ of the moment accumulated up to it is accepted, and the notes count it.
 
 ### Relaxation
 
@@ -266,11 +277,17 @@ BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
   - Vacancies the evaluation gives no transitions for are filled locally, with no
     radiation. A code may emit a photon there instead (OpenMC does), and that is the
     residual left in *Validation*.
-- **The coherent integral is the trapezoid in $x^2$.**
-  - The transport samples within an interval as if $F^2$ were linear in $x^2$, so the
-    trapezoid is the integral consistent with how the table is read.
-  - The exact integral of $F$ lin-lin in $x$ differs by at most $7.3\cdot10^{-4}$ of an
-    interval's mass, below the processing tolerance.
+- **The coherent integral is exact, on nodes that hold for both readers.**
+  - OpenMC 0.16.0 inverts $I$ linearly in $x^2$ (`src/photon.cpp`). The MCNP 6.3.2 manual
+    calls its default "logarithmic inversion or log-log" and gives no formula: kika takes it
+    as $\ln I$ linear in $\ln x^2$.
+  - Read linearly on the evaluation's nodes, as in eprdata25, the cumulative of the cosine is
+    off by up to $1.7\cdot10^{-3}$ and the mean of $1 - \cos\theta$ by up to
+    $1.6\cdot10^{-3}$ (ENDF/B-VIII.1, 100 elements, 1 keV to 10 MeV, 2026-12-23). With the
+    added nodes (a median of 15 per element, 23 at most), they are $9.4\cdot10^{-4}$ and
+    $8.6\cdot10^{-4}$.
+  - A tighter test on $I$ alone does not bound the mean: at $5\cdot10^{-4}$ it leaves seven
+    elements above $10^{-3}$.
 
 ## Limits and failure modes
 
@@ -304,6 +321,11 @@ BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
   (`kika/ace/tests/test_photoatomic_incoherent.py::test_the_mean_is_that_of_sampled_collisions`),
   and the scattered energy satisfies {eq}`eq-photoatomic-tables-doppler`
   (`::test_the_scattered_energy_is_the_one_of_the_stated_momentum`).
+- **Coherent form factor.** The integral is exact at every node
+  (`kika/ace/tests/test_photoatomic_coherent.py::test_the_integral_is_exact_and_every_node_is_kept`),
+  and both readings and the mean of $1 - \cos\theta$ hold within $10^{-3}$
+  (`::test_a_reader_gets_the_integral_within_the_tolerance`,
+  `::test_the_mean_of_one_minus_the_cosine_is_kept`).
 - **Compton shells.** The matching rules
   (`::test_compton_shells_are_the_subshells_and_share_a_profile_without_j`,
   `::test_a_subshell_without_its_own_profile_takes_the_other_j`,
@@ -317,7 +339,8 @@ BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
 - **Against LANL's eprdata25.** Same ENDF/B-VIII.1 input, all 100 elements, on
   eprdata25's nodes (measured 2026-10-20):
   - grid, ESZG, SPHEL: $\le 5\cdot10^{-12}$ (the 13 printed digits);
-  - JINC, JCOH, JFLO, SUBSH, XPROB: $\le 5\cdot10^{-13}$;
+  - JINC, JFLO, SUBSH, XPROB, and the $F(x)$ of JCOH: $\le 5\cdot10^{-13}$. The integral
+    $I$ differs, since eprdata25 takes it by the trapezoid in $x^2$;
   - the Compton profiles of the 75 elements where eprdata25's arrays are consistent:
     $\le 5\cdot10^{-13}$;
   - electron blocks: 2 736 460 words, 340 differing in the 13th digit, plus Ni and Ag,
@@ -376,6 +399,7 @@ BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
   profile of its own; it carries that of 6p1/2");
 - each BMM shell no subshell uses;
 - the energy below which the heating counts a free electron;
+- the intervals of the coherent form factor accepted by the floor of their moment;
 - the number of relaxation transitions whose energy from the binding energies is not
   positive.
 
@@ -390,6 +414,8 @@ for which electrons.
 - {py:mod}`kika.ace.processing.photoatomic.compton`: the BMM table and its matching to the
   subshells. The data file is `data/bmm_compton_profiles.npz`, regenerated from NJOY3's
   transcription by `data/make_bmm_table.py`.
+- {py:mod}`kika.ace.processing.photoatomic.coherent`: the integral of the form factor and
+  its nodes.
 - {py:mod}`kika.ace.processing.photoatomic.incoherent`: the deposit off a bound electron,
   whose sampled collision follows OpenMC's `compton_doppler`.
 - {py:mod}`kika.ace.processing.photoatomic.electrons`: the electron blocks.

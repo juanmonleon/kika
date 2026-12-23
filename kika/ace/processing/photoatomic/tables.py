@@ -4,9 +4,8 @@ The photon and relaxation blocks of a :class:`~kika.ace.classes.photoatomic.Phot
 (Hughes, LA-UR-13-27377; the NXS(6) = 3 layout of eprdata14/25), computed from
 the model: the photo-atomic ``reactionSuite`` (MF23/MF27) and the relaxation PoPs
 (MF28). The fluorescence block (:func:`_fluorescence`) is adapted from dryad, the code
-of NJOY3 that writes LANL's eprdata25 (see ``NOTICE``). The coherent block and the
-order of the relaxation transitions follow dryad's ``createCoherentFormFactorBlock``
-and ``createSubshellTransitionDataBlock``.
+of NJOY3 that writes LANL's eprdata25 (see ``NOTICE``). The order of the relaxation
+transitions follows dryad's ``createSubshellTransitionDataBlock``.
 
 **Energy grid.** The multiset union of every MF23 grid: a value repeated in any
 table (an absorption edge) is repeated in the union, and a table that starts or
@@ -43,10 +42,11 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-from kika.algebra import LINLIN, cumulative_integral, sample_on_union, union
+from kika.algebra import LINLIN, evaluate, sample_on_union, union
 from kika.algebra.arithmetic import domain_steps
 from kika.ace.classes.photoatomic import ComptonProfile, PhotoatomicAce, RelaxationTransitionAce
 
+from .coherent import coherentNodes
 from .compton import comptonShells
 from .incoherent import bindingShift
 
@@ -75,11 +75,15 @@ class PhotoatomicNotes:
     unboundBelow : float
         The energy in eV below which no electron can be struck in the impulse
         approximation: there the heating counts the collision off a free electron.
+    forgivenPanels : int
+        The number of panels of the coherent form factor accepted by the floor of
+        their test (:func:`~.coherent.coherentNodes`).
     """
 
     compton: List[str] = field(default_factory=list)
     nonPositiveTransitions: int = 0
     unboundBelow: float = 0.0
+    forgivenPanels: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -568,8 +572,9 @@ def photoatomicTable(photoat, relaxation, *, extension: str = ".00p", awr: Optio
     coherent = reactions[502].doubleDifferentialCrossSection["eval"].formFactor
     cx, cf, _ = coherent.toEndfRegions()
     cx, cf = np.asarray(cx, float), np.asarray(cf, float)
-    t.coherent_x, t.coherent_form_factor = cx, cf
-    t.coherent_integrated_form_factor = cumulative_integral(cx * cx, cf * cf / z / z, LINLIN)
+    t.coherent_x, integrated, notes.forgivenPanels = coherentNodes(cx, cf)
+    t.coherent_form_factor = evaluate(cx, cf, LINLIN, t.coherent_x)
+    t.coherent_integrated_form_factor = integrated / z ** 2
 
     edges, probs, yields, lines = _fluorescence(z, shells, grid, pe)
     t.fluorescence_edge_energies, t.fluorescence_ejection_probabilities = edges, probs
