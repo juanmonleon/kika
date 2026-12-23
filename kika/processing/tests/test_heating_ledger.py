@@ -89,6 +89,22 @@ def test_without_unit_base_the_moments_are_linear():
     np.testing.assert_allclose(got.energy, [5e5, 1.25e6, 2e6, 2e6], rtol=1e-12)
 
 
+def test_file_6_particles_with_int_2_are_read_by_unit_base():
+    tables = [_table([0, 1e6], [1, 1], 1e6), _table([0, 4e6], [1, 1], 5e6)]
+    boost = Boost(np.array([1e6, 2e6, 3e6, 5e6]), 100.0)
+    read = {}
+    for qualifier in (None, m.InterpolationQualifier.unitBase, m.InterpolationQualifier.correspondingPoints):
+        form = m.Uncorrelated(angular=m.Isotropic2d(), productFrame=m.Frame.lab,
+                              energy=m.XYs2d(function1ds=tables, interpolationQualifier=qualifier))
+        read[qualifier] = [momentsOf(form, boost, MN, 0.0, unitBase=u).square for u in (False, True)]
+    plain, unit, points = read.values()
+    np.testing.assert_allclose(plain[1], unit[0], rtol=1e-12)
+    np.testing.assert_allclose(plain[1][2], 2.5e6 ** 2 / 3, rtol=1e-12)
+    assert abs(plain[0][2] / plain[1][2] - 1) > 0.3
+    for one in (unit, points):
+        np.testing.assert_array_equal(*one)
+
+
 def test_recoil_of_one_particle_is_the_two_body_one():
     A, Q = 8.9, -1.7e6
     boost = Boost(np.array([5e6, 2e7]), A)

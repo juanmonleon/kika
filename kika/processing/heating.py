@@ -2754,7 +2754,8 @@ def _heavyProducts(reaction, evaluation, grid, A, Z, zaTarget, ed, notes, damage
             # The displacement passes need the damage alone; the deposit is MT444's pass's.
             try:
                 mass = awp * NEUTRON_REST_ENERGY
-                deposit = deposit + labEnergy([(y, mass, momentsOf(tabulated, boost, mass, Q))], boost)
+                deposit = deposit + labEnergy([(y, mass, momentsOf(tabulated, boost, mass, Q, unitBase=True))],
+                                              boost)
             except (ValueError, NotImplementedError) as exc:
                 notes.append(f"MT{reaction.ENDF_MT} {product.pid}: no mean energy ({exc}); left out")
                 continue
@@ -4354,8 +4355,9 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
             if form is None:
                 continue
             (neutrons if product.pid == "n" else photons).append((product, form))
-        neutronMoments = [(_yield(p, grid), NEUTRON_REST_ENERGY, momentsOf(f, boost, NEUTRON_REST_ENERGY, Q))
-                          for p, f in neutrons]
+        fileSix = _statedInMF6(evaluation, mt)
+        neutronMoments = [(_yield(p, grid), NEUTRON_REST_ENERGY,
+                           momentsOf(f, boost, NEUTRON_REST_ENERGY, Q, unitBase=fileSix)) for p, f in neutrons]
         photonMoments = [(_yield(p, grid), 0.0, momentsOf(f, boost, 0.0, Q)) for p, f in photons]
         neutronYield = sum((y for y, _, _ in neutronMoments), np.zeros(len(grid)))
         emitted = labEnergy(neutronMoments, boost)

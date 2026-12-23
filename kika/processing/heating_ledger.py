@@ -51,17 +51,17 @@ def _once(name, form, make):
     return kept[name, id(form)][0]
 
 
-def _regions(form):
+def _regions(form, unitBase=False):
     """``[(tables, flat, unitBase), ...]`` of an XYs2d or Regions2d; a parametrised law is tabulated."""
     from kika.nuclear_data.model import Interpolation
 
     if not hasattr(form, "function1ds") and not hasattr(form, "function2ds"):
         form = form.toPointwise()
     if getattr(form, "function2ds", None):
-        return [found for region in form.function2ds for found in _regions(region)]
+        return [found for region in form.function2ds for found in _regions(region, unitBase)]
     qualifier = getattr(form, "interpolationQualifier", None)
     return [(list(form.function1ds), form.interpolation == Interpolation.flat,
-             str(getattr(qualifier, "value", qualifier)) == "unitBase")]
+             unitBase if qualifier is None else str(getattr(qualifier, "value", qualifier)) == "unitBase")]
 
 
 def _meanCosine(table) -> float:
@@ -220,8 +220,11 @@ def _cosineOnGrid(angular, grid):
     return out
 
 
-def momentsOf(form, boost: Boost, mass: float, Q: float) -> Moments:
-    """The moments of one Monte Carlo form over ``boost.E``, for a product of rest energy ``mass`` (eV)."""
+def momentsOf(form, boost: Boost, mass: float, Q: float, *, unitBase: bool = False) -> Moments:
+    """The moments of one Monte Carlo form over ``boost.E``, for a product of rest energy ``mass`` (eV).
+
+    ``unitBase`` is how tables with a plain INT=2 are read: ENDF-6 does not admit it for the particles of MF6.
+    """
     from kika._constants import NEUTRON_MASS_AMU
     from kika.nuclear_data import model as m
 
@@ -231,7 +234,7 @@ def momentsOf(form, boost: Boost, mass: float, Q: float) -> Moments:
         out = Moments(zero, zero, zero, False)
         for term in form.weighted:
             weight = 1.0 if term.weight is None else np.asarray(term.weight.evaluate(grid), dtype=float)
-            out = out.mixed(weight, momentsOf(term.functional, boost, mass, Q))
+            out = out.mixed(weight, momentsOf(term.functional, boost, mass, Q, unitBase=unitBase))
         return out
     cm = form.productFrame == m.Frame.centerOfMass
     energy = getattr(form, "energy", None)
@@ -239,11 +242,11 @@ def momentsOf(form, boost: Boost, mass: float, Q: float) -> Moments:
         T, p = boost.twoBody(Q, mass)
         return Moments(T, T * T, p * _cosineOnGrid(form.angular, grid), True)
     if isinstance(form, m.KalbachMann):
-        tables = _once("tables", form, lambda: _Tables(_regions(form.f), [
+        tables = _once("tables", form, lambda: _Tables(_regions(form.f, unitBase), [
             _kalbachCosine(r, a) for r, a in zip(m.toEndfTab2(form.r)[0], m.toEndfTab2(form.a)[0])]))
         return Moments(*tables.moments(grid, mass), cm)
     if isinstance(form, m.EnergyAngularMC):
-        tables = _once("tables", form, lambda: _Tables(_regions(form.energy), [
+        tables = _once("tables", form, lambda: _Tables(_regions(form.energy, unitBase), [
             _linearCosine(np.array([_meanCosine(u) for u in surface.function1ds]))
             for surface in form.energyAngular.function2ds]))
         return Moments(*tables.moments(grid, mass), cm)
@@ -266,7 +269,7 @@ def momentsOf(form, boost: Boost, mass: float, Q: float) -> Moments:
             forward = cosine * np.sqrt(2.0 * mass) * (_analyticSpectrumMoment(energy, grid, 0.5)
                                                       + _analyticSpectrumMoment(energy, grid, 1.5) / (4.0 * mass))
         return Moments(T, square, forward, cm)
-    tables = _once("tables", form, lambda: _spectrumTables(_regions(energy)))
+    tables = _once("tables", form, lambda: _spectrumTables(_regions(energy, unitBase)))
     T, square, p = tables.moments(grid, mass)
     return Moments(T, square, p * _cosineOnGrid(form.angular, grid), cm)
 
@@ -448,7 +451,7 @@ def ledgerOf(reaction, evaluation, boost: Boost, *, A: float, zaTarget: int, Q: 
                 silent = silent or product.pid in _LIGHT_PARTICLES
                 continue
             mass = _massRatio(product.pid, evaluation.PoPs) * NEUTRON_REST_ENERGY
-            entry = (np.asarray(multiplicity.evaluate(grid), dtype=float), mass, momentsOf(table, boost, mass, Q))
+            entry = (np.asarray(multiplicity.evaluate(grid), dtype=float), mass, momentsOf(table, boost, mass, Q, unitBase=True))
         except (TypeError, ValueError, NotImplementedError) as exc:
             notes.append(f"MT{mt} {product.pid}: {type(form).__name__} not used ({exc})")
             silent = silent or product.pid in _LIGHT_PARTICLES
