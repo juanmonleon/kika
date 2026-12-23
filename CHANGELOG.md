@@ -40,7 +40,8 @@
   The grids have a few more points, 13 in C-12 and 133 in Au-197.
 - A photon yield is now zero outside the energies where the evaluation gives it, and the report
   says so. The transport codes held its last value (7 evaluations of JEFF-4.0, such as Th-227).
-- The report now says how much energy of delayed fission photons the photon yields leave out.
+- The report now says how much energy of delayed fission photons the photon yields leave out, which stated
+  totals differ from the sum of their photons, and how much energy cascades leave in levels with no decay.
 - Primary capture photons of MF12 (LP=2) are now written without the recoil energy of the residual
   nucleus, 6.9 keV in H-2 and about 1 keV in Cl-35.
 

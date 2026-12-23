@@ -1,13 +1,17 @@
 """Photon production of the reactions, as the transport tables need it."""
 from __future__ import annotations
 
-__all__ = ["requirePhotons", "noteDelayedPhotons", "productions", "productionOf", "SIGMA_GAMMA"]
+__all__ = ["requirePhotons", "noteDelayedPhotons", "notePhotons", "productions", "productionOf", "SIGMA_GAMMA"]
 
 #: Provenance attribute of a processed photon of MF13: its production ``(E, σ_γ)`` in eV and barns, lin-lin.
 SIGMA_GAMMA = "sigmaGamma"
 
 #: Emission probabilities are written to seven digits; their sums, to a few less.
 _ROUNDING = 1.0e-4
+
+#: Below these, a stated total against its photons and the energy a cascade leaves are not worth a line.
+_TOTAL_DIFFERENCE = 1.0e-2
+_ENERGY_LEFT = 1.0e-3
 
 
 def requirePhotons(suite) -> None:
@@ -62,29 +66,118 @@ def productions(suite, flags) -> dict:
     from kika import algebra
     from kika.endf.model_adapter.photons import _sigmaOf, statedProductions
 
-    def table(form):
-        x, y, pairs = form.toEndfRegions()
-        return algebra.to_linlin(x, y, algebra.interval_laws(len(x), pairs))
-
     out = {}
     for container in ("reactions", "fissionComponents", "sums", "orphanProducts"):
         for node in getattr(suite, container):
             for label, stated in statedProductions(suite, node).items():
                 out[int(node.ENDF_MT), label] = stated
             divided = [label for reaction, label in flags if reaction == node.label and flags[reaction, label] == "MF13"]
-            pending, photons = [node.outputChannel] if divided else [], []
-            while pending:
-                for product in getattr(pending.pop(), "products", None) or ():
-                    if product.pid == "photon" and product.label in divided and product.multiplicity is not None:
-                        photons.append(product)
-                    pending.append(product.outputChannel)
+            photons = [product for label, product in _photonsOf(node).items()
+                       if label in divided and product.multiplicity is not None] if divided else []
             sigma = _sigmaOf(suite, node) if photons else None
             for product in photons:
                 if sigma is not None and (int(node.ENDF_MT), product.label) not in out:
-                    x, y = table(product.multiplicity.form)
+                    x, y = _linear(product.multiplicity.form)
                     out[int(node.ENDF_MT), product.label] = (
-                        x, y * algebra.sample_on_union(*table(sigma), algebra.LINLIN, x))
+                        x, y * algebra.sample_on_union(*_linear(sigma), algebra.LINLIN, x))
     return out
+
+
+def _linear(form):
+    from kika import algebra
+
+    x, y, pairs = form.toEndfRegions()
+    return algebra.to_linlin(x, y, algebra.interval_laws(len(x), pairs))
+
+
+def _photonsOf(node) -> dict:
+    """``{label: product}`` of every photon under a reaction, those of its products' own channels too."""
+    pending, found = [node.outputChannel], {}
+    while pending:
+        for product in getattr(pending.pop(), "products", None) or ():
+            if product.pid == "photon":
+                found[product.label] = product
+            pending.append(product.outputChannel)
+    return found
+
+
+def notePhotons(suite, awr, report) -> None:
+    """Say what the tables do not carry of the photons ``suite`` states: totals that differ from the sum of
+    their photons, energies given in the centre of mass and cascades that stop above the ground state."""
+    _noteTotals(suite, report)
+    _noteCentreOfMass(suite, awr, report)
+    _noteCascades(suite.PoPs, report)
+
+
+def _noteTotals(suite, report):
+    import numpy as np
+
+    from kika import algebra
+
+    # Only MF12 and MF13 state a total beside the photons; an MF6 one is the yield the lines were split from.
+    hosts = {}
+    for node in [*suite.reactions, *suite.fissionComponents, *suite.sums, *suite.orphanProducts]:
+        header = getattr(node.provenance, "headerFields", None) or {}
+        if any((header.get(key) or {}).get("total") for key in ("mf12", "mf13")):
+            hosts.setdefault(node.ENDF_MT, []).append(_photonsOf(node))
+    for total in suite.sums.multiplicitySums:
+        labels = [str(add.href).split("@label='")[-1].split("'")[0] for add in total.summands]
+        photons = next((found for found in hosts.get(total.ENDF_MT, ()) if labels and all(v in found for v in labels)), None)
+        if photons is None or total.multiplicity is None:
+            continue
+        x, y = _linear(total.multiplicity.form)
+        wide = np.diff(x) > 1.0e-6 * x[1:]  # inside the panels: at a step the two may only differ in the digits of the energy
+        if not wide.any():
+            continue
+        x, stated = 0.5 * (x[:-1] + x[1:])[wide], 0.5 * (y[:-1] + y[1:])[wide]
+        summed = sum(algebra.sample_on_union(*_linear(photons[v].multiplicity.form), algebra.LINLIN, x) for v in labels)
+        larger = np.maximum(np.abs(stated), np.abs(summed))
+        off = np.abs(stated - summed) / np.where(larger > 0, larger, 1.0)
+        k = int(np.argmax(off))
+        if off[k] > _TOTAL_DIFFERENCE:
+            report.approximated(f"MT{total.ENDF_MT}: the evaluation's total photon yield differs from the sum of its "
+                                f"photons, {stated[k]:.4g} against {summed[k]:.4g} at {x[k]:.4g} eV; the tables have the "
+                                f"photons, which carry the energies", unaffectedScopes=("cross-sections",))
+
+
+def _noteCentreOfMass(suite, awr, report):
+    import math
+
+    from kika._constants import NEUTRON_MASS_MEV
+    from kika.nuclear_data import model as m
+
+    count, top = 0, 0.0
+    for node in [*suite.reactions, *suite.fissionComponents, *suite.sums, *suite.orphanProducts]:
+        for product in _photonsOf(node).values():
+            form = product.distribution.forms.get("eval") if product.distribution is not None else None
+            if getattr(form, "productFrame", None) == m.Frame.centerOfMass and product.multiplicity is not None:
+                count += 1
+                x = getattr(product.multiplicity.form, "xs", None)
+                top = max(top, float(x[-1]) if x is not None else 0.0)
+    if count and top > 0.0:
+        mass = 1.0e6 * NEUTRON_MASS_MEV
+        beta = math.sqrt(top * (top + 2.0 * mass)) / (top + mass * (1.0 + awr))
+        report.approximated(f"{count} photon product(s) given in the centre-of-mass system are written as they are, as "
+                            f"laboratory ones: the energy of a photon is off by up to {beta:.1e} of itself at "
+                            f"{top:.3g} eV", unaffectedScopes=("cross-sections",))
+
+
+def _noteCascades(pops, report):
+    from kika.nuclear_data.model import cascadeEnergyLeft
+
+    left = {}
+    for pid, particle in pops.particles.items():
+        if getattr(particle, "decayData", None) is None or getattr(particle, "energy", None) is None:
+            continue
+        energy = float(particle.energy.convertedTo("eV").value) if particle.energy.unit else float(particle.energy.value)
+        rest = cascadeEnergyLeft(pops, pid)
+        if energy > 0.0 and rest > _ENERGY_LEFT * energy:
+            left[pid] = rest
+    if left:
+        worst = max(left, key=left.get)
+        report.approximated(f"the photon cascades of {len(left)} level(s) end above the ground state, at an isomer or at a "
+                            f"level whose decay the evaluation does not give; the most energy left is "
+                            f"{left[worst] / 1e6:.3g} MeV, from {worst}", unaffectedScopes=("cross-sections",))
 
 
 def noteDelayedPhotons(data, mt, report) -> None:

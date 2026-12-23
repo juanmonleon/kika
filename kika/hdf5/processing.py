@@ -46,7 +46,8 @@ from kika import algebra
 from kika.nuclear_data.model.endf_conversion import reactionQI
 from kika.processing.gas_production import (_LIGHT_ZA, _PID_ZA, EMITTED_BY_MT, GAS_SERIES,  # noqa: F401
                                             gasMultiplicities, gasState, requireProducts)
-from kika.processing.photon_production import SIGMA_GAMMA, noteDelayedPhotons, productionOf, productions, requirePhotons
+from kika.processing.photon_production import (SIGMA_GAMMA, noteDelayedPhotons, notePhotons, productionOf,
+                                               productions, requirePhotons)
 
 from .exceptions import HDF5FormatError
 from .names import (EVAL_LABEL, FISSION_MTS, K_BOLTZMANN, MONTE_CARLO_LABEL, PHOTON_LINES, RECON_LABEL,
@@ -1116,6 +1117,8 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
         for product in host.outputChannel.products:
             if product.pid == "photon" and product.provenance.attributes.get("MFTYPE") == 13:
                 product.provenance.attributes[SIGMA_GAMMA] = stated[int(host.ENDF_MT), product.label]
+    if "photon" in particles:
+        notePhotons(work, awr, report)
     _photonYields(out, report)
     _withPhotonNodes(out, grids, heated)
 

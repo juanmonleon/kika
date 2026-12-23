@@ -374,7 +374,7 @@ def attachPhotons(suite, endf, report: Optional[ConversionReport] = None):
 def _whyNotModelled(sections) -> Optional[str]:
     production = sections.get(12) or sections.get(13)
     if 12 in sections and 13 in sections:
-        return "both MF12 and MF13 state this MT's photons, which ENDF-6 does not allow"
+        return "both MF12 and MF13 state photons of this MT, which the model does not hold"
     if production is None:
         return "MF14/MF15 with no MF12 or MF13 to say which photons they describe"
     if 15 in sections and len(sections[15].spectra) != 1:

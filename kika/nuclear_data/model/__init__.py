@@ -166,7 +166,7 @@ from .fission_yields import (CUMULATIVE, INDEPENDENT, ElapsedTime, IncidentEnerg
 from .decay import (AVERAGE_ENERGY_LABELS, ELECTROMAGNETIC, SPECTRUM_LABELS,
                     TRANSITION_TYPES, CascadeLine, Continuum, Decay, DecayData, DecayMode,
                     DecayModes, DecayPath, Discrete, PhotonEmissionProbabilities, Shell,
-                    Spectrum, cascadeLines)
+                    Spectrum, cascadeEnergyLeft, cascadeLines)
 from .provenance import (AceProvenance, EndfProvenance, G4NDLCaptureProvenance,
                          G4NDLFissionProvenance,
                          G4NDLInelasticProvenance,
@@ -271,7 +271,7 @@ __all__ = [
     "Configuration", "IncoherentPhotonScattering", "subshellDesignator", "subshellLabel",
     "DecayData", "DecayModes", "DecayMode", "DecayPath", "Decay",
     "PhotonEmissionProbabilities", "Shell", "ELECTROMAGNETIC",
-    "Spectrum", "Discrete", "CascadeLine", "cascadeLines", "Continuum", "TRANSITION_TYPES", "SPECTRUM_LABELS",
+    "Spectrum", "Discrete", "CascadeLine", "cascadeLines", "cascadeEnergyLeft", "Continuum", "TRANSITION_TYPES", "SPECTRUM_LABELS",
     "AVERAGE_ENERGY_LABELS", "MetaStable",
     "ProductYield", "ElapsedTime", "IncidentEnergy", "Yields", "INDEPENDENT",
     "CUMULATIVE",

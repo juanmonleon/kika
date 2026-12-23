@@ -36,7 +36,7 @@ __all__ = ["Shell", "PhotonEmissionProbabilities", "Decay", "DecayPath",
            "DecayMode", "DecayModes", "DecayData", "ELECTROMAGNETIC",
            "Spectrum", "Discrete", "Continuum", "TRANSITION_TYPES",
            "SPECTRUM_LABELS", "AVERAGE_ENERGY_LABELS", "CascadeLine",
-           "cascadeLines"]
+           "cascadeLines", "cascadeEnergyLeft"]
 
 #: The ``mode`` of a gamma transition, as §12 and FUDGE spell it.
 ELECTROMAGNETIC = "electroMagnetic"
@@ -260,21 +260,37 @@ def cascadeLines(pops, pid: str) -> List[CascadeLine]:
     Conversion electrons (GP < 1) still move the nucleus down: the level below
     is reached with probability TP whatever GP is.
     """
+    return _cascade(pops, pid)[0]
+
+
+def cascadeEnergyLeft(pops, pid: str) -> float:
+    """Mean excitation energy in eV that the nucleus still has where the cascade of ``pid`` ends.
+
+    It is zero when every path reaches the ground state. A level with no ``decayData``
+    (an isomer, or a level whose decay the evaluation does not give) keeps its energy, and
+    so does the part of a level that its transitions, adding up to less than 1, leave there.
+    """
+    return _cascade(pops, pid)[1]
+
+
+def _cascade(pops, pid):
     particles = pops.particles
     population: Dict[str, float] = {pid: 1.0}
     lines: Dict[tuple, float] = {}
     # Visit levels from the top down, so a level's population is complete
     # (every path into it summed) before its own transitions spread it on.
     pending = {pid}
+    left = 0.0
     while pending:
         current = max(pending, key=lambda p: _levelEnergy(particles.get(p)) or 0.0)
         pending.discard(current)
         particle = particles.get(current)
         data = getattr(particle, "decayData", None)
         energy = _levelEnergy(particle)
+        weight = stays = population[current]
         if data is None or energy is None:
+            left += weight * (energy or 0.0)
             continue
-        weight = population[current]
         for mode in data.decayModes:
             if mode.mode != ELECTROMAGNETIC:
                 continue
@@ -289,9 +305,11 @@ def cascadeLines(pops, pid: str) -> List[CascadeLine]:
             lines[key] = lines.get(key, 0.0) + reach * (1.0 if gp is None else float(gp))
             population[final] = population.get(final, 0.0) + reach
             pending.add(final)
+            stays -= reach
+        left += max(stays, 0.0) * energy
     out = [CascadeLine(initial=i, final=f,
                        energy=_levelEnergy(particles[i]) - _levelEnergy(particles[f]),
                        photons=n)
            for (i, f), n in lines.items()]
     out.sort(key=lambda line: -line.energy)
-    return out
+    return out, left
