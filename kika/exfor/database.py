@@ -521,7 +521,8 @@ def _read_declared_resolution(var: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         ``"full_width"`` (EN-RSL-FW), ``"half_width"`` (EN-RSL-HW) or
         ``"unspecified"`` (bare EN-RSL).
     ``kind``
-        ``"absolute"`` (``fwhm_ev``/``fwhm_ev_values``), ``"relative"``
+        ``"absolute"`` (``fwhm_ev``/``fwhm_ev_values``, and
+        ``fwhm_ev_by_energy`` once paired with the energies), ``"relative"``
         (``fwhm_fraction``, of the incident energy) or ``"per_flight_path"``
         (``fwhm_ns_per_m``, a reciprocal velocity).
     ``assumed_fwhm``
@@ -610,6 +611,22 @@ def _read_declared_resolution(var: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
 
     return record
+
+
+def _fwhm_by_energy(
+    width: Dict[str, Any], energy: Dict[str, Any], convention: str
+) -> Optional[List[List[float]]]:
+    """``[energy_ev, fwhm]`` pairs of a width column that has its own value on each row (median per energy)."""
+    widths = width.get("dat1")
+    energies = energy.get("dat1") or [energy.get("com1")] * len(widths or [])
+    if not widths or len(energies) != len(widths):
+        return None
+    scale = 2.0 if convention == "half_width" else 1.0
+    rows: Dict[float, List[float]] = {}
+    for e, w in zip(energies, widths):
+        if e and w and float(e) > 0 and float(w) > 0:
+            rows.setdefault(float(e), []).append(float(w) * scale)
+    return [[e, sorted(rows[e])[len(rows[e]) // 2]] for e in sorted(rows)] or None
 
 
 def _declared_fwhm_over_energy(
@@ -740,6 +757,9 @@ def _parse_x4data_json(jx5z: Dict[str, Any]) -> Dict[str, Any]:
         "angular_resolution": None,
     }
 
+    energy_var: Dict[str, Any] = {}
+    resolution_var: Dict[str, Any] = {}
+
     for var in x4data:
         fam = var.get("fam", "")
         cvar = var.get("cvar", "")
@@ -757,11 +777,13 @@ def _parse_x4data_json(jx5z: Dict[str, Any]) -> Dict[str, Any]:
             # with resolution widths — plus energy_unit with the resolution's.
             result["energies"] = dat0
             result["energy_unit"] = units
+            energy_var = var
         elif fam == "EN" and _is_resolution_header(var.get("header", "")):
             # Declared incident-energy resolution. See _read_declared_resolution.
             declared = _read_declared_resolution(var)
             if declared is not None:
                 result["energy_resolution"] = declared
+                resolution_var = var
         elif fam in ("ANG", "COS") and _is_angle_width_header(var.get("header")):
             # Same family as the angles: read as angles, it would replace them.
             if result["angular_resolution"] is None:
@@ -808,6 +830,14 @@ def _parse_x4data_json(jx5z: Dict[str, Any]) -> Dict[str, Any]:
                 # downstream code (PER-CENT override branch) is unchanged.
                 result["uncertainties"] = dat0
                 result["uncertainty_unit"] = units
+
+    declared = result["energy_resolution"]
+    field = {"absolute": "fwhm_ev", "relative": "fwhm_fraction"}.get((declared or {}).get("kind"))
+    if field and declared.get(field) is None and energy_var.get("basicUnits") == "EV":
+        pairs = _fwhm_by_energy(resolution_var, energy_var, declared["convention"])
+        if pairs:
+            unit = 100.0 if field == "fwhm_fraction" else 1.0
+            declared[f"{field}_by_energy"] = [[e, w / unit] for e, w in pairs]
 
     return result
 
