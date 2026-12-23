@@ -891,7 +891,7 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
             raise ValueError(f"broadened has no forms at {missing} K")
     zaTarget = 1000 * Z + A
     yields = _gasYields(leaves, zaTarget, report)
-    for mt, energy, value in _endsEarly({leaf.mt: leaf.reaction.crossSection[RECON_LABEL] for leaf in leaves}):
+    for mt, energy, value in _endsEarly({leaf.mt: leaf.reaction.crossSection.forms for leaf in leaves}):
         report.warn(f"MT{mt} ends at {energy:g} eV with {value:.3g} b, below the end of the evaluation; "
                     f"it is written as 0 above")
     stated = {}
@@ -2098,10 +2098,13 @@ def _withNodes(grid, nodes, values):
     return finer, values
 
 
-def _endsEarly(forms):
-    """``[(mt, energy, value)]`` of the reactions that end with a value below the last energy of the others."""
-    ends = {mt: tuple(float(v[-1]) for v in _flatten(form)) for mt, form in forms.items()}
-    top = max((e for e, _ in ends.values()), default=0.0)
+def _endsEarly(formsOf):
+    """``[(mt, energy, value)]`` of the reactions the evaluation ends with a value before the last energy of the table."""
+    def end(form):
+        return tuple(float(v[-1]) for v in _flatten(form))
+
+    top = max((end(forms[RECON_LABEL])[0] for forms in formsOf.values()), default=0.0)
+    ends = {mt: end(forms.get(EVAL_LABEL, forms[RECON_LABEL])) for mt, forms in formsOf.items()}
     return [(mt, e, y) for mt, (e, y) in sorted(ends.items()) if y > 0 and e < top * (1.0 - 1.0e-9)]
 
 
