@@ -78,10 +78,10 @@ def test_the_neutrons_and_the_photons_are_those_of_the_evaluation():
     emitted = [np.interp(at, GRID, np.pad(HOST, (2, 0)))] + [
         fraction * np.interp(at, GRID, np.pad(ys, (GRID.size - ys.size, 0))) for fraction, ys in LEVELS.values()]
     for law, expected in zip(neutron.distribution["MonteCarlo"].weighted, emitted):
-        assert np.interp(at, law.weight.xs, law.weight.ys) * joined == pytest.approx(expected, rel=1.0e-3)
+        assert np.interp(at, law.weight.xs, law.weight.ys) * joined == pytest.approx(expected, rel=1.0e-4)
     for photon, expected in zip(photons, emitted[1:]):
         made = np.interp(at, photon.multiplicity.form.xs, photon.multiplicity.form.ys) * joined
-        assert made == pytest.approx(PHOTON_YIELD * expected, rel=1.0e-3)
+        assert made == pytest.approx(PHOTON_YIELD * expected, rel=1.0e-4)
 
 
 @pytest.mark.parametrize("case, words", [(dict(host=False), "no MT22"), (dict(yields=(0.2, 0.4)), "changes with energy"),

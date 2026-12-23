@@ -24,8 +24,8 @@ __all__ = ["withoutAbsorbedNeutrons"]
 _WITH_NEUTRON = ((range(600, 650), 103, 28), (range(650, 700), 104, 32), (range(700, 750), 105, 33),
                  (range(750, 800), 106, 34), (range(800, 850), 107, 22))
 
-#: The tolerance of the shares, and of their product with a photon yield: 1e-3 between the two.
-_SHARE_TOLERANCE = 5.0e-4
+#: The tolerance of the shares, and of their product with a photon yield.
+_SHARE_TOLERANCE = 1.0e-4
 
 
 def _named(mt):
