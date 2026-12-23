@@ -8,6 +8,7 @@ from kika.processing import heating as H
 
 
 N=H.NEUTRON_REST_ENERGY
+STOPPING=32/(3*np.pi)*5.4386734424e-4**.5  # with the electron-neutron mass ratio of CODATA 2018
 
 
 def spectrum(flat=False):
@@ -35,7 +36,7 @@ def test_tabulated_recoil_splits_displacement_threshold_against_scalar_quad():
     # Independent scalar integration, including the threshold in angle.
     def partition(r):
         scale=30.735473291*Z*Z*(2*Z**(2/3))**.5*2
-        factor=.0795241068*Z**(2/3)*Z**.5*(2*A)**1.5/((2*Z**(2/3))**.75*A**2)
+        factor=STOPPING*Z**(2/3)*Z**.5*(2*A)**1.5/((2*Z**(2/3))**.75*A**2)
         z=r/scale
         return r/(1+factor*(3.4008*z**(1/6)+.40244*z**.75+z))
     edge=brentq(lambda r:partition(r)-ed,ed,50*ed,xtol=1e-12)
@@ -83,7 +84,7 @@ def test_charged_lab_damage_splits_threshold_against_independent_scalar_integral
     law=m.XYs2d(function1ds=[m.Xs_pdf_cdf1d(xs=[0.,top],pdf=[1/top,1/top],cdf=[0.,1.],outerDomainValue=1e6)])
     def partition(r):
         scale=30.735473291*z*Z*np.sqrt(z**(2/3)+Z**(2/3))*(a+A)/A
-        factor=.0795241068*z**(2/3)*np.sqrt(Z)*(a+A)**1.5/((z**(2/3)+Z**(2/3))**.75*a**1.5*np.sqrt(A))
+        factor=STOPPING*z**(2/3)*np.sqrt(Z)*(a+A)**1.5/((z**(2/3)+Z**(2/3))**.75*a**1.5*np.sqrt(A))
         v=r/scale
         return r/(1+factor*(3.4008*v**(1/6)+.40244*v**.75+v))
     expected=quad(partition,brentq(lambda r:partition(r)-ed,ed,50*ed,xtol=1e-12),top,epsabs=1e-6)[0]/top
