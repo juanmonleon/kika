@@ -412,9 +412,7 @@ def _writeLoweredPair(suite, path, format, report, writeReactionSuite,
         finally:
             suite.covarianceSuite.parameterCovariances = original
             unstate()
-        covariancePath.parent.mkdir(parents=True, exist_ok=True)
         payload = serialise(tree)
-        covariancePath.write_bytes(payload)
 
         # The externalFile is rewritten to match what was *actually written*,
         # digest included. Carrying the digest the suite was read with would
@@ -436,8 +434,12 @@ def _writeLoweredPair(suite, path, format, report, writeReactionSuite,
             added()
         if stated is not None:
             stated()
+    text = serialise(tree)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(serialise(tree))
+    if covariancePath is not None:
+        covariancePath.parent.mkdir(parents=True, exist_ok=True)
+        covariancePath.write_bytes(payload)
+    path.write_bytes(text)
 
     if covariancePath is not None:
         report.warn(
