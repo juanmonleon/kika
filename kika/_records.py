@@ -418,7 +418,9 @@ def round_to_precise_endf_field(values):
           | (digits+sign>11))
     better=abs(fixed-v[live])<abs(out[live]-v[live])
     at=live[better&~slow];out[at]=fixed[better&~slow]
-    for at in live[slow]:out[at]=parse_number(format_endf_number(float(v[at])))
+    # Grid midpoints of two fields are exact ties, so a reconstructed grid sends millions here: one batch.
+    at=live[slow]
+    if len(at):out[at]=[parse_number(text) for text in format_endf_fields(v[at].tolist())]
     return out
 
 

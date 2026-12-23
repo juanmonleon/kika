@@ -37,7 +37,7 @@ import copy
 import math
 import os
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -332,20 +332,20 @@ def _pieces(x, y):
     return m.Regions1d(function1ds=forms, axes=m.crossSectionAxes(), label=RECON_LABEL)
 
 
-def _dopplerSource(form, lo, top):
+def _dopplerSource(form, lo, top, flat=None):
     """``form`` on exactly ``[lo, top]``, zero-padded below its start, cut at steps.
 
     ``broaden_suite`` asks every leaf to cover one common domain; only the
     region below the broadening ceiling matters, so each leaf is cut at the
     shortest leaf's end (above the ceiling) and, if it starts late, padded with
-    zeros from ``lo`` -- what it is there.
+    zeros from ``lo`` -- what it is there. ``flat`` is ``_flatten(form)``, when known.
     """
-    x, y = _flatten(form)
+    flat = _flatten(form) if flat is None else flat
+    x, y = flat
     keep = x <= top
     x, y = x[keep], y[keep]
     if x[-1] < top:
-        x, y = np.append(x, top), np.append(y, algebra.evaluate(*_flatten(form), algebra.LINLIN, top,
-                                                                outside="hold"))
+        x, y = np.append(x, top), np.append(y, algebra.evaluate(*flat, algebra.LINLIN, top, outside="hold"))
     if x[0] > lo:
         if y[0] != 0.0:
             x, y = np.concatenate([[lo, x[0]], x]), np.concatenate([[0.0, 0.0], y])
@@ -354,15 +354,18 @@ def _dopplerSource(form, lo, top):
     return _pieces(x, y)
 
 
+HEATED_CONTAINERS = ("reactions", "fissionComponents")
+"""Where the leaves that are broadened live; the cross section an orphan product carries stays at 0 K."""
+
 CHUNK_KNOTS = 4000
-"""Source knots per energy chunk of the resonant group (see ``_broadenPlan``)."""
+"""Source knots per energy chunk of a reaction (see ``_broadenPlan``)."""
 
 
 def _broadenPlan(suite, thnmax, options=None):
     """What ``_broadened`` broadens, independent of the temperature.
 
-    ``(entries, leaves, lo, hi, tasks)``; each task is ``(keys, domain)``, a
-    group of leaves broadened together on the output domain ``domain``.
+    ``(entries, leaves, lo, hi, tasks)``; each task is ``(keys, domain)``, one
+    leaf broadened on the output domain ``domain``.
     """
     from kika.processing.resonances.suite import _entries, _graph
 
@@ -374,65 +377,35 @@ def _broadenPlan(suite, thnmax, options=None):
     lo = float(min(lows))
     domainHi = float(max(_flatten(entries[k].crossSection[RECON_LABEL])[0][-1] for k in leaves))
     hi = min(float(thnmax), domainHi)
-    # Only the leaves that are not zero below the ceiling are broadened: a
-    # threshold reaction above it is zero over the whole broadened domain, and
-    # above the ceiling every reaction keeps its 0 K values, as BROADR does.
-    # The redundant sums are left out too -- the writer rebuilds the ones it
-    # writes from the partials -- which spares broaden_suite's check of each
-    # source sum, a point-by-point Python loop that dominated the cost.
-    active, counts, knots = [], {}, {}
-    for key in leaves:
-        x, y = _flatten(entries[key].crossSection[RECON_LABEL])
-        if np.any(y[x < hi] != 0):
-            active.append(key)
-            counts[key] = int(np.count_nonzero(x < hi))
-            knots[key] = x[x < hi]
-    # Broadened in two groups, each on its own adaptive grid. broaden_suite
-    # puts all the curves it is given on one output grid; a smooth MF3
-    # reaction given with the resonant ones is evaluated, probes and all, at
-    # every point the resonances need (Fe-56: 73 smooth reactions on 126 781
-    # points). Apart, it converges on the few points it needs, and the writer
-    # puts every reaction on the union grid afterwards.
+    from kika.processing.doppler import core as dopplerCore, _blocks
+    native = (dopplerCore._native is not None
+              and hasattr(dopplerCore._native, "prepare_blocks")
+              and (options is None or (options.backend != "python"
+                   and options.max_series_terms == 80 and options.max_radius >= 6
+                   and options.max_work_bytes >= 64*1024*1024)))
+    # Every leaf is broadened, and no redundant sum: the writer rebuilds the ones
+    # it writes from the partials. broaden_suite puts the curves it is given on one
+    # grid, so each leaf goes alone: together, every one would be evaluated, probes
+    # and all, at every node any of them needs.
     tasks = []
-    if active:
-        dense = max(counts.values())
-        resonant = [k for k in active if counts[k] >= 0.2 * dense]
-        smooth = [k for k in active if counts[k] < 0.2 * dense]
-        # Preserve dense sources for the moment-block kernel. Small energy
-        # windows fall below its eligibility threshold and lose that speedup.
-        # Parallelize these independent leaves instead; every table retains
-        # the same kernel and interpolation verification budgets.
-        from kika.processing.doppler import core as dopplerCore, _blocks
-        native = (dopplerCore._native is not None
-                  and hasattr(dopplerCore._native, "prepare_blocks")
-                  and (options is None or (options.backend != "python"
-                       and options.max_series_terms == 80 and options.max_radius >= 6
-                       and options.max_work_bytes >= 64*1024*1024)))
-        full = [k for k in resonant if native and counts[k] >= _blocks._DENSE_SOURCE
-                and np.all(_flatten(entries[k].crossSection[RECON_LABEL])[1] >= 0)]
-        tasks.extend(([key], (lo, hi)) for key in full)
-        resonant = [k for k in resonant if k not in full]
-        if resonant:
-            # The resonant group is cut into energy chunks of CHUNK_KNOTS source
-            # knots, broadened independently (in parallel by _broadenAll). Each
-            # chunk sees the whole 0 K source, so its thermal neighbourhood is
-            # complete; only the output domain is the chunk's. The refinement
-            # accepts every interval on its own verification, so a chunked table
-            # meets the same tolerance, and the shared boundary is one exact
-            # evaluation of the same point in both chunks. The cuts depend on the
-            # data alone, never on the number of workers, so the result does not.
-            grid = np.unique(np.concatenate([knots[k] for k in resonant]))
-            grid = grid[(grid > lo) & (grid < hi)]
-            pieces = max(1, len(grid) // CHUNK_KNOTS)
-            cuts = [lo]
-            for i in range(1, pieces):
-                j = i * len(grid) // pieces
-                # Between two distinct knots, never on a discontinuity.
-                cuts.append(float(np.sqrt(grid[j - 1] * grid[j])))
-            cuts.append(hi)
-            tasks += [(resonant, (a, b)) for a, b in zip(cuts[:-1], cuts[1:]) if b > a]
-        if smooth:
-            tasks.append((smooth, (lo, hi)))
+    for key in leaves:
+        if key.container not in HEATED_CONTAINERS:
+            continue
+        x, y = _flatten(entries[key].crossSection[RECON_LABEL])
+        knots = np.unique(x[(x > lo) & (x < hi)])
+        # The moment-block kernel needs the dense source whole; a chunk falls below its threshold.
+        whole = native and np.count_nonzero(x < hi) >= _blocks._DENSE_SOURCE and np.all(y >= 0)
+        pieces = 1 if whole else max(1, len(knots) // CHUNK_KNOTS)
+        # Each chunk sees the source its thermal neighbourhood reaches, and the shared
+        # boundary is one exact evaluation of the same point in both chunks. The cuts
+        # depend on the data alone, never on the number of workers.
+        cuts = [lo]
+        for i in range(1, pieces):
+            j = i * len(knots) // pieces
+            # Between two distinct knots, never on a discontinuity.
+            cuts.append(float(np.sqrt(knots[j - 1] * knots[j])))
+        cuts.append(hi)
+        tasks += [([key], (a, b)) for a, b in zip(cuts[:-1], cuts[1:]) if b > a]
     return entries, leaves, lo, hi, tasks
 
 
@@ -460,7 +433,7 @@ class HeatedForms(dict):
         self.verification = dict(verification or {})
 
 
-def _assembled(leaves, hi, tasks, results):
+def _assembled(hi, tasks, results):
     """``({label: heated form}, hi)`` from the results of ``_broadenPlan``'s tasks."""
     byLabel, verification = {}, {}
     for (_, domain), result in zip(tasks, results):
@@ -468,17 +441,9 @@ def _assembled(leaves, hi, tasks, results):
             byLabel.setdefault(label, []).append((domain[0], form))
         for label, ratio in getattr(result, "verification", {}).items():
             verification[label] = max(verification.get(label, 0.0), float(ratio))
-    out = HeatedForms({label: parts[0][1] if len(parts) == 1
-                       else _joined([form for _, form in sorted(parts, key=lambda p: p[0])])
-                       for label, parts in byLabel.items()}, verification)
-    zero = None
-    for key in leaves:
-        if key.label not in out:
-            if zero is None:
-                grid = _flatten(next(iter(out.values())))[0]
-                zero = _m().XYs1d(xs=grid, ys=np.zeros_like(grid))
-            out[key.label] = zero
-    return out, hi
+    return HeatedForms({label: parts[0][1] if len(parts) == 1
+                        else _joined([form for _, form in sorted(parts, key=lambda p: p[0])])
+                        for label, parts in byLabel.items()}, verification), hi
 
 
 def _broadened(suite, temperature, thnmax, options):
@@ -490,16 +455,22 @@ THERMAL_REACH = 27.0
 """Doppler widths of 0 K source a chunk keeps on each side of its output domain."""
 
 
-def _window(form, a, b):
-    """``form`` restricted to ``a``..``b`` (end values read lin-lin)."""
-    x, y = _flatten(form)
-    keep = (x > a) & (x < b)
+def _window(x, y, evaluator, a, b):
+    """The table ``x``, ``y`` restricted to ``a``..``b`` (end values read lin-lin by ``evaluator``)."""
+    keep = slice(np.searchsorted(x, a, "right"), np.searchsorted(x, b, "left"))
     return _pieces(np.concatenate([[a], x[keep], [b]]),
-                   np.concatenate([[algebra.evaluate(x, y, algebra.LINLIN, a, outside="hold")], y[keep],
-                                   [algebra.evaluate(x, y, algebra.LINLIN, b, outside="hold")]]))
+                   np.concatenate([[evaluator(a, outside="hold")], y[keep], [evaluator(b, outside="hold")]]))
 
 
-def _reducedSuite(suite, entries, keys, lo, window=None):
+def _flattenedOnce(cache, form):
+    """``_flatten(form)``, kept in ``cache`` with the form, so that its id stays its own."""
+    key = ("flat", id(form))
+    if key not in cache:
+        cache[key] = (form, _flatten(form))
+    return cache[key][1]
+
+
+def _reducedSuite(suite, entries, keys, lo, window=None, sources=None):
     """The suite broaden_suite is given for the leaves ``keys``: those leaves alone,
     their 0 K forms cut and padded by ``_dopplerSource``, no sums.
 
@@ -510,15 +481,23 @@ def _reducedSuite(suite, entries, keys, lo, window=None):
     integrals, and spares broaden_suite the preparation and fingerprint of
     the whole tape for every chunk (U-235: 127 chunks of a 500 000-point source).
     The tail envelope is then the window's max |sigma|, a bound of everything
-    the kernel weighs.
+    the kernel weighs. ``sources``, a dict the caller keeps while it builds the
+    jobs of one plan, lets the chunks of a leaf cut its source once.
     """
-    top = min(float(_flatten(entries[k].crossSection[RECON_LABEL])[0][-1]) for k in keys)
+    cache = {} if sources is None else sources
+    top = min(float(_flattenedOnce(cache, entries[k].crossSection[RECON_LABEL])[0][-1]) for k in keys)
     def sourced(reaction):
         clone = copy.copy(reaction)
         clone.crossSection = copy.copy(reaction.crossSection)
-        form = _dopplerSource(reaction.crossSection[RECON_LABEL], lo, top)
-        if window is not None:
-            form = _window(form, *window)
+        zero = reaction.crossSection[RECON_LABEL]
+        if window is None:
+            form = _dopplerSource(zero, lo, top, _flattenedOnce(cache, zero))
+        else:
+            key = ("source", id(zero), lo, top)
+            if key not in cache:
+                x, y = _flatten(_dopplerSource(zero, lo, top, _flattenedOnce(cache, zero)))
+                cache[key] = (x, y, algebra.prepare_evaluator(x, y, algebra.LINLIN))
+            form = _window(*cache[key], *window)
         clone.crossSection.forms = {RECON_LABEL: form}
         return clone
     reduced = copy.copy(suite)
@@ -537,6 +516,14 @@ def _reducedSuite(suite, entries, keys, lo, window=None):
         # the resolved parameters are not sent with every chunk.
         reduced.resonances = copy.copy(suite.resonances)
         reduced.resonances.resolved = []
+        reduced.resonances.provenance = None
+    # broaden_suite fingerprints what it is given, twice for every leaf: of the
+    # particles it reads two masses, of the report whether it is clean.
+    reduced.PoPs = copy.copy(suite.PoPs)
+    reduced.PoPs.particles = {p.id: p for p in map(suite.PoPs.get, (suite.target, "n")) if p is not None}
+    reduced.provenance = None
+    if suite.report is not None and suite.report.isCleanFor("cross-sections"):
+        reduced.report = None
     for name in ("sums", "productions", "orphanProducts", "incompleteReactions"):
         setattr(reduced, name, type(getattr(suite, name))())
     reduced.sums.multiplicitySums = suite.sums.multiplicitySums
@@ -556,7 +543,7 @@ def heatedTolerances(thinning):
     return heatedShares(float(thinning))
 
 
-#: b: the absolute floor of a heated table and of its thinning, far below any reaction transport uses.
+#: b: the absolute floor of a heated table, sums included, and of its thinning: far below any reaction transport uses.
 HEATED_FLOOR = 1.0e-12
 
 
@@ -599,7 +586,7 @@ def _broadenReduced(reduced, lo, hi, temperature, options, domain=None):
 
 
 def _broadenTask(args):
-    """One (temperature, group, chunk) of ``_broadenAll``, in a worker process."""
+    """One (temperature, leaf, chunk) of ``_broadenAll``, in a worker process."""
     reduced, lo, hi, temperature, options, domain = args
     return _broadenReduced(reduced, lo, hi, temperature, options, domain)
 
@@ -620,8 +607,13 @@ def _broadenAll(suite, temperatures, thnmax, options, workers, progress=None):
     from kika.processing.doppler.suite import _mass
 
     entries, leaves, lo, hi, tasks = _broadenPlan(suite, thnmax, options)
+    # A sum of partials under the absolute floor adds up their errors, so the floor is shared among the leaves.
+    options = options or dopplerOptions(None)
+    options = replace(options, atol=options.atol / max(1, len({key for (key,), _ in tasks})))
     awr = _mass(suite, None).atomic_weight_ratio
-    top = {id(keys): min(float(_flatten(entries[k].crossSection[RECON_LABEL])[0][-1]) for k in keys)
+    sources = {}
+    top = {id(keys): min(float(_flattenedOnce(sources, entries[k].crossSection[RECON_LABEL])[0][-1])
+                         for k in keys)
            for keys, _ in tasks}
     jobs = []
     for t in temperatures:
@@ -634,7 +626,7 @@ def _broadenAll(suite, temperatures, thnmax, options, workers, progress=None):
                           min(top[id(keys)], (math.sqrt(b) + THERMAL_REACH * h) ** 2))
                 if window == (lo, top[id(keys)]):
                     window = None
-            jobs.append((_reducedSuite(suite, entries, keys, lo, window), lo, hi, t, options, domain))
+            jobs.append((_reducedSuite(suite, entries, keys, lo, window, sources), lo, hi, t, options, domain))
     workers = _poolWorkers(workers, len(jobs))
     n = len(tasks)
     done = [0] * len(temperatures)
@@ -657,7 +649,7 @@ def _broadenAll(suite, temperatures, thnmax, options, workers, progress=None):
             for future in as_completed(futures):
                 results[futures[future]] = future.result()
                 finished(futures[future])
-    return {t: _assembled(leaves, hi, tasks, results[i * n:(i + 1) * n])
+    return {t: _assembled(hi, tasks, results[i * n:(i + 1) * n])
             for i, t in enumerate(temperatures)}
 
 

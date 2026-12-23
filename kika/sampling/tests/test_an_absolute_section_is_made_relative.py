@@ -160,7 +160,7 @@ def _draws_what_the_expected_relative_draws(monkeypatch, tape, mf, mt, central_o
     those columns of a draw without changing what is drawn from.
     """
     request = {mf: [mt]}
-    kwargs = dict(seed=7, dryRun=True, space="linear")
+    kwargs = dict(seed=7, dryRun=True)
     union = _assembly_grid(perturbFromModel(tape, request, 2, **kwargs))
 
     _patch_source(monkeypatch, mf, {mt}, central_of, union=union, absolute=False)
@@ -217,9 +217,9 @@ def test_an_absolute_mf31_section_is_drawn_as_its_relative_covariance(monkeypatc
 def test_a_section_with_no_central_value_raises_or_is_skipped_and_said(monkeypatch):
     _patch_source(monkeypatch, 33, {16}, _mf3_central, drop_central=(16,))
     with pytest.raises(ValueError, match="cannot be made relative"):
-        perturbFromModel(MF33_TAPE, {33: [4, 16]}, 4, seed=7, dryRun=True, space="linear")
+        perturbFromModel(MF33_TAPE, {33: [4, 16]}, 4, seed=7, dryRun=True)
 
-    run = perturbFromModel(MF33_TAPE, {33: [4, 16]}, 4, seed=7, dryRun=True, space="linear",
+    run = perturbFromModel(MF33_TAPE, {33: [4, 16]}, 4, seed=7, dryRun=True,
                            onMissing="skip")
     assert [c.mt for c in run.samples[0]["set"].components()] == [4]
     assert any("cannot be made relative" in n and "MF33 MT16 x MT16" in n

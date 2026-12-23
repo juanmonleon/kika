@@ -3,10 +3,10 @@ exact NumPy reference, and PURR's conventions."""
 import numpy as np
 import pytest
 
-from kika.processing.resonances.probability_tables import (NAVOID, NERMAX, REACH_WIDTHS, RING_LEVELS,
-                                                           _accumulate, _coefficients, _farField, _goeSpacings,
-                                                           _interference, _ladderSpan, _nativeKernel, _nearLorentzians,
-                                                           _periodicImages, _psiChi, _rings, _widths,
+from kika.processing.resonances.probability_tables import (NAVOID, NERMAX, RING_LEVELS, WIDE_DOPPLER,
+                                                           _coefficients, _eigenvalues, _goeMatrix, _goeSpacings,
+                                                           _interference, _ladderSpan, _nativeKernel, _psiChi,
+                                                           _ringSums, _rings, _sampleAgain, _widths,
                                                            bandBounds, competitionFlags)
 
 
@@ -52,10 +52,71 @@ def test_widths_carry_the_whole_porter_thomas_spread():
 
 def test_spacings_have_the_goe_statistics():
     # GOE: variance 0.286 and neighbour correlation -0.27; Wigner's surmise, 0.273 and 0.
-    s = _goeSpacings(np.random.default_rng(5), 1600 * 128)
+    rng = np.random.default_rng(5)
+    s = _goeSpacings([_goeMatrix(rng) for _ in range(1600)], _nativeKernel()).ravel()
     assert s.mean() == pytest.approx(1.0, abs=1e-12)
     assert s.var() == pytest.approx(0.2856, abs=0.003)
     assert np.corrcoef(s[:-1], s[1:])[0, 1] == pytest.approx(-0.27, abs=0.01)
+
+
+def test_native_eigenvalues_match_lapack_and_do_not_depend_on_the_batch():
+    native = _nativeKernel()
+    if native is None or not hasattr(native, "urr_eigenvalues"):
+        pytest.skip("native URR eigenvalues not built")
+    rng = np.random.default_rng(8)
+    diagonals, squared = (np.array(v) for v in zip(*(_goeMatrix(rng) for _ in range(15))))
+    values = _eigenvalues(diagonals, squared, native)
+    assert np.abs(values - _eigenvalues(diagonals, squared)).max() < 1e-12
+    alone = [_eigenvalues(diagonals[i:i + 1], squared[i:i + 1], native)[0] for i in range(15)]
+    assert values.tobytes() == np.array(alone).tobytes()
+
+
+def test_native_eigenvalues_of_matrices_that_split_repeat_or_vanish():
+    native = _nativeKernel()
+    if native is None or not hasattr(native, "urr_eigenvalues"):
+        pytest.skip("native URR eigenvalues not built")
+    hostile = [([3.0], []), ([1.0, 1.0], [0.0]), ([0.0] * 5, [1.0] * 4), ([1.0, 1, 1, 2, 2, 2], [0.0, 1e-40, 1, 0, 1e-300]),
+               ([1e-8, 1e-4, 1.0, 1e4, 1e8, 1e12], [1e-12, 1e-4, 1e4, 1e12, 1e20])]
+    for diagonal, squared in hostile:
+        d, e = np.array(diagonal), np.array(squared)
+        exact = np.linalg.eigvalsh(np.diag(d) + np.diag(np.sqrt(e), 1) + np.diag(np.sqrt(e), -1))
+        for rows in (1, 4, 8):
+            got = _eigenvalues(np.tile(d, (rows, 1)), np.tile(e, (rows, 1)), native)
+            assert np.abs(got - exact).max() <= 1e-13 * max(1.0, np.abs(exact).max())
+
+
+@pytest.mark.parametrize("width", [0.1, 1.0])
+def test_the_goe_block_does_not_move_the_self_shielding(monkeypatch, width):
+    # One s-wave sequence at 0 K, spacing 1: f at 3 b of rings of four blocks against rings of one block.
+    from kika.processing.resonances import probability_tables as pt
+
+    seq = dict(D=1.0, means=np.array([width, 0.1, 0.0, 0.0]), degrees=np.array([1.0, 0, 0, 0]),
+               k2=0.01 * np.pi, g=1.0, phi=0.6)
+    potential, native, rings = 4 * np.sin(0.6) ** 2, _nativeKernel(), 250
+
+    def ringSums(block, k):
+        monkeypatch.setattr(pt, "GOE_BLOCK", block)
+        rng = np.random.default_rng([1, k])
+        (start, period, er, (gn, gg, gf, _)), = _rings(np.random.default_rng([1, k, block]), rng, seq, 0.0, RING_LEVELS)
+        gt = gn + gg
+        es = np.sort(rng.uniform(start, start + period, 4096))
+        *c, constant = _coefficients(seq, er, gn, gg, gf, gt, period, native)
+        el, ca, _ = _ringSums(es, er, gt, c, period, [0.0], native)[0]
+        total = potential + constant + el + ca
+        w = 1.0 / (total + 3.0)
+        return np.array([total.sum(), (total * w).sum(), w.sum()]) / len(es)
+
+    def f(sums):
+        t, tw, w = sums.T
+        return tw / w / t
+
+    sums = {block: np.array([ringSums(block, k) for k in range(rings)]) for block in (128, RING_LEVELS)}
+    whole = {block: s.sum(0) for block, s in sums.items()}
+    ratio = f(whole[128]) / f(whole[RING_LEVELS]) - 1
+    left = f(whole[128] - sums[128]) / f(whole[RING_LEVELS] - sums[RING_LEVELS]) - 1
+    sigma = np.sqrt((rings - 1) / rings * ((left - left.mean()) ** 2).sum())
+    assert sigma < 2e-3
+    assert abs(ratio) < 1e-3 + 3 * sigma
 
 
 def test_a_sequence_is_drawn_as_whole_rings_over_the_span():
@@ -74,21 +135,69 @@ def test_the_span_is_purrs_ladder_less_its_margins():
     assert _ladderSpan(seqs) == (10.0, 10.0 + 0.9 * NERMAX - 2 * NAVOID / 6)
 
 
-def test_a_ring_adds_every_image_of_its_levels_within_reach():
-    rng = np.random.default_rng(4)
-    period, width = 50.0, 0.2
-    reach = 2 * REACH_WIDTHS * width
-    er = np.sort(rng.uniform(0.0, period, 40))
-    gt = np.full(40, width)
-    cel, sel, ccap, cfis = rng.normal(size=(4, 40))
-    es = np.sort(rng.uniform(0.0, period, 300))
-    got = np.zeros((3, len(es)))
-    _accumulate(None, es, *_periodicImages(period, reach, er, gt, cel, sel, ccap, cfis), 0.0, *got)
-    x = 2.0 * (es[:, None, None] - er[None, :, None] - period * np.arange(-4, 5)[None, None, :]) / width
-    near = np.abs(x) * width / 2 <= reach
-    psi, chi = np.where(near, 1 / (1 + x * x), 0), np.where(near, x / (1 + x * x), 0)
-    assert got[0] == pytest.approx((cel[:, None] * psi + sel[:, None] * chi).sum((1, 2)), rel=1e-12)
-    assert got[1] == pytest.approx((ccap[:, None] * psi).sum((1, 2)), rel=1e-12)
+def _everyImage(es, er, gt, coefficients, period, delta):
+    """A ring's levels heated with the Faddeeva function at 17 images on each side, farther ones at 0 K."""
+    cel, sel, ccap, cfis = coefficients
+    d = es[:, None] - er[None, :]
+    shape = 0.5j * gt * (np.pi / period) / np.tan(np.pi * (d + 0.5j * gt) / period)
+    psi, chi = shape.real.copy(), shape.imag.copy()
+    if delta > 0:
+        for image in range(-17, 18):
+            x = 2.0 * (d - image * period) / gt
+            heated = _psiChi(x, np.broadcast_to(gt / delta, x.shape))
+            psi += heated[0] - 1 / (1 + x * x)
+            chi += heated[1] - x / (1 + x * x)
+    return np.array([psi @ cel + chi @ sel, psi @ ccap, psi @ cfis])
+
+
+@pytest.mark.parametrize("width", [1e-3, 0.05, 1.0, 8.0])
+def test_a_ring_is_the_sum_of_every_level_and_image_at_every_doppler_width(width):
+    # Level spacing 1. Widths of 2 and more take the Fourier series; at 40, 20 widths are wider than a ring.
+    rng = np.random.default_rng(9)
+    period, n = float(RING_LEVELS), RING_LEVELS
+    er = np.sort(rng.uniform(1000.0, 1000.0 + period, n))
+    gt = width * rng.uniform(0.3, 2.0, n)
+    coefficients = [rng.normal(size=n), rng.normal(size=n), rng.uniform(0.1, 1.0, n), rng.uniform(0.1, 1.0, n)]
+    es = np.sort(np.concatenate([er[::16] + gt[::16] * rng.normal(scale=0.3, size=n // 16), [1000.0],
+                                 rng.uniform(1000.0, 1000.0 + period, 60)]))
+    es = es[(es >= 1000.0) & (es < 1000.0 + period)]
+    deltas = [0.0, 0.01, 0.3, 1.9, WIDE_DOPPLER * period, 7.0, 40.0]
+    native = _nativeKernel()
+    exact = [_everyImage(es, er, gt, coefficients, period, delta) for delta in deltas]
+    kernels = [None] + ([native] if native is not None else [])
+    for kernel in kernels:
+        together = _ringSums(es, er, gt, coefficients, period, deltas, kernel)
+        for i, delta in enumerate(deltas):
+            alone = _ringSums(es, er, gt, coefficients, period, [delta], kernel)[0]
+            # Δ = 0 and the series have no approximation of their own; the 0 K images of the reference leave 4e-8 at 40.
+            limit = 1e-7 if delta == 0.0 or delta >= WIDE_DOPPLER * period else 1.5e-4
+            for got in (together[i], alone):
+                assert np.all(np.abs(got - exact[i]).max(axis=1) < limit * np.abs(exact[i]).max(axis=1))
+
+
+def test_the_kernel_and_numpy_split_a_ring_alike():
+    # The same lines, tails and modes: they differ by W4 alone, and not at all where no line is heated.
+    native = _nativeKernel()
+    if native is None:
+        pytest.skip("native kernels not built")
+    rng = np.random.default_rng(21)
+    period, n = float(RING_LEVELS), RING_LEVELS
+    er, es = np.sort(rng.uniform(0.0, period, n)), np.sort(rng.uniform(0.0, period, 1000))
+    gt = rng.uniform(0.002, 0.2, n)
+    coefficients = [rng.normal(size=n) for _ in range(4)]
+    for deltas, limit in (([0.0], 1e-10), ([2.0, 30.0], 1e-12), ([0.05, 0.5], 1.5e-4)):
+        a, b = (_ringSums(es, er, gt, coefficients, period, deltas, kernel) for kernel in (native, None))
+        assert np.abs(a - b).max() < limit * np.abs(b).max()
+
+
+def test_a_ring_sum_does_not_depend_on_where_its_zero_is():
+    rng = np.random.default_rng(22)
+    period, n = float(RING_LEVELS), RING_LEVELS
+    er, es = np.sort(rng.uniform(0.0, period, n)), np.sort(rng.uniform(0.0, period, 300))
+    gt = rng.uniform(0.02, 0.2, n)
+    coefficients = [rng.normal(size=n) for _ in range(4)]
+    sums = [_ringSums(es + shift, er + shift, gt, coefficients, period, [0.3, 3.0], _nativeKernel()) for shift in (0.0, 4096.0)]
+    assert np.abs(sums[0] - sums[1]).max() < 1e-8 * np.abs(sums[0]).max()
 
 
 def test_the_ring_interference_is_the_cot_sum_also_for_close_levels():
@@ -134,29 +243,39 @@ def test_the_multilevel_elastic_of_a_ring_is_its_periodic_amplitude_squared():
 
 
 
-def test_the_far_field_is_the_cot_sum_of_every_level_and_image():
-    rng = np.random.default_rng(9)
-    period, n = 512.0, 512
-    er = np.sort(rng.uniform(1000.0, 1000.0 + period, n))
-    gt = rng.uniform(0.002, 0.2, n)
-    coefficients = [rng.normal(size=n) for _ in range(4)]
-    near = er[::8] + gt[::8] * rng.normal(scale=0.3, size=n // 8)
-    es = np.sort(np.concatenate([near, rng.uniform(1000.0, 1000.0 + period, 200)]))
-    shape = 0.5j * gt[None, :] * (np.pi / period) / np.tan(np.pi * (es[:, None] - er[None, :] + 0.5j * gt[None, :]) / period)
-    cel, sel, ccap, cfis = coefficients
-    exact = np.array([shape.real @ cel + shape.imag @ sel, shape.real @ ccap, shape.real @ cfis])
-    scale = np.abs(exact).max(axis=1, keepdims=True)
-    assert np.abs(_farField(es, er, gt, coefficients, period) - exact).max() < 1e-12 * scale.min()
-    native = _nativeKernel()
-    if native is None or not hasattr(native, "urr_far_field"):
-        pytest.skip("native URR far field not built")
-    assert np.abs(_farField(es, er, gt, coefficients, period, native) - exact).max() < 1e-12 * scale.min()
-    images = _periodicImages(period, 40.0, er, gt, *coefficients)
-    for delta in (0.0, 0.05):
-        sums = [[np.zeros(len(es)) for _ in range(3)] for _ in range(2)]
-        _nearLorentzians(None, es, *images, delta, *sums[0])
-        _nearLorentzians(native, es, *images, delta, *sums[1])
-        assert np.allclose(sums[0], sums[1], rtol=1e-13, atol=1e-13 * np.abs(sums[0]).max())
+def test_the_elastic_between_interfering_levels_stays_positive():
+    """Between levels the elastic nearly vanishes (JENDL-5 Ce-144 at 100 eV) and is the heated square of the
+    ring's amplitude: the sums keep it positive, and a sample computed again gives it exactly."""
+    from scipy.optimize import minimize_scalar
+
+    rng = np.random.default_rng(13)
+    period, n, delta = 450.0 * 128, 128, 0.2663
+    seq = dict(k2=4.76e-6, g=1.0, phi=0.0087)
+    er = np.sort(rng.uniform(0.0, period, n))
+    gn = 0.5 * rng.chisquare(1, n)
+    gg = np.full(n, 0.02)
+    gt = gn + gg
+    *coefficients, constant = _coefficients(seq, er, gn, gg, np.zeros(n), gt, period)
+    cg = np.pi * 0.01 / seq["k2"] * seq["g"]
+    potential = 4 * cg * np.sin(seq["phi"]) ** 2
+    nodes, weights = np.polynomial.hermite.hermgauss(40)
+
+    def cold(e):
+        z = np.pi * (er[None, :] - np.atleast_1d(e)[:, None] - 0.5j * gt[None, :]) / period
+        amplitude = (1j * gn[None, :] * (np.pi / period) / np.tan(z)).sum(1)
+        return cg * np.abs(1 - np.exp(-2j * seq["phi"]) * (1 + amplitude)) ** 2
+
+    wide = np.flatnonzero(np.diff(er) > 64 * delta)
+    es = np.array([minimize_scalar(lambda e: cold(e)[0], bounds=(er[i] + 20 * delta, er[i + 1] - 20 * delta),
+                                   method="bounded", options=dict(xatol=1e-6)).x for i in wide])
+    exact = np.array([weights @ cold(e + delta * nodes) / np.sqrt(np.pi) for e in es])
+    again, errors = (np.array(v)[:, 0] for v in zip(*(_sampleAgain(e, [(er, gt, coefficients, period, constant)], delta)
+                                                      for e in es)))
+    assert exact.min() > 0 and np.abs(potential + again - exact).max() < 1e-10
+    for kernel in {None, _nativeKernel()}:
+        elastic = potential + constant + _ringSums(es, er, gt, coefficients, period, [delta], kernel)[0, 0]
+        assert np.all(elastic > 0)
+        assert np.all(np.abs(elastic - exact) < errors)
 
 
 def test_the_competition_opens_at_the_lowest_competing_threshold():
@@ -176,32 +295,6 @@ def test_the_competition_opens_at_the_lowest_competing_threshold():
                     unresolvedRegion=XYs1d(xs=[1e4, 22746.2, 3e4], ys=[0.0, 0.0, 0.5]))
     withBackground = NS(ENDF_MT=51, crossSection=NS(forms={"eval": NS(background=background)}))
     assert competitionThreshold(NS(reactions=[withBackground], sums=[], fissionComponents=[])) == 22746.2
-
-
-def test_native_ladder_matches_the_exact_reference():
-    native = _nativeKernel()
-    if native is None:
-        pytest.skip("native kernels not built")
-    rng = np.random.default_rng(7)
-    es = np.sort(rng.uniform(0, 200, 4000))
-    er = np.sort(rng.uniform(0, 200, 300))
-    gt = rng.uniform(0.02, 0.2, 300)
-    gn, gg, gf = gt * 0.2, gt * 0.5, gt * 0.3
-    s0 = rng.uniform(100, 1000, 300)
-    for delta in (0.0, 0.05, 1.0):
-        out = [np.zeros_like(es) for _ in range(3)]
-        coefficients = (s0 * (0.9 - (1 - gn / gt)), s0 * 0.1, s0 * gg / gt, s0 * gf / gt)
-        native.urr_ladder(len(es), len(er), delta, 1e9, 1e9, es, er, gt, *coefficients, *out)
-        x = 2 * (es[:, None] - er[None, :]) / gt[None, :]
-        if delta:
-            psi, chi = _psiChi(x, np.broadcast_to((gt / delta)[None, :], x.shape))
-        else:
-            psi, chi = 1 / (1 + x * x), x / (1 + x * x)
-        ratio = gn / gt
-        el = np.sum(s0 * ((0.9 - (1 - ratio)) * psi + 0.1 * chi), axis=1)
-        ca = np.sum(s0 * gg / gt * psi, axis=1)
-        assert np.max(np.abs(out[1] - ca) / np.max(np.abs(ca))) < 2e-4
-        assert np.max(np.abs(out[0] - el) / np.max(np.abs(el))) < 2e-4
 
 
 def test_sigfig_is_njoys():
@@ -306,10 +399,26 @@ def test_a_background_that_makes_a_band_negative_refuses_the_table():
 def test_a_negative_resonance_part_is_a_fault_of_kika(monkeypatch):
     from kika.processing.resonances import probability_tables as pt
 
-    def below(es, er, gt, coefficients, period, native):
-        return np.vstack([np.full(len(es), -1.0e3), np.zeros(len(es)), np.zeros(len(es))])
+    def below(es, er, gt, coefficients, period, deltas, native=None, near=None):
+        sums = np.zeros((len(deltas), 3, len(es)))
+        sums[:, 0] = -1.0e3
+        return sums
 
-    monkeypatch.setattr(pt, "_farField", below)
+    monkeypatch.setattr(pt, "_ringSums", below)
+    with pytest.raises(pt.NegativeResonanceError, match="numerical fault of kika"):
+        pt._tablesAt(_job(ladders=2, errorTarget=None))
+
+
+def test_a_sample_further_below_zero_than_the_kernel_explains_is_refused_not_recomputed(monkeypatch):
+    from kika.processing.resonances import probability_tables as pt
+
+    sound = pt._ringSums
+
+    def wrong(es, er, gt, coefficients, period, deltas, native=None, near=None):
+        # Wrong only where the ladder is summed: computed again, the sample would come out positive.
+        return sound(es, er, gt, coefficients, period, deltas, native, near) - (1.0e3 if len(es) > 1 else 0.0)
+
+    monkeypatch.setattr(pt, "_ringSums", wrong)
     with pytest.raises(pt.NegativeResonanceError, match="numerical fault of kika"):
         pt._tablesAt(_job(ladders=2, errorTarget=None))
 

@@ -104,10 +104,11 @@ def trimDescription(path, keep: int = PENDF_DESCRIPTION_LINES) -> int:
     not data; the evaluation still has it. Returns NWD as written; the
     directory is rebuilt when it changes. ENDF-6 headers only.
     """
-    from kika.endf.writers.update_directory import update_mf1_directory
+    from kika._records import TAPE_ENCODING, TAPE_ERRORS
+    from kika.endf.writers.update_directory import rebuild_mf1_directory_lines
 
     path = Path(path)
-    with open(path, "r", newline="") as fh:
+    with open(path, "r", newline="", encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as fh:
         lines = fh.readlines()
     head = [i for i, line in enumerate(lines) if line[70:75] == " 1451"]
     if len(head) < 4 or int(lines[head[0] + 1][55:66].strip() or 0) < 6:
@@ -120,10 +121,11 @@ def trimDescription(path, keep: int = PENDF_DESCRIPTION_LINES) -> int:
         return nwd
     lines[record] = lines[record][:44] + f"{keep:11d}" + lines[record][55:]
     del lines[record + 1 + keep:record + 1 + nwd]
-    with open(path, "w", newline="") as fh:
-        fh.writelines(lines)
-    if not update_mf1_directory(str(path)):
+    lines = rebuild_mf1_directory_lines(lines)
+    if lines is None:
         raise ValueError(f"{path}: the MF1 directory could not be rebuilt")
+    with open(path, "w", newline="", encoding=TAPE_ENCODING, errors=TAPE_ERRORS) as fh:
+        fh.write("".join(lines))
     return keep
 
 

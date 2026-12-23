@@ -15,7 +15,8 @@ of a function that can be evaluated anywhere.
 {py:func}`kika.algebra.group_averages`, {py:func}`kika.algebra.legendre_moments`,
 {py:func}`kika.algebra.to_linlin`, {py:func}`kika.algebra.add`,
 {py:func}`kika.algebra.fold_tabulated`, {py:func}`kika.algebra.thin_common_grid`,
-{py:func}`kika.algebra.refine`, {py:func}`kika.algebra.refine_steps`.
+{py:func}`kika.algebra.refine`, {py:func}`kika.algebra.refine_steps`,
+{py:func}`kika.algebra.chebyshev_points`, {py:func}`kika.algebra.chebyshev_basis`.
 
 **Status:** stable.
 ```
@@ -142,6 +143,20 @@ so that one tolerance is tightened over a range of $x$ (the processing passes NJ
 factor of five below 0.4999 eV). A zero-width interval (a step) is never refined; a
 panel narrower than `min_width_ulps` units in the last place of its ends is not split,
 and a panel that fails but cannot be split raises or is accepted as unresolved, as asked.
+
+**9. Polynomials on Chebyshev points** (`chebyshev_points`, `chebyshev_basis`). For a smooth
+function known at the $n$ Chebyshev points of the second kind of $[-1,1]$, $t_j$, the Lagrange
+basis at $t$ is the second barycentric form,
+
+$$
+\ell_j(t)=\frac{w_j/(t-t_j)}{\sum_k w_k/(t-t_k)},\qquad
+w_j=(-1)^j\ \text{(halved at the two ends)},
+$$ (eq-tabulated-functions-chebyshev)
+
+and $\ell_j(t_k)=\delta_{jk}$ at the points themselves. $\sum_j\ell_j(t)f(t_j)$ is the interpolating
+polynomial of degree $n-1$, and $\sum_j|\ell_j(t)|\eta_j$ bounds what errors $\eta_j$ of the values do
+to it. The Doppler broadening reads its tables from such polynomials
+({doc}`../processing/doppler-broadening`).
 
 ## Conventions and choices
 

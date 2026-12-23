@@ -90,6 +90,7 @@ VALUES = [
     1e10, 1e11, 99999999999.0, 1e-10, 1e-300, 5e-324, 1.7976931348623157e308, 2.427894e7,
     0.025870388, 0.279110747, 1.0000005, 1.00000049999, 2.5e-7, 10 ** 15, 2 ** 70, -2 ** 70,
     0.1, 0.9999999995, 0.99999995, 999999.95, 9999999.95, -9999999.95, 12345678.5, 123456789.5,
+    0.04, -0.04, 0.125, 0.15, 3e-11, -4e-12, 1234567.0, 1234567.1, 2.5e-15,
 ]
 
 
@@ -125,6 +126,9 @@ def test_random_values_write_and_read_as_python_does():
         mantissa = rng.randrange(1_000_000, 10_000_000) + 0.5
         values.append(mantissa * 10.0 ** rng.randint(-12, 4) * (1 + rng.choice((-1, 0, 1)) * 1e-16))
         values.append(rng.uniform(-1e10, 1e10))
+        # Short decimals, whose plain field drops trailing zeros.
+        places = rng.randint(0, 10)
+        values.append(rng.randrange(-10 ** places, 10 ** places) / 10 ** places * 10.0 ** rng.randint(-11, 10))
     values = [v for v in values if math.isfinite(v) and v != 0]
     assert records.format_endf_fields(values) == py_format_fields(values)
     for v in values[::7]:

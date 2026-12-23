@@ -34,18 +34,18 @@ changes. They are not the version of NJOY2016 available from LANL.
 - kika/processing/resonances/probability_tables.py: PURR's probability-band
   boundaries (unrest in purr.f90), its unresolved-range energy grid (egridu, as
   rdf2un fills it) and sigfig (util.f90), translated. Adapted from PURR: the
-  span the ladder is sampled over (unrest), the loop that samples it with the
-  resonance reach, the single-level line-shape coefficients (capture, fission and
-  the single-level part of the elastic), the constants nermax, navoid and the reach
-  in widths and Doppler widths, and the competition flags and MF3 inputs
+  span the ladder is sampled over (unrest), the accumulation of elastic, capture
+  and fission from psi and chi, the single-level line-shape coefficients
+  (capture, fission and the single-level part of the elastic), the constants
+  nermax and navoid, and the competition flags and MF3 inputs
   (rdf3un). kika draws GOE levels on periodic rings where PURR draws one line
   of Wigner spacings with margins, computes the multilevel elastic of each ring
   where PURR takes the single-level one, draws widths from the exact
-  chi-square, with real nu, takes the four constants eight times larger, adds
-  each resonance's 0 K Lorentzian beyond its reach, and scales LSSF=0 tables to
-  the exact dilute average.
-- kika/processing/resonances/_urr_kernel.h (urr_ladder, included by
-  _rm_native.c): the same reach and accumulation in C, adapted from unrest.
+  chi-square, with real nu, takes the two constants eight times larger, sums
+  each resonance over the whole ring and all its images where PURR cuts it at a
+  reach, and scales LSSF=0 tables to the exact dilute average.
+- kika/processing/resonances/_urr_kernel.h (line, included by _rm_native.c):
+  the same accumulation in C, adapted from unrest.
 - kika/processing/resonances/unresolved.py: RECONR's seeding of the unresolved
   range (rdf2u2 in reconr.f90: only the parameter nodes inside the range, and
   wide gaps filled from its standard grid), adapted: kika uses it to seed the
@@ -287,25 +287,65 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-SPECFUN (W. J. Cody, Argonne National Laboratory)
---------------------------------------------------
+LAPACK
+------
 
-Source: https://netlib.org/specfun/ (CALERF); W. J. Cody, Rational Chebyshev
-approximations for the error function, Math. Comp. 23 (1969) 631-637.
-SPECFUN is distributed as public domain (NIST GAMS); credited here as the
-origin of the adapted code.
+Source: https://github.com/Reference-LAPACK/lapack (version 3.12.1)
 
-- kika/processing/doppler/_doppler_native.c (kerfc): the coefficients of
-  CALERF's three rational approximations of erfc, its break points 0.46875
-  and 4, and the form of its evaluation loops, adapted: erfc only, y >= 0
-  only, and e^-(y^2) from a double-double square in place of CALERF's split
-  of y at sixteenths.
+- kika/processing/resonances/_rm_native.c (urr_ql, ql_shift) and
+  _urr_kernel.h (ql_lanes): the Pal-Walker-Kahan QL iteration of dsterf.f,
+  translated into C and adapted: the QL branch only, without its scaling, its
+  splitting into blocks and its separate 2 x 2 case, one reciprocal in place
+  of two divisions, and one matrix per vector lane in ql_lanes.
+
+Copyright (c) 1992-2023 The University of Tennessee and The University
+                        of Tennessee Research Foundation.  All rights
+                        reserved.
+Copyright (c) 2000-2023 The University of California Berkeley. All
+                        rights reserved.
+Copyright (c) 2006-2023 The University of Colorado Denver.  All rights
+                        reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+- Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer listed
+  in this license in the documentation and/or other materials
+  provided with the distribution.
+
+- Neither the name of the copyright holders nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+The copyright holders provide no reassurances that the source code
+provided does not infringe any patent, copyright, or any other
+intellectual property rights of third parties.  The copyright holders
+disclaim any liability to any recipient for claims brought against
+recipient by any third party for infringement of that parties
+intellectual property rights.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 fdlibm
 ------
 
 Source: https://netlib.org/fdlibm/ (k_sin.c 1.3, k_cos.c 1.3, e_rem_pio2.c 1.4,
-e_exp.c 1.6)
+e_exp.c 1.6, s_erf.c 1.3)
 
 - kika/processing/resonances/_rm_native.c (ksincos): the argument reduction
   by pi/2 (invpio2 and the two-term split pio2_1, pio2_1t of e_rem_pio2.c) and
@@ -318,8 +358,12 @@ e_exp.c 1.6)
   kika/processing/resonances/_rm_native.c and _urr_kernel.h (kexp): the
   two-term split of ln 2 (ln2_hi, ln2_lo of e_exp.c) in a Cody-Waite
   reduction; the polynomial is kika's.
+- kika/processing/doppler/_doppler_native.c (kerfc): the break points and the
+  coefficients of the four rational approximations of s_erf.c, adapted: erfc
+  only, y >= 0 only, and above 1.25 e^-(y^2) from a double-double square and a
+  short polynomial for the second exponential, in place of its split of y.
 
-k_sin.c, k_cos.c and e_rem_pio2.c:
+k_sin.c, k_cos.c, e_rem_pio2.c and s_erf.c:
 
 Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
 

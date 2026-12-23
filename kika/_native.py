@@ -28,8 +28,8 @@ class NativeExtensionWarning(RuntimeWarning):
 
 #: How to get the compiled extensions back.
 FIX = ("To fix it: in a source checkout, run `python build_native.py` from the repository "
-       "root (it needs a C compiler: MSVC on Windows, gcc or clang elsewhere; MinGW gcc on "
-       "PATH is tried automatically on Windows); with pip, reinstall the wheel: "
+       "root (it needs a C compiler: on Windows Visual Studio Build Tools, better with LLVM, "
+       "or MinGW gcc on PATH; elsewhere gcc or clang); with pip, reinstall the wheel: "
        "`pip install --force-reinstall --no-deps kika-nd`.")
 
 #: The one warning, whichever extension is missing or out of date.

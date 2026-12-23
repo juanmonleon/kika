@@ -304,7 +304,7 @@ def perturb_joint_mf33_mf34(
     space : {"linear"}
         Only ``"linear"`` is accepted: the Legendre coefficients change sign, and
         one draw cannot be in two spaces. The magnitude half is therefore drawn
-        linear here, where ``perturb_PENDF_files`` alone draws in log by default.
+        linear here (a factor at or below zero ends the run), where ``perturb_PENDF_files`` alone draws in log by default.
     decomposition_method : {"svd", "eigen"}
         As in :func:`kika.sampling.core.draw_samples`.
     sampling_method : {"sobol", "lhs", "random"}
@@ -473,6 +473,12 @@ def perturb_joint_mf33_mf34(
                 f"{diag['realised_covariance_error']:.3e}")
 
     endf_pre, pendf_pre = _split_factors(factors, sub_index, which)
+    if pendf_pre is not None and not np.all(pendf_pre["factors"] > 0.0):
+        raise ValueError(
+            f"MT{mt}: {int(np.sum(~(pendf_pre['factors'] > 0.0)))} drawn cross-section "
+            f"factor(s) are not positive (this sampler draws them in linear space). "
+            f"Nothing was written. perturbFromModel draws MF33 in log space together "
+            f"with MF34")
 
     # ⚑ Drop the covariance BEFORE anything forks. Both appliers and Stage B
     # build a multiprocessing Pool, and fork gives every worker a copy-on-write

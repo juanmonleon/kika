@@ -49,11 +49,19 @@ jobs:
           CIBW_BUILD: "cp312-* cp313-* cp314-*"
           CIBW_SKIP: "*-musllinux_* *_i686 *-win32"
           CIBW_ARCHS_MACOS: "native"
+          # The wheels of every Python are built in one tree and take any
+          # *_native binary in it: without this, cp314 carried cp312's and cp313's.
+          CIBW_BEFORE_BUILD: >-
+            python -c "import pathlib;
+            [p.unlink() for p in pathlib.Path('kika').rglob('*_native*') if p.suffix in ('.pyd', '.so')]"
+          # MSVC cannot compile the vector and AVX2 kernels. Naming the compiler
+          # also turns off build_native.py's fallback to the other two.
+          CIBW_ENVIRONMENT_WINDOWS: "KIKA_NATIVE_COMPILER=clang-cl"
           # Runs in a clean venv with only the wheel installed, outside the
           # source tree: a kernel missing from the wheel fails here, where the
           # editable install would have imported it from the checkout.
           CIBW_TEST_COMMAND: >-
-            python -c "import importlib, kika;
+            python -c "import importlib, sys, kika;
             [importlib.import_module(m) for m in (
             'kika.processing.resonances._rm_native',
             'kika.processing.resonances._coulomb_native',
@@ -61,9 +69,13 @@ jobs:
             'kika.processing._thermal_native',
             'kika.processing._heating_native',
             'kika.algebra._polynomial_native',
+            'kika.algebra._thin_native',
             'kika._records_native')];
             from kika.processing import native_available;
-            assert native_available(); print('kika', kika.__version__, 'native ok')"
+            assert native_available();
+            simd = sys.modules['kika.processing.resonances._rm_native'].SIMD_BACKEND;
+            assert sys.platform != 'win32' or simd == 'avx2', simd;
+            print('kika', kika.__version__, 'native ok', simd)"
 
       - uses: actions/upload-artifact@v4
         with:

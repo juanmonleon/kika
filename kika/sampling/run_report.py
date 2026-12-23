@@ -500,7 +500,7 @@ def _checks(ev, options, failed_stage) -> List[Dict[str, str]]:
         samples = sorted({e["sample"] for e in bad if e.get("sample") is not None})
         out.append(("warn", "Every factor is finite and positive",
                     f"{_plural(len(samples), 'sample')} hold a factor at or below zero "
-                    f"(samples {_ranges(samples)}). A cross section or a coefficient scaled by it "
+                    f"(samples {_ranges(samples)}). A Legendre coefficient scaled by it "
                     f"changes sign."))
     else:
         worst = min(checked, key=lambda e: e["payload"].get("min", 1.0))
@@ -911,15 +911,16 @@ def _failure(ev, error, failed_stage) -> Dict[str, Any]:
                       (f"Ask for every reaction except {', '.join(f'MT{mt}' for mt in mts)}. "
                        if mts else "Ask for every reaction except the ones in the block named "
                                    "below. ")
+                      + ("Leave out the sums over them too: naming MT1 adds the partials "
+                         "that carry a covariance. " if 33 in mfs else "")
                       + "The rest is drawn as usual; the reactions left out stay as evaluated, "
                         "so their uncertainty is missing from the results."))
-        if outOfLog or any((e["payload"] or {}).get("check") == "finiteness" for e in blocking):
-            space = ("{" + ", ".join(f'{mf}: "linear"' for mf in mfs) + "}") if mfs else None
-            fixes.append(("Draw that quantity in linear space",
-                          (f"Pass space={space}. " if space else "")
-                          + "A factor is then 1 + y, which needs no logarithm, so entries that "
-                            "have no value in log space are no obstacle. Factors can then reach "
-                            "zero or below; the run warns about each one."))
+        if 34 in mfs:
+            fixes.append(("Draw the angular distributions in linear space",
+                          'Pass space={34: "linear"}. A factor is then 1 + y, which needs no '
+                          "logarithm, so entries that have no value in log space are no "
+                          "obstacle. Factors can then reach zero or below; the run warns "
+                          "about each one. Cross sections are always drawn in log space."))
     return {"stage": failed_stage, "stageTitle": _stage_title(failed_stage),
             "exception": exception, "message": message, "short": short, "lead": lead,
             "sample": error.get("sample"),

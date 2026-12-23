@@ -10,6 +10,7 @@ from hashlib import sha256
 import math
 import numbers
 from functools import cached_property
+from itertools import repeat
 
 import numpy as np
 from scipy.special import erfc
@@ -21,6 +22,8 @@ ENGINE_VERSION = "doppler-analytic-8"
 EPS = np.finfo(float).eps
 from kika._native import load as _load_native
 _native = _load_native(__package__ + '._doppler_native')
+# kika.algebra.thin imports its kernel itself; loading it here says when it is missing.
+_load_native('kika.algebra._thin_native', 1)
 
 
 class DopplerInputError(ValueError):
@@ -199,7 +202,7 @@ class DopplerOptions:
         Most table nodes (nodes times reactions, counted over all regions), at
         least 2. Default 200000.
     max_iterations : int
-        Most refinement passes of the adaptive table. Default 40.
+        Most refinement passes of the adaptive table. Default 200.
     block_size : int
         Energies evaluated per batch. Default 2048. It sets speed and memory, not
         the values.
@@ -242,7 +245,7 @@ class DopplerOptions:
     table_share: float = .45
     serialization_share: float = .20
     max_points: int = 200000
-    max_iterations: int = 40
+    max_iterations: int = 200
     block_size: int = 2048
     max_work_bytes: int = 64 * 1024 * 1024
     max_panels: int = 200000
@@ -366,9 +369,9 @@ class PreparedDopplerCurve:
                            law[0], "lower", float(x[0])))
         object.__setattr__(self, "_lower_panels", sum(p[5] == "lower" for p in panels))
         for n, (x, y) in enumerate(result):
-            owner = f"region-{n}"
-            panels.extend((float(x[i]), float(x[i+1]), float(y[i]), float(y[i+1]),
-                           "linlin", owner, 0.) for i in range(len(x)-1))
+            owner, count, xs, ys = f"region-{n}", len(x) - 1, x.tolist(), y.tolist()
+            panels.extend(zip(xs[:-1], xs[1:], ys[:-1], ys[1:], repeat("linlin", count),
+                              repeat(owner, count), repeat(0., count)))
         x, y = result[-1]
         if self.support.upper == "constant":
             panels.append((float(x[-1]), math.inf, float(y[-1]), float(y[-1]), "constant", "upper", 0.))
@@ -537,16 +540,19 @@ class DopplerEvaluation:
         return np.array(self.values, dtype=dtype, copy=True) if copy else np.asarray(self.values, dtype=dtype)
 
 
-def _tail(z, h, m, k, radius):
-    e = math.exp(-radius * radius)
-    i0 = math.sqrt(math.pi) * float(erfc(radius)) / 2
-    i1 = e / 2
-    i2 = radius * e / 2 + i0 / 2
+def _tails(z, h, m, k, radius):
+    """Bounds on what lies beyond *radius* Doppler widths; *z* a float or an array, not finite where the envelope overflows."""
+    i0, i1, i2 = _tail_terms(radius)
     # Algebra scaled to avoid z² overflow and improve large-z behaviour.
     value = 2 / math.sqrt(math.pi) * (m * (i2/z/z + 2*i1/z + i0) + (k/h/z)*(i0+i1/z))
+    return np.where(np.isfinite(value), np.maximum(np.nextafter(0., 1.), value * (1+64*EPS)), value)
+
+
+def _tail(z, h, m, k, radius):
+    value = float(_tails(z, h, m, k, radius))
     if not math.isfinite(value):
         raise DopplerConvergenceError("unresolvable-scale", "tail envelope overflow")
-    return max(np.nextafter(0., 1.), value * (1+64*EPS))
+    return value
 
 
 def _moments(s, d, z, terms):
@@ -871,17 +877,25 @@ def evaluate_broadened(prepared, energies, *, temperature, options=None):
                     moment_diagnostics[key]+=diagnostics[key]
                 for key in ('source_blocks','numeric_cache_bytes'):
                     moment_diagnostics[key]=max(moment_diagnostics[key],diagnostics[key])
-        for energy, (v, err, tail, comp, n, radius) in zip(block, rows):
-            drop = v if options.threshold_policy == "zero_below" and energy < options.threshold else 0.
-            values.append(0. if options.threshold_policy == "zero_below" and energy < options.threshold else v)
-            forced = options.threshold_policy == "zero_below" and energy < options.threshold
-            # Uncertainty belongs to the published function. An imposed exact
-            # zero has no convolution error; retain the discarded uncertainty.
-            errors.append(0. if forced else err); tails.append(0. if forced else tail); removed.append(drop)
-            removed_errors.append(err if forced else 0.); removed_tails.append(tail if forced else 0.)
-            count += n; maxradius = max(maxradius, radius)
-            for owner, contribution in comp.items(): totals[owner] = totals.get(owner, 0.)+contribution
-        del rows, comp  # Release the previous block before allocating the next.
+        v, err, tail, components, panels, radii = zip(*rows)
+        del rows  # Release the previous block before allocating the next.
+        v, err, tail = np.array(v, dtype=float), np.array(err, dtype=float), np.array(tail, dtype=float)
+        # Uncertainty belongs to the published function. An imposed exact
+        # zero has no convolution error; retain the discarded uncertainty.
+        forced = block < options.threshold if options.threshold_policy == "zero_below" else np.zeros(len(block), bool)
+        for kept, dropped, a in ((values, removed, v), (errors, removed_errors, err), (tails, removed_tails, tail)):
+            kept.append(np.where(forced, 0., a)); dropped.append(np.where(forced, a, 0.))
+        count += sum(panels); maxradius = max(maxradius, *radii)
+        by_owner = {}
+        for c in components:
+            for name, value in c.items():
+                by_owner.setdefault(name, []).append(value)
+        for owner, parts in by_owner.items():
+            # cumsum adds left to right, so the total does not depend on the block size.
+            totals[owner] = float(np.cumsum([totals.get(owner, 0.), *parts])[-1])
+        del components
+    values, errors, tails, removed, removed_errors, removed_tails = map(
+        np.concatenate, (values, errors, tails, removed, removed_errors, removed_tails))
     report = dict(engine=ENGINE_VERSION, backend=backend,
                   native_method="conditioned-closed-local-series" if backend=="native" else None, source_hash=prepared.source_hash,
                   temperature_source=prepared.source_temperature, temperature_final=temperature,
@@ -902,8 +916,8 @@ def evaluate_broadened(prepared, energies, *, temperature, options=None):
                   moment_blocks=moment_diagnostics,
                   retained_result_bytes=len(energies)*5*8, components_sum_over_probes=totals,
                   source_minimum=min(float(np.min(y)) for _, y in prepared.regions),
-                  result_minimum=min(values),
-                  max_removed_kernel_error=max(removed_errors),
-                  max_removed_tail_bound=max(removed_tails),
+                  result_minimum=float(np.min(values)),
+                  max_removed_kernel_error=float(np.max(removed_errors)),
+                  max_removed_tail_bound=float(np.max(removed_tails)),
                   distribution_temperature_treatment="not-processed")
     return DopplerEvaluation(*(_immutable(a) for a in (energies, values, errors, tails, removed)), report)

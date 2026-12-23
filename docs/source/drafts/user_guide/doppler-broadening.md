@@ -79,12 +79,12 @@ print(result.verify_suite(suite))
 ```
 
 For a whole evaluation, process it with {py:func}`kika.endf.process_endf` (or the
-HDF5 and ACE writers) instead: they split the energy range into chunks, broaden each
-with this function and assemble the result, in parallel processes. One call over all
-of Fe-56 ENDF/B-VIII.1 at 293.6 K takes about 156 s and needs a raised `max_points`;
-the chunked path takes 19 s in one process for the same points and error
-(measured 2026-10-18). There the tolerance is the chain's, not one you pass: the table is
-broadened to a twentieth of the stated tolerance with an absolute floor of $10^{-12}$ b
+HDF5 and ACE writers) instead: they broaden each reaction alone with this function, a
+long one in energy chunks, and assemble the result, in parallel processes. One call over
+several reactions puts them all on one grid, so each is evaluated at every node any of them
+needs, which is much slower on a whole evaluation and needs a raised `max_points`. There the
+tolerance is the chain's, not one you pass: the table is
+broadened to a twentieth of the stated tolerance with an absolute floor of $10^{-12}$ b, sums included
 (where this function's default is $10^{-8}$ b), then thinned and checked against the
 broadened table, five times tighter below 0.4999 eV ({doc}`../methods/processing/doppler-broadening`, *Conventions and
 choices*).

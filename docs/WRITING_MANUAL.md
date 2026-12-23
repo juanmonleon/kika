@@ -437,9 +437,11 @@ The pages describe the current state. A change that alters the numbers kika prod
 a defect that is known and not yet fixed, is recorded in places that are themselves
 current:
 
-- **`CHANGELOG.md`** at the repository root, per release, under *Changed results*: which
-  functions, which data, the size of the change on a named case, and why. Every fix says
-  its effect on results, including "none".
+- **`CHANGELOG.md`** at the repository root, per release, under *Changed results*: one or
+  two plain sentences per entry, saying what a user of the library will notice. An error in
+  released results also names the versions that have it, the data it affects and its rough
+  size. Several improvements of one stage share an entry. The mechanism, the test cases and
+  the measurements stay on the page of the method and in the commit.
 - **The known-issues appendix** (`about/known-issues.md`): one entry per open defect, or
   per fixed defect whose wrong results a user may still hold. Each entry: the symptom,
   the affected versions and data, the workaround, and the version that fixes it. An entry

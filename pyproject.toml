@@ -22,6 +22,9 @@ include = [
     {path = "kika/algebra/_polynomial_native.c", format = "sdist"},
     {path = "kika/algebra/_polynomial_native*.pyd", format = "wheel"},
     {path = "kika/algebra/_polynomial_native*.so", format = "wheel"},
+    {path = "kika/algebra/_thin_native.c", format = "sdist"},
+    {path = "kika/algebra/_thin_native*.pyd", format = "wheel"},
+    {path = "kika/algebra/_thin_native*.so", format = "wheel"},
     {path = "kika/processing/doppler/_doppler_native.c", format = "sdist"},
     {path = "kika/processing/doppler/_doppler_native*.pyd", format = "wheel"},
     {path = "kika/processing/doppler/_doppler_native*.so", format = "wheel"},
@@ -46,6 +49,7 @@ include = [
 ]
 exclude = [
     "kika/algebra/_polynomial_native.c",
+    "kika/algebra/_thin_native.c",
     "kika/processing/doppler/_doppler_native.c",
     "kika/**/tests",
     "kika/**/tests/**",

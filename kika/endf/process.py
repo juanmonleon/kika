@@ -54,6 +54,7 @@ import copy
 import time
 import traceback
 from dataclasses import asdict, dataclass, field
+from numbers import Real
 from pathlib import Path
 from typing import Callable
 
@@ -217,7 +218,7 @@ class ProcessingPlan:
     urr_bins : int
         Probability bands per table. Default 20. The number of resonance
         ladders is not an option: at each energy they are drawn until the
-        table's statistical error is 5e-3 (at least 64, at most 4096).
+        table's statistical error is 5e-3 (at least 16, at most 4096).
     heating : bool or None
         Where the KERMA (MT301) and damage (MT444) go. ``None`` (the default):
         only into the ACE and HDF5 files, computed when they are written.
@@ -251,8 +252,10 @@ class ProcessingPlan:
         if any(not np.isfinite(t) or t <= 0 for t in temps):
             raise ValueError("temperatures are kelvin > 0; 0 K is the reconstruction and always there")
         object.__setattr__(self, "temperatures", temps)
-        if self.thnmax is not None and not float(self.thnmax) > 0:
-            raise ValueError("thnmax is an energy in eV > 0, or None for the whole range")
+        if self.thnmax is not None:
+            if isinstance(self.thnmax, (bool, np.bool_)) or not isinstance(self.thnmax, Real) or not self.thnmax > 0:
+                raise ValueError("thnmax is an energy in eV > 0, or None for the whole range")
+            object.__setattr__(self, "thnmax", float(self.thnmax))
 
 
 @dataclass
@@ -293,10 +296,12 @@ class StageReport:
       (``[lo, hi]`` or ``None``), ``native_kernel``.
     - ``broaden``: ``temperatures`` (K, broadened), ``thnmax_eV``,
       ``n_points`` (``{T: union-grid points}``), ``zero_kelvin_above_thnmax``,
-      ``thinning_check``, ``below_threshold_b``, ``verification``,
-      ``short_steps``, and ``engine_category`` and ``error`` when rejected.
+      ``thinning_check``, ``below_threshold_b``, ``sums_below_threshold``,
+      ``verification``, ``short_steps``, and ``engine_category`` and ``error`` when rejected.
     - ``urr``: ``temperatures``, ``n_energies``, ``bins``, ``ladders``,
       ``range_eV``, ``ladders_drawn`` (``min``, ``median``, ``max``),
+      ``recomputed_samples`` (``{T: n}``: the samples left below zero by the approximations
+      of their sums, computed again with the exact line of every level),
       ``negative_samples`` (``{T: [{energy_eV, drawn, total, elastic, fission,
       capture}]}``: of the ``drawn`` ladder samples, those a negative MF3
       background takes below zero, total at or below; only energies with some),
@@ -1950,12 +1955,13 @@ def _broaden(rec, plan, report):
         broadened = hp._broadenAll(work, list(temps), hp._ceiling(work, plan.thnmax),
                                    hp.dopplerOptions(plan.thinning), plan.workers,
                                    progress=lambda i, f: report(f"broaden:{temps[i]:g}", float(f)))
-        heated, shortened, thinned, below = {}, {}, {}, {}
+        heated, shortened, thinned, below, short_sums = {}, {}, {}, {}, {}
         for T in temps:
             forms, hi = broadened[T]
             heated[T] = _heated_tables(work, label, forms, hi, plan.thinning)
             shortened[f"{T:g}"] = _short_steps(work, label, forms)
             below[f"{T:g}"] = _below_threshold(work, label, forms, heated[T])
+            short_sums[f"{T:g}"] = _sums_below_threshold(work, label, forms, heated[T], hi, plan.thinning)
             if plan.thinning is not None:
                 thinned[f"{T:g}"] = _thinning_check(work, label, forms, hi, heated[T], plan.thinning, T)
         thnmax = float(broadened[temps[0]][1])
@@ -1988,6 +1994,7 @@ def _broaden(rec, plan, report):
     return StageReport("broaden", "done", time.perf_counter() - t0, None, summary,
                        dict(temperatures=list(temps), thnmax_eV=thnmax, n_points=points,
                             zero_kelvin_above_thnmax=above, thinning_check=thinned, below_threshold_b=below,
+                            sums_below_threshold=short_sums,
                             verification=verification, short_steps=shortened)), \
         heated, thnmax, work, broadened
 
@@ -2014,6 +2021,45 @@ def _below_threshold(work, label, forms, tables):
         below = np.abs(y[x < tables[mt][0][0]])
         if below.size and below.max() > 0:
             out[str(mt)] = float(below.max())
+    return out
+
+
+def _sums_below_threshold(work, label, forms, tables, hi, thinning):
+    """``{MT of a sum: {thresholds, missing_b, share, partial, energy_eV}}``: the thresholds under which
+    the broadened values no partial delivers take the sum out of its tolerance, and the largest."""
+    from kika.hdf5 import processing as hp
+    from kika.processing.resonances.suite import _entries, _graph
+    from kika.processing.tolerances import thermalFactor
+    entries = {k: r for k, r in _entries(work).items() if label in r.crossSection.forms}
+    graph, _ = _graph(entries, label)
+
+    def under(key):
+        return {key} if key not in graph else set().union(*(under(c) for c in graph[key]))
+    first = {k: float(tables[int(entries[k].ENDF_MT)][0][0]) for k in entries
+             if k not in graph and k.label in forms and entries[k].ENDF_MT is not None
+             and int(entries[k].ENDF_MT) in tables}
+    opening = np.array(sorted(set(first.values())))
+    tail = {k: np.abs(hp._onGrid(forms[k.label], opening[opening <= at])) for k, at in first.items()}
+    tolerance = (thinning or 1.0e-3) / thermalFactor(opening)
+    out = {}
+    for key in graph:
+        mt = entries[key].ENDF_MT
+        if mt is None or int(mt) not in tables:
+            continue
+        x, y = tables[int(mt)]
+        leaves = [k for k in under(key) if k in first and x[0] < first[k] <= hi]
+        rows = []
+        for i in sorted({int(np.searchsorted(opening, first[k])) for k in leaves}):
+            at = float(opening[i])
+            tails = {k: float(tail[k][i]) for k in leaves if first[k] >= at}
+            missing = sum(tails.values())
+            true = missing + abs(float(y[np.searchsorted(x, at) - 1]))
+            if missing > float(tolerance[i]) * true + hp.HEATED_FLOOR:
+                rows.append((missing, missing / true, int(entries[max(tails, key=tails.get)].ENDF_MT), at))
+        if rows:
+            worst = max(rows)
+            out[str(int(mt))] = dict(thresholds=len(rows), missing_b=worst[0], share=worst[1],
+                                     partial=worst[2], energy_eV=worst[3])
     return out
 
 
@@ -2083,6 +2129,11 @@ def _urr(rec, plan, unresolved, report, work=None, broadened=None):
         n = sum(p[k] for points in negative.values() for p in points for k in ("elastic", "fission", "capture"))
         stopping += (f"; a negative MF3 background takes {n} sampled partial cross sections below zero, "
                      "used as the evaluation states them (no band is negative)")
+    again = {T: int(np.sum(t.statistics.recomputedSamples)) for T, t in tables.items()}
+    if any(again.values()):
+        details["recomputed_samples"] = {float(T): n for T, n in again.items() if n}
+        stopping += (f"; {sum(again.values())} samples between interfering levels were computed again with the exact "
+                     "line of every level")
     return StageReport("urr", "done", time.perf_counter() - t0, None,
                        f"{plan.urr_bins} bands x {ne} energies ({lo:g}-{hi:g} eV) at "
                        f"{', '.join(f'{T:g}' for T in plan.temperatures)} K; "

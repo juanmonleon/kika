@@ -96,14 +96,16 @@ unsupported channel counts and extreme numeric regimes. None of the extensions
 changes the nuclear data model.
 
 For a source checkout, run `python build_native.py` with a C compiler available.
-On Windows the default compiler is MSVC; MinGW users can set
-`KIKA_NATIVE_COMPILER=mingw32` and put GCC on `PATH`. Close processes using the
+On Windows it uses `clang-cl` (LLVM) with Visual Studio Build Tools, then MSVC alone,
+then MinGW GCC on `PATH`, the first that works; `KIKA_NATIVE_COMPILER` (`clang-cl`, `msvc`
+or `mingw32`) names one. MSVC alone gives the same results to rounding, but it cannot
+compile the vector kernels and probability tables take about three times longer. Close processes using the
 extension before rebuilding it on Windows. `KIKA_BUILD_NATIVE=0` skips
 compilation; a fresh source distribution then produces a NumPy-only package,
 and kika warns at import that it is running without its extensions.
-Built binaries belong in platform wheels, not Git. GCC/Clang x86 builds select
-AVX2 only on a compatible CPU; `KIKA_RM_BASELINE=1`, set before import, selects
-the portable kernel for diagnosis. Other builds use the portable kernel.
+Built binaries belong in platform wheels, not Git. GCC and clang x86 builds, the PyPI wheels
+among them, select AVX2 only on a compatible CPU; `KIKA_RM_BASELINE=1`, set before
+import, selects the portable kernel for diagnosis. Other builds use the portable kernel.
 
 ### Basic usage
 

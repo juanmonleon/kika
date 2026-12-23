@@ -17,8 +17,6 @@ partial cross sections. The procedure is NJOY PURR's (``purr.f90``,
   every temperature so that the tables of different temperatures
   are correlated as PURR's are, and more where those leave the table's error
   above 5e-3 (see below);
-- a resonance contributes within a reach of ``a Γ + max(a Γ, b Δ)`` of its
-  energy, Δ the Doppler width;
 - ladders are not rescaled one by one (PURR's default ``nmode = 0``; the
   per-ladder rescaling of ``nmode = 1`` divides by a ladder's mean resonance
   elastic, which interference can put near zero);
@@ -33,18 +31,16 @@ partial cross sections. The procedure is NJOY PURR's (``purr.f90``,
 Choices not kept. PURR draws each spacing from Wigner's surmise, independently;
 kika's spacings are the GOE's, whose neighbours anticorrelate (-0.27 against 0),
 in blocks of :data:`GOE_BLOCK` levels. PURR's ladder has ``nermax = 1000``, ``navoid = 300``,
-``a = 31.83`` and ``b = 20``; that reach cuts enough of the Lorentzian tails to
-bias the self-shielding factors by up to 5e-3 (ENDF/B-VIII.1 Xe-135 capture at
-190 eV and 10 b). kika's four are eight times PURR's, and beyond its reach each
-level adds its 0 K Lorentzian, summed over the ring and its images in closed form
-(:func:`_farField`), so the reach no longer biases the factors.
+and cuts each resonance at ``31.83 Γ + max(31.83 Γ, 20 Δ)``, Δ the Doppler width; that
+cuts enough of the Lorentzian tails to bias the self-shielding factors by up to 5e-3 (ENDF/B-VIII.1 Xe-135 capture at
+190 eV and 10 b). kika's two constants are eight times PURR's, and it sums every level over
+the whole ring and all its images (:func:`_ringSums`).
 PURR draws a width from a table of 20 slice means
 of the chi-square with nu rounded to an integer, and never samples the capture width;
 kika draws from the chi-square itself with real nu (see the note below), the
 capture width too when its nu is positive. PURR's ladder of a sequence is a line
 whose samples keep ``navoid`` spacings from its ends; kika's is a row of independent
-periodic rings of :data:`RING_LEVELS` levels, each repeated on both sides as far as a
-resonance reaches, so no sample sees a ladder end, where the 1/x interference term of
+periodic rings of :data:`RING_LEVELS` levels, each repeated on both sides without end, so no sample sees a ladder end, where the 1/x interference term of
 the elastic sums to a spurious tilt (U-235 at 25 keV and 1200 K: the elastic f moved 4.5
 jackknife sigma when the Doppler reach outgrew PURR's margins).
 PURR's elastic is single-level Breit-Wigner, which goes negative where resonances overlap
@@ -54,7 +50,6 @@ the sum of the levels' amplitudes), written level by level in the same psi/chi f
 Doppler broadening stays linear. On a ring they are exact: each level's coefficients carry its
 interference with every other level and image (:func:`_interference`) and with its own images
 (a factor ``y coth y``, ``y = pi Gamma / L``), and the ring adds ``-C g (pi sum Gn / L)^2``.
-The psi/chi terms are broadened within each level's reach and taken at 0 K beyond it.
 PURR places the band bounds on its first ladder's totals, kika on the first 16
 ladders' (one ladder's bounds move from seed to seed, which the jackknife cannot
 see), with the last bound infinite and a total on a bound in the lower band.
@@ -70,12 +65,12 @@ The competition opens at 1e-12 and the MF3 evaluation is shaded by 1e-6, where
 PURR uses 1e-5 for both.
 
 The random numbers are kika's (NumPy, seeded). The GOE levels, the rings, the multilevel
-elastic, the exact chi-square and the longer reach make the tables kika's, not PURR's.
+elastic, the exact chi-square and the uncut lines make the tables kika's, not PURR's.
 
 :func:`bandBounds`, :data:`EGRIDU` with the grid filling of :func:`unresolvedGrid`, and
 :func:`sigfig` are translated from NJOY2016 (``purr.f90``, ``reconr.f90``,
 ``util.f90``); the span the ladder is sampled over and its sampling (``_ladderSpan``,
-``_tablesAt`` with its constants, reach and elastic floor), the single-level line-shape
+``_tablesAt`` with its constants), the single-level line-shape
 coefficients of :func:`_coefficients` (capture, fission and the elastic's single-level part), :func:`competitionFlags` and the MF3
 inputs of :func:`probabilityTableInputs` are adapted from PURR (``unrest``,
 ``rdf3un``). See ``NOTICE``.
@@ -104,21 +99,30 @@ import numpy as np
 __all__ = ["NegativeBackgroundError", "NegativeResonanceError", "ProbabilityTableOptions", "probabilityTables", "competitionFlags", "bandBounds"]
 
 #: Eight times PURR's constants (``purr.f90``): resonances per ladder and resonances
-#: kept clear of each end, which set the sampled span, and the reach of a resonance in
-#: widths and Doppler widths.
+#: kept clear of each end, which set the sampled span.
 NERMAX = 8 * 1000
 NAVOID = 8 * 300
-REACH_WIDTHS = 8 * 31.83
-REACH_DOPPLER = 8 * 20.0
 
 #: Levels per block of GOE spacings: the middle of a tridiagonal GOE matrix a quarter
 #: larger (Dumitriu and Edelman, J. Math. Phys. 43 (2002) 5830), unfolded with the
-#: semicircle and rescaled to a unit mean.
-GOE_BLOCK = 512
+#: semicircle and rescaled to a unit mean. The eigenvalues cost the square of the block;
+#: 128 on a ring of 512 gives the f of one block of 512 within 1e-3.
+GOE_BLOCK = 128
 
-#: Levels per periodic ring of a sequence's ladder, one GOE block. Where levels overlap, rings of
+#: Levels per periodic ring of a sequence's ladder, four GOE blocks. Where levels overlap, rings of
 #: 128 bias f by up to 4.5e-3; 512 matches 1024 and a converged GOE line within about 2e-3.
-RING_LEVELS = GOE_BLOCK
+RING_LEVELS = 4 * GOE_BLOCK
+
+#: How a ring's lines are heated (:func:`_ringSums`): with the Faddeeva function within this many Doppler widths of
+#: the level, with the Δ² term of its tail up to this many, and as a Fourier series, up to the mode damped by
+#: ``exp(-SERIES_CUT²)``, from a width of this fraction of the period (two mean spacings).
+LINE_DOPPLER = 20.0
+TAIL_DOPPLER = 300.0
+WIDE_DOPPLER = 2.0 / RING_LEVELS
+SERIES_CUT = 6.0
+
+#: Relative error of Humlíček's W4, the compiled kernel's Faddeeva function.
+W4_ERROR = 1.0e-4
 
 # Widths are drawn from the exact chi-square (Porter-Thomas), not from
 # PURR's ``ladr2`` table of 20 slice means: those keep the mean width but
@@ -133,8 +137,8 @@ class NegativeBackgroundError(ValueError):
 
 
 class NegativeResonanceError(RuntimeError):
-    """The resonance part of a sample is below zero: a numerical fault of kika,
-    since the resonance sums cannot give it."""
+    """The resonance part of a sample is below zero by more than the approximations of its sums explain:
+    a numerical fault of kika, since the resonance sums cannot give it."""
 
 
 @dataclass(frozen=True)
@@ -212,7 +216,7 @@ def _nativeKernel():
         from . import _rm_native
     except ImportError:
         return None
-    return _rm_native if hasattr(_rm_native, "urr_ladder") else None
+    return _rm_native if hasattr(_rm_native, "urr_ring") else None
 
 
 def bandBounds(totals: np.ndarray, bins: int) -> np.ndarray:
@@ -332,25 +336,41 @@ def _sequence(group, energy):
                 g=(2 * group.spin + 1) / (2 * (2 * ctx.target_spin + 1)))
 
 
-def _goeSpacings(rng, n):
-    """``n`` GOE level spacings of unit mean, :data:`GOE_BLOCK` at a time."""
+def _goeMatrix(rng):
+    """The diagonal and the squared off-diagonal of one tridiagonal GOE matrix."""
+    size = GOE_BLOCK + GOE_BLOCK // 4
+    return rng.standard_normal(size), rng.chisquare(np.arange(size - 1, 0, -1)) / 2.0
+
+
+def _eigenvalues(diagonals, squared, native=None):
+    """The sorted eigenvalues of symmetric tridiagonal matrices, one per row."""
+    if native is not None and hasattr(native, "urr_eigenvalues"):
+        # Last row first: the QL iteration converges in fewer sweeps with the small off-diagonals at the top.
+        values = diagonals[:, ::-1].copy()
+        if not native.urr_eigenvalues(*values.shape, values.reshape(-1), squared[:, ::-1].ravel()):
+            raise RuntimeError("GOE eigenvalues did not converge")
+        return np.sort(values, axis=1)
     from scipy.linalg.lapack import dsterf
 
-    size = GOE_BLOCK + GOE_BLOCK // 4
-    radius2 = 2.0 * size
-    first = (size - GOE_BLOCK) // 2
-    blocks = []
-    for _ in range(-(-n // GOE_BLOCK)):
-        eigenvalues, info = dsterf(rng.standard_normal(size),
-                                   np.sqrt(rng.chisquare(np.arange(size - 1, 0, -1)) / 2.0))
+    values = np.empty_like(diagonals)
+    for row, (diagonal, square) in enumerate(zip(diagonals, squared)):
+        values[row], info = dsterf(diagonal, np.sqrt(square))
         if info != 0:
             raise RuntimeError(f"GOE eigenvalues did not converge (dsterf info {info})")
-        lam = np.clip(np.sort(eigenvalues), -np.sqrt(radius2), np.sqrt(radius2))
-        unfolded = (lam * np.sqrt(np.maximum(radius2 - lam * lam, 0.0))
-                    + radius2 * np.arcsin(lam / np.sqrt(radius2))) / (2 * np.pi)
-        s = np.diff(unfolded[first:first + GOE_BLOCK + 1])
-        blocks.append(s * (GOE_BLOCK / s.sum()))
-    return np.concatenate(blocks)[:n]
+    return np.sort(values, axis=1)
+
+
+def _goeSpacings(matrices, native=None):
+    """The level spacings of :func:`_goeMatrix` matrices, of unit mean: a row of :data:`GOE_BLOCK` for each."""
+    eigenvalues = _eigenvalues(*(np.array(v) for v in zip(*matrices)), native)
+    size = eigenvalues.shape[1]
+    radius2 = 2.0 * size
+    first = (size - GOE_BLOCK) // 2
+    lam = np.clip(eigenvalues[:, first:first + GOE_BLOCK + 1], -np.sqrt(radius2), np.sqrt(radius2))
+    unfolded = (lam * np.sqrt(np.maximum(radius2 - lam * lam, 0.0))
+                + radius2 * np.arcsin(lam / np.sqrt(radius2))) / (2 * np.pi)
+    spacings = np.diff(unfolded, axis=1)
+    return spacings * (GOE_BLOCK / spacings.sum(axis=1))[:, None]
 
 
 def _widths(rng, seq, n):
@@ -368,7 +388,7 @@ def _widths(rng, seq, n):
     return widths
 
 
-def _rings(levels, rng, seq, emin, emax):
+def _rings(levels, rng, seq, emin, emax, native=None):
     """A sequence's ladder over ``[emin, emax)``: independent periodic rings of
     :data:`RING_LEVELS` levels, each ``(start, period, energies, widths)``.
 
@@ -376,19 +396,22 @@ def _rings(levels, rng, seq, emin, emax):
     on the same widths and samples.
     """
     period = RING_LEVELS * seq["D"]
+    starts = emin + period * np.arange(np.ceil((emax - emin) / period))
+    matrices, origins = [], []
+    for _ in starts:
+        matrices += [_goeMatrix(levels) for _ in range(RING_LEVELS // GOE_BLOCK)]
+        origins.append(levels.uniform())
     rings = []
-    for start in emin + period * np.arange(np.ceil((emax - emin) / period)):
-        spacings = _goeSpacings(levels, RING_LEVELS)
+    for start, origin, spacings in zip(starts, origins, _goeSpacings(matrices, native).reshape(-1, RING_LEVELS)):
         offsets = np.concatenate([[0.0], np.cumsum(spacings[:-1])]) / spacings.sum()
-        er = start + period * np.sort((levels.uniform() + offsets) % 1.0)
-        rings.append((start, period, er, _widths(rng, seq, RING_LEVELS)))
+        rings.append((start, period, start + period * np.sort((origin + offsets) % 1.0), _widths(rng, seq, RING_LEVELS)))
     return rings
 
 
 def _ladderSpan(sequences):
     """The span ``(emin, emax)`` of the samples: PURR's ladder less its margins.
 
-    The rings repeat periodically, so the span needs no margin for the reach.
+    The rings repeat periodically, so the span needs no margin.
     """
     density = sum(1.0 / s["D"] for s in sequences)
     dmin = min(s["D"] for s in sequences)
@@ -509,87 +532,96 @@ def _scaledTo(dilute, means, overall):
     return out
 
 
-def _periodicImages(period, reach, er, *values):
-    """A ring's levels ``er`` repeated every ``period`` as far as ``reach`` past each end,
-    with their ``values``."""
-    copies = np.ceil(reach / period)
-    shifts = period * np.arange(-copies, copies + 1)
-    energies = np.ascontiguousarray((er[None, :] + shifts[:, None]).ravel(), dtype=float)
-    return [energies] + [np.ascontiguousarray(np.tile(v, len(shifts)), dtype=float) for v in values]
+def _ringSums(es, er, gt, coefficients, period, deltas, native=None, near=None):
+    """A ring's levels and all their images, heated at each Doppler width, at sorted samples spanning less than a period:
+    ``(len(deltas), 3, len(es))``, rows elastic, capture, fission.
 
-
-def _accumulate(native, es, er, gt, cel, sel, ccap, cfis, delta, el, ca, fi):
-    """Add the levels' Doppler-broadened elastic, capture and fission to the sorted samples ``es``."""
-    if native is not None:
-        native.urr_ladder(len(es), len(er), float(delta), REACH_WIDTHS, REACH_DOPPLER,
-                          es, er, gt, cel, sel, ccap, cfis, el, ca, fi)
-        return
-    index, owner = _withinReach(es, er, gt, delta)
-    if index is None:
-        return
-    x = 2.0 * (es[index] - er[owner]) / gt[owner]
-    if delta > 0:
-        psi, chi = _psiChi(x, gt[owner] / delta)
-    else:
-        psi, chi = 1.0 / (1.0 + x * x), x / (1.0 + x * x)
-    el += np.bincount(index, cel[owner] * psi + sel[owner] * chi, len(es))
-    ca += np.bincount(index, ccap[owner] * psi, len(es))
-    fi += np.bincount(index, cfis[owner] * psi, len(es))
-
-
-def _withinReach(es, er, gt, delta):
-    """The (sample, level) pairs within each level's reach, as sample and level indices."""
-    reach = REACH_WIDTHS * gt + np.maximum(REACH_WIDTHS * gt, REACH_DOPPLER * delta)
-    lo = np.searchsorted(es, er - reach, side="left")
-    hi = np.searchsorted(es, er + reach, side="right")
-    counts = hi - lo
-    if counts.sum() == 0:
-        return None, None
-    owner = np.repeat(np.arange(len(er)), counts)
-    start = np.repeat(lo - np.concatenate([[0], np.cumsum(counts)[:-1]]), counts)
-    return np.arange(counts.sum()) + start, owner
-
-
-def _nearLorentzians(native, es, er, gt, cel, sel, ccap, cfis, delta, el, ca, fi):
-    """Subtract the 0 K Lorentzians of the pairs :func:`_accumulate` broadens."""
-    if native is not None and hasattr(native, "urr_near_lorentzians"):
-        native.urr_near_lorentzians(len(es), len(er), float(delta), REACH_WIDTHS, REACH_DOPPLER,
-                                    es, er, gt, cel, sel, ccap, cfis, el, ca, fi)
-        return
-    index, owner = _withinReach(es, er, gt, delta)
-    if index is None:
-        return
-    x = 2.0 * (es[index] - er[owner]) / gt[owner]
-    psi, chi = 1.0 / (1.0 + x * x), x / (1.0 + x * x)
-    el -= np.bincount(index, cel[owner] * psi + sel[owner] * chi, len(es))
-    ca -= np.bincount(index, ccap[owner] * psi, len(es))
-    fi -= np.bincount(index, cfis[owner] * psi, len(es))
-
-
-def _farField(es, er, gt, coefficients, period, native=None):
-    """The ring's 0 K Lorentzians, all levels and images, at ``es``: rows elastic, capture, fission."""
+    A width of :data:`WIDE_DOPPLER` periods or more takes the ring's Fourier series. At a narrower one a line is
+    heated with the Faddeeva function within ``near`` eV of the sample (:data:`LINE_DOPPLER` of the widest by default),
+    and beyond as its 0 K Lorentzian plus, up to :data:`TAIL_DOPPLER`, its Δ² term; its other images stay at 0 K.
+    """
+    deltas = np.asarray(deltas, dtype=float)
     cel, sel, ccap, cfis = (np.ascontiguousarray(v, dtype=float) for v in coefficients)
-    out = np.zeros((3, len(es)))
     x, r = np.ascontiguousarray(es - es[0]), np.ascontiguousarray(er - es[0], dtype=float)
     gt = np.ascontiguousarray(gt, dtype=float)
-    if native is not None and hasattr(native, "urr_far_field"):
-        native.urr_far_field(len(es), len(er), float(period), x, r, gt, cel, sel, ccap, cfis, out[0], out[1], out[2])
+    out = np.empty((len(deltas), 3, len(es)))
+    if native is not None and near is None:
+        native.urr_ring(len(deltas), len(es), len(er), float(period), LINE_DOPPLER, TAIL_DOPPLER, WIDE_DOPPLER,
+                        SERIES_CUT, deltas, x, r, gt, cel, sel, ccap, cfis, out.reshape(-1))
         return out
-    # -(Γ/2)(π/L)(w+1)/(w-1), w = exp(2πi(e-E)/L - πΓ/L); w - 1 and |w|² - 1 from w itself would cancel.
-    a = -np.pi * gt / period
-    psiScale = -0.5 * gt * np.pi / period * np.expm1(2.0 * a)
-    for start in range(0, len(es), 2048):
+    k = np.pi / period
+    wide = deltas >= WIDE_DOPPLER * period
+    if wide.any():
+        # (Γ/2) k cot(kz) = -i (Γ/2) k (1 + 2 Σ exp(2inkz)); heating multiplies mode n by exp(-(nkΔ)²).
+        n = np.arange(1, int(np.ceil(SERIES_CUT / (k * deltas[wide].min()))) + 1)
+        levels = np.exp(-k * np.outer(n, gt) - 2j * k * np.outer(n, r))
+        modes = np.exp(2j * k * np.outer(x, n))
+        for row, c in enumerate((cel - 1j * sel, ccap, cfis)):
+            amplitudes = levels @ (gt * k * c)
+            for it in np.flatnonzero(wide):
+                out[it, row] = 0.5 * k * (gt @ c.real) + (modes @ (amplitudes * np.exp(-(n * k * deltas[it]) ** 2))).real
+    if wide.all():
+        return out
+    narrow = np.flatnonzero(~wide)
+    widest = deltas[narrow].max()
+    inner = LINE_DOPPLER * widest if near is None else near
+    for start in range(0, len(x), 2048):
         part = slice(start, start + 2048)
-        phase = 2.0 * np.pi / period * (x[part, None] - r[None, :])
-        half = np.sin(0.5 * phase)
-        wi = np.exp(a) * np.sin(phase)
-        dr = np.expm1(a) * np.cos(phase) - 2.0 * half * half
-        d = dr * dr + wi * wi
-        psi, chi = psiScale / d, (gt * np.pi / period) * wi / d
-        out[0, part] = psi @ cel + chi @ sel
-        out[1, part] = psi @ ccap
-        out[2, part] = psi @ cfis
+        d = x[part, None] - r[None, :]
+        d -= period * np.round(d / period)
+        psi, chi = _cotangentLine(d, gt, period)
+        lined = np.abs(d) <= inner
+        curved = ~lined & (np.abs(d) <= TAIL_DOPPLER * widest)
+        p = 0.5 * k * k + 2.0 * (chi * chi - psi * psi) / gt ** 2
+        t = 4.0 * chi * psi / gt ** 2
+        psi2, chi2 = np.where(curved, psi * p + chi * t, 0.0), np.where(curved, chi * p - psi * t, 0.0)
+        cold = 0.5 * gt / (d * d + 0.25 * gt ** 2)
+        psi, chi = psi - np.where(lined, 0.5 * gt * cold, 0.0), chi - np.where(lined, d * cold, 0.0)
+        sample, level = np.nonzero(lined)
+        for it in narrow:
+            lines = np.zeros((2,) + d.shape)
+            z = 2.0 * d[sample, level] / gt[level]
+            lines[:, sample, level] = (_psiChi(z, gt[level] / deltas[it]) if deltas[it] > 0
+                                       else (1.0 / (1.0 + z * z), z / (1.0 + z * z)))
+            hpsi, hchi = psi + deltas[it] ** 2 * psi2 + lines[0], chi + deltas[it] ** 2 * chi2 + lines[1]
+            out[it, 0, part] = hpsi @ cel + hchi @ sel
+            out[it, 1, part] = hpsi @ ccap
+            out[it, 2, part] = hpsi @ cfis
     return out
+
+
+def _cotangentLine(d, gt, period):
+    """ψ and χ at 0 K of levels at distance ``d`` and of all their images: ``χ - iψ = (Γ/2)(π/L) cot(π(d + iΓ/2)/L)``."""
+    # -(Γ/2)(π/L)(w+1)/(w-1), w = exp(2πid/L - πΓ/L); w - 1 and |w|² - 1 from w itself would cancel.
+    a = -np.pi * gt / period
+    phase = 2.0 * np.pi / period * d
+    half = np.sin(0.5 * phase)
+    wi = np.exp(a) * np.sin(phase)
+    dr = np.expm1(a) * np.cos(phase) - 2.0 * half * half
+    square = dr * dr + wi * wi
+    return 0.5 * a * np.expm1(2.0 * a) / square, -a * wi / square
+
+
+def _sampleAgain(e, rings, delta):
+    """Elastic, capture and fission at the sample ``e`` with the exact line shape of every level, and how far (b) the
+    ladder's approximations can put each from it: W4 in the heated lines and the first term left out of each tail, doubled for
+    the terms after it and the other images."""
+    out, explained = np.zeros(3), np.zeros(3)
+    for er, gt, coefficients, period, constant in rings:
+        near = 0.5 * period
+        out += _ringSums(np.array([e]), er, gt, coefficients, period, [delta], near=near)[0, :, 0]
+        out[0] += constant
+        d = e - er
+        d -= period * np.round(d / period)
+        if delta > 0:
+            psi, chi = np.abs(_psiChi(2.0 * d / gt, gt / delta))
+            size, ratio = np.hypot(psi, chi), delta ** 2 / (d * d + 0.25 * gt ** 2)
+            lined, curved = np.abs(d) <= LINE_DOPPLER * delta, np.abs(d) <= TAIL_DOPPLER * delta
+            psi = np.where(lined, W4_ERROR * size, np.where(curved, 3.75 * ratio ** 2, 1.5 * ratio) * psi)
+            chi = np.where(lined, W4_ERROR * size, np.where(curved, 0.75 * ratio ** 2, 0.5 * ratio) * size)
+            cel, sel, ccap, cfis = np.abs(coefficients)
+            explained += 2.0 * np.array([cel @ psi + sel @ chi, ccap @ psi, cfis @ psi])
+    return out, explained
 
 
 _BACKGROUNDS = ("MF3 backgrounds, competition included, add up to", "MF3 MT2 background is",
@@ -643,6 +675,7 @@ def _tablesAt(job, keepLadders=False):
     used = options.ladders
     # Per temperature, samples with total <= 0 and with elastic, fission, capture < 0.
     negative = np.zeros((nT, 4), dtype=np.int64)
+    recomputed = np.zeros(nT, dtype=np.int64)
     # The band bounds come from the totals of the first ``pool`` ladders, not
     # PURR's first one: bounds move from seed to seed and the jackknife, which
     # holds them fixed, does not see it (on 16 ladders f(σ0) moves 0.06 of its
@@ -663,8 +696,9 @@ def _tablesAt(job, keepLadders=False):
         el = np.zeros((nT, len(es)))
         ca = np.zeros((nT, len(es)))
         fi = np.zeros((nT, len(es)))
+        drawn = []
         for s in sequences:
-            for start, period, er, (gn, gg, gf, gx) in _rings(levels, rng, s, emin, emax):
+            for start, period, er, (gn, gg, gf, gx) in _rings(levels, rng, s, emin, emax, native):
                 gt = gn + gg + gf + gx
                 keep = gt > 0
                 lo, hi = np.searchsorted(es, [start, start + period])
@@ -672,19 +706,20 @@ def _tablesAt(job, keepLadders=False):
                     continue
                 er, gn, gg, gf, gt = (v[keep] for v in (er, gn, gg, gf, gt))
                 *coefficients, constant = _coefficients(s, er, gn, gg, gf, gt, period, native)
-                reach = REACH_WIDTHS * gt.max() + max(REACH_WIDTHS * gt.max(), REACH_DOPPLER * max(dopplers))
-                images = _periodicImages(period, reach, er, gt, *coefficients)
-                # Beyond each level's reach its tail is the 0 K Lorentzian, summed over the whole ring in closed form.
-                far = _farField(es[lo:hi], er, gt, coefficients, period, native)
-                for it, delta in enumerate(dopplers):
-                    _accumulate(native, es[lo:hi], *images, delta, el[it, lo:hi], ca[it, lo:hi], fi[it, lo:hi])
-                    _nearLorentzians(native, es[lo:hi], *images, delta, el[it, lo:hi], ca[it, lo:hi], fi[it, lo:hi])
-                    el[it, lo:hi] += far[0]
-                    ca[it, lo:hi] += far[1]
-                    fi[it, lo:hi] += far[2]
-                    el[it, lo:hi] += constant
+                drawn.append((lo, hi, (er, gt, coefficients, period, constant)))
+                sums = _ringSums(es[lo:hi], er, gt, coefficients, period, dopplers, native)
+                el[:, lo:hi] += sums[:, 0] + constant
+                ca[:, lo:hi] += sums[:, 1]
+                fi[:, lo:hi] += sums[:, 2]
         samples = []
         for it in range(nT):
+            # Where the levels nearly cancel, the kernel's approximations can leave a sample just below zero; one
+            # further from its exact value than they explain stays as it is and is refused.
+            for j in np.flatnonzero((potential + el[it] < 0) | (ca[it] < 0) | (fi[it] < 0)):
+                again, explained = _sampleAgain(es[j], [ring for lo, hi, ring in drawn if lo <= j < hi], dopplers[it])
+                if np.all(np.abs(again - np.array([el[it, j], ca[it, j], fi[it, j]])) <= explained):
+                    el[it, j], ca[it, j], fi[it, j] = again
+                    recomputed[it] += 1
             resonant = dict(elastic=potential + el[it], fission=fi[it], capture=ca[it])
             for name, values in resonant.items():
                 if np.any(values < 0):
@@ -727,6 +762,7 @@ def _tablesAt(job, keepLadders=False):
     for it, st in enumerate(stats):
         st["converged"] = converged
         st["negativeSamples"] = negative[it]
+        st["recomputedSamples"] = recomputed[it]
     counts, sums, everything = lc.sum(1), ls.sum(1), lt.sum(1)
     for it in range(nT):
         n = counts[it].sum()
@@ -857,7 +893,7 @@ def probabilityTables(region, context, energies, temperatures, *,
             probabilitySigma=stack("probabilitySigma"), factorSigma=stack("factorSigma"),
             contributionSigma=stack("contributionSigma"), shielding=stack("shielding"),
             shieldingSigma=stack("shieldingSigma"), crossSectionSigma=stack("crossSectionSigma"),
-            negativeSamples=stack("negativeSamples"), errorTarget=options.errorTarget,
+            negativeSamples=stack("negativeSamples"), recomputedSamples=stack("recomputedSamples"), errorTarget=options.errorTarget,
             converged=None if options.errorTarget is None else np.array([s["converged"] for s in st]),
             shieldingBasis="openmc_transport" if transportXS is not None else "ladder_cross_sections")
         out[t] = ProbabilityTables(energies=energies, table=tables[it], interpolation=2,

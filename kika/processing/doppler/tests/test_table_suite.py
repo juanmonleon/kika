@@ -139,6 +139,18 @@ def test_positive_increment_heated_source(result):
     assert s.styles['hotter'].derivedFrom=='heated'
 
 
+def test_a_tiny_smooth_partial_on_coarse_knots_needs_more_than_forty_passes():
+    # Each pass refines one interval and pushes the curvature estimate of its neighbour over the budget.
+    x=np.linspace(1.55e7,1.6e7,65)
+    y=np.exp(np.polyval([3.65379236e-05,-3.45262071e-03,4.34981802e-01,-1.53333789e+01],(x-1.575e7)/2.5e5))
+    curve=prepare_curve(((x,y),),context=DopplerContext(101.0314),source_temperature=0.,
+                        support=SupportPolicy('two_point','constant'))
+    options=DopplerOptions(rtol=5e-5,atol=1e-12/234)
+    with pytest.raises(DopplerConvergenceError):
+        broaden_curve(curve,temperature=293.6,options=DopplerOptions(rtol=5e-5,atol=1e-12/234,max_iterations=40))
+    broaden_curve(curve,temperature=293.6,options=options)
+
+
 @pytest.mark.parametrize('kwargs',[
     {'context':DopplerContext(55.)},
     {'source_temperature':1.},

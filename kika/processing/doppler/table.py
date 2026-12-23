@@ -16,6 +16,7 @@ from kika.processing.tolerances import thermalFactor
 from .core import (PreparedDopplerCurve, DopplerOptions, DopplerInputError,
                    DopplerConvergenceError, evaluate_broadened, _immutable,
                    _quantity, KB, ENGINE_VERSION, _selected_backend)
+from ._panels import PanelSamples
 
 REFINE = (.25, .5, .75)
 CHECK = (.1127016653792583, .276393202250021, .723606797749979, .8872983346207417)
@@ -172,8 +173,12 @@ def _ratio(reference, candidate, eta, options, share, factor=1.):
     return (np.abs(candidate-reference)*factor+eta)/available
 
 
-def nodes_eta(nodes, grid, j):
-    return [nodes[float(x)][1][j] for x in grid]
+def _merged(grid, values, errors, added):
+    """The nodes with those of ``added`` (``[(energies, values, errors)]``, rows by reaction) in order."""
+    x = np.concatenate([grid, *(a[0] for a in added)])
+    x, first = np.unique(x, return_index=True)
+    return (x, *(np.concatenate([old, *(a[i] for a in added)], axis=1)[:, first]
+                 for i, old in ((1, values), (2, errors))))
 
 
 def _reused_intervals(grid, certificates):
@@ -193,14 +198,18 @@ def _retain_intervals(grid, passed, limit):
     return np.column_stack((grid[rows],grid[rows+1]))
 
 
-def _adaptive(evaluate, seeds, options, budget, keys):
+def _adaptive(evaluate, seeds, options, budget, keys, h=None):
     if len(seeds)*len(keys) > budget:
         raise DopplerConvergenceError('resources', 'initial table exceeds max_points')
-    values, errors = evaluate(seeds)
+    def kernel(q):
+        values, errors = evaluate(q)
+        return np.array([values[k] for k in keys]), np.array([errors[k] for k in keys])
+    panels = None if h is None else PanelSamples(kernel, float(seeds[0]), float(seeds[-1]), h, options, len(keys))
+    sample = kernel if panels is None else panels
     # Retain only table nodes; successful off-grid probes are not cached.
-    nodes = {float(x): (tuple(values[k][i] for k in keys), tuple(errors[k][i] for k in keys))
-             for i, x in enumerate(seeds)}
-    batch = max(1, min(options.block_size//7, options.max_work_bytes//(2048*(len(keys)+1))))
+    grid = np.asarray(seeds, dtype=float)
+    values, errors = sample(grid)
+    batch = max(1, min(16384, options.max_work_bytes//(2048*(len(keys)+1))))
     if 2048*(len(keys)+1) > options.max_work_bytes:
         raise DopplerConvergenceError('resources', 'table scratch exceeds max_work_bytes')
     # Numeric endpoint pairs retain certificates in one eighth of the work
@@ -212,9 +221,8 @@ def _adaptive(evaluate, seeds, options, budget, keys):
     maximum_certificates=0
     maxrefine, maxcheck, evaluations = 0., 0., len(seeds)
     for iteration in range(options.max_iterations):
-        grid = np.array(sorted(nodes))
-        data = {k:np.array([nodes[float(x)][0][j] for x in grid]) for j,k in enumerate(keys)}
-        additions = {}
+        data = dict(zip(keys, values))
+        additions = []
         # Refinement by prediction, with no probe: the chord error of each
         # interval is estimated from the second differences of the values
         # already at the nodes, (Δx²/8)·|f''|, and the nodes it needs are
@@ -227,15 +235,14 @@ def _adaptive(evaluate, seeds, options, budget, keys):
         if len(grid) >= 3:
             dx = np.diff(grid)
             insert = []
-            for k in keys:
-                y = data[k]
+            for y, node_errors in zip(values, errors):
                 slope = np.diff(y)/dx
                 curvature = np.zeros(len(grid))
                 curvature[1:-1] = 2*np.abs(np.diff(slope))/(grid[2:]-grid[:-2])
                 curvature[0], curvature[-1] = curvature[1], curvature[-2]
                 local = np.maximum(curvature[:-1], curvature[1:])
                 predicted = dx*dx/8*local
-                eta = np.maximum(np.abs(np.asarray(nodes_eta(nodes, grid, keys.index(k)))), 0.)
+                eta = np.abs(node_errors)
                 reference = np.minimum(np.abs(y[:-1]), np.abs(y[1:]))
                 available = options.table_share*(options.atol + options.rtol*np.maximum(reference-eta[:-1], 0.))
                 # The thermal rule (kika.processing.tolerances: BROADR's errthn/5 below 0.4999 eV), by the left node
@@ -248,13 +255,12 @@ def _adaptive(evaluate, seeds, options, budget, keys):
                 counts = np.minimum(np.ceil(1.1*np.sqrt(ratio[failing])).astype(int), 64)
                 points = np.concatenate([grid[i] + dx[i]*np.arange(1, n)/n for i, n in zip(failing, counts)])
                 points = points[(points > grid[0]) & (points < grid[-1])]
-                if (len(nodes)+len(points))*len(keys) > budget:
+                if (len(grid)+len(points))*len(keys) > budget:
                     raise DopplerConvergenceError('resources', 'refinement exceeds max_points')
+                if panels is not None: panels.prepare(points)
                 for start in range(0, len(points), batch*7):
                     chunk = points[start:start+batch*7]
-                    actual, eta = evaluate(chunk); evaluations += len(chunk)
-                    for i, point in enumerate(chunk):
-                        additions[float(point)] = (tuple(actual[k][i] for k in keys), tuple(eta[k][i] for k in keys))
+                    additions.append((chunk, *sample(chunk))); evaluations += len(chunk)
         iteration_check = 0.
         maxrefine, maxcheck = iteration_refine, iteration_check
         if not additions:
@@ -265,47 +271,51 @@ def _adaptive(evaluate, seeds, options, budget, keys):
             passed=_reused_intervals(grid,verified)
             pending=np.flatnonzero(~passed)
             chords={k:algebra.prepare_evaluator(grid,data[k],algebra.LINLIN) for k in keys} if len(pending) else {}
+            if panels is not None and len(pending):
+                panels.prepare((grid[pending][:,None]+np.diff(grid)[pending][:,None]*np.array(VERIFY)).ravel())
             for start in range(0,len(pending),batch):
                 rows=pending[start:start+batch]
                 left,right=grid[rows],grid[rows+1]
                 fractions=np.array(VERIFY)
                 q=left[:,None]+(right-left)[:,None]*fractions
-                actual,eta=evaluate(q.ravel());evaluations+=q.size
+                actual,eta=sample(q.ravel());evaluations+=q.size
                 ratios=np.zeros(q.shape)
-                for k in keys:
+                for j,k in enumerate(keys):
                     chord=chords[k](q.ravel(),outside='hold').reshape(q.shape)
-                    ratios=np.maximum(ratios,_ratio(actual[k].reshape(q.shape),chord,eta[k].reshape(q.shape),options,
+                    ratios=np.maximum(ratios,_ratio(actual[j].reshape(q.shape),chord,eta[j].reshape(q.shape),options,
                                                     options.table_share,thermalFactor(left)[:,None]))
                 maxima=np.max(ratios,axis=1)
                 accepted=maxima<=1
                 if np.any(accepted):
                     reserved_seen=max(reserved_seen,float(np.max(maxima[accepted])))
                     passed[rows[accepted]]=True
-                for row in np.flatnonzero(~accepted):
-                    column=int(np.argmax(ratios[row]));point=float(q[row,column]);index=row*len(VERIFY)+column
-                    if not left[row]<point<right[row]:
+                failed=np.flatnonzero(~accepted)
+                if len(failed):
+                    columns=np.argmax(ratios[failed],axis=1);points=q[failed,columns];index=failed*len(VERIFY)+columns
+                    if not np.all((left[failed]<points)&(points<right[failed])):
                         raise DopplerConvergenceError('unresolvable-grid','verification cannot refine')
-                    additions[point]=(tuple(actual[k][index] for k in keys),tuple(eta[k][index] for k in keys))
-                if (len(nodes)+len(additions))*len(keys)>budget:
+                    additions.append((points,actual[:,index],eta[:,index]))
+                if (len(grid)+sum(len(a[0]) for a in additions))*len(keys)>budget:
                     raise DopplerConvergenceError('resources','verification refinement exceeds max_points')
             verified=_retain_intervals(grid,passed,cache_limit)
             maximum_certificates=max(maximum_certificates,len(verified))
             if not additions:
                 # Nodes carry the exact source values, but their numeric
                 # uncertainty must fit the table budget too.
-                node_maximum=max(float(np.max(_ratio(data[k],data[k],
-                    np.asarray(nodes_eta(nodes,grid,j)),options,options.table_share)))
-                    for j,k in enumerate(keys))
+                node_maximum=max(float(np.max(_ratio(y,y,eta,options,options.table_share)))
+                                 for y,eta in zip(values,errors))
                 reserved_maximum=max(reserved_seen,node_maximum)
                 if reserved_maximum>1:
                     raise DopplerConvergenceError('table-verification-failed','node uncertainty exceeds budget')
                 return grid,data,dict(iterations=iteration+1,evaluations=evaluations,
                                       refinement_ratio=maxrefine,check_ratio=maxcheck,
                                       reserved_verification_ratio=reserved_maximum,
+                                      kernel_evaluations=evaluations if panels is None else panels.kernel_points,
+                                      polynomial_panels=0 if panels is None else len(panels.lefts),
                                       certificate_cache=dict(maximum_entries=maximum_certificates,
                                           capacity=cache_limit,retained_numeric_bytes=verified.nbytes,
                                           allowance_bytes=cache_limit*16))
-        nodes.update(additions)
+        grid, values, errors = _merged(grid, values, errors, additions)
     raise DopplerConvergenceError('tabulation-budget-exhausted', 'max_iterations reached')
 
 
@@ -359,7 +369,8 @@ def _tabulate(curves, per_options, temperature, domain, options, evaluate, keys,
                 raise DopplerConvergenceError('resources', 'identity exceeds max_points')
         else:
             seeds = _seeds(curves, temperature, low, high, options.max_points//len(keys),options.max_work_bytes)
-            seeds, y, check = _adaptive(segment, seeds, options, options.max_points-used, keys)
+            h = min(math.sqrt(KB*(temperature-c.source_temperature)/c.context.atomic_weight_ratio) for c in curves)
+            seeds, y, check = _adaptive(segment, seeds, options, options.max_points-used, keys, h)
         tables.append((seeds, y)); diagnostics.append(check)
         used += len(seeds)*len(keys)
         if progress is not None: progress((i+1)/(len(bounds)-1))
@@ -652,7 +663,7 @@ def broaden_curve(prepared, *, temperature, options=None, output_domain=None, la
     warm(prepared,temperature,options,domain)
     construction=_ConstructionSamples(evaluate,(0,),options)
     forms,tables,report=_tabulate((prepared,),(options,),temperature,domain,options,construction,(0,),label,progress)
-    report.update(engine='doppler-table-2',core_engine=ENGINE_VERSION,backend=_selected_backend(options),source_hash=prepared.source_hash,temperature_source=prepared.source_temperature,
+    report.update(engine='doppler-table-3',core_engine=ENGINE_VERSION,backend=_selected_backend(options),source_hash=prepared.source_hash,temperature_source=prepared.source_temperature,
                   temperature_final=temperature,options=asdict(options),accuracy_scope='input_table',
                   delta_temperature=temperature-prepared.source_temperature,mass=asdict(prepared.context),
                   source_temperature_origin=prepared.source_temperature_origin,kB_eV_per_K=KB,
@@ -666,6 +677,6 @@ def broaden_curve(prepared, *, temperature, options=None, output_domain=None, la
     ratio=_verify_construction({0:result.form},tables,report['regions'],label)[0]
     report['construction_samples']=construction.finish()
     report['verification_ratio']=ratio
-    report['table_verification']='reserved-fractions-and-node-error-against-production'
+    report['table_verification']='reserved-fractions-and-node-error-against-local-polynomials-or-kernel'
     report['construction_verification']='adaptive-certificates-and-exact-publication'
     return result

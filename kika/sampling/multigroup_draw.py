@@ -54,7 +54,8 @@ from kika.cov.decomposition import (
     flag_outlier_variance_bins,
     flag_threshold_bins,
 )
-from kika.sampling.core import draw_prepared_samples
+from kika.sampling.core import (draw_prepared_samples, refuse_out_of_log_domain,
+                                require_log_space)
 from kika.sampling.errors import CovarianceFixError, SoftAutofixWarning
 
 __all__ = [
@@ -293,11 +294,11 @@ def draw_relative_factors(
             "flaggers slice by pair_index * stride, so a mismatch here would "
             "silently attribute one reaction's bins to another rather than fail"
         )
-    if space not in ("linear", "log"):
-        raise ValueError(f"space must be 'linear' or 'log', got {space!r}")
+    require_log_space(space, "a multigroup cross section or nu-bar")
 
     # 1 — the space the draw happens in.
-    if space == "log":
+    stated = matrix
+    with np.errstate(invalid="ignore", divide="ignore"):
         matrix = np.log1p(matrix)
 
     # 2-4 — the repairs, as a plan.
@@ -317,6 +318,7 @@ def draw_relative_factors(
     # 5 — drop the inert rows.
     inert = inert_row_mask(repaired)
     n_inert = int(inert.sum())
+    refuse_out_of_log_domain(stated[np.ix_(~inert, ~inert)], block_key_text(key))
     if n_inert:
         if n_inert == inert.size:
             raise ValueError(

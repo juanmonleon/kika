@@ -60,7 +60,7 @@ in plain text, which is what is quoted here. It opens with the answer:
 ```text
  [WARN] PROCESSED, WITH WARNINGS TO REVIEW
    Fe-56 (ENDF/B-VIII.1) at 293.6 K. Files written and read back: ACE (1 table), OpenMC HDF5. 1
-   warning, 2 notes.
+   warning, 1 note.
 ```
 
 `OK` means every check passed, `WARN` that something needs a look, and `FAIL` that a stage
@@ -70,7 +70,7 @@ did not finish (and its files were not written). Then one line per stage:
            Stage                                Time        What was done
    ------  -----------------------------------  ----------  ----------------------------------------------------------
    [WARN]  Reading the evaluation               0.2 s       ENDF/B-VIII.1 evaluation of Fe-56 (MAT 2631), 77 reactions.
-   [NOTE]  Cross sections at 0 K                2.6 s       312 resolved resonances (Reich-Moore) up to 850 keV; ...
+   [ OK ]  Cross sections at 0 K                2.6 s       312 resolved resonances (Reich-Moore) up to 850 keV; ...
    [ OK ]  Doppler broadening                   3 min 10 s  To 293.6 K, up to 150 MeV; 104,203 points at 293.6 K.
    [ -- ]  Unresolved-range probability tables  -           The file has no unresolved resonance range; ...
    [ -- ]  Heating and damage                   -           No stage of its own: the ACE and HDF5 files carry
@@ -85,16 +85,16 @@ instance:
 ```text
      [ OK ] Tables reproduce the reference cross sections: 77 reactions; worst difference 45.4 % of
             the tolerance (MT102 (n,g) at 671.2 keV).
-     [NOTE] The evaluation's totals equal the sum of their parts: MT4 differs from the sum of its
-            parts, by up to 997x the tolerance.
+     [ OK ] The evaluation's totals equal the sum of their parts: MT1, MT4 checked; worst 4.9 % of
+            the tolerance (MT4).
      [ OK ] Integrals over energy are preserved: 77 reactions; worst relative difference 0.00325 %
             (MT102 (n,g)).
 ```
 
 The tolerance is 0.1 % of the cross-section (five times tighter below 0.5 eV), from the
 evaluation to the file; *45.4 % of the tolerance* means the worst table is within 0.045 %.
-The note says the evaluation's own MT 4 is not the sum of its levels: kika rebuilds every
-total from its parts, as NJOY does, and only compares the evaluation's.
+kika rebuilds every total from its parts, as NJOY does, and only compares the evaluation's: here
+the MT 1 and MT 4 that Fe-56 states are the sums of their parts.
 
 ## What the warning is
 
