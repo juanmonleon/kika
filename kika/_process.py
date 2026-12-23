@@ -560,7 +560,7 @@ def _thermal(path, header, temperatures, name, neutron, workers, progress):
 # --------------------------------------------------------------------------- photons
 
 class TableProcessing(Processing):
-    """A route whose result is one ACE table, built in the processing stage
+    """A route whose result is one table, built in the processing stage
     (photo-atomic, photonuclear) or at writing (dosimetry)."""
 
     formats = ("ace",)
@@ -574,15 +574,15 @@ class TableProcessing(Processing):
     def _write(self, directory, fmt, replace):
         t0 = time.perf_counter()
         try:
-            path = self._write_table(directory, replace)
+            path = self._write_table(directory, fmt, replace)
         except Exception as error:
             from kika.endf.process import ProcessingOutputError
             failure = error if getattr(error, "category", None) else ProcessingOutputError(
-                "ace-failed", f"{type(error).__name__}: {error}")
-            self._written("ace", t0, [], directory, error=failure)
+                f"{fmt}-failed", f"{type(error).__name__}: {error}")
+            self._written(fmt, t0, [], directory, error=failure)
             raise failure from error
         paths = path if isinstance(path, list) else [path]
-        self._written("ace", t0, paths, directory, omitted=self._omitted())
+        self._written(fmt, t0, paths, directory, omitted=self._omitted())
         return paths
 
     def _omitted(self):
@@ -594,8 +594,8 @@ class PhotoatomicProcessing(TableProcessing):
 
     A user gets one from :func:`kika.process`, not by building it. It is a
     :class:`~kika._process.Processing` with ``kind`` ``"photoatomic"`` and
-    ``formats`` ``("ace",)``: :meth:`~kika._process.Processing.write` makes one EPRDATA ACE table and returns
-    its path in a list.
+    ``formats`` ``("ace", "hdf5")``: :meth:`~kika._process.Processing.write` makes the EPRDATA ACE table or
+    OpenMC's photon file and returns its path in a list.
 
     Parameters
     ----------
@@ -620,7 +620,11 @@ class PhotoatomicProcessing(TableProcessing):
         super().__init__(source, "photoatomic")
         self.relaxation, self.electrons = Path(relaxation), Path(electrons)
 
-    def _write_table(self, directory, replace):
+    formats = ("ace", "hdf5")
+
+    def _write_table(self, directory, fmt, replace):
+        if fmt == "hdf5":
+            return self.table.write_hdf5(directory)
         return self.table.write_ace(directory, replace=replace)
 
     def _report_parts(self):
@@ -683,7 +687,7 @@ class PhotonuclearProcessing(TableProcessing):
     def __init__(self, source):
         super().__init__(source, "photonuclear")
 
-    def _write_table(self, directory, replace):
+    def _write_table(self, directory, fmt, replace):
         from kika.endf.process import write_checked_ace
         return write_checked_ace(self.table, directory, replace=replace)
 
@@ -725,7 +729,7 @@ class DosimetryProcessing(TableProcessing):
         self.temperatures = temperatures
         self.left_out = []
 
-    def _write_table(self, directory, replace):
+    def _write_table(self, directory, fmt, replace):
         from kika.endf.process import _pointwise_dosimetry
         written = [_pointwise_dosimetry(self.source, directory, temperature=T, replace=replace)
                    for T in self.temperatures or (None,)]

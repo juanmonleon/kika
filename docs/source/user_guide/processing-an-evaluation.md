@@ -22,7 +22,7 @@ if __name__ == "__main__":
 |---|---|---|
 | incident neutron (ENDF or GNDS) | MF 1/451 NSUB = 10, or a GNDS file | `ace`, `hdf5`, `pendf`, `gnds`, `dosimetry` |
 | thermal scattering | NSUB = 12 | `ace` (`.t`, one per temperature), `hdf5` |
-| photo-atomic | NSUB = 3; its relaxation and electron tapes are found beside it | `ace` (`.p`) |
+| photo-atomic | NSUB = 3; its relaxation and electron tapes are found beside it | `ace` (`.p`), `hdf5` |
 | photonuclear | NSUB = 0 | `ace` (`.u`) |
 | dosimetry (IRDFF-II and the like) | asked for: `kind="dosimetry"` | `ace` (`.y`) |
 
@@ -220,19 +220,21 @@ dosimetry_ace("IRDFF-II/Nb093.endf", "ace/", temperature=600.0)
 
 ## Photo-atomic tables
 
-An element's photo-atomic table (`.p`, the EPRDATA layout MCNP and OpenMC read) needs its
-three atomic evaluations:
+An element's photo-atomic table (`.p`, the EPRDATA layout MCNP and OpenMC read), or OpenMC's
+own photon file, needs its three atomic evaluations:
 
 ```python
 from kika.endf import process_photoatomic
 
 run = process_photoatomic("photoat-026_Fe_000.endf", "atom-026_Fe_000.endf", "e-026_Fe_000.endf")
 run.write_ace("photon/")                          # photon/26000.00p and its xsdir line
+run.write_hdf5("openmc/")                         # openmc/Fe.h5, named in cross_sections.xml
 run.notes                                         # Compton profiles borrowed or unused, and the like
 ```
 
 `write_ace` takes `extension=".25p"` for another suffix and `replace=True` to overwrite a
-table the `xsdir` already names.
+table the `xsdir` already names. `write_hdf5` leaves the electron evaluation out, since
+OpenMC transports no electrons, and replaces an `Fe.h5` that is already in the folder.
 
 ## Photonuclear tables
 

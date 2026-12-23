@@ -60,7 +60,7 @@ their source, from OpenMC 0.16.0.
 | `urr/<T>` | a `URR_<T>` style with the tables inside the forms of the reactions they apply to |
 | reaction `label`, `center_of_mass`, product `emission_mode` | kept in the provenance, written back unchanged |
 | thermal files (`data_thermal`): elastic and inelastic per temperature | a `thermalNeutronScatteringLaw` suite, MT 2 and MT 4, distributions per temperature |
-| photo-atomic files (`data_photon`) | **refused** by the model reader (the model has no photo-atomic suite); the record layer reads and writes them |
+| photo-atomic files (`data_photon`) | **refused** by the model reader (the model has no photo-atomic suite); written from the evaluations by {doc}`../processing/photoatomic-tables`; the record layer reads and writes them |
 | windowed multipole (`data_wmp`) | refused |
 
 ## Reading

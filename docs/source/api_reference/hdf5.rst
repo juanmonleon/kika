@@ -32,6 +32,12 @@ Fission energy release
 .. automodule:: kika.hdf5.fission_energy
    :members:
 
+Photon files
+------------
+
+.. automodule:: kika.hdf5.photon_encode
+   :members:
+
 Checking and comparing files
 ----------------------------
 

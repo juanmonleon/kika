@@ -1,4 +1,4 @@
-"""The photo-atomic processing entry point: three evaluations of an element → its EPRDATA table.
+"""The photo-atomic processing entry point: three evaluations of an element → its transport tables.
 
 An EPRDATA table is the photon interactions, the atomic relaxation and the
 electron interactions of one element, so the three ENDF sublibraries are all
@@ -6,8 +6,9 @@ required: photoat (NSUB=3), atomic_relax (NSUB=6) and electrons (NSUB=113).
 :func:`process_photoatomic` reads them (paths or decoded models), builds every
 block (:func:`~kika.ace.processing.photoatomic.photoatomicTable`,
 :func:`~kika.ace.processing.photoatomic.electrons.electronBlocks`) and returns a
-:class:`PhotoatomicProcessing` whose :meth:`~PhotoatomicProcessing.write_ace`
-writes the table. There are no numerical options: the method is fixed.
+:class:`PhotoatomicProcessing`, whose :meth:`~PhotoatomicProcessing.write_ace`
+writes the table and :meth:`~PhotoatomicProcessing.write_hdf5` OpenMC's photon
+file, from the same photon and relaxation data. There are no numerical options: the method is fixed.
 """
 from __future__ import annotations
 
@@ -43,7 +44,7 @@ def _z(model) -> Optional[int]:
 
 
 class PhotoatomicProcessing:
-    """The EPRDATA table of an element, built; ``write_ace`` writes it.
+    """The photo-atomic tables of an element, built; ``write_ace`` and ``write_hdf5`` write them.
 
     ``table`` is the ``PhotoatomicAce`` (every
     block decoded, energies in eV); ``notes`` lists what the build decided that a
@@ -58,11 +59,14 @@ class PhotoatomicProcessing:
         The table, with energies in eV.
     notes : list of str
         The messages of the build.
+    data : PhotoatomicData
+        The photon and relaxation data ``table`` holds, which ``write_hdf5`` writes.
     """
 
-    def __init__(self, table, notes: List[str]):
+    def __init__(self, table, notes: List[str], data):
         self.table = table
         self.notes = notes
+        self.data = data
 
     def write_ace(self, directory, *, extension: Optional[str] = None, xsdir: bool = True,
                   replace: bool = False) -> Path:
@@ -128,6 +132,40 @@ class PhotoatomicProcessing:
                 raise ProcessingOutputError("ace-table-exists", str(error)) from error
         return target
 
+    def write_hdf5(self, directory, *, index: bool = True) -> Path:
+        """Write OpenMC's photon file of the element, ``<Symbol>.h5``, into ``directory``.
+
+        It holds the photon and relaxation data. OpenMC transports no electrons, so
+        the electro-atomic evaluation is not in it; it carries instead the
+        bremsstrahlung and density-effect data OpenMC's own files carry. The file is
+        read back, compared and checked before it replaces one of the same name.
+
+        Parameters
+        ----------
+        directory
+            Output folder, created if missing.
+        index
+            Name the file in ``directory/cross_sections.xml``, created if missing;
+            an entry of the same element is replaced.
+
+        Returns
+        -------
+        pathlib.Path
+            The file written, in *directory*.
+
+        Raises
+        ------
+        ~kika.endf.ProcessingOutputError
+            ``hdf5-failed`` if the file cannot be written or fails its checks.
+        """
+        from kika.endf.process import ProcessingOutputError
+        from kika.hdf5.photon_encode import writePhoton
+
+        try:
+            return writePhoton(self.data, directory, index=index)
+        except Exception as error:
+            raise ProcessingOutputError("hdf5-failed", f"{type(error).__name__}: {error}") from error
+
 
 def process_photoatomic(photoat, relaxation, electrons) -> PhotoatomicProcessing:
     """The EPRDATA table of an element from its three ENDF evaluations.
@@ -142,7 +180,8 @@ def process_photoatomic(photoat, relaxation, electrons) -> PhotoatomicProcessing
     Returns
     -------
     PhotoatomicProcessing
-        The built table and the notes of the build; ``write_ace`` writes it.
+        The built table and the notes of the build; ``write_ace`` and ``write_hdf5``
+        write it.
 
     Raises
     ------
@@ -183,4 +222,4 @@ def process_photoatomic(photoat, relaxation, electrons) -> PhotoatomicProcessing
     if notes.nonPositiveTransitions:
         messages.append(f"{notes.nonPositiveTransitions} relaxation transition(s) have an energy <= 0 from the "
                         f"binding energies; written as they come out")
-    return PhotoatomicProcessing(table, messages)
+    return PhotoatomicProcessing(table, messages, data)

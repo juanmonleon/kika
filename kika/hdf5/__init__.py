@@ -39,7 +39,7 @@ _LAZY = {
 
 _SUBMODULES = ("records", "library", "names", "functions", "distributions",
                "neutron_decode", "neutron_encode", "thermal_decode",
-               "thermal_encode", "api", "tables", "writer", "processing",
+               "thermal_encode", "photon_encode", "api", "tables", "writer", "processing",
                "thermal_processing", "ace_thermal", "contract", "compare",
                "fission_energy", "exceptions")
 

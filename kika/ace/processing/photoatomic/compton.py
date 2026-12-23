@@ -53,6 +53,8 @@ class ComptonShell:
     cdf : numpy.ndarray
         The cumulative trapezoid integral of ``pdf``, starting at 0; its last value
         is set to exactly 1.
+    J : numpy.ndarray
+        The profile as BMM tabulate it, in inverse atomic units.
     profile : str
         The label of the BMM shell whose profile it carries (``"2p"`` or ``"2p3/2"``;
         ``"6d3/2 of Z = 96"`` for Bk 6d).
@@ -64,6 +66,7 @@ class ComptonShell:
     pz: np.ndarray                # atomic units
     pdf: np.ndarray
     cdf: np.ndarray
+    J: np.ndarray
     profile: str
 
 
@@ -150,7 +153,7 @@ def comptonShells(z: int, subshells) -> Tuple[List[ComptonShell], List[str]]:
         _, pdf, cdf, _ = normalisedTable(pz, profile, options=TabulationOptions(negative="raise"),
                                          what=f"Z = {z} Compton profile {label}")
         shells.append(ComptonShell(name, float(electrons), float(binding), np.asarray(pz, dtype=float),
-                                   pdf, cdf, label))
+                                   pdf, cdf, np.asarray(profile, dtype=float), label))
     used = {shell.profile for shell in shells}
     notes += [f"BMM shell {label} has no subshell in the evaluation; its profile is not written"
               for label in labels if label not in used]

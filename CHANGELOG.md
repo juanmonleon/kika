@@ -96,6 +96,9 @@
 - The angle and energy tables of the emitted particles are read again once finished and compared with
   the evaluation. The processing report gives the largest difference, and a table outside its
   tolerance stops the processing.
+- OpenMC's photon file of an element (`Fe.h5`), from the same evaluations as the photo-atomic ACE table:
+  `write(folder, "hdf5")` after `kika.process`, or `write_hdf5` after `process_photoatomic`. It has not
+  been run in OpenMC yet.
 - `kika.algebra.integration_weights`, to integrate many tables given on one grid.
 - `dosimetry_ace(..., temperature=)` takes a dosimetry evaluation stated at a temperature, such as
   IRDFF-II (293.6 K), to a higher one.

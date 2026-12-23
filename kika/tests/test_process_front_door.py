@@ -72,10 +72,11 @@ def test_the_neutron_report_lists_what_was_written(neutron):
 
 def test_a_photoatomic_tape_finds_its_relaxation_and_electron_tapes(tmp_path):
     run = kika.process(PHOTOATOMIC)
-    assert run.kind == "photoatomic" and run.formats == ("ace",)
+    assert run.kind == "photoatomic" and run.formats == ("ace", "hdf5")
     assert run.relaxation.name == "b81_h_relaxation.endf" and run.electrons.name == "b81_h_electrons.endf"
-    (table,) = run.write(tmp_path)
+    table, photons = run.write(tmp_path, ["ace", "hdf5"])
     assert table.name.startswith("1000.") and (tmp_path / "xsdir").is_file()
+    assert photons.name == "H.h5" and 'materials="H"' in (tmp_path / "cross_sections.xml").read_text()
     d = run.report_document().to_dict()
     assert d["kind"] == "photoatomic" and d["reconstruction"] is None and d["summary"]["status"] in ("passed", "note")
     html = run.report_document().to_html()
@@ -95,10 +96,10 @@ def test_a_photoatomic_tape_without_its_siblings_says_what_is_missing(tmp_path):
 
 def test_the_command_processes_and_reports(tmp_path, capsys):
     from kika._cli import main
-    status = main(["process", str(PHOTOATOMIC), "--to", "ace", "hdf5", "-o", str(tmp_path)])
+    status = main(["process", str(PHOTOATOMIC), "--to", "ace", "pendf", "-o", str(tmp_path)])
     assert status == 0
     line = capsys.readouterr().out
-    assert "b81_h_photoatomic.endf" in line and "not written as hdf5" in line
+    assert "b81_h_photoatomic.endf" in line and "not written as pendf" in line
     assert (tmp_path / "b81_h_photoatomic.report.html").is_file()
     # A folder: what is not an evaluation to process is skipped, not a failure.
     folder = tmp_path / "in"

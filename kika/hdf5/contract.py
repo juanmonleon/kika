@@ -1,6 +1,7 @@
-"""What OpenMC's C++ assumes of a neutron file and never checks.
+"""What OpenMC's C++ assumes of a neutron or a photon file and never checks.
 
-Each point is a check here, run on the file as written:
+For a photon file, see :func:`checkPhotonTree`. For a neutron file, each point is a check here,
+run on the file as written:
 
 - root ``version`` with major 3, one top-level group;
 - ``kTs`` names are ``f"{round(kT/k_B)}K"`` of their own values, and every
@@ -29,9 +30,9 @@ from typing import List
 import numpy as np
 
 from . import records as R
-from .names import FISSION_MTS, HDF5_VERSION, K_BOLTZMANN
+from .names import FISSION_MTS, HDF5_VERSION, K_BOLTZMANN, SUBSHELLS
 
-__all__ = ["checkNeutronFile", "checkNeutronTree"]
+__all__ = ["checkNeutronFile", "checkNeutronTree", "checkPhotonFile", "checkPhotonTree"]
 
 REDUNDANT_ALWAYS = (1, 3, 27, 101, 203, 204, 205, 206, 207, 301, 444, 901)
 SUM_LEVELS = {4: range(51, 92), 16: range(875, 892), 103: range(600, 650),
@@ -210,3 +211,127 @@ def checkNeutronTree(tree) -> List[str]:
             if mt > 0 and mt not in mts:
                 out.append(f"urr names MT{mt} and it is not written")
     return out
+
+
+def checkPhotonFile(path) -> List[str]:
+    """The violations of what OpenMC assumes of a photon file; empty if there are none.
+
+    Parameters
+    ----------
+    path
+        The ``.h5`` file, opened lazily and read-only.
+
+    Returns
+    -------
+    list of str
+        One line per violation, as in :func:`checkPhotonTree`.
+    """
+    with R.openFile(path) as tree:
+        return checkPhotonTree(tree)
+
+
+def checkPhotonTree(tree) -> List[str]:
+    """The violations found in a photon tree already in memory.
+
+    OpenMC reads the cross sections log-log, takes a subshell as absent where the
+    logarithm of its cross section is 0, extrapolates each Compton profile from its
+    last two values, and pairs a profile with a subshell by their binding energy.
+
+    Parameters
+    ----------
+    tree
+        The root :class:`~kika.hdf5.records.Group` of a file.
+
+    Returns
+    -------
+    list of str
+        One line per violation, with the HDF5 path. If the root does not hold exactly
+        one element with every group OpenMC opens, nothing further is checked.
+    """
+    out: List[str] = []
+    version = R.attr(tree, "version")
+    if version is None or int(np.asarray(version)[0]) != HDF5_VERSION[0]:
+        out.append(f"root version {version}")
+    names = [n for n, _ in tree.groups()]
+    if len(names) != 1:
+        return out + [f"{len(names)} top-level groups"]
+    g = tree[names[0]]
+    needed = ["energy", "photoelectric/xs", "subshells", "coherent/xs", "coherent/integrated_scattering_factor",
+              "incoherent/xs", "incoherent/scattering_factor"]
+    needed += [f"compton_profiles/{n}" for n in ("num_electrons", "binding_energy", "pz", "J")]
+    needed += [f"bremsstrahlung/{n}" for n in ("dcs", "electron_energy", "photon_energy", "num_electrons",
+                                               "ionization_energy")]
+    missing = [n for n in needed if n not in g]
+    if missing or R.attr(g, "Z") is None:
+        return out + [f"missing {n}" for n in missing or ["@Z"]]
+    energy = np.log(g["energy"].data)
+    if not np.all(np.isfinite(energy)) or np.any(np.diff(energy) < 0.0):
+        out.append("energy: not positive and increasing")
+    if np.any(energy[2:] == energy[:-2]):
+        out.append("energy: a value three times")
+    for name in ("coherent", "incoherent", "photoelectric", "pair_production_electron", "pair_production_nuclear",
+                 "heating"):
+        if f"{name}/xs" in g:
+            xs = g[f"{name}/xs"].data
+            if xs.shape != energy.shape or not np.all(np.isfinite(xs)) or np.any(xs < 0.0):
+                out.append(f"{name}/xs: not one finite value >= 0 per energy")
+    integrated = g["coherent/integrated_scattering_factor"].data
+    if integrated[1, 0] != 0.0 or np.any(np.diff(integrated) < 0.0):
+        out.append("coherent/integrated_scattering_factor: does not increase from 0")
+    bindings = _checkSubshells(g["subshells"], energy.size, out)
+    _checkProfiles(g["compton_profiles"], bindings, out)
+    _checkBremsstrahlung(g["bremsstrahlung"], int(R.attr(g, "Z")), out)
+    return out
+
+
+def _checkSubshells(group, size, out) -> List[float]:
+    designators = [R.text(d) for d in np.atleast_1d(R.attr(group, "designators", []))]
+    if not designators or sorted(designators) != sorted(n for n, _ in group.groups()):
+        out.append("subshells: @designators does not name its groups")
+        return []
+    known = {0} | {SUBSHELLS.index(d) for d in designators}
+    for name in designators:
+        shell = group[name]
+        first, xs = int(R.attr(shell["xs"], "threshold_idx")), shell["xs"].data
+        if first + xs.size != size:
+            out.append(f"subshells/{name}: threshold_idx {first} + {xs.size} values != {size} energies")
+        if np.any(xs <= 0.0) or np.any(xs == 1.0):
+            out.append(f"subshells/{name}: a cross section of 0 or 1 b, which is read as none")
+        if "transitions" in shell:
+            t = shell["transitions"].data
+            if not set(t[:, :2].astype(int).ravel()) <= known:
+                out.append(f"subshells/{name}: a transition to a subshell the file does not hold")
+            if np.any(t[:, 3] < 0.0) or not t[:, 3].sum() > 0.0:
+                out.append(f"subshells/{name}: transition probabilities")
+    bindings = [R.attr(group[name], "binding_energy") for name in designators]
+    if any(b is None for b in bindings):
+        out.append("subshells: a binding energy is missing")
+        return []
+    return [float(b) for b in bindings]
+
+
+def _checkProfiles(group, bindings, out) -> None:
+    pz, profiles, shells = (group[n].data for n in ("pz", "J", "binding_energy"))
+    if profiles.shape != (shells.size, pz.size) or group["num_electrons"].data.shape != shells.shape:
+        out.append("compton_profiles: the shapes do not agree")
+        return
+    if pz[0] != 0.0 or np.any(np.diff(pz) <= 0.0):
+        out.append("compton_profiles/pz: does not increase from 0")
+    if np.any(profiles < 0.0) or np.any(profiles[:, -1] <= 0.0) or np.any(profiles[:, -1] >= profiles[:, -2]):
+        out.append("compton_profiles/J: negative, or without a decreasing tail")
+    for k, energy in enumerate(shells):
+        if energy not in bindings:
+            out.append(f"compton_profiles: profile {k} has the binding energy of no subshell")
+
+
+def _checkBremsstrahlung(group, z, out) -> None:
+    energies, k, dcs = (group[n].data for n in ("electron_energy", "photon_energy", "dcs"))
+    if dcs.shape != (energies.size, k.size) or np.any(dcs <= 0.0):
+        out.append("bremsstrahlung/dcs: not one value > 0 per pair of energies")
+    if np.any(np.diff(energies) <= 0.0) or k[0] != 0.0 or k[-1] != 1.0 or np.any(np.diff(k) <= 0.0):
+        out.append("bremsstrahlung: the energies do not increase")
+    electrons, ionisation = group["num_electrons"].data, group["ionization_energy"].data
+    if electrons.shape != ionisation.shape or abs(np.abs(electrons).sum() - z) > 0.01 or np.any(ionisation <= 0.0):
+        out.append("bremsstrahlung: the shells of the density effect")
+    if not float(R.attr(group, "I", 0.0)) > 0.0:
+        out.append("bremsstrahlung: @I")

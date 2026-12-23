@@ -2,9 +2,9 @@
 
 ```{admonition} At a glance
 :class: note
-**Computes:** the photo-atomic ACE (A Compact ENDF) table of an element in the EPRDATA layout (photon interactions, atomic relaxation, Compton profiles and electron interactions) from its ENDF-6 (Evaluated Nuclear Data File) evaluations.
+**Computes:** the photo-atomic ACE (A Compact ENDF) table of an element in the EPRDATA layout (photon interactions, atomic relaxation, Compton profiles and electron interactions), and OpenMC's photon file, from its ENDF-6 (Evaluated Nuclear Data File) evaluations.
 **Applies to:** the photo-atomic (MF 23, MF 27), atomic-relaxation (MF 28) and electro-atomic (MF 23, MF 26) sublibraries of one element.
-**Entry points:** {py:func}`kika.endf.process_photoatomic`, {py:meth}`kika.endf.PhotoatomicProcessing.write_ace`, {py:func}`kika.ace.processing.photoatomic.photoatomicTable`.
+**Entry points:** {py:func}`kika.endf.process_photoatomic`, {py:meth}`kika.endf.PhotoatomicProcessing.write_ace`, {py:meth}`kika.endf.PhotoatomicProcessing.write_hdf5`, {py:func}`kika.ace.processing.photoatomic.photoatomicTable`.
 **Status:** experimental.
 ```
 
@@ -212,6 +212,32 @@ BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
 - **Transport-corrected elastic.** SELAS is $\overline{1-\mu}\,\sigma_{\mathrm{el}}$,
   where $\overline{1-\mu}$ is the exact mean of each lin-lin angular table, interpolated
   log-log in energy. It is followed by the total elastic MT 526.
+
+### OpenMC's photon file
+
+`write_hdf5` writes the photon and relaxation data above as `<Symbol>.h5`, the file of
+OpenMC's `IncidentPhoton`. The grid, the cross-sections, the nodes of the form factor, the
+transitions and the Compton shells are those of the ACE table. Four things are particular
+to it:
+
+- The two pair productions (MT 515 and MT 517) stay apart, and the heating is written as
+  the deposited energy times the cross-section, in eV b.
+- A subshell starts on the upper side of its edge, the first energy where its cross-section
+  is not zero.
+- The electro-atomic evaluation is not in it, because OpenMC transports no electrons.
+- It carries the data of OpenMC's thick-target bremsstrahlung, which no evaluation gives:
+  the cross-sections of Seltzer (National Bureau of Standards, 1984) at 57 electron
+  energies, taken by a cubic spline in $\ln E$ to 200 energies from 1 keV to 1 GeV, and the
+  electrons, ionisation energies and mean excitation energy of each element for the density
+  effect. Both come from OpenMC's own files.
+
+OpenMC keeps one grid of electron momenta, one of electron energies and one of reduced
+photon energies for the whole problem, and reads them from the first element it loads. A
+file on other grids would be misread beside an official one. kika therefore writes the
+same 31 momenta, 200 electron energies and 30 reduced photon energies as OpenMC.
+
+The file is read back, compared with what was meant, and checked against what OpenMC
+assumes without checking (`kika.hdf5.contract.checkPhotonTree`).
 
 ## Conventions and choices
 
@@ -427,6 +453,9 @@ for which electrons.
 - {py:mod}`kika.ace.processing.photoatomic.electrons`: the electron blocks.
 - {py:mod}`kika.ace.processing.photoatomic.process`: the entry point and writing.
 - `kika/ace/encoders/photoatomic.py`: the layout ({doc}`../formats/ace`).
+- `kika/hdf5/photon_encode.py`: OpenMC's photon file. Its bremsstrahlung is adapted from
+  OpenMC 0.16.0 (`IncidentPhoton._add_bremsstrahlung`), and `kika/hdf5/data/electron_data.npz`
+  repackages OpenMC's `BREMX.DAT` and `density_effect.h5` (`make_electron_data.py`).
 - `kika/endf/model_adapter/photoatomic.py` and `kika/gnds/photoatomic.py`: the three
   sublibraries in the model.
 
