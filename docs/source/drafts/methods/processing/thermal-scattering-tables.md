@@ -18,7 +18,13 @@ elastic cross-section of an incident-neutron evaluation broadened to the tempera
 {py:class}`kika.processing.thermal.ThermalInelasticOptions`,
 {py:func}`kika.hdf5.thermal_processing.processThermal` (the whole OpenMC thermal file).
 
-**Status:** experimental — not yet in a release (after 0.4.0).
+**Status:** experimental.
+```
+
+```{versionchanged} unreleased
+The incident grid is refined until the spectrum and the angles hold between two energies, the number of
+cosines is chosen in each table, the zeros of $S$ and the steps of the density are kept from smearing the spectrum, and the
+table ends at $E_\text{max}$ (`CHANGELOG.md`, *Unreleased*).
 ```
 
 ## Background
@@ -97,9 +103,10 @@ outgoing energy a set of equiprobable discrete cosines), and the highest inciden
 ## Method
 
 The S(α,β) path reproduces THERMR (`calcem`, `sigl`, `sig`, `terpq`) and ACER
-(`acesix` with `iwt=2`) step by step at each incident energy, with their roundings, and
+(`acesix` with `iwt=2`) step by step at each incident energy, with their roundings of the density and the cosines, and
 adds incident energies where THERMR's fixed grid is too coarse; the reasons are under
-*Conventions and choices*. The outgoing grid is also tested in $P_2$ and $P_3$, and there are two departures in the integral over $\mu$. A panel that holds
+*Conventions and choices*. The outgoing grid is also tested in $P_2$ and $P_3$. The outgoing energies are not rounded, and
+the merge keeps both sides of a step of the density. There are two departures in the integral over $\mu$: a panel that holds
 more than three nodes of the $\alpha$ table is always halved, and where THERMR's `sigl` stops with
 "no legal solution" for a cosine bin, kika takes the end of the panel and goes on. The free-gas path
 refines THERMR's incident grid by the same rule, keeps its outgoing panels and replaces the angular integration and
@@ -231,17 +238,17 @@ significant figures, read back in eV).
 ### From THERMR's points to the Monte Carlo table
 
 On the S(α,β) path the points then go through what THERMR leaves on its tape and what
-ACER does with it:
+ACER does with it, but for the outgoing energies and the steps:
 
 1. **The tape.** The density is divided by $\sigma_\text{in}(E)$ and rounded to 7
    significant figures (6 below $10^{-9}$); the density and the cosines are then rounded as NJOY's
-   11-column ENDF writer prints it (for positive values, 8 decimals between 0.1 and 1 and 9 figures from
+   11-column ENDF writer prints them (for positive values, 8 decimals between 0.1 and 1 and 9 figures from
    there to $10^7$; else 7, 6 or 5 figures by exponent width). The outgoing energies are not rounded.
 2. **ACER `iwt=2`.** The cosines of the first and last points are copied from their
    neighbours (where $\sigma = 0$ they carry no information). Walking up in $E'$, the
    trapezoid area since the last written point is accumulated, and a point is written as
    soon as it exceeds $10^{-6}$ of the (unit) total; intervals below that are merged into
-   the next. The merge must not smear a step of the density: when the chord from the last written point to the next one holds
+   the next. The merge must not smear a step of the density: when the chord from the last written point (or the first of the table) to the next one holds
    an area that differs from the accumulated one by more than $10^{-6}$, the last merged point is written first. Each written point carries $E'$, its density, its interval area and THERMR's
    cosines at that $E'$. Then $c_j = \sum_{l\le j} a_l / \sum_l a_l$ and
    $p_j = y_j/\sum_l a_l$. The point $E' = 0$ is never written, so $c_1 > 0$.
@@ -353,8 +360,9 @@ tables do not depend on their number.
   those of the official files, because 64 cosines are tested where NJOY's users ask for 16. Where the
   tabulated $S$ gives way to the short-collision-time law the density has a step, two points with almost no area between them. ACER's merge drops the
   second, and NJOY's tape rounding can make the two energies equal; the straight line left spreads the step over the next
-  interval. That is $10^{-3}$ of $P_3$ in para-hydrogen at 14 K, whatever the tolerance (measured 2026-12-22). Keeping both sides adds at most 0.3 % of the
-  points in most tables, 1.6 % in light water at 293.6 K, and leaves the energies unrounded.
+  interval. That costs $10^{-3}$ of the first three Legendre moments in para-hydrogen at 14 K. Keeping both sides needs the two
+  energies as computed, so the outgoing energies are not rounded. The two changes add at most 0.3 % of the points in 22 of 23 tables and
+  1.6 % in light water at 293.6 K, where the rounding made many energies equal (measured 2026-12-22).
 - **$S$ is read by quadratics in $\ln S$, whatever law the tape states.** All 1046 tapes of
   ENDF/B-VIII.0, VIII.1 and JEFF-4.0 state $\ln S$ linear in $\alpha$ and in $\beta$
   (INT = 4), and FUDGE reads them so. $S$ is a smooth function put on a grid, and the straight
@@ -448,8 +456,8 @@ tables do not depend on their number.
 - **The free gas scatters with a constant cross-section, and kika says where that fails.** The exact law weights each target velocity
   with the 0 K elastic at the relative energy. Beside a resonance that changes the spectrum: at 6.52 eV, next to the 6.67 eV
   resonance of U-238, the cumulative of the constant law is off by 0.36 at 293.6 K and 0.52 at 1200 K, while at 5 and 8 eV it is within
-  $3\times10^{-3}$ (one Breit-Wigner level, measured 2026-12-22). THERMR and FRENDY tabulate the same law without a word, and OpenMC treats its free gas during the
-  transport, with the resonances if asked. With $w(v_r)$ the distribution of the relative speed in the collisions of a gas of constant
+  $3\times10^{-3}$ (one Breit-Wigner level with the ENDF/B-VIII.1 parameters, measured 2026-12-22). THERMR (NJOY 2016.78) and FRENDY (2024-10-30) tabulate the same
+  law and report nothing. OpenMC treats its free gas during the transport, with the resonances if asked. With $w(v_r)$ the distribution of the relative speed in the collisions of a gas of constant
   cross-section, no cumulative can be off by more than
 
   $$
@@ -457,6 +465,8 @@ tables do not depend on their number.
   $$ (eq-thermal-scattering-tables-resonance)
 
   with $\sigma_0$ the elastic at 0 K and $E_r$ the energy of $v_r$. The run names every range of energy where $\Delta$ passes $10^{-2}$, with its largest value.
+  The mean is taken over 201 relative speeds within five thermal widths of the neutron's, at incident energies half a thermal width apart. H-1, O-16
+  and Fe-56 have no such range below 10 eV at 293.6 K or 1200 K (ENDF/B-VIII.1, measured 2026-12-23).
 - **Per atom of what the law holds.** THERMR's cross-section is per principal atom, and a table
   is applied to every nuclide it names, so it is divided by
   $n_\text{mix} = (M_0 + \sum_n M_n)/M_0$ over the secondaries treated in the short-collision-time
@@ -486,8 +496,9 @@ tables do not depend on their number.
   `ThermalInelasticOptions.capacity` (50 000 by default).
 - `ImportError` when the compiled kernel `kika.processing._thermal_native` is missing or of another version:
   there is no Python fallback, because a pure-Python THERMR takes hours per temperature.
-- The free-gas spectra are wrong in the ranges {eq}`eq-thermal-scattering-tables-resonance` names.
-  {py:func}`kika.processing.thermal.freeGasTables` needs the elastic at 0 K to find them; the processing of a neutron tape passes it.
+- Beside a resonance the free-gas spectra are those of a constant cross-section, and their cumulative can be off by up to the $\Delta$ of
+  {eq}`eq-thermal-scattering-tables-resonance`: 0.72 for U-238 between 5.95 and 7.3 eV at 293.6 K (ENDF/B-VIII.1, measured 2026-12-23).
+  {py:func}`kika.processing.thermal.freeGasTables` needs the elastic at 0 K to find the ranges. The processing of a neutron tape passes it.
 - The free-gas checks are on sampled energies, temperatures and mass ratios (see
   *Validation*), not a bound over every $A$, $T$ and $E$.
 
@@ -575,7 +586,13 @@ the method (THERMR `calcem` and ACER `iwt=2` on the refined incident grid, or th
 free-gas integration), the number of cosines and the number of incident energies, refinement included: a count
 well above THERMR's 118 says the law has features the fixed grid would not resolve. {py:func}`kika.hdf5.thermal_processing.processThermal` adds one
 warning per file saying the inelastic part is kika's and where the elastic part came
-from. These say what produced the tables and signal no problem. One more warning per temperature says how many
+from. These say what produced the tables and signal no problem.
+
+For the free gas, another warning lists each range of energy where {eq}`eq-thermal-scattering-tables-resonance` passes $10^{-2}$,
+with its largest value: there the spectra can be off by that much. Without the elastic at 0 K the warning says that the ranges
+were not looked for.
+
+For a scattering law, one more warning per temperature says how many
 zeros of $S$ were read as its smallest value, how many went to the short-collision-time law, and how many were positive values
 under $e^{-225}$: a large second count says the tape leaves out part of what the neutron can reach. The returned
 `energy_max` is the highest incident energy, which is what OpenMC uses as the top of the
@@ -596,7 +613,7 @@ thermal treatment.
 - `kika.processing._thermal_native` (C, strict IEEE double precision): THERMR's `sig`,
   `terpq`, `sigl` and `calcem` for one incident energy, the closed-form free-gas angular
   integration, `sigfig`, and THERMR's tape rounding followed by ACER's `iwt=2` merge
-  (`tpend` and `acesix`) for one incident energy. Both run without holding Python's global
+  (`tpend` and `acesix`, with the outgoing energies unrounded and both sides of a step kept) for one incident energy. Both run without holding Python's global
   interpreter lock, so threads over incident energies run in parallel. The equal-area
   step takes its square with the platform C runtime's `pow`, the function Python's `**`
   calls (on Windows the Universal C runtime's, looked up when the module is imported),

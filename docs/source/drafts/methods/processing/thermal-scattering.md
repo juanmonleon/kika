@@ -15,7 +15,12 @@ the thermal ACE table.
 {py:func}`kika.hdf5.thermal_processing.processThermal` (the whole thermal file),
 {py:func}`kika.tsl.ace_writer.write_thermal_suite` (the ACE table).
 
-**Status:** experimental — not yet in a release (after 0.4.0).
+**Status:** experimental.
+```
+
+```{versionchanged} unreleased
+The thermal file has every Bragg edge that adds, the incoherent cross-section of one atom, and in ACE its own energies and
+64 cosines (`CHANGELOG.md`, *Unreleased*).
 ```
 
 ## Background
@@ -123,7 +128,7 @@ incoherent, H in ZrH₂, which tends to $\sigma_b = 80.05$ b at low energy.
 
    The mean cosine of the table is then exact.
 
-6. **The energies of the ACE table.** They start as the two ends of the inelastic table and are refined with
+7. **The energies of the ACE table.** They start as the two ends of the inelastic table and are refined with
    {py:func}`kika.algebra.refine`. MCNP and OpenMC read the cross-section lin-lin between two energies
    $E_a$ and $E_b$, and interpolate each cosine, $\bar\mu_k = (1-f)\,\bar\mu_k(E_a) + f\,\bar\mu_k(E_b)$. An interval
    gains a node when, at a quarter, the middle or three quarters of it, that reading misses the cross-section by more than $10^{-3}$, or
@@ -157,19 +162,22 @@ incoherent, H in ZrH₂, which tends to $\sigma_b = 80.05$ b at low energy.
   $c$. THERMR writes it at the energies of the inelastic part, and FRENDY at those and the ones of the
   principal nuclide's pointwise file; neither tests it. On THERMR's 118 energies the cross-section is misread by $2.2\times10^{-3}$ to
   $4.2\times10^{-3}$, depending on $W'$, and a grid refined for the inelastic part is no guarantee for this one (measured 2026-12-22). A grid of
-  its own is also shorter: 42 to 163 energies in ten tables whose inelastic part needs 211 to 648.
-- **The incoherent cross-section is given for one atom.** The formats manual does not say how many atoms the bound cross-section `SB` of
-  MF7/MT2 stands for. In eight of the nine evaluations with $M_0 > 1$ principal atoms and an incoherent part (ENDF/B-VIII.0,
-  ENDF/B-VIII.1 and JEFF-4.0) it is that of all $M_0$: 163.6 b in polyethylene, where one hydrogen atom has 81.8 b. kika divides it by $M_0$, as NJOY and FUDGE
-  do. In the ninth, solid methane of ENDF/B-VIII.0, `SB` is already the bound cross-section of one atom that MF7/MT4 of the same tape gives. An
-  `SB` within 5 % of that value is taken as it is, with a warning; NJOY and FUDGE divide it too, and give a fourth of
-  the cross-section. The rule holds for a purely incoherent law: in a mixed one `SB` is only the incoherent share of the atom, so the two
-  cannot be compared, and it is always divided. The model's own cross-section uses `SB` as the file states it.
+  its own is also shorter: 42 to 163 energies in ten tables whose inelastic part needs 211 to 647.
+- **The incoherent cross-section is given for one atom.** The formats manual (§7.2) does not say how many atoms the bound cross-section `SB` of
+  MF 7/MT 2 stands for. In eight of the nine evaluations with $M_0 > 1$ principal atoms and an incoherent part (ENDF/B-VIII.0,
+  ENDF/B-VIII.1 and JEFF-4.0) it is that of all $M_0$: 163.6 b in polyethylene, where one hydrogen atom has 81.8 b (measured 2026-12-22). kika divides it by $M_0$.
+  FUDGE 6.14 does the same, and NJOY 2016.78 divides by the number of principal atoms the user gives, which its inelastic part needs equal to $M_0$.
+  In the ninth, solid methane of ENDF/B-VIII.0 with $M_0 = 4$, `SB` is 81.74 b, the bound cross-section of one atom (MF 7/MT 4 of the same tape gives 81.81 b).
+  An `SB` within 5 % of that value is taken as it is, with a warning. Divided, as in those two codes, it would be a fourth of the
+  cross-section. This exception applies only to a purely incoherent law: in a mixed one `SB` is the incoherent share of the atom, and the two
+  cannot be compared. The model's own cross-section uses `SB` as the file states it.
 
 ## Limits and failure modes
 
 - **The ACE incoherent law is a table.** A code reads its cross-section within $10^{-3}$ and its first three Legendre
   moments within $4\times10^{-3}$. The HDF5 file has no such error.
+- **With one principal atom, `SB` is written as the file states it.** Solid methane of ENDF/B-VIII.1 and JEFF-4.0 states 817.44 b with $M_0 = 1$, ten times
+  the 81.81 b of its hydrogen atom in MF 7/MT 4, and kika does not correct it.
 - **The evaluation's physics is taken as given.** The edges and structure factors assume a
   powder of randomly oriented crystallites; texture, extinction and grain size are not
   in the file. They are what kika does not correct.
@@ -200,12 +208,14 @@ In `kika/endf/model_adapter/tests/test_thermal_scattering_round_trip.py`:
   top energy, in a coherent and in a mixed evaluation; a law that is not a staircase is refused.
 - `test_a_bragg_list_of_another_length_leaves_out_its_temperature_only`: the incomplete
   list, its warning and its unchanged return to ENDF-6.
+- `test_the_incoherent_elastic_is_given_for_one_atom`: an `SB` for two atoms is halved, also when it is 2 % off twice that of the
+  atom; one equal to that of an atom within 5 % is kept, with the warning.
 
 In `kika/ace/model_adapter/tests/test_ace_conversions.py`:
 
 - The tests of `incoherent_elastic_table`: the cosines against
   the closed form, with the first three Legendre moments within $3\times10^{-3}$ for every $c$; and
-  `test_the_incoherent_elastic_law_holds_between_its_energies`, the limits of step 6 at 16 places of every interval for
+  `test_the_incoherent_elastic_law_holds_between_its_energies`, the limits of step 7 at 16 places of every interval for
   four values of $W'$ from 0.05 to 3000 eV⁻¹.
 
 **Against the official OpenMC files.** For graphite in ENDF/B-VIII.1 at 296 K and 600 K, $S$ at the 168 and 135 edges of the
@@ -215,7 +225,8 @@ OpenMC file and in the evaluation agree within $4.8\times10^{-7}$, a rounding of
 ## Diagnostics
 
 {py:func}`kika.hdf5.thermal_processing.processThermal` reports each temperature left out for an
-incomplete list, with the number of values and of edges. A coherent table whose energy law is
+incomplete list, with the number of values and of edges, and each `SB` that is already that of one atom, with
+the value in MF 7/MT 4. A coherent table whose energy law is
 not the histogram is reported when the tape is read.
 
 ## Implementation
