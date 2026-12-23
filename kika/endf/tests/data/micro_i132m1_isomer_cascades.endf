@@ -1,0 +1,954 @@
+ ENDF/B-VIII.1                                                         0  0
+ 5.313200+4 1.307748+2          1          0          0          15341 1451
+ 1.200000+5 1.000000+0          3          1          0          65341 1451
+ 1.000000+0 2.000000+7          1          0         10          85341 1451
+ 0.000000+0 0.000000+0          0          0        329        2545341 1451
+ 53-I -132M NNDC, BNL EVAL-Jul17    G. Nobre, D. Brown, M. Herman 5341 1451
+ NDS 148, 1 (2018)    DIST-AUG24 REV1-NOV19            20240830   5341 1451
+---- ENDF/B-VIII.1    MATERIAL 5341         REVISION 1            5341 1451
+----- INCIDENT-NEUTRON DATA                                       5341 1451
+------ ENDF-6                                                     5341 1451
+                                                                  5341 1451
+ ***************************************************              5341 1451
+ RESONANCE ENERGY REGION                                          5341 1451
+                                                                  5341 1451
+ Three evenly spaced artificial resonances were added by the      5341 1451
+ EMPEND code with average widths and mean level spacing taken     5341 1451
+ from RIPL-3 [RIPL].                                              5341 1451
+                                                                  5341 1451
+                                                                  5341 1451
+ [RIPL]                                                           5341 1451
+   R.Capote, M.Herman, P.Oblozinsky, P.G.Young,                   5341 1451
+   S.Goriely, T.Belgya, A.V.Ignatyuk, A.J.Koning,                 5341 1451
+   S.Hilaire, V.A.Plujko, M.Avrigeanu,                            5341 1451
+   Zhigang Ge, Yinlu Han, S.Kailas, J.Kopecky,                    5341 1451
+   V.M.Maslov, G.Reffo, M.Sin,                                    5341 1451
+   E.Sh.Soukhovitskii and P. Talou                                5341 1451
+   "RIPL - Reference Input Parameter Library for                  5341 1451
+   Calculation of Nuclear Reactions and Nuclear                   5341 1451
+   Data Evaluations", Nuclear Data Sheets  110 (2009) 3107-3214   5341 1451
+   Data available online at http://www-nds.iaea.org/RIPL-3/       5341 1451
+                                                                  5341 1451
+                                                                  5341 1451
+                                                                  5341 1451
+                                                                  5341 1451
+ ***************************************************              5341 1451
+ FAST ENERGY REGION                                               5341 1451
+                                                                  5341 1451
+ ___________________________________________________              5341 1451
+                                                                  5341 1451
+ Nuclear reaction model code EMPIRE-3.2.3 Malta                   5341 1451
+ (SVN rev.  4976; source rev.  4972)                              5341 1451
+ by M.W.Herman et al [EMP,EMP-man].                               5341 1451
+                                                                  5341 1451
+ EMPIRE dimensions (dimension.h):                                 5341 1451
+  NDNUC= 160  NDEXCLUS= 50  NDEX= 241  NDLW= 100                  5341 1451
+  LEVCC= 40  NDLV= 40  NDBR= 40  NDMSCS= 4                        5341 1451
+                                                                  5341 1451
+ CROSS-SECTION EVALUATION PROCEDURE                               5341 1451
+                                                                  5341 1451
+ Adopted procedure is based on careful theoretical                5341 1451
+ analysis utilizing available experimental data and               5341 1451
+ nuclear reaction model calculations.                             5341 1451
+                                                                  5341 1451
+ This code integrates into a single system a number               5341 1451
+ of important modules and features:                               5341 1451
+                                                                  5341 1451
+ - Spherical and deformed Optical Model including                 5341 1451
+   coupled-channels code ECIS06 by J. Raynal                      5341 1451
+ - Soft-rotator deformed Optical Model including                  5341 1451
+   coupled-channels code OPTMAN by E.Soukhovitskii                5341 1451
+   and coworkers                                                  5341 1451
+ - Hauser-Feshbach statistical model including                    5341 1451
+   width fluctuation correction, and the                          5341 1451
+   optical model for fission with partial damping                 5341 1451
+ - Quantum-mechanical MSD TUL model (codes ORION &                5341 1451
+   TRISTAN by H.Lenske), and MSC NVWY model                       5341 1451
+ - Exciton model with Iwamoto-Harada cluster                      5341 1451
+   emission and Kalbach systematic angular distr.                 5341 1451
+   (code PCROSS by R.Capote et al)                                5341 1451
+ - Hybrid Monte Carlo preequilibrium model(M.Blann)               5341 1451
+   (code DDHMS by M.Chadwick, mod. by B.V.Carlson)                5341 1451
+ - Complete gamma-ray cascade after emission of                   5341 1451
+   each particle, including realistic treatment of                5341 1451
+   discrete transitions                                           5341 1451
+ - Access to OM segment of the RIPL library [RIPL]                5341 1451
+ - Built-in input parameter files, such as masses,                5341 1451
+   level density, discrete levels, fission barriers               5341 1451
+   and gamma strength functions based on the RIPL                 5341 1451
+   library [RIPL]                                                 5341 1451
+ - Automatic retrieval of experimental data from the              5341 1451
+   EXFOR library                                                  5341 1451
+ - ENDF-6 formatting (code EMPEND by A.Trkov)                     5341 1451
+   coupled to graphical presentation capabilities                 5341 1451
+   (code ZVView by V. Zerkin) through the chain of                5341 1451
+   PrePro codes by D. Cullen                                      5341 1451
+ - ENDF checking codes (CHECKR, FIZCON, PSYCHE)                   5341 1451
+ - Highly automated fitting of optical model                      5341 1451
+   parameters (by B.V. Carlson)                                   5341 1451
+ - KALMAN code for fitting experimental data and                  5341 1451
+ - generating covariances                                         5341 1451
+ - Support for NJOY                                               5341 1451
+                                                                  5341 1451
+                                                                  5341 1451
+ PARAMETERIZATIONS                                                5341 1451
+                                                                  5341 1451
+ Following models and parameters were used in the                 5341 1451
+ current evaluation:                                              5341 1451
+                                                                  5341 1451
+ Discrete levels were taken from the RIPL-3+                      5341 1451
+ library based on the 2015 version of ENSDF.                      5341 1451
+ ENDF formatting enabled                                          5341 1451
+ Exclusive emission from CN and target enabled                    5341 1451
+ Exclusive spectra available for residues distant                 5341 1451
+   from CN up to 2 neut. or 2 prot.                               5341 1451
+ Target excited to the level # 4                                  5341 1451
+ EMPIRE-specific level densities (J>>K aprox.)                    5341 1451
+ HRTW width fluctuation correction calculated  up to  3.00 MeV    5341 1451
+ Exciton model calculations with code PCROSS                      5341 1451
+ Cluster emission in terms of the Iwamoto-Harada model            5341 1451
+ Kalbach systematics angular distributions (see RIPL-1)           5341 1451
+ Mean free path parameter in PCROSS set to  1.5 (Recomm:~1.5)     5341 1451
+ CN anisotropy calculated using Blatt-Biedenharn coefficients     5341 1451
+ CN decay and Direct cross sections added incoherently            5341 1451
+ Traditional Hauser-Feschbach Tlj_{CC}(E)=Tlj_{GS}(E-Egs)         5341 1451
+ E1 strength function set to RIPL MLO1                            5341 1451
+ GDR parameters from RIPL/Exp.data+Plujko systematics             5341 1451
+ Gamma-transition multipolarity set to    2                       5341 1451
+                                                                  5341 1451
+                                                                  5341 1451
+                                                                  5341 1451
+  RIPL GDR parameters used                                        5341 1451
+                                                                  5341 1451
+            Use of direct and preequilibrium models               5341 1451
+            ---------------------------------------               5341 1451
+                                                                  5341 1451
+ Exit channel    ECIS    MSD    MSC    HMS   PCROSS               5341 1451
+                                                                  5341 1451
+ neut. disc.       0      0      0      0      1                  5341 1451
+ neut. cont.       0      0      0      0      1                  5341 1451
+ prot. disc.       0      0      0      0      1                  5341 1451
+ prot. cont.       0      0      0      0      1                  5341 1451
+ gammas            0      0      0      0      1                  5341 1451
+ alpha cont.       0      0      0      0      1                  5341 1451
+ deut. cont.       0      0      0      0      1                  5341 1451
+ trit. cont.       0      0      0      0      1                  5341 1451
+ He-3  cont.       0      0      0      0      1                  5341 1451
+ LI    cont.       0      0      0      0      0                  5341 1451
+ alpha disc.       0      0      0      0      1                  5341 1451
+ deut. disc.       0      0      0      0      1                  5341 1451
+ trit. disc.       0      0      0      0      1                  5341 1451
+ He-3  disc.       0      0      0      0      1                  5341 1451
+                                                                  5341 1451
+                                                                  5341 1451
+ Total number of nuclei considered :          94                  5341 1451
+ Number of exclusive nuclei        :           5                  5341 1451
+ Nuclei marked with < below produces inclusive spectra only       5341 1451
+                                                                  5341 1451
+ Neutron   o. m. parameters: RIPL catalog number         2405     5341 1451
+ Proton    o. m. parameters: RIPL catalog number         5405     5341 1451
+ Alpha     o. m. parameters: RIPL catalog number         9600     5341 1451
+ Deuteron  o. m. parameters: RIPL catalog number         6200     5341 1451
+ Triton    o. m. parameters: RIPL catalog number         7100     5341 1451
+ He-3      o. m. parameters: RIPL catalog number         8100     5341 1451
+                                                                  5341 1451
+          E j e c t i l e    m a s s e s   [amu]                  5341 1451
+                                                                  5341 1451
+      1n         1p         4He        2d         3t         3h   5341 1451
+                                                                  5341 1451
+   1.008665   1.007825   4.002602   2.014101   3.016049   3.0160285341 1451
+                                                                  5341 1451
+          S e p a r a t i o n   e n e r g i e s [MeV]             5341 1451
+                                                                  5341 1451
+    Nucleus        1n      1p      4He     2d      3t      3h     5341 1451
+                                                                  5341 1451
+  53-I -133       8.246   7.957   3.677  13.803  13.475  18.415   5341 1451
+  53-I -132       6.329   7.781   3.518  11.486  13.647  16.008   5341 1451
+  53-I -131       8.583   7.381   3.161  13.575  13.401  17.766   5341 1451
+  53-I -130  <    6.500   7.216   2.960  11.075  13.593  15.155   5341 1451
+  53-I -129  <    8.833   6.799   2.668  13.350  13.384  17.037   5341 1451
+  53-I -128  <    6.826   6.741   2.548  10.808  13.664  14.412   5341 1451
+  52-Te-132       8.070  10.478   4.299  15.952  15.534  19.511   5341 1451
+  52-Te-131  <    5.929  10.106   4.128  13.721  15.551  16.806   5341 1451
+  52-Te-130  <    8.418  10.016   3.758  15.879  15.594  18.776   5341 1451
+  52-Te-129  <    6.083   9.685   3.533  13.433  15.558  15.917   5341 1451
+  52-Te-128  <    8.775   9.574   3.183  15.732  15.683  18.027   5341 1451
+  52-Te-127  <    6.291   9.181   2.896  13.165  15.621  14.985   5341 1451
+  51-Sb-129  <    8.087   8.579   6.571  14.254  13.556  21.744   5341 1451
+  51-Sb-128  <    5.972   8.391   6.159  11.726  13.662  19.061   5341 1451
+  51-Sb-127  <    8.382   7.978   5.708  13.947  13.423  20.764   5341 1451
+  51-Sb-126  <    6.208   7.789   5.247  11.298  13.529  17.903   5341 1451
+  51-Sb-125  <    8.713   7.314   4.848  13.578  13.266  19.616   5341 1451
+  51-Sb-124  <    6.468   7.089   4.311  10.810  13.366  16.712   5341 1451
+  50-Sn-128  <    7.899  13.631   9.051  18.659  17.806  24.909   5341 1451
+  50-Sn-127  <    5.559  12.984   8.622  16.164  17.582  21.729   5341 1451
+  50-Sn-126  <    8.193  12.829   7.871  18.280  17.544  23.640   5341 1451
+  50-Sn-125  <    5.733  12.311   7.265  15.608  17.272  20.255   5341 1451
+  50-Sn-124  <    8.488  12.099   6.688  17.796  17.348  22.109   5341 1451
+  50-Sn-123  <    5.945  11.532   6.337  15.117  17.036  18.777   5341 1451
+  52-Te-126  <    9.113   9.098   2.550  15.587  15.798  17.182   5341 1451
+  51-Sb-130  <    5.839   9.053   7.006  12.194  13.836  20.331   5341 1451
+  50-Sn-122  <    8.813  11.396   5.661  17.348  17.191  20.969   5341 1451
+  49-In-126  <    5.404  11.744   8.811  14.239  15.452  22.789   5341 1451
+  49-In-125  <    7.675  11.059   8.247  16.305  14.856  23.984   5341 1451
+  49-In-124  <    5.521  10.854   7.653  13.438  14.768  21.149   5341 1451
+  49-In-123  <    7.921  10.141   7.294  15.504  14.403  22.709   5341 1451
+  49-In-122  <    5.809   9.807   6.435  12.739  14.619  19.950   5341 1451
+  49-In-121  <    8.176   9.154   5.997  15.067  14.079  21.203   5341 1451
+  52-Te-125  <    6.576   8.698   2.250  12.942  15.649  14.014   5341 1451
+  50-Sn-121  <    6.171  10.759   5.202  14.635  16.923  17.425   5341 1451
+  49-In-120  <    6.100   9.115   5.590  12.160  14.257  18.398   5341 1451
+  51-Sb-123  <    8.964   6.566   3.943  13.155  13.069  18.420   5341 1451
+  49-In-119  <    8.545   8.284   5.142  14.414  13.934  20.067   5341 1451
+  48-Cd-123  <    4.808  13.173   7.713  15.789  16.613  21.476   5341 1451
+  48-Cd-122  <    7.587  13.205   7.533  18.062  16.967  23.482   5341 1451
+  48-Cd-121  <    5.156  12.699   6.951  15.637  16.442  20.523   5341 1451
+  48-Cd-120  <    8.137  12.705   6.437  17.543  16.657  22.372   5341 1451
+  48-Cd-119  <    5.269  11.630   5.929  14.777  16.289  18.877   5341 1451
+  48-Cd-118  <    8.354  11.732   5.640  17.277  16.672  21.237   5341 1451
+  50-Sn-129  <    5.365  13.558   9.697  16.772  17.767  23.234   5341 1451
+  48-Cd-125  <    4.719  14.073   8.883  16.539  16.881  22.898   5341 1451
+  48-Cd-124  <    7.470  14.044   8.369  18.419  17.002  24.741   5341 1451
+  49-In-127  <    7.252  11.956   9.464  16.772  15.234  25.351   5341 1451
+  47-Ag-123  <    6.599  11.853   8.442  16.191  14.139  25.065   5341 1451
+  47-Ag-122  <    4.840  11.816   8.116  13.797  14.354  22.420   5341 1451
+  47-Ag-121  <    7.081  11.181   7.547  15.771  14.142  23.853   5341 1451
+  47-Ag-120  <    5.162  10.914   6.112  13.318  14.066  21.043   5341 1451
+  47-Ag-119  <    7.062  10.380   6.579  15.161  13.546  21.527   5341 1451
+  47-Ag-118  <    5.371  10.323   4.997  12.741  14.113  20.094   5341 1451
+  47-Ag-117  <    7.769   9.594   5.905  14.999  13.722  20.203   5341 1451
+  47-Ag-116  <    5.652   9.454   4.856  12.210  13.825  18.713   5341 1451
+  46-Pd-120  <    6.814  14.117   8.135  18.166  16.180  24.954   5341 1451
+  46-Pd-119  <    4.628  13.576   7.669  15.623  15.012  21.898   5341 1451
+  46-Pd-118  <    7.005  13.219   6.997  16.641  16.013  23.618   5341 1451
+  46-Pd-117  <    4.642  11.860   6.803  15.265  14.488  20.569   5341 1451
+  46-Pd-116  <    7.629  12.847   6.769  16.103  16.125  22.738   5341 1451
+  46-Pd-115  <    4.980  10.698   6.036  14.753  15.216  19.717   5341 1451
+                                                                  5341 1451
+  < indicates inclusive spectra only                              5341 1451
+                                                                  5341 1451
+ RESULTS:                                                         5341 1451
+                                                                  5341 1451
+ MF=3 Cross sections                                              5341 1451
+      EMPIRE calculations were adopted for:                       5341 1451
+                                                                  5341 1451
+    MT=1 Total                                                    5341 1451
+    MT=2 Elastic scattering                                       5341 1451
+    MT=4, 51-91 Inelastic scattering                              5341 1451
+    MT=102 Capture                                                5341 1451
+    MT=16   (n,2n)                                                5341 1451
+    MT=17   (n,3n)                                                5341 1451
+    MT=18   (n,f)                                                 5341 1451
+    MT=28   (n,np+pn)                                             5341 1451
+    MT=37   (n,4n)                                                5341 1451
+    MT=103, 600-649 (n,p)                                         5341 1451
+    MT=104, (n,d)                                                 5341 1451
+    MT=105, (n,t)                                                 5341 1451
+    MT=106, (n,He-3)                                              5341 1451
+    MT=107, 800-849 (n,a)                                         5341 1451
+                                                                  5341 1451
+ MF=4 Angular distributions                                       5341 1451
+      EMPIRE calculations were adopted                            5341 1451
+                                                                  5341 1451
+                                                                  5341 1451
+ MF=6 Energy-angle distributions of reaction                      5341 1451
+      products; EMPIRE calculations were adopted                  5341 1451
+                                                                  5341 1451
+ MF=12 Transition probability arrays for photon                   5341 1451
+       production; taken from the RIPL library                    5341 1451
+                                                                  5341 1451
+ MF=14 Photon angular distributions                               5341 1451
+       isotropic distributions were assumed                       5341 1451
+                                                                  5341 1451
+                                                                  5341 1451
+ REFERENCES                                                       5341 1451
+                                                                  5341 1451
+ [EMP]                                                            5341 1451
+   M.Herman, R.Capote, B.Carlson, P.Oblozinsky,                   5341 1451
+   M.Sin, A.Trkov, H.Wienke and V.Zerkin                          5341 1451
+                                                                  5341 1451
+  "EMPIRE: Nuclear Reaction Model Code System                     5341 1451
+            for data evaluation"                                  5341 1451
+   Nuclear Data Sheets 108 (2007) 2655-2715                       5341 1451
+                                                                  5341 1451
+ [EMP-man]                                                        5341 1451
+   M.Herman, R.Capote, A.Trkov, M.Sin, B.Carlson,                 5341 1451
+   P.Oblozinsky, C.Mattoon, H.Wienke, S. Hoblit,                  5341 1451
+   Young-Sik Cho, G.P.A. Nobre, V.A. Plujko and                   5341 1451
+   V.Zerkin                                                       5341 1451
+                                                                  5341 1451
+  "EMPIRE-3.2 Malta: Modular system for nuclear                   5341 1451
+   reaction calculations and data evaluation",                    5341 1451
+   EMPIRE users' manual, report INDC(NDS)-0603                    5341 1451
+   (IAEA, Vienna, 2013) and BNL-101378-2013                       5341 1451
+   (BNL, Upton, NY, USA, 2013)                                    5341 1451
+                                                                  5341 1451
+ [RIPL]                                                           5341 1451
+   R.Capote, M.Herman, P.Oblozinsky, P.G.Young,                   5341 1451
+   S.Goriely, T.Belgya, A.V.Ignatyuk, A.J.Koning,                 5341 1451
+   S.Hilaire, V.A.Plujko, M.Avrigeanu,                            5341 1451
+   Zhigang Ge, Yinlu Han, S.Kailas, J.Kopecky,                    5341 1451
+   V.M.Maslov, G.Reffo, M.Sin,                                    5341 1451
+   E.Sh.Soukhovitskii and P. Talou                                5341 1451
+                                                                  5341 1451
+  "RIPL - Reference Input Parameter Library for                   5341 1451
+          Calculation of Nuclear Reactions and                    5341 1451
+          Nuclear Data Evaluations",                              5341 1451
+                                                                  5341 1451
+   Nuclear Data Sheets 110 (2009) 3107-3214                       5341 1451
+                                                                  5341 1451
+   Data available online at                                       5341 1451
+    http://www-nds.iaea.org/RIPL-3/                               5341 1451
+                                                                  5341 1451
+ [MN] D.G.Madland and J.R.Nix,                                    5341 1451
+      Nuc. Sci. Eng. 81, (1982) 213                               5341 1451
+                                                                  5341 1451
+ [KK] N.V.Kornilov, A.B.Kagalenko, F.-J.Hambsch                   5341 1451
+      Phys. At. Nuclei 62 (1999) pp 173-185                       5341 1451
+                                                                  5341 1451
+ ************************************************                 5341 1451
+                                                                  5341 1451
+                                                                  5341 1451
+                                                                  5341 1451
+                                                                  5341 1451
+ ***************** Program LINEAR (VERSION 2010-1) ***************5341 1451
+ For All Data Greater than 1.0000E-10 barns in Absolute Value     5341 1451
+ Data Linearized to Within an Accuracy of .100000000 per-cent     5341 1451
+ ***************** Program LINEAR (VERSION 2017-1) ***************5341 1451
+ For All Data Greater than 1.0000E-10 barns in Absolute Value     5341 1451
+ Data Linearized to Within an Accuracy of .100000000 per-cent     5341 1451
+ ***************** Program FIXUP (Version 2017-1) ****************5341 1451
+ Corrected ZA/AWR in All Sections-----------------------------Yes 5341 1451
+ Corrected Thresholds-----------------------------------------No  5341 1451
+ Extended Cross Sections to 20 MeV----------------------------No  5341 1451
+ Allow Cross Section Deletion---------------------------------No  5341 1451
+ Allow Cross Section Reconstruction---------------------------Yes 5341 1451
+ Make All Cross Sections Non-Negative-------------------------Yes 5341 1451
+ Delete Energies Not in Ascending Order-----------------------Yes 5341 1451
+ Deleted Duplicate Points-------------------------------------Yes 5341 1451
+ Check for Ascending MAT/MF/MT Order--------------------------Yes 5341 1451
+ Check for Legal MF/MT Numbers--------------------------------Yes 5341 1451
+ Allow Creation of Missing Sections---------------------------No  5341 1451
+ Allow Insertion of Energy Points-----------------------------No  5341 1451
+ Uniform Energy Grid for ALL MT-------------------------------No  5341 1451
+ Delete Section if Cross Section =0 at All Energies-----------Yes 5341 1451
+                                1        451        587          05341 1451
+                                2        151         16          05341 1451
+                                3          1        111          05341 1451
+                                3          2         21          05341 1451
+                                3          4        100          05341 1451
+                                3          5         56          05341 1451
+                                3         16          8          05341 1451
+                                3         51        100          05341 1451
+                                3         52        100          05341 1451
+                                3         53        100          05341 1451
+                                3         54         18          05341 1451
+                                3         55         17          05341 1451
+                                3         91         17          05341 1451
+                                3        102         21          05341 1451
+                                3        600         16          05341 1451
+                                3        601         14          05341 1451
+                                3        602         13          05341 1451
+                                3        603         13          05341 1451
+                                3        604         13          05341 1451
+                                3        605         13          05341 1451
+                                3        606         12          05341 1451
+                                3        607         12          05341 1451
+                                3        608         12          05341 1451
+                                3        609         12          05341 1451
+                                3        610         12          05341 1451
+                                3        611         12          05341 1451
+                                3        612         12          05341 1451
+                                3        613         12          05341 1451
+                                3        614         11          05341 1451
+                                3        615         11          05341 1451
+                                3        616         11          05341 1451
+                                3        617         11          05341 1451
+                                3        618         11          05341 1451
+                                3        619         11          05341 1451
+                                3        620         11          05341 1451
+                                3        621         11          05341 1451
+                                3        622         11          05341 1451
+                                3        623         11          05341 1451
+                                3        624         11          05341 1451
+                                3        625         11          05341 1451
+                                3        626         11          05341 1451
+                                3        627         11          05341 1451
+                                3        628         11          05341 1451
+                                3        629         11          05341 1451
+                                3        649         11          05341 1451
+                                3        800         20          05341 1451
+                                3        801         85          05341 1451
+                                3        802         73          05341 1451
+                                3        803         73          05341 1451
+                                3        804         69          05341 1451
+                                3        805         51          05341 1451
+                                3        806         18          05341 1451
+                                3        807         18          05341 1451
+                                3        808         17          05341 1451
+                                3        809         17          05341 1451
+                                3        810         17          05341 1451
+                                3        811         17          05341 1451
+                                3        812         17          05341 1451
+                                3        813         17          05341 1451
+                                3        814         17          05341 1451
+                                3        815         17          05341 1451
+                                3        816         17          05341 1451
+                                3        817         17          05341 1451
+                                3        818         17          05341 1451
+                                3        819         17          05341 1451
+                                3        820         17          05341 1451
+                                3        821         17          05341 1451
+                                3        822         16          05341 1451
+                                3        823         16          05341 1451
+                                3        824         16          05341 1451
+                                4          2        292          05341 1451
+                                4         51        104          05341 1451
+                                4         52        104          05341 1451
+                                4         53        104          05341 1451
+                                4         54         94          05341 1451
+                                4         55         88          05341 1451
+                                4        600         64          05341 1451
+                                4        601         64          05341 1451
+                                4        602         62          05341 1451
+                                4        603         62          05341 1451
+                                4        604         62          05341 1451
+                                4        605         62          05341 1451
+                                4        606         62          05341 1451
+                                4        607         62          05341 1451
+                                4        608         62          05341 1451
+                                4        609         62          05341 1451
+                                4        610         62          05341 1451
+                                4        611         62          05341 1451
+                                4        612         62          05341 1451
+                                4        613         62          05341 1451
+                                4        614         62          05341 1451
+                                4        615         62          05341 1451
+                                4        616         62          05341 1451
+                                4        617         62          05341 1451
+                                4        618         62          05341 1451
+                                4        619         62          05341 1451
+                                4        620         62          05341 1451
+                                4        621         62          05341 1451
+                                4        622         62          05341 1451
+                                4        623         62          05341 1451
+                                4        624         62          05341 1451
+                                4        625         62          05341 1451
+                                4        626         62          05341 1451
+                                4        627         62          05341 1451
+                                4        628         62          05341 1451
+                                4        629         62          05341 1451
+                                4        800          2          05341 1451
+                                4        801          2          05341 1451
+                                4        802          2          05341 1451
+                                4        803          2          05341 1451
+                                4        804          2          05341 1451
+                                4        805          2          05341 1451
+                                4        806          2          05341 1451
+                                4        807          2          05341 1451
+                                4        808          2          05341 1451
+                                4        809          2          05341 1451
+                                4        810          2          05341 1451
+                                4        811          2          05341 1451
+                                4        812          2          05341 1451
+                                4        813          2          05341 1451
+                                4        814          2          05341 1451
+                                4        815          2          05341 1451
+                                4        816          2          05341 1451
+                                4        817          2          05341 1451
+                                4        818          2          05341 1451
+                                4        819          2          05341 1451
+                                4        820          2          05341 1451
+                                4        821          2          05341 1451
+                                4        822          2          05341 1451
+                                4        823          2          05341 1451
+                                4        824          2          05341 1451
+                                6          5       3327          05341 1451
+                                6         16        453          05341 1451
+                                6         91       1364          05341 1451
+                                6        102       1060          05341 1451
+                                6        649       1080          05341 1451
+                                8          4          3          05341 1451
+                               10          4         41          05341 1451
+                               12         51          3          05341 1451
+                               12         52          3          05341 1451
+                               12         53          3          05341 1451
+                               12         54          3          05341 1451
+                               12         55          3          05341 1451
+                               12        601          3          05341 1451
+                               12        602          3          05341 1451
+                               12        603          3          05341 1451
+                               12        604          3          05341 1451
+                               12        605          3          05341 1451
+                               12        606          3          05341 1451
+                               12        607          3          05341 1451
+                               12        608          3          05341 1451
+                               12        609          3          05341 1451
+                               12        610          3          05341 1451
+                               12        611          3          05341 1451
+                               12        612          3          05341 1451
+                               12        613          3          05341 1451
+                               12        614          5          05341 1451
+                               12        615          3          05341 1451
+                               12        616          3          05341 1451
+                               12        617          3          05341 1451
+                               12        618          5          05341 1451
+                               12        619          4          05341 1451
+                               12        620          3          05341 1451
+                               12        621          3          05341 1451
+                               12        622          3          05341 1451
+                               12        623          4          05341 1451
+                               12        624          4          05341 1451
+                               12        625          4          05341 1451
+                               12        626          4          05341 1451
+                               12        627          4          05341 1451
+                               12        628          3          05341 1451
+                               12        629          4          05341 1451
+                               12        801          3          05341 1451
+                               12        802          3          05341 1451
+                               12        803          3          05341 1451
+                               12        804          3          05341 1451
+                               12        805          3          05341 1451
+                               12        806          3          05341 1451
+                               12        807          4          05341 1451
+                               12        808          3          05341 1451
+                               12        809          3          05341 1451
+                               12        810          3          05341 1451
+                               12        811          3          05341 1451
+                               12        812          3          05341 1451
+                               12        813          3          05341 1451
+                               12        814          3          05341 1451
+                               12        815          3          05341 1451
+                               12        816          3          05341 1451
+                               12        817          3          05341 1451
+                               12        818          3          05341 1451
+                               12        819          4          05341 1451
+                               12        820          3          05341 1451
+                               12        821          4          05341 1451
+                               12        822          4          05341 1451
+                               12        823          3          05341 1451
+                               12        824          4          05341 1451
+                               14         51          1          05341 1451
+                               14         52          1          05341 1451
+                               14         53          1          05341 1451
+                               14         54          1          05341 1451
+                               14         55          1          05341 1451
+                               14        601          1          05341 1451
+                               14        602          1          05341 1451
+                               14        603          1          05341 1451
+                               14        604          1          05341 1451
+                               14        605          1          05341 1451
+                               14        606          1          05341 1451
+                               14        607          1          05341 1451
+                               14        608          1          05341 1451
+                               14        609          1          05341 1451
+                               14        610          1          05341 1451
+                               14        611          1          05341 1451
+                               14        612          1          05341 1451
+                               14        613          1          05341 1451
+                               14        614          1          05341 1451
+                               14        615          1          05341 1451
+                               14        616          1          05341 1451
+                               14        617          1          05341 1451
+                               14        618          1          05341 1451
+                               14        619          1          05341 1451
+                               14        620          1          05341 1451
+                               14        621          1          05341 1451
+                               14        622          1          05341 1451
+                               14        623          1          05341 1451
+                               14        624          1          05341 1451
+                               14        625          1          05341 1451
+                               14        626          1          05341 1451
+                               14        627          1          05341 1451
+                               14        628          1          05341 1451
+                               14        629          1          05341 1451
+                               14        801          1          05341 1451
+                               14        802          1          05341 1451
+                               14        803          1          05341 1451
+                               14        804          1          05341 1451
+                               14        805          1          05341 1451
+                               14        806          1          05341 1451
+                               14        807          1          05341 1451
+                               14        808          1          05341 1451
+                               14        809          1          05341 1451
+                               14        810          1          05341 1451
+                               14        811          1          05341 1451
+                               14        812          1          05341 1451
+                               14        813          1          05341 1451
+                               14        814          1          05341 1451
+                               14        815          1          05341 1451
+                               14        816          1          05341 1451
+                               14        817          1          05341 1451
+                               14        818          1          05341 1451
+                               14        819          1          05341 1451
+                               14        820          1          05341 1451
+                               14        821          1          05341 1451
+                               14        822          1          05341 1451
+                               14        823          1          05341 1451
+                               14        824          1          05341 1451
+                                                                  5341 1  0
+                                                                  5341 0  0
+ 53132.0000 130.774800          0          0          0          05341 3 51
+ 120000.000 120000.000          0          0          1        2895341 3 51
+        289          2                                            5341 3 51
+ 1.00000E-5 45.1758000 1.09051E-5 43.2604493 1.17640E-5 41.65127925341 3 51
+ 1.25708E-5 40.2925166 1.33221E-5 39.1398816 1.47465E-5 37.20157905341 3 51
+ 1.59138E-5 35.8112025 1.68495E-5 34.8026523 1.83573E-5 33.34275255341 3 51
+ 2.00000E-5 31.9441145 2.18102E-5 30.5897570 2.35280E-5 29.45190195341 3 51
+ 2.51417E-5 28.4910550 2.66442E-5 27.6760756 2.94929E-5 26.30553345341 3 51
+ 3.18275E-5 25.3223839 3.36990E-5 24.6091914 3.67146E-5 23.57688645341 3 51
+ 4.00000E-5 22.5879000 4.36203E-5 21.6302494 4.70559E-5 20.82566175341 3 51
+ 5.02833E-5 20.1462382 5.32883E-5 19.5699591 5.89856E-5 18.60085265341 3 51
+ 6.36549E-5 17.9056434 6.73979E-5 17.4013390 7.34291E-5 16.67138765341 3 51
+ 8.00000E-5 15.9720572 8.72406E-5 15.2948960 9.41117E-5 14.72597445341 3 51
+ 1.00566E-4 14.2455841 1.06576E-4 13.8380897 1.17971E-4 13.15280015341 3 51
+ 1.27310E-4 12.6611919 1.34796E-4 12.3045957 1.46858E-4 11.78845925341 3 51
+ 1.60000E-4 11.2939500 1.74481E-4 10.8151309 1.88223E-4 10.41284745341 3 51
+ 2.01133E-4 10.0731241 2.13153E-4 9.78498412 2.35942E-4 9.300434145341 3 51
+ 2.54619E-4 8.95283222 2.69591E-4 8.70067918 2.93716E-4 8.335699455341 3 51
+ 3.20000E-4 7.98602859 3.48962E-4 7.64745237 3.76447E-4 7.362985235341 3 51
+ 4.02266E-4 7.12277435 4.26306E-4 6.91902862 4.71885E-4 6.576393075341 3 51
+ 5.09240E-4 6.33059594 5.39184E-4 6.15229783 5.87433E-4 5.894224585341 3 51
+ 6.40000E-4 5.64697496 6.97925E-4 5.40756155 7.52894E-4 5.206416785341 3 51
+ 8.04532E-4 5.03656204 8.52612E-4 4.89249205 9.43770E-4 4.650212135341 3 51
+ .001018479 4.47640951 .001078367 4.35033353 .001174866 4.167846175341 3 51
+ .001280000 3.99301429 .001395850 3.82372344 .001505789 3.681491385341 3 51
+ .001609065 3.56138606 .001705226 3.45951227 .001887541 3.288195665341 3 51
+ .002036959 3.16529874 .002156735 3.07614962 .002349732 2.947112285341 3 51
+ .002560000 2.82348748 .002791700 2.70378077 .003011577 2.603207955341 3 51
+ .003218129 2.51828062 .003410451 2.44624494 .003775082 2.325105455341 3 51
+ .004073918 2.23820420 .004313469 2.17516651 .004699464 2.083923085341 3 51
+ .005120000 1.99650714 .005583399 1.91186189 .006023152 1.840746305341 3 51
+ .006436256 1.78069358 .006820899 1.72975677 .007550161 1.644098155341 3 51
+ .008147834 1.58264956 .008626937 1.53807507 .009398927 1.473556225341 3 51
+ .010240000 1.41174373 .011166799 1.35189044 .012046305 1.301604145341 3 51
+ .012872514 1.25914041 .013641800 1.22312265 .015100323 1.162552915341 3 51
+ .016295668 1.11910223 .017253874 1.08758331 .018797855 1.041961565341 3 51
+ .020480000 .998253567 .021591241 .972225582 .023372171 .9344505405341 3 51
+ .025300000 .898143200 .027589846 .860064869 .029762844 .8280730165341 3 51
+ .031804161 .801057840 .033704840 .778143532 .037308418 .7396094135341 3 51
+ .040261760 .711966352 .042629201 .691914211 .046443919 .6628899245341 3 51
+ .050600000 .635083148 .055179691 .608157707 .059525687 .5855360505341 3 51
+ .063608321 .566433436 .067409678 .550230577 .074616834 .5229828395341 3 51
+ .080523518 .503436242 .085258401 .489257234 .092887837 .4687339635341 3 51
+ .101200000 .449071601 .110359383 .430032437 .119051376 .4140365095341 3 51
+ .127216643 .400528922 .134819357 .389071771 .149233669 .3698047115341 3 51
+ .161047037 .355983180 .170516803 .345957107 .185775674 .3314449645341 3 51
+ .202400000 .317541574 .220718765 .304078853 .238102751 .2927680245341 3 51
+ .254433284 .283216718 .269638713 .275115288 .298467337 .2614914195341 3 51
+ .322094074 .251718121 .341033606 .244628617 .371551347 .2343669825341 3 51
+ .404800000 .224535801 .441437530 .215016219 .476205502 .2070182555341 3 51
+ .508866569 .200264462 .539277427 .194535886 .596934674 .1849023565341 3 51
+ .644188147 .177991590 .682067211 .172978554 .743102694 .1657224835341 3 51
+ .809600000 .158770787 .882875060 .152039427 .952411007 .1463840125341 3 51
+ 1.01773314 .141608359 1.07855486 .137557644 1.19386935 .1307457105341 3 51
+ 1.28837630 .125859060 1.36413442 .122314309 1.48620539 .1171834915341 3 51
+ 1.61920000 .112267901 1.76575012 .107508110 1.90482201 .1035091285341 3 51
+ 2.03546628 .100132231 2.15710971 .097267943 2.38773870 .0924511785341 3 51
+ 2.57675259 .088995795 2.72826884 .086489277 2.97241077 .0828612425341 3 51
+ 3.23840000 .079385394 3.53150024 .076019714 3.80964402 .0731920065341 3 51
+ 4.07093256 .070804180 4.31421943 .068778822 4.77547741 .0653728555341 3 51
+ 5.15350519 .062929530 5.45653770 .061157154 5.94482156 .0585917465341 3 51
+ 6.47680000 .056133950 7.06300048 .053754055 7.61928803 .0517545645341 3 51
+ 8.14186510 .050066116 8.62843883 .048633972 9.55095478 .0462255895341 3 51
+ 10.3070103 .044497898 10.9130753 .043244639 11.8896431 .0414306215341 3 51
+ 12.9536000 .039692697 14.1260010 .038009857 15.2385761 .0365960035341 3 51
+ 16.2837302 .035402090 17.2568777 .034389411 19.1019096 .0326864285341 3 51
+ 20.6140207 .031464765 21.8261507 .030578577 23.7792862 .0292958735341 3 51
+ 25.9072000 .028066975 28.2520019 .026877028 30.4771521 .0258772825341 3 51
+ 32.5674604 .025033058 34.5137554 .024316986 38.2038192 .0231127955341 3 51
+ 41.2280415 .022248949 43.6523015 .021622319 47.5585724 .0207153105341 3 51
+ 51.8144000 .019846349 56.5040038 .019004928 60.9543042 .0182980025341 3 51
+ 65.1349208 .017701045 69.0275107 .017194706 76.4076383 .0163432145341 3 51
+ 82.4560828 .015732383 87.3046029 .015289289 95.1171448 .0146479365341 3 51
+ 103.628800 .014033488 113.008008 .013438514 121.908609 .0129386415341 3 51
+ 130.269842 .012516529 138.055022 .012158493 152.815277 .0115563975341 3 51
+ 164.912166 .011124474 174.609206 .010811160 190.234290 .0103576555341 3 51
+ 207.257600 .009923174 226.016016 .009502464 243.817218 .0091490015341 3 51
+ 260.539684 .008850522 276.110043 .008597353 305.630553 .0081716075341 3 51
+ 329.824331 .007866191 349.218411 .007644644 380.468579 .0073239685341 3 51
+ 414.515200 .007016744 452.032031 .006719257 487.634434 .0064693215341 3 51
+ 521.079367 .006258264 552.220086 .006079246 611.261107 .0057781995341 3 51
+ 659.648663 .005562237 698.436824 .005405580 760.937159 .0051788285341 3 51
+ 829.030400 .004961587 910.511065 .004734381 1000.00000 .0045175805341 3 51
+ 2000.00000 .006612638 5000.00000 .006968410 7000.00000 .0072884015341 3 51
+ 10000.0000 .007599122 20000.0000 .007871409 50000.0000 .0084556325341 3 51
+ 70000.0000 .009276352 100000.000 .010089570 200000.000 .0138661505341 3 51
+ 300000.000 .016277680 400000.000 .017036760 500000.000 .0169410805341 3 51
+ 700000.000 .014562890 850000.000 .013363010 1000000.00 .0113801105341 3 51
+ 1300000.00 .008240909 1500000.00 .006297172 1800000.00 .0042402655341 3 51
+ 2000000.00 .003356025 2250000.00 .002540801 2500000.00 .0019675685341 3 51
+ 2750000.00 .001547172 3000000.00 .001201141 3200000.00 9.89570E-45341 3 51
+ 3400000.00 8.12182E-4 3600000.00 6.63758E-4 3800000.00 5.40201E-45341 3 51
+ 4000000.00 4.37976E-4 4200000.00 3.54663E-4 4400000.00 2.86887E-45341 3 51
+ 4600000.00 2.32050E-4 4800000.00 1.87855E-4 5000000.00 1.52327E-45341 3 51
+ 5500000.00 9.12673E-5 6000000.00 5.60340E-5 7000000.00 2.28963E-55341 3 51
+ 8000000.00 1.01872E-5 9000000.00 4.74508E-6 10000000.0 2.25989E-65341 3 51
+ 11000000.0 1.09012E-6 12000000.0 5.35120E-7 13000000.0 2.67422E-75341 3 51
+ 14000000.0 1.35573E-7 15000000.0 6.96209E-8 16000000.0 3.60538E-85341 3 51
+ 17000000.0 1.87914E-8 18000000.0 9.82157E-9 19000000.0 5.12265E-95341 3 51
+ 20000000.0 2.66752E-9                                            5341 3 51
+                                                                  5341 3  0
+ 53132.0000 130.774800          0          0          0          05341 3 52
+ 120000.000 98000.0000          0          0          1        2895341 3 52
+        289          2                                            5341 3 52
+ 1.00000E-5 141.169300 1.09051E-5 135.184044 1.17640E-5 130.1555685341 3 52
+ 1.25708E-5 125.909587 1.33221E-5 122.307732 1.47465E-5 116.2507545341 3 52
+ 1.59138E-5 111.905983 1.68495E-5 108.754377 1.83573E-5 104.1923545341 3 52
+ 2.00000E-5 99.8217673 2.18102E-5 95.5895523 2.35280E-5 92.03388285341 3 52
+ 2.51417E-5 89.0313440 2.66442E-5 86.4846250 2.94929E-5 82.20183425341 3 52
+ 3.18275E-5 79.1296023 3.36990E-5 76.9009561 3.67146E-5 73.67511875341 3 52
+ 4.00000E-5 70.5846472 4.36203E-5 67.5920967 4.70559E-5 65.07785055341 3 52
+ 5.02833E-5 62.9547284 5.32883E-5 61.1539209 5.89856E-5 58.12557185341 3 52
+ 6.36549E-5 55.9531212 6.73979E-5 54.3772268 7.34291E-5 52.09621055341 3 52
+ 8.00000E-5 49.9108817 8.72406E-5 47.7948290 9.41117E-5 46.01701295341 3 52
+ 1.00566E-4 44.5158473 1.06576E-4 43.2424730 1.17971E-4 41.10102005341 3 52
+ 1.27310E-4 39.5647996 1.34796E-4 38.4504765 1.46858E-4 36.83760805341 3 52
+ 1.60000E-4 35.2923222 1.74481E-4 33.7960664 1.88223E-4 32.53897585341 3 52
+ 2.01133E-4 31.4773786 2.13153E-4 30.5769736 2.35942E-4 29.06280945341 3 52
+ 2.54619E-4 27.9765925 2.69591E-4 27.1886425 2.93716E-4 26.04812195341 3 52
+ 3.20000E-4 24.9554398 3.48962E-4 23.8974272 3.76447E-4 23.00849945341 3 52
+ 4.02266E-4 22.2578674 4.26306E-4 21.6211849 4.71885E-4 20.55048745341 3 52
+ 5.09240E-4 19.7823990 5.39184E-4 19.2252375 5.87433E-4 18.41878765341 3 52
+ 6.40000E-4 17.6461604 6.97925E-4 16.8980204 7.52894E-4 16.26946565341 3 52
+ 8.04532E-4 15.7386887 8.52612E-4 15.2884862 9.43770E-4 14.53138875341 3 52
+ .001018479 13.9882751 .001078367 13.5943018 .001174866 13.02404945341 3 52
+ .001280000 12.4777194 .001395850 11.9487046 .001505789 11.50424545341 3 52
+ .001609065 11.1289298 .001705226 10.8105857 .001887541 10.27524065341 3 52
+ .002036959 9.89120153 .002156735 9.61262058 .002349732 9.209393435341 3 52
+ .002560000 8.82307983 .002791700 8.44900986 .003011577 8.134731145341 3 52
+ .003218129 7.86934280 .003410451 7.64423942 .003775082 7.265692135341 3 52
+ .004073918 6.99413553 .004313469 6.79714985 .004699464 6.512024425341 3 52
+ .005120000 6.23885945 .005583399 5.97435258 .006023152 5.752124395341 3 52
+ .006436256 5.56446641 .006820899 5.40529461 .007550161 5.137621095341 3 52
+ .008147834 4.94560117 .008626937 4.80631093 .009398927 4.604696785341 3 52
+ .010240000 4.41153974 .011166799 4.22450495 .012046305 4.067365915341 3 52
+ .012872514 3.93467155 .013641800 3.82212012 .015100323 3.632846525341 3 52
+ .016295668 3.49706806 .017253874 3.39857498 .018797855 3.256012165341 3 52
+ .020480000 3.11942960 .021591241 3.03809508 .023372171 2.920052345341 3 52
+ .025300000 2.80659600 .027589846 2.68760552 .029762844 2.587634605341 3 52
+ .031804161 2.50321523 .033704840 2.43161061 .037308418 2.311195855341 3 52
+ .040261760 2.22481441 .042629201 2.16215374 .046443919 2.071456125341 3 52
+ .050600000 1.98456309 .055179691 1.90042414 .059525687 1.829734025341 3 52
+ .063608321 1.77004051 .067409678 1.71940840 .074616834 1.634262305341 3 52
+ .080523518 1.57318140 .085258401 1.52887360 .092887837 1.464740705341 3 52
+ .101200000 1.40329804 .110359383 1.34380281 .119051376 1.293817345341 3 52
+ .127216643 1.25160766 .134819357 1.21580536 .149233669 1.155597975341 3 52
+ .161047037 1.11240725 .170516803 1.08107690 .185775674 1.035728105341 3 52
+ .202400000 .992281576 .220718765 .950212095 .238102751 .9148670305341 3 52
+ .254433284 .885020279 .269638713 .859704226 .298467337 .8171311755341 3 52
+ .322094074 .786590721 .341033606 .764436822 .371551347 .7323703735341 3 52
+ .404800000 .701649042 .441437530 .671901426 .476205502 .6469086915341 3 52
+ .508866569 .625803850 .539277427 .607902697 .596934674 .5777990045341 3 52
+ .644188147 .556203642 .682067211 .540538469 .743102694 .5178640655341 3 52
+ .809600000 .496140803 .882875060 .475106061 .952411007 .4574335285341 3 52
+ 1.01773314 .442510152 1.07855486 .429852124 1.19386935 .4085656005341 3 52
+ 1.28837630 .393295372 1.36413442 .382218423 1.48620539 .3661851975341 3 52
+ 1.61920000 .350824531 1.76575012 .335950723 1.90482201 .3234543555341 3 52
+ 2.03546628 .312901934 2.15710971 .303951357 2.38773870 .2888995105341 3 52
+ 2.57675259 .278101829 2.72826884 .270269243 2.97241077 .2589320415341 3 52
+ 3.23840000 .248070409 3.53150024 .237553038 3.80964402 .2287167715341 3 52
+ 4.07093256 .221255083 4.31421943 .214926069 4.77547741 .2042828065341 3 52
+ 5.15350519 .196647692 5.45653770 .191109217 5.94482156 .1830926045341 3 52
+ 6.47680000 .175412271 7.06300048 .167975366 7.61928803 .1617271825341 3 52
+ 8.14186510 .156450972 8.62843883 .151975683 9.55095478 .1444497605341 3 52
+ 10.3070103 .139050919 10.9130753 .135134626 11.8896431 .1294660245341 3 52
+ 12.9536000 .124035208 14.1260010 .118776522 15.2385761 .1143583895341 3 52
+ 16.2837302 .110627545 17.2568777 .107463038 19.1019096 .1021414065341 3 52
+ 20.6140207 .098323849 21.8261507 .095554611 23.7792862 .0915463055341 3 52
+ 25.9072000 .087706138 28.2520019 .083987686 30.4771521 .0808635945341 3 52
+ 32.5674604 .078225488 34.5137554 .075987844 38.2038192 .0722248825341 3 52
+ 41.2280415 .069525461 43.6523015 .067567315 47.5585724 .0647330145341 3 52
+ 51.8144000 .062017606 56.5040038 .059388263 60.9543042 .0571791965341 3 52
+ 65.1349208 .055313774 69.0275107 .053731520 76.4076383 .0510707055341 3 52
+ 82.4560828 .049161926 87.3046029 .047777307 95.1171448 .0457731545341 3 52
+ 103.628800 .043853070 113.008008 .041993844 121.908609 .0404317985341 3 52
+ 130.269842 .039112745 138.055022 .037993923 152.815277 .0361124425341 3 52
+ 164.912166 .034762732 174.609206 .033783658 190.234290 .0323665085341 3 52
+ 207.257600 .031008804 226.016016 .029694132 243.817218 .0285895995341 3 52
+ 260.539684 .027656888 276.110043 .026865761 305.630553 .0255353535341 3 52
+ 329.824331 .024580964 349.218411 .023888654 380.468579 .0228865785341 3 52
+ 414.515200 .021926536 452.032031 .020996923 487.634434 .0202159005341 3 52
+ 521.079367 .019556373 552.220086 .018996962 611.261107 .0180562225341 3 52
+ 659.648663 .017381366 698.436824 .016891830 760.937159 .0161832545341 3 52
+ 829.030400 .015504402 910.511065 .014794410 1000.00000 .0141169305341 3 52
+ 2000.00000 .023085650 5000.00000 .024544120 7000.00000 .0252399205341 3 52
+ 10000.0000 .025706210 20000.0000 .025929000 50000.0000 .0262387305341 3 52
+ 70000.0000 .028711070 100000.000 .034589580 200000.000 .0527127805341 3 52
+ 300000.000 .063336750 400000.000 .066751530 500000.000 .0660620105341 3 52
+ 700000.000 .054879170 850000.000 .048050440 1000000.00 .0387236605341 3 52
+ 1300000.00 .024924270 1500000.00 .017637560 1800000.00 .0106657305341 3 52
+ 2000000.00 .007890337 2250000.00 .005533783 2500000.00 .0040013695341 3 52
+ 2750000.00 .002970909 3000000.00 .002225354 3200000.00 .0017791415341 3 52
+ 3400000.00 .001424111 3600000.00 .001139699 3800000.00 9.11178E-45341 3 52
+ 4000000.00 7.27460E-4 4200000.00 5.81110E-4 4400000.00 4.64299E-45341 3 52
+ 4600000.00 3.71290E-4 4800000.00 2.97353E-4 5000000.00 2.38638E-45341 3 52
+ 5500000.00 1.39483E-4 6000000.00 8.36076E-5 7000000.00 3.26688E-55341 3 52
+ 8000000.00 1.40111E-5 9000000.00 6.35092E-6 10000000.0 2.96518E-65341 3 52
+ 11000000.0 1.40874E-6 12000000.0 6.83040E-7 13000000.0 3.37737E-75341 3 52
+ 14000000.0 1.69622E-7 15000000.0 8.63914E-8 16000000.0 4.44242E-85341 3 52
+ 17000000.0 2.30168E-8 18000000.0 1.19705E-8 19000000.0 6.21802E-95341 3 52
+ 20000000.0 3.22715E-9                                            5341 3 52
+                                                                  5341 3  0
+ 53132.0000 130.774800          0          0          0          05341 3 53
+ 120000.000 70280.0000          0          0          1        2895341 3 53
+        289          2                                            5341 3 53
+ 1.00000E-5 8.86369E-4 1.09051E-5 8.48789E-4 1.17640E-5 8.17216E-45341 3 53
+ 1.25708E-5 7.90556E-4 1.33221E-5 7.67941E-4 1.47465E-5 7.29911E-45341 3 53
+ 1.59138E-5 7.02631E-4 1.68495E-5 6.82843E-4 1.83573E-5 6.54199E-45341 3 53
+ 2.00000E-5 6.26757E-4 2.18102E-5 6.00184E-4 2.35280E-5 5.77859E-45341 3 53
+ 2.51417E-5 5.59007E-4 2.66442E-5 5.43017E-4 2.94929E-5 5.16126E-45341 3 53
+ 3.18275E-5 4.96836E-4 3.36990E-5 4.82843E-4 3.67146E-5 4.62589E-45341 3 53
+ 4.00000E-5 4.43184E-4 4.36203E-5 4.24395E-4 4.70559E-5 4.08608E-45341 3 53
+ 5.02833E-5 3.95278E-4 5.32883E-5 3.83971E-4 5.89856E-5 3.64957E-45341 3 53
+ 6.36549E-5 3.51316E-4 6.73979E-5 3.41422E-4 7.34291E-5 3.27100E-45341 3 53
+ 8.00000E-5 3.13379E-4 8.72406E-5 3.00092E-4 9.41117E-5 2.88930E-45341 3 53
+ 1.00566E-4 2.79505E-4 1.06576E-4 2.71509E-4 1.17971E-4 2.58064E-45341 3 53
+ 1.27310E-4 2.48418E-4 1.34796E-4 2.41421E-4 1.46858E-4 2.31295E-45341 3 53
+ 1.60000E-4 2.21592E-4 1.74481E-4 2.12198E-4 1.88223E-4 2.04305E-45341 3 53
+ 2.01133E-4 1.97639E-4 2.13153E-4 1.91986E-4 2.35942E-4 1.82479E-45341 3 53
+ 2.54619E-4 1.75658E-4 2.69591E-4 1.70711E-4 2.93716E-4 1.63550E-45341 3 53
+ 3.20000E-4 1.56689E-4 3.48962E-4 1.50046E-4 3.76447E-4 1.44465E-45341 3 53
+ 4.02266E-4 1.39752E-4 4.26306E-4 1.35754E-4 4.71885E-4 1.29032E-45341 3 53
+ 5.09240E-4 1.24209E-4 5.39184E-4 1.20711E-4 5.87433E-4 1.15647E-45341 3 53
+ 6.40000E-4 1.10796E-4 6.97925E-4 1.06099E-4 7.52894E-4 1.02152E-45341 3 53
+ 8.04532E-4 9.88195E-5 8.52612E-4 9.59928E-5 9.43770E-4 9.12392E-55341 3 53
+ .001018479 8.78291E-5 .001078367 8.53554E-5 .001174866 8.17749E-55341 3 53
+ .001280000 7.83447E-5 .001395850 7.50231E-5 .001505789 7.22325E-55341 3 53
+ .001609065 6.98759E-5 .001705226 6.78771E-5 .001887541 6.45158E-55341 3 53
+ .002036959 6.21045E-5 .002156735 6.03554E-5 .002349732 5.78236E-55341 3 53
+ .002560000 5.53980E-5 .002791700 5.30494E-5 .003011577 5.10761E-55341 3 53
+ .003218129 4.94098E-5 .003410451 4.79964E-5 .003775082 4.56196E-55341 3 53
+ .004073918 4.39145E-5 .004313469 4.26777E-5 .004699464 4.08875E-55341 3 53
+ .005120000 3.91723E-5 .005583399 3.75116E-5 .006023152 3.61162E-55341 3 53
+ .006436256 3.49380E-5 .006820899 3.39386E-5 .007550161 3.22579E-55341 3 53
+ .008147834 3.10523E-5 .008626937 3.01777E-5 .009398927 2.89118E-55341 3 53
+ .010240000 2.76990E-5 .011166799 2.65247E-5 .012046305 2.55380E-55341 3 53
+ .012872514 2.47049E-5 .013641800 2.39982E-5 .015100323 2.28098E-55341 3 53
+ .016295668 2.19573E-5 .017253874 2.13389E-5 .018797855 2.04437E-55341 3 53
+ .020480000 1.95862E-5 .021591241 1.90755E-5 .023372171 1.83343E-55341 3 53
+ .025300000 1.76220E-5 .027589846 1.68748E-5 .029762844 1.62472E-55341 3 53
+ .031804161 1.57171E-5 .033704840 1.52675E-5 .037308418 1.45115E-55341 3 53
+ .040261760 1.39691E-5 .042629201 1.35757E-5 .046443919 1.30062E-55341 3 53
+ .050600000 1.24606E-5 .055179691 1.19323E-5 .059525687 1.14885E-55341 3 53
+ .063608321 1.11137E-5 .067409678 1.07958E-5 .074616834 1.02612E-55341 3 53
+ .080523518 9.87764E-6 .085258401 9.59944E-6 .092887837 9.19676E-65341 3 53
+ .101200000 8.81098E-6 .110359383 8.43742E-6 .119051376 8.12358E-65341 3 53
+ .127216643 7.85855E-6 .134819357 7.63376E-6 .149233669 7.25573E-65341 3 53
+ .161047037 6.98454E-6 .170516803 6.78783E-6 .185775674 6.50309E-65341 3 53
+ .202400000 6.23030E-6 .220718765 5.96616E-6 .238102751 5.74424E-65341 3 53
+ .254433284 5.55683E-6 .269638713 5.39788E-6 .298467337 5.13058E-65341 3 53
+ .322094074 4.93882E-6 .341033606 4.79972E-6 .371551347 4.59838E-65341 3 53
+ .404800000 4.40549E-6 .441437530 4.21871E-6 .476205502 4.06179E-65341 3 53
+ .508866569 3.92928E-6 .539277427 3.81688E-6 .596934674 3.62786E-65341 3 53
+ .644188147 3.49227E-6 .682067211 3.39391E-6 .743102694 3.25155E-65341 3 53
+ .809600000 3.11515E-6 .882875060 2.98308E-6 .952411007 2.87212E-65341 3 53
+ 1.01773314 2.77842E-6 1.07855486 2.69894E-6 1.19386935 2.56529E-65341 3 53
+ 1.28837630 2.46941E-6 1.36413442 2.39986E-6 1.48620539 2.29919E-65341 3 53
+ 1.61920000 2.20274E-6 1.76575012 2.10936E-6 1.90482201 2.03089E-65341 3 53
+ 2.03546628 1.96464E-6 2.15710971 1.90844E-6 2.38773870 1.81393E-65341 3 53
+ 2.57675259 1.74614E-6 2.72826884 1.69696E-6 2.97241077 1.62577E-65341 3 53
+ 3.23840000 1.55758E-6 3.53150024 1.49154E-6 3.80964402 1.43606E-65341 3 53
+ 4.07093256 1.38921E-6 4.31421943 1.34947E-6 4.77547741 1.28264E-65341 3 53
+ 5.15350519 1.23470E-6 5.45653770 1.19993E-6 5.94482156 1.14960E-65341 3 53
+ 6.47680000 1.10137E-6 7.06300048 1.05468E-6 7.61928803 1.01545E-65341 3 53
+ 8.14186510 9.82319E-7 8.62843883 9.54220E-7 9.55095478 9.06966E-75341 3 53
+ 10.3070103 8.73068E-7 10.9130753 8.48478E-7 11.8896431 8.12887E-75341 3 53
+ 12.9536000 7.78788E-7 14.1260010 7.45770E-7 15.2385761 7.18029E-75341 3 53
+ 16.2837302 6.94604E-7 17.2568777 6.74735E-7 19.1019096 6.41322E-75341 3 53
+ 20.6140207 6.17352E-7 21.8261507 5.99965E-7 23.7792862 5.74798E-75341 3 53
+ 25.9072000 5.50686E-7 28.2520019 5.27339E-7 30.4771521 5.07723E-75341 3 53
+ 32.5674604 4.91159E-7 34.5137554 4.77110E-7 38.2038192 4.53483E-75341 3 53
+ 41.2280415 4.36534E-7 43.6523015 4.24239E-7 47.5585724 4.06443E-75341 3 53
+ 51.8144000 3.89394E-7 56.5040038 3.72885E-7 60.9543042 3.59015E-75341 3 53
+ 65.1349208 3.47302E-7 69.0275107 3.37368E-7 76.4076383 3.20661E-75341 3 53
+ 82.4560828 3.08676E-7 87.3046029 2.99982E-7 95.1171448 2.87399E-75341 3 53
+ 103.628800 2.75343E-7 113.008008 2.63669E-7 121.908609 2.53862E-75341 3 53
+ 130.269842 2.45580E-7 138.055022 2.38555E-7 152.815277 2.26741E-75341 3 53
+ 164.912166 2.18267E-7 174.609206 2.12120E-7 190.234290 2.03222E-75341 3 53
+ 207.257600 1.94697E-7 226.016016 1.86442E-7 243.817218 1.79507E-75341 3 53
+ 260.539684 1.73651E-7 276.110043 1.68684E-7 305.630553 1.60330E-75341 3 53
+ 329.824331 1.54338E-7 349.218411 1.49991E-7 380.468579 1.43699E-75341 3 53
+ 414.515200 1.37672E-7 452.032031 1.31835E-7 487.634434 1.26931E-75341 3 53
+ 521.079367 1.22790E-7 552.220086 1.19277E-7 611.261107 1.13371E-75341 3 53
+ 659.648663 1.09133E-7 698.436824 1.06060E-7 760.937159 1.01611E-75341 3 53
+ 829.030400 9.73485E-8 910.511065 9.28906E-8 1000.00000 8.86369E-85341 3 53
+ 2000.00000 3.09641E-7 5000.00000 4.08359E-7 7000.00000 4.35021E-75341 3 53
+ 10000.0000 5.94965E-7 20000.0000 1.63717E-6 50000.0000 4.76706E-65341 3 53
+ 70000.0000 7.61616E-6 100000.000 1.67481E-5 200000.000 1.13770E-45341 3 53
+ 300000.000 2.92107E-4 400000.000 5.05867E-4 500000.000 7.46508E-45341 3 53
+ 700000.000 .001153212 850000.000 .001463631 1000000.00 .0016025235341 3 53
+ 1300000.00 .001660615 1500000.00 .001503287 1800000.00 .0012332585341 3 53
+ 2000000.00 .001082838 2250000.00 9.14305E-4 2500000.00 7.73040E-45341 3 53
+ 2750000.00 6.53810E-4 3000000.00 5.29573E-4 3200000.00 4.53516E-45341 3 53
+ 3400000.00 3.84592E-4 3600000.00 3.23200E-4 3800000.00 2.69472E-45341 3 53
+ 4000000.00 2.23193E-4 4200000.00 1.84252E-4 4400000.00 1.51706E-45341 3 53
+ 4600000.00 1.24760E-4 4800000.00 1.02609E-4 5000000.00 8.44807E-55341 3 53
+ 5500000.00 5.24854E-5 6000000.00 3.33419E-5 7000000.00 1.44907E-55341 3 53
+ 8000000.00 6.77342E-6 9000000.00 3.27071E-6 10000000.0 1.59854E-65341 3 53
+ 11000000.0 7.86070E-7 12000000.0 3.91738E-7 13000000.0 1.98237E-75341 3 53
+ 14000000.0 1.01591E-7 15000000.0 5.26600E-8 16000000.0 2.74907E-85341 3 53
+ 17000000.0 1.44269E-8 18000000.0 7.58440E-9 19000000.0 3.97540E-95341 3 53
+ 20000000.0 2.07871E-9                                            5341 3 53
+                                                                  5341 3  0
+ 53132.0000 130.774800          0          0          0          05341 3 54
+ 120000.000-41520.0000          0          0          1         455341 3 54
+         45          2                                            5341 3 54
+ 41837.4900 0.0        50000.0000 9.03688E-9 70000.0000 3.39053E-85341 3 54
+ 100000.000 8.72282E-8 200000.000 2.07384E-6 300000.000 1.14000E-55341 3 54
+ 400000.000 3.07250E-5 500000.000 5.89835E-5 700000.000 1.24756E-45341 3 54
+ 850000.000 1.82863E-4 1000000.00 2.27036E-4 1300000.00 2.84520E-45341 3 54
+ 1500000.00 2.87863E-4 1800000.00 2.73937E-4 2000000.00 2.64141E-45341 3 54
+ 2250000.00 2.48413E-4 2500000.00 2.31391E-4 2750000.00 2.13119E-45341 3 54
+ 3000000.00 1.84704E-4 3200000.00 1.66033E-4 3400000.00 1.46906E-45341 3 54
+ 3600000.00 1.28147E-4 3800000.00 1.10438E-4 4000000.00 9.42336E-55341 3 54
+ 4200000.00 7.99365E-5 4400000.00 6.74989E-5 4600000.00 5.68422E-55341 3 54
+ 4800000.00 4.78126E-5 5000000.00 4.02216E-5 5500000.00 2.62699E-55341 3 54
+ 6000000.00 1.74603E-5 7000000.00 8.18545E-6 8000000.00 4.04895E-65341 3 54
+ 9000000.00 2.03619E-6 10000000.0 1.02426E-6 11000000.0 5.14450E-75341 3 54
+ 12000000.0 2.60579E-7 13000000.0 1.33619E-7 14000000.0 6.92578E-85341 3 54
+ 15000000.0 3.62566E-8 16000000.0 1.90904E-8 17000000.0 1.00929E-85341 3 54
+ 18000000.0 5.34022E-9 19000000.0 2.81486E-9 20000000.0 1.47894E-95341 3 54
+                                                                  5341 3  0
+ 53132.0000 130.774800          0          0          0          05341 3 55
+ 120000.000-157860.000          0          0          1         425341 3 55
+         42          2                                            5341 3 55
+ 159067.100 0.0        200000.000 6.2598E-11 300000.000 3.11525E-95341 3 55
+ 400000.000 2.80538E-8 500000.000 1.24291E-7 700000.000 8.47473E-75341 3 55
+ 850000.000 2.29494E-6 1000000.00 4.53259E-6 1300000.00 1.21128E-55341 3 55
+ 1500000.00 1.83522E-5 1800000.00 2.81541E-5 2000000.00 3.50800E-55341 3 55
+ 2250000.00 4.23917E-5 2500000.00 4.78103E-5 2750000.00 5.10270E-55341 3 55
+ 3000000.00 4.87875E-5 3200000.00 4.72060E-5 3400000.00 4.43892E-55341 3 55
+ 3600000.00 4.07593E-5 3800000.00 3.67108E-5 4000000.00 3.25621E-55341 3 55
+ 4200000.00 2.85990E-5 4400000.00 2.49289E-5 4600000.00 2.16209E-55341 3 55
+ 4800000.00 1.86943E-5 5000000.00 1.61388E-5 5500000.00 1.11782E-55341 3 55
+ 6000000.00 7.81500E-6 7000000.00 3.96188E-6 8000000.00 2.06856E-65341 3 55
+ 9000000.00 1.07939E-6 10000000.0 5.57184E-7 11000000.0 2.85154E-75341 3 55
+ 12000000.0 1.46506E-7 13000000.0 7.59838E-8 14000000.0 3.97625E-85341 3 55
+ 15000000.0 2.09928E-8 16000000.0 1.11371E-8 17000000.0 5.92766E-95341 3 55
+ 18000000.0 3.15518E-9 19000000.0 1.67192E-9 20000000.0 8.8234E-105341 3 55
+                                                                  5341 3  0
+                                                                  5341 0  0
+ 53132.0000 130.774800          2          2          1          0534112 51
+ 2.200000+4 0.000000+0          0          0          3          1534112 51
+ 0.000000+0 1.000000+0 2.493766-3                                 534112 51
+                                                                  534112  0
+ 53132.0000 130.774800          2          2          2          0534112 52
+ 4.972000+4 0.000000+0          0          0          3          1534112 52
+ 0.000000+0 1.000000+0 1.490313-1                                 534112 52
+                                                                  534112  0
+ 53132.0000 130.774800          2          2          3          0534112 53
+ 1.200000+5 0.000000+0          0          0          3          1534112 53
+ 2.200000+4 1.000000+0 4.424779-2                                 534112 53
+                                                                  534112  0
+ 53132.0000 130.774800          2          2          4          0534112 54
+ 1.615200+5 0.000000+0          0          0          3          1534112 54
+ 4.972000+4 1.000000+0 5.847953-1                                 534112 54
+                                                                  534112  0
+ 53132.0000 130.774800          2          2          5          0534112 55
+ 2.778600+5 0.000000+0          0          0          6          2534112 55
+ 1.615200+5 3.218097-2 6.097561-1 4.972000+4 9.678191-1 9.090909-1534112 55
+                                                                  534112  0
+                                                                  5341 0  0
+                                                                     0 0  0
+                                                                    -1 0  0

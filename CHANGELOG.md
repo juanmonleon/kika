@@ -29,6 +29,8 @@
   written so. The ACE and HDF5 tables took that energy away from it instead.
 - The energy of light charged particles from discrete levels now uses the particle mass the
   evaluation states. It moves by a few parts in ten thousand at most.
+- Inelastic photons of 13 isomeric targets of ENDF/B-VIII.1 (such as Hg-197m1 and Re-186m1) are no
+  longer missing: in Hg-197m1, 13 of 24 levels had none.
 - Primary capture photons of MF12 (LP=2) are now written without the recoil energy of the residual
   nucleus, 6.9 keV in H-2 and about 1 keV in Cl-35.
 

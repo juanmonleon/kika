@@ -96,8 +96,11 @@ PENDING = {
     ("Product", "headerFields.li"): "see ltt",
     ("Product", "headerFields.lct"): "see ltt",
     ("Reaction", "headerFields.mf14"):
-        "Cd-115m1's cut keeps MF12 for MT52 and MT55 and drops their MF14: the "
+        "Cd-115m1's and I-132m1's cuts keep MF12 and drop its MF14: the "
         "derived isotropic MF14 (LI=1) is the one the whole tape states",
+    ("ReactionSuite", "headerFields.cascadesVerbatim"):
+        "the MT a cascade of another level is written under is the tape's alone",
+    ("Reaction", "headerFields.cascadeMt"): "see cascadesVerbatim",
     ("ReactionSuite", "headerFields.awi"):
         "alpha on He-4, d on H-2: projectile and target share one id, and one "
         "PoPs entry carries one mass (AWR's, not AWI's)",
@@ -119,7 +122,11 @@ ONLY_ON = {
     ("Product", "headerFields.ltt"): {"micro_cf252_pfns"},
     ("Product", "headerFields.li"): {"micro_cf252_pfns"},
     ("Product", "headerFields.lct"): {"micro_cf252_pfns"},
-    ("Reaction", "headerFields.mf14"): {"micro_cd115m1_isomer_cascade"},
+    ("Reaction", "headerFields.mf14"): {"micro_cd115m1_isomer_cascade",
+                                        "micro_i132m1_isomer_cascades"},
+    ("ReactionSuite", "headerFields.cascadesVerbatim"): {"micro_cd115m1_isomer_cascade",
+                                                         "micro_i132m1_isomer_cascades"},
+    ("Reaction", "headerFields.cascadeMt"): {"micro_i132m1_isomer_cascades"},
     # U-238 cut to MT2 keeps the fissile LFI=1 with no fission reaction left.
     ("ReactionSuite", "headerFields.lfi"): {"micro_cm243_photons", "micro_am241_activation",
                                             "micro_am242m1_isomer_levels",

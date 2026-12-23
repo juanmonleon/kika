@@ -14,7 +14,7 @@ from kika.nuclear_data.model.provenance import EndfProvenance
 
 from .derive import provenanceNodes
 from .fission_energy import MF1MT460_KEY
-from .photons import PHOTONS_VERBATIM_KEY
+from .photons import CASCADES_VERBATIM_KEY, PHOTONS_VERBATIM_KEY
 from .productions import (ACTIVATION_MF8_KEY, ACTIVATION_MF8_OPAQUE_KEY,
                           ACTIVATION_VERBATIM_KEY, _readMf8)
 from .resonances import MF2_TAPE_KEY
@@ -81,6 +81,9 @@ def tapeOnlyData(suite, written: str = "the GNDS file", tapeData=None) -> List[s
     for photons in found["photons"]:
         sentences.append(f"photons: the sections kika could not model "
                          f"(MF{', MF'.join(photons)})")
+    for cascades in found["cascades"]:
+        sentences.append(f"photons: the MT each cascade of another level is written under "
+                         f"(MF{', MF'.join(cascades)})")
     if found["mf7"]:
         sentences.append(f"MF7: the B array's digits, LLN, each TAB1 and TAB2's interpolation "
                          f"regions and each temperature's LI "
@@ -105,6 +108,7 @@ KEYS = {
     "mf8decay": (ACTIVATION_MF8_KEY,),
     "activation": (ACTIVATION_VERBATIM_KEY,),
     "photons": (PHOTONS_VERBATIM_KEY,),
+    "cascades": (CASCADES_VERBATIM_KEY,),
     "mf7": ("mf7",),
     "mf7mt451": ("mf7mt451",),
     "mf2": (MF2_TAPE_KEY,),
@@ -163,7 +167,7 @@ def tapeOnlyNodes(suite, nodes=None) -> Iterator[Tuple[str, str, object]]:
         decay = _mf8DecayData(fields.get(ACTIVATION_MF8_KEY) or {})
         if decay:
             yield path, "mf8decay", decay
-        for kind in ("activation", "photons"):
+        for kind in ("activation", "photons", "cascades"):
             if fields.get(KEYS[kind][0]):
                 yield path, kind, fields[KEYS[kind][0]]
         if "mf7mt451" in fields:

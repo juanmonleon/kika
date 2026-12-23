@@ -82,6 +82,51 @@ def test_mt51_of_an_isomer_has_no_photon():
     assert suite.PoPs.get("Cd115") is None or suite.PoPs.get("Cd115").decayData is None
 
 
+I132M = TAPE.with_name("micro_i132m1_isomer_cascades.endf")
+
+
+def test_a_cascade_belongs_to_the_level_of_its_energy():
+    # ENDF/B-VIII.1 I-132m1, whose target is level 3 (120 keV): MF3 MT51-53 leave the ground
+    # state and levels 1 and 2 (22 and 49.72 keV), MF12 MT51-53 state levels 1 to 3.
+    from kika.nuclear_data.model import cascadeLines
+
+    suite, report = decodeReactionSuite(read_endf(str(I132M)))
+    levels = {f"I132_e{i}": suite.PoPs[f"I132_e{i}"].energy.value for i in (1, 2, 4, 5)}
+    assert levels == {"I132_e1": 22000.0, "I132_e2": 49720.0, "I132_e4": 161520.0, "I132_e5": 277860.0}
+    lines = {pid: [(line.energy, line.photons) for line in cascadeLines(suite.PoPs, pid)]
+             for pid in ("I132_e1", "I132_e2", "I132_e3", "I132_e4")}
+    assert lines == {"I132_e1": [(22000.0, 2.493766e-3)], "I132_e2": [(49720.0, 0.1490313)],
+                     "I132_e3": [(98000.0, 4.424779e-2), (22000.0, 2.493766e-3)],
+                     "I132_e4": [(111800.0, 0.5847953), (49720.0, 0.1490313)]}
+    withPhotons = [r.ENDF_MT for r in suite.reactions
+                   if any(q.pid == "photon" for p in r.outputChannel.products if p.outputChannel
+                          for q in p.outputChannel.products)]
+    assert withPhotons == [52, 53, 54, 55]
+
+
+def test_a_cascade_no_section_states_is_kept_aside():
+    from kika.endf.model_adapter.photons import CASCADES_VERBATIM_KEY, PHOTONS_VERBATIM_KEY
+
+    endf = read_endf(str(I132M))
+    endf.mf[12].mt[54].es_ns = 163000.0
+    suite, report = decodeReactionSuite(endf)
+    fields = suite.provenance.headerFields
+    assert list(fields[PHOTONS_VERBATIM_KEY]) == ["12/54"]
+    assert list(fields[CASCADES_VERBATIM_KEY]) == ["12/51", "12/52", "12/53"]
+
+
+def test_the_isomer_cascades_come_back_under_their_mt(tmp_path):
+    suite, _ = decodeReactionSuite(read_endf(str(I132M)))
+    direct, gnds, back = tmp_path / "direct.endf", tmp_path / "i.gnds.xml", tmp_path / "back.endf"
+    writeEndfTape(suite, direct)
+    kika.write(suite, gnds, format="gnds")
+    kika.write(kika.read(str(gnds)), back, format="endf")
+    for mt in range(51, 56):
+        for index in (1, 2):
+            assert _record(direct, 12, mt, index) == _record(I132M, 12, mt, index)
+            assert _record(back, 12, mt, index) == _record(I132M, 12, mt, index)
+
+
 def test_the_isomer_cascades_come_back_as_read(tmp_path):
     suite, _ = decodeReactionSuite(read_endf(str(CD115M)))
     direct = tmp_path / "direct.endf"

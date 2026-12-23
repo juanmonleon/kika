@@ -98,7 +98,7 @@ from kika.nuclear_data.model import (
     toEndfTab2,
 )
 
-__all__ = ["attachPhotons", "encodePhotonSections", "PHOTONS_VERBATIM_KEY",
+__all__ = ["attachPhotons", "encodePhotonSections", "PHOTONS_VERBATIM_KEY", "CASCADES_VERBATIM_KEY",
            "PHOTON_FILES"]
 
 #: The photon production files, in tape order.
@@ -107,6 +107,10 @@ PHOTON_FILES = (12, 13, 14, 15)
 #: Where the sections the model does not carry yet are kept, on the suite's
 #: provenance: ``{"MF/MT": [lines]}``.
 PHOTONS_VERBATIM_KEY = "photonsVerbatim"
+
+#: The same for the MF12 LO=2 sections whose cascade is in the model, on another
+#: level than the one their MT leaves.
+CASCADES_VERBATIM_KEY = "cascadesVerbatim"
 
 #: How close two ``(EG, ES)`` must be to name the same photon in MF12 and MF14,
 #: in eV. FUDGE's tolerance (``ENDF_ITYPE_0_Misc.py`` MF14 matching).
@@ -329,8 +333,14 @@ def attachPhotons(suite, endf, report: Optional[ConversionReport] = None):
     files = {mf: getattr(endf.mf.get(mf), "mt", {}) for mf in PHOTON_FILES
              if hasattr(endf, "mf") and mf in endf.mf}
     mts = sorted({mt for sections in files.values() for mt in sections})
+    homes = _cascadeHomes(suite, files.get(12, {}))
     for mt in mts:
         sections = {mf: files[mf][mt] for mf in files if mt in files[mf]}
+        if mt in homes:
+            why = _attachDisplacedCascade(suite, sections, files.get(12, {}), mt, homes, report)
+            if why is not None:
+                _keepVerbatim(suite, sections, mt, why, report)
+            continue
         if 12 in sections and sections[12].lo == 2:
             why = _attachCascade(suite, sections, files.get(12, {}), mt, report)
             if why is not None:
@@ -376,6 +386,12 @@ def _whyNotModelled(sections) -> Optional[str]:
     return None
 
 
+def _keepText(provenance, key, sections, mt) -> None:
+    kept = provenance.headerFields.setdefault(key, {})
+    for mf, section in sorted(sections.items()):
+        kept[f"{mf}/{mt}"] = str(section).split("\n")
+
+
 def _keepVerbatim(suite, sections, mt, why, report) -> None:
     provenance = getattr(suite, "provenance", None)
     files = "/".join(str(mf) for mf in sorted(sections))
@@ -383,9 +399,7 @@ def _keepVerbatim(suite, sections, mt, why, report) -> None:
         report.lost(f"MT{mt}: MF{files} could not be modelled ({why}) and the "
                     f"suite has no provenance to keep it in, so it is lost")
         return
-    kept = provenance.headerFields.setdefault(PHOTONS_VERBATIM_KEY, {})
-    for mf, section in sorted(sections.items()):
-        kept[f"{mf}/{mt}"] = str(section).split("\n")
+    _keepText(provenance, PHOTONS_VERBATIM_KEY, sections, mt)
     report.unsupportedNode(
         f"MT{mt}: the photons of MF{files} are not in this reactionSuite because "
         f"{why}. The sections are kept verbatim in the suite's provenance and an "
@@ -845,9 +859,13 @@ def encodePhotonSections(suite, mat: Optional[int] = None,
 
     report = report if report is not None else ConversionReport()
     sections = []
+    suiteFields = getattr(getattr(suite, "provenance", None), "headerFields", None) or {}
+    displaced = suiteFields.get(CASCADES_VERBATIM_KEY) or {}
     for node in list(suite.reactions) + list(suite.orphanProducts):
         header = getattr(getattr(node, "provenance", None), "headerFields", None) or {}
         mf = 13 if "mf13" in header else 12 if "mf12" in header else None
+        if displaced and (f"12/{node.ENDF_MT}" in displaced or "cascadeMt" in header):
+            continue
         if mf is None:
             if "mf6" not in header and _hasPhotons(node.outputChannel):
                 report.lost(
@@ -869,8 +887,7 @@ def encodePhotonSections(suite, mat: Optional[int] = None,
             sections.append((15, mt, _encodeMF15(node, header["mf15"], mt, mat, host)))
 
     parsers = {12: parse_mf12_mt, 13: parse_mf13_mt, 14: parse_mf14_mt, 15: parse_mf15_mt}
-    kept = (getattr(getattr(suite, "provenance", None), "headerFields", None) or {}
-            ).get(PHOTONS_VERBATIM_KEY) or {}
+    kept = {**(suiteFields.get(PHOTONS_VERBATIM_KEY) or {}), **displaced}
     for key, lines in kept.items():
         mf, mt = (int(v) for v in key.split("/"))
         body = [line for line in lines if line[72:75].strip() not in ("", "0")]
@@ -899,6 +916,9 @@ _LEVEL_ROUNDING = 1e-6
 #: cascade was dropped. The level must still be the only one in the window:
 #: U-234's levels 56 eV apart at 1.024 MeV (5.5e-5) leave it ambiguous.
 _LEVEL_TOLERANCE_LOOSE = 1e-4
+#: How far MF12's level may be from MF3's and still be that level: this or
+#: ``_LEVEL_TOLERANCE_LOOSE``. JEFF-4.0 truncates MF12's to whole eV (Th-233, 0.97 eV).
+_SAME_LEVEL_EV = 1.0
 
 
 def _cascadeDigest(levelEnergy: float, transitions) -> str:
@@ -912,17 +932,15 @@ def _cascadeDigest(levelEnergy: float, transitions) -> str:
     return digest.hexdigest()
 
 
-def _levelEnergies(suite, sections12, series) -> Dict[int, float]:
-    """``{level index: energy}`` for every level of *series* the evaluation names.
+def _sameLevel(a: float, b: float) -> bool:
+    return abs(a - b) <= max(_LEVEL_TOLERANCE_LOOSE * abs(b), _SAME_LEVEL_EV)
 
-    From MF12 LO=2's ``ES_NS`` where a section states it, and otherwise from
-    MF3's ``QM - QI`` -- the excitation energy the residual decay carries. The
-    ground state is 0.
-    """
+
+def _statedLevels(suite, start) -> Dict[int, float]:
+    """``{level index: energy}`` as MF3 (``QM - QI``) and the target state them, for one series."""
     from kika.nuclear_data.model.endf_conversion import isomerLevel
     from .residuals import levelSeries
 
-    start = series[0]
     energies = {0: 0.0}
     targetLevel = isomerLevel(suite) if start == 50 else 0
     if targetLevel:
@@ -937,11 +955,88 @@ def _levelEnergies(suite, sections12, series) -> Dict[int, float]:
         qm = getattr(provenance, "qm", None)
         if qi is not None and qm is not None and found[2]:
             energies[found[2]] = float(qm) - float(qi)
+    return energies
+
+
+def _levelEnergies(suite, sections12, series) -> Dict[int, float]:
+    """``{level index: energy}`` for every level of *series* the evaluation names.
+
+    From MF12 LO=2's ``ES_NS`` where a section states it, and otherwise from
+    MF3's ``QM - QI`` -- the excitation energy the residual decay carries. The
+    ground state is 0.
+    """
+    from kika.nuclear_data.model.endf_conversion import isomerLevel
+    from .residuals import levelSeries
+
+    start = series[0]
+    energies = _statedLevels(suite, start)
+    homes = _cascadeHomes(suite, sections12)
     for mt, section in sections12.items():
         found = levelSeries(int(mt), isomerLevel(suite))
-        if found is not None and found[0] == start and section.lo == 2 and found[2]:
-            energies[found[2]] = float(section.es_ns)
+        if found is None or found[0] != start or section.lo != 2:
+            continue
+        level = homes.get(mt, found[2])
+        if level and not (mt in homes and level == isomerLevel(suite)):
+            energies[level] = float(section.es_ns)
     return energies
+
+
+def _cascadeHomes(suite, sections12) -> Dict[int, Optional[int]]:
+    """``{MT: level index}`` of the MF12 LO=2 sections that describe another level than their MT's.
+
+    For an isomeric target MF3 counts the levels from the ground state and MF12, in the 13
+    of ENDF/B-VIII.1, from the first excited one: read by MT, a cascade carries up to
+    228 keV more than its level has. ``ES_NS`` names the level; ``None`` where no level has it.
+    """
+    from kika.nuclear_data.model.endf_conversion import isomerLevel
+    from .residuals import levelSeries
+
+    targetLevel = isomerLevel(suite)
+    bySeries: Dict[int, Dict[int, Tuple[int, float]]] = {}
+    for mt, section in sections12.items():
+        found = levelSeries(int(mt), targetLevel) if section.lo == 2 else None
+        if found is not None:
+            bySeries.setdefault(found[0], {})[mt] = (found[2], float(section.es_ns))
+    homes: Dict[int, Optional[int]] = {}
+    for start, arrays in bySeries.items():
+        stated = _statedLevels(suite, start)
+        moved = {mt: es for mt, (level, es) in arrays.items()
+                 if level in stated and not _sameLevel(es, stated[level])}
+        settled = {level for mt, (level, _) in arrays.items() if mt not in moved}
+        for mt, es in moved.items():
+            free = [level for level, energy in stated.items()
+                    if level and level not in settled and _sameLevel(es, energy)]
+            homes[mt] = free[0] if len(free) == 1 else None
+    return homes
+
+
+def _attachDisplacedCascade(suite, sections, sections12, mt, homes, report) -> Optional[str]:
+    """A cascade under another level's MT → the level its energy names. ``None`` on success."""
+    from kika.nuclear_data.model.endf_conversion import isomerLevel
+    from .residuals import levelSeries
+
+    start, _, own = levelSeries(int(mt), isomerLevel(suite))
+    stated = _statedLevels(suite, start)
+    energy, home = float(sections[12].es_ns), homes[mt]
+    if own and own not in homes.values():
+        return (f"MF12 states the cascade of a level at {energy:.7g} eV, MF3 leaves one at "
+                f"{stated[own]:.7g} eV, and no MF12 section states that one's")
+    if home is not None:
+        targetLevel = isomerLevel(suite) if start == 50 else 0
+        if home == targetLevel:
+            _targetDecay(suite, sections[12], sections12, (start, 0, 0), report)
+        else:
+            leaving = start + home if home > targetLevel else start + home + 1
+            why = _attachCascade(suite, sections, sections12, leaving, report, statedAt=mt)
+            if why is not None:
+                return why
+    _keepText(suite.provenance, CASCADES_VERBATIM_KEY, sections, mt)
+    where = f"the cascade is that level's ({home})" if home is not None else "no reaction leaves that level"
+    report.approximated(
+        f"MT{mt}: MF12 states the cascade of a level at {energy:.7g} eV and MF3 leaves one at "
+        f"{stated[own]:.7g} eV; {where}, and the section is written back as read",
+        unaffectedScopes=("cross-sections",))
+    return None
 
 
 def _levelOf(energies: Dict[int, float], es: float) -> Optional[int]:
@@ -1010,12 +1105,8 @@ def _levelDecay(suite, section, energies, residualZA):
 
 
 def _targetDecay(suite, section, sections12, series, report) -> None:
-    """An isomeric target's MF12 MT51 LO=2 as the decay of the target's own level.
-
-    The tape puts that section on the target's level (ES_NS = ELIS), while MF3's
-    QI = ELIS says MT51 leaves the ground state. kika keeps MT51 without photons
-    (a line on it would count the isomer's energy twice; NJOY emits it) and lets
-    the levels that decay through the isomer cascade on to the ground state.
+    """The MF12 LO=2 section of an isomeric target's own level (ES_NS = ELIS) as that level's
+    decay, for the levels that cascade through it. No reaction leaves the target there.
     """
     from kika.nuclear_data.model import DecayData
     from kika.nuclear_data.model.pops import zaFromPid
@@ -1024,22 +1115,21 @@ def _targetDecay(suite, section, sections12, series, report) -> None:
     elis = _quantityEv(getattr(target, "energy", None))
     if target is None or not elis or getattr(target, "decayData", None) is not None:
         return
-    if abs(float(section.es_ns) - elis) > _LEVEL_TOLERANCE * elis:
-        return
     found, why = _levelDecay(suite, section, _levelEnergies(suite, sections12, series),
                              zaFromPid(target.id))
     if found is None:
-        report.warn(f"MT51: MF12 states the isomeric target's own decay, but its {why}")
+        report.warn(f"MF12 states the isomeric target's own decay, but its {why}")
         return
     target.decayData = DecayData(decayModes=found[0])
 
 
-def _attachCascade(suite, sections, sections12, mt, report) -> Optional[str]:
+def _attachCascade(suite, sections, sections12, mt, report, statedAt=None) -> Optional[str]:
     """MF12 LO=2 (+MF14 LI=1) → the level's ``decayData`` in PoPs. ``None`` on success.
 
     The level the reaction leaves is the residual product of its two-body
     channel (``residuals.residualOf``, built here when MF3 alone would not have
-    built it); its PoPs entry gets the level energy and one electromagnetic
+    built it; *statedAt* is the MT of the sections when it is another); its PoPs
+    entry gets the level energy and one electromagnetic
     ``decayMode`` per transition, and the residual's decay channel gets the
     ``branching1d``/``branching3d`` photon that points at it -- as FUDGE writes
     it and as NNDC's GNDS reads.
@@ -1060,9 +1150,6 @@ def _attachCascade(suite, sections, sections12, mt, report) -> Optional[str]:
     series = levelSeries(int(mt), isomerLevel(suite))
     if series is None:
         return "LO=2 on an MT that is not a discrete level, which has no level to decay"
-    if series[2] == 0:
-        _targetDecay(suite, section, sections12, series, report)
-        return "its MT leaves the ground state (an isomeric target's), which has nothing to decay"
     reaction = suite.findReactionByENDF_MT(mt)
     if reaction is None or not any(reaction is r for r in suite.reactions):
         return "there is no MF3 reaction for this level"
@@ -1131,6 +1218,9 @@ def _attachCascade(suite, sections, sections12, mt, report) -> Optional[str]:
     photon.distribution[EVAL_LABEL] = Branching3d(label=EVAL_LABEL, productFrame=Frame.lab)
     channel.products.products.append(photon)
 
+    if statedAt is not None:
+        provenance.headerFields["cascadeMt"] = int(statedAt)
+        return None
     provenance.headerFields["mf12"] = {
         **_head(section), "lo": 2, "lg": lg, "ns": section._ns, "n2": section._n2,
         "listC2": section.list_c2, "lp": section.lp, "listL2": section.list_l2,
