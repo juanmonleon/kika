@@ -34,7 +34,8 @@
   leaves, where it was the energy balance `E + Q` minus neutrons and photons. An evaluation whose
   products do not add up no longer puts the difference in MT301: it is in MT901 alone, and reported by
   reaction. MT301 can be much too low where the evaluation gives a charged particle a placeholder spectrum
-  (Ar-37 and Na-22 at thermal energies, by a factor above 10); the report says so.
+  (Ar-37 and Na-22 at thermal energies, by a factor above 10); the report says so. It also says how much
+  of MT301 comes from reactions given by their cross section alone, where MT301 can be too high.
 - Heating: the photons that an evaluation states on a sum (MT3, MT4) no longer lower the heat of
   reactions whose products are all stated. The PENDF left out those on a sum without a cross section of its
   own: the MT301 of ENDF/B-VIII.1 Nb-93 falls by up to a factor of 30 between 1 and 10 MeV.

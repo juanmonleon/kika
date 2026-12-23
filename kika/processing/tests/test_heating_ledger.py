@@ -236,6 +236,44 @@ def test_mt901_is_what_the_neutrons_leave_whatever_photons_are_given(cover):
     assert any("more energy than the reactions have" in note for note in result.notes) == (cover == 4.)
 
 
+@pytest.mark.parametrize("lit", (True, False))
+def test_a_level_without_photons_among_others_that_have_them_is_named_with_its_weight(lit):
+    A, E, levels = 56., np.array([2e6, 5e6]), {51: 5e5, 52: 1e6}
+    constant = lambda value: m.Multiplicity(form=m.Constant1d(constant=value, domainMin_=0., domainMax_=2e7))
+
+    def reaction(mt):
+        slowed = m.LevelEnergy(threshold=levels[mt] * (A + 1) / A, massRatio=(A / (A + 1)) ** 2)
+        neutron = NS(pid="n", multiplicity=constant(1.), distribution=NS(forms={"MonteCarlo": m.Uncorrelated(
+            angular=m.Isotropic2d(), energy=slowed, productFrame=m.Frame.centerOfMass)}))
+        line = m.Uncorrelated(energy=m.DiscretePhotonEnergy(primaryFlag=0, energy=levels[mt], atomicWeightRatio=A),
+                              productFrame=m.Frame.lab)
+        photon = NS(pid="photon", multiplicity=constant(1.), distribution=NS(forms={"MonteCarlo": line}))
+        return NS(ENDF_MT=mt, outputChannel=NS(Q=NS(value=-levels[mt]),
+                                               products=[neutron, photon] if lit and mt == 51 else [neutron]))
+
+    result = H.heatingOf(NS(reactions=[reaction(51), reaction(52)]), E, {51: np.ones(2), 52: np.ones(2)}, awr=A, Z=26,
+                         qm={51: 0., 52: 0.}, zaTarget=26056)
+    notes = [note for note in result.notes if "while other levels have theirs" in note]
+    assert len(notes) == lit
+    if lit:
+        assert notes[0].startswith("MT52:") and f"{1e6 / result.kermaLocal[0]:.2g} of it at 2e+06 eV" in notes[0]
+
+
+@pytest.mark.parametrize("target, photons, said", ((46102, False, True), (46102, True, False), (2003, False, False)))
+def test_a_charged_particle_given_by_its_cross_section_alone_bounds_the_heat(target, photons, said):
+    Z, A = divmod(target, 1000)
+    E, Q = np.array([1e6, 1e7]), 1e6
+    constant = lambda value: m.Multiplicity(form=m.Constant1d(constant=value, domainMin_=0., domainMax_=2e7))
+    line = m.Uncorrelated(energy=m.DiscretePhotonEnergy(primaryFlag=0, energy=3e5, atomicWeightRatio=float(A)),
+                          productFrame=m.Frame.lab)
+    photon = NS(pid="photon", multiplicity=constant(1.), distribution=NS(forms={"MonteCarlo": line}))
+    rx = NS(ENDF_MT=103, outputChannel=NS(Q=NS(value=Q), products=[photon] if photons else []))
+    result = H.heatingOf(NS(reactions=[rx]), E, {103: np.ones(2)}, awr=float(A), Z=Z, qm={103: Q}, zaTarget=target)
+    np.testing.assert_allclose(result.kerma, E + Q - 3e5 * photons, rtol=1e-9)
+    notes = [note for note in result.notes if "cannot be too high by more than that" in note]
+    assert len(notes) == said and all("MT103" in note and "1 of MT301" in note for note in notes)
+
+
 @pytest.mark.parametrize("photons", (False, True))
 def test_a_level_that_breaks_up_leaves_its_energy_in_the_fragments(photons):
     """LR=28 with no photons, and with those that MF13 states on an MT28 without a cross section."""

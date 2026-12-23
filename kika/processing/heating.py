@@ -4205,6 +4205,34 @@ def _closureNotes(gross, local, moved, short, charged, left, heats, lumps, sigma
     return out
 
 
+def _balanceNotes(ways, heats, sigma, photonEnergy, defect, excitable, kerma, grid) -> List[str]:
+    """The heat of the reactions with charged particles of which the evaluation gives neither these nor any photon."""
+    parts = {mt: np.where((sigma[mt] > 0) & (photonEnergy[mt] == 0) & (defect[mt] == 0), sigma[mt] * heats[mt], 0.0)
+             for mt, way in ways.items() if way == "balance" and _emitsCharged(mt) and excitable.get(mt, True)}
+    parts = {mt: part for mt, part in parts.items() if np.any(part > 0)}
+    share = np.divide(sum(parts.values(), np.zeros(len(grid))), kerma, out=np.zeros(len(grid)), where=kerma > 0)
+    if not np.any(share > 1e-3):
+        return []
+    at = int(np.argmax(share))
+    return [f"{_named(parts)}: the evaluation gives neither the energy of the charged particle nor photons, so all the "
+            "energy available is heat in MT301, which is at most that: what the residual nucleus keeps and emits as "
+            f"photons is not known. These reactions are {share[at]:.2g} of MT301 at {grid[at]:g} eV, mostly "
+            f"MT{max(parts, key=lambda mt: parts[mt][at])}, and MT301 cannot be too high by more than that because of them"]
+
+
+def _darkLevelNotes(photonless, sigma, photonEnergy, defect, local, grid) -> List[str]:
+    """The inelastic levels without photons in an evaluation that states those of other levels."""
+    dark = [mt for mt in photonless if 51 <= mt <= 90]
+    if not dark or not any(51 <= mt <= 90 and np.any(energy > 0) for mt, energy in photonEnergy.items()):
+        return []
+    parts = {mt: np.where(sigma[mt] > 0, sigma[mt] * defect[mt], 0.0) for mt in dark}
+    share = np.divide(sum(parts.values()), local, out=np.zeros(len(grid)), where=local > 0)
+    at = int(np.argmax(share))
+    return [f"{_named(dark)}: levels without photons, while other levels have theirs (an isomer, a level that decays by "
+            f"electrons, or an omission; the evaluation does not say which). MT901 counts their energy as released at "
+            f"once: {share[at]:.2g} of it at {grid[at]:g} eV, mostly MT{max(parts, key=lambda mt: parts[mt][at])}"]
+
+
 def _emitsCharged(mt) -> bool:
     from .heating_ledger import _emittedBy
 
@@ -4605,6 +4633,10 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         notes += _captureNote(missing, captured[1], np.asarray(sigma[102]),
                               kerma + (0.0 if fissionKerma is None else fissionKerma), grid, 3 in lumps)
     notes += _breakupNotes(breakupQs) + _negativeHeat(heats, sigma, grid)
+    notes += _darkLevelNotes(photonless, {mt: np.asarray(sigma[mt], dtype=float) for mt in photonless}, photonEnergy,
+                             defect, whole, grid)
+    notes += _balanceNotes(ways, heats, {mt: np.asarray(sigma[mt], dtype=float) for mt in ways}, photonEnergy, defect,
+                           excitable, kerma + (0.0 if fissionKerma is None else fissionKerma), grid)
     if withoutHeat is None:
         notes += _closureNotes(gross, whole, kerma + (0.0 if fissionKerma is None else fissionKerma), short,
                                charged, left, heats, lumps, crossOf, defect, photonEnergy, grid)

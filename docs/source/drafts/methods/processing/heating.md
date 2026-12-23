@@ -666,7 +666,9 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
   reaction.
 - **An isomer keeps its energy.** When a reaction leaves the residual in an isomeric state, its
   excitation is in MT 901 as if it were released at once. The 661 keV of Ba-137m, which lives for
-  minutes, are 11 % of MT 901 in the Ba-137 of JENDL-5 at 1 MeV.
+  minutes, are 11 % of MT 901 in the Ba-137 of JENDL-5 at 1 MeV. The evaluation does not give the
+  half-life. The report names the levels without photons when other levels have them, with their
+  part of MT 901; besides isomers there are levels that decay by electrons, and omissions.
 - **The damage of a level that breaks up** is that of the whole recoil before it breaks up, although
   its heat counts the fragments.
 - **Mean over orders:** {eq}`eq-heating-momentum` does not know the order of emission nor the
@@ -688,6 +690,13 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
   add up to $Q$. The sum of the products is then far too low: in Ar-37 of ENDF/B-VIII.1 and Na-22 of
   JEFF-4.0 they carry 7 % of $E+Q$ at thermal energies, where JENDL-5 gives the charged particles all of
   it (Ar-37) and 71 % (Na-22). MT 901 is complete, and the report says how much MT 301 may lack.
+- **MT 301 is an upper bound for a reaction given by its cross-section alone.** When the evaluation
+  gives an (n,p) or an (n,α) no particle distribution, no levels and no photons, nothing says how
+  much of $E+Q$ the residual keeps and emits later. All of it is in MT 301. It is exact when the
+  residual is left in its ground state. For the (n,p) of Pd-102 at 12 MeV, which JENDL-5 gives this
+  way, the products of JEFF-4.0 carry 56 % of $E+Q$. The report names the reactions and the largest
+  part of MT 301 that comes from them. That part is the most that MT 301 can be too high because of
+  them; it is no estimate of the error.
 - **The single recoil without photons** is an upper bound, both for the heat and for the damage
   of a capture.
 - **The displacement cross-sections are not covered by the tolerance** {eq}`eq-heating-tolerance`:
@@ -743,11 +752,16 @@ The checks of the physics, all in `kika/processing/tests/`:
   (`test_heating.py::test_a_capture_without_photons_leaves_a_recoil_and_the_rest_is_in_mt901_alone`,
   `::test_a_capture_with_its_photons_on_mt3_recoils_from_their_spectrum`). The numbers of the
   worked example are those of `::test_a_thermal_capture_of_iron_without_photons`.
+- A reaction given by its cross-section alone is reported as an upper bound, except when its residual
+  is too light to be left excited
+  (`test_heating_ledger.py::test_a_charged_particle_given_by_its_cross_section_alone_bounds_the_heat`).
 - The photons of a sum come only out of what was closed by difference
   (`test_heating_ledger.py::test_a_sums_photons_are_taken_only_from_what_closes_by_balance`), and
   the energy they do not cover is counted once
   (`test_heating.py::test_what_the_photons_of_a_sum_do_not_cover_is_uncovered_once`,
   `::test_a_level_keeps_in_mt901_what_the_photons_of_mt3_do_not_carry`).
+- The levels without photons among others that have them are named with their part of MT 901
+  (`test_heating_ledger.py::test_a_level_without_photons_among_others_that_have_them_is_named_with_its_weight`).
 - MT 901 is $E+Q$ minus the neutrons whatever photons the evaluation gives
   (`test_heating_ledger.py::test_mt901_is_what_the_neutrons_leave_whatever_photons_are_given`), also when the
   neutrons have too much
@@ -808,7 +822,8 @@ What should worry the reader, first to last:
    MT 901 or another photon source.
 4. **`negative` with `material`.** The reactions named emit more than they have.
 5. **`balance` as the way of an important reaction.** Its heat carries every error of its neutron
-   and photon data, and its defect of zero proves nothing.
+   and photon data, and its defect of zero proves nothing. If it has no photons either, a note
+   ("cannot be too high by more than that") gives its largest part of MT 301.
 6. **Notes on the mean cosine.** The angular table that is sampled moves the heat of the two-body
    reactions by more than $10^{-3}$ of MT 301, or the evaluation's Legendre series goes negative;
    the heat is that of the distribution without its negative part, the one that is sampled.
