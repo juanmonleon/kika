@@ -26,7 +26,8 @@ import numpy as np
 import pytest
 
 from kika.ace.processing.photoatomic import comptonShells, unionGrid
-from kika.ace.processing.photoatomic.tables import ELECTRON_REST_ENERGY, _X_PER_EV, _incoherentMean, _onGrid
+from kika.ace.processing.photoatomic.tables import ELECTRON_REST_ENERGY, _X_PER_EV, _incoherentMean
+from kika.algebra import LINLIN, sample_on_union
 
 ND = Path(__file__).resolve().parents[5] / "NuclearData"
 
@@ -36,11 +37,11 @@ def test_union_repeats_edges_and_opens_tables_on_steps():
     shell = (np.array([5.0, 10.0]), np.array([4.0, 2.0]))           # opens at 5 on 4 b, no zero point
     grid = unionGrid([total, shell])
     assert grid.tolist() == [1.0, 2.0, 5.0, 5.0, 10.0]
-    on = _onGrid(*shell, grid)
+    on = sample_on_union(*shell, LINLIN, grid)
     assert on.tolist() == [0.0, 0.0, 0.0, 4.0, 2.0]                   # below, then above, the edge
     late = (np.array([3.0, 10.0]), np.array([1.0, 1.0]))
     assert unionGrid([total, late]).tolist() == [1.0, 2.0, 3.0, 3.0, 5.0, 5.0, 10.0]
-    np.testing.assert_allclose(_onGrid(*total, np.array([1.5, 7.5])), [8.5, 7.5])
+    np.testing.assert_allclose(sample_on_union(*total, LINLIN, np.array([1.5, 7.5])), [8.5, 7.5])
 
 
 def _reference_mean(e, sx, sy):

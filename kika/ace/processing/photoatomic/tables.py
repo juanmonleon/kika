@@ -3,9 +3,10 @@
 The photon and relaxation blocks of a :class:`~kika.ace.classes.photoatomic.PhotoatomicAce`
 (Hughes, LA-UR-13-27377; the NXS(6) = 3 layout of eprdata14/25), computed from
 the model: the photo-atomic ``reactionSuite`` (MF23/MF27) and the relaxation PoPs
-(MF28). Every block follows the method LANL's eprdata25 (NJOY3) uses, so the two
-agree number for number, except where eprdata25 carries a defect kika does not
-reproduce (the Compton shells, :mod:`.compton`; the Eu-63 profile value).
+(MF28). The fluorescence block (:func:`_fluorescence`) is adapted from dryad, the code
+of NJOY3 that writes LANL's eprdata25 (see ``NOTICE``). The coherent block and the
+order of the relaxation transitions follow dryad's ``createCoherentFormFactorBlock``
+and ``createSubshellTransitionDataBlock``.
 
 **Energy grid.** The multiset union of every MF23 grid: a value repeated in any
 table (an absorption edge) is repeated in the union, and a table that starts or
@@ -40,6 +41,8 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from kika.algebra import LINLIN, cumulative_integral, sample_on_union, union
+from kika.algebra.arithmetic import domain_steps
 from kika.ace.classes.photoatomic import ComptonProfile, PhotoatomicAce, RelaxationTransitionAce
 
 from .compton import comptonShells
@@ -100,49 +103,12 @@ def unionGrid(tables) -> np.ndarray:
     Returns
     -------
     numpy.ndarray
-        The sorted union grid. A value appears at most twice, and twice only when
-        a table repeats it or a table opens or closes on it at a non-zero value.
+        The sorted union grid. A value is repeated only when a table repeats it or
+        a table opens or closes on it at a non-zero value.
     """
-    counts: Dict[float, int] = {}
-    for x, _ in tables:
-        values, n = np.unique(x, return_counts=True)
-        for v, c in zip(values.tolist(), n.tolist()):
-            counts[v] = max(counts.get(v, 0), min(c, 2))
     lo = min(float(x[0]) for x, _ in tables)
     hi = max(float(x[-1]) for x, _ in tables)
-    for x, y in tables:
-        if x[0] > lo and y[0] != 0.0:
-            counts[float(x[0])] = 2
-        if x[-1] < hi and y[-1] != 0.0:
-            counts[float(x[-1])] = 2
-    grid = np.array(sorted(counts), dtype=float)
-    return np.repeat(grid, [counts[v] for v in grid.tolist()])
-
-
-def _onGrid(x, y, grid) -> np.ndarray:
-    """A lin-lin table on the union grid: 0 outside it, below-then-above at a repeated energy."""
-    out = np.zeros(grid.size)
-    if x.size == 0:
-        return out
-    copy = np.zeros(grid.size, dtype=int)              # which copy of a repeated energy
-    copy[1:] = grid[1:] == grid[:-1]
-    repeated = copy.astype(bool)
-    repeated[:-1] |= grid[:-1] == grid[1:]
-    first = np.searchsorted(x, grid, side="left")
-    count = np.searchsorted(x, grid, side="right") - first
-    inside = (grid >= x[0]) & (grid <= x[-1])
-    node = inside & (count > 0)
-    opens = node & (grid == x[0]) & (count == 1) & repeated          # the table opens here
-    closes = node & (grid == x[-1]) & (count == 1) & repeated & ~opens   # the table closes here
-    plain = node & ~opens & ~closes
-    out[opens] = np.where(copy[opens] == 0, 0.0, y[0])
-    out[closes] = np.where(copy[closes] == 0, y[-1], 0.0)
-    out[plain] = y[first[plain] + np.minimum(copy[plain], count[plain] - 1)]
-    between = inside & (count == 0)
-    k = first[between]
-    x0, x1, y0, y1 = x[k - 1], x[k], y[k - 1], y[k]
-    out[between] = y0 + (y1 - y0) / (x1 - x0) * (grid[between] - x0)
-    return out
+    return union([x for x, _ in tables], [s for x, y in tables for s in domain_steps(x, y, lo, hi)])
 
 
 #: How far log-log (what MCNP and OpenMC read between nodes) may stray from the
@@ -388,7 +354,7 @@ def _edgeRatio(binding: Optional[float], grid, pe) -> float:
 
 
 def _fluorescence(z: int, shells: List[_Subshell], grid, pe):
-    """``(edges, ejection probabilities, yields, energies)`` of the alax model, in eV."""
+    """``(edges, ejection probabilities, yields, energies)`` of the alax model, in eV (dryad; ``NOTICE``)."""
     by = {s.designator: s for s in shells}
     K, L1, L2, L3 = (by[d].binding if d in by else 0.0 for d in (1, 2, 3, 4))
     Lbar = (L1 + L2 + L3) / 3.0
@@ -561,13 +527,14 @@ def photoatomicTable(photoat, relaxation, *, extension: str = ".00p", awr: Optio
 
     def columns(g):
         """What the transport interpolates log-log: the four ESZG columns and every subshell."""
-        on = {mt: _onGrid(*tables[mt], g) for mt in tables if mt in (502, 504, 515, 517) or mt in subshellMts}
+        on = {mt: sample_on_union(*tables[mt], LINLIN, g) for mt in tables
+              if mt in (502, 504, 515, 517) or mt in subshellMts}
         zero = np.zeros(g.size)
         pe = sum((on[mt] for mt in subshellMts), zero)
         return [on[502], on[504], on.get(515, zero) + on.get(517, zero), pe] + [on[mt] for mt in subshellMts]
 
     grid = refinedGrid([tables[mt] for mt in sorted(tables)], columns)
-    on = {mt: _onGrid(*tables[mt], grid) for mt in tables}
+    on = {mt: sample_on_union(*tables[mt], LINLIN, grid) for mt in tables}
     pe = np.zeros(grid.size)
     for mt in subshellMts:
         pe = pe + on[mt]
@@ -588,10 +555,8 @@ def photoatomicTable(photoat, relaxation, *, extension: str = ".00p", awr: Optio
     coherent = reactions[502].doubleDifferentialCrossSection["eval"].formFactor
     cx, cf, _ = coherent.toEndfRegions()
     cx, cf = np.asarray(cx, float), np.asarray(cf, float)
-    g = cf * cf / z / z
-    steps = 0.5 * (cx[1:] * cx[1:] - cx[:-1] * cx[:-1]) * (g[:-1] + g[1:])
     t.coherent_x, t.coherent_form_factor = cx, cf
-    t.coherent_integrated_form_factor = np.concatenate(([0.0], np.cumsum(steps)))
+    t.coherent_integrated_form_factor = cumulative_integral(cx * cx, cf * cf / z / z, LINLIN)
 
     edges, probs, yields, lines = _fluorescence(z, shells, grid, pe)
     t.fluorescence_edge_energies, t.fluorescence_ejection_probabilities = edges, probs

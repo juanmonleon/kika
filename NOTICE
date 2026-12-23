@@ -83,6 +83,32 @@ Additionally, redistribution and use in source and binary forms, with or without
 THIS SOFTWARE IS PROVIDED BY LOS ALAMOS NATIONAL SECURITY, LLC AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL LOS ALAMOS NATIONAL SECURITY, LLC OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
+dryad (NJOY3)
+-------------
+
+Source: https://github.com/njoy/dryad (commit 378b5e7f, 2026-08-01)
+
+The files below are modified software: translations into Python, with changes.
+They are not the version of dryad available from LANL.
+
+- kika/ace/processing/photoatomic/tables.py (_fluorescence, _edgeRatio, _isClose):
+  the fluorescence data block of createFluorescenceDataBlock.hpp, which follows
+  alax in NJOY2016's acepa.f90, adapted: the same ranges of Z, factors and
+  branches.
+- kika/ace/processing/photoatomic/electrons.py (electronBlocks): what the
+  electron blocks of an EPRDATA table hold and their order, adapted from the
+  headers of src/njoy/format/ace/write/electroatomic. kika's union grid,
+  interpolation, cumulatives and means are its own.
+- kika/ace/processing/photoatomic/data/bmm_compton_profiles.npz: the Compton
+  profiles of Biggs, Mendelsohn and Mann (1975), read from the transcription in
+  src/njoy/dryad/external/ComptonProfiles/src/biggs_mendelsohn_mann.hpp by
+  make_bmm_table.py, with one misprinted value of europium corrected.
+
+dryad is distributed by Los Alamos National Security, LLC under the licence
+reproduced above for NJOY2016 (the same copyright notice, conditions and
+disclaimer).
+
+
 FUDGE
 -----
 

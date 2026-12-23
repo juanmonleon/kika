@@ -34,6 +34,8 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
+from kika.processing.tabulation import TabulationOptions, normalisedTable
+
 __all__ = ["ComptonShell", "bmmProfiles", "comptonShells"]
 
 _DATA = Path(__file__).with_name("data") / "bmm_compton_profiles.npz"
@@ -111,19 +113,6 @@ def _parse(label: str) -> Tuple[int, str, Optional[int]]:
     return int(m.group(1)), m.group(2), int(m.group(3)) if m.group(3) else None
 
 
-def _normalised(pz: np.ndarray, j: np.ndarray):
-    """``pdf = J / ∫J`` and its cumulative trapezoid, the last value set to 1."""
-    pieces = 0.5 * np.diff(pz) * (j[:-1] + j[1:])
-    area = 0.0
-    for p in pieces:                     # summed left to right, as the reference does
-        area += p
-    pdf = j / area
-    steps = 0.5 * np.diff(pz) * (pdf[:-1] + pdf[1:])
-    cdf = np.concatenate(([0.0], np.cumsum(steps)))
-    cdf[-1] = 1.0
-    return pdf, cdf
-
-
 def comptonShells(z: int, subshells) -> Tuple[List[ComptonShell], List[str]]:
     """``(shells, notes)``: BMM's shells of ``z`` matched to the evaluation's ``subshells``.
 
@@ -176,7 +165,8 @@ def comptonShells(z: int, subshells) -> Tuple[List[ComptonShell], List[str]]:
                 notes.append(f"subshell {name} has no BMM profile; it joins {label}")
         electrons = sum(e for _, e, _ in members)
         binding = sum(e * b for _, e, b in members) / electrons
-        pdf, cdf = _normalised(np.asarray(pz, dtype=float), np.asarray(profile, dtype=float))
+        _, pdf, cdf, _ = normalisedTable(pz, profile, options=TabulationOptions(negative="raise"),
+                                         what=f"Z = {z} Compton profile {label}")
         shells.append(ComptonShell(label, float(electrons), float(binding), np.asarray(pz, dtype=float),
                                    pdf, cdf, tuple(name for name, _, _ in members)))
     for name, _, _ in subshells:
