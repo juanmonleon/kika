@@ -361,14 +361,13 @@ def test_the_table_ends_at_the_upper_energy_of_the_law(monkeypatch):
         assert not np.isin(T.EGRID, energies[:-1][energies[:-1] > before + 1e-9].round(12)).any()
 
 
-def test_a_secondary_atom_counts_every_one_of_its_atoms():
+def _law(temperatures, S):
     from kika.nuclear_data import model as m
-    from kika.processing.thermal import thermalInputs
 
     axes = m.Axes([m.Grid(index, label, unit, style=m.GridStyle.points, values=np.array(values)) for index, label, unit, values in
-                   ((3, "temperature", "K", [293.6]), (2, "beta", "", [0.0, 1.0]), (1, "alpha", "", [0.5, 1.0]))]
+                   ((3, "temperature", "K", temperatures), (2, "beta", "", [0.0, 1.0]), (1, "alpha", "", [0.5, 1.0]))]
                   + [m.Axis(0, "S_alpha_beta", "")])
-    table = m.Gridded3d(values=np.full((1, 2, 2), 0.5), axes=axes)
+    table = m.Gridded3d(values=np.asarray(S), axes=axes)
     quantity = m.PhysicalQuantity
 
     def atom(pid, count, bound, kernel, **more):
@@ -376,9 +375,19 @@ def test_a_secondary_atom_counts_every_one_of_its_atoms():
                                 boundAtomCrossSection=quantity(bound, "b"),
                                 selfScatteringKernel=m.SelfScatteringKernel(kernel, symmetric=True), **more)
 
-    law = m.IncoherentInelastic(primaryScatterer="a", scatteringAtoms=[
+    return m.IncoherentInelastic(primaryScatterer="a", scatteringAtoms=[
         atom("a", 3, 80.0, table, primaryScatterer=True), atom("b", 6, 4.0, m.SCTApproximation())])
-    assert thermalInputs(law, 293.6).sb2 == pytest.approx(4.0 * 6 / 3)
+
+
+def test_a_secondary_atom_counts_every_one_of_its_atoms():
+    law = _law([293.6], np.full((1, 2, 2), 0.5))
+    assert th.thermalInputs(law, 293.6).sb2 == pytest.approx(4.0 * 6 / 3)
+
+
+@pytest.mark.parametrize("temperature, S", [(600.0, 0.25), (601.0, 0.5), (600.9, 0.5)])
+def test_the_law_is_read_at_the_nearest_tabulated_temperature(temperature, S):
+    law = _law([600.0, 601.0], np.repeat([0.25, 0.5], 4).reshape(2, 2, 2))
+    assert np.exp(np.asarray(th.thermalInputs(law, temperature).sab)) == pytest.approx(S)
 
 
 def test_the_integral_over_mu_does_not_step_over_peaks_of_the_alpha_table():

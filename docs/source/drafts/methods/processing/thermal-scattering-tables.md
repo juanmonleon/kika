@@ -114,7 +114,7 @@ the final table by exact ones.
 
 ### Inputs from the scattering law
 
-At the requested temperature $T$ the law must hold an $S$ table within $T/500$; there is no
+At the requested temperature $T$ the nearest $S$ table of the law is used, and it must lie within $T/500$; there is no
 interpolation in temperature. The table is stored as $\ell = \ln S$, and $S \le e^{-225}$
 counts as zero.
 

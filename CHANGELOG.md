@@ -4,6 +4,8 @@
 
 ### Changed results
 
+- A thermal table is read at the tabulated temperature nearest to the one asked for. Above 500 K, in evaluations with
+  temperatures 1 K apart (UO2, PuO2 and Zircaloy in JEFF-4.0), it took the lower one: up to 1.4 % in the cross section.
 - Thermal tables with coherent elastic scattering keep every Bragg edge of the evaluation up to the
   top energy of the table. Earlier versions left out the weakest edges, which moved the elastic cross
   section by up to 2.5e-4 and dropped the first edge of SiO2.

@@ -245,12 +245,12 @@ def thermalInputs(law, temperature: float, awr: Optional[float] = None) -> _Inpu
     temperatures = np.asarray(kernel.grids[0].values, dtype=float)
     beta = np.asarray(kernel.grids[1].values, dtype=float)
     alpha = np.asarray(kernel.grids[2].values, dtype=float)
-    match = np.flatnonzero(np.abs(temperatures - temperature) <= temperature / 500.0)
-    if not match.size:
+    nearest = np.abs(temperatures - temperature).argmin()
+    if abs(temperatures[nearest] - temperature) > temperature / 500.0:
         raise ValueError(f"S(alpha, beta) is not tabulated at {temperature} K (THERMR does not "
                          f"interpolate in temperature); it is at {temperatures.tolist()}")
     values = np.asarray(kernel.values, dtype=float).reshape(len(temperatures), len(beta), len(alpha))
-    S = values[match[0]]
+    S = values[nearest]
     lasym = 0 if atom.selfScatteringKernel.symmetric in (None, True) else 1
     lat = 1 if law.calculatedAtThermal else 0
     tev, emax = float(temperature) * BOLTZMANN_EV, float(atom.e_max.convertedTo("eV").value)
