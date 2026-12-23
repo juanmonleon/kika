@@ -1609,6 +1609,8 @@ def _joinNeutrons(channel, mt, report):
         if isinstance(form, m.DistributionMixture):
             raise HDF5FormatError(f"MT{mt} {product.label}: several laws in one of {len(neutrons)} neutron products")
         laws.append(m.Weighted(weight=weight, functional=form))
+    if len({law.functional.productFrame for law in laws}) > 1:
+        raise HDF5FormatError(f"MT{mt}: neutron products in both frames of reference cannot be written as one")
     first = neutrons[0]
     first.distribution[MONTE_CARLO_LABEL] = m.DistributionMixture(weighted=laws, label=MONTE_CARLO_LABEL)
     first.multiplicity = m.Multiplicity(form=m.XYs1d(xs=np.array([lo, hi]), ys=np.full(2, sum(count))))

@@ -155,7 +155,8 @@ The encoder enforces, and refuses to break, what OpenMC's C++ assumes:
   become one product whose yield is $\sum_i y_i$ and whose distribution is the $i$-th with probability
   $y_i/\sum_j y_j$. The number of neutrons and their mean spectrum are the evaluation's. Each
   neutron is drawn on its own, so a collision can emit two from the same subsection, and the report
-  says so. Multiplicities that change with energy are refused;
+  says so. Multiplicities that change with energy, and
+  subsections in different frames, are refused;
 - fission products in the C++'s order: the prompt (or total) neutron, then the delayed
   groups, then the rest;
 - photons stated as cross sections (MF13) are products of one redundant reaction, MT202, which

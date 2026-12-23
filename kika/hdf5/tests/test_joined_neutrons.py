@@ -55,6 +55,13 @@ def test_shares_that_change_with_energy_are_refused(second):
                       ConversionReport())
 
 
+def test_two_frames_are_refused():
+    other = spectrum(0.3)
+    other.productFrame = m.Frame.centerOfMass
+    with pytest.raises(HDF5FormatError, match="both frames"):
+        _joinNeutrons(channel(neutron("n", spectrum(0.1)), neutron("n__1", other)), 16, ConversionReport())
+
+
 def test_an_isotropic_law_beside_a_correlated_one_keeps_its_spectrum():
     plain, correlated = spectrum(0.3), isotropicEnergyAngular(spectrum(0.1))
     weights = m.XYs1d(xs=np.array([LO, HI]), ys=np.array([0.5, 0.5]))
