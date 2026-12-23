@@ -1394,8 +1394,11 @@ def _mf6Record(reaction, product):
 
 
 def _inFileSix(reaction, product, flags):
-    """Whether the evaluation states the product in MF6: its record from ENDF, FUDGE's flags from GNDS."""
-    return _mf6Record(reaction, product) is not None or bool(flags) and _fromMF6(reaction, flags)(product.label)
+    """Whether MF6 states the product's distribution (LAW=0 leaves it to MF4 and MF5): its record, or FUDGE's flags."""
+    record = _mf6Record(reaction, product)
+    if record is not None:
+        return record.get("law") != 0
+    return bool(flags) and _fromMF6(reaction, flags)(product.label)
 
 
 def _zaOf(pid: str) -> int:

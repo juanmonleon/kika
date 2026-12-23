@@ -342,7 +342,7 @@ class _Builder:
     def tabulated(self, product, reaction, mt, Q):
         """``(Monte Carlo form, mftype)`` of one light product, or ``None``."""
         m = self.m
-        from kika.hdf5.processing import _evaluated, _mf6Record
+        from kika.hdf5.processing import _evaluated, _inFileSix, _mf6Record
         from kika.processing.tabulation import TabulationContext, tabulateDistribution
 
         form = _evaluated(product.distribution)
@@ -375,7 +375,7 @@ class _Builder:
         context = TabulationContext(awr=self.awr, zaTarget=self.za, mt=mt, Q=Q, pid=product.pid,
                                     zaEmitted=0 if product.pid == "photon" else m.zaFromPid(product.pid),
                                     discrete=discrete, options=self.options, report=self.report,
-                                    projectile="photon", fileSix=record is not None)
+                                    projectile="photon", fileSix=_inFileSix(reaction, product, None))
         tabulated = tabulateDistribution(form, context)
         if tabulated is None:
             self.report.lost(f"MT{mt} {product.label}: a {type(form).__name__} has no Monte Carlo form")
