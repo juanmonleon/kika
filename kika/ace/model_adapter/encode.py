@@ -499,6 +499,21 @@ def _chain(distributionForm, attributes: dict, where: str,
     return laws, [law.law for law in laws]
 
 
+def _oneAngleLayout(form):
+    """*form* with its uncorrelated laws made correlated where another law of its chain is: LOCB = -1 covers all."""
+    m = _m()
+    if not isinstance(form, m.DistributionMixture):
+        return form
+    plain = [isinstance(w.functional, m.Uncorrelated) for w in form.weighted]
+    if all(plain) or not any(plain):
+        return form
+    from kika.processing.tabulation.correlated import isotropicEnergyAngular
+
+    return m.DistributionMixture(label=form.label, weighted=[
+        m.Weighted(weight=w.weight, functional=isotropicEnergyAngular(w.functional) if p else w.functional)
+        for w, p in zip(form.weighted, plain)])
+
+
 def _angularOf(distributionForm):
     """The cosine form a law chain shares: its ``Uncorrelated`` angular half, if any."""
     m = _m()
@@ -845,7 +860,7 @@ class _Encoder:
             return 0
         attributes = _attributes(product)
         form = _monteCarlo(product.distribution, f"MT{mt}'s neutron")
-        laws, numbers = _chain(form, attributes, f"DLW MT{mt}", self.domain)
+        laws, numbers = _chain(_oneAngleLayout(form), attributes, f"DLW MT{mt}", self.domain)
         energy.incident_neutron[mt] = laws
         if any(n in CORRELATED_LAWS for n in numbers):
             angular.incident_neutron[mt] = _correlatedRecord(mt)

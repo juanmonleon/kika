@@ -251,6 +251,10 @@ survives its union grid):
 - of the sums, MT 103-107 and MT 18, or the fission chances instead of MT 18 when MT 19
   has distributions; MT 4 (and MT 3) only when a photon yield is stated on it or the
   unresolved-range tables compete with it (ILF = 4), written last;
+- neutrons that the evaluation gives in several subsections are one TYR and one chain of laws, with
+  the probabilities of {doc}`hdf5`. LOCB is one for the whole chain, so when one law is correlated an
+  isotropic uncorrelated one is written as law 61 too, with the same energy table and two-point cosine
+  tables;
 - each reaction starts one point before its first nonzero value, so a gas production is
   not written from MT 5's threshold;
 - photons numbered $1000\,\mathrm{MT} + i$, with the MFTYPE of the file they were stated

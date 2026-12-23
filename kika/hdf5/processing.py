@@ -1566,6 +1566,7 @@ def _products(reaction, channel, mt, awr, zaTarget, options, report, pops=None, 
             if new is not None:
                 channel.products.products.append(new)
                 explicitPhotons = True
+    _joinNeutrons(channel, mt, report)
     _primaryPhotonBound(channel, mt, awr, report)
     if not explicitPhotons:
         for photon in _cascadePhotons(pops, reaction, awr, targetLevel):
@@ -1584,6 +1585,36 @@ def _products(reaction, channel, mt, awr, zaTarget, options, report, pops=None, 
             channel.fissionFragmentData.delayedNeutrons.append(
                 m.DelayedNeutron(label=family.label, rate=family.rate, product=new))
         channel.fissionFragmentData.fissionEnergyReleases = list(data.fissionEnergyReleases)
+
+
+def _joinNeutrons(channel, mt, report):
+    """The neutrons of several products as one, the only one a transport code draws from."""
+    m = _m()
+    products = channel.products.products
+    neutrons = [p for p in products if p.pid == "n"]
+    if len(neutrons) < 2:
+        return
+    tables = [_flatten(p.multiplicity.form) if isinstance(p.multiplicity.form, (m.XYs1d, m.Regions1d)) else None
+              for p in neutrons]
+    ranges = {(float(t[0][0]), float(t[0][-1])) for t in tables if t is not None}
+    if None in tables or len(ranges) > 1 or any(np.ptp(t[1]) != 0.0 for t in tables):
+        raise HDF5FormatError(f"MT{mt}: {len(neutrons)} neutron products whose multiplicities change with energy "
+                              f"cannot be written as one")
+    (lo, hi), = ranges
+    count = [float(t[1][0]) for t in tables]
+    laws = []
+    for product, n in zip(neutrons, count):
+        weight = m.XYs1d(xs=np.array([lo, hi]), ys=np.full(2, n / sum(count)))
+        form = product.distribution[MONTE_CARLO_LABEL]
+        if isinstance(form, m.DistributionMixture):
+            raise HDF5FormatError(f"MT{mt} {product.label}: several laws in one of {len(neutrons)} neutron products")
+        laws.append(m.Weighted(weight=weight, functional=form))
+    first = neutrons[0]
+    first.distribution[MONTE_CARLO_LABEL] = m.DistributionMixture(weighted=laws, label=MONTE_CARLO_LABEL)
+    first.multiplicity = m.Multiplicity(form=m.XYs1d(xs=np.array([lo, hi]), ys=np.full(2, sum(count))))
+    products[:] = [p for p in products if p.pid != "n" or p is first]
+    report.approximated(f"MT{mt}: {len(neutrons)} neutron distributions written as one product of {sum(count):g} "
+                        f"neutrons; each neutron is drawn from one of them, independently of the others")
 
 
 def _isotropicPhotonAngle(lo, hi):

@@ -35,7 +35,7 @@ from .tables import TabulationOptions, pdfTable, refine
 JOINT_SHARE = 0.5
 
 __all__ = ["tabulateKalbachMann", "tabulatePhotonKalbachMann", "tabulateEnergyAngular",
-           "tabulateAngularEnergy"]
+           "tabulateAngularEnergy", "isotropicEnergyAngular"]
 
 
 def _m():
@@ -190,6 +190,18 @@ def tabulatePhotonKalbachMann(form, options: TabulationOptions, *, zaEmitted: in
 def _isotropicTable(outer):
     table, _ = pdfTable([-1.0, 1.0], [0.5, 0.5], outer=outer)
     return table
+
+
+def isotropicEnergyAngular(form):
+    """An isotropic tabulated ``Uncorrelated`` as the same ``energyAngularMC``, a flat cosine table at each E'."""
+    m = _m()
+    if not isinstance(form.angular, m.Isotropic2d) or not isinstance(form.energy, m.XYs2d):
+        raise NotImplementedError(f"an uncorrelated law with a {type(form.angular).__name__} cosine and a "
+                                  f"{type(form.energy).__name__} energy has no correlated form here")
+    tables = [m.XYs2d(function1ds=[_isotropicTable(float(x)) for x in t.xs], outerDomainValue=t.outerDomainValue)
+              for t in form.energy.function1ds]
+    return m.EnergyAngularMC(energy=form.energy, energyAngular=m.XYs3d(function2ds=tables), label="MonteCarlo",
+                             productFrame=form.productFrame)
 
 
 def _legendreBasis(order: int):

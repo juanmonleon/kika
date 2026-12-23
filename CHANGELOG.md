@@ -25,6 +25,9 @@
   tables. The writer kept the evaluation's own when it stated one.
 - Dosimetry tables: an energy where a cross section steps is written as two energies that differ in
   the twelfth digit. It was written twice.
+- Neutrons that an evaluation gives in several parts for one reaction are now one product in the ACE and
+  HDF5 tables. The second neutron of F-19(n,2n) in ENDF/B-VIII.1 and JEFF-4.0, and of one Be-9 reaction in
+  JEFF-4.0, was never emitted.
 - Inelastic levels that give energy to the neutron (isomeric targets such as Am-242m1) are now
   written so. The ACE and HDF5 tables took that energy away from it instead.
 - The energy of light charged particles from discrete levels now uses the particle mass the

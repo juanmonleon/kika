@@ -702,7 +702,9 @@ class _Builder:
             totalNu = prompt + np.sum(each, axis=0)
             forms = [e["form"]] + [f[0] for f in families]
             if _correlated(e["form"]):
-                forms = [e["form"]] + [_isotropic61(f, self.options) for f in forms[1:]]
+                from kika.processing.tabulation.correlated import isotropicEnergyAngular
+
+                forms = [e["form"]] + [isotropicEnergyAngular(f) for f in forms[1:]]
             terms = []
             for form, nu in zip(forms, [prompt] + each):
                 weight = m.XYs1d(xs=xs, ys=np.divide(nu, totalNu, out=np.zeros(xs.size), where=totalNu > 0))
@@ -816,20 +818,6 @@ def _isLevelChain(form) -> bool:
 def _correlated(form) -> bool:
     m = _m()
     return isinstance(form, (m.EnergyAngularMC, m.KalbachMann))
-
-
-def _isotropic61(form, options):
-    """An uncorrelated, isotropic spectrum as an energyAngularMC with isotropic cosine tables."""
-    m = _m()
-    from kika.processing.tabulation.correlated import _isotropicTable
-
-    energy = form.energy
-    tables = []
-    for t in energy.function1ds:
-        tables.append(m.XYs2d(function1ds=[_isotropicTable(float(x)) for x in t.xs],
-                              outerDomainValue=t.outerDomainValue))
-    return m.EnergyAngularMC(energy=energy, energyAngular=m.XYs3d(function2ds=tables), label="MonteCarlo",
-                             productFrame=form.productFrame)
 
 
 def photonuclearTable(suite, *, report=None, options=None) -> PhotonuclearAce:
