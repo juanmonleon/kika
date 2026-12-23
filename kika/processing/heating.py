@@ -4002,14 +4002,23 @@ def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
             _JOINT.reset(jointTokens[0]); _JOINT_STORE.reset(jointTokens[1])
 
 
+#: ``(highest Z, E_d of a neighbour in eV, energy in eV above which that E_d moves MT444 by under 1 %)``, on 23 evaluations.
+_UNLISTED = ((2, 19, 4e2), (10, 69, 5.5e3), (18, 20, 2.5e3), (36, 19, 5e3), (54, 22, 1.2e4), (86, 34, 2.2e4),
+             (np.inf, 44, 3.4e4))
+
+
 def _thresholdNote(Z, ed, given) -> str:
     if given:
         return f"damage: E_d = {ed:g} eV, given" if ed else "damage: no threshold, as asked; no NRT displacements"
     if ed:
         return (f"damage: E_d = {ed:g} +- {DISPLACEMENT_ENERGIES[int(Z)][1]:g} eV for Z = {int(Z)} "
                 "(Konobeyev et al. 2017)")
+    near, above = next((near, above) for top, near, above in _UNLISTED if Z <= top)
     return (f"damage: no threshold, since Konobeyev et al. (2017) give no E_d for Z = {int(Z)}; "
-            "no NRT displacements")
+            "no NRT displacements. MT444 is all the damage energy and does not compare at low energies with one that has a "
+            f"threshold: in a sample of 23 evaluations of the elements without E_d, a threshold of {near} eV (the highest "
+            f"of a neighbour of this one) changes it by under 1 % above {above / 1e3:g} keV, a higher one from a higher "
+            "energy, and below it MT444 can be several times that with the threshold, and up to 1e5 times at some hundred eV")
 
 
 #: The reactions an evaluation may state photons for on their sum, the smallest sums first.

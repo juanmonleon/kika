@@ -236,6 +236,14 @@ def test_mt901_is_what_the_neutrons_leave_whatever_photons_are_given(cover):
     assert any("more energy than the reactions have" in note for note in result.notes) == (cover == 4.)
 
 
+@pytest.mark.parametrize("Z, near, above", ((8, 69, "5.5"), (36, 19, "5"), (54, 22, "12"), (93, 44, "34"), (26, None, None)))
+def test_an_element_without_a_displacement_energy_says_from_where_a_threshold_would_not_matter(Z, near, above):
+    note = H._thresholdNote(Z, H.displacementEnergy(Z), False)
+    assert ("in a sample of 23 evaluations" in note) == (near is not None)
+    if near:
+        assert f"a threshold of {near} eV" in note and f"above {above} keV" in note
+
+
 @pytest.mark.parametrize("lit", (True, False))
 def test_a_level_without_photons_among_others_that_have_them_is_named_with_its_weight(lit):
     A, E, levels = 56., np.array([2e6, 5e6]), {51: 5e5, 52: 1e6}

@@ -681,6 +681,15 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
 - **Emission given in the laboratory:** the momentum balance needs centre-of-mass moments. The mean
   square of the kinetic energy is taken there in proportion to the square of the mean, and photons
   given in the laboratory are used as if in the centre of mass.
+- **MT 444 without a threshold does not compare at low energies with one that has it.** For the
+  elements without a published $E_d$, MT 444 also counts the recoils too weak to displace an atom.
+  In 23 evaluations of these elements, the $E_d$ of a neighbour (the highest, 19 to 69 eV) changes
+  MT 444 by less than 1 % above 0.4 keV in H and He, 5.5 keV up to neon, 12 keV up to xenon and
+  34 keV in Rn and the transuranics, and by less than $5\cdot10^{-5}$ in a fission spectrum. A
+  higher $E_d$ would raise those energies. Below them MT 444 can be several times larger (2.9 at
+  0.0253 eV in Np-237), and just under the energy where the elastic begins to displace the two have no
+  common scale. The report gives the energy of the element. Set `displacement_energy` if the
+  low-energy damage matters.
 - **The elastic damage has the target at rest.** At thermal energies no recoil reaches a
   threshold and it makes no difference; without a threshold (oxygen, say) the small damage there
   is that of a target at rest.
