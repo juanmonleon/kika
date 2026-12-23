@@ -145,31 +145,99 @@ def multiply(f, g, *, tol: float = LINEARIZATION_TOLERANCE, floor: float = 0.0):
     RefinementError
         If the lin-lin re-expression of a table does not converge.
     """
+    return add_products([(f, g)], tol=tol, floor=floor)
+
+
+def add_products(pairs: Sequence, *, tol: float = LINEARIZATION_TOLERANCE, floor: float = 0.0):
+    """``Σ f(x) g(x)`` over *pairs* as one lin-lin table ``(x, y)`` within ``tol |Σ f g| + floor`` everywhere.
+
+    A product is zero outside the range its two tables share. The tolerance is the
+    sum's, so a term that is a small part of it adds few points or none. Between two
+    abscissae of the tables the sum is a quadratic, whose chord is off by
+    ``Σ df dg t (1 - t)``: the panels that need points are known without sampling.
+
+    Parameters
+    ----------
+    pairs : sequence of tuple
+        The products, each ``(f, g)`` with ``f`` and ``g`` as in :func:`multiply`.
+    tol : float
+        Relative tolerance of the sum, positive.
+    floor : float
+        Absolute tolerance added to it, in the units of the sum.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(x, y)``: every abscissa of the tables where their product exists plus the
+        points added, with a repeated abscissa at each step. Both are empty when no
+        pair shares an interval.
+
+    Raises
+    ------
+    ValueError
+        If a table is not valid (:func:`~kika.algebra.validate`), *tol* is not
+        positive or *floor* is negative.
+    RefinementError
+        If the lin-lin re-expression of a table does not converge.
+    """
     if not tol > 0 or not floor >= 0:
         raise ValueError("tol must be positive and floor non-negative")
-    tables = [validate(*t) for t in (f, g)]
-    curved = [bool(np.any(laws > 2)) for _, _, laws in tables]
-    share = tol * (1.0 - 0.25 * sum(curved))
-    linear = [to_linlin(x, y, laws, 0.25 * tol) for x, y, laws in tables]
-    if any(x.size < 2 for x, _ in linear):
+    terms, curved = [], 0
+    for pair in pairs:
+        tables = [validate(*t) for t in pair]
+        curved = max(curved, sum(bool(np.any(laws > 2)) for _, _, laws in tables))
+        linear = [to_linlin(x, y, laws, 0.25 * tol) for x, y, laws in tables]
+        if any(x.size < 2 for x, _ in linear):
+            continue
+        lo, hi = max(x[0] for x, _ in linear), min(x[-1] for x, _ in linear)
+        if lo < hi:
+            u = union([x for x, _ in linear])
+            terms.append((linear, np.concatenate([[lo], u[(u > lo) & (u < hi)], [hi]])))
+    if not terms:
         return np.zeros(0), np.zeros(0)
-    lo, hi = max(x[0] for x, _ in linear), min(x[-1] for x, _ in linear)
-    if not lo < hi:
-        return np.zeros(0), np.zeros(0)
-    u = union([x for x, _ in linear])
-    u = np.concatenate([[lo], u[(u > lo) & (u < hi)], [hi]])
-    a, b = (_from_inside(x, y, u) for x, y in linear)
+    lo, hi = min(u[0] for _, u in terms), max(u[-1] for _, u in terms)
+    ends = [e for (f, g), u in terms for e, limit in ((u[0], right_limit), (u[-1], left_limit))
+            if lo < e < hi and limit(*f, 2, e) * limit(*g, 2, e) != 0]
+    u = union([u for _, u in terms], steps=ends)
+
+    def values(u):
+        """The sum at ``u`` and, per panel, the coefficient of its quadratic."""
+        total, bend = np.zeros(u.size), np.zeros(u.size - 1)
+        for tables, own in terms:
+            i, j = np.searchsorted(u, own[0], "right") - 1, np.searchsorted(u, own[-1], "left") + 1
+            a, b = (_from_inside(x, y, u[i:j]) for x, y in tables)
+            total[i:j] += a * b
+            bend[i:j - 1] += np.diff(a) * np.diff(b)
+        return total, bend
+
+    y, bend = values(u)
+    share = tol * (1.0 - 0.25 * curved)
+    left, right, first, last = u[:-1], u[1:], y[:-1], y[1:]
+    added = [np.zeros(0)]
     while True:
-        da, db = np.diff(a), np.diff(b)
-        p = np.abs(a * b)
-        least = np.where((a[:-1] * a[1:] < 0) | (b[:-1] * b[1:] < 0), 0.0, np.minimum(p[:-1], p[1:]))
-        middle = 0.5 * (u[:-1] + u[1:])
-        cut = np.flatnonzero((np.abs(da * db) > 4.0 * (share * least + floor)) & (middle > u[:-1]) & (middle < u[1:]))
+        middle = 0.5 * (left + right)
+        slope = last - first - bend
+        with np.errstate(divide="ignore", invalid="ignore"):
+            turn = -0.5 * slope / bend
+        inside = (turn > 0) & (turn < 1)
+        extreme = np.where(inside, first + 0.5 * slope * np.where(inside, turn, 0.0), first)
+        low, high = np.minimum(np.minimum(first, last), extreme), np.maximum(np.maximum(first, last), extreme)
+        least = np.where(low * high <= 0, 0.0, np.minimum(np.abs(low), np.abs(high)))
+        cut = np.flatnonzero((np.abs(bend) > 4.0 * (share * least + floor)) & (middle > left) & (middle < right))
         if not cut.size:
-            return u, a * b
-        t = (middle[cut] - u[cut]) / (u[cut + 1] - u[cut])
-        u = np.insert(u, cut + 1, middle[cut])
-        a, b = (np.insert(v, cut + 1, v[cut] + d[cut] * t) for v, d in ((a, da), (b, db)))
+            break
+        added.append(middle[cut])
+        x0, x1, xm, q0, q1, d = left[cut], right[cut], middle[cut], first[cut], last[cut], bend[cut]
+        t = (xm - x0) / (x1 - x0)
+        qm = q0 + t * (q1 - q0) - d * t * (1.0 - t)
+        left, right = np.concatenate([x0, xm]), np.concatenate([xm, x1])
+        first, last = np.concatenate([q0, qm]), np.concatenate([qm, q1])
+        bend = np.concatenate([d * t ** 2, d * (1.0 - t) ** 2])
+    added = np.concatenate(added)
+    if added.size:
+        u = np.sort(np.concatenate([u, added]), kind="stable")
+        y, _ = values(u)
+    return u, y
 
 
 def shares(tables: Sequence, tol: float = LINEARIZATION_TOLERANCE):

@@ -68,3 +68,35 @@ def test_tables_that_share_no_interval_give_an_empty_table():
 def test_a_tolerance_that_is_not_positive_is_refused():
     with pytest.raises(ValueError):
         A.multiply(([0.0, 1.0], [1.0, 1.0], 2), ([0.0, 1.0], [1.0, 1.0], 2), tol=0.0)
+
+
+def _sum(pairs, q):
+    return sum(A.evaluate(*f, q, outside="zero") * A.evaluate(*g, q, outside="zero") for f, g in pairs)
+
+
+def test_a_sum_of_products_is_within_its_tolerance_everywhere():
+    rng = np.random.default_rng(5)
+    pairs = []
+    for lo, hi in ((0.0, 9.0), (2.0, 9.0), (3.0, 6.0)):
+        pairs.append(tuple((np.r_[lo, np.sort(rng.uniform(lo, hi, n)), hi], rng.uniform(0.1, 5.0, n + 2), 2) for n in (30, 12)))
+    x, y = A.add_products(pairs, tol=1e-3, floor=1e-9)
+    lo, hi = x[:-1][np.diff(x) > 0], x[1:][np.diff(x) > 0]
+    q = (lo[:, None] + (hi - lo)[:, None] * np.linspace(0.03, 0.97, 32)).ravel()
+    exact = _sum(pairs, q)
+    assert np.all(np.abs(A.evaluate(x, y, 2, q) - exact) <= 1.000001 * (1e-3 * exact + 1e-9))
+    assert np.count_nonzero(x == 2.0) == np.count_nonzero(x == 6.0) == 2  # the edges of a term are steps of the sum
+
+
+def test_a_small_term_of_a_sum_asks_for_no_points():
+    ramp = ([0.0, 1.0], [0.0, 1.0], 2)
+    flat = (([0.0, 1.0], [1.0e4, 1.0e4], 2), ([0.0, 1.0], [1.0, 1.0], 2))
+    assert A.add_products([flat, (ramp, ramp)], tol=1e-3)[0].tolist() == [0.0, 1.0]
+    assert A.multiply(ramp, ramp, tol=1e-3, floor=1e-6)[0].size > 10
+
+
+def test_two_bends_that_cancel_ask_for_no_points():
+    up, down, one = ([0.0, 1.0], [0.0, 1.0], 2), ([0.0, 1.0], [1.0, 0.0], 2), ([0.0, 1.0], [1.0, 1.0], 2)
+    x, y = A.add_products([(up, up), (up, down)], tol=1e-3)  # x² + x(1 - x) = x
+    assert x.tolist() == [0.0, 1.0] and y.tolist() == [0.0, 1.0]
+    assert A.add_products([], tol=1e-3)[0].size == 0
+    assert np.allclose(A.multiply(up, one, tol=1e-3)[1], [0.0, 1.0])

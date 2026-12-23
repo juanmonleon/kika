@@ -109,6 +109,13 @@ fine the grid; the absolute tolerance $a$ decides how close to it the points go.
 a log law is linearised first with a quarter of $\varepsilon$. The result covers the range
 the two tables share.
 
+**Sums of products** (`add_products`). Between two abscissae of the tables
+$\sum_k f_k g_k$ is also a quadratic, whose chord is off by
+$\sum_k \Delta f_k\,\Delta g_k\,t\,(1-t)$. The same halving applies with the tolerance on the
+sum, taken at the smallest value of the quadratic in the panel. A term that is a small part
+of the sum then adds few points or none, and each product is zero outside the range its two
+tables share. `multiply` is the case of one pair.
+
 **6. Gaussian fold.** On a lin-lin panel $y = p + q\,t$, and with
 $\alpha = (x_1 - x_0)/\sigma$, $\beta = (x_2 - x_0)/\sigma$,
 
