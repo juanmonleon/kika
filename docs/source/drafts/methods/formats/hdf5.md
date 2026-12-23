@@ -154,7 +154,8 @@ The encoder enforces, and refuses to break, what OpenMC's C++ assumes:
   tail below a threshold is written nowhere. Where the reactions that start at one energy are more than
   $10^{-3}$ of the total there (MT 5 at 20 or 30 MeV in most of JEFF-4.0 and JENDL-5), the grid has a
   node one part in $10^{12}$ below it, so the total, linear between nodes, does not count them early.
-  The total then lacks their tail within some Doppler widths below that energy;
+  The total then lacks their tail within some Doppler widths below that energy. A reaction that ends
+  with a value before the evaluation does is zero above its end, and the report names it;
 - one neutron product per reaction, because the transport reads no other. ENDF-6 can give the neutrons of
   a reaction in several MF 6 subsections (F-19(n,2n): one neutron each in two of them). They
   become one product whose yield is $\sum_i y_i$ and whose distribution is the $i$-th with probability

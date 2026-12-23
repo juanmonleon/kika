@@ -891,6 +891,9 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
             raise ValueError(f"broadened has no forms at {missing} K")
     zaTarget = 1000 * Z + A
     yields = _gasYields(leaves, zaTarget, report)
+    for mt, energy, value in _endsEarly({leaf.mt: leaf.reaction.crossSection[RECON_LABEL] for leaf in leaves}):
+        report.warn(f"MT{mt} ends at {energy:g} eV with {value:.3g} b, below the end of the evaluation; "
+                    f"it is written as 0 above")
     stated = {}
     if "photon" in particles:
         spans = [_flatten(leaf.reaction.crossSection[RECON_LABEL])[0] for leaf in leaves]
@@ -2093,6 +2096,13 @@ def _withNodes(grid, nodes, values):
         values = {mt: (algebra.evaluate(grid, y, algebra.LINLIN, finer), int(np.searchsorted(finer, grid[start])))
                   for mt, (y, start) in values.items()}
     return finer, values
+
+
+def _endsEarly(forms):
+    """``[(mt, energy, value)]`` of the reactions that end with a value below the last energy of the others."""
+    ends = {mt: tuple(float(v[-1]) for v in _flatten(form)) for mt, form in forms.items()}
+    top = max((e for e, _ in ends.values()), default=0.0)
+    return [(mt, e, y) for mt, (e, y) in sorted(ends.items()) if y > 0 and e < top * (1.0 - 1.0e-9)]
 
 
 def _withStartFaces(grid, values):
