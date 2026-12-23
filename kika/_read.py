@@ -259,7 +259,7 @@ def sniff_format(path) -> str:
 # ----------------------------------------------------------------------
 
 def read(path, format: Optional[str] = None, covariances: bool = True,
-         target=None):
+         target=None, *, covarianceChecks: bool = True):
     """Read any supported file into one GNDS-shaped object, whatever its format.
 
     Parameters
@@ -291,6 +291,10 @@ def read(path, format: Optional[str] = None, covariances: bool = True,
         fission (MT18) processes are read, the cross sections under the
         ``recon`` style — ``suite.cross_section(2, form="recon")`` — and the
         report lists anything left unread.
+    covarianceChecks
+        ENDF only. False leaves out kika's checks of the matrices, which the samplers
+        read on ``suite.covarianceSuite.covarianceChecks``: they take minutes on an
+        evaluation with a large joint matrix (ENDF/B-VIII.1 O-16). The data are the same.
 
     Returns
     -------
@@ -343,10 +347,10 @@ def read(path, format: Optional[str] = None, covariances: bool = True,
         return _readGnds(path, covariances=covariances)
     if format == "ace":
         return _readAce(path)
-    return _readEndf(path, covariances=covariances)
+    return _readEndf(path, covariances=covariances, checks=covarianceChecks)
 
 
-def _readEndf(path, covariances: bool):
+def _readEndf(path, covariances: bool, checks: bool = True):
     # Imported here, not at module scope: this is what wakes the model, and it
     # must not happen until somebody actually calls read().
     from kika.endf.model_adapter.covariances import decodeCovarianceSuite
@@ -399,6 +403,7 @@ def _readEndf(path, covariances: bool):
                 endf, report, evaluation=suite.evaluation,
                 target=suite.target,
                 reactionSuite=suite,
+                checks=checks,
             )
             decoded = present
 
