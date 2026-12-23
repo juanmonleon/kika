@@ -161,7 +161,8 @@ with the electron number and binding energy of the evaluation. Its profile is
 - BMM's for the other $j$ where they give only that one (28 subshells in 25 elements, such
   as Pb 6p3/2, which carries the 6p1/2 profile).
 
-Bk's 6d electron has no profile in BMM under either $j$, and the table leaves it out. A
+BMM's configuration of Bk has no 6d electron, and the evaluation has one. It carries the
+6d3/2 profile of Cm, the nearest element with one, and the notes name it. A
 BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
 
 ### Electron blocks
@@ -211,6 +212,9 @@ BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
     (`src/photon.cpp`, 0.16.0). A shell with the mean binding energy of two subshells
     matches neither, and its vacancy is not relaxed: 12 of iron's 26 electrons.
   - BMM omits one $j$-component of an open shell in 25 elements (two in Pa, U, Np and Bk).
+  - Bk's 6d electron borrows Cm's profile because the codes normalise the electron numbers
+    of a table to their sum. Left out, its collisions would go to the other shells, whose
+    profiles are much wider.
   - eprdata25 writes the shell arrays from the evaluation's subshells and the profiles
     from BMM's list, so in those elements LNEPS, LBEPS and LPIPS are out of step with the
     profiles and with NXS(5). For example, Pb reads LBEPS(1) = 1.33 MeV and its electrons

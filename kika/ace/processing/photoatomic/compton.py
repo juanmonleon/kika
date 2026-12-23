@@ -11,8 +11,9 @@ on 31 momenta.
 evaluation is a Compton shell with its own electron number and binding energy, so the
 subshell that a collision ionises is one the relaxation data know. Its profile is
 the one BMM give for its n, l and j, or for its n and l where they do not split by j
-(Z < 36). Where BMM give only the other j (Pb 6p3/2), the subshell takes that one and
-the notes say so.
+(Z < 36). Where BMM give only the other j (Pb 6p3/2), the subshell takes that one, and
+the 6d electron of Bk, whose configuration in BMM has none, takes the 6d3/2 profile of
+Cm; the notes say so in both cases.
 """
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ from kika.processing.tabulation import TabulationOptions, normalisedTable
 __all__ = ["ComptonShell", "bmmProfiles", "comptonShells"]
 
 _DATA = Path(__file__).with_name("data") / "bmm_compton_profiles.npz"
+_LENT = {(97, 6, "d"): (96, "6d3/2")}
 _LABEL = re.compile(r"(\d+)([spdfgh])(?:(\d+)/2)?$")
 
 
@@ -52,7 +54,8 @@ class ComptonShell:
         The cumulative trapezoid integral of ``pdf``, starting at 0; its last value
         is set to exactly 1.
     profile : str
-        The label of the BMM shell whose profile it carries (``"2p"`` or ``"2p3/2"``).
+        The label of the BMM shell whose profile it carries (``"2p"`` or ``"2p3/2"``;
+        ``"6d3/2 of Z = 96"`` for Bk 6d).
     """
 
     label: str
@@ -119,15 +122,14 @@ def comptonShells(z: int, subshells) -> Tuple[List[ComptonShell], List[str]]:
     tuple
         ``(shells, notes)``: a list of :class:`ComptonShell` in the order of
         ``subshells``, and a message for each subshell that carries the profile of the
-        other j, for each subshell left out because BMM have nothing of its n and l (Bk
-        6d), and for each BMM shell no subshell uses.
+        other j or of another element (Bk 6d), and for each BMM shell no subshell uses.
 
     Raises
     ------
     KeyError
         If BMM tabulate no profiles for ``z``.
     ValueError
-        If a label is not a subshell label.
+        If a label is not a subshell label, or BMM have no profile of its n and l.
     """
     pz, labels, js = bmmProfiles(z)
     profiles = {_parse(label): (label, j) for label, j in zip(labels, js)}
@@ -137,9 +139,12 @@ def comptonShells(z: int, subshells) -> Tuple[List[ComptonShell], List[str]]:
         found = profiles.get((n, l, j)) or profiles.get((n, l, None))
         if found is None:
             found = next((v for (pn, pl, _), v in profiles.items() if (pn, pl) == (n, l)), None)
+            if found is None and (z, n, l) in _LENT:
+                donor, shell = _LENT[z, n, l]
+                _, others, rows = bmmProfiles(donor)
+                found = f"{shell} of Z = {donor}", rows[others.index(shell)]
             if found is None:
-                notes.append(f"subshell {name} has no BMM profile of its n and l; its electrons are not written")
-                continue
+                raise ValueError(f"Z = {z}: Biggs-Mendelsohn-Mann tabulate no profile for subshell {name}")
             notes.append(f"subshell {name} has no BMM profile of its own; it carries that of {found[0]}")
         label, profile = found
         _, pdf, cdf, _ = normalisedTable(pz, profile, options=TabulationOptions(negative="raise"),

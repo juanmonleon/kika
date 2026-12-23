@@ -99,10 +99,17 @@ def test_a_subshell_without_its_own_profile_takes_the_other_j():
     assert len(notes) == 1 and "6p3/2" in notes[0]
 
 
-def test_a_subshell_without_any_profile_is_left_out_and_said():
-    shells, notes = comptonShells(97, [("1s1/2", 2.0, 131000.0), ("6d3/2", 0.4, 5.3)])
-    assert [s.label for s in shells] == ["1s1/2"]
-    assert any("6d3/2" in n and "not written" in n for n in notes)
+def test_berkelium_takes_the_6d_profile_of_curium_and_says_so():
+    shells, notes = comptonShells(97, [("1s1/2", 2.0, 131000.0), ("6d3/2", 0.4, 5.33), ("6d5/2", 0.6, 3.85)])
+    curium = comptonShells(96, [("6d3/2", 1.0, 5.0)])[0][0]
+    assert [(s.label, s.electrons, s.bindingEnergy) for s in shells[1:]] == [("6d3/2", 0.4, 5.33), ("6d5/2", 0.6, 3.85)]
+    assert all(np.array_equal(s.pdf, curium.pdf) for s in shells[1:])
+    assert sum("6d3/2 of Z = 96" in n for n in notes) == 2
+
+
+def test_a_subshell_nobody_tabulates_is_refused():
+    with pytest.raises(ValueError, match="Z = 26.*4p1/2"):
+        comptonShells(26, [("4p1/2", 1.0, 5.0)])
 
 
 def test_compton_shells_drop_a_profile_the_evaluation_lacks():
