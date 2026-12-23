@@ -14,7 +14,10 @@ from kika.endf import ProcessingPlan, process_endf
 
 pytestmark = pytest.mark.tape
 
-AWP = {9: 0.99862347, 31: 1.99626, 32: 2.98960, 33: 2.98903, 34: 3.96713}
+#: Rounding of a written energy (12 figures): it moves a yield that climbs over a few eV.
+WRITTEN = 1e-11
+#: The masses the tape states in MF6 (AWP).
+AWP = {9: 0.99862, 31: 1.99626, 32: 2.98960, 33: 2.98903, 34: 3.96713}
 
 
 @pytest.fixture(scope="module")
@@ -42,15 +45,20 @@ def test_each_particle_is_produced_by_the_reactions_mtrh_names(table):
     for i, ipt in enumerate(table.secondary_particle_types.particle_ids):
         mts = [int(m) for m in table.reaction_mt_data.particle_production[i]]
         assert mts == sorted(mts)
-        production = np.zeros(E.size)
+        production, moved = np.zeros(E.size), np.zeros(E.size)
         for mt in mts:
             record = table.particle_production_xs.particle_cross_sections[i + 1][mt]
             assert record.mftype == 12 and record.mtmult == mt
-            production += np.interp(E, record.energies, record.yields, left=0.0, right=0.0) * _sigma(table, mt)
+            y, below, above = (np.interp(E * f, record.energies, record.yields, left=0.0, right=0.0)
+                               for f in (1.0, 1.0 - WRITTEN, 1.0 + WRITTEN))
+            production += y * _sigma(table, mt)
+            moved += np.maximum(np.abs(below - y), np.abs(above - y)) * _sigma(table, mt)
         hpd = table.secondary_particle_cross_sections.particle_data[i + 1]
         start = int(hpd.energy_grid_index) - 1
-        np.testing.assert_allclose(hpd.xs_values, production[start:start + len(hpd.xs_values)],
-                                   rtol=1e-10, atol=1e-14 * production.max())
+        there = slice(start, start + len(hpd.xs_values))
+        error = np.abs(np.asarray(hpd.xs_values) - production[there])
+        assert np.all(error <= moved[there] + 1e-10 * production[there] + 1e-14 * production.max())
+        assert np.mean(moved[there] > 1e-10 * production[there]) < 0.01
         assert np.all(np.asarray(hpd.heating_numbers) >= 0)
 
 
