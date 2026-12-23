@@ -48,10 +48,43 @@ def _byMf(run, mf):
 # resolveSpaces
 # ---------------------------------------------------------------------------
 
+class _Component:
+    def __init__(self, mf):
+        self.mf = mf
+
+
 def test_a_bare_name_applies_to_every_block():
     blocks = [("a", None), ("b", None)]
-    assert resolveSpaces(blocks, {}, "log") == {"a": "log", "b": "log"}
-    assert resolveSpaces(blocks, {}, "linear") == {"a": "linear", "b": "linear"}
+    index = {key: {"components": [_Component(34)]} for key in "ab"}
+    assert resolveSpaces(blocks, index, "log") == {"a": "log", "b": "log"}
+    assert resolveSpaces(blocks, index, "linear") == {"a": "linear", "b": "linear"}
+
+
+@pytest.mark.parametrize("space", [
+    "linear", {33: "linear"}, {"crossSection": "linear"}, {31: "linear"},
+    {33: "linear", 34: "linear"}])
+def test_a_cross_section_is_never_drawn_in_linear_space(space):
+    with pytest.raises(ValueError, match="only be drawn in log space"):
+        perturbFromModel(TAPE, BOTH, 1, seed=5, space=space, dryRun=True)
+
+
+def test_a_factor_at_or_below_zero_stops_the_run_before_anything_is_written(
+        monkeypatch, tmp_path):
+    from kika.sampling import model_perturbation
+
+    draw = model_perturbation._drawEverything
+
+    def withANegativeFactor(blocks, index, *args, **kwargs):
+        samples, diagnostics = draw(blocks, index, *args, **kwargs)
+        key = next(k for k in samples if index[k]["components"][0].mf == 33)
+        samples[key] = np.array(samples[key])
+        samples[key][0, 0] = -0.1
+        return samples, diagnostics
+
+    monkeypatch.setattr(model_perturbation, "_drawEverything", withANegativeFactor)
+    with pytest.raises(ValueError, match="not positive"):
+        perturbFromModel(TAPE, BOTH, 1, seed=5, outputDir=tmp_path)
+    assert not [p for p in tmp_path.rglob("*") if p.suffix in (".endf", ".parquet")]
 
 
 def test_both_spellings_of_a_mapping_mean_the_same_thing():
@@ -74,7 +107,7 @@ def test_a_quantity_the_mapping_does_not_name_falls_back_to_log():
             self.mf = mf
 
     index = {"y": {"components": [Key(34)]}}
-    assert resolveSpaces([("y", None)], index, {33: "linear"}) == {"y": "log"}
+    assert resolveSpaces([("y", None)], index, {33: "log"}) == {"y": "log"}
 
 
 def test_a_space_that_is_not_one_is_refused_by_name():

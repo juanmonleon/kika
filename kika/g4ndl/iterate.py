@@ -31,7 +31,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -107,7 +107,8 @@ def _setup_dict(setup) -> Dict[str, Any]:
             "delta_t_ns": getattr(tof, "delta_t_ns", None),
             "delta_t_is_fwhm": getattr(tof, "delta_t_is_fwhm", None),
             "temperature_k": setup.temperature_k,
-            "angular_half_width_deg": setup.angular_half_width_deg}
+            "angular_half_width_deg": setup.angular_half_width_deg,
+            "detector": asdict(setup.detector) if setup.detector is not None else None}
 
 
 def _table(fn, energies) -> List[List[float]]:

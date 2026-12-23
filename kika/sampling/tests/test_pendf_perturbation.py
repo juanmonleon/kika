@@ -26,7 +26,7 @@ def test_pendf_only_smoke(tmp_path, njoy_exe, fe56_endf):
     output_dir = tmp_path / "pendf_smoke"
     summary = perturb_PENDF_files(
         endf_files=str(fe56_endf),
-        mt_list=[2, 102],
+        mt_list=[2, 16],
         num_samples=4,
         output_formats=("pendf",),
         njoy_exe=str(njoy_exe),
@@ -73,7 +73,7 @@ def test_pendf_perturbation_dry_run(tmp_path, njoy_exe, fe56_endf):
     output_dir = tmp_path / "pendf_dry"
     summary = perturb_PENDF_files(
         endf_files=str(fe56_endf),
-        mt_list=[2, 102],
+        mt_list=[2, 16],
         num_samples=4,
         output_formats=("pendf",),
         njoy_exe=str(njoy_exe),

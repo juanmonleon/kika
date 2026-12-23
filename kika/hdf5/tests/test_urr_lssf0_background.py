@@ -111,5 +111,7 @@ def test_rh103_tables_from_its_lrp2_reconstruction_equal_the_tapes():
     for reaction in _entries(complete).values():
         reaction.crossSection.forms[P.EVAL_LABEL] = reaction.crossSection.forms[P.RECON_LABEL]
     complete.provenance.headerFields["lrp"] = 2
-    np.testing.assert_allclose(P.urrTablesOf(complete, [293.6])[293.6].table, stated.table,
-                               rtol=1e-9, atol=1e-12)
+    table = P.urrTablesOf(complete, [293.6])[293.6].table
+    np.testing.assert_allclose(table[1:-1], stated.table[1:-1], rtol=1e-9, atol=1e-12)
+    # The end energies fall between two 0 K nodes: 7.7e-8 of interpolation, against 3.3e-6 for a mean taken at another energy.
+    np.testing.assert_allclose(table[[0, -1]], stated.table[[0, -1]], rtol=5e-7, atol=1e-12)

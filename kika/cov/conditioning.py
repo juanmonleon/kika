@@ -39,6 +39,7 @@ from .decomposition import (
     nearest_psd_higham,
     rescale_threshold_bins_congruence,
 )
+from .entry_repairs import bounded_log, restore_sum_rule, zero_regions, zero_rows
 
 __all__ = [
     "BLOCKS",
@@ -177,8 +178,7 @@ class Remedy:
     ----------
     name : str
         The repair: ``"clip"``, ``"clip_rescale"``, ``"higham"``, ``"none"``,
-        or a remedy of another check (``"zero_non_finite"``, ``"symmetrise"``,
-        ``"renormalise"``, ``"truncate"``, ``"mask_inert"``,
+        or a remedy of another check (``"mask_inert"``,
         ``"rescale_to_family_median"``, ``"cap"``, ``"preserve"``,
         ``"assemble"``).
     parameters : dict
@@ -430,13 +430,15 @@ class ConditioningReport:
                 steps.append(PlanStep(key=block.key, remedy="clip", reason=reason))
 
             for finding in block.findings:
-                if finding.check in ("definiteness", "sum_rule") or not finding.remedies:
+                if finding.check in ("definiteness", "sum_rule"):
+                    continue
+                if not finding.remedies and finding.severity != DISTORTS:
                     continue
                 notes.append(
                     f"{block_key_text(block.key)}: {finding.check} "
-                    f"({finding.severity}) left unrepaired — "
-                    f"{finding.summary}. Available: "
-                    + ", ".join(r.name for r in finding.remedies)
+                    f"({finding.severity}) left unrepaired — {finding.summary}. "
+                    + ("Available: " + ", ".join(r.name for r in finding.remedies)
+                       if finding.remedies else "No repair is offered")
                 )
             for finding in block.blocking:
                 if not finding.remedies:
@@ -526,8 +528,10 @@ class PlanStep:
     parameters : dict
         Keyword arguments passed to the repair: ``max_variance`` (and others of
         ``cap_variance_congruence``) for ``"cap"``; ``indices`` and ``targets``
-        for ``"rescale_to_family_median"``; ``floor`` for ``"mask_inert"``; the
-        arguments of the decomposition function for ``"clip_rescale"`` and
+        for ``"rescale_to_family_median"``; ``floor`` for ``"mask_inert"``;
+        ``regions``, ``rows`` and ``probabilities`` for ``"zero_regions"``,
+        ``"zero_rows"`` and ``"restore_sum_rule"`` (:mod:`kika.cov.entry_repairs`;
+        ``"bounded_log"`` takes none); the arguments of the decomposition function for ``"clip_rescale"`` and
         ``"higham"``. ``"clip"`` and ``"none"`` ignore them: the clip always
         uses ``floor=0.0``, no symmetrisation, and returns a matrix without
         negative eigenvalues untouched.
@@ -956,17 +960,6 @@ def _check_finite(matrix: np.ndarray) -> Optional[Finding]:
         severity=BLOCKS,
         summary=f"{count} non-finite entr{'y' if count == 1 else 'ies'} across {rows.size} row(s)",
         evidence={"n_non_finite": count, "rows": rows.tolist()[:64]},
-        remedies=(
-            Remedy(
-                name="zero_non_finite",
-                note=(
-                    "what every sampling path already does silently. Correct when the "
-                    "entries are couplings the processing code never computed; wrong "
-                    "when they are a stated covariance that failed to parse — those two "
-                    "look identical here and the distinction is the caller's"
-                ),
-            ),
-        ),
     )
 
 
@@ -985,17 +978,6 @@ def _check_symmetry(matrix: np.ndarray) -> Optional[Finding]:
         severity=severity,
         summary=f"max|C - Cᵀ|/max|C| = {asymmetry:.2e}",
         evidence={"relative_asymmetry": asymmetry},
-        remedies=(
-            Remedy(
-                name="symmetrise",
-                note=(
-                    "(C + Cᵀ)/2. Below ~1e-12 this is float64 round-off from the "
-                    "reconstruction and symmetrising is free; well above it, half of a "
-                    "genuinely asymmetric matrix has been discarded and the question is "
-                    "which half was right"
-                ),
-            ),
-        ),
     )
 
 
@@ -1088,17 +1070,6 @@ def _check_correlation_bound(matrix: np.ndarray,
         summary=f"{count} off-diagonal correlation(s) outside [-1, 1], worst |ρ| = {worst:.4f}",
         evidence={"n_out_of_range": count, "max_abs_correlation": worst,
                   "roundoff": False},
-        remedies=(
-            Remedy(
-                name="renormalise",
-                note=(
-                    "clip ρ to [-1, 1] and rebuild. Almost always the symptom of an "
-                    "INTG-packed correlation matrix reconstructed at the stated NDIGIT "
-                    "and then read back at a different one, in which case the covariance "
-                    "was never the one the file meant"
-                ),
-            ),
-        ),
     )
 
 
@@ -1318,17 +1289,6 @@ def _check_rank(
         severity=NOTE,
         summary=f"rank {rank} of {n} — {n - rank} null direction(s) at tol {null_tol:.0e}",
         evidence={"rank": rank, "order": n, "null_fraction": (n - rank) / n},
-        remedies=(
-            Remedy(
-                name="truncate",
-                parameters={"null_tol": null_tol},
-                note=(
-                    "draw in the retained subspace only. draw_samples already does this "
-                    "and generate_samples does not; it is what stops null-direction "
-                    "debris from becoming a perturbation where the stated σ is zero"
-                ),
-            ),
-        ),
     )
 
 
@@ -1737,7 +1697,28 @@ def inspect_blocks(blocks, *, families=None, square_form=None, stated=None,
 APPLIABLE_REMEDIES = (
     "none", "clip", "clip_rescale", "higham", "cap",
     "rescale_to_family_median", "mask_inert",
+    "zero_regions", "zero_rows", "bounded_log", "restore_sum_rule",
 )
+
+_ENTRY_REPAIRS = {
+    "zero_regions": (zero_regions, {"regions"}),
+    "zero_rows": (zero_rows, {"rows"}),
+    "bounded_log": (bounded_log, set()),
+    "restore_sum_rule": (restore_sum_rule, {"probabilities"}),
+}
+
+
+def _entry_steps_first(plan: ConditioningPlan) -> ConditioningPlan:
+    """The steps of *plan* that act on entries and come before any other in their block."""
+    steps, closed = [], set()
+    for step in plan.steps:
+        key = block_key_text(step.key)
+        if step.remedy in _ENTRY_REPAIRS or step.remedy in ("none", "mask_inert"):
+            if key not in closed:
+                steps.append(step)
+        else:
+            closed.add(key)
+    return ConditioningPlan(steps=tuple(steps))
 
 
 def _apply_step(matrix: np.ndarray, step: PlanStep, *, verbose: bool, logger):
@@ -1747,6 +1728,14 @@ def _apply_step(matrix: np.ndarray, step: PlanStep, *, verbose: bool, logger):
 
     if remedy == "none":
         return matrix, {}
+
+    if remedy in _ENTRY_REPAIRS:
+        repair, takes = _ENTRY_REPAIRS[remedy]
+        if set(parameters) != takes:
+            raise ValueError(f"{remedy} takes {sorted(takes) or 'no parameters'}; "
+                             f"got {sorted(parameters)}")
+        repaired, info = repair(matrix, **parameters)
+        return (matrix if np.array_equal(repaired, matrix) else repaired), info
 
     if remedy == "clip":
         # Exactly `svd_decomposition`'s clip: floor 0.0, no fold-up to
@@ -1835,7 +1824,8 @@ def apply_plan(
     is the clip of ``svd_decomposition``: floor 0, no symmetrisation, and a matrix
     with no negative eigenvalue is returned untouched. ``"mask_inert"`` zeroes the
     rows and columns found by :func:`inert_row_mask` and keeps the order of the
-    block.
+    block. The repairs of :mod:`kika.cov.entry_repairs` change only the entries
+    their parameters name.
 
     Parameters
     ----------
@@ -1856,8 +1846,10 @@ def apply_plan(
         or not (the block index sets the seed offset downstream), and one record
         per step run. A record has ``block``, ``remedy``, ``parameters``,
         ``reason``, ``n`` (order), ``changed`` (whether the matrix is a new
-        object), ``stated_diagonal_max_relative_change``,
-        ``frobenius_relative_change``, ``seconds`` and ``applier_info`` (the
+        object), ``stated_diagonal_max_relative_change``, ``n_rows_removed``
+        (rows a mask set to zero, which the previous figure leaves out),
+        ``frobenius_relative_change`` (over the entries that were finite),
+        ``seconds`` and ``applier_info`` (the
         repair's own info dict). The spectrum is not measured here; run
         :func:`inspect_blocks` on the result for that.
 
@@ -1868,7 +1860,8 @@ def apply_plan(
         a remedy is unknown or is ``"preserve"`` (a constraint, not an
         operation), or if a step lacks a parameter it needs: ``max_variance``
         for ``"cap"``, ``indices`` and ``targets`` for
-        ``"rescale_to_family_median"``; ``"mask_inert"`` takes only ``floor``.
+        ``"rescale_to_family_median"``; ``"mask_inert"`` takes only ``floor``, and
+        the entry repairs exactly their own arguments.
     """
     normalised = as_blocks(blocks)
     present = {block_key_text(key) for key, _ in normalised}
@@ -1900,13 +1893,21 @@ def apply_plan(
                 np.abs(diagonal_before) >= INERT_VARIANCE_FLOOR * largest
                 if largest > 0 else np.zeros_like(diagonal_before, bool)
             )
+            removed = np.zeros_like(stated)
+            if step.remedy in ("zero_rows", "mask_inert"):
+                removed = stated & (diagonal_after == 0.0)
+                stated = stated & ~removed
             moved = (
                 float(np.max(np.abs(
                     (diagonal_after[stated] - diagonal_before[stated])
                     / diagonal_before[stated]
                 ))) if np.any(stated) else 0.0
             )
-            norm = float(np.linalg.norm(current))
+            before, after = current, repaired
+            if not np.isfinite(before).all():
+                finite = np.isfinite(before)
+                before, after = before[finite], after[finite]
+            norm = float(np.linalg.norm(before))
             applied.append({
                 "block": block_key_text(key),
                 "remedy": step.remedy,
@@ -1915,8 +1916,9 @@ def apply_plan(
                 "n": int(current.shape[0]),
                 "changed": bool(repaired is not current),
                 "stated_diagonal_max_relative_change": moved,
+                "n_rows_removed": int(removed.sum()),
                 "frobenius_relative_change": (
-                    float(np.linalg.norm(repaired - current) / norm) if norm > 0 else 0.0
+                    float(np.linalg.norm(after - before) / norm) if norm > 0 else 0.0
                 ),
                 "seconds": seconds,
                 "applier_info": _jsonable(info),

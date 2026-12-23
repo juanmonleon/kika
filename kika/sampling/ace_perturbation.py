@@ -14,6 +14,7 @@ from kika.sampling.carrier_blocks import (
     cross_section_carrier_blocks,
     cross_section_carrier_index,
 )
+from kika.sampling.core import require_log_space
 from kika.sampling.multigroup_draw import (
     SoftAutofixWarning,
     apply_legacy_autofix,
@@ -898,9 +899,9 @@ def perturb_ACE_files(
         to the partials.
     num_samples : int
         Number of perturbed ACE files per input file.
-    space : {"log", "linear"}
-        ``"log"`` draws lognormal factors of unit mean that reproduce the
-        relative covariance; ``"linear"`` draws ``1 + X``.
+    space : {"log"}
+        Lognormal factors of unit mean that reproduce the relative covariance.
+        Any other value raises ``ValueError``.
     decomposition_method : {"svd", "eigen"}
         As in :func:`kika.sampling.core.draw_samples`; any other value, Cholesky
         included, raises.
@@ -982,6 +983,8 @@ def perturb_ACE_files(
     uncertainties and correlations as stated.
     """
     global _logger
+
+    require_log_space(space, "a cross section")
     
     # Create output directory if it doesn't exist
     os.makedirs(output_dir, exist_ok=True)

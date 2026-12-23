@@ -50,14 +50,18 @@ REQUEST = {33: None, 34: {"mt": [2], "index": [1, 2, 3]}}
 SEED = 20260906
 
 
-@pytest.fixture(scope="module")
-def blocks():
+def _assembled(request):
     """The blocks the pipeline assembles, built the same way it builds them."""
     covariances, _report = decodeCovarianceSuite(read_endf(TAPE))
-    entries = collectEntries(covariances, REQUEST)
+    entries = collectEntries(covariances, request)
     assembled, _index = assembleRequest(
-        entries, domains=componentDomains(covariances, REQUEST))
+        entries, domains=componentDomains(covariances, request))
     return assembled
+
+
+@pytest.fixture(scope="module")
+def blocks():
+    return _assembled(REQUEST)
 
 
 def _factors(run):
@@ -83,16 +87,18 @@ def test_a_plan_of_none_steps_draws_what_no_plan_draws(blocks, tmp_path):
     assert not any(record["changed"] for record in planned.conditioning)
 
 
-def test_a_clip_step_is_the_draws_own_clip_in_linear_space(blocks, tmp_path):
+def test_a_clip_step_is_the_draws_own_clip_in_linear_space(tmp_path):
     """Conditioning first + ``none`` inside == ``clip`` inside, bit for bit."""
+    request = {34: REQUEST[34]}
+    blocks = _assembled(request)
     plan = ConditioningPlan(steps=tuple(
         PlanStep(key=key, remedy="clip", reason="pipeline gate")
         for key, _matrix in blocks))
 
-    planned = perturbFromModel(TAPE, REQUEST, 1, seed=SEED, outputDir=tmp_path,
+    planned = perturbFromModel(TAPE, request, 1, seed=SEED, outputDir=tmp_path,
                                conditioningPlan=plan, psdMethod="none",
                                space="linear")
-    reference = perturbFromModel(TAPE, REQUEST, 1, seed=SEED, psdMethod="clip",
+    reference = perturbFromModel(TAPE, request, 1, seed=SEED, psdMethod="clip",
                                  space="linear", conditioningPlan=False)
 
     for component, factors in _factors(reference).items():

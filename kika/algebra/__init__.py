@@ -50,7 +50,8 @@ Submodules: ``laws`` (law codes and their ENDF ``(NBT, INT)`` spelling),
 discontinuities, regions, flat runs and continuing pieces), ``integrate`` (closed-form integrals, group
 integrals, 1/x weight, group integrals of a product of two tables, the three-point Gauss rule), ``refine`` (the adaptive refinement engine and
 :func:`to_linlin`), ``arithmetic`` (sums, and tables read on one common
-grid to compare them), ``fold`` (Gaussian folds), ``compare``
+grid to compare them), ``fold`` (Gaussian folds), ``chebyshev`` (polynomials
+through Chebyshev points), ``compare``
 (differences of two tables, of a table against its own window or group
 averages, and the mixed relative and absolute error ratio), ``thin`` (dropping points of tables on one grid to a stated
 error), ``gaussian_update`` (the posterior of a Gaussian prior given linear
@@ -67,6 +68,7 @@ from .integrate import (GAUSS3_FRACTIONS, GAUSS3_WEIGHTS, cumulative_integral, g
                         integral, interval_averages, interval_integrals,
                         log_window_averages, legendre_coefficients, legendre_moments, panel_integrals,
                         product_group_integrals)
+from .chebyshev import chebyshev_basis, chebyshev_points
 from .fold import box_gaussian_fold_nodes, fold_tabulated, gaussian_fold_nodes
 from .refine import RefinementError, RefineResult, drive, refine, refine_steps, to_linlin
 from .arithmetic import add, on_common_grid
@@ -85,6 +87,7 @@ __all__ = [
     "GAUSS3_FRACTIONS", "GAUSS3_WEIGHTS", "cumulative_integral", "group_averages", "group_integrals", "integral",
     "interval_averages", "interval_integrals", "log_window_averages",
     "legendre_coefficients", "legendre_moments", "panel_integrals", "product_group_integrals",
+    "chebyshev_basis", "chebyshev_points",
     "box_gaussian_fold_nodes", "fold_tabulated", "gaussian_fold_nodes",
     "RefinementError", "RefineResult", "drive", "refine", "refine_steps", "to_linlin",
     "add", "on_common_grid", "prepare_evaluator",

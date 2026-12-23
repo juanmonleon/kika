@@ -53,6 +53,7 @@ import os
 import time
 
 from kika.endf import read_endf
+from kika.sampling.core import require_log_space
 from kika.sampling.endf_perturbation import perturb_ENDF_files
 from kika.sampling.pendf_perturbation import (
     _stage_b_run_njoy_for_pair,
@@ -208,7 +209,7 @@ def perturb_ENDF_PENDF_combined(
         limit in seconds, as in ``perturb_PENDF_files``.
     space_mf33, decomposition_method_mf33, sampling_method_mf33, psd_method_mf33
         ``space``, ``decomposition_method``, ``sampling_method`` and
-        ``psd_method`` of the MF33 stage.
+        ``psd_method`` of the MF33 stage. *space_mf33* must be ``"log"``.
     autofix_mf33, high_val_thresh_mf33, accept_tol_mf33
         ``autofix``, ``high_val_thresh`` and ``accept_tol`` of the MF33 stage.
     max_relative_std_mf33, pin_threshold_bins_mf33
@@ -292,6 +293,7 @@ def perturb_ENDF_PENDF_combined(
     """
     global _logger
 
+    require_log_space(space_mf33, "a cross section")
     os.makedirs(output_dir, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     if log_file is None:

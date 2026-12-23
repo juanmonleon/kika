@@ -950,3 +950,109 @@ class TestProductReadings:
         with pytest.warns(DeprecationWarning):
             dcs.resolve_coefficients(grid, np.zeros((1, 11)), [1.5e6], mode="folded",
                                      tof=dcs.TofResolution())
+
+
+class TestRoundDetector:
+    """The average over a round detector face, given by its full angle."""
+
+    ENERGIES = np.array([1.0e6, 1.4e6, 2.0e6, 3.0e6])
+    COEFFS = {1: [0.2, 0.35, 0.3, 0.5], 2: [0.1, 0.05, 0.2, 0.3], 3: [0.0, -0.04, 0.05, 0.1],
+              4: [0.0, 0.01, 0.02, 0.06]}
+    XS_E = np.linspace(0.9e6, 3.1e6, 400)
+    XS = 2.0 + np.sin(XS_E / 2.3e4)
+    ALPHA = 1.0 / 55.454
+
+    def _sweep(self, mu, **kw):
+        args = dict(energies_ev=self.ENERGIES, coefficients=self.COEFFS, mu=mu,
+                    xs_energies_ev=self.XS_E, xs_values=self.XS, alpha=self.ALPHA)
+        return dcs.differential_xs_vs_energy(**{**args, **kw})
+
+    @pytest.mark.parametrize("full", [1.0, 10.44, 36.0])
+    @pytest.mark.parametrize("theta", [0.0, 3.0, 62.0, 178.0])
+    def test_a_legendre_polynomial_is_damped_by_its_average_over_the_cap(self, full, theta):
+        # Funk-Hecke: the average of P_l over a cap is P_l at its centre times the
+        # average of P_l over the same cap at the pole, which is closed-form.
+        mu, edge = np.cos(np.radians(theta)), np.cos(np.radians(full / 2))
+        cosines, weights = dcs.detector_cosines(mu, full)
+        assert weights.sum() == pytest.approx(1.0, rel=1e-14)
+        centre, at_edge = dcs.legendre_basis([mu], 13)[:, 0], dcs.legendre_basis([edge], 13)[:, 0]
+        cancellation = max(1e-12, 1e-14 / (1 - edge))
+        got = dcs.legendre_basis(cosines, 12) @ weights
+        for order in range(1, 12):
+            damping = (at_edge[order - 1] - at_edge[order + 1]) / ((2 * order + 1) * (1 - edge))
+            assert got[order] == pytest.approx(centre[order] * damping, abs=cancellation)
+
+    @pytest.mark.parametrize("theta", [16.2, 62.0, 135.0])
+    def test_it_is_the_circular_detector_of_the_forward_operator(self, theta):
+        from kika.nuclear_data.forward import CircularDetector
+
+        mu, full = np.cos(np.radians(theta)), 10.44
+        face = CircularDetector(np.tan(np.radians(full / 2)), 1.0)
+        mine, theirs = dcs.detector_cosines(mu, full), face.cosines(mu)
+        coeffs = [0.6, 0.4, 0.3, 0.2, 0.1, 0.05]
+        assert (mine[1] @ dcs.angular_pdf(mine[0], coeffs)
+                == pytest.approx(theirs[1] @ dcs.angular_pdf(theirs[0], coeffs), rel=1e-5))
+
+    @pytest.mark.parametrize("none", [None, 0, 0.0])
+    @pytest.mark.parametrize("mode", ["nominal", "binavg", "folded"])
+    def test_without_an_angle_nothing_moves_by_a_bit(self, none, mode):
+        kw = dict(xs_mode=mode, tof=dcs.TofResolution(27.037, 10.0))
+        before, after = self._sweep(0.3, **kw), self._sweep(0.3, detector_full_angle_deg=none, **kw)
+        assert np.array_equal(before["values"], after["values"])
+        curve = dcs.angular_pdf(MU, [0.3, 0.1])
+        assert np.array_equal(dcs.detector_average(MU, curve, none), curve)
+
+    @pytest.mark.parametrize("mode", ["nominal", "folded"])
+    def test_the_sweep_is_the_average_of_the_sweeps_at_each_angle(self, mode):
+        kw = dict(xs_mode=mode, tof=dcs.TofResolution(27.037, 10.0))
+        cosines, weights = dcs.detector_cosines(0.3, 12.0)
+        want = sum(w * self._sweep(c, **kw)["values"] for c, w in zip(cosines, weights))
+        got = self._sweep(0.3, detector_full_angle_deg=12.0, **kw)
+        assert got["values"] == pytest.approx(want, rel=1e-12)
+        assert np.max(np.abs(got["values"] / self._sweep(0.3, **kw)["values"] - 1)) > 1e-3
+
+    def test_the_detector_is_in_the_laboratory_whatever_the_frame_drawn(self):
+        mu_cm = 0.3
+        mu_lab = float(dcs.cos_lab_from_cos_cm(mu_cm, self.ALPHA))
+        jacobian = float(dcs.jacobian_cm_to_lab(mu_cm, self.ALPHA))
+        lab = self._sweep(mu_lab, detector_full_angle_deg=12.0)["values"]
+        cm = self._sweep(mu_cm, mu_frame="cm", detector_full_angle_deg=12.0)["values"]
+        assert cm == pytest.approx(lab / jacobian, rel=1e-12)
+
+    def test_a_stored_distribution_is_averaged_like_its_expansion(self):
+        table = np.array([self.COEFFS[k] for k in (1, 2, 3, 4)])
+
+        def pdf_at(mu, energies):
+            return [dcs.angular_pdf([mu], [np.interp(e, self.ENERGIES, row) for row in table])[0]
+                    for e in energies]
+
+        kw = dict(detector_full_angle_deg=12.0)
+        assert (self._sweep(0.3, pdf_at_energies=pdf_at, **kw)["values"]
+                == pytest.approx(self._sweep(0.3, **kw)["values"], rel=1e-12))
+
+    def test_the_curve_against_angle_agrees_with_the_sweep(self):
+        fine = np.linspace(-1.0, 1.0, 8001)
+        pdf = dcs.angular_pdf(fine, [self.COEFFS[k][1] for k in (1, 2, 3, 4)])
+        mu_lab, lab = dcs.transform_angular_curve(fine, pdf, self.ALPHA, "cm2lab")
+        averaged = np.interp(0.3, mu_lab, dcs.detector_average(mu_lab, lab, 12.0))
+        sweep = self._sweep(0.3, xs_energies_ev=None, xs_values=None, detector_full_angle_deg=12.0)
+        assert averaged == pytest.approx(sweep["values"][1], rel=1e-6)
+
+        cm = dcs.detector_average(fine, pdf, 12.0, frame="cm", alpha=self.ALPHA)
+        mu_cm = float(dcs.cos_cm_from_cos_lab(0.3, self.ALPHA))
+        assert (np.interp(mu_cm, fine, cm) * float(dcs.jacobian_cm_to_lab(mu_cm, self.ALPHA))
+                == pytest.approx(averaged, rel=1e-6))
+
+    def test_an_isotropic_curve_stays_flat_to_the_ends(self):
+        assert dcs.detector_average(MU, np.full(MU.shape, 0.5), 20.0) == pytest.approx(0.5, rel=1e-14)
+
+    def test_refusals(self):
+        for full in (-1.0, 200.0):
+            with pytest.raises(ValueError, match="full angle"):
+                dcs.detector_cosines(0.3, full)
+        with pytest.raises(ValueError, match="alpha"):
+            self._sweep(0.3, alpha=0.0, detector_full_angle_deg=10.0)
+        with pytest.raises(ValueError, match="alpha"):
+            dcs.detector_average(MU, np.ones(MU.shape), 10.0, frame="cm")
+        with pytest.raises(ValueError, match="alpha"):
+            dcs.detector_average(MU, np.ones(MU.shape), 10.0, frame="cm", alpha=1.0009)

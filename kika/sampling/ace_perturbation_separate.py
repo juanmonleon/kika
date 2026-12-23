@@ -48,6 +48,7 @@ from kika.sampling.carrier_blocks import (
     cross_section_carrier_blocks,
     cross_section_carrier_index,
 )
+from kika.sampling.core import require_log_space
 from kika.sampling.multigroup_draw import (
     SoftAutofixWarning,
     apply_legacy_autofix,
@@ -155,7 +156,7 @@ def perturb_seprate_ACE_files(
     num_samples : int
         Number of perturbation samples to apply (must match existing ACE files)
     space : str, default "log"
-        Sampling space: "linear" (factors = 1 + X) or "log"
+        Sampling space; only "log" is accepted
         (factors = exp(Y - diag(Σ_log)/2), Y ~ N(0, Σ_log), Σ_log = log1p(Σ): unit mean, Cov = Σ)
     decomposition_method : str, default "svd"
         Matrix decomposition method: "svd", "cholesky", "eigen", or "pca"
@@ -198,6 +199,8 @@ def perturb_seprate_ACE_files(
     they should already exist from the original ENDF perturbation process.
     """
     global _logger
+
+    require_log_space(space, "a cross section")
     
     # Normalize temperatures to list
     if isinstance(temperatures, (int, float)):

@@ -2,12 +2,69 @@
 
 ## Unreleased
 
+### Changed results
+
+- Doppler broadening no longer drops a reaction whose table is zero everywhere except at its last
+  point. Versions 0.5.0 to 0.6.0 returned 0 b for it and left it out of the total. This affects 41
+  evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, by up to 1 % of the total at 20 MeV.
+- Processing a library up to the heated PENDF is about ten times faster, mostly in the Doppler
+  broadening. The tolerance is the same, the tables move within it, and each reaction keeps fewer
+  points.
+- Probability tables are about five times faster. The tables are a new random draw, within their
+  statistical error.
+- A probability table with a slightly negative sample between interfering resonances is now corrected
+  where possible. Version 0.6.0 refused the whole table (JENDL-5 Ce-144).
+- A relative covariance of -1 or below is refused in every log-space draw. With
+  `conditioningPlan=False`, or in the ACE, PENDF and nu-bar samplers, it was drawn as 0
+  (ENDF/B-VIII.1 and JEFF-4.0 Fe-56 MT102 between 582 and 620 keV).
+
 ### Added
 
+- `kika.sampling.diagnosis.diagnose` looks for the cause of a covariance that cannot be sampled as
+  stated and gives the correction for it, with its effect on the variances, the correlations and
+  the sums (`kika.cov.impact.measure_impact`). The sampler does not run it by itself.
+- A conditioning plan can also run the corrections of a diagnosis: `zero_regions`, `zero_rows`,
+  `bounded_log` and `restore_sum_rule`. With `bounded_log`, a relative covariance of -1 or below
+  can be drawn in log space.
+- `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
+
+### Changed
+
+- Cross sections and nu-bar are drawn in log space only: `space="linear"` is refused for MF31 and
+  MF33 in every sampler, since it could write negative cross sections. MF34 keeps both. The joint
+  MF33-MF34 sampler still draws linearly and stops if a cross-section factor is not positive.
+- `DopplerOptions.max_iterations` defaults to 200 (it was 40).
+- The Windows wheels are compiled with clang and run faster.
+- The error function of the Doppler kernel now comes from fdlibm, which has a clear licence. Results
+  are the same up to rounding.
+
+### Fixed
+
+- The Python 3.13 and 3.14 wheels no longer carry compiled files for older Python versions.
+- The processing report no longer blames an evaluation for a mismatch between a total and its parts
+  next to a threshold when the mismatch came from kika's own check.
+- `ProcessingPlan(thnmax=...)` refuses strings and booleans.
+
+## 0.6.0 (2026-12-17)
+
+### Added
+
+- `kika.nuclear_data.forward.CircularDetector`, passed to `ForwardSetup(detector=...)`: the angles
+  a round detector face sees from a round beam spot, from the radii and the distance in cm, in
+  place of the uniform band of `angular_half_width_deg`. The elastic adjustment uses it as well.
+- `kika.endf.dcs.differential_xs_vs_energy(detector_full_angle_deg=...)` averages a differential
+  cross section over a round detector face, given by the full angle it subtends in the laboratory.
+  `detector_cosines` is the quadrature and `detector_average` applies it to a curve against angle.
 - The broaden stage records, per temperature and MT, the largest broadened value below the
   table's first energy (`below_threshold_b`). Broadening spreads a reaction below its threshold,
   and that part is not delivered: each table starts where the evaluation's does. On twelve
   evaluations it is at most 9.3e-3 b (ENDF/B-VIII.1 Fe-57).
+- The processing report lists the sums (MT1, 3, 4, 103 and so on) that fall out of their tolerance
+  just below the threshold of one of their partials, because the heated tail of that partial is in
+  no table (`sums_below_threshold`): how many thresholds, the gap in b and as a part of the sum,
+  and where the largest is. No value changes. It happens in about 780 of the 1946 evaluations of
+  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 at 293.6 and 900 K, mostly in MT3 and MT4, and in MT1 in
+  about a dozen. It costs up to about 0.2 s per temperature on the evaluations with most reactions.
 - After thinning, the broadening checks each heated table against its broadened form at every
   node of that form, from the table's first energy to the top of the broadening: the difference
   over the stated tolerance (1e-3, 2e-4 below 0.4999 eV) times max(|broadened|, 1e-8 b), plus the
@@ -352,6 +409,12 @@
 
 ### Changed
 
+- `adjust_elastic` keeps the angular distribution positive. The change of the Legendre coefficients is
+  applied in proportion to the evaluation's own distribution: the plain sum where the correction is
+  small, exponential where the sum would approach zero. A fit can now start in a resonance region
+  where the evaluation nearly vanishes (Pb-208 from 1 MeV). Where the series cut at order 64
+  dips below zero, the distribution is written as tables from the record before, with Legendre
+  below, as an ENDF LTT=3 section; the notes give the energy. `ElasticAdjustment.shape_limit` states where the correction turns exponential.
 - `verify_table()` of a broadening result holds the intervals whose left node is below 0.4999 eV
   to the thermal rule the table is built to: their interpolation error counts five times. It
   checked a five times looser bound there before. On twelve evaluations of ENDF/B-VIII.1, JEFF-4.0

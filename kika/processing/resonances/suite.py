@@ -69,26 +69,37 @@ def _entries(suite):
 
 def _fingerprint(suite,style):
     h=hashlib.sha256()
+    # One update per array and one per run of small pieces hash the same bytes as one per piece.
+    pending=[];put=pending.append
+    names={}  # the fields of each dataclass met: fields() walks them at every call
     def add(value):
-        h.update(type(value).__qualname__.encode()+b':')
+        kind=type(value)
+        put(_QUALIFIED.get(kind) or _QUALIFIED.setdefault(kind,kind.__qualname__.encode()+b':'))
         if isinstance(value,np.ndarray):
-            h.update(str(value.dtype).encode()+repr(value.shape).encode()+value.tobytes())
+            put(str(value.dtype).encode()+repr(value.shape).encode())
+            h.update(b''.join(pending));pending.clear();h.update(value.tobytes())
         elif is_dataclass(value):
-            for f in fields(value):h.update(f.name.encode()+b'=');add(getattr(value,f.name))
+            known=names.get(kind)
+            if known is None:known=names[kind]=[(f.name,f.name.encode()+b'=') for f in fields(value)]
+            for name,written in known:put(written);add(getattr(value,name))
         elif isinstance(value,dict):
             for key in sorted(value,key=repr):add(key);add(value[key])
         elif isinstance(value,(tuple,list)):
             for child in value:add(child)
         elif isinstance(value,Enum):add(value.value)
         elif isinstance(value,np.generic):add(value.item())
-        elif isinstance(value,(str,int,float,bool,type(None))):h.update(repr(value).encode())
+        elif isinstance(value,(str,int,float,bool,type(None))):put(repr(value).encode())
         else:raise TypeError(f'cannot hash reconstruction input {type(value).__name__}')
-        h.update(b';')
+        put(b';')
     add((suite.projectile,suite.target,suite.projectileFrame,suite.resonances,suite.PoPs,suite.styles.styles,
          getattr(suite.provenance,'headerFields',None),suite.report))
     for key,reaction in _entries(suite).items():
         add((key,reaction.id,reaction.crossSection.get(style),getattr(reaction,'summands',None),reaction.outputChannel.Q))
+    h.update(b''.join(pending))
     return h.hexdigest()
+
+
+_QUALIFIED={}
 
 
 def _path(key):
@@ -363,11 +374,17 @@ def _own_knots(curve,segments,positions):
     return positions[keep],count.astype(np.int64),nodes,read
 
 
+#: Verifications kept by content: a material written to two files reuses both of its own.
+VERIFICATION_ENTRIES=4
+
+
 def _accept_written_jumps(points,ratio,reference,values,energies,left,options,record):
     """At an energy the written TAB1 repeats, the reference may be its left value: a
     one-sided limit kika keeps one ULP from that energy has no other place in the field."""
     if not len(energies):return ratio
-    at=np.flatnonzero((ratio>1)&np.isin(points,energies))
+    at=np.flatnonzero(ratio>1)
+    if not len(at):return ratio
+    at=at[np.isin(points[at],energies)]
     if not len(at):return ratio
     side=error_ratio(reference[at],left[np.searchsorted(energies,points[at])],options)*thermalFactor(points[at])
     held=at[side<=1]
@@ -1112,9 +1129,9 @@ class SuiteReconstructionResult:
                     curve.endfInterpolationCode,curve.domainMin,curve.domainMax)).encode())
                 array(curve.xs);array(curve.ys)
         signature=digest.digest()
-        cached=self._verification_cache.get('entry')
-        if cached is not None and cached[0]==signature:
-            return self._accept(cached[1],cached[2],limit,cached[3])
+        cached=self._verification_cache.setdefault('entries',{}).get(signature)
+        if cached is not None:
+            return self._accept(cached[0],cached[1],limit,cached[2])
         total=sum(len(g)+4*max(0,len(g)-1) for g in grids);done=0
         fractions=np.array([.1732050807568877,.3819660112501051,.6180339887498949,.8267949192431123])
         # Sized by the reconstruction, not by what the tape kept: the physical
@@ -1132,7 +1149,7 @@ class SuiteReconstructionResult:
         report=(lambda f:progress(float(1-share+share*f))) if progress is not None else None
         limited={}
         for i,(segment,grid) in enumerate(zip(self._segments,grids)):
-            evaluators={};crossings={};tables={}
+            evaluators={};crossings={};tables={};zero=set();steps_of={}
             thresholds=sorted({t for g in getattr(segment.region,'groups',()) for t in group_thresholds(g)})
             for key,curves in checked.items():
                 curve=curves[i]
@@ -1142,7 +1159,13 @@ class SuiteReconstructionResult:
                 try:evaluators[key]=prepare_evaluator(curve.xs,curve.ys,2)
                 except ValueError as exc:raise ReconstructionConvergenceError('invalid serialized table') from exc
                 tables[key]=(np.asarray(curve.xs,dtype=float),np.asarray(curve.ys,dtype=float))
-                steps=field_steps(tables[key][0])
+                # +0 throughout reads +0 everywhere, and against a zero reference its ratio is 0.
+                if self.options.atol>0 and not np.any(tables[key][1]) and not np.signbit(tables[key][1]).any():
+                    zero.add(key)
+                # Most reactions of a segment share one grid.
+                grid_bytes=tables[key][0].tobytes()
+                steps=steps_of.get(grid_bytes)
+                if steps is None:steps=steps_of[grid_bytes]=field_steps(tables[key][0])
                 if len(steps):
                     ys=tables[key][1];crossing=steps[ys[steps]*ys[steps+1]<0]
                     opening=threshold_steps(tables[key][0],np.setdiff1d(steps,crossing),thresholds)
@@ -1153,12 +1176,16 @@ class SuiteReconstructionResult:
                 witness=witnesses[1].setdefault((i,batch),{})
                 reference=self._evaluate_segment(segment,points,physical_witness=witness)
                 serialized={}
+                thermal=thermalFactor(points)
                 for key,evaluator in evaluators.items():
+                    if key in zero and not np.any(reference[key]):
+                        serialized[key]=np.zeros(len(points))
+                        continue
                     values=np.asarray(evaluator(points))
                     if values.shape!=points.shape or np.any(~np.isfinite(values)):
                         raise ReconstructionConvergenceError('invalid serialized values')
                     serialized[key]=values
-                    ratio=error_ratio(reference[key],values,self.options)*thermalFactor(points)
+                    ratio=error_ratio(reference[key],values,self.options)*thermal
                     if key in crossings:
                         xs,ys,crossing,other=crossings[key]
                         ratio=accept_field_limited(points,ratio,reference[key],values,xs,ys,crossing,
@@ -1210,7 +1237,9 @@ class SuiteReconstructionResult:
                       **{k:v[k] for k in ('closure_points','closure_gap','closure_energy',
                                           'jump_points','jump_energy','jump_error') if k in v}}
                  for key,v in limited.items() if v.get('panels') or 'closure_points' in v or 'jump_points' in v}
-        self._verification_cache['entry']=(signature,dict(maxima),dict(worst),limited)
+        entries=self._verification_cache['entries']
+        if len(entries)>=VERIFICATION_ENTRIES:entries.pop(next(iter(entries)))
+        entries[signature]=(dict(maxima),dict(worst),limited)
         return self._accept(maxima,worst,limit,limited)
 
     def _accept(self,maxima,worst,limit,limited=None):
@@ -1387,6 +1416,12 @@ def _raise_thresholds(curves,entries,graph,awr,suite=None):
         curves[key]=(BackgroundCurve(tuple(x),first.y,first.law),)+tuple(cs[1:])
         changed[key]=(float(old),float(threshold))
     return changed
+
+
+def _stated_opening(stated,raised):
+    """A raised table as the evaluation states it, and the energies between which the two differ."""
+    same=next((i for i,(a,b) in enumerate(zip(stated.x,raised.x)) if a==b),len(stated.x)-1)
+    return stated,float(stated.x[0]),float(max(stated.x[same],raised.x[same]))
 
 
 def _clip_tails(curves,declared):
@@ -1617,7 +1652,9 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
             raise UnsupportedResonanceError('resonance backgrounds require modeled resonance regions',category='missing-resonance-regions')
     graph,order=_graph(entries,source_style)
     curves=_curves(_tapeBackgrounds(snapshot,entries,forms))
+    stated=dict(curves)
     raised=_raise_thresholds(curves,entries,graph,_target_awr(suite,context),suite)
+    stated_openings={key:_stated_opening(stated[key][0],curves[key][0]) for key in raised}
     mt_keys={}
     for key,r in entries.items():
         if r.ENDF_MT is not None and key.container!='orphanProducts':
@@ -1853,6 +1890,12 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
         its request and reads +0.0 there; adding it changes nothing, exactly
         (a sum starts at +0.0, so it is never -0.0, and x+0.0 is x)."""
         ends=np.cumsum([len(p) for p in probes]);starts=np.r_[0,ends[:-1]]
+        energies=np.concatenate(probes);bottom,top=energies.min(),energies.max()
+        for leaf,(curve,low,high) in stated_openings.items():
+            if high<=bottom or low>top:continue
+            at=(energies>=low)&(energies<high)
+            original[leaf]=original[leaf].copy() if leaf in original else np.zeros(len(energies))
+            original[leaf][at]=curve.evaluate(energies[at])
         for key in order:
             summed=sum((original[part] for part in graph[key] if part in original),np.zeros(int(ends[-1])))
             ratio=error_ratio(original[key],summed,options)

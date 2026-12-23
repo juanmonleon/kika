@@ -1,4 +1,4 @@
-"""The two autofix exceptions, in a module that imports nothing.
+"""The exceptions of the multigroup draw, in a module that imports nothing.
 
 They live here rather than in the code that raises them because both
 ``generators`` (retiring) and ``multigroup_draw`` (replacing it) have to raise
@@ -14,12 +14,20 @@ from __future__ import annotations
 
 __all__ = [
     "CovarianceFixError",
+    "LogDomainError",
     "SoftAutofixWarning",
 ]
 
 
 class CovarianceFixError(Exception):
     """Autofix could not bring the covariance above the eigenvalue threshold."""
+
+
+class LogDomainError(CovarianceFixError, ValueError):
+    """A relative covariance at -1 or below, which a log-normal draw cannot give.
+
+    A ``CovarianceFixError`` so that a run over several nuclides skips this one.
+    """
 
 
 class SoftAutofixWarning(Exception):

@@ -126,8 +126,8 @@ def test_kernel_special_functions_meet_the_provisions(native):
         return (-y*y).exp()/pi.sqrt()/fraction
 
     eps = np.finfo(float).eps
-    for y in np.r_[np.linspace(0., 6., 241), np.linspace(6., 26.5, 83), [1e-12, 1e-6, .46875, 4.]]:
+    for y in np.r_[np.linspace(0., 6., 241), np.linspace(6., 26.5, 83), [1e-12, 1e-6, .25, .84375, 1.25, 1/.35]]:
         y = float(y)
         e, c, g = native.special(y)
         for got, ref in ((e, (-Decimal(y)).exp()), (g, (-Decimal(y)**2).exp()), (c, erfc(y))):
-            assert abs(Decimal(got)/ref-1) <= 6*eps
+            assert abs(Decimal(got)/ref-1) <= 3*eps

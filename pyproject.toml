@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "kika-nd"
-version = "0.5.3"
+version = "0.6.0"
 description = "A comprehensive Python toolkit for nuclear data analysis, including MCNP input/output processing, sensitivity analysis, covariance handling, ACE file parsing, and ENDF data manipulation."
 authors = ["Juan Antonio Monleon de la Lluvia <juanmonleon96@gmail.com>"]
 license = "BSD-3-Clause"
@@ -22,6 +22,9 @@ include = [
     {path = "kika/algebra/_polynomial_native.c", format = "sdist"},
     {path = "kika/algebra/_polynomial_native*.pyd", format = "wheel"},
     {path = "kika/algebra/_polynomial_native*.so", format = "wheel"},
+    {path = "kika/algebra/_thin_native.c", format = "sdist"},
+    {path = "kika/algebra/_thin_native*.pyd", format = "wheel"},
+    {path = "kika/algebra/_thin_native*.so", format = "wheel"},
     {path = "kika/processing/doppler/_doppler_native.c", format = "sdist"},
     {path = "kika/processing/doppler/_doppler_native*.pyd", format = "wheel"},
     {path = "kika/processing/doppler/_doppler_native*.so", format = "wheel"},
@@ -46,6 +49,7 @@ include = [
 ]
 exclude = [
     "kika/algebra/_polynomial_native.c",
+    "kika/algebra/_thin_native.c",
     "kika/processing/doppler/_doppler_native.c",
     "kika/**/tests",
     "kika/**/tests/**",

@@ -137,7 +137,7 @@ def test_the_plan_round_trips_through_json(blocks):
 # The gate
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("space", ["log", "linear"])
+@pytest.mark.parametrize("space", ["log"])
 @pytest.mark.parametrize("targeted", [False, True])
 def test_the_draw_is_bit_identical(carrier, blocks, space, targeted):
     """The migration gate. `allclose` would not do."""
