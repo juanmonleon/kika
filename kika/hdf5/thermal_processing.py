@@ -352,6 +352,26 @@ def _braggTable(coherent, T: float, emax: float, nmix: int = 1):
     keep = (np.diff(cumulative, prepend=0.0) > 0) & (edges <= emax)
     return edges[keep], cumulative[keep] / nmix
 
+def _incoherentBound(tsl, incoherent, report) -> float:
+    """The bound cross section of the incoherent elastic for one principal atom, in b.
+
+    MF7/MT2 gives SB for the M0 principal atoms of the molecule. An SB that is already the bound cross section
+    of one atom in the same tape's MF7/MT4 is taken as it is.
+    """
+    m = _m()
+    declared = float(incoherent.boundAtomCrossSection.convertedTo("b").value)
+    principal = _law(tsl, m.IncoherentInelastic).principal
+    count = int(principal.numberPerMolecule)
+    if count == 1:
+        return declared
+    perAtom = float(principal.boundAtomCrossSection.convertedTo("b").value)
+    if _law(tsl, m.CoherentElastic) is None and abs(declared / perAtom - 1) <= 0.05:
+        report.warn(f"the bound cross section of the incoherent elastic, {declared:g} b, is that of one atom and not "
+                    f"of the {count} of the molecule (MF7/MT4 gives {perAtom:g} b per atom): taken as it is")
+        return declared
+    return declared / count
+
+
 
 def _evaluatedElastic(tsl, T: float, report, nmix: int = 1):
     """The evaluation's elastic at ``T`` as processed forms: ``(xs, distribution)`` or Nones."""
@@ -361,7 +381,7 @@ def _evaluatedElastic(tsl, T: float, report, nmix: int = 1):
     inc = coh = None
     if incoherent is not None:
         W = incoherent.debyeWaller(float(T))
-        sigma = float(incoherent.boundAtomCrossSection.convertedTo("b").value)
+        sigma = _incoherentBound(tsl, incoherent, report)
         inc = (m.IncoherentElasticXS(boundCrossSection=sigma, debyeWaller=W),
                m.IncoherentElasticMC(debyeWaller=W))
     if coherent is not None:

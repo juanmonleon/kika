@@ -328,7 +328,9 @@ def test_the_bragg_table_is_the_evaluation_s_up_to_the_top_energy(monkeypatch, m
     grid=NS(interpolation=m.Interpolation.flat)
     coherent=NS(temperatures=[300.],braggEdges=lambda:edges,cumulativeS=lambda T:factors,S_table=NS(grids=[None,grid]))
     incoherent=NS(debyeWaller=lambda T:2.,boundAtomCrossSection=NS(convertedTo=lambda u:NS(value=4.)))
-    monkeypatch.setattr(processing,"_law",lambda suite,cls:coherent if cls is m.CoherentElastic else incoherent if mixed else None)
+    inelastic=NS(principal=NS(numberPerMolecule=1))
+    laws={m.CoherentElastic:coherent,m.IncoherentElastic:incoherent if mixed else None,m.IncoherentInelastic:inelastic}
+    monkeypatch.setattr(processing,"_law",lambda suite,cls:laws[cls])
     monkeypatch.setattr(processing,"inelasticEmax",lambda suite:5.)
     xs,distribution=processing._evaluatedElastic(NS(),300.,m.ConversionReport(),nmix=2)
     assert isinstance(distribution,m.MixedElasticMC if mixed else m.CoherentElasticMC)
@@ -338,6 +340,24 @@ def test_the_bragg_table_is_the_evaluation_s_up_to_the_top_energy(monkeypatch, m
     grid.interpolation=m.Interpolation.linlin
     with pytest.raises(processing.HDF5FormatError,match="needs the histogram"):
         processing._evaluatedElastic(NS(),300.,m.ConversionReport(),nmix=2)
+
+
+@pytest.mark.parametrize("declared, expected, told", [(163.627, 81.8135, False), (3.00898 / 1.53361 * 81.8135, 80.26, False),
+                                                      (81.744, 81.744, True)])
+def test_the_incoherent_elastic_is_given_for_one_atom(declared, expected, told):
+    from types import SimpleNamespace as NS
+    from kika.hdf5.thermal_processing import _evaluatedElastic
+    from kika.nuclear_data import model as m
+    _, suite, _ = _load("sch4")
+    forms = [f for r in suite.reactions for f in r.doubleDifferentialCrossSection.forms.values()]
+    principal = next(f for f in forms if isinstance(f, m.IncoherentInelastic)).principal
+    principal.numberPerMolecule = 2
+    principal.boundAtomCrossSection = m.PhysicalQuantity(81.8135, "b")
+    next(f for f in forms if isinstance(f, m.IncoherentElastic)).boundAtomCrossSection = m.PhysicalQuantity(declared, "b")
+    report = m.ConversionReport()
+    xs, _ = _evaluatedElastic(suite, 22.0, report)
+    assert xs.boundCrossSection == pytest.approx(expected, rel=1e-4)
+    assert any("that of one atom" in w for w in report.warnings) is told
 
 
 def test_lln1_distinguishes_invalid_log_ordinate_domain_from_valid_unsupported_law():

@@ -97,14 +97,16 @@ incoherent, H in ZrH₂, which tends to $\sigma_b = 80.05$ b at low energy.
    sample {eq}`eq-thermal-scattering-coherent` from this table: an edge is chosen with
    probability $s_i/S(E)$, and its cosine is $\mu_i$.
 
-3. **The Debye-Waller integral.** $W'(T)$ is read with the interpolation law of its table.
+3. **The incoherent cross-section of the thermal file.** $\sigma_b$ is the `SB` of the evaluation for one principal atom (*Conventions and
+   choices*).
+4. **The Debye-Waller integral.** $W'(T)$ is read with the interpolation law of its table.
    A temperature outside the table is refused.
 
-4. **The incoherent law in the HDF5 file.** The file takes $\sigma_b$ and $W'(T)$
+5. **The incoherent law in the HDF5 file.** The file takes $\sigma_b$ and $W'(T)$
    themselves, and OpenMC evaluates and samples {eq}`eq-thermal-scattering-incoherent` in
    closed form.
 
-5. **The incoherent law in the ACE table.** The format has no closed form: it holds
+6. **The incoherent law in the ACE table.** The format has no closed form: it holds
    $\sigma_\text{inc}$ on a grid of energies and, at each, $N$ equiprobable cosines, with $N = 64$. The limits of the $N$ bins follow from
    inverting the cumulative of {eq}`eq-thermal-scattering-incoherent`,
 
@@ -156,7 +158,13 @@ incoherent, H in ZrH₂, which tends to $\sigma_b = 80.05$ b at low energy.
   principal nuclide's pointwise file; neither tests it. On THERMR's 118 energies the cross-section is misread by $2.2\times10^{-3}$ to
   $4.2\times10^{-3}$, depending on $W'$, and a grid refined for the inelastic part is no guarantee for this one (measured 2026-12-22). A grid of
   its own is also shorter: 42 to 163 energies in ten tables whose inelastic part needs 211 to 648.
-- **TODO: the number of principal atoms $\sigma_b$ stands for.**
+- **The incoherent cross-section is given for one atom.** The formats manual does not say how many atoms the bound cross-section `SB` of
+  MF7/MT2 stands for. In eight of the nine evaluations with $M_0 > 1$ principal atoms and an incoherent part (ENDF/B-VIII.0,
+  ENDF/B-VIII.1 and JEFF-4.0) it is that of all $M_0$: 163.6 b in polyethylene, where one hydrogen atom has 81.8 b. kika divides it by $M_0$, as NJOY and FUDGE
+  do. In the ninth, solid methane of ENDF/B-VIII.0, `SB` is already the bound cross-section of one atom that MF7/MT4 of the same tape gives. An
+  `SB` within 5 % of that value is taken as it is, with a warning; NJOY and FUDGE divide it too, and give a fourth of
+  the cross-section. The rule holds for a purely incoherent law: in a mixed one `SB` is only the incoherent share of the atom, so the two
+  cannot be compared, and it is always divided. The model's own cross-section uses `SB` as the file states it.
 
 ## Limits and failure modes
 

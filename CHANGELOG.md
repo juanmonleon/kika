@@ -24,6 +24,9 @@
 - Thermal ACE tables carry the incoherent elastic scattering with 64 equiprobable cosines (16 before) and on energies of
   its own. On those of the inelastic part its cross section was misread by up to 0.2 % between two of them.
   `write_thermal_suite` no longer takes `bins`.
+- The incoherent elastic cross section of a thermal table is now per atom in the evaluations that give it for the whole
+  molecule. Versions 0.5.0 to 0.6.0 wrote it 2 to 12 times too high for polyethylene (CH2), lucite, ice, mesitylene, toluene and Al2O3.
+- Thermal tables keep both sides of a step in the outgoing spectrum, and their outgoing energies are no longer rounded.
 - Doppler broadening no longer drops a reaction whose table is zero everywhere except at its last
   point. Versions 0.5.0 to 0.6.0 returned 0 b for it and left it out of the total. This affects 41
   evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, by up to 1 % of the total at 20 MeV.
