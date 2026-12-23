@@ -318,7 +318,7 @@ assumes without checking (`kika.hdf5.contract.checkPhotonTree`).
     follows the x-rays it emits. A heating number that also counts their energy as
     deposited counts it twice, wherever a collision tally uses it.
   - In lead at 100 keV (ENDF/B-VIII.1, 2026-12-23), eprdata25's number is 91 keV per
-    collision against 36 keV with the cascade.
+    collision against 36 keV with the cascade ({numref}`fig-photoatomic-heating`).
   - Vacancies the evaluation gives no transitions for are filled locally, with no
     radiation. A code may emit a photon there instead (OpenMC does), and that is the
     residual left in *Validation*.
@@ -333,6 +333,15 @@ assumes without checking (`kika.hdf5.contract.checkPhotonTree`).
     $8.6\cdot10^{-4}$.
   - A tighter test on $I$ alone does not bound the mean: at $5\cdot10^{-4}$ it leaves seven
     elements above $10^{-3}$.
+
+```{figure} ../../../_static/methods/photoatomic_heating.*
+:name: fig-photoatomic-heating
+:width: 100%
+
+Heating number of lead over the photon energy (ENDF/B-VIII.1), from kika and from LANL's eprdata25. Look just above
+the K edge, at 88 keV: the K x-rays carry most of the energy away, and the transport follows them. Above 5 MeV the
+two agree.
+```
 
 ## Limits and failure modes
 
