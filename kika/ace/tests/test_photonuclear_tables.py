@@ -4,7 +4,6 @@ The first tests need no data. The last ones read the ENDF/B-VIII.1 photonuclear
 sublibrary (NNDC, ``gammas-version.VIII.1``) where it is on disk, and are skipped
 elsewhere.
 """
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -12,16 +11,16 @@ from scipy.integrate import quad
 
 from kika.processing.heating import NEUTRON_REST_ENERGY, _cmToLab, _Kinematics
 from kika.ace.processing.photonuclear.tables import nuclearRestEnergy, photonTwoBodyEnergy
+from kika._nuclear_data import nuclear_data
 from kika.processing.tabulation.kalbach import kalbachSlope, photonKalbachDensity
 
-LIBRARY = (Path(__file__).resolve().parents[5] / "NuclearData" / "photonuclear" / "endfb81"
-           / "gammas-version.VIII.1")
+LIBRARY = nuclear_data("photonuclear", "endfb81", "gammas-version.VIII.1")
 
 
 def _tape(name):
-    path = LIBRARY / name
-    if not path.exists():
-        pytest.skip(f"{path} is not on disk")
+    path = LIBRARY / name if LIBRARY else None
+    if path is None or not path.exists():
+        pytest.skip(f"{name} is not on disk")
     return path
 
 

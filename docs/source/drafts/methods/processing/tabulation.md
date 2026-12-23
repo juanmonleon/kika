@@ -8,9 +8,9 @@ in $\mu$ and in $E'$, for angular distributions, energy spectra, Kalbach-Mann an
 correlated energy-angle distributions.
 
 **Applies to:** the model's distribution forms (`angularTwoBody`, `uncorrelated`,
-`KalbachMann`, `energyAngular`, `angularEnergy`) as decoded from ENDF-6 MF 4, MF 5, MF 6
-and MF 15 or from GNDS; neutron and photon products in the OpenMC HDF5 writer, and the
-light charged particles as well for an ACE table; charged particles and recoils in the
+`KalbachMann`, `energyAngular`, `angularEnergy`) as decoded from ENDF-6 (Evaluated Nuclear Data File) MF 4, MF 5, MF 6
+and MF 15 or from GNDS (Generalized Nuclear Database Structure); neutron and photon products in the OpenMC HDF5 writer, and the
+light charged particles as well for an ACE (A Compact ENDF) table; charged particles and recoils in the
 heating.
 
 **Entry points:** {py:func}`kika.processing.tabulation.tabulateDistribution`,
@@ -92,7 +92,7 @@ where the maximum runs over every value computed so far. An interval that fails 
 the three points gains the worst of them as a node, and its two parts stay open; the others are
 closed. An interval narrower than four units in the last place of its ends is not split.
 Refinement stops when no interval is open, and raises when the next pass would exceed
-`maxPoints` (10 000 by default) nodes in one table, or after 100 passes. A Legendre series has
+`maxPoints` (10 000 by default) nodes in one table, or after 100 passes (with the same message). A Legendre series has
 its own criterion {eq}`eq-tabulation-legendre-criterion` and at most 40 passes, and raises where an
 interval can no longer be split. The largest Legendre table of the neutron
 evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 needs 2971 (Zr-91, the continuum neutron). The defaults are
@@ -180,7 +180,7 @@ $r_\text{tol} = a_\text{tol} = 10^{-3}$.
   step never converges. The table is then refined by {eq}`eq-tabulation-criterion`. At an incident energy below
   the law's support the spectrum is a histogram concentrated at $E' = 0$, on
   $[0, \max(10^{-9}E, 10^{-11}\text{ eV})]$.
-- **Madland-Nix** (LF=12), which neither ACE nor OpenMC has: tabulated from its closed form
+- **Madland-Nix** (LF=12), which ACE has no law for and OpenMC does not sample: tabulated from its closed form
   (ENDF-6 §5.1.1.6), with the density within $r_\text{tol}$ relative down to $5\times10^{-9}$ of
   its peak. The upper end is where the spectrum has fallen by thirty decades. The
   density starts as $\sqrt{E'}$, so the seeds are $E' = 0$ and points in equal ratios down to
@@ -246,8 +246,8 @@ that this reading reproduces:
   product to $r_\text{tol}/2 = 5\times10^{-4}$.
 
 INT=2 is Cartesian in MF 5, in MF 15 and for the photons of MF 6. ENDF-6 does not admit it for
-MF 6 LAW=1, where some evaluations write it all the same. There kika reads the neutrons and
-charged particles by unit base, and the report counts them.
+MF 6 LAW=1, where some evaluations write it all the same. There kika reads every
+particle, neutron, charged or residual, by unit base, and the report counts the products.
 
 A distribution in several regions of incident energy, each with its law, becomes one list of
 tables. Where two regions end in different tables at their common energy, the one below is
@@ -314,7 +314,8 @@ in ENDF/B-VIII.1).
 ### Kalbach-Mann
 
 The spectrum $f(E'|E)$ (ENDF MF 6 LAW=1 LANG=2) becomes normalised tables with their
-discrete lines. The pre-compound fraction $r$ is read on the outgoing energies of $f$ with its
+discrete lines. The pre-compound fraction $r$ (not the $r$ of
+{eq}`eq-tabulation-incident-fraction`) is read on the outgoing energies of $f$ with its
 own law (lin-lin or histogram, constant outside its range), and so is the slope $a$ when the
 evaluator gives it. When only $r$ is
 given (NA=1, as in every Kalbach-Mann record of ENDF/B-VIII.1), the slope comes from
@@ -332,7 +333,7 @@ a &= 0.04\,X_1 + 1.8\times10^{-6}\,X_1^3 + 6.7\times10^{-7}\,M\,m\,X_3^4,
 $$ (eq-tabulation-kalbach)
 
 energies in MeV, with $A_t$, $A_p$, $A_r$, $A_b$ the mass numbers of target, projectile,
-residual and emitted particle, $M = 1$ for an incident neutron, and $m = 1/2$ for an
+residual and emitted particle, $M = 1$ for an incident neutron, and Kalbach's $m = 1/2$ for an
 emitted neutron, 1 for a proton, deuteron, triton or helium-3 and 2 for an alpha. The
 separation energies $S_a$ (projectile from the compound) and $S_b$ (emitted particle
 from the compound) are Kalbach's mass formula (her eq. 4) minus the break-up energy of
