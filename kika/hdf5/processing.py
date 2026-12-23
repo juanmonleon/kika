@@ -923,6 +923,7 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
         grid, _ = _strictly(grid, grid)
         grids[T] = grid
         values = {}
+        clipped = {}
         for leaf in leaves:
             label = leaf.reaction.label
             hot = _onGrid(below[label], grid)
@@ -931,8 +932,7 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
             if np.any(y < 0):
                 # OpenMC clips a negative cross section to zero when it reads
                 # one (reaction.py:1102-1106); the file carries it clipped.
-                report.approximated(f"{T} MT{leaf.mt}: negative cross section down to "
-                                    f"{float(y.min()):.3e} b set to 0, as OpenMC does on read")
+                clipped[leaf.mt] = float(y.min())
                 y = np.maximum(y, 0.0)
             first = _flatten(reconForms[label])[0]
             nonzero = np.flatnonzero(np.asarray(_flatten(reconForms[label])[1]) != 0)
@@ -940,6 +940,10 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
             index = _threshold(y, start, grid)
             y[:index] = 0.0
             values[leaf.mt] = (y, index)
+        if clipped:
+            worst = min(clipped, key=clipped.get)
+            report.approximated(f"{T}: negative cross sections of {len(clipped)} reaction(s) set to 0, "
+                                f"down to {clipped[worst]:.3e} b (MT{worst})")
         grid, values, products = _withGasNodes(grid, values, yields, heatedTolerances(thinning)[0])
         grids[T] = grid
         if thinning:

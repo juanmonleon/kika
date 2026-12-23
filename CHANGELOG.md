@@ -91,6 +91,8 @@
 
 ### Added
 
+- `write_ace` and `write_hdf5` report what the tables approximate, move or leave out (`details["notes"]` of their stage and
+  the processing report).
 - The angle and energy tables of the emitted particles are read again once finished and compared with
   the evaluation. The processing report gives the largest difference, and a table outside its
   tolerance stops the processing.

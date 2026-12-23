@@ -56,6 +56,11 @@ def test_the_write_stage_reports_the_tables(written, run):
     write = [s for s in run.stages if s.stage == "write" and s.status == "done"][0]
     assert write.details["format"] == "ace"
     assert [Path(p).name for p in write.details["files"]] == ["26056.02c", "26056.09c"]
+    tabulated = run._processed[1]
+    said = [*tabulated.losses, *tabulated.approximations, *tabulated.warnings]
+    assert said and set(write.details["notes"]) >= set(said)
+    check = next(c for c in run.report_document().to_dict()["checks"] if c["id"] == "notes" and c["stage"] == "write")
+    assert set(check["items"]) >= set(said)
 
 
 def test_a_temperature_not_broadened_is_refused(run, tmp_path):

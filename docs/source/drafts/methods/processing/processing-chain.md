@@ -513,7 +513,8 @@ one per output written: `stage`, `status` (`done`, `skipped`, `rejected`), `seco
 - `urr`: `temperatures`, `n_energies`, `bins`, `ladders`, `range_eV`;
 - `heating`: `temperatures`, `mts`, `local`, `n_points`, `notes`;
 - `write`: `format`, `path`, `temperatures`, and `omitted` (what the format could not
-  carry) or `mt153` and `heating` for a PENDF; `files` (the tables written) for ACE.
+  carry) or `mt153` and `heating` for a PENDF; `files` (the tables written) for ACE;
+  `notes` for ACE and HDF5: what the tables approximate, move or leave out, one line each.
 
 **A `rejected` broadening** means the temperatures are missing from every output; its
 `engine_category` says why. **`omitted`** on a `write` stage lists data the file does not

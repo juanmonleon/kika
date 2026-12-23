@@ -311,7 +311,8 @@ class StageReport:
       ``n_points``, ``notes``, ``error`` when rejected.
     - ``write`` (one stage per file written): ``format`` (``pendf``, ``hdf5``,
       ``ace``, ``gnds``), ``path``, ``temperatures`` written, ``files`` (ACE: the
-      tables), ``omitted`` (what the format could not carry), ``error`` when
+      tables), ``omitted`` (what the format could not carry), ``notes`` (HDF5
+      and ACE: what the tables approximate, move or leave out), ``error`` when
       rejected.
     """
     stage: str
@@ -320,6 +321,11 @@ class StageReport:
     category: str | None = None
     summary: str = ""
     details: dict = field(default_factory=dict)
+
+
+def _notes_of(*reports) -> list:
+    """The messages of conversion reports, each once: what was lost, approximated or odd."""
+    return list(dict.fromkeys(m for r in reports for m in (*r.losses, *r.approximations, *r.warnings)))
 
 
 def _today() -> str:
@@ -1068,8 +1074,8 @@ class EndfProcessing:
             if "kerma" in omit:
                 omitted.append(NO_HEATING_HDF5)
             try:
-                writeSuite(_neutrons_and_photons(processed), path.parent, temperatures=temps,
-                           fileName=path.name, index=index)
+                written = writeSuite(_neutrons_and_photons(processed), path.parent, temperatures=temps,
+                                     fileName=path.name, index=index)
             except Exception as error:
                 raise ProcessingOutputError("hdf5-failed", f"{type(error).__name__}: {error}") from error
         except ProcessingOutputError as error:
@@ -1081,7 +1087,8 @@ class EndfProcessing:
                    + ("; with URR probability tables" if self._urr else "")
                    + ("; omitted: " + "; ".join(omitted) if omitted else ""))
         self._written("hdf5", t0, path, summary=summary, temperatures=temps, omitted=omitted,
-                      gas=list(getattr(processed, "gasReplaced", None) or []), tables=dict(tabulated.tableChecks))
+                      gas=list(getattr(processed, "gasReplaced", None) or []), tables=dict(tabulated.tableChecks),
+                      notes=_notes_of(tabulated, written))
         return path
 
     def write_ace(self, directory, *, temperatures=None, extension: str | None = None,
@@ -1212,7 +1219,7 @@ class EndfProcessing:
         self._written("ace", t0, directory, summary=summary, temperatures=temps,
                       files=[str(p) for p in written], omitted=omitted,
                       gas=list(getattr(processed, "gasReplaced", None) or []),
-                      tables=dict(processing_report.tableChecks))
+                      tables=dict(processing_report.tableChecks), notes=_notes_of(processing_report, report))
         return written
 
     def write_dosimetry_ace(self, directory, *, temperatures=None, extension: str | None = None,

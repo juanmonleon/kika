@@ -252,6 +252,16 @@ def _tables_check(writes):
     return _check("tables", PASS, "; ".join(items) + ".", stage="write")
 
 
+def _notes_check(writes):
+    """What the HDF5 and ACE write stages approximate, move or leave out; ``None`` when neither was written."""
+    lists = [w["details"]["notes"] for w in writes if w.get("status") == "done" and "notes" in (w.get("details") or {})]
+    if not lists:
+        return None
+    notes = list(dict.fromkeys(n for found in lists for n in found))
+    return _check("notes", NOTE if notes else PASS, f"{len(notes)} decision(s) the processing reports." if notes
+                  else "Built as the method describes; nothing to report.", notes, stage="write")
+
+
 def _finish(stages, writes, pendf_notes=()):
     """Add the "Files written" stage and gather the checks and the verdict. *pendf_notes*: the
     0 K material's findings from the reconstruction's PENDF check."""
@@ -264,6 +274,9 @@ def _finish(stages, writes, pendf_notes=()):
     tables = _tables_check(writes)
     if tables is not None:
         write_checks.append(tables)
+    notes = _notes_check(writes)
+    if notes is not None:
+        write_checks.append(notes)
     stages.append(dict(id="write", title=STAGE_TITLES["write"],
                        status="done" if outputs else "not requested",
                        state=("done" if all(o["written"] for o in outputs) else "rejected") if outputs

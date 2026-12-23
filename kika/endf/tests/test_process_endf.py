@@ -536,6 +536,8 @@ def test_outputs_append_one_write_stage_each(run, tmp_path):
     assert [(s.stage, s.status, s.details["format"]) for s in writes] == [
         ("write", "done", "pendf"), ("write", "done", "hdf5")]
     assert writes[1].details["temperatures"] == list(TEMPERATURES)
+    tabulated = result._processed[1]
+    assert set(writes[1].details["notes"]) >= {*tabulated.losses, *tabulated.approximations, *tabulated.warnings}
     import kika
     suite = kika.read(out, format="hdf5")
     assert {"heated_294K", "heated_900K"} <= set(suite.styles.labels)
