@@ -47,7 +47,7 @@ class PhotoatomicProcessing:
 
     ``table`` is the ``PhotoatomicAce`` (every
     block decoded, energies in eV); ``notes`` lists what the build decided that a
-    user should know (Compton shells joined or dropped, transitions whose energy
+    user should know (Compton profiles borrowed or unused, transitions whose energy
     from the binding energies is not positive).
 
     :func:`~kika.endf.process_photoatomic` returns one.

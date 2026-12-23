@@ -36,6 +36,9 @@
 - Photons that an evaluation gives as cross sections (MF13, for example in N-14, O-16 and B-10) now
   keep that cross section at every temperature. It was off by up to 18 times (N-15). OpenMC files
   carry these photons on MT202, including those of N-14 that were left out before.
+- Photo-atomic tables: every subshell of the evaluation is now a Compton shell with its own electrons and
+  binding energy (10 in Fe, where there were 7). OpenMC now relaxes the vacancy of every Compton collision;
+  it skipped 12 of the 26 electrons of Fe.
 - The total photon production read between the energies of an ACE or HDF5 table is now within 0.1 %.
   The grids have a few more points, 13 in C-12 and 133 in Au-197.
 - A photon yield is now zero outside the energies where the evaluation gives it, and the report

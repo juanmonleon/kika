@@ -25,11 +25,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from kika._nuclear_data import nuclear_data
 from kika.ace.processing.photoatomic import comptonShells, unionGrid
 from kika.ace.processing.photoatomic.tables import ELECTRON_REST_ENERGY, _X_PER_EV, _incoherentMean
 from kika.algebra import LINLIN, sample_on_union
 
-ND = Path(__file__).resolve().parents[5] / "NuclearData"
+ND = nuclear_data() or Path("missing")
 
 
 def test_union_repeats_edges_and_opens_tables_on_steps():
@@ -78,29 +79,33 @@ def _shells(z, labels):
     return [(label, float(n), float(b)) for label, n, b in labels]
 
 
-def test_compton_shells_light_element_groups_by_n_and_l():
-    shells, notes = comptonShells(26, _shells(26, [
+def test_compton_shells_are_the_subshells_and_share_a_profile_without_j():
+    subshells = _shells(26, [
         ("1s1/2", 2, 7117), ("2s1/2", 2, 851), ("2p1/2", 2, 726), ("2p3/2", 4, 713), ("3s1/2", 2, 98),
-        ("3p1/2", 2, 61), ("3p3/2", 4, 59), ("3d3/2", 2.4, 8.5), ("3d5/2", 3.6, 8.3), ("4s1/2", 2, 7.1)]))
-    assert [s.label for s in shells] == ["1s", "2s", "2p", "3s", "3p", "3d", "4s"]
-    assert shells[2].electrons == 6.0 and shells[2].bindingEnergy == pytest.approx((2 * 726 + 4 * 713) / 6)
-    assert sum(s.electrons for s in shells) == pytest.approx(26.0) and not notes
+        ("3p1/2", 2, 61), ("3p3/2", 4, 59), ("3d3/2", 2.4, 8.5), ("3d5/2", 3.6, 8.3), ("4s1/2", 2, 7.1)])
+    shells, notes = comptonShells(26, subshells)
+    assert [(s.label, s.electrons, s.bindingEnergy) for s in shells] == subshells and not notes
+    assert [s.profile for s in shells] == ["1s", "2s", "2p", "2p", "3s", "3p", "3p", "3d", "3d", "4s"]
     assert shells[0].cdf[-1] == 1.0 and np.trapezoid(shells[0].pdf, shells[0].pz) == pytest.approx(1.0)
 
 
-def test_compton_shells_missing_j_partner_joins_its_sibling():
+def test_a_subshell_without_its_own_profile_takes_the_other_j():
     from kika.ace.processing.photoatomic.compton import bmmProfiles
 
     _, labels, _ = bmmProfiles(82)
     assert "6p1/2" in labels and "6p3/2" not in labels
-    subs = [(lab, 2.0, 100.0) for lab in labels if lab != "6p1/2"] + [("6p1/2", 0.67, 3.0), ("6p3/2", 1.33, 2.0)]
-    shells, notes = comptonShells(82, subs)
-    p = next(s for s in shells if s.label == "6p1/2")
-    assert p.electrons == pytest.approx(2.0) and p.subshells == ("6p1/2", "6p3/2")
-    assert any("6p3/2" in n for n in notes)
+    shells, notes = comptonShells(82, [(lab, 2.0, 100.0) for lab in labels] + [("6p3/2", 1.33, 2.0)])
+    assert shells[-1].label == "6p3/2" and shells[-1].profile == "6p1/2" and shells[-1].bindingEnergy == 2.0
+    assert len(notes) == 1 and "6p3/2" in notes[0]
 
 
-def test_compton_shells_drop_a_shell_the_evaluation_lacks():
+def test_a_subshell_without_any_profile_is_left_out_and_said():
+    shells, notes = comptonShells(97, [("1s1/2", 2.0, 131000.0), ("6d3/2", 0.4, 5.3)])
+    assert [s.label for s in shells] == ["1s1/2"]
+    assert any("6d3/2" in n and "not written" in n for n in notes)
+
+
+def test_compton_shells_drop_a_profile_the_evaluation_lacks():
     from kika.ace.processing.photoatomic.compton import bmmProfiles
 
     _, labels, _ = bmmProfiles(77)
@@ -174,7 +179,7 @@ def test_blocks_agree_with_eprdata25(z):
 
     found = _library(z)
     if found is None:
-        pytest.skip("no ENDF/B-VIII.1 photoat/atomic_relax or eprdata25 in ../NuclearData")
+        pytest.skip("no ENDF/B-VIII.1 photoat/atomic_relax or eprdata25 (set KIKA_NUCLEAR_DATA)")
     k, _ = photoatomicTable(kika.read(found[0]), kika.read(found[1]))
     e = read_ace(str(found[2]))
     # kika's grid is eprdata25's plus the nodes the log-log reading needs: compare on eprdata25's
@@ -199,8 +204,10 @@ def test_blocks_agree_with_eprdata25(z):
     below = (e.energies > 20.0) & (e.energies < first)
     d = np.abs(k.heating[at] - e.heating) / np.abs(e.heating)
     assert below.sum() > 100 and np.mean(d[below] < 1e-6) > 0.99
-    if z == 26:
-        assert _rel(k.shell_electrons, e.shell_electrons) < 1e-12
+    if z == 26:   # eprdata25 joins 2p, 3p and 3d; kika keeps the evaluation's ten subshells
+        pairs = np.array([0, 1, 2, 2, 3, 4, 4, 5, 5, 6])
+        assert _rel(np.bincount(pairs, k.shell_electrons), e.shell_electrons) < 1e-12
+        assert np.array_equal(k.shell_binding_energies, k.subshell_binding_energies)
         assert _rel(k.compton_profiles[0].pdf, e.compton_profiles[0].pdf) < 1e-12
     else:   # Pb: eprdata25's arrays are out of step with its 23 profiles; kika's sum to Z
         assert k.shell_electrons.sum() == pytest.approx(82.0)

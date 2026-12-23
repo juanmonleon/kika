@@ -228,7 +228,7 @@ from kika.endf import process_photoatomic
 
 run = process_photoatomic("photoat-026_Fe_000.endf", "atom-026_Fe_000.endf", "e-026_Fe_000.endf")
 run.write_ace("photon/")                          # photon/26000.00p and its xsdir line
-run.notes                                         # Compton shells joined or dropped, and the like
+run.notes                                         # Compton profiles borrowed or unused, and the like
 ```
 
 `write_ace` takes `extension=".25p"` for another suffix and `replace=True` to overwrite a

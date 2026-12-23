@@ -152,16 +152,17 @@ $$ (eq-photoatomic-tables-coherent)
 ### Compton shells
 
 The profiles are BMM's, normalised: $p = J/\int J\,dp_z$, and the cumulative trapezoid
-with its last value set to one. They are matched to the evaluation's subshells as follows.
+with its last value set to one. Each subshell of the evaluation is one Compton shell,
+with the electron number and binding energy of the evaluation. Its profile is
 
-- A BMM shell without $j$ (Z < 36) stands for every subshell of the same $n$ and $l$.
-- A BMM shell with $j$ stands for the subshell of the same $n$, $l$ and $j$. It also
-  stands for a subshell of the same $n$ and $l$ whose $j$ BMM does not list (Pb's 6p3/2
-  joins 6p1/2).
-- A BMM shell with no subshell in the evaluation is dropped (Ir 6s1/2, Ce 5d3/2).
+- BMM's for its $n$, $l$ and $j$;
+- BMM's for its $n$ and $l$ where they do not split by $j$ (Z < 36): 2p1/2 and 2p3/2
+  carry the same profile;
+- BMM's for the other $j$ where they give only that one (28 subshells in 25 elements, such
+  as Pb 6p3/2, which carries the 6p1/2 profile).
 
-A shell's electron number is the sum over its subshells, and its binding energy their
-population-weighted mean.
+Bk's 6d electron has no profile in BMM under either $j$, and the table leaves it out. A
+BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
 
 ### Electron blocks
 
@@ -205,13 +206,18 @@ population-weighted mean.
   that leaves up to $2.4\cdot10^{-4}$ relative error in $H$, and one negative heating
   number (Ce, 5.7 eV). kika's piecewise Gauss-Legendre agrees with an adaptive reference
   at $10^{-13}$ to $10^{-10}$.
-- **Compton shells follow BMM's list.**
+- **Compton shells are the evaluation's subshells.**
+  - OpenMC finds the subshell that relaxes after a Compton collision by its binding energy
+    (`src/photon.cpp`, 0.16.0). A shell with the mean binding energy of two subshells
+    matches neither, and its vacancy is not relaxed: 12 of iron's 26 electrons.
   - BMM omits one $j$-component of an open shell in 25 elements (two in Pa, U, Np and Bk).
   - eprdata25 writes the shell arrays from the evaluation's subshells and the profiles
     from BMM's list, so in those elements LNEPS, LBEPS and LPIPS are out of step with the
     profiles and with NXS(5). For example, Pb reads LBEPS(1) = 1.33 MeV and its electrons
     sum to 80.67.
-  - kika writes one shell per profile.
+  - kika repeats a profile where two subshells share it, so the arrays and the profiles
+    always correspond. LANL's tables have fewer Compton shells than subshells (7 against 10
+    in iron); a table of kika with one per subshell has not been run in MCNP.
 - **The Eu-63 profile is the paper's.** NJOY3's transcription of BMM reads the 2p1/2 value
   at $p_z = 30$ a.u. as `4.61-03`, which C++ evaluates as 1.61. The paper's value is
   $4.61\cdot10^{-3}$.
@@ -260,9 +266,10 @@ population-weighted mean.
 - **Compton mean.** The incoherent mean equals an adaptive quadrature to $10^{-9}$
   relative in $E - \bar E$ (`::test_incoherent_mean_agrees_with_an_adaptive_quadrature`).
 - **Compton shells.** The matching rules
-  (`::test_compton_shells_light_element_groups_by_n_and_l`,
-  `::test_compton_shells_missing_j_partner_joins_its_sibling`,
-  `::test_compton_shells_drop_a_shell_the_evaluation_lacks`,
+  (`::test_compton_shells_are_the_subshells_and_share_a_profile_without_j`,
+  `::test_a_subshell_without_its_own_profile_takes_the_other_j`,
+  `::test_a_subshell_without_any_profile_is_left_out_and_said`,
+  `::test_compton_shells_drop_a_profile_the_evaluation_lacks`,
   `::test_europium_profile_has_the_paper_value`).
 - **Entry point.** On ENDF/B-VIII.1 hydrogen: the table is written with its `xsdir` line
   and reads back with every block, electrons included; a repeated name is refused; all
@@ -271,7 +278,7 @@ population-weighted mean.
   eprdata25's nodes (measured 2026-10-20):
   - grid, ESZG, SPHEL: $\le 5\cdot10^{-12}$ (the 13 printed digits);
   - JINC, JCOH, JFLO, SUBSH, XPROB: $\le 5\cdot10^{-13}$;
-  - the Compton blocks of the 75 elements where eprdata25's arrays are consistent:
+  - the Compton profiles of the 75 elements where eprdata25's arrays are consistent:
     $\le 5\cdot10^{-13}$;
   - electron blocks: 2 736 460 words, 340 differing in the 13th digit, plus Ni and Ag,
     where a subshell opens on a non-zero value inside the grid: kika keeps the step,
@@ -308,8 +315,9 @@ population-weighted mean.
   bremsstrahlung (TTB) electrons instead, the same 13 cases (2026-10-20): water and iron
   give the same histories as eprdata25, bit for bit; lead gives $\chi^2/\nu$ between 0.14 and
   0.76 (p ≥ 0.97) and analog heating within $0.3\sigma$, and its flux differs (−8.1σ at
-  1 MeV) because kika's Compton shells follow BMM's list (see *Conventions and choices*), as
-  with LED.
+  1 MeV) because eprdata25's Compton arrays are out of step there (see *Conventions and
+  choices*), as with LED. TODO: these runs used one Compton shell per BMM profile; repeat
+  them with one per subshell.
   Under TTB the sum of $\phi\,\Sigma_t H$ exceeds the analog heating at 10 MeV (+1.7 %
   water, +7.5 % iron, +19 % lead) for every heating number, OpenMC's own included: TTB
   emits the bremsstrahlung as photons that can leave, where $H$ deposits it locally.
@@ -324,9 +332,10 @@ population-weighted mean.
 
 {py:attr}`kika.endf.PhotoatomicProcessing.notes` lists:
 
-- each subshell joined to a Compton shell of another $j$ ("subshell 6p3/2 has no BMM
-  profile; it joins 6p1/2");
-- each BMM shell dropped;
+- each subshell that carries the profile of the other $j$ ("subshell 6p3/2 has no BMM
+  profile of its own; it carries that of 6p1/2");
+- each subshell left out because BMM have no profile of its $n$ and $l$;
+- each BMM shell no subshell uses;
 - the number of relaxation transitions whose energy from the binding energies is not
   positive.
 
