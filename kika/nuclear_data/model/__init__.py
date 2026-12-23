@@ -156,7 +156,7 @@ from .output_channel import (AverageProductEnergy, Branching1d, DelayedNeutron, 
                              FissionEnergyRelease, FissionFragmentData, Multiplicity, OutputChannel,
                              Product, Products, Q,
                              UnspecifiedMultiplicity)
-from .pops import Lepton, MetaStable, Nuclide, Particle, PoPs, Unorthodox, pidFromZA, zaFromPid
+from .pops import Alias, Lepton, MetaStable, Nuclide, Particle, PoPs, Unorthodox, pidFromZA, zaFromPid
 from .photoatomic import (ATOMIC_INTERACTION, SUBSHELL_LABELS, Atomic, ChemicalElement,
                           CoherentPhotonScattering, CoherentPhotonScatteringLink, Configuration,
                           IncoherentPhotonScattering, IncoherentPhotonScatteringLink,
@@ -272,7 +272,7 @@ __all__ = [
     "DecayData", "DecayModes", "DecayMode", "DecayPath", "Decay",
     "PhotonEmissionProbabilities", "Shell", "ELECTROMAGNETIC",
     "Spectrum", "Discrete", "CascadeLine", "cascadeLines", "Continuum", "TRANSITION_TYPES", "SPECTRUM_LABELS",
-    "AVERAGE_ENERGY_LABELS", "MetaStable",
+    "AVERAGE_ENERGY_LABELS", "Alias", "MetaStable",
     "ProductYield", "ElapsedTime", "IncidentEnergy", "Yields", "INDEPENDENT",
     "CUMULATIVE",
     # §14 the root

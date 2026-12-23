@@ -471,10 +471,9 @@ _one("energy", Coverage.FULL, None, "levelEnergy",
 
 # -- unsupported ----------------------------------------------------------
 
-_group("popsAliases", Coverage.UNSUPPORTED, 'aliases',
-       "a particle alias (gnds.xsd:513-518) other than a metaStable is "
-       "outside kika's §12 particle model; the reader counts each kind "
-       "into one aggregated report line",
+_group("popsAliases", Coverage.FULL, None,
+       "PoPs aliases/alias (gnds.xsd:513-518): another name for a particle "
+       "(``a`` for ``he4``), read and written by gnds/decay.py",
        """
        alias
        """)

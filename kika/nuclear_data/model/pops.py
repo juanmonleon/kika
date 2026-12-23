@@ -12,7 +12,7 @@ the model where the rule bites, and it bites here on purpose.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Iterator, List, Optional, Union
+from typing import ClassVar, Dict, Iterator, List, Optional, Union
 
 from ..._constants import ATOMIC_NUMBER_TO_SYMBOL, SYMBOL_TO_ATOMIC_NUMBER
 from .quantities import PhysicalQuantity
@@ -123,6 +123,15 @@ class MetaStable:
 
 
 @dataclass
+class Alias:
+    """§12 ``aliases/alias``: another name for a particle (``a`` for ``he4`` in NNDC's files)."""
+
+    id: str
+    pid: str
+    metaStableIndex: ClassVar[int] = 0
+
+
+@dataclass
 class PoPs:
     """§12. The particle database for one evaluation.
 
@@ -167,7 +176,7 @@ class PoPs:
     particles: Dict[str, Particle] = field(default_factory=dict)
     name: Optional[str] = None
     version: Optional[str] = None
-    aliases: Dict[str, MetaStable] = field(default_factory=dict)
+    aliases: Dict[str, Union[MetaStable, Alias]] = field(default_factory=dict)
     #: §12 ``chemicalElements`` that carry data of their own: the atomic
     #: relaxation sublibrary (:class:`~kika.nuclear_data.model.photoatomic.ChemicalElement`),
     #: by symbol. The isotopes and nuclides of an element stay in ``particles``.

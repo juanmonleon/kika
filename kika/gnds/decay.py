@@ -18,7 +18,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from typing import Optional, Tuple
 
-from kika.nuclear_data.model import (ConversionReport, Continuum, Decay, DecayData,
+from kika.nuclear_data.model import (Alias, ConversionReport, Continuum, Decay, DecayData,
                                      DecayMode, DecayModes, DecayPath, Discrete,
                                      MetaStable, PhotonEmissionProbabilities,
                                      PhysicalQuantity, PoPs, Product, Shell, Spectrum)
@@ -249,10 +249,11 @@ def readAliases(element: Optional[ET.Element], tally) -> dict:
             alias = MetaStable(id=child.attrib["id"], pid=child.attrib["pid"],
                                metaStableIndex=int(child.attrib["metaStableIndex"]))
             aliases[alias.id] = alias
+        elif child.tag == "alias":
+            aliases[child.attrib["id"]] = Alias(id=child.attrib["id"], pid=child.attrib["pid"])
         else:
-            # An alias names a particle another way; no cross section depends on it.
-            tally(f"PoPs <{child.tag}>: outside kika's §12 particle model (only metaStable "
-                  f"is read)", unaffectedScopes=("cross-sections",))
+            tally(f"PoPs aliases <{child.tag}>: outside kika's §12 particle model",
+                  unaffectedScopes=("cross-sections",))
     return aliases
 
 
@@ -261,8 +262,11 @@ def writeAliases(container: ET.Element, aliases) -> None:
         return
     node = ET.SubElement(container, "aliases")
     for alias in aliases.values():
-        _set(ET.SubElement(node, "metaStable"), id=alias.id, pid=alias.pid,
-             metaStableIndex=str(alias.metaStableIndex))
+        if isinstance(alias, Alias):
+            _set(ET.SubElement(node, "alias"), id=alias.id, pid=alias.pid)
+        else:
+            _set(ET.SubElement(node, "metaStable"), id=alias.id, pid=alias.pid,
+                 metaStableIndex=str(alias.metaStableIndex))
 
 
 # ---------------------------------------------------------------------------
