@@ -299,13 +299,13 @@ def test_the_photons_of_fission_go_to_g4ndl(tmp_path, name, stem):
     assert not any("MT18" in m for m in entry["stages"]["write"]["lost"])
 
 
-def test_an_undescribed_lr_is_lost_to_gnds_and_stated_by_g4ndl(tmp_path):
-    path = _tape("endfb81", "n-005_B_010.endf")
-    def groups(fmt):
-        entry, = kika.convert([path], tmp_path / fmt, format=fmt).files
-        return [g for g, messages in entry["stages"]["read"].items() if any("LR=40" in m for m in messages)]
-    assert groups("gnds") == ["lost"]
-    assert groups("g4ndl") == ["routine"]
+def test_an_lr_gnds_has_no_node_for_is_lost_to_gnds_and_stated_by_g4ndl(tmp_path):
+    tapes = {"LR=40": _tape("endfb81", "n-005_B_010.endf"), "LR=1,": _tape("jendl5", "n_006-C-013.dat")}
+    for lr, path in tapes.items():
+        for fmt, group in (("gnds", "lost"), ("g4ndl", "routine")):
+            entry, = kika.convert([path], tmp_path / fmt, format=fmt).files
+            assert [g for g, messages in entry["stages"]["read"].items()
+                    if any(lr in m for m in messages)] == [group], (lr, fmt)
 
     from kika.g4ndl.inelastic_parse import parse_inelastic_fs
     from kika.g4ndl.tokens import TokenStream

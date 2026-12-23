@@ -192,7 +192,7 @@ def _one(source: Path, target: Path, fmt: str, sourceFormat, options, *, raises:
     record.read = getattr(suite, "report", None)
     if fmt == "g4ndl" and record.read is not None:
         # A G4NDL section states LR itself, so what a GNDS file has no node for is not lost here.
-        record.read.routine.extend(m for m in record.read.losses if "keeps LR in kika's own block" in m)
+        record.read.routine.extend(m for m in record.read.losses if ": LR=" in m and "kika's own block" in m)
     provenance = getattr(suite, "provenance", None)
     record.sourceFormat = sourceFormat or getattr(provenance, "sourceFormat", None)
     record.material = {key: value for key, value in dict(
