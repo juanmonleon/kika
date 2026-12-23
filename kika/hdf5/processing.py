@@ -46,7 +46,7 @@ from kika import algebra
 from kika.nuclear_data.model.endf_conversion import reactionQI
 from kika.processing.gas_production import (_LIGHT_ZA, _PID_ZA, EMITTED_BY_MT, GAS_SERIES,  # noqa: F401
                                             gasMultiplicities, gasState, requireProducts)
-from kika.processing.photon_production import noteDelayedPhotons, requirePhotons
+from kika.processing.photon_production import SIGMA_GAMMA, noteDelayedPhotons, productions, requirePhotons
 
 from .exceptions import HDF5FormatError
 from .names import (EVAL_LABEL, FISSION_MTS, K_BOLTZMANN, MONTE_CARLO_LABEL, PHOTON_LINES, RECON_LABEL,
@@ -888,6 +888,11 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
             raise ValueError(f"broadened has no forms at {missing} K")
     zaTarget = 1000 * Z + A
     yields = _gasYields(leaves, zaTarget, report)
+    stated = {}
+    if "photon" in particles:
+        spans = [_flatten(leaf.reaction.crossSection[RECON_LABEL])[0] for leaf in leaves]
+        lo, hi = min(x[0] for x in spans), max(x[-1] for x in spans)
+        stated = {key: _strictly(*_closed(x, y, lo, hi)) for key, (x, y) in productions(work, photonFlags).items()}
     for temperature in temperatures:
         kT = aceKT(temperature)
         T = temperatureName(kT)
@@ -942,6 +947,9 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
             _thinningCheck({leaf.mt: below[leaf.reaction.label] for leaf in leaves},
                            {mt: (grid[i:], y[i:]) for mt, (y, i) in values.items()}, hi, thinning,
                            temperature, clip=True)
+        if stated:
+            grid, values = _withNodes(grid, [x for x, _ in stated.values()], values)
+            grids[T] = grid
         heated[T] = values
         if thnmax is not None and math.isfinite(float(thnmax)):
             report.warn(f"{T}: broadened below thnmax = {hi:g} eV only; the 0 K cross sections stand above it")
@@ -1074,8 +1082,7 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
             if not levels and own is not None:
                 # MF13 on an MT with no MF3 and no partials (N-14 MT28, MT32):
                 # kept as an orphan with σ_γ on each grid, so the ACE carries
-                # its photons as NJOY's does (MFTYPE 13). OpenMC's format hangs
-                # photons on reactions only; its encoder declares them lost.
+                # its photons as NJOY's does (MFTYPE 13) and the OpenMC file on MT202.
                 out.orphanProducts.append(_keptOrphan(orphan, own, mt, heated, grids, awr, zaTarget,
                                                       tabOptions, report, photonFlags, particles))
                 continue
@@ -1103,6 +1110,10 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
                   particles=particles)
 
     _sayIncidentLaws(work, particles, photonFlags, report)
+    for host in (*out.reactions, *out.fissionComponents, *out.sums, *out.orphanProducts):
+        for product in host.outputChannel.products:
+            if product.pid == "photon" and product.provenance.attributes.get("MFTYPE") == 13:
+                product.provenance.attributes[SIGMA_GAMMA] = stated[int(host.ENDF_MT), product.label]
 
     # --- gas production -----------------------------------------------------
     gas = _gas(yields, heated, grids)
@@ -1505,8 +1516,7 @@ def _keptOrphan(orphan, own, mt, heated, grids, awr, zaTarget, options, report, 
     _products(orphan, kept.outputChannel, mt, awr, zaTarget, options, report, flags=flags,
               particles=particles)
     report.warn(f"MT{mt}: photons stated (MF13) on an MT with no cross section and no partials, "
-                f"kept as an orphan product with σ_γ as its σ; an ACE table writes them as "
-                f"NJOY does (MFTYPE 13), an OpenMC file has no reaction to hang them on")
+                f"kept as an orphan product with σ_γ as its σ")
     return kept
 
 
@@ -2014,6 +2024,26 @@ def _gasSums(yields, values, grid, only=None):
     return out
 
 
+def _closed(x, y, lo, hi):
+    """A table that starts or ends above zero inside ``(lo, hi)``, with the zero outside it as a step."""
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    if x[0] > lo and y[0] != 0.0:
+        x, y = np.concatenate([x[:1], x]), np.concatenate([[0.0], y])
+    if x[-1] < hi and y[-1] != 0.0:
+        x, y = np.concatenate([x, x[-1:]]), np.concatenate([y, [0.0]])
+    return x, y
+
+
+def _withNodes(grid, nodes, values):
+    """The grid with ``nodes`` (those inside it) and ``{mt: (values, first index)}`` read lin-lin on it."""
+    nodes = np.concatenate(nodes)
+    finer = np.unique(np.concatenate([grid, nodes[(nodes > grid[0]) & (nodes < grid[-1])]]))
+    if finer.size > grid.size:
+        values = {mt: (algebra.evaluate(grid, y, algebra.LINLIN, finer), int(np.searchsorted(finer, grid[start])))
+                  for mt, (y, start) in values.items()}
+    return finer, values
+
+
 def _withGasNodes(grid, values, yields, rtol):
     """The grid with the points that a multiplicity depending on the energy needs for the gas production to be
     lin-lin on it to ``rtol``, the leaves there, and those gas productions."""
@@ -2023,10 +2053,7 @@ def _withGasNodes(grid, values, yields, rtol):
         return grid, values, {}
     nodes = [algebra.multiply((grid, values[mt][0], algebra.LINLIN), (*count, algebra.LINLIN), tol=rtol,
                               floor=HEATED_FLOOR)[0] for mt, _, count in varying]
-    finer = np.unique(np.concatenate([grid, *nodes]))
-    if finer.size > grid.size:
-        values = {mt: (algebra.evaluate(grid, y, algebra.LINLIN, finer), int(np.searchsorted(finer, grid[start])))
-                  for mt, (y, start) in values.items()}
+    finer, values = _withNodes(grid, nodes, values)
     return finer, values, _gasSums(yields, values, finer, {gasMT for _, gasMT, _ in varying})
 
 

@@ -228,8 +228,11 @@ What is derived because the model does not carry it in ACE's form:
 - an angular distribution is written in one of the three forms AND holds (isotropic, 32
   equiprobable bins, tabulated): ACE has no Legendre form, so a Legendre distribution
   reaches the encoder already tabulated ({doc}`../processing/tabulation`);
-- an MFTYPE 13 photon cross-section is its multiplicity times its reaction's
-  cross-section, on the union grid;
+- an MFTYPE 13 photon cross-section of an evaluation kika processed is the one MF13 states,
+  not a multiplicity times its reaction's cross-section. The union grid has MF13's energies,
+  so linear interpolation on it gives the evaluation's value at every energy and temperature.
+  In a table read from an ACE file it is the multiplicity times the reaction's cross-section
+  on the union grid, which returns the numbers of the file;
 - a photon's cosines are isotropic or 32 equiprobable bins, the only forms ANDP holds:
   any other cosine table is cut into 32 bins of equal probability by inverting its own
   CDF exactly (linear in a histogram panel, quadratic in a lin-lin one), as ACER does

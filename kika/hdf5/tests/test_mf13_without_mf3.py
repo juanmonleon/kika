@@ -5,7 +5,7 @@ them: ENDF/B-VIII.1 N-14 lost 8 % of its photon production at 5-20 MeV and
 Pu-241, whose fission photons above 100 keV are MF13 on MT3, all of it above
 0.1 MeV. They hang on an orphan whose σ is the section's own σ_γ; with no
 partials to sum, the processed suite keeps that orphan with σ_γ on the grid,
-which the ACE writes as NJOY does (MFTYPE 13) and an OpenMC file cannot hold.
+which the ACE writes as NJOY does (MFTYPE 13) and the OpenMC file on MT202.
 """
 from pathlib import Path
 
@@ -44,9 +44,10 @@ def test_yield_times_sigma_is_the_evaluated_production(processed):
     assert np.allclose(np.interp(x, heated.xs, heated.ys), np.asarray(sigma.ys)[1:-1], rtol=1e-12)
 
 
-def test_an_openmc_file_declares_them_lost(processed, tmp_path):
+def test_an_openmc_file_has_them(processed, tmp_path):
     from kika.hdf5.writer import writeSuite
 
     _, out = processed
     report = writeSuite(out, tmp_path / "h5")
-    assert any("orphan" in m and "28" in m and "32" in m for m in report.losses)
+    assert not any("orphan" in m for m in report.losses)
+    assert any("MT28 (6)" in m and "MT32 (1)" in m for m in report.approximations)

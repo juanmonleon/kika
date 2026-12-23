@@ -11,7 +11,8 @@ in the processed shape :mod:`kika.hdf5.neutron_decode` produces and
   ``threshold_idx`` says (``len(xs) + threshold_idx == len(energy/<T>)``);
 - every distribution and yield as a ``MonteCarlo`` form (tables with their CDF).
   A photon spectrum with lines, one table in the suite and in an ACE file, is
-  written as a law for each line and one for the continuum.
+  written as a law for each line and one for the continuum;
+- the photons an evaluation states as cross sections (MF13), on the redundant MT202.
 
 The contract it enforces, and refuses to break:
 
@@ -27,11 +28,14 @@ The contract it enforces, and refuses to break:
 """
 from __future__ import annotations
 
+import copy
 import string
 from typing import Dict, Iterable, List, Optional
 
 import numpy as np
 
+from kika import algebra
+from kika.processing.photon_production import SIGMA_GAMMA, productionOf
 from kika.processing.tabulation.photon_lines import lineLaws
 
 from . import records as R
@@ -136,6 +140,53 @@ def _allReactions(suite):
             yield container, reaction
 
 
+#: The MT that ENDF-6 reserves in derived files for photon production.
+PHOTON_PRODUCTION_MT = 202
+
+
+def _photonReaction(suite, temps, grids, report):
+    """The photons that MF13 states as cross sections, on one redundant reaction, or ``None``.
+
+    OpenMC only knows a yield on a reaction. σ_γ/σ is not linear between energies and changes
+    with the temperature, so here σ is the sum of the σ_γ and each yield, a photon's share of it.
+    """
+    m = _m()
+    found = [(int(node.ENDF_MT), product) for node in
+             [reaction for _, reaction in _allReactions(suite)] + list(getattr(suite, "orphanProducts", None) or ())
+             for product in getattr(node.outputChannel, "products", None) or () if productionOf(product) is not None]
+    tables = [(*productionOf(product), algebra.LINLIN) for _, product in found]
+    x, fractions = algebra.shares(tables, tol=1.0e-3) if tables else (np.zeros(0), None)
+    if not x.size:
+        return None
+    total = algebra.add(tables)
+    reaction = m.CrossSectionSum(id=m.ReactionId(label=f"MT{PHOTON_PRODUCTION_MT}", ENDF_MT=PHOTON_PRODUCTION_MT),
+                                 crossSection=m.CrossSection(), outputChannel=m.OutputChannel(Q=m.Q(value=0.0)),
+                                 provenance=m.Hdf5Provenance(attributes={"redundant": 1, "center_of_mass": 0}))
+    for T in temps:
+        start = min(int(np.searchsorted(grids[T], total[0][0])), len(grids[T]) - 1)
+        reaction.crossSection[heatedLabel(T)] = m.XYs1d(
+            xs=grids[T][start:], ys=algebra.evaluate(*total, algebra.LINLIN, grids[T][start:], outside="zero"),
+            axes=m.crossSectionAxes(), label=heatedLabel(T))
+    steps = np.flatnonzero(np.diff(x) == 0) + 1
+    x[steps] = x[steps] * (1.0 + 1.0e-12)
+    for (_, product), row in zip(found, fractions):
+        photon = copy.copy(product)
+        photon.multiplicity = m.Multiplicity(form=m.XYs1d(xs=x, ys=row, axes=m.multiplicityAxes()))
+        photon.provenance = m.Hdf5Provenance(attributes={k: v for k, v in product.provenance.attributes.items()
+                                                         if k != SIGMA_GAMMA})
+        reaction.outputChannel.products.products.append(photon)
+    mts = ", ".join(f"MT{mt} ({sum(k == mt for k, _ in found)})" for mt in sorted({mt for mt, _ in found}))
+    others = sum(product.pid == "photon" and productionOf(product) is None for _, node in _allReactions(suite)
+                 for product in getattr(node.outputChannel, "products", None) or ())
+    report.approximated(
+        f"the photons that MF13 states as cross sections are on one redundant reaction, "
+        f"MT{PHOTON_PRODUCTION_MT}, whose cross section is their sum, each with its share of it as the yield, "
+        f"within 1e-3: {mts}. The file no longer says which of those reactions each photon comes from"
+        + (f". The other {others} photons are on their own reactions, so MT{PHOTON_PRODUCTION_MT} is not the "
+           f"total photon production" if others else ""), unaffectedScopes=("cross-sections",))
+    return reaction
+
+
 def _redundant(suite, container, reaction) -> int:
     stated = _provenance(reaction, "redundant")
     if stated is not None:
@@ -237,7 +288,8 @@ def encodeNeutron(suite, temperatures=None, *, awr: Optional[float] = None,
         report.lost(f"{skipped} radionuclide production(s) (MF8-10) have no group in "
                     f"OpenMC's format, which names reactions by MT alone; not written",
                     unaffectedScopes=("cross-sections",))
-    orphans = sorted(int(o.ENDF_MT) for o in getattr(suite, "orphanProducts", ()))
+    orphans = sorted(int(o.ENDF_MT) for o in getattr(suite, "orphanProducts", ())
+                     if any(productionOf(p) is None for p in o.outputChannel.products))
     if orphans:
         # As OpenMC's from_ace does with an ACE photon on an MT it has no
         # reaction for ("Photon production is present for MT=... but no cross
@@ -266,6 +318,12 @@ def encodeNeutron(suite, temperatures=None, *, awr: Optional[float] = None,
         written[key] = reaction
         reactions[key] = _encodeReaction(suite, container, reaction, temps, grids,
                                          zeroK and mt == 2, awr, report)
+    photons = _photonReaction(suite, temps, grids, report)
+    if photons is not None:
+        key = f"reaction_{PHOTON_PRODUCTION_MT}"
+        if key in written:
+            raise HDF5FormatError(f"MT{PHOTON_PRODUCTION_MT} is a reaction of the suite, and the photons of MF13 need it")
+        reactions[key] = _encodeReaction(suite, suite.sums, photons, temps, grids, False, awr, report)
     reactions.children = dict(sorted(reactions.children.items()))
 
     totalNu = suite.sums.multiplicitySums.byLabel(TOTAL_NUBAR_LABEL) \
@@ -355,7 +413,7 @@ def _xsGroup(form, grid) -> R.Group:
 def _orderedProducts(reaction) -> List:
     """Products in the order the C++ reads them: for fission, prompt, delayed, rest."""
     channel = reaction.outputChannel
-    products = list(channel.products)
+    products = [p for p in channel.products if productionOf(p) is None]
     data = channel.fissionFragmentData
     delayed = [d.product for d in data.delayedNeutrons] if data is not None else []
     if reaction.ENDF_MT not in FISSION_MTS:

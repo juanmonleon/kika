@@ -33,6 +33,9 @@
   longer missing: in Hg-197m1, 13 of 24 levels had none.
 - An evaluation whose photons cannot be written as it states them is now refused for heating, ACE and
   HDF5: S-35 and Ca-41 of ENDF/B-VIII.1, whose photon probabilities go up to 1.8e7.
+- Photons that an evaluation gives as cross sections (MF13, for example in N-14, O-16 and B-10) now
+  keep that cross section at every temperature. It was off by up to 18 times (N-15). OpenMC files
+  carry these photons on MT202, including those of N-14 that were left out before.
 - The report now says how much energy of delayed fission photons the photon yields leave out.
 - Primary capture photons of MF12 (LP=2) are now written without the recoil energy of the residual
   nucleus, 6.9 keV in H-2 and about 1 keV in Cl-35.

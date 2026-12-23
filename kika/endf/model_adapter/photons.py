@@ -98,7 +98,7 @@ from kika.nuclear_data.model import (
     toEndfTab2,
 )
 
-__all__ = ["attachPhotons", "encodePhotonSections", "PHOTONS_VERBATIM_KEY", "CASCADES_VERBATIM_KEY",
+__all__ = ["attachPhotons", "encodePhotonSections", "statedProductions", "PHOTONS_VERBATIM_KEY", "CASCADES_VERBATIM_KEY",
            "PHOTON_FILES"]
 
 #: The photon production files, in tape order.
@@ -765,6 +765,20 @@ def _encodeProduction(suite, node, fields, mf, mt, mat, report):
         section.total = PhotonTable(c1=c1, c2=c2, l1=int(l1), l2=int(l2),
                                     interp=interp, x=x, y=y)
     return section
+
+
+def statedProductions(suite, node) -> dict:
+    """``{product label: (x, y)}``: σ_γ of the photons of *node*'s MF13 in barns, lin-lin.
+
+    The section as read, or rebuilt as y·σ where a multiplicity or σ has changed since.
+    Empty when the photons of *node* did not come from MF13 of an ENDF tape.
+    """
+    fields = (getattr(getattr(node, "provenance", None), "headerFields", None) or {}).get("mf13")
+    if fields is None:
+        return {}
+    section = _encodeProduction(suite, node, fields, 13, int(node.ENDF_MT), None, ConversionReport())
+    return {record["label"]: _linlin(_function1d(table.interp, table.x, table.y))
+            for record, table in zip(fields["photons"], section.photons)}
 
 
 def _encodeMF14(node, fields, mt, mat, host):

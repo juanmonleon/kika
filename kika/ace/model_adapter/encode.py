@@ -68,9 +68,11 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from kika import algebra
 from kika.algebra.laws import LINLIN
 from kika.nuclear_data.model import AceProvenance, ConversionReport
 from kika.nuclear_data.model.endf_conversion import reactionQI
+from kika.processing.photon_production import productionOf
 
 from .secondaries import DELAYED_NUBAR_LABEL, FISSION_MTS, TOTAL_NUBAR_LABEL
 
@@ -1001,6 +1003,12 @@ class _Encoder:
                 sigp[mtrp] = NS(mt=mtrp, mftype=mftype, mtmult=mt, interpolation_bounds=nbt,
                                 interpolation_schemes=interp, energies=_mev(x), yields=y)
                 multipliers.append(mt)
+            elif productionOf(product) is not None:
+                # What the evaluation states, which has nothing to do with the σ it hangs from.
+                x, y = productionOf(product)
+                start = min(int(np.searchsorted(grid, x[0])), len(grid) - 1)
+                sigp[mtrp] = NS(mt=mtrp, mftype=13, energy_grid_index=start + 1,
+                                cross_sections=algebra.evaluate(x, y, LINLIN, grid[start:], outside="zero"))
             else:
                 host = self.xs(node, f"{'orphan ' if id(node) in orphans else ''}MT{mt}")
                 if isinstance(multiplicity, self.m.Constant1d):

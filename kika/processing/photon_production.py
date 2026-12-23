@@ -1,7 +1,10 @@
 """Photon production of the reactions, as the transport tables need it."""
 from __future__ import annotations
 
-__all__ = ["requirePhotons", "noteDelayedPhotons"]
+__all__ = ["requirePhotons", "noteDelayedPhotons", "productions", "productionOf", "SIGMA_GAMMA"]
+
+#: Provenance attribute of a processed photon of MF13: its production ``(E, σ_γ)`` in eV and barns, lin-lin.
+SIGMA_GAMMA = "sigmaGamma"
 
 #: Emission probabilities are written to seven digits; their sums, to a few less.
 _ROUNDING = 1.0e-4
@@ -42,6 +45,46 @@ def requirePhotons(suite) -> None:
     if wrong:
         raise ValueError(f"photon emission probabilities outside 0 to 1, so the photons of these levels are "
                          f"not known ({'; '.join(wrong)})")
+
+
+def productionOf(product):
+    """``(E, σ_γ)`` of a photon of a processed suite that MF13 states, or ``None``."""
+    return (getattr(getattr(product, "provenance", None), "attributes", None) or {}).get(SIGMA_GAMMA)
+
+
+def productions(suite, flags) -> dict:
+    """``{(MT, product label): (E, σ_γ)}`` of the photons an evaluation gives as MF13, lin-lin.
+
+    From an ENDF tape it is the section itself. From GNDS, whose ``flags`` (reaction and
+    product labels) say which photons were MF13's, it is the multiplicity times the cross
+    section it was divided by, at the energies of the multiplicity.
+    """
+    from kika import algebra
+    from kika.endf.model_adapter.photons import _sigmaOf, statedProductions
+
+    def table(form):
+        x, y, pairs = form.toEndfRegions()
+        return algebra.to_linlin(x, y, algebra.interval_laws(len(x), pairs))
+
+    out = {}
+    for container in ("reactions", "fissionComponents", "sums", "orphanProducts"):
+        for node in getattr(suite, container):
+            for label, stated in statedProductions(suite, node).items():
+                out[int(node.ENDF_MT), label] = stated
+            divided = [label for reaction, label in flags if reaction == node.label and flags[reaction, label] == "MF13"]
+            pending, photons = [node.outputChannel] if divided else [], []
+            while pending:
+                for product in getattr(pending.pop(), "products", None) or ():
+                    if product.pid == "photon" and product.label in divided and product.multiplicity is not None:
+                        photons.append(product)
+                    pending.append(product.outputChannel)
+            sigma = _sigmaOf(suite, node) if photons else None
+            for product in photons:
+                if sigma is not None and (int(node.ENDF_MT), product.label) not in out:
+                    x, y = table(product.multiplicity.form)
+                    out[int(node.ENDF_MT), product.label] = (
+                        x, y * algebra.sample_on_union(*table(sigma), algebra.LINLIN, x))
+    return out
 
 
 def noteDelayedPhotons(data, mt, report) -> None:

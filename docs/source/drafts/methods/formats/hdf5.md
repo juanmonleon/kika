@@ -152,6 +152,18 @@ The encoder enforces, and refuses to break, what OpenMC's C++ assumes:
   function, so the total the C++ rebuilds counts each partial once;
 - fission products in the C++'s order: the prompt (or total) neutron, then the delayed
   groups, then the rest;
+- photons stated as cross sections (MF13) are products of one redundant reaction, MT202, which
+  ENDF-6 defines as the total gamma production and reserves for derived files. A yield
+  $\sigma_\gamma/\sigma$ on the reaction that emits the photon cannot reproduce $\sigma_\gamma$:
+  OpenMC shares a product's yield between temperatures while $\sigma$ changes with them, and
+  the reaction may have no cross section of its own or one that is zero where
+  $\sigma_\gamma$ is not. MT202's cross section is $\sum_k\sigma_{\gamma k}$ over the photons of
+  MF13, exact at every energy, and the yield of photon $k$ is its share
+  $\sigma_{\gamma k}/\sum_j\sigma_{\gamma j}$, tabulated so that each photon is within $10^{-3}$ of
+  its own value. OpenMC samples the photons of redundant reactions and leaves these reactions
+  out of the total, absorption and fission. The report names the MTs the photons come from
+  and whether other reactions of the material also emit photons, in which case MT202 is not
+  the total;
 - `urr/<T>` at every temperature or none, with the same competing inelastic MT everywhere,
   written as a reaction.
 
