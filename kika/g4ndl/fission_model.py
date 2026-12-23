@@ -818,6 +818,7 @@ def _energyBody(form, entry: dict, where: str, report) -> EnergyBody:
 def _delayedBody(families, delayedSum, entry: dict, where: str, report) -> EnergyBody:
     """The families' spectra -> MF5/455, ``p_k`` kept while the multiplicities are."""
     from kika.g4ndl.inelastic_encode import _tab1FromDict
+    from kika.nuclear_data.model import XYs1d
 
     code1 = entry.get("code1") or {}
     partials = list(entry.get("partials") or [])
@@ -840,7 +841,8 @@ def _delayedBody(families, delayedSum, entry: dict, where: str, report) -> Energ
             weight = _tab1FromDict(kept[k])
         else:
             weight = _weightFrom(family, nubar, f"{where} family {family.label}", report)
-        laws.append(_lawOf(form, weight, partials[k], code1, k, where, report))
+        laws.append(_lawOf(form, weight, partials[k], code1, k, where, report,
+                           weight=XYs1d(xs=weight.x, ys=weight.y)))
     return EnergyBody(float(entry.get("dummy5", 0.0)), tuple(laws))
 
 

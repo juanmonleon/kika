@@ -101,6 +101,34 @@ def test_a_law_geant4_samples_as_evaluated_stays_a_law():
     assert [p.law for p in body.partials] == [7]
 
 
+def _delayedFamilies(fractions):
+    """Families with a general evaporation and ``fractions[k]`` of a flat delayed nu-bar at each end."""
+    from types import SimpleNamespace as NS
+    from kika.nuclear_data.model import GeneralEvaporation
+
+    energies = np.array([1e-5, 2e7])
+    law = GeneralEvaporation(U=PhysicalQuantity(value=-3.0e7, unit="eV"),
+                             theta=XYs1d(xs=energies, ys=np.ones(2)),
+                             g=XYs1d(xs=np.array([0.0, 1e5, 5e5, 1e6]),
+                                     ys=np.array([1e-6, 2e-6, 1e-6, 0.0])))
+    return [NS(label=str(k), product=NS(
+        distribution={"eval": NS(energy=law)},
+        multiplicity=NS(form=XYs1d(xs=energies, ys=0.016 * np.array(f)))))
+        for k, f in enumerate(fractions)], NS(multiplicity=NS(form=XYs1d(
+            xs=energies, ys=np.full(2, 0.016))))
+
+
+@pytest.mark.parametrize("fractions, law", [(((0.3, 0.3), (0.7, 0.7)), 5),
+                                            (((0.3, 0.4), (0.7, 0.6)), 1)])
+def test_delayed_spectra_are_tables_when_the_family_fractions_vary(fractions, law):
+    from kika.g4ndl.fission_model import _delayedBody
+
+    families, nubar = _delayedFamilies(fractions)
+    body = _delayedBody(families, nubar, {}, "MF5/455", ConversionReport())
+    assert [p.law for p in body.partials] == [law, law]
+    assert [list(p.probability.y) for p in body.partials] == [pytest.approx(f) for f in fractions]
+
+
 @pytest.mark.parametrize("name, mt, kind", [("micro_o17_mf5_weighted.endf", 16, None),
                                             ("micro_am241_mf5_lf12.endf", 18, MadlandNix)])
 def test_the_tapes_laws_geant4_misreads_are_written_as_tables(name, mt, kind):

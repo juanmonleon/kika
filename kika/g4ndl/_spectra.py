@@ -46,7 +46,7 @@ def _incident(form) -> np.ndarray:
 
 def _constant(function) -> bool:
     y = np.asarray(function.toEndfRegions()[1], dtype=float)
-    return bool(np.all(y == y[0]))
+    return bool(np.all(np.abs(y - y[0]) <= 1.0e-9 * np.abs(y[0])))
 
 
 def geant4SamplesIt(form, weight=None) -> Optional[float]:
