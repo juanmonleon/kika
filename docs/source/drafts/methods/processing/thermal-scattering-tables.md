@@ -600,13 +600,14 @@ cross-section is an extrapolation (*Diagnostics*). The other 608 differ where th
   $S(\alpha)$ that the integral over $\mu$ steps over. THERMR's cross-section is up to $3\times10^{-3}$ low.
 
 At the energies where the last 88 tables differ most, kika was also compared with a direct integration of the kernel, with the same rule for the
-zeros: the cross-section is within $3.0\times10^{-4}$ and the cumulative within $1.1\times10^{-4}$.
+zeros: the cross-section is within $3.0\times10^{-4}$ and the cumulative within $1.2\times10^{-4}$.
 
-FUDGE 6.14.0 makes tables of energy and angle from the same laws. Fourteen tables of eight laws (water, graphite, zirconium
-hydride, para-hydrogen, silicon dioxide, uranium dioxide and aluminium oxide) were compared at up to eight incident energies between 1 meV and 4.07 eV,
-each code against an independent integral of the kernel, with $S$ read as kika reads it. kika is within $5\times10^{-4}$ in the cross-section and
+FUDGE 6.14.0 makes tables of energy and angle from the same laws. Fourteen tables of eight laws (H in water, graphite, H and Zr in
+zirconium hydride, para-hydrogen, silicon dioxide, U in uranium dioxide and Al in aluminium oxide) were compared at up to eight incident energies between
+1 meV and 4.07 eV, each code against a separate integration of the kernel. That integration reads $S$ as kika does, between the nodes and below the first $\alpha$,
+so it tests the integration and the grids, not the reading of $S$. kika is within $5\times10^{-4}$ in the cross-section and
 $3\times10^{-4}$ in the cumulative. FUDGE, with its tolerances of $10^{-2}$ in the outgoing energy and $10^{-3}$ in the cosine, is within
-$2.1\times10^{-2}$ and $9\times10^{-3}$. Part of that is a choice: it reads $S$ by the law the tape declares (measured 2026-12-23).
+$2.1\times10^{-2}$ and $9\times10^{-3}$. Part of that is the reading: it takes $S$ by the law the tape declares (measured 2026-12-23).
 
 The free gas of H-1, O-16 and U-238 at 293.6 K and 1200 K agrees with THERMR's within $1.1\times10^{-3}$ in the cumulative,
 except U-238 below $1.3\times10^{-4}$ eV, where THERMR is off (*Conventions and choices*; measured 2026-12-22).
