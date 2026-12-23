@@ -222,6 +222,20 @@ def _multiplicityForm(multiplicity):
     return multiplicity.form
 
 
+def _constantYield(multiplicity, mt) -> Optional[int]:
+    """TY of a multiplicity given as one number, ``None`` for any other form."""
+    m = _m()
+    if isinstance(multiplicity, m.Constant1d):
+        n = multiplicity.constant
+    elif isinstance(multiplicity, m.Polynomial1d) and len(multiplicity.coefficients) == 1:
+        n = multiplicity.coefficients[0]
+    else:
+        return None
+    if n != int(n):
+        raise AceEncodeError(f"MT{mt}: a constant multiplicity {n} is not an integer TY")
+    return int(n)
+
+
 def _isotropicTable(t) -> bool:
     """The two-point histogram OpenMC (and the decoder) write for an isotropic cosine table."""
     m = _m()
@@ -877,16 +891,13 @@ class _Encoder:
         if mt in FISSION_MTS and self.isFissionNeutron(product):
             return 19 * sign
         multiplicity = _multiplicityForm(product.multiplicity)
-        if isinstance(multiplicity, m.Polynomial1d) and len(multiplicity.coefficients) == 1:
-            n = float(multiplicity.coefficients[0])
-            if n != int(n):
-                raise AceEncodeError(f"MT{mt}: a constant multiplicity {n} is not an integer TY")
-            return sign * int(n)
-        if isinstance(multiplicity, m.Constant1d):
-            return sign * int(multiplicity.constant)
+        constant = _constantYield(multiplicity, mt)
+        if constant is not None:
+            return sign * constant
         x, y, nbt, interp = _regions(multiplicity)
         values = np.unique(np.asarray(y, dtype=float))
-        if not isinstance(self.suite.provenance, AceProvenance) and values.size == 1 and                 values[0] == int(values[0]) and values[0] > 0:
+        if not isinstance(self.suite.provenance, AceProvenance) and values.size == 1 and \
+                values[0] == int(values[0]) and values[0] > 0:
             # a constant integer yield (Be-9's MT16: 2) is TY, as ACER writes it
             return sign * int(values[0])
         energy.neutron_yields[mt] = NS(nbt=nbt, interp=interp, energies=_mev(x), yields=y)

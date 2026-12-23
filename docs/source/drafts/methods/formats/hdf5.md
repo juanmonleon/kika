@@ -7,7 +7,8 @@ files (`data_thermal`), every temperature they hold, and the `cross_sections.xml
 a library.
 
 **Writes:** the same files from the model, either from a suite already in processed form
-or from an evaluation, which is processed first; `cross_sections.xml` and an overlay index.
+or from an evaluation, which is processed first; the photon file (`data_photon`) of an
+element from its atomic evaluations; `cross_sections.xml` and an overlay index.
 
 **Into:** a {py:class}`~kika.nuclear_data.model.suite.ReactionSuite` whose styles say it is
 processed data: one `heated` style per temperature, the 0 K forms as `recon`, the sampling
@@ -16,9 +17,10 @@ tables as `MonteCarlo` (see {doc}`../../architecture/canonical-model`).
 **Entry points:** {py:func}`kika.read`, {py:func}`kika.write` (`format="hdf5"`),
 {py:func}`kika.hdf5.api.read`, {py:func}`kika.hdf5.api.write`, {py:func}`kika.hdf5.library.open`,
 {py:func}`kika.hdf5.library.overlay`, {py:func}`kika.hdf5.contract.checkNeutronFile`,
-{py:func}`kika.hdf5.compare.compareNeutron`.
+{py:func}`kika.hdf5.contract.checkPhotonFile`, {py:func}`kika.hdf5.compare.compareNeutron`.
 
-**Status:** experimental — not yet in a release (after 0.4.0).
+**Status:** experimental — since 0.5.0 (the photon file and the neutrons of absorbed levels:
+not yet in a release).
 ```
 
 ## Background
@@ -53,7 +55,7 @@ their source, from OpenMC 0.16.0.
 | `reaction_002/0K` and `energy/0K` | the 0 K elastic, as the `recon` style (OpenMC keeps it for resonance up-scattering) |
 | `redundant = 0` reactions | `suite.reactions` (the partials the C++ sums into the total) |
 | redundant sums (MT 3, 4, 16, 103-107; 18 when the chances are given) | `suite.sums`, as `CrossSectionSum` of the partials the file carries |
-| gas production 203-207, KERMA 301 and 901, damage 444 | `suite.productions`: response functions, not reactions (GNDS has no node for them) |
+| gas production 203-207, KERMA 301 and 901, damage 444, the partials 302-447, the photon production 202 | `suite.productions`: response functions, not reactions (GNDS has no node for them) |
 | `product_<i>` yields and distributions | products under `MonteCarlo`: `uncorrelated` (angle tables and an energy law), `correlated`, `kalbach-mann`, `nbody` |
 | energy laws `continuous`, `level`, `discrete_photon`, `maxwell`, `evaporation`, `watt`, `madland-nix` | the matching model forms |
 | fission: `product_0`, `delayed` neutrons, `total_nu`, `fission_energy_release` | the prompt (or total) neutron, `DelayedNeutron` with its decay rate in 1/s, the total-$\bar\nu$ sum, `FissionEnergyRelease` |
@@ -100,10 +102,12 @@ with their decay rates, `total_nu` becomes the multiplicity sum, and
 
 ## Ambiguous and inconsistent input
 
-- A grid that is not strictly increasing, a `threshold_idx` that does not match the length
-  of `xs`, a temperature group with no grid, and `urr/` missing a temperature the file
-  has are each an `HDF5FormatError`, not a guess: the C++ assumes all four and fails on
-  them at transport time, if at all.
+- A `threshold_idx` that does not match the length of `xs`, a temperature group with no grid,
+  and `urr/` missing a temperature the file has are each an `HDF5FormatError`, not a guess:
+  the C++ assumes all three and fails on them at transport time, if at all. A grid that is
+  not strictly increasing is read as it is, and {py:func}`kika.hdf5.contract.checkNeutronFile`
+  names it. Written back, an energy the grid repeats is moved up by one part in $10^{12}$ and
+  a grid that goes down is refused.
 - An index whose `<library>` points a material at a file whose top-level group has
   another name is refused by {py:func}`kika.hdf5.library.overlay`, since the C++ opens the
   group the index names and the mismatch fails only when OpenMC loads it.
@@ -115,6 +119,24 @@ and `HDF5UnsupportedError` (a `NotImplementedError`) for a `filetype` other than
 `data_neutron` and `data_thermal`, a temperature or a decay rate in a unit OpenMC does not
 store, and, writing, a distribution with no `MonteCarlo` form (OpenMC samples tables
 with their cumulative; {doc}`../processing/tabulation` produces them).
+
+Writing also refuses:
+
+- two reactions with one MT;
+- several neutron products of one reaction that cannot be one (below);
+- a neutron under a reaction OpenMC absorbs that has no place elsewhere: a yield outside
+  $(0, 1]$, an evaluation without the reaction that takes it (MT 28, 32, 33, 34 or 22) or one
+  where it emits no neutron or emits it in the other frame, and a sum (MT 103 to 107) with
+  products of its own;
+- processing options on a suite that is already processed, and a thermal evaluation without
+  the neutron evaluation of its nucleus and OpenMC's name for the material (`endf=`, `name=`).
+
+Processing an evaluation refuses what the methods it runs refuse: a target that is not a free
+nuclide and a thinned table that fails its check ({doc}`../processing/processing-chain`), a
+reaction that breaks up (LR = 1) with no products stated
+({doc}`../processing/gas-production`), photons the reader kept as text
+({doc}`../processing/photon-production`), and unresolved-range tables that name a
+competing reaction the evaluation has no levels for.
 
 ## Writing
 
@@ -145,9 +167,15 @@ with their cumulative; {doc}`../processing/tabulation` produces them).
 The encoder enforces, and refuses to break, what OpenMC's C++ assumes:
 
 - group names `f"{round(kT/k_B)}K"`, the same in `kTs`, `energy`, every reaction and `urr`;
-  for a processed evaluation, $kT$ is stated as an ACE header states it, in MeV to five
-  significant figures, which is what the official libraries hold;
-- every reaction at every temperature, and no `reaction_001` (the C++ rebuilds the total);
+  for a processed evaluation, $kT$ is stated to six significant figures (0.0253005 eV at
+  293.6 K; the official libraries hold the five of an ACE header, 0.0253);
+- every reaction at every temperature, and no `reaction_001` (the C++ rebuilds the total). A
+  processed evaluation has no MT 3, 27 or 101 either, and MT 4 only when it carries photons or
+  the unresolved-range tables compete with it;
+- fission given by chances (MT 19, 20, 21, 38) with its products on their sum: MT 18 is
+  written as the fission reaction and the chances are not written, as in the official files;
+- no negative cross-section: it is set to zero, as OpenMC does when it reads one, and the
+  report gives the lowest value;
 - `redundant` set on every reaction that is not an exclusive partial and on every response
   function, so the total the C++ rebuilds counts each partial once;
 - every reaction from its own first energy, with zero below it, also inside the sums: the broadened
@@ -161,31 +189,44 @@ The encoder enforces, and refuses to break, what OpenMC's C++ assumes:
   become one product whose yield is $\sum_i y_i$ and whose distribution is the $i$-th with probability
   $y_i/\sum_j y_j$. The number of neutrons and their mean spectrum are the evaluation's. Each
   neutron is drawn on its own, so a collision can emit two from the same subsection, and the report
-  says so. Multiplicities that change with energy, and
-  subsections in different frames, are refused;
+  says so. Multiplicities that change with energy or cover different ranges, subsections in
+  different frames, and a subsection that is itself a mixture of laws are refused;
 - no neutron under a reaction the C++ absorbs. It absorbs MT 600 to 849 by number, and ENDF-6 lets a
   level of (n,p) or (n,α) emit a neutron with a yield $y \le 1$, the fraction of its events that do
-  (six light nuclides of JENDL-5). The cross section $y\sigma$ is added to MT 28 (levels of a proton) or
-  MT 22 (levels of an alpha), whose neutron distribution becomes the mixture of all of them, each with
-  its share of the cross section within $5\times10^{-4}$. The level keeps $(1-y)\sigma$, and so does
+  (six light nuclides of JENDL-5). The cross-section $y\sigma$ is added to the reaction that emits
+  a neutron and the same particle: MT 28 for the levels of a proton, 32 a deuteron, 33 a triton, 34
+  He-3 and 22 an alpha. Its neutron distribution becomes the mixture of all of them, each with
+  its share of the cross-section within $10^{-4}$. The level keeps $(1-y)\sigma$, and so does
   the sum MT 103 or MT 107. The other products keep the yields of the level in both places, because the
-  evaluation does not say which events give them. The report names each level and its $y$;
+  evaluation does not say which events give them. The report names each level and its $y$. A
+  reaction read from an OpenMC file is written as it was read;
 - fission products in the C++'s order: the prompt (or total) neutron, then the delayed
   groups, then the rest;
-- photons stated as cross sections (MF13) are products of one redundant reaction, MT202, which
+- photons stated as cross-sections (MF 13) are products of one redundant reaction, MT 202, which
   ENDF-6 defines as the total gamma production and reserves for derived files. A yield
   $\sigma_\gamma/\sigma$ on the reaction that emits the photon cannot reproduce $\sigma_\gamma$:
   OpenMC shares a product's yield between temperatures while $\sigma$ changes with them, and
-  the reaction may have no cross section of its own or one that is zero where
-  $\sigma_\gamma$ is not. MT202's cross section is $\sum_k\sigma_{\gamma k}$ over the photons of
-  MF13, exact at every energy, and the yield of photon $k$ is its share
+  the reaction may have no cross-section of its own or one that is zero where
+  $\sigma_\gamma$ is not. The cross-section of MT 202 is $\sum_k\sigma_{\gamma k}$ over the photons of
+  MF 13, exact at every energy, and the yield of photon $k$ is its share
   $\sigma_{\gamma k}/\sum_j\sigma_{\gamma j}$, tabulated so that each photon is within $10^{-3}$ of
   its own value. OpenMC samples the photons of redundant reactions and leaves these reactions
   out of the total, absorption and fission. The report names the MTs the photons come from
-  and whether other reactions of the material also emit photons, in which case MT202 is not
+  and whether other reactions of the material also emit photons, in which case MT 202 is not
   the total;
+- a photon yield that does not cover its reaction is zero beyond its ends, and the report
+  says where;
 - `urr/<T>` at every temperature or none, with the same competing inelastic MT everywhere,
   written as a reaction.
+
+The energy grid also has the nodes the yields need: those of the photon yields and as many as
+keep the total photon production within $10^{-3}$ between nodes
+({doc}`../processing/photon-production`), and those of the gas production
+({doc}`../processing/gas-production`). A gas production the evaluation states itself (MF 3,
+MT 203-207) is replaced by the sum over the reactions, and the report gives the difference.
+
+Not written, each with a report entry: radionuclide productions (MF 8 to 10), photons
+of a yield on an MT with no cross-section, and reactions with no MT.
 
 **Fission energy release.** The evaluation's MF 1/MT 458 is stored with OpenMC's two
 processing steps. A component given as one constant gets the energy dependence ENDF-102
@@ -222,8 +263,8 @@ as HDF5 is processed data: reading it back does not give the evaluation.
 ## Report
 
 The conversion report lists what the processing or the encoder approximated or left out:
-data the processing does not carry (for instance photons stated on MT 3 that the ENDF-6
-reader keeps verbatim), and the products and laws it tabulated. A
+data the processing does not carry, what it moved, set to zero or replaced (*Writing*), and
+the products and laws it tabulated. A
 {py:func}`kika.hdf5.contract.checkNeutronFile` run on a file returns the list of contract
 violations, empty when the file keeps it: version, temperature names, grids, thresholds,
 redundancy, fission product order, cumulative distributions that start at 0 and end at 1
@@ -256,8 +297,17 @@ incoherent, inelastic-only and mixed elastic):
   and an HDF5 written from a staged run equals the one written from the tape alone
   (`kika/endf/tests/test_process_endf.py::test_hdf5_equals_the_hdf5_writer_from_scratch`).
 - `import kika` does not import h5py or this package (`kika/hdf5/tests/test_dormancy.py`).
+- What the writer moves: the neutrons of absorbed levels, every event counted once where OpenMC
+  reads it (`kika/hdf5/tests/test_breakup.py`); several neutron products as one
+  (`kika/hdf5/tests/test_joined_neutrons.py`); the photons of MF 13 on MT 202
+  (`kika/hdf5/tests/test_mf13_production.py`); the node before a reaction that opens with a step
+  (`kika/hdf5/tests/test_start_faces.py`); the reactions that end early
+  (`kika/hdf5/tests/test_reactions_that_end_early.py`).
 
 ### Comparison with the official OpenMC library
+
+TODO: the numbers of this section describe kika as it was on their date. The grids, the
+thinning, the nodes of the yields and the photons have changed since; measure them again.
 
 Against the official OpenMC ENDF/B-VIII.1 library (processed by NJOY), for H-1, O-16,
 Fe-56, U-234, U-235, U-238, Pu-239, Pu-240 and Pu-241 written by kika from the ENDF/B-VIII.1
@@ -312,7 +362,7 @@ The size of kika's files, as {py:func}`~kika.hdf5.compare.compareNeutron` measur
 data at the temperatures both files hold and the data that does not depend on the
 temperature), is 0.91 (Pu-241) to 1.65 (U-238) times the official one for eight of the nine
 ENDF/B-VIII.1 nuclides, and 3.0 times for H-1 (measured 2026-10-21). Three choices make
-kika's files larger, each for a precision NJOY's tables do not have: the cross sections of
+kika's files larger, each for a precision NJOY's tables do not have: the cross-sections of
 a temperature are thinned to the share of the $10^{-3}$ tolerance the 0 K source and the
 broadening leave, where NJOY thins to the whole $10^{-3}$ after reconstructing and broadening
 to it; tabulated angular distributions hold the density to $10^{-3}$, where NJOY's ACER
@@ -324,12 +374,17 @@ evaluation gives at 153 energies, which the official file writes isotropic.
 
 - Translated or copied from OpenMC 0.16.0: the name tables of `kika.hdf5.names` and
   `kika.hdf5.thermal_names`, the thermal ACE reader `kika.hdf5.ace_thermal`
-  (`ThermalScattering.from_ace`) and the fission energy release steps of
-  `kika.hdf5.fission_energy`. The licence page lists them with their notices ({doc}`/license`).
+  (`ThermalScattering.from_ace`), the fission energy release steps of
+  `kika.hdf5.fission_energy`, the Kalbach-Mann slope of `kika.processing.tabulation.kalbach`
+  (`kalbach_slope`) and the bremsstrahlung and density-effect data of
+  `kika/hdf5/data/electron_data.npz`. Adapted from it: the bremsstrahlung of
+  `kika.hdf5.photon_encode` (`IncidentPhoton._add_bremsstrahlung`). Adapted from NJOY2016: the
+  choice of the Bragg edges a thermal file keeps, in `kika.hdf5.thermal_processing` (ACER,
+  `aceth.f90`). The licence page lists them with their notices ({doc}`/license`).
 - `kika.hdf5.records`: the HDF5 tree as plain records; `kika.hdf5.api`: the doors and the
   dispatch on `filetype`.
 - `kika.hdf5.neutron_decode`, `neutron_encode`: neutron files ↔ model; `kika.hdf5.breakup`: the
-  neutrons of the levels OpenMC absorbs;
+  neutrons of the levels OpenMC absorbs; `kika.hdf5.photon_encode`: the photon file of an element;
   `kika.hdf5.distributions`, `functions`: OpenMC's distributions and `Function1D` ↔ model
   forms; `kika.hdf5.names`: the names the format fixes.
 - `kika.hdf5.thermal_decode`, `thermal_encode`, `ace_thermal`: thermal files and thermal

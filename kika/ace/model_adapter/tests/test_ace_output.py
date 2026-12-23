@@ -189,3 +189,17 @@ def test_an_incident_energy_a_table_states_twice_stays_twice():
 
     energies, steps = _distinctMeV([1.0e6, 2.0e7, 2.0e7, 3.0e7])
     assert energies.tolist() == [1.0, 20.0, 20.0, 30.0] and not steps
+
+
+def test_a_constant_number_of_neutrons_is_a_whole_one_or_is_refused():
+    from kika.ace.model_adapter.encode import AceEncodeError, _constantYield
+    from kika.nuclear_data import model as m
+
+    def constants(n):
+        return m.Constant1d(constant=n, domainMin_=1.0, domainMax_=2.0), m.Polynomial1d(
+            coefficients=[n], domainMin_=1.0, domainMax_=2.0)
+
+    assert [_constantYield(form, 16) for form in constants(2.0)] == [2, 2]
+    for form in constants(0.5):
+        with pytest.raises(AceEncodeError, match="not an integer"):
+            _constantYield(form, 16)

@@ -77,11 +77,10 @@ def _m():
 
 
 def aceKT(temperature: float) -> float:
-    """kT in eV as an ACE header states it: MeV, five significant figures.
+    """kT in eV: ``temperature * k_B`` rounded to six significant figures.
 
-    ``temperature * k_B`` with ``k_B = 8.617333262e-05 eV/K`` is written in MeV to
-    five significant figures and converted back to eV, so the value is the one the
-    official libraries' ``kTs`` hold (not the exact product).
+    ``k_B = 8.617333262e-05 eV/K``. The official libraries hold the five figures of
+    an ACE header: at 293.6 K, 0.0253 where this gives 0.0253005.
 
     Parameters
     ----------

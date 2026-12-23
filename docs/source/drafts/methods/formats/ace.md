@@ -3,13 +3,15 @@
 ```{admonition} At a glance
 :class: note
 **Reads:** continuous-energy neutron ACE tables (legacy and 2.0.1 headers) block by
-block, photo-atomic tables (MCPLIB and EPRDATA) and dosimetry tables.
+block, photo-atomic tables (MCPLIB and EPRDATA), photonuclear tables, dosimetry tables and
+thermal-scattering tables.
 
 **Writes:** an ACE table from its parsed object and its `xsdir` line; a neutron table
 from a processed model at one temperature, so from kika's own processing of an ENDF or
 GNDS evaluation, from an OpenMC file and from each sample of a perturbation run, without
 NJOY; a thermal scattering table (`.t`); a photo-atomic EPRDATA table (`.p`) from the
-three atomic evaluations of an element; and a dosimetry table (`.y`).
+three atomic evaluations of an element; a photonuclear table (`.u`); and a dosimetry
+table (`.y`).
 
 **Into:** the parse layer's `Ace` object, and from it the canonical model: cross-sections,
 Q-values, the secondary neutrons with their angular and energy distributions and
@@ -24,9 +26,10 @@ light charged particles and the unresolved-range probability tables (see
 `AceOptions(engine="kika")` of {py:func}`kika.sampling.model_perturbation.perturbFromModel`,
 {py:func}`kika.tsl.ace_writer.write_ace_thermal`, {py:func}`kika.ace.writers.write_ace.write_ace`,
 {py:func}`kika.ace.xsdir.add_xsdir_entry`, {py:func}`kika.endf.process_photoatomic`,
-{py:meth}`kika.endf.EndfProcessing.write_dosimetry_ace`, {py:func}`kika.endf.dosimetry_ace`.
+{py:meth}`kika.endf.EndfProcessing.write_dosimetry_ace`, {py:func}`kika.endf.dosimetry_ace`,
+{py:func}`kika.endf.photonuclear_ace`.
 
-**Status:** stable (parse layer); experimental (model path).
+**Status:** stable (parse layer); experimental — since 0.5.0 (model path).
 ```
 
 ## Background
@@ -49,7 +52,7 @@ What kika does with each block of a neutron table:
 | Block | Parse layer (`read_ace`) | Model (`decodeAce`) |
 |---|---|---|
 | Header (ZAID, AWR, temperature, comment, NXS, JXS) | read; legacy and 2.0.1 headers | provenance; the temperature names the `heated_<T>` style |
-| ESZ (grid, total, absorption, elastic, heating) | read | elastic and the sums MT 1 and MT 101 as cross-sections; the heating number becomes the KERMA, MT 301 |
+| ESZ (grid, total, absorption, elastic, heating) | read | elastic and the sums MT 1 and MT 101 as cross-sections; the heating number times the total becomes the KERMA, MT 301, unless MTR states one |
 | MTR, LQR, LSIG, SIG | read | one reaction per MT with its Q in eV; redundant sums with their summands |
 | TYR (multiplicity and frame) | read | the neutron product's multiplicity and frame |
 | LAND, AND | read: isotropic, equiprobable bins, tabulated, and the marker of the correlated laws | the angular half of each neutron product; elastic as two-body scattering |
@@ -104,9 +107,10 @@ value through a block edits the table. A block or reaction that cannot be read r
 in `ace.read_report`.
 
 **4. Into the model** (`kika.read(path)` or `decodeAce`). Energies are converted from MeV
-to eV and densities per MeV to densities per eV. Each reaction's cross-section becomes one
+to eV, densities per MeV to densities per eV, and the damage energy (MT 444) from MeV·b to
+eV·b. Each reaction's cross-section becomes one
 lin-lin `XYs1d` (ACE has no interpolation regions) on its slice of the union grid. The
-style chain is `evaluated` → `heated_<T>` (with $kT$ in eV), `URR_<T>` derived from it
+style chain is `eval` → `heated_<T>` (with $kT$ in eV), `URR_<T>` derived from it
 when the table has probability tables, and `MonteCarlo` for the sampled distributions.
 `<T>` is $kT/k_B$ rounded to the kelvin, as OpenMC names its temperatures, so 293.6 K is
 `294K`. These are the labels kika's own processing and the OpenMC HDF5 reader give a
@@ -143,7 +147,7 @@ the precursor probabilities as the file states them.
 
 The cross-sections a sum rule makes redundant (MT 1, 3, 4, 27, 101, MT 103 beside MT
 600-649, MT 18 beside its chances) go to the suite's sums with their summands, and the
-response functions (MT 203-207, 301, 444) to its productions, so that anything summing the
+response functions (MT 203-207, 301, 444, 901) to its productions, so that anything summing the
 reactions counts each partial once.
 
 ## Assumptions and defaults
@@ -179,10 +183,13 @@ A table whose XSS or one of whose blocks cannot be read raises from the parser i
 mode. Writing refuses an `Ace` object with no header or no XSS (`ValueError`), and an
 existing output file unless `overwrite=True` (`FileExistsError`). Writing a model refuses
 a suite that is not in the processed shape (`AceEncodeError`): more than one temperature
-without one named, a cross-section that is not an `XYs1d` on a slice of the union grid
-(ACE states each cross-section by the grid index it starts at), a distribution with no
-sampled form, delayed groups without the delayed $\bar\nu$, a non-integer constant
-multiplicity, no ZAID or AWR, or a temperature with no ZAID suffix and none given.
+without one named, no elastic scattering, a cross-section that is not a lin-lin table or that,
+read on the union grid, stops before its end (ACE states each cross-section by the grid index
+it starts at), a total photon production on another grid, a distribution with no sampled form
+or with one no ACE law holds, a table interpolated in any way but histogram or lin-lin, a
+non-integer constant multiplicity of neutrons, no ZAID or AWR, or a temperature with no ZAID
+suffix and none given. A table whose blocks do not agree with each other is refused when it is
+laid out (`AceContractError`).
 
 ## Writing
 
@@ -201,8 +208,9 @@ count and locator is recomputed from what is written. The result is read back wi
 parser in strict mode, so the object returned is the one a file read from disk gives.
 What is derived because the model does not carry it in ACE's form:
 
-- ESZ: the union grid is the longest heated cross-section's energies; the total and
-  absorption are MT 1 and MT 101 (summed from the partials when the suite has neither; a reaction that emits a neutron is never part of the absorption, whatever its MT);
+- ESZ: the union grid is the longest heated cross-section's energies when every other is the
+  end of it, and otherwise the union of all of them with the two faces of each step (a suite
+  read from GNDS), on which each cross-section is read; the total and absorption are MT 1 and MT 101 (summed from the partials when the suite has neither; a reaction that emits a neutron is never part of the absorption, whatever its MT);
   the heating number is the KERMA divided by the total, zero where the total is zero;
 - TY: the constant multiplicity, or a value above 100 with the yield written in DLW;
   negative in the centre-of-mass frame; 19 for the fission neutron;
@@ -210,6 +218,9 @@ What is derived because the model does not carry it in ACE's form:
   LOCB = 0 for an isotropic one;
 - a cosine table that is a histogram with equal probabilities becomes equiprobable bins,
   the two-point isotropic histogram an isotropic entry, any other a tabulated entry;
+- where an angular distribution changes at one incident energy, the table on the left of the
+  step is written one unit lower in the twelfth digit of the energy, since the file cannot
+  hold the two neighbouring numbers apart; the report counts them;
 - one interpolation region that is lin-lin is written with NR = 0, as NJOY writes it;
   any other interpolation is written as the form states it, so the incident-energy
   interpolation of an energy law keeps the evaluation's unit-base code (INT = 22) where
@@ -223,20 +234,20 @@ What is derived because the model does not carry it in ACE's form:
   (`processedistributions.c`, `sampleendflaw.c`) reads the INT of the first region only
   and treats INT = 1 as a histogram, every other value, NR = 0 included, as that same
   scaled sampling. So INT = 22 and NR = 0 are sampled alike by all three codes; for laws
-  7, 9 and 11 Serpent interpolates the law's parameters with the stated INT (checked
-  2026-10-21);
+  7, 9 and 11 Serpent interpolates the law's parameters with the stated INT;
 - an angular distribution is written in one of the three forms AND holds (isotropic, 32
   equiprobable bins, tabulated): ACE has no Legendre form, so a Legendre distribution
   reaches the encoder already tabulated ({doc}`../processing/tabulation`);
-- an MFTYPE 13 photon cross-section of an evaluation kika processed is the one MF13 states,
-  not a multiplicity times its reaction's cross-section. The union grid has MF13's energies,
+- an MFTYPE 13 photon cross-section of an ENDF tape kika processed is the one MF 13 states,
+  not a multiplicity times its reaction's cross-section. The union grid has the energies of MF 13,
   so linear interpolation on it gives the evaluation's value at every energy and temperature.
-  In a table read from an ACE file it is the multiplicity times the reaction's cross-section
+  GNDS holds the multiplicity, so from a GNDS file it is that times the cross-section it was
+  divided by. In a table read from an ACE file it is the multiplicity times the reaction's cross-section
   on the union grid, which returns the numbers of the file;
-- a photon's cosines are isotropic or 32 equiprobable bins, the only forms ANDP holds:
-  any other cosine table is cut into 32 bins of equal probability by inverting its own
+- a photon's cosines are isotropic or equiprobable bins, the only forms ANDP holds (a table
+  that is already $N$ such bins keeps them): any other cosine table is cut into 32 bins of equal probability by inverting its own
   CDF exactly (linear in a histogram panel, quadratic in a lin-lin one), as ACER does
-  with MF14.
+  with MF 14.
 
 What ACE states and the model has no slot for is kept beside the decoded nodes and used
 when the same table is written back: the order of MTR and YP (MT 4 goes last when a photon
@@ -258,17 +269,20 @@ survives its union grid):
 - each reaction starts one point before its first nonzero value, so a gas production is
   not written from MT 5's threshold;
 - photons numbered $1000\,\mathrm{MT} + i$, with the MFTYPE of the file they were stated
-  in: 12 for MF12, 13 for MF13 (written as a production cross-section), 16 for MF6. A
+  in: 12 for MF 12, 13 for MF 13 (written as a production cross-section), 16 for MF 6. A
   suite from ENDF says which file through its bookkeeping and one from GNDS through
   FUDGE's conversion flags; a suite that says neither (an OpenMC file, a GNDS file with
   no flags) writes yields, MFTYPE 16, on their reaction, which MCNP reads the same way;
-- the delayed $\bar\nu$ is MF1/455's; a suite that states only each delayed family's
+- the delayed $\bar\nu$ is that of MF 1/MT 455; a suite that states only each delayed family's
   yield (an OpenMC file) writes their sum, and says so;
 - ESZ's heating number is NJOY HEATR's KERMA with photons deposited elsewhere
   (`local = 0`), which is what MCNP's tables carry. A processed suite's MT 301 is OpenMC's,
   whose fission part adds the delayed betas' energy to the fragments'; the encoder takes
   $E_B\,\sigma_f$ out again. MT 901, the KERMA with local photons, has no ACE place and
   is reported lost;
+- a yield that is one whole number at every energy is written as TY, not as a table; the
+  cosine-table locators of law 61 are positive, which is what OpenMC reads; an outgoing-energy
+  table of lines only has interpolation code 2, as ACER writes it;
 - a probability of 1 over the law's domain; Z and A in NXS(10) and NXS(11); an isomer's
   ZAID is $1000\,Z + A + 300 + 100\,m$ (Am-242m1 is 95642), as LANL writes it for MCNP;
 - the header carries the date, a title naming the target and the evaluation, and the
@@ -319,7 +333,8 @@ table is `<ZAID><suffix>` (`8016.02c`), written to a temporary file, read back i
 mode and compared with what was written (integer words equal, reals to the 12 digits of
 E20.11) before it replaces a file, and its line is added to `directory/xsdir`, which
 refuses a table name it already has unless `replace=True` (MCNP would read only one of
-the two). A refusal is a {py:class}`~kika.endf.ProcessingOutputError` with a category:
+the two). The refusal comes after the table is written: a file of the same name is replaced
+either way, and only the `xsdir` stays as it was. A refusal is a {py:class}`~kika.endf.ProcessingOutputError` with a category:
 `ace-needs-temperature`, `ace-temperature-not-processed`, `ace-table-exists`,
 `ace-failed`. NJOY is not run.
 
@@ -388,7 +403,10 @@ no entry. `encodeAce` adds the loss of a Q-value it writes as 0, the sums it der
 because the suite has none, the charged-particle blocks it does not write because the
 suite carries no light charged products, an HPD rebuilt because its yields or
 cross-sections changed, and a particle's mean energy it could not compute (its heating
-counted as 0).
+counted as 0). It also says when the suite has no KERMA (the heating numbers are 0), when MT 901
+is left out, that the delayed betas were taken out of the heating number, that the delayed
+$\bar\nu$ is the sum of its groups, that GPD is the sum of the photon productions, a total photon
+production with no photon to write, and the angular tables moved at a step.
 
 ## Validation
 
@@ -400,7 +418,7 @@ counted as 0).
   (`kika/ace/tests/test_photoatomic_ace.py`).
 - Photo-atomic tables written: the encoder gives back the decoded words, every word a
   12-digit real (`kika/ace/tests/test_photoatomic_writer.py::test_encode_gives_back_the_words`,
-  `::test_every_word_is_spelled_as_eprdata`); with LANL's eprdata25 present, each of its
+  `::test_every_word_is_a_twelve_digit_real`); with LANL's eprdata25 present, each of its
   100 tables comes back byte for byte read and written, and re-encoded where its layout is
   consistent (`::test_eprdata25_writes_back`).
 - Dosimetry tables: NJOY's layout, the round trip, the refusal of interleaved NBT/INT and
@@ -414,17 +432,14 @@ counted as 0).
   table goes to OpenMC's HDF5 without relabelling
   (`test_ace_decode.py::test_an_ace_suite_goes_to_hdf5_without_relabelling`).
 - The encoder: ACE → model → ACE on a real Fe-56 table, every integer word equal and every
-  real within $10^{-14}$ relative, once the charged-particle blocks and NJOY's unused room
-  are taken out of the original
+  real within $10^{-14}$ relative, once NJOY's unused room is taken out of the original
   (`kika/ace/model_adapter/tests/test_ace_encode.py::test_ace_model_ace_is_the_original_word_for_word`);
   the written file reads back in strict mode with the same words
   (`::test_the_written_table_is_a_file_kika_reads_back_strictly`); without the ACE
   bookkeeping, MTR follows NJOY's order with the same cross-sections
   (`::test_without_ace_provenance_mtr_follows_njoys_rule`). These need the table and
   `--deep`. No public test runs the same check over a whole library.
-  The encoder reports, and does not write, particle blocks for a suite that carries no
-  light charged products
-  (`::test_the_charged_particle_blocks_are_reported_not_written`).
+  The charged-particle blocks come back too (`::test_the_charged_particles_come_back`).
 - Light charged particles, on the O-16 table of ENDF/B-VIII.1 that kika's processing
   writes (`kika/ace/model_adapter/tests/test_ace_particles.py`): protons and alphas are
   written (`::test_protons_and_alphas_are_written`), each particle's production is
@@ -438,9 +453,9 @@ counted as 0).
   (`kika/ace/tests/test_repeated_ixs_mt.py`), and through the model, on the synthetic
   table and, when the tape is present, on He-3's MT 650 of ENDF/B-VIII.1
   (`kika/ace/model_adapter/tests/test_ace_repeated_ixs_mt.py`).
-- Every unconverted block is named and the conversion stays clean for cross-sections; an
-  absent block says nothing
-  (`kika/ace/model_adapter/tests/test_ace_decode_reports_what_it_drops.py`).
+- The reader: each energy law against a table built for it, a block that cannot be read
+  (`kika/ace/tests/test_reader_laws_and_report.py`); photonuclear tables read and written back
+  (`kika/ace/tests/test_photonuclear_ace.py`).
 - Patched samples are byte-identical to `write_ace` and a layout change falls back to it
   (`kika/ace/tests/test_patch_writer_matches_write_ace.py::test_patched_samples_are_byte_identical`,
   `::test_a_layout_change_falls_back_to_write_ace`).
@@ -453,7 +468,8 @@ counted as 0).
   read table giving the same file
   (`kika/ace/model_adapter/tests/test_ace_output.py`); a photon cosine table cut into 32
   equiprobable bins, each carrying 1/32 (`::test_a_photon_cosine_table_is_cut_into_32_equiprobable_bins`);
-  an isomer's ZAID (`::test_an_isomer_takes_lanls_zaid`); the MFTYPE of each photon
+  an isomer's ZAID (`::test_an_isomer_takes_lanls_zaid`); the two energies of a step
+  (`::test_a_step_in_the_incident_energy_is_two_energies_in_the_files_twelve_digits`); the MFTYPE of each photon
   (`::test_a_photon_keeps_the_file_it_was_stated_in`).
 - Conversions: an OpenMC file to ACE and back with the same cross-sections, the delayed
   $\bar\nu$ of a fissile, the heating number, MT 4 for the unresolved-range competition,
@@ -470,6 +486,11 @@ counted as 0).
 
 ## Implementation
 
+- Adapted from NJOY2016: the equiprobable cosines of the incoherent elastic in
+  `kika/tsl/ace_writer.py` (THERMR, `thermr.f90`). Translated from OpenMC 0.16.0: the reader of
+  thermal tables `kika/hdf5/ace_thermal.py` (`ThermalScattering.from_ace`). The photo-atomic
+  tables have adapted parts of their own ({doc}`../processing/photoatomic-tables`). The licence
+  page lists them with their notices ({doc}`/license`).
 - `kika/ace/parsers/`: `parse_ace.py` (`read_ace`) and one parser per block.
 - `kika/ace/classes/`: `Ace`, `Header`, the read report, and one class per block.
 - `kika/ace/encoders/`: one encoder per block, the energy laws, and the layout that places
@@ -486,7 +507,10 @@ counted as 0).
   fission and delayed neutrons, the light charged particles; `photons.py`: photon
   products; `encode.py`: `encodeAce`, the charged-particle blocks included;
   `kika/ace/classes/ixs_keys.py`: the keys of the IXS entries of a repeated MT.
+- `kika/ace/writers/patch_writer.py`: many variants of one table (`AcePatchWriter`).
 - `kika/ace/comparison/compare_ace.py`: block-by-block comparison of two tables.
+- Photonuclear: `kika/ace/classes/photonuclear.py`, `kika/ace/parsers/parse_photonuclear.py`,
+  `kika/ace/encoders/photonuclear.py`; the tables themselves, `kika/ace/processing/`.
 - Photo-atomic: `kika/ace/classes/photoatomic.py`, `kika/ace/parsers/parse_photoatomic.py`,
   `kika/ace/encoders/photoatomic.py` (`encode_photoatomic`); dosimetry:
   `kika/ace/classes/dosimetry.py`, `kika/ace/parsers/parse_dosimetry.py`,
@@ -499,3 +523,7 @@ counted as 0).
 - R. E. MacFarlane, D. W. Muir, R. M. Boicourt, A. C. Kahler and J. L. Conlin, *The NJOY
   Nuclear Data Processing System, Version 2016*, Los Alamos National Laboratory (2017),
   doi:10.2172/1338791: ACER.
+- *MCNP Code Version 6.3.2 Theory & User Manual*, LA-UR-26-23119, Los Alamos National
+  Laboratory (2026): §2.4.3.5.4.4.
+- OpenMC 0.16.0, `src/distribution_energy.cpp` and `src/secondary_correlated.cpp`:
+  <https://github.com/openmc-dev/openmc>.

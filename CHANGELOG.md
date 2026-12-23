@@ -124,6 +124,8 @@
 - The processing report no longer blames an evaluation for a mismatch between a total and its parts
   next to a threshold when the mismatch came from kika's own check.
 - `ProcessingPlan(thnmax=...)` refuses strings and booleans.
+- Writing an ACE table refuses a reaction whose constant number of neutrons is not whole. When the number came
+  from GNDS it was cut to the whole part.
 
 ## 0.6.0 (2026-12-17)
 
