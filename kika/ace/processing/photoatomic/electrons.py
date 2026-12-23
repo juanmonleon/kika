@@ -63,7 +63,11 @@ def _product(reaction, label):
 
 
 def _energyLoss(reaction) -> Tuple[np.ndarray, np.ndarray]:
-    ape = _product(reaction, "e-").averageProductEnergy["eval"]
+    mean = _product(reaction, "e-").averageProductEnergy
+    if mean is None:
+        raise ValueError(f"MT {reaction.ENDF_MT} of the electro-atomic evaluation has no mean energy of the outgoing "
+                         f"electron: kika does not read it from GNDS, only from an ENDF tape")
+    ape = mean["eval"]
     e = np.asarray(ape.xs, dtype=float)
     return e * _MICRO, (e - np.asarray(ape.ys, dtype=float)) * _MICRO
 

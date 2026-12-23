@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import kika
 from kika._nuclear_data import nuclear_data
 from kika.ace import read_ace
 from kika.endf import process_photoatomic
@@ -66,6 +67,16 @@ def test_all_three_evaluations_are_required():
         process_photoatomic(PHOTOAT, RELAX, None)
     with pytest.raises(ValueError, match="photoat is not"):
         process_photoatomic(RELAX, RELAX, ELECTRONS)
+
+
+def test_electrons_without_the_mean_energy_of_the_electron_are_refused(tmp_path):
+    """What a GNDS evaluation reads as: kika keeps its reactions but not that energy."""
+    electrons = kika.read(str(ELECTRONS))
+    for reaction in electrons.reactions:
+        for product in reaction.outputChannel.products:
+            product.averageProductEnergy = None
+    with pytest.raises(ValueError, match="only from an ENDF tape"):
+        process_photoatomic(PHOTOAT, RELAX, electrons)
 
 
 def test_hydrogen_agrees_with_eprdata25(run, tmp_path):

@@ -19,7 +19,7 @@ A photon transport code samples five interactions with atoms:
 
 Each interaction has a cross-section $\sigma(E)$ in MF 23 (ENDF-6 §23). The angular
 distributions of the two scatterings come from the form factor $F(x)$ and the incoherent
-scattering function $S(x)$ of MF 27 (§27). Here $x = \sin(\theta/2)/\lambda$, in Å⁻¹. A
+scattering function $S(x)$ of MF 27 (§27). Here $x = \sin(\theta/2)/\lambda$, in Å$^{-1}$. A
 photo-ionisation leaves a vacancy, and the atom relaxes by emitting X-rays and Auger
 electrons, with the probabilities of MF 28 (§28). The electron sublibrary gives the
 electrons' cross-sections and their secondary distributions (MF 23, MF 26). Compton
@@ -141,7 +141,7 @@ $10^{-3}$:
   $$ (eq-photoatomic-tables-incoherent)
 
   over $E' \in [E/(1+2k), E]$, with $k = E/m_ec^2$, $k' = E'/m_ec^2$,
-  $\mu = 1 + 1/k - 1/k'$ and $x = c\,E\sqrt{(1-\mu)/2}$, $c = 10^{-10}e/(hc)$ in Å⁻¹/eV.
+  $\mu = 1 + 1/k - 1/k'$ and $x = c\,E\sqrt{(1-\mu)/2}$, $c = 10^{-10}e/(hc)$ in Å$^{-1}$/eV.
   $f$ is the Klein-Nishina $d\sigma/dE'$ up to a constant. The integral is taken in $x$
   over every interval of the $S$ table, each also cut at a geometric ladder of ratio 1.2,
   with 16-point Gauss-Legendre: $S$ is linear on each piece and the other factors are
@@ -165,9 +165,12 @@ $10^{-3}$:
   this density and over the angles of the free electron. The integral has 64 Gauss-Legendre
   points in $\ln[1 + k(1-\mu)]$ and two in each interval of the profile, which ends where
   $E' = E - B_i$. Only its difference from the same integral for the free electron is
-  used: it is computed at 40 energies per decade, read between them linearly in $\ln E$ and
-  added to $E - \bar E_{\mathrm{free}}$. Where no electron can lose its binding energy (below
-  30 eV in every element of ENDF/B-VIII.1) the collision counts as free.
+  used: divided by $E$, it is computed at 40 energies per decade, read between them linearly
+  in $\ln E$, and added to $E - \bar E_{\mathrm{free}}$. Where no electron can lose its binding energy (below
+  30 eV in every element of ENDF/B-VIII.1) the collision counts as free. An angle at which
+  no electron can lose its binding energy is left out of the mean. Those angles have over
+  $10^{-3}$ of the probability only below 80 eV (eight elements, H to U), where counting them
+  as free would change the heating number by less than $10^{-10}$ (measured 2026-12-23).
 - **Cascade x-rays.** With $p_t$ and $E_t$ the probability and energy of each
   transition that fills a vacancy in $s$,
 
@@ -178,7 +181,8 @@ $10^{-3}$:
   where $j$ (and $k$) are the subshells the transition leaves a vacancy in.
   - A subshell with no transitions is filled without radiation: $X_s = 0$.
   - A radiative line of non-positive energy carries nothing.
-- **Fluorescence block.** JFLO follows the MCPLIB fluorescence model of NJOY's `acepho`:
+- **Fluorescence block.** JFLO follows the MCPLIB fluorescence model of NJOY2016's `alax`,
+  as dryad (NJOY3) writes it:
   K-shell lines above the K edge and, for Z > 30, L-shell lines above the mean L edge,
   weighted by the edge jumps of the photo-electric cross-section, with NFLO = 0, 2, 4, 5
   or 6 by Z. It is what a code without the relaxation data samples; the heating number
@@ -186,7 +190,8 @@ $10^{-3}$:
 
 ### Compton shells
 
-The profiles are BMM's, normalised: $p = J/\int J\,dp_z$, and the cumulative trapezoid
+The profiles are those of Biggs, Mendelsohn and Mann (BMM below), up to 100 atomic units of
+momentum, normalised: $p = J/\int J\,dp_z$, and the cumulative trapezoid
 with its last value set to one. Each subshell of the evaluation is one Compton shell,
 with the electron number and binding energy of the evaluation. Its profile is
 
@@ -204,7 +209,11 @@ BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
 
 - **Grid and cross-sections.** The electron cross-sections go on their own union grid, the
   same way as the photon grid (steps 1-4), and are cut below 10 eV. Elastic scattering
-  starts there, and a total below it would be incomplete.
+  starts there, and a total below it would be incomplete. The columns are the total
+  (MT 525 + 527 + 528 + the ionisation of every subshell), bremsstrahlung (MT 527),
+  excitation (MT 528), elastic at large angles (MT 525) and each subshell's ionisation. No
+  node is added: MCNP 6.3.2 reads these tables lin-lin by default, the law of the
+  evaluation.
 - **Distributions.** Each tabulated distribution is normalised, with its cumulative last
   value set to one.
 - **Energy losses.** The excitation and bremsstrahlung losses are $E - \bar E$ of the
@@ -217,17 +226,20 @@ BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
 
 `write_hdf5` writes the photon and relaxation data above as `<Symbol>.h5`, the file of
 OpenMC's `IncidentPhoton`. The grid, the cross-sections, the nodes of the form factor, the
-transitions and the Compton shells are those of the ACE table. Four things are particular
+transitions and the Compton shells are those of the ACE table. These things are particular
 to it:
 
 - The two pair productions (MT 515 and MT 517) stay apart, and the heating is written as
   the deposited energy times the cross-section, in eV b.
 - A subshell starts on the upper side of its edge, the first energy where its cross-section
-  is not zero.
+  is not zero. A subshell with no cross-section is not written, and one of exactly 1 b is
+  written as the next number above it, because OpenMC marks "no cross-section" with the
+  logarithm of 1.
+- The anomalous scattering factors are written when the evaluation has them.
 - The electro-atomic evaluation is not in it, because OpenMC transports no electrons.
 - It carries the data of OpenMC's thick-target bremsstrahlung, which no evaluation gives:
-  the cross-sections of Seltzer (National Bureau of Standards, 1984) at 57 electron
-  energies, taken by a cubic spline in $\ln E$ to 200 energies from 1 keV to 1 GeV, and the
+  the cross-sections of Seltzer and Berger (1986) at 57 electron energies (the file
+  `BREMX.DAT` of OpenMC, National Bureau of Standards, 1984), taken by a cubic spline in $\ln E$ to 200 energies from 1 keV to 1 GeV, and the
   electrons, ionisation energies and mean excitation energy of each element for the density
   effect. Both come from OpenMC's own files, except the mean excitation energies of
   einsteinium and fermium. OpenMC 0.16.0 has 65.1 eV and 64.2 eV for them, next to 966 eV
@@ -248,15 +260,16 @@ assumes without checking (`kika.hdf5.contract.checkPhotonTree`).
     subshells, no Compton profiles.
   - OpenMC refuses a table without subshells, and MCNP needs EPRDATA for detailed
     relaxation and electrons.
-  - kika writes the layout of LANL's eprdata25 (NJOY3), whose method it follows block by
-    block.
+  - kika writes the layout of LANL's eprdata25 (NJOY3). Where its method differs, the
+    bullets below say so.
 - **All three evaluations are required.** An EPRDATA table is photons, relaxation and
   electrons together. A table with the electron blocks missing is not produced: MCNP would
   read NXS(6) = 3 and expect them.
 - **The grid reads log-log within the tolerance.** eprdata25 writes the evaluation's
   lin-lin nodes alone. Between them, the log-log reading of the transport codes misses the
   evaluation by up to 9 % (Fe pair threshold) and 4.6 % (H coherent at 1 eV). The
-  refinement costs 160 to 260 points per element (about 2 %).
+  refinement costs 141 to 298 points per element (a median of 1.8 % of the grid, 13 % in
+  hydrogen; measured 2026-12-23).
 - **Transition energies from the binding energies.**
   - MF 28's ETR do not conserve energy with the binding energies of the same file (Fe
     K → L2: 6349.85 eV against 7117 − 726 = 6391 eV).
@@ -278,12 +291,12 @@ assumes without checking (`kika.hdf5.contract.checkPhotonTree`).
   quadrature at $10^{-8}$. Where the heating number is $E - \bar E$ of nearly equal terms,
   that leaves up to $2.4\cdot10^{-4}$ relative error in $H$, and one negative heating
   number (Ce, 5.7 eV). kika's piecewise Gauss-Legendre agrees with an adaptive reference
-  at $10^{-13}$ to $10^{-10}$.
+  to $10^{-9}$.
 - **Compton shells are the evaluation's subshells.**
   - OpenMC finds the subshell that relaxes after a Compton collision by its binding energy
     (`src/photon.cpp`, 0.16.0). A shell with the mean binding energy of two subshells
     matches neither, and its vacancy is not relaxed: 12 of iron's 26 electrons.
-  - BMM omits one $j$-component of an open shell in 25 elements (two in Pa, U, Np and Bk).
+  - BMM omits one $j$-component of an open shell in 25 elements (two in Pa, U and Np).
   - Bk's 6d electron borrows Cm's profile because the codes normalise the electron numbers
     of a table to their sum. Left out, its collisions would go to the other shells, whose
     profiles are much wider.
@@ -294,7 +307,7 @@ assumes without checking (`kika.hdf5.contract.checkPhotonTree`).
   - kika repeats a profile where two subshells share it, so the arrays and the profiles
     always correspond. LANL's tables have fewer Compton shells than subshells (7 against 10
     in iron); a table of kika with one per subshell has not been run in MCNP.
-- **The Eu-63 profile is the paper's.** NJOY3's transcription of BMM reads the 2p1/2 value
+- **The europium (Z = 63) profile is the paper's.** NJOY3's transcription of BMM reads the 2p1/2 value
   at $p_z = 30$ a.u. as `4.61-03`, which C++ evaluates as 1.61. The paper's value is
   $4.61\cdot10^{-3}$.
 - **The heating number follows the relaxation cascade, not NJOY's fluorescence model.**
@@ -329,15 +342,22 @@ assumes without checking (`kika.hdf5.contract.checkPhotonTree`).
     electro-atomic NSUB 113);
   - when the three are not of one element.
 - The table builder refuses:
-  - a photo-atomic table whose law is not lin-lin;
+  - a photon or electron cross-section whose law is not lin-lin;
+  - a negative density in a Compton profile or in an electron distribution;
+  - a relaxation evaluation that does not carry exactly one element;
   - relaxation subshells that are not the photo-ionisation subshells;
   - a transition leaving a vacancy in a subshell with no binding energy;
-  - a subshell whose $n$ and $l$ BMM do not tabulate, other than Bk 6d.
+  - an element, or a subshell whose $n$ and $l$, BMM do not tabulate, other than Bk 6d;
+  - a grid that would need more nodes than the refinement allows
+    ({py:class}`~kika.algebra.RefinementError`).
 - {py:meth}`~kika.endf.PhotoatomicProcessing.write_ace` raises
   {py:class}`~kika.endf.ProcessingOutputError` with `ace-table-exists` when the `xsdir`
-  already names the table (unless `replace=True`), and with `ace-failed` otherwise.
-- Only ENDF-6 input is processed. A GNDS evaluation is read into the same model, but the
-  entry point takes the ENDF tapes.
+  already names the table (unless `replace=True`; the table file has then been written and
+  only the `xsdir` is unchanged), and with `ace-failed` otherwise.
+  {py:meth}`~kika.endf.PhotoatomicProcessing.write_hdf5` raises it with `hdf5-failed`.
+- The electro-atomic evaluation has to be an ENDF tape. kika does not read the mean energy of
+  the outgoing electron from GNDS (Generalised Nuclear Database Structure), and the electron
+  blocks need it: a `ValueError` says so. The other two may come from either format.
 
 ## Validation
 
@@ -360,70 +380,74 @@ assumes without checking (`kika.hdf5.contract.checkPhotonTree`).
   and both readings and the mean of $1 - \cos\theta$ hold within $10^{-3}$
   (`::test_a_reader_gets_the_integral_within_the_tolerance`,
   `::test_the_mean_of_one_minus_the_cosine_is_kept`).
+- **Cascade.** The x-ray energy of a cascade equals the one worked out by hand
+  (`kika/ace/tests/test_photoatomic_tables.py::test_cascade_xray_energy_by_hand`).
 - **Compton shells.** The matching rules
-  (`::test_compton_shells_are_the_subshells_and_share_a_profile_without_j`,
+  (`kika/ace/tests/test_photoatomic_tables.py::test_compton_shells_are_the_subshells_and_share_a_profile_without_j`,
   `::test_a_subshell_without_its_own_profile_takes_the_other_j`,
   `::test_berkelium_takes_the_6d_profile_of_curium_and_says_so`,
   `::test_a_subshell_nobody_tabulates_is_refused`,
   `::test_compton_shells_drop_a_profile_the_evaluation_lacks`,
   `::test_europium_profile_has_the_paper_value`).
+- **OpenMC's photon file.** Its contents and its checks
+  (`kika/hdf5/tests/test_photon_file.py`).
 - **Entry point.** On ENDF/B-VIII.1 hydrogen: the table is written with its `xsdir` line
   and reads back with every block, electrons included; a repeated name is refused; all
   three evaluations are required (`kika/processing/tests/test_process_photoatomic.py`).
 - **Against LANL's eprdata25.** Same ENDF/B-VIII.1 input, all 100 elements, on
-  eprdata25's nodes (measured 2026-10-20):
-  - grid, ESZG, SPHEL: $\le 5\cdot10^{-12}$ (the 13 printed digits);
-  - JINC, JFLO, SUBSH, XPROB, and the $F(x)$ of JCOH: $\le 5\cdot10^{-13}$. The integral
-    $I$ differs, since eprdata25 takes it by the trapezoid in $x^2$;
-  - the Compton profiles of the 75 elements where eprdata25's arrays are consistent:
-    $\le 5\cdot10^{-13}$;
-  - electron blocks: 2 736 460 words, 340 differing in the 13th digit, plus Ni and Ag,
-    where a subshell opens on a non-zero value inside the grid: kika keeps the step,
-    eprdata25 ramps from the 10 eV cut;
-  - heating numbers with the free electron, below the first subshell that radiates (where
-    both are $E - \bar E_{\mathrm{free}}$ weighted): 99.9 % of points within $10^{-6}$. Where they
-    differ (up to $2.4\cdot10^{-4}$), kika agrees with an adaptive reference to
-    $10^{-10}$ and eprdata25 does not. Above it they differ by the cascade,
-    and everywhere by the binding of the electron (see *Conventions and choices*).
+  eprdata25's nodes (measured 2026-12-23), largest relative difference:
+  - energies, ESZG and SPHEL: $5\cdot10^{-12}$ (the 13 printed digits);
+  - $S(x)$ and $F(x)$: equal. The integral $I$ differs, since eprdata25 takes it by the
+    trapezoid in $x^2$;
+  - JFLO, binding energies, transition energies and probabilities: $5\cdot10^{-13}$;
+  - each Compton profile eprdata25 lists, against the nearest of kika's: $5\cdot10^{-13}$,
+    except cerium, where it lists one that belongs to no subshell of the evaluation, and
+    europium, where it carries the misprint above;
+  - electron blocks: 2 736 460 words, none off by more than $10^{-12}$, except in Ni and Ag,
+    whose tables have another length: a subshell opens there on a non-zero value inside the
+    grid, kika keeps the step and eprdata25 ramps from the 10 eV cut;
+  - heating numbers below the first subshell that radiates, with the free electron's mean in
+    both: 70 911 of 71 022 points within $10^{-6}$. The largest differences are in cerium
+    (3.4, at the negative number of eprdata25) and helium ($2.4\cdot10^{-4}$). Above that energy the
+    two differ by the cascade, and everywhere by the binding of the electron (see
+    *Conventions and choices*).
 
   The tests enforce this on hydrogen
   (`kika/processing/tests/test_process_photoatomic.py::test_hydrogen_agrees_with_eprdata25`),
   iron and lead (`test_photoatomic_tables.py::test_blocks_agree_with_eprdata25`), and the
   electron blocks of iron and lead
   (`kika/ace/tests/test_photoatomic_electrons.py`), when eprdata25 is present.
-- **Heating against OpenMC's analog heating.** OpenMC 0.16.0, LED electrons, a point source
+- **Heating against OpenMC's analogue heating.** OpenMC 0.16.0, LED electrons, a point source
   in a sphere of three mean free paths of water, iron or lead, at 5 keV (iron) and 20 keV,
   100 keV, 1 MeV and 10 MeV, $2\cdot10^5$ photons ($5\cdot10^4$ at 10 MeV); the track-length
-  sum of $\phi\,\Sigma_t H$ against the analog energy deposition (2026-10-20):
+  sum of $\phi\,\Sigma_t H$ against the analogue energy deposition (measured 2026-10-20):
   - kika's number: within 2.8 % in every case and within $2.5\sigma$ in 8 of 13; NJOY's
     model: +71 % (lead, 100 keV) and +5.9 % (lead, 1 MeV);
   - what is left (iron 5 keV +1.3 %, water 20-100 keV +0.4 %, lead 20 keV +2.8 % and
     100 keV +0.9 %) is
     OpenMC's photon at the binding energy for a vacancy with no transitions: a number that
     removes it too agrees within $2.1\sigma$ there;
-  - at 10 MeV, run again with 2·10⁵ (water) and 4·10⁵ (iron, lead) photons and the
-    heating split by reaction and by incident energy: water −0.34 %, iron +0.13 %, lead
-    +0.12 %, every split within 1.8σ, the first collisions' reaction rates equal to
-    OpenMC's to 10⁻⁷ (measured 2026-10-20). The −0.9 % of the shorter runs, shared by the
-    three materials, came from their one random seed: their first collisions drew the
-    same numbers.
+  - at 10 MeV, with $2\cdot10^5$ (water) and $4\cdot10^5$ (iron, lead) photons and the
+    heating split by reaction and by incident energy: water $-0.34$ %, iron $+0.13$ %, lead
+    $+0.12$ %, every split within $1.8\sigma$, and the reaction rates of the first collisions
+    equal to OpenMC's to $10^{-7}$ (measured 2026-10-20).
 - **kika's tables against eprdata25 in OpenMC.** Same runs, leaving-photon spectrum:
   $\chi^2/\nu$ between 0.25 and 1.63 (p ≥ 0.19) in all 13 cases. With thick-target
-  bremsstrahlung (TTB) electrons instead, the same 13 cases (2026-10-20): water and iron
+  bremsstrahlung (TTB) electrons instead, the same 13 cases (measured 2026-10-20): water and iron
   give the same histories as eprdata25, bit for bit; lead gives $\chi^2/\nu$ between 0.14 and
-  0.76 (p ≥ 0.97) and analog heating within $0.3\sigma$, and its flux differs (−8.1σ at
+  0.76 (p ≥ 0.97) and analogue heating within $0.3\sigma$, and its flux differs ($-8.1\sigma$ at
   1 MeV) because eprdata25's Compton arrays are out of step there (see *Conventions and
   choices*), as with LED. TODO: these runs used one Compton shell per BMM profile and the
   heating number of a free electron; repeat them.
-  Under TTB the sum of $\phi\,\Sigma_t H$ exceeds the analog heating at 10 MeV (+1.7 %
+  Under TTB the sum of $\phi\,\Sigma_t H$ exceeds the analogue heating at 10 MeV (+1.7 %
   water, +7.5 % iron, +19 % lead) for every heating number, OpenMC's own included: TTB
   emits the bremsstrahlung as photons that can leave, where $H$ deposits it locally.
 - **ENDF evaluations through the model.** The ENDF/B-VIII.1 photoat, atomic_relax and
   electrons tapes (100 each) are read into the model and written back byte for byte
   (`kika/endf/model_adapter/tests/test_photoatomic_model.py`,
   `test_electroatomic_model.py`).
-- **Cost.** The 100 elements take 62 s on 10 processes, 3 to 9 s each (measured
-  2026-10-20).
+- **Cost.** The 100 elements take 780 s of processor time, 2 to 13 s each, electrons included
+  (measured 2026-12-23, on a loaded Core i9-11900K).
 
 ## Diagnostics
 
@@ -444,16 +468,19 @@ for which electrons.
 
 - {py:mod}`kika.ace.processing.photoatomic.tables`: grid, cross-sections, form factors,
   relaxation, fluorescence and heating numbers, Compton shells, and the header
-  ({py:func}`~kika.ace.processing.photoatomic.photoatomicData`).
+  ({py:func}`~kika.ace.processing.photoatomic.photoatomicData`). The fluorescence data
+  (`_fluorescence`, `_edgeRatio`, `_isClose`) are adapted from
+  `createFluorescenceDataBlock.hpp` of dryad (NJOY3, commit 378b5e7f).
 - {py:mod}`kika.ace.processing.photoatomic.compton`: the BMM table and its matching to the
   subshells. The data file is `data/bmm_compton_profiles.npz`, regenerated from NJOY3's
   transcription by `data/make_bmm_table.py`.
-- {py:mod}`kika.ace.processing.photoatomic.coherent`: the integral of the form factor and
+- `kika/ace/processing/photoatomic/coherent.py`: the integral of the form factor and
   its nodes.
-- {py:mod}`kika.ace.processing.photoatomic.incoherent`: the deposit off a bound electron,
+- `kika/ace/processing/photoatomic/incoherent.py`: the deposit off a bound electron,
   whose sampled collision follows OpenMC's `compton_doppler`.
-- {py:mod}`kika.ace.processing.photoatomic.electrons`: the electron blocks.
-- {py:mod}`kika.ace.processing.photoatomic.process`: the entry point and writing.
+- {py:mod}`kika.ace.processing.photoatomic.electrons`: the electron blocks. What
+  they hold and their order are adapted from the `write/electroatomic` headers of dryad.
+- `kika/ace/processing/photoatomic/process.py`: the entry point and writing.
 - `kika/ace/encoders/photoatomic.py`: the layout ({doc}`../formats/ace`).
 - `kika/hdf5/photon_encode.py`: OpenMC's photon file. Its bremsstrahlung is adapted from
   OpenMC 0.16.0 (`IncidentPhoton._add_bremsstrahlung`), and `kika/hdf5/data/electron_data.npz`
@@ -471,6 +498,12 @@ for which electrons.
   Los Alamos National Laboratory (2016).
 - A. Sood and M. C. White, *Doppler Energy Broadening for Incoherent Scattering in MCNP5,
   Part II*, LA-UR-04-0488, Los Alamos National Laboratory (2004).
+- S. M. Seltzer and M. J. Berger, "Bremsstrahlung energy spectra from electrons with kinetic
+  energy 1 keV-10 GeV incident on screened nuclei and orbital electrons of neutral atoms with
+  Z = 1-100", *Atomic Data and Nuclear Data Tables* 35, 345-418 (1986).
+- *MCNP Code Version 6.3.2 Theory & User Manual*, LA-UR-26-23119, Los Alamos National
+  Laboratory (2026).
+- OpenMC 0.16.0, `src/photon.cpp`: <https://github.com/openmc-dev/openmc>.
 - W. Haeck and M. Lively, *Release of eprdata25: ENDF/B-VIII.1-Based ACE Data Files for
   Photo- and Electro-atomic Transport*, LA-UR-26-27338, Los Alamos National Laboratory (2026).
 - Particle Data Group, *Atomic and Nuclear Properties of Materials* (2020):
