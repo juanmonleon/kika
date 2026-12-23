@@ -152,6 +152,9 @@ class TabulationContext:
     laboratoryEnergy : bool
         The outgoing energy of an uncorrelated product is in the laboratory whatever the
         frame of the form, which is then its cosine's (File 5 with File 4).
+    fileSix : bool
+        The product is stated in File 6, where a particle's INT=2 between incident energies
+        is read by unit base; a photon's, and a File 5 neutron's, at a fixed outgoing energy.
     """
 
     awr: float
@@ -170,6 +173,7 @@ class TabulationContext:
     partner: Optional[tuple] = None
     bindingEnergy: bool = False
     laboratoryEnergy: bool = False
+    fileSix: bool = False
 
     @property
     def massRatio(self) -> float:
@@ -206,8 +210,9 @@ def _uncorrelated(angular, energy, frame, context):
     tabAngular, negative = tabulateAngular(angular, context.options)
     _check(angular, tabAngular, context)
     _sayNegative(context, negative)
+    cartesian = context.pid == "photon" or context.pid == "n" and not context.fileSix
     tabEnergy, clippedE = tabulateEnergy(energy, context.options, awr=context.awr,
-                                         lines=context.lines, cartesian=context.pid in ("n", "photon"),
+                                         lines=context.lines, cartesian=cartesian,
                                          what=f"MT{context.mt} {context.pid}")
     _check(energy, tabEnergy, context)
     if context.bindingEnergy and isinstance(energy, m.PrimaryGamma):
@@ -237,8 +242,9 @@ def _recoil(context):
     m = _m()
     pid, form = context.partner
     stated = mirrored(form.angular)
-    angular, _ = tabulateAngular(stated, context.options)
+    angular, negative = tabulateAngular(stated, context.options)
     _check(stated, angular, context)
+    _sayNegative(context, negative)
     if isinstance(angular, m.Isotropic2d):
         angular, _ = tabulateAngular(_isotropicXYs2d(), context.options)
     if pid == "photon":

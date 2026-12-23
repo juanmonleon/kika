@@ -35,9 +35,9 @@ def _read(form, E, x):
     return sum(w * _cumulative(t, t.xs[0] + (x - lo) * (t.xs[-1] - t.xs[0]) / (hi - lo)) for t, w in ((a, 1 - r), (b, r)))
 
 
-def _tabulated(energy, pid="photon"):
+def _tabulated(energy, pid="photon", **context):
     form = m.Uncorrelated(angular=m.Isotropic2d(), energy=energy, productFrame=m.Frame.lab)
-    return tabulateDistribution(form, TabulationContext(awr=55.0, zaTarget=26056, mt=91, pid=pid)).energy
+    return tabulateDistribution(form, TabulationContext(awr=55.0, zaTarget=26056, mt=91, pid=pid, **context)).energy
 
 
 def test_a_constant_law_repeats_the_table_just_below_the_next_energy():
@@ -61,6 +61,13 @@ def test_a_law_in_the_logarithm_of_the_energy_is_kept_between_the_energies(span)
         stated = (1 - t) * _cumulative(ends[0], mu) + t * _cumulative(ends[1], mu)
         assert np.max(np.abs(_read(tables, E, mu) - stated)) < 5e-4
     assert len(tables.function1ds) < 60
+
+
+@pytest.mark.parametrize("pid, fileSix, shared", [("n", False, True), ("n", True, False), ("photon", True, True),
+                                                  ("H1", True, False)])
+def test_a_particle_of_file_6_with_int_2_is_read_by_unit_base(pid, fileSix, shared):
+    form = _tabulated(_spectra([(1e6, [0, 1e6], [1, 1]), (3e6, [0, 6e6], [1, 1])], LINLIN), pid, fileSix=fileSix)
+    assert form.function1ds[0].xs[-1] == (6e6 if shared else 1e6)
 
 
 @pytest.mark.parametrize("inner", [FLAT, LINLIN])

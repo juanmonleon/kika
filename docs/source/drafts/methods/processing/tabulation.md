@@ -92,7 +92,9 @@ where the maximum runs over every value computed so far. An interval that fails 
 the three points gains the worst of them as a node, and its two parts stay open; the others are
 closed. An interval narrower than four units in the last place of its ends is not split.
 Refinement stops when no interval is open, and raises when the next pass would exceed
-`maxPoints` (10 000 by default) nodes in one table. The largest Legendre table of the neutron
+`maxPoints` (10 000 by default) nodes in one table, or after 100 passes. A Legendre series has
+its own criterion {eq}`eq-tabulation-legendre-criterion` and at most 40 passes, and raises where an
+interval can no longer be split. The largest Legendre table of the neutron
 evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 needs 2971 (Zr-91, the continuum neutron). The defaults are
 $r_\text{tol} = a_\text{tol} = 10^{-3}$.
 
@@ -129,22 +131,25 @@ $r_\text{tol} = a_\text{tol} = 10^{-3}$.
   two laws mix over that width only ($10^{-5}$ to $10^{-4}$ eV in ACE), and a particle at the
   boundary energy takes the law above it whichever way the reader searches.
 - **Isotropic.** An isotropic distribution stays isotropic and no table is written, since
-  OpenMC samples $\mu$ uniformly where the angle is absent. Two exceptions carry an
-  explicit table: the elastic (MT 2) and the two-body photon get a two-point table
-  $p = 1/2$ on $[-1, 1]$ at $10^{-5}$ eV and 20 MeV.
+  OpenMC samples $\mu$ uniformly where the angle is absent. Four cases carry an explicit
+  two-point table, $p = 1/2$ on $[-1, 1]$ at $10^{-5}$ eV and 20 MeV: the elastic (MT 2), the
+  two-body photon, the charged particle of a level or of MT 103-107, and the light residual of
+  another product.
 
 ### Energy spectra
 
 - **Tables** (MF 5 LF=1, MF 6 LAW=1 NA=0, MF 15): the stated points, normalised with
-  {eq}`eq-tabulation-cdf`, histogram or lin-lin as stated, with their discrete lines.
+  {eq}`eq-tabulation-cdf`, histogram or lin-lin as stated, with their discrete lines. A table
+  under another law is converted to lin-lin first, within $10^{-4}$ of the density whatever
+  $r_\text{tol}$.
 - **Photon lines with a continuum** (MF 6 LAW=1, $n_d > 0$). The number of lines and their
   energies can change between incident energies, and a primary line moves with the incident
   energy. ACE and HDF5 get different structures, each exact for its reader:
 
   - *ACE*: one law 4 whose tables all list the same lines in the same order, those of every incident
     energy, with probability 0 where the evaluation leaves one out. Two lines are the same when their
-    energies are equal. A primary is known by its energy at zero incident energy, $E_0$, and stands at
-    $E_0 + E\,A/(A+1)$. The continuum follows, histogram or lin-lin as stated. A table that has only
+    energies are equal. A primary is known by its energy at zero incident energy, $E_0$ (the same
+    primary within $10^{-4}$ of it), and stands at $E_0 + E\,A/(A+1)$. The continuum follows, histogram or lin-lin as stated. A table that has only
     lines, beside another with a continuum, takes the range of that continuum with density 0, because
     the reader scales between the ranges of both.
   - *HDF5*: one law 2 per line (LP=2 for a primary) and one law 4 for the continuum, each with its
@@ -152,14 +157,18 @@ $r_\text{tol} = a_\text{tol} = 10^{-3}$.
 
   The continuum alone is normalised, so a reader mixes two of its tables with the weight $r$ of
   {eq}`eq-tabulation-incident-fraction`, where the spectrum mixes them with the share of the continuum in
-  each too. Between incident energies with shares $c_i$ and $c_{i+1}$ the cumulative of the spectrum
-  is off by at most
+  each too. Let $s_i$ and $s_{i+1}$ be the shares of the continuum at two incident energies. At a
+  fraction $t$ of the interval the share is $s(t) = (1-t)s_i + t s_{i+1}$ and the second table
+  weighs $w(t) = t\,s_{i+1}/s(t)$ in the continuum. Between $t = u$ and $t = v$ the cumulative of the
+  spectrum is off by at most
 
   $$
-  \Delta = \tfrac14\,|c_{i+1} - c_i|\,\max_{E'}|F_{i+1} - F_i|,
+  \Delta = \tfrac14\,|s(v) - s(u)|\,\big[w(v) - w(u)\big]\,D, \qquad
+  D = \frac12\int |p_{i+1} - p_i|\,dx,
   $$ (eq-tabulation-continuum-apart)
 
-  with $F$ the cumulatives of the two continua. Where the bound passes $r_\text{tol}/2$ the interval is
+  with $p$ the densities of the two continua over their own ranges scaled to $[0, 1]$, so that $D$ bounds the
+  distance between their cumulatives. Where $\Delta$ passes $r_\text{tol}/2$ the interval is
   halved, with the exact mixture of both tables at its middle, until none does.
 - **Maxwellian fission, evaporation and Watt** (LF=7, 9, 11): kept as laws; OpenMC samples
   them analytically.
@@ -237,8 +246,8 @@ that this reading reproduces:
   product to $r_\text{tol}/2 = 5\times10^{-4}$.
 
 INT=2 is Cartesian in MF 5, in MF 15 and for the photons of MF 6. ENDF-6 does not admit it for
-MF 6 LAW=1, where some evaluations write it all the same. There kika reads the particles and
-the residuals by unit base, and the report counts them.
+MF 6 LAW=1, where some evaluations write it all the same. There kika reads the neutrons and
+charged particles by unit base, and the report counts them.
 
 A distribution in several regions of incident energy, each with its law, becomes one list of
 tables. Where two regions end in different tables at their common energy, the one below is
@@ -267,7 +276,8 @@ m = \frac{A\,(A+1-m_b)}{(A+1)^2}.
 $$ (eq-tabulation-level-charged)
 
 $m_b$ is the mass the evaluation states: the AWP of the product's MF 6 subsection, or the
-particle's mass in the model when there is no such subsection.
+particle's mass in the model when there is no such subsection. When neither exists it is a
+constant of kika.
 
 When the residual is itself a light particle (the triton of He-3(n,p), the alpha particle of
 Li-6(n,t)), the evaluation gives it as the recoil of its partner (MF 6 LAW=4). It leaves
@@ -297,15 +307,16 @@ $$ (eq-tabulation-capture-residual)
 
 with $c = 1$, $M_r$ the residual's mass and $k$ the photon's momentum. $T$ is quadratic in the photon's
 energy (1.3 keV for the deuteron at thermal energy), so no level law describes it. It is
-written as one energy per incident energy, at the incident energies that keep a straight
-line within $10^{-3}$ of {eq}`eq-tabulation-capture-residual` (39 for H-1 and 14 for He-3
+written as one energy per incident energy (a histogram $2\times10^{-6}$ wide, relative to $T$), at
+the incident energies that keep a straight line within $10^{-3}$ of {eq}`eq-tabulation-capture-residual` (39 for H-1 and 14 for He-3
 in ENDF/B-VIII.1).
 
 ### Kalbach-Mann
 
 The spectrum $f(E'|E)$ (ENDF MF 6 LAW=1 LANG=2) becomes normalised tables with their
-discrete lines. The pre-compound fraction $r$ is interpolated lin-lin onto the outgoing
-energies of $f$, and so is the slope $a$ when the evaluator gives it. When only $r$ is
+discrete lines. The pre-compound fraction $r$ is read on the outgoing energies of $f$ with its
+own law (lin-lin or histogram, constant outside its range), and so is the slope $a$ when the
+evaluator gives it. When only $r$ is
 given (NA=1, as in every Kalbach-Mann record of ENDF/B-VIII.1), the slope comes from
 Kalbach's systematics (Kalbach 1988; ENDF-6 §6.2.3.2), at the table's incident energy
 and at each outgoing energy taken as the emitted energy $\epsilon$:
@@ -342,6 +353,9 @@ $$ (eq-tabulation-kalbach-histogram)
 by Gauss quadrature and Newton's method. If the joint distribution
 ({eq}`eq-tabulation-joint`) is still off by more than $r_\text{tol}/2$, the intervals that
 contribute most are halved, with the same $f$ and $r$ in both halves.
+
+An incident photon has another slope and another shape in $\mu$. Both are in
+{doc}`photonuclear-tables`.
 
 ### Correlated energy-angle distributions
 
@@ -439,18 +453,18 @@ The other tables are the evaluation's own points and are not compared.
   C-12, Fe-56, U-238 and Pb-208 is off by up to a factor of 3.8 at densities above
   $5\cdot10^{-4}$, and {eq}`eq-tabulation-legendre-criterion` takes 1.8 times the points.
   NJOY 2016.78 refines at the midpoint to $2\cdot10^{-4}$ relative plus $10^{-6}$ and thins to
-  $2\cdot10^{-3}$ plus $10^{-7}$ (`acecm`); FUDGE 6.14.0 refines to $0.8\cdot10^{-3}$ relative
-  from $4(N-1)+1$ seeds and the roots; FRENDY 20241030 refines to $10^{-3}$ plus $10^{-10}$
+  $2\cdot10^{-3}$ plus $10^{-7}$ (`ptleg2`); FUDGE 6.14.0 refines to $0.8\cdot10^{-3}$ relative
+  from $4(N-1)+1$ equal intervals and the roots; FRENDY 20241030 refines to $10^{-3}$ plus $10^{-10}$
   and thins to $10^{-3}$.
 - **0.6 of the tolerance at the test points.** The chord can be worse between them. At 0.7
-  the worst density of 71 624 series of the three libraries was off by $1.001\cdot10^{-3}$
+  the worst density of 71 624 series of the three libraries was off by $1.0\cdot10^{-3}$
   (Pa-233 of JEFF-4.0); at 0.6 it is under $r_\text{tol}$ with a margin (see *Validation*).
   One pass at that tolerance gives fewer points than a finer refinement followed by a
   thinning, and leaves nothing to check afterwards: the moments follow from the density.
 - **Three test points per interval, not one.** A midpoint can sit on the chord by
   coincidence while the function bulges on both sides of it. With a midpoint-only test
   and three seeds, Fe-56's elastic at 1.438 MeV (ENDF/B-VIII.1) would keep $[-1, 0]$ as
-  one segment, and the table's mean cosine would be 0.025 instead of $a_1 = -0.073$;
+  one segment, and the table's mean cosine would be $-0.031$ where $a_1 = -0.073$ (measured 2026-12-23);
   testing at a quarter, a half and three quarters closes that case (see *Validation*).
 - **No Legendre form is written.** Neither ACE nor OpenMC's HDF5 has a Legendre form for
   an angular distribution: ACE has isotropic, 32 equiprobable bins and tabulated
@@ -463,14 +477,15 @@ The other tables are the evaluation's own points and are not compared.
   bringing it to $5\times10^{-4}$ takes 22 891 outgoing energies from 13 226. The average takes
   15 322 (see *Validation*). MCNP 6.3 and OpenMC 0.16 both take the table of the nearer node
   (MCNP manual §2.4.3.5.4.12), which is what the average is made for.
-- **0.9 of the bound where it is compared.** With the whole bound, a comparison at 64 energies
-  per interval found $5.1\times10^{-4}$ in N-14 (JENDL-5).
+- **0.9 of the bound where it is compared.** The comparison looks at a few energies and cosines
+  per interval, and the distance between them can be larger. With the margin it stays under
+  $5\times10^{-4}$ on a finer comparison (see *Validation*).
 - **A cumulative is what is compared, not the density at a midpoint.** A transport code draws
   from the tables, and a difference of the density at one energy says little when that energy
   holds little probability. Half of the tolerance is left for the $\mu$ tables themselves.
 - **One slope per histogram interval keeps its mean cosine.** The slope of the lower edge,
   which NJOY 2016.78 and OpenMC 0.16 write, is always too small inside the interval, and $D$
-  goes from $3.3\times10^{-3}$ to $1.3\times10^{-2}$ in the evaluations of *Validation*.
+  goes from $3.3\times10^{-3}$ to $1.3\times10^{-2}$ in six evaluations from C-12 to Yb-170.
 - **The positive part, cut at the zeros.** A negative probability cannot be sampled, and
   the positive part is the law closest to the stated one that can. NJOY 2016.78 raises every
   value below $10^{-10}$ to $10^{-10}$ at the points of its table (`ptleg2`), so the shape next to a zero depends on where
@@ -502,8 +517,8 @@ The other tables are the evaluation's own points and are not compared.
 - **INT=2 in MF 6 depends on the product.** The format gives no meaning to it there, so the
   physics decides. The largest $E'$ of a particle grows with the incident energy, and the Cartesian
   mixture puts probability above it: more than $10^{-3}$ in 21.5 % of the intervals of neutrons and
-  39.4 % of those of protons to alpha particles in ENDF/B-VIII.1, against 0.3 % and at most 0.6 % by
-  unit base (kinematic limit at the middle of each interval, 2026-12-22). For photons,
+  39.4 % of those of protons to alpha particles in ENDF/B-VIII.1, against 0.3 % and 0.4 % by
+  unit base (kinematic limit at the middle of each interval, measured 2026-12-22). For photons,
   whose spectrum has features at fixed energies, a table left out is better predicted from its
   neighbours by the Cartesian mixture (median distance between cumulatives $1.21\times10^{-2}$, against
   $2.39\times10^{-2}$).
@@ -521,27 +536,23 @@ The other tables are the evaluation's own points and are not compared.
   $10^{-5}$ eV to 200 MeV, which is $E_0$. The balance of energy says so: in the capture of C-13 of JENDL-5 the photons
   carry $Q + E\,A/(A+1)$ within $10^{-3}$ up to 13 MeV when the primaries gain it, and half of it at 10 MeV
   when they stay fixed.
-
 - **The Q value of a level keeps its sign.** OpenMC's Python converter takes $|Q|$
   (`LevelInelastic` from ENDF, version 0.16.0), which turns the energy gained from an
   isomeric target into a loss; NJOY 2016.78 and FRENDY 20241030 keep the sign, as kika
   does. ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 have 439 such levels. For the first level of
   Am-242m1 (ENDF/B-VIII.1, $Q = 48.6$ keV) a 1 MeV neutron leaves with 1.040 MeV in the
   centre of mass, and with $|Q|$ it would leave with 0.943 MeV.
-
 - **The mass of a light product is the evaluation's.** Evaluations round it differently
   (some state the atomic mass), and {eq}`eq-tabulation-level-charged` divides the energy of
   the reaction with it, so the pair of products keeps the evaluation's own balance. Against
-  one fixed set of masses the energy moves by $2.7\times10^{-4}$ at most in nine light and
-  medium evaluations (the alpha particles of Be-7 in JENDL-5).
-
+  one fixed set of masses the energy of the particle of a level moves by up to $2.7\times10^{-4}$ (the alpha
+  particles of Be-7 in JENDL-5).
 - **The recoil is taken from a primary photon.** ENDF-6 (File 12, LP=2) defines the photon's
   energy with that recoil subtracted; NJOY 2016.78 and FRENDY 20241030 write EG as it is.
   At zero incident energy the difference is 6.9 keV for H-2 and 1.1 keV for Cl-35.
 - **The residual of a capture gets a table.** NJOY 2016.78 and FRENDY 20241030 give it the
   level law, which hands the residual its mass share of the Q value: 2.22 MeV for the
   deuteron of H-1 at thermal energy, where it has 1.3 keV.
-
 - **Histograms in LAW=7 stay histograms.** ENDF/B-VIII.1 (Be-9), JEFF-4.0 (four evaluations)
   and JENDL-5 (23) state the outgoing energies of LAW=7 as histograms, and N-15 of JENDL-5
   some of the cosines as well. Reading them lin-lin moves the cumulative by up to 0.065 and
@@ -557,20 +568,24 @@ The other tables are the evaluation's own points and are not compared.
   $1.9\times10^{-3}$ (He-3) at 20 MeV, because transport codes go to the laboratory without
   relativity.
 - `ValueError` when a table would need more than `maxPoints` nodes (those added for the joint
-  distribution included), when a density integrates to zero or a series has no positive part, with `negative="raise"` and a
-  negative density, when a primary photon has no mass ratio, and for an unknown `negative`
-  policy.
+  distribution included), when a density integrates to zero, when a series is zero, not finite or has no
+  positive part, with `negative="raise"` and a negative density, when a primary photon has no mass
+  ratio, and for an unknown `negative` policy.
 - `TableCheckError` (a `ValueError`) when a finished table, read again, is farther from the
   evaluation than its tolerance.
 - `TypeError` for a form with no tabulation (an angular distribution that is not
   `XYs2d`, `regions2d` or isotropic; an energy form outside the list above; a
   distribution kind outside the table above).
 - `ValueError` for a cosine in the centre of mass with an energy in the laboratory when the cosine
-  is not isotropic or the energy law is a table. No evaluation of the three libraries has one.
+  is not isotropic or the energy law is a table. No evaluation of the three libraries has one. Also
+  at an incident energy where such a law has no outgoing energy.
 - `ValueError` for a law between incident energies with no tabulation: INT=4, 5, 13 to 15 and
   23 to 25, and INT=1 or 3 in a correlated distribution. No evaluation of ENDF/B-VIII.1,
-  JEFF-4.0 or JENDL-5 has one.
-- `NotImplementedError` for Kalbach's systematics with a projectile other than a neutron.
+  JEFF-4.0 or JENDL-5 has one. Also for a spectrum with lines and INT=3.
+- `NotImplementedError` for Kalbach's systematics with a projectile other than a neutron or a photon,
+  or an emitted particle heavier than an alpha.
+- The OpenMC writer raises the `TypeError` and `ValueError` of this list as an `HDF5FormatError` (a
+  `ValueError`) that names the reaction and the product.
 - `None` (no Monte Carlo form) for a heavy recoil product, an `unspecified` or branching
   distribution, and a two-body product that is neither elastic, nor a discrete level or
   MT 103-107 with a Q value, nor a photon with a Q value. The OpenMC writer then leaves the product out
@@ -613,7 +628,7 @@ In `kika/processing/tabulation/tests/test_tabulation.py`:
 - `test_two_body.py`: the capture photon and residual against conservation of
   four-momentum, the mirrored cosine for a series, a lin-lin table and a histogram, the
   two bodies of a level sharing the available energy, and the products of Li-6.
-- The light products of H-1, He-3 and Li-6 (ENDF/B-VIII.1) in a written ACE table: law 33
+- The light products of He-3 and Li-6 (ENDF/B-VIII.1) in a written ACE table: law 33
   has the constants of the table published with the library to its seven digits.
 - `test_angle_energy_keeps_the_laws_the_evaluation_states`: the mean energy and cosine of a
   LAW=7 product with histograms, with lin-lin tables and with a histogram in the cosine.
@@ -634,11 +649,11 @@ Every table is within its tolerance between the cosines where it was checked too
 of the MF 4 sections of 152 evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (at most 40
 positive series per section, 71 624 in all, up to order 60) were compared with their tables at 63
 cosines inside every interval: the largest relative error of the density is $8.6\times10^{-4}$, for a
-tolerance of $10^{-3}$ (2026-12-22).
+tolerance of $10^{-3}$ (measured 2026-12-22).
 
 The joint distribution of {eq}`eq-tabulation-joint` was computed with a second reader of the
 ENDF-6 tape, separate from kika's, at two to eight times the energies and cosines kika
-compares (2026-12-22). The bound is $5\times10^{-4}$. $D$ is the largest of all the incident energies, first with the density or
+compares (measured 2026-12-22). The bound is $5\times10^{-4}$. $D$ is the largest of all the incident energies, first with the density or
 the slope at the node:
 
 | law | evaluation | tables | $D$, node | $D$, kika | outgoing energies stated | written |
@@ -660,19 +675,19 @@ $10^9$ of the incident energy, within $5\times10^{-4}$.
 
 In `test_two_frames.py`, the spectrum and the cosine of {eq}`eq-tabulation-two-frames` in one table,
 to $5\times10^{-4}$. The six reactions of O-18 of ENDF/B-VIII.1, against a reader that
-shares no code with kika (2026-12-22): joint cumulative within $4.6\times10^{-4}$ at and between the tables, and
+shares no code with kika (measured 2026-12-22): joint cumulative within $4.6\times10^{-4}$ at and between the tables, and
 mean energy within $8.7\times10^{-4}$. Read all in the centre of mass, their mean energy was 2.7 to
 5.7 % high.
 
 The Madland-Nix spectra of the evaluations that have them, against the formula computed with SciPy
-(2026-12-22): between two tables, at nine energies, the cumulative is within
+(measured 2026-12-22): between two tables, at nine energies, the cumulative is within
 $4.1\times10^{-4}$ and the mean energy within $9.3\times10^{-4}$; at the tables, the density is within
 $9.5\times10^{-4}$ above $5\times10^{-9}$ of its peak, the cumulative within $1.5\times10^{-4}$ and the
 mean energy within $1.8\times10^{-4}$. Am-241 and Am-243 of ENDF/B-VII.1 state 55 energies each and
 get 83 tables of 927 to 931 points.
 
 On evaluations, the same reading at three energies inside every interval, against a reader
-that shares no code with kika (2026-12-22). $D$ is the largest distance between cumulatives, with
+that shares no code with kika (measured 2026-12-22). $D$ is the largest distance between cumulatives, with
 the tables as stated and with those written:
 
 | law | evaluation | intervals | $D$, as stated | $D$, written |
@@ -686,7 +701,7 @@ the tables as stated and with those written:
 | INT=1, photons | C-12, JENDL-5 | 21 | 0.37 | $6\times10^{-16}$ |
 
 The photon spectra with lines of six evaluations, in the ACE and HDF5 files that kika writes at 293.6 K, each read as its
-transport code reads it, against a reader of the tape that shares no code with kika (2026-12-22): at the stated
+transport code reads it, against a reader of the tape that shares no code with kika (measured 2026-12-22): at the stated
 incident energies and at three between each two.
 
 | evaluation | spectra with lines | ACE, continuum | HDF5, continuum |
@@ -704,10 +719,10 @@ figures the tape gives a primary line with).
 
 In `test_check.py`, the second look passes sound tables and refuses a cosine table without three of
 its points, two tables exchanged, the cosines of another outgoing energy, a spectrum tilted by 1 %, a
-wrong Kalbach slope and a missing incident energy. Over 57 evaluations of
-ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (2026-12-23) it read 266 447 cosine tables, 8743 joint tables
-and 120 intervals of incident energy with INT=3. None was over its limit, and the largest distances were 0.90, 0.91 and
-0.92 of it.
+wrong Kalbach slope and a missing incident energy. Over 60 evaluations of
+ENDF/B-VIII.1, JEFF-4.0, JENDL-5 and ENDF/B-VII.1 (measured 2026-12-23) it read 267 062 cosine tables, 8910 joint
+tables, 166 Madland-Nix tables and 327 intervals of incident energy with INT=3 or Madland-Nix. None
+was over its limit, and the largest distances were 0.90, 0.91, 0.91 and 0.92 of it.
 
 Every table in these tests is checked to start at 0, end at 1, be monotone and have a
 non-negative density. The OpenMC writer's contract checker rejects a file whose
@@ -721,10 +736,11 @@ receives, per reaction and product, an `approximated` entry
 for every angular distribution of an `angularTwoBody` or `uncorrelated` form that is
 negative somewhere, and for every correlated one: at how many incident energies, at how many of them the negative part is
 above $10^{-3}$ of the integral, and the largest one with its energy. It is worth reading: the
-tables differ from the evaluation by that much. The spectra with a negative density are
-counted in the same way. The ACE writer counts the distributions that change at one incident
+tables differ from the evaluation by that much. For the spectra with a negative density it gives the
+number of tables. The second look at the finished tables leaves `tableChecks` in the report: for each
+kind (`cosine`, `spectrum`, `joint`, `incident`), how many tables were read and the largest distance. The ACE writer counts the distributions that change at one incident
 energy, and names the energies. In the OpenMC writer
-({py:func}`kika.hdf5.processing.processSuite`, step 4), a product with no distribution or with a
+({py:func}`kika.hdf5.processing.processSuite`, step 4), any other product with no distribution or with a
 multiplicity that is not a function is listed as `lost`, with the reason, and is not written. A
 distribution that cannot be tabulated stops the processing, with the reaction, the product and
 the reason: no file is written without it.
@@ -732,7 +748,7 @@ the reason: no file is written without it.
 ## Implementation
 
 - Translated from OpenMC: Kalbach's slope systematics in
-  `kika.processing.tabulation.kalbach` (`kalbach_slope`). The licence page lists them with their notices ({doc}`/license`).
+  `kika.processing.tabulation.kalbach` (`kalbachSlope`). The licence page lists them with their notices ({doc}`/license`).
 - Following another code's routine, without its code: the discrete-level laws
   (`openmc/data/reaction.py`) and the re-sorting of `angularEnergy` to outgoing energy outermost
   (`topfil` of NJOY's ACER). The rest is kika's own or the ENDF-6 manual's.
@@ -760,8 +776,9 @@ the reason: no file is written without it.
   the mirrored cosine.
 - `kika.hdf5.processing` (step 4 of {py:func}`kika.hdf5.processing.processSuite`) calls the
   dispatch for every neutron and photon product, with the discrete lines of
-  the MF 6 record; a missing distribution of MT 2, or of a neutron from MT 51-90, is
-  taken as isotropic in the centre of mass; an isotropic photon gets an explicit
+  the MF 6 record; a missing distribution of MT 2, or of a neutron or light charged particle from a
+  discrete level, is taken as isotropic in the centre of mass, and a multiplicity they do not state is the
+  one the MT implies; an isotropic photon gets an explicit
   two-point histogram over the reaction's energy range. `kika.processing.heating` uses the
   same dispatch for charged particles and recoils. The chain is {doc}`processing-chain`.
 

@@ -375,7 +375,7 @@ class _Builder:
         context = TabulationContext(awr=self.awr, zaTarget=self.za, mt=mt, Q=Q, pid=product.pid,
                                     zaEmitted=0 if product.pid == "photon" else m.zaFromPid(product.pid),
                                     discrete=discrete, options=self.options, report=self.report,
-                                    projectile="photon")
+                                    projectile="photon", fileSix=record is not None)
         tabulated = tabulateDistribution(form, context)
         if tabulated is None:
             self.report.lost(f"MT{mt} {product.label}: a {type(form).__name__} has no Monte Carlo form")

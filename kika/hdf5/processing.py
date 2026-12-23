@@ -1383,6 +1383,11 @@ def _mf6Record(reaction, product):
     return None
 
 
+def _inFileSix(reaction, product, flags):
+    """Whether the evaluation states the product in MF6: its record from ENDF, FUDGE's flags from GNDS."""
+    return _mf6Record(reaction, product) is not None or bool(flags) and _fromMF6(reaction, flags)(product.label)
+
+
 def _zaOf(pid: str) -> int:
     from kika.nuclear_data.model import zaFromPid
 
@@ -1753,6 +1758,7 @@ def _productContext(product, reaction, mt, awr, zaTarget, options, report, qi=No
                              awp=_statedMassRatio(product, record, pops)
                              if product.pid not in ("n", "photon") else None,
                              partner=_twoBodyPartner(product, reaction),
+                             fileSix=_inFileSix(reaction, product, flags),
                              laboratoryEnergy="mf5" in (getattr(product.provenance, "headerFields", None) or {}),
                              bindingEnergy=product.pid == "photon"
                              and _photonFile(reaction, record, product, flags) in (12, 13))
@@ -1767,7 +1773,7 @@ def _tabulationKey(form, context):
     if isinstance(discrete, list):
         discrete = tuple(discrete)
     return (id(form), context.awr, context.zaTarget, context.mt, context.Q, context.pid,
-            context.zaEmitted, discrete, context.options, context.awp)
+            context.zaEmitted, discrete, context.options, context.awp, context.fileSix)
 
 
 def _tabulationJob(job):
@@ -1910,7 +1916,6 @@ def _sayIncidentLaws(suite, particles, flags, report):
     m = _m()
     corresponding, photons, others = 0, 0, 0
     for reaction in [*suite.reactions, *suite.fissionComponents, *suite.sums, *suite.orphanProducts]:
-        fromMF6 = _fromMF6(reaction, flags)
         for product in reaction.outputChannel.products if reaction.outputChannel is not None else ():
             form = _evaluated(product.distribution) if product.pid in particles else None
             table = form.energy if isinstance(form, m.Uncorrelated) else form.f if isinstance(form, m.KalbachMann) \
@@ -1919,8 +1924,7 @@ def _sayIncidentLaws(suite, particles, flags, report):
                 continue
             laws = incidentLaws(table)
             corresponding += 12 in laws
-            if 2 in laws and (not isinstance(form, m.Uncorrelated) or _mf6Record(reaction, product) is not None
-                              or fromMF6 is not None and fromMF6(product.label)):
+            if 2 in laws and (not isinstance(form, m.Uncorrelated) or _inFileSix(reaction, product, flags)):
                 photons += product.pid == "photon"
                 others += product.pid != "photon"
     if corresponding:

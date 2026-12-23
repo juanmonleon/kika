@@ -94,9 +94,8 @@ def kalbachSlope(energyIncident, energyEmitted, zaEmitted, zaTarget, zaProjectil
     Raises
     ------
     NotImplementedError
-        If *zaProjectile* is neither 0 nor 1.
-    KeyError
-        If *zaEmitted* is not a light particle of the systematics.
+        If *zaProjectile* is neither 0 nor 1, or *zaEmitted* is not a light particle of
+        the systematics.
     """
     if zaProjectile == 0:
         from kika._constants import NEUTRON_MASS_MEV
@@ -109,6 +108,8 @@ def kalbachSlope(energyIncident, energyEmitted, zaEmitted, zaTarget, zaProjectil
                 * np.sqrt(float(energyIncident) / 1.0e6 / (2.0 * NEUTRON_MASS_MEV)) * boost)
     if zaProjectile != 1:
         raise NotImplementedError("Kalbach's slope systematics here are for an incident neutron or photon")
+    if int(zaEmitted) not in _m:
+        raise NotImplementedError(f"Kalbach's slope systematics give no slope for an emitted particle of ZA={zaEmitted}")
     zaEmitted = 6012 if zaEmitted == 6000 else int(zaEmitted)
     zaTarget = 6012 if zaTarget == 6000 else int(zaTarget)
     compound = zaTarget + zaProjectile
