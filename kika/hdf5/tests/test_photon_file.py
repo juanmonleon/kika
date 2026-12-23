@@ -68,6 +68,11 @@ def test_the_density_effect_shells_hold_every_electron():
     np.testing.assert_allclose(held, np.arange(1, 101), atol=1e-6)
 
 
+def test_the_mean_excitation_energy_grows_with_the_atomic_number_among_the_actinides():
+    perZ = _electronData()["mean_excitation_energy"][88:] / np.arange(89, 101)
+    assert np.all((perZ > 9.0) & (perZ < 10.5))
+
+
 @pytest.mark.parametrize("path, change, said", [
     ("subshells/K/xs", lambda v: np.where(np.arange(v.size) == 3, 1.0, v), "0 or 1 b"),
     ("compton_profiles/J", lambda v: np.where(np.arange(v.shape[1]) == v.shape[1] - 1, v[:, -2:-1], v), "tail"),

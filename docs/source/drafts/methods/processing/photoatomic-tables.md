@@ -229,7 +229,9 @@ to it:
   the cross-sections of Seltzer (National Bureau of Standards, 1984) at 57 electron
   energies, taken by a cubic spline in $\ln E$ to 200 energies from 1 keV to 1 GeV, and the
   electrons, ionisation energies and mean excitation energy of each element for the density
-  effect. Both come from OpenMC's own files.
+  effect. Both come from OpenMC's own files, except the mean excitation energies of
+  einsteinium and fermium. OpenMC 0.16.0 has 65.1 eV and 64.2 eV for them, next to 966 eV
+  for californium. kika writes the 980 eV and 994 eV of the Particle Data Group (2020).
 
 OpenMC keeps one grid of electron momenta, one of electron energies and one of reduced
 photon energies for the whole problem, and reads them from the first element it loads. A
@@ -471,5 +473,7 @@ for which electrons.
   Part II*, LA-UR-04-0488, Los Alamos National Laboratory (2004).
 - W. Haeck and M. Lively, *Release of eprdata25: ENDF/B-VIII.1-Based ACE Data Files for
   Photo- and Electro-atomic Transport*, LA-UR-26-27338, Los Alamos National Laboratory (2026).
+- Particle Data Group, *Atomic and Nuclear Properties of Materials* (2020):
+  <https://pdg.web.cern.ch/pdg/2020/AtomicNuclearProperties/>.
 - ENDF-6 Formats Manual, CSEWG Document ENDF-102, BNL-203218-2018-INRE (2018): §23, §26,
   §27, §28.

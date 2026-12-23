@@ -9,7 +9,8 @@ Both sources are files of OpenMC 0.16.0 (``openmc/data``, MIT licence):
   what the file prints.
 - ``density_effect.h5``: the mean excitation energy of each element and the
   electrons and ionisation energies of its shells, for Sternheimer's density
-  effect. Negative electron numbers are conduction electrons.
+  effect. Negative electron numbers are conduction electrons. The energies of
+  Es and Fm are replaced (``MEAN_EXCITATION_ENERGY``).
 
 Usage: ``python make_electron_data.py <path to openmc/data>``.
 """
@@ -17,6 +18,9 @@ import sys
 from pathlib import Path
 
 import numpy as np
+
+#: eV. density_effect.h5 has 65.1 and 64.2 for these two; Particle Data Group, Atomic and Nuclear Properties of Materials (2020).
+MEAN_EXCITATION_ENERGY = {99: 980.0, 100: 994.0}
 
 
 def main(folder):
@@ -32,6 +36,8 @@ def main(folder):
     with h5py.File(Path(folder) / "density_effect.h5") as f:
         shells = [f[f"{z:03}"] for z in range(1, 101)]
         arrays["mean_excitation_energy"] = np.array([g.attrs["I"] for g in shells])
+        for z, energy in MEAN_EXCITATION_ENERGY.items():
+            arrays["mean_excitation_energy"][z - 1] = energy
         arrays["shell_end"] = np.cumsum([g["num_electrons"].size for g in shells])
         arrays["shell_electrons"] = np.concatenate([g["num_electrons"][()] for g in shells])
         arrays["shell_ionisation_energy"] = np.concatenate([g["ionization_energy"][()] for g in shells])

@@ -202,7 +202,8 @@ Source: https://github.com/openmc-dev/openmc (version 0.16.0)
   (sum_functions), translated.
 - kika/hdf5/data/electron_data.npz: openmc/data/BREMX.DAT (the bremsstrahlung
   cross sections of S. M. Seltzer, National Bureau of Standards, 1984) and
-  openmc/data/density_effect.h5, copied; repackaged by make_electron_data.py.
+  openmc/data/density_effect.h5, copied except for the mean excitation
+  energies of Es and Fm; repackaged by make_electron_data.py.
 - kika/hdf5/photon_encode.py: the bremsstrahlung of openmc/data/photon.py
   (IncidentPhoton._add_bremsstrahlung), adapted.
 - kika/processing/tabulation/kalbach.py: openmc/data/kalbach_mann.py
