@@ -42,7 +42,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-from kika.algebra import LINLIN, evaluate, sample_on_union, union
+from kika.algebra import LINLIN, evaluate, refine, sample_on_union, union
 from kika.algebra.arithmetic import domain_steps
 from kika.ace.classes.photoatomic import ComptonProfile, PhotoatomicAce, RelaxationTransitionAce
 
@@ -127,32 +127,6 @@ def unionGrid(tables) -> np.ndarray:
 LOGLOG_RTOL = 1.0e-3
 
 
-def _loglogMisses(grid, columns, rtol=LOGLOG_RTOL):
-    """Intervals where a column read log-log misses its lin-lin by more than ``rtol``.
-
-    Tested at a quarter, the half and three quarters of every interval between two
-    distinct nodes where the column is positive at both ends. Returns a bool per
-    interval.
-    """
-    a, b = grid[:-1], grid[1:]
-    wide = b > a
-    bad = np.zeros(a.size, dtype=bool)
-    for y in columns:
-        ya, yb = y[:-1], y[1:]
-        live = wide & (ya > 0.0) & (yb > 0.0)
-        if not live.any():
-            continue
-        i = np.flatnonzero(live)
-        la, lb = np.log(a[i]), np.log(b[i])
-        lya, lyb = np.log(ya[i]), np.log(yb[i])
-        for t in (0.25, 0.5, 0.75):
-            x = a[i] + t * (b[i] - a[i])
-            lin = ya[i] + t * (yb[i] - ya[i])
-            log = np.exp(lya + (lyb - lya) * (np.log(x) - la) / (lb - la))
-            bad[i] |= np.abs(log - lin) > rtol * np.abs(lin)
-    return bad
-
-
 def _openings(grid, columns, rtol=LOGLOG_RTOL):
     """A node at a + √rtol·(b − a) in every interval where a column opens from 0 (no step).
 
@@ -167,47 +141,50 @@ def _openings(grid, columns, rtol=LOGLOG_RTOL):
     return np.concatenate(new) if new else np.empty(0)
 
 
-def refinedGrid(tables, columnsOf, rounds: int = 60) -> np.ndarray:
+def refinedGrid(tables, columnsOf) -> np.ndarray:
     """The union grid with nodes added until every column reads log-log within ``LOGLOG_RTOL``.
 
-    ``tables`` are the ``(x, y)`` the union is made of; ``columnsOf(grid)`` gives
-    the columns the transport interpolates, on a grid. Every node of the union is
-    kept; added nodes split an interval at its midpoint.
+    ``tables`` are the ``(x, y)`` the union is made of. Every node of the union is kept.
 
     Parameters
     ----------
     tables : list of tuple
         The ``(x, y)`` pairs of :func:`unionGrid`.
     columnsOf : callable
-        ``columnsOf(grid)`` returns the list of columns (arrays on ``grid``).
-    rounds : int, optional
-        The most rounds of refinement. Default: 60.
+        ``columnsOf(grid, read)`` returns the list of columns the transport
+        interpolates, at the energies ``grid``; it reads a table there with
+        ``read(x, y)``.
 
     Returns
     -------
     numpy.ndarray
         The refined grid, sorted. Where a column opens from zero without a step,
-        a node is added at a fraction sqrt(``LOGLOG_RTOL``) of the interval, before
-        the rounds begin.
+        a node is added at a fraction sqrt(``LOGLOG_RTOL``) of the interval first.
 
     Raises
     ------
-    ValueError
-        If a column still misses its lin-lin by more than ``LOGLOG_RTOL`` (relative)
-        after ``rounds - 1`` checked rounds: the midpoints added in the last
-        round are not tested.
+    ~kika.algebra.refine.RefinementError
+        If an interval still misses the tolerance when it cannot be split.
     """
+    def logarithms(g, read):
+        values = np.array(columnsOf(g, read))
+        return np.log(np.where(values > 0.0, values, np.nan)).T
+
+    def exceeds(actual, chord):
+        return np.nan_to_num(np.abs(np.expm1(chord - actual)) / LOGLOG_RTOL)
+
+    def onNodes(g):
+        return lambda x, y: sample_on_union(x, y, LINLIN, g)
+
+    def probe(q, _):
+        g = np.exp(q)
+        return logarithms(g, lambda x, y: evaluate(x, y, LINLIN, g))
+
     grid = unionGrid(tables)
-    opening = _openings(grid, columnsOf(grid))
-    if opening.size:
-        grid = np.sort(np.concatenate((grid, opening)))
-    for _ in range(rounds):
-        bad = _loglogMisses(grid, columnsOf(grid))
-        if not bad.any():
-            return grid
-        mid = 0.5 * (grid[:-1][bad] + grid[1:][bad])
-        grid = np.sort(np.concatenate((grid, mid)))
-    raise ValueError(f"the photon grid does not read log-log within {LOGLOG_RTOL} after {rounds} rounds")
+    grid = np.sort(np.concatenate((grid, _openings(grid, columnsOf(grid, onNodes(grid))))))
+    start = np.log(grid)
+    nodes = refine(start, logarithms(grid, onNodes(grid)), probe, exceeds).x
+    return np.sort(np.concatenate((grid, np.exp(nodes[~np.isin(nodes, start)]))))
 
 
 def _table(reaction):
@@ -462,23 +439,35 @@ def cascadeXrayEnergies(shells: List[_Subshell]) -> Dict[int, float]:
 
 #: Energies per decade at which the effect of binding on the incoherent deposit is computed.
 _PER_DECADE = 40
+#: Energies per decade of the free electron's part where only the grid is being chosen: within 2e-5 of it.
+_PROBES_PER_DECADE = 200
 
 
-def _incoherentDeposit(energies, sx, sy, compton, xray, notes: PhotoatomicNotes):
-    """``deposit(grid)``: the energy left by an incoherent collision, its x-rays taken off, between the ends of ``energies``."""
-    lo, hi = np.log(energies[0]), np.log(energies[-1])
-    ladder = np.linspace(lo, hi, int(np.ceil((hi - lo) / np.log(10.0) * _PER_DECADE)) + 1)
+def _incoherentDeposit(lowest, highest, sx, sy, compton, xray, notes: PhotoatomicNotes):
+    """``(deposit, near)``: functions of energies in [lowest, highest] giving what an incoherent collision
+    leaves, its x-rays taken off. ``near`` interpolates the part ``deposit`` integrates at each energy."""
+    lo, hi = np.log(lowest), np.log(highest)
+
+    def ladder(perDecade):
+        return np.linspace(lo, hi, int(np.ceil((hi - lo) / np.log(10.0) * perDecade)) + 1)
+
+    u = ladder(_PER_DECADE)
     scattering = lambda e, turn: np.interp(_X_PER_EV * e * np.sqrt(0.5 * turn), sx, sy)  # noqa: E731
-    shift = bindingShift(np.exp(ladder), ELECTRON_REST_ENERGY, scattering, compton, xray)
+    shift = bindingShift(np.exp(u), ELECTRON_REST_ENERGY, scattering, compton, xray)
     struck = np.isfinite(shift)
     if not struck.all():
-        notes.unboundBelow = float(np.exp(ladder[~struck][-1]))
+        notes.unboundBelow = float(np.exp(u[~struck][-1]))
     shift = np.where(struck, shift, 0.0)
+    v = ladder(_PROBES_PER_DECADE)
+    free = 1.0 - _incoherentMean(np.exp(v), sx, sy) / np.exp(v)
 
-    def deposit(grid):
-        return grid * (1.0 + np.interp(np.log(grid), ladder, shift)) - _incoherentMean(grid, sx, sy)
+    def deposit(e):
+        return e * (1.0 + np.interp(np.log(e), u, shift)) - _incoherentMean(e, sx, sy)
 
-    return deposit
+    def near(e):
+        return e * (np.interp(np.log(e), v, free) + np.interp(np.log(e), u, shift))
+
+    return deposit, near
 
 
 # ---------------------------------------------------------------------------
@@ -542,33 +531,47 @@ def photoatomicTable(photoat, relaxation, *, extension: str = ".00p", awr: Optio
     tables = {mt: _table(r) for mt, r in sorted(reactions.items())}
     subshellMts = sorted(mt for mt in tables if mt >= _FIRST_SUBSHELL_MT)
 
-    def columns(g):
-        """What the transport interpolates log-log: the four ESZG columns and every subshell."""
-        on = {mt: sample_on_union(*tables[mt], LINLIN, g) for mt in tables
-              if mt in (502, 504, 515, 517) or mt in subshellMts}
-        zero = np.zeros(g.size)
-        pe = sum((on[mt] for mt in subshellMts), zero)
-        return [on[502], on[504], on.get(515, zero) + on.get(517, zero), pe] + [on[mt] for mt in subshellMts]
-
-    grid = refinedGrid([tables[mt] for mt in sorted(tables)], columns)
-    on = {mt: sample_on_union(*tables[mt], LINLIN, grid) for mt in tables}
-    pe = np.zeros(grid.size)
-    for mt in subshellMts:
-        pe = pe + on[mt]
-    pair = on.get(515, np.zeros(grid.size)) + on.get(517, np.zeros(grid.size))
-    coh, inc = on[502], on[504]
-
     z, shells = _relaxation(relaxation, notes)
     if [s.designator for s in shells] != [mt - 533 for mt in subshellMts]:
         raise ValueError("the relaxation subshells are not the photo-ionisation subshells of the photo-atomic tape")
+    compton, notes.compton = comptonShells(z, [(s.label, s.electrons, s.binding) for s in shells])
+    xray = cascadeXrayEnergies(shells)
+
+    form = reactions[504].doubleDifferentialCrossSection["eval"].scatteringFactor
+    sx, sy = (np.asarray(v, float) for v in form.toEndfRegions()[:2])
+    energies = unionGrid([tables[mt] for mt in sorted(tables)])
+    deposit, near = _incoherentDeposit(energies[0], energies[-1], sx, sy, compton,
+                                       [xray[s.designator] for s in shells], notes)
+
+    def crossSections(g, read):
+        """Coherent, incoherent, pair, photo-electric and each subshell's."""
+        zero = np.zeros(g.size)
+        on = {mt: read(*tables[mt]) for mt in subshellMts}
+        pair = sum((read(*tables[mt]) for mt in (515, 517) if mt in tables), zero)
+        return read(*tables[502]), read(*tables[504]), pair, sum(on.values(), zero), on
+
+    def heat(g, sections, left):
+        """Energy deposited per atom, σ H: ``left`` is what an incoherent collision deposits."""
+        _, inc, pair, _, on = sections
+        photo = sum((on[mt] * (g - xray[mt - 533]) for mt in subshellMts), np.zeros(g.size))
+        return left(g) * inc + (g - 2.0 * ELECTRON_REST_ENERGY) * pair + photo
+
+    def columns(g, read):
+        """What the transport interpolates: the cross sections, and the heating per collision and per atom."""
+        sections = crossSections(g, read)
+        coh, inc, pair, pe, on = sections
+        kerma = heat(g, sections, near)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return [coh, inc, pair, pe, *on.values(), kerma, kerma / (((coh + inc) + pair) + pe)]
+
+    grid = refinedGrid([tables[mt] for mt in sorted(tables)], columns)
+    sections = crossSections(grid, lambda x, y: sample_on_union(x, y, LINLIN, grid))
+    coh, inc, pair, pe, on = sections
 
     t = PhotoatomicAce()
     t.z, t.layout, t.format_flag = int(z), "eprdata", 3
     t.energies, t.incoherent, t.coherent, t.photoelectric, t.pair_production = grid, inc, coh, pe, pair
-
-    form = reactions[504].doubleDifferentialCrossSection["eval"].scatteringFactor
-    sx, sy, _ = form.toEndfRegions()
-    t.incoherent_x, t.incoherent_scattering_function = np.asarray(sx, float), np.asarray(sy, float)
+    t.incoherent_x, t.incoherent_scattering_function = sx, sy
     coherent = reactions[502].doubleDifferentialCrossSection["eval"].formFactor
     cx, cf, _ = coherent.toEndfRegions()
     cx, cf = np.asarray(cx, float), np.asarray(cf, float)
@@ -580,16 +583,8 @@ def photoatomicTable(photoat, relaxation, *, extension: str = ".00p", awr: Optio
     t.fluorescence_edge_energies, t.fluorescence_ejection_probabilities = edges, probs
     t.fluorescence_yields, t.fluorescence_energies = yields, lines
 
-    compton, notes.compton = comptonShells(z, [(s.label, s.electrons, s.binding) for s in shells])
     total = ((coh + inc) + pair) + pe
-    xray = cascadeXrayEnergies(shells)
-    photo = np.zeros(grid.size)
-    for mt in subshellMts:
-        photo = photo + on[mt] * (grid - xray[mt - 533])
-    deposit = _incoherentDeposit(grid, t.incoherent_x, t.incoherent_scattering_function, compton,
-                                 [xray[s.designator] for s in shells], notes)
-    heat = deposit(grid) * inc + (grid - 2.0 * ELECTRON_REST_ENERGY) * pair + photo
-    t.heating = np.where(total > 0.0, heat / np.where(total > 0.0, total, 1.0), 0.0)
+    t.heating = np.where(total > 0.0, heat(grid, sections, deposit) / np.where(total > 0.0, total, 1.0), 0.0)
 
     t.shell_electrons = np.array([c.electrons for c in compton])
     t.shell_binding_energies = np.array([c.bindingEnergy for c in compton])

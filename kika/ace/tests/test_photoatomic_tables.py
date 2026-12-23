@@ -148,7 +148,7 @@ def test_the_grid_reads_log_log_within_the_tolerance():
     from kika.ace.processing.photoatomic.tables import LOGLOG_RTOL, refinedGrid
     x = np.array([1.0, 10.0, 100.0, 1.0e3])
     y = np.array([1.0e4, 50.0, 30.0, 1.0e-2])            # lin-lin data, far from log-log between nodes
-    grid = refinedGrid([(x, y)], lambda g: [np.interp(g, x, y)])
+    grid = refinedGrid([(x, y)], lambda g, read: [read(x, y)])
     assert set(x) <= set(grid.tolist())
     true = np.interp(grid, x, y)
     for t in np.linspace(0.05, 0.95, 19):
@@ -156,6 +156,20 @@ def test_the_grid_reads_log_log_within_the_tolerance():
         log = np.exp(np.log(true[:-1]) + (np.log(true[1:]) - np.log(true[:-1])) * np.log(u / grid[:-1])
                      / np.log(grid[1:] / grid[:-1]))
         assert np.max(np.abs(log / np.interp(u, x, y) - 1)) <= LOGLOG_RTOL * 1.01
+
+
+def test_a_computed_column_enters_the_grid_test():
+    from kika.ace.processing.photoatomic.tables import LOGLOG_RTOL, refinedGrid
+    x = np.array([1.0, 10.0, 100.0, 1.0e3])
+    y = 5.0 / x
+    heat = lambda g: 3.0 * np.exp(-((np.log(g) - 4.0) / 0.7) ** 2)  # noqa: E731
+    without = refinedGrid([(x, y)], lambda g, read: [read(x, y)])
+    grid = refinedGrid([(x, y)], lambda g, read: [read(x, y), heat(g)])
+
+    def worst(e):
+        return np.abs(np.sqrt(heat(e[:-1]) * heat(e[1:])) / heat(np.sqrt(e[:-1] * e[1:])) - 1).max()
+
+    assert worst(grid) <= LOGLOG_RTOL < worst(without)
 
 
 def test_cascade_xray_energy_by_hand():

@@ -69,8 +69,9 @@ def test_all_three_evaluations_are_required():
 
 
 def test_hydrogen_agrees_with_eprdata25(run, tmp_path):
-    """On eprdata25's nodes, every block but the heating numbers to print precision; the
-    electron words to print precision; the heating to its quadrature (<= 3e-5)."""
+    """On eprdata25's nodes, the cross sections and the electron words to print precision. Its heating
+    takes the electron free and at rest: with that mean, to its quadrature (<= 3e-5)."""
+    from kika.ace.processing.photoatomic.tables import ELECTRON_REST_ENERGY, _incoherentMean
     if not EPRDATA25.exists():
         pytest.skip("no eprdata25 (set KIKA_NUCLEAR_DATA)")
     mine = read_ace(str(run.write_ace(tmp_path)))
@@ -80,5 +81,9 @@ def test_hydrogen_agrees_with_eprdata25(run, tmp_path):
     np.testing.assert_allclose(mine.energies[at], ref.energies, rtol=1e-11)
     for name in ("incoherent", "coherent", "photoelectric", "pair_production"):
         np.testing.assert_allclose(getattr(mine, name)[at], getattr(ref, name), rtol=1e-11)
-    np.testing.assert_allclose(mine.heating[at], ref.heating, rtol=3e-5)
+    e = ref.energies
+    free = e - _incoherentMean(e, mine.incoherent_x, mine.incoherent_scattering_function)
+    heat = ref.incoherent * free + ref.pair_production * (e - 2 * ELECTRON_REST_ENERGY) + ref.photoelectric * e
+    total = ref.incoherent + ref.coherent + ref.pair_production + ref.photoelectric
+    np.testing.assert_allclose(heat / total, ref.heating, rtol=3e-5)
     np.testing.assert_allclose(mine.electron_words, ref.electron_words, rtol=1e-11, atol=0)

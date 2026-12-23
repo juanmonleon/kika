@@ -78,10 +78,14 @@ collision (see *Method*). Here $m_ec^2 = 510\,998.950\,69$ eV.
 4. The photo-electric column is the sum of the subshell cross-sections and the pair column
    MT 515 + MT 517, not the evaluated MT 522 and MT 516.
 5. **Log-log refinement.** MCNP and OpenMC interpolate every column log-log, while the
-   evaluation is lin-lin. Every interval where a column read log-log misses its lin-lin
-   value by more than $10^{-3}$, at a quarter, half or three quarters of the interval, is
-   split at its midpoint until none does. The columns checked are incoherent, coherent,
-   pair, photo-electric and each subshell. An interval a column opens from zero (the pair
+   evaluation is lin-lin. Every interval where a column read log-log misses its value by more
+   than $10^{-3}$, at a quarter, half or three quarters of $\ln E$, gains a node where it
+   misses most, until none does ({py:func}`kika.algebra.refine`). The columns checked are
+   incoherent, coherent, pair, photo-electric and each subshell, against the lin-lin law, and
+   the heating per collision and per atom, against {eq}`eq-photoatomic-tables-heating` at
+   those energies. To choose the nodes, the free-electron part of the heating is read from
+   200 energies per decade (within $2\cdot10^{-5}$ of it); the heating written is computed at
+   every node. An interval a column opens from zero (the pair
    threshold) first gets a node at
 
    $$
@@ -313,7 +317,9 @@ BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
   values between nodes
   (`kika/ace/tests/test_photoatomic_tables.py::test_union_repeats_edges_and_opens_tables_on_steps`).
 - **Log-log refinement.** The refined grid reads log-log within $10^{-3}$ of the lin-lin
-  data, keeping every node (`::test_the_grid_reads_log_log_within_the_tolerance`).
+  data, keeping every node (`::test_the_grid_reads_log_log_within_the_tolerance`), and a
+  computed column, as the heating is, within the same tolerance
+  (`::test_a_computed_column_enters_the_grid_test`).
 - **Free electron.** The incoherent mean equals an adaptive quadrature to $10^{-9}$
   relative in $E - \bar E$ (`::test_incoherent_mean_agrees_with_an_adaptive_quadrature`).
 - **Bound electron.** The deposit equals the mean of sampled collisions within their
@@ -346,11 +352,11 @@ BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
   - electron blocks: 2 736 460 words, 340 differing in the 13th digit, plus Ni and Ag,
     where a subshell opens on a non-zero value inside the grid: kika keeps the step,
     eprdata25 ramps from the 10 eV cut;
-  - heating numbers, below the first subshell that radiates (where both are
-    $E - \bar E_{\mathrm{inc}}$ weighted): 99.9 % of points within $10^{-6}$. Where they
+  - heating numbers with the free electron, below the first subshell that radiates (where
+    both are $E - \bar E_{\mathrm{free}}$ weighted): 99.9 % of points within $10^{-6}$. Where they
     differ (up to $2.4\cdot10^{-4}$), kika agrees with an adaptive reference to
-    $10^{-10}$ and eprdata25 does not. Above it they differ by the cascade (see
-    *Conventions and choices*).
+    $10^{-10}$ and eprdata25 does not. Above it they differ by the cascade,
+    and everywhere by the binding of the electron (see *Conventions and choices*).
 
   The tests enforce this on hydrogen
   (`kika/processing/tests/test_process_photoatomic.py::test_hydrogen_agrees_with_eprdata25`),
