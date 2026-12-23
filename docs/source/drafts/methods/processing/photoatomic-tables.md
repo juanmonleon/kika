@@ -56,7 +56,7 @@ H(E) = \frac{\sigma_{\mathrm{inc}}\,(E - \bar E_{\mathrm{inc}} - X_C) + \sigma_{
 + \sum_s \sigma_s\,(E - X_s)}{\sigma_{\mathrm{coh}} + \sigma_{\mathrm{inc}} + \sigma_{\mathrm{pair}} + \sigma_{\mathrm{pe}}},
 $$ (eq-photoatomic-tables-heating)
 
-with $\bar E_{\mathrm{inc}}$ the mean energy of the Compton-scattered photon, $\sigma_s$ the
+with $\bar E_{\mathrm{inc}}$ the mean energy of the photon scattered by a bound electron, $\sigma_s$ the
 photo-ionisation cross-section of subshell $s$, $X_s$ the mean x-ray energy the relaxation
 cascade radiates from a vacancy in $s$, and $X_C(E)$ its mean after an incoherent
 collision (see *Method*). Here $m_ec^2 = 510\,998.950\,69$ eV.
@@ -118,10 +118,10 @@ $$ (eq-photoatomic-tables-coherent)
 
 ### Heating numbers
 
-- **Compton mean.** $\bar E_{\mathrm{inc}}$ is
+- **Free electron.** Off a free electron at rest the mean energy of the scattered photon is
 
   $$
-  \bar E_{\mathrm{inc}} = \frac{\int E'\,f\,dE'}{\int f\,dE'},\qquad
+  \bar E_{\mathrm{free}} = \frac{\int E'\,f\,dE'}{\int f\,dE'},\qquad
   f(E') = S(x)\left(1 + \mu^2 + k\,k'(1-\mu)^2\right),
   $$ (eq-photoatomic-tables-incoherent)
 
@@ -131,6 +131,28 @@ $$ (eq-photoatomic-tables-coherent)
   over every interval of the $S$ table, each also cut at a geometric ladder of ratio 1.2,
   with 16-point Gauss-Legendre: $S$ is linear on each piece and the other factors are
   smooth.
+- **Bound electron.** The transport samples a collision with an electron that is bound and
+  moves (impulse approximation). At each angle, the subshell $i$ and the momentum $p_z$ have
+  the density
+
+  $$
+  g_i(p_z\mid\mu) \propto N_i\,J_i(p_z)\,\frac{E'}{E},\qquad E' \le E - B_i,
+  $$ (eq-photoatomic-tables-bound)
+
+  with $N_i$ and $B_i$ the electrons and binding energy of the subshell and $E'(p_z, \mu)$ the
+  root of
+
+  $$
+  \frac{p_z}{m_ec} = \frac{k' - k + k\,k'(1-\mu)}{\sqrt{k^2 + k'^2 - 2kk'\mu}}.
+  $$ (eq-photoatomic-tables-doppler)
+
+  The deposit $E - \bar E_{\mathrm{inc}} - X_C$ is the mean of $E - E' - X_i$ over
+  this density and over the angles of the free electron. The integral has 64 Gauss-Legendre
+  points in $\ln[1 + k(1-\mu)]$ and two in each interval of the profile, which ends where
+  $E' = E - B_i$. Only its difference from the same integral for the free electron is
+  used: it is computed at 40 energies per decade, read between them linearly in $\ln E$ and
+  added to $E - \bar E_{\mathrm{free}}$. Where no electron can lose its binding energy (below
+  30 eV in every element of ENDF/B-VIII.1) the collision counts as free.
 - **Cascade x-rays.** With $p_t$ and $E_t$ the probability and energy of each
   transition that fills a vacancy in $s$,
 
@@ -141,8 +163,6 @@ $$ (eq-photoatomic-tables-coherent)
   where $j$ (and $k$) are the subshells the transition leaves a vacancy in.
   - A subshell with no transitions is filled without radiation: $X_s = 0$.
   - A radiative line of non-positive energy carries nothing.
-  - $X_C(E)$ is the mean of $X_s$ over the electrons bound below $E$, each equally likely
-    to be struck.
 - **Fluorescence block.** JFLO follows the MCPLIB fluorescence model of NJOY's `acepho`:
   K-shell lines above the K edge and, for Z > 30, L-shell lines above the mean L edge,
   weighted by the edge jumps of the photo-electric cross-section, with NFLO = 0, 2, 4, 5
@@ -202,7 +222,16 @@ BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
   - Where the binding energies make an Auger transition's energy zero or negative (117
     transitions in 41 elements of ENDF/B-VIII.1), it is written as it comes out, and the
     run notes the count.
-- **The Compton mean is integrated exactly.** eprdata25 uses an adaptive Gauss-Lobatto
+- **The heating counts the collision that is sampled.** The heating number is the
+  track-length estimate of the energy the transport deposits collision by collision, so the
+  two must agree.
+  - OpenMC 0.16.0 accepts the scattered energy with probability $E'/E$ (`compton_doppler`).
+    MCNP5 accepts it with $E'/(E - B_i)$ (Sood and White 2004). The two change the heating
+    number of kika's tables by less than $5\cdot10^{-4}$. kika takes OpenMC's.
+  - Both require the loss to exceed the binding energy. NJOY and FUDGE use the free electron
+    in the heating number. That differs from the sampled deposit by up to $1.3\cdot10^{-2}$ in
+    hydrogen (6 keV) and by 2 to $3\cdot10^{-3}$ in heavier elements.
+- **The mean off a free electron is integrated exactly.** eprdata25 uses an adaptive Gauss-Lobatto
   quadrature at $10^{-8}$. Where the heating number is $E - \bar E$ of nearly equal terms,
   that leaves up to $2.4\cdot10^{-4}$ relative error in $H$, and one negative heating
   number (Ce, 5.7 eV). kika's piecewise Gauss-Legendre agrees with an adaptive reference
@@ -253,7 +282,8 @@ BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
 - The table builder refuses:
   - a photo-atomic table whose law is not lin-lin;
   - relaxation subshells that are not the photo-ionisation subshells;
-  - a transition leaving a vacancy in a subshell with no binding energy.
+  - a transition leaving a vacancy in a subshell with no binding energy;
+  - a subshell whose $n$ and $l$ BMM do not tabulate, other than Bk 6d.
 - {py:meth}`~kika.endf.PhotoatomicProcessing.write_ace` raises
   {py:class}`~kika.endf.ProcessingOutputError` with `ace-table-exists` when the `xsdir`
   already names the table (unless `replace=True`), and with `ace-failed` otherwise.
@@ -267,12 +297,18 @@ BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
   (`kika/ace/tests/test_photoatomic_tables.py::test_union_repeats_edges_and_opens_tables_on_steps`).
 - **Log-log refinement.** The refined grid reads log-log within $10^{-3}$ of the lin-lin
   data, keeping every node (`::test_the_grid_reads_log_log_within_the_tolerance`).
-- **Compton mean.** The incoherent mean equals an adaptive quadrature to $10^{-9}$
+- **Free electron.** The incoherent mean equals an adaptive quadrature to $10^{-9}$
   relative in $E - \bar E$ (`::test_incoherent_mean_agrees_with_an_adaptive_quadrature`).
+- **Bound electron.** The deposit equals the mean of sampled collisions within their
+  statistical error
+  (`kika/ace/tests/test_photoatomic_incoherent.py::test_the_mean_is_that_of_sampled_collisions`),
+  and the scattered energy satisfies {eq}`eq-photoatomic-tables-doppler`
+  (`::test_the_scattered_energy_is_the_one_of_the_stated_momentum`).
 - **Compton shells.** The matching rules
   (`::test_compton_shells_are_the_subshells_and_share_a_profile_without_j`,
   `::test_a_subshell_without_its_own_profile_takes_the_other_j`,
-  `::test_a_subshell_without_any_profile_is_left_out_and_said`,
+  `::test_berkelium_takes_the_6d_profile_of_curium_and_says_so`,
+  `::test_a_subshell_nobody_tabulates_is_refused`,
   `::test_compton_shells_drop_a_profile_the_evaluation_lacks`,
   `::test_europium_profile_has_the_paper_value`).
 - **Entry point.** On ENDF/B-VIII.1 hydrogen: the table is written with its `xsdir` line
@@ -320,8 +356,8 @@ BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
   give the same histories as eprdata25, bit for bit; lead gives $\chi^2/\nu$ between 0.14 and
   0.76 (p ≥ 0.97) and analog heating within $0.3\sigma$, and its flux differs (−8.1σ at
   1 MeV) because eprdata25's Compton arrays are out of step there (see *Conventions and
-  choices*), as with LED. TODO: these runs used one Compton shell per BMM profile; repeat
-  them with one per subshell.
+  choices*), as with LED. TODO: these runs used one Compton shell per BMM profile and the
+  heating number of a free electron; repeat them.
   Under TTB the sum of $\phi\,\Sigma_t H$ exceeds the analog heating at 10 MeV (+1.7 %
   water, +7.5 % iron, +19 % lead) for every heating number, OpenMC's own included: TTB
   emits the bremsstrahlung as photons that can leave, where $H$ deposits it locally.
@@ -338,8 +374,8 @@ BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
 
 - each subshell that carries the profile of the other $j$ ("subshell 6p3/2 has no BMM
   profile of its own; it carries that of 6p1/2");
-- each subshell left out because BMM have no profile of its $n$ and $l$;
 - each BMM shell no subshell uses;
+- the energy below which the heating counts a free electron;
 - the number of relaxation transitions whose energy from the binding energies is not
   positive.
 
@@ -354,6 +390,8 @@ for which electrons.
 - {py:mod}`kika.ace.processing.photoatomic.compton`: the BMM table and its matching to the
   subshells. The data file is `data/bmm_compton_profiles.npz`, regenerated from NJOY3's
   transcription by `data/make_bmm_table.py`.
+- {py:mod}`kika.ace.processing.photoatomic.incoherent`: the deposit off a bound electron,
+  whose sampled collision follows OpenMC's `compton_doppler`.
 - {py:mod}`kika.ace.processing.photoatomic.electrons`: the electron blocks.
 - {py:mod}`kika.ace.processing.photoatomic.process`: the entry point and writing.
 - `kika/ace/encoders/photoatomic.py`: the layout ({doc}`../formats/ace`).
@@ -368,6 +406,8 @@ for which electrons.
   Los Alamos National Laboratory (2013).
 - H. G. Hughes, *Improvements in Electron-Photon-Relaxation Data for MCNP6*, LA-UR-16-20840,
   Los Alamos National Laboratory (2016).
+- A. Sood and M. C. White, *Doppler Energy Broadening for Incoherent Scattering in MCNP5,
+  Part II*, LA-UR-04-0488, Los Alamos National Laboratory (2004).
 - W. Haeck and M. Lively, *Release of eprdata25: ENDF/B-VIII.1-Based ACE Data Files for
   Photo- and Electro-atomic Transport*, LA-UR-26-27338, Los Alamos National Laboratory (2026).
 - ENDF-6 Formats Manual, CSEWG Document ENDF-102, BNL-203218-2018-INRE (2018): §23, §26,

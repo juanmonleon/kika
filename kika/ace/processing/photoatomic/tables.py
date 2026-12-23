@@ -25,10 +25,12 @@ E_i − E_j − E_k), as GNDS defines it: ENDF's ETR is not used.
 
 **Heating numbers** (LHNM), per collision:
 ``H = [σ_inc (E − Ē_inc − X_C) + σ_pair (E − 2mc²) + Σ_s σ_s (E − X_s)] / σ_tot``, with
-Ē_inc the mean energy of the Compton-scattered photon (Klein-Nishina times the
-incoherent scattering function), X_s the expected x-ray energy of the whole
-relaxation cascade from a vacancy in subshell s (:func:`cascadeXrayEnergies`)
-and X_C its mean over the electrons an incoherent collision can strike. What
+Ē_inc the mean energy of the Compton-scattered photon, X_s the expected x-ray
+energy of the whole relaxation cascade from a vacancy in subshell s
+(:func:`cascadeXrayEnergies`) and X_C its mean over the electrons struck. Ē_inc and
+X_C are those of the collision the transport samples, off a bound and moving
+electron: the free electron's Ē (Klein-Nishina times the incoherent scattering
+function) corrected by :func:`~.incoherent.bindingShift`. What
 the cascade radiates leaves as photons the transport follows; the rest is
 deposited. The fluorescence block (JFLO) keeps NJOY's ``alax`` model
 (:func:`_fluorescence`), which is what codes without the relaxation data sample.
@@ -46,6 +48,7 @@ from kika.algebra.arithmetic import domain_steps
 from kika.ace.classes.photoatomic import ComptonProfile, PhotoatomicAce, RelaxationTransitionAce
 
 from .compton import comptonShells
+from .incoherent import bindingShift
 
 __all__ = ["photoatomicTable", "PhotoatomicNotes", "ELECTRON_REST_ENERGY", "unionGrid", "refinedGrid",
            "LOGLOG_RTOL", "cascadeXrayEnergies"]
@@ -69,10 +72,14 @@ class PhotoatomicNotes:
     nonPositiveTransitions : int
         The number of relaxation transitions whose energy, computed from the
         binding energies, is not positive. They are written as they come out.
+    unboundBelow : float
+        The energy in eV below which no electron can be struck in the impulse
+        approximation: there the heating counts the collision off a free electron.
     """
 
     compton: List[str] = field(default_factory=list)
     nonPositiveTransitions: int = 0
+    unboundBelow: float = 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -449,19 +456,25 @@ def cascadeXrayEnergies(shells: List[_Subshell]) -> Dict[int, float]:
     return {s.designator: X(s.designator) for s in shells}
 
 
-def _comptonVacancyXrays(shells: List[_Subshell], xray: Dict[int, float], grid) -> np.ndarray:
-    """The mean cascade x-ray energy after an incoherent collision at each energy of ``grid``.
+#: Energies per decade at which the effect of binding on the incoherent deposit is computed.
+_PER_DECADE = 40
 
-    The struck electron is one of the electrons bound below the photon energy, each
-    equally likely, and its vacancy relaxes as a photo-ionisation vacancy does.
-    """
-    num = np.zeros(grid.size)
-    den = np.zeros(grid.size)
-    for s in shells:
-        bound = grid > s.binding
-        num += np.where(bound, s.electrons * xray[s.designator], 0.0)
-        den += np.where(bound, s.electrons, 0.0)
-    return np.where(den > 0.0, num / np.where(den > 0.0, den, 1.0), 0.0)
+
+def _incoherentDeposit(energies, sx, sy, compton, xray, notes: PhotoatomicNotes):
+    """``deposit(grid)``: the energy left by an incoherent collision, its x-rays taken off, between the ends of ``energies``."""
+    lo, hi = np.log(energies[0]), np.log(energies[-1])
+    ladder = np.linspace(lo, hi, int(np.ceil((hi - lo) / np.log(10.0) * _PER_DECADE)) + 1)
+    scattering = lambda e, turn: np.interp(_X_PER_EV * e * np.sqrt(0.5 * turn), sx, sy)  # noqa: E731
+    shift = bindingShift(np.exp(ladder), ELECTRON_REST_ENERGY, scattering, compton, xray)
+    struck = np.isfinite(shift)
+    if not struck.all():
+        notes.unboundBelow = float(np.exp(ladder[~struck][-1]))
+    shift = np.where(struck, shift, 0.0)
+
+    def deposit(grid):
+        return grid * (1.0 + np.interp(np.log(grid), ladder, shift)) - _incoherentMean(grid, sx, sy)
+
+    return deposit
 
 
 # ---------------------------------------------------------------------------
@@ -562,17 +575,17 @@ def photoatomicTable(photoat, relaxation, *, extension: str = ".00p", awr: Optio
     t.fluorescence_edge_energies, t.fluorescence_ejection_probabilities = edges, probs
     t.fluorescence_yields, t.fluorescence_energies = yields, lines
 
-    mean = _incoherentMean(grid, t.incoherent_x, t.incoherent_scattering_function)
+    compton, notes.compton = comptonShells(z, [(s.label, s.electrons, s.binding) for s in shells])
     total = ((coh + inc) + pair) + pe
     xray = cascadeXrayEnergies(shells)
     photo = np.zeros(grid.size)
     for mt in subshellMts:
         photo = photo + on[mt] * (grid - xray[mt - 533])
-    heat = ((grid - mean - _comptonVacancyXrays(shells, xray, grid)) * inc
-            + (grid - 2.0 * ELECTRON_REST_ENERGY) * pair + photo)
+    deposit = _incoherentDeposit(grid, t.incoherent_x, t.incoherent_scattering_function, compton,
+                                 [xray[s.designator] for s in shells], notes)
+    heat = deposit(grid) * inc + (grid - 2.0 * ELECTRON_REST_ENERGY) * pair + photo
     t.heating = np.where(total > 0.0, heat / np.where(total > 0.0, total, 1.0), 0.0)
 
-    compton, notes.compton = comptonShells(z, [(s.label, s.electrons, s.binding) for s in shells])
     t.shell_electrons = np.array([c.electrons for c in compton])
     t.shell_binding_energies = np.array([c.bindingEnergy for c in compton])
     t.shell_probabilities = np.cumsum(t.shell_electrons) / t.shell_electrons.sum()

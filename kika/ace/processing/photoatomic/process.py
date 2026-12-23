@@ -173,6 +173,9 @@ def process_photoatomic(photoat, relaxation, electrons) -> PhotoatomicProcessing
                                     date=datetime.date.today().strftime("%d/%m/%y"))
     table.electron_nxs, table.electron_words, table.electron_jxs = electronBlocks(elec)
     messages = list(notes.compton)
+    if notes.unboundBelow:
+        messages.append(f"below {notes.unboundBelow:.3g} eV no electron can be struck in the impulse approximation; "
+                        f"the heating counts incoherent collisions there off a free electron")
     if notes.nonPositiveTransitions:
         messages.append(f"{notes.nonPositiveTransitions} relaxation transition(s) have an energy <= 0 from the "
                         f"binding energies; written as they come out")
