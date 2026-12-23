@@ -170,8 +170,9 @@ $$ (eq-thermal-scattering-tables-sct)
   plus the same term with $\sigma_{b2} n_2/n_\text{p}$, $\alpha A/A_2$ and the secondary's
   $T_\text{eff}$ when there is an SCT secondary.
 - **Diffusion** when $c_\text{liq}\ne 0$, $\tilde\alpha < \alpha_1$, `lasym=0` and
-  $\tilde\beta \le 0.2$: $\ell = \ell(\alpha_1,\beta_1) + \tfrac12\ln(\alpha_1/\tilde\alpha)
-  - c_\text{liq}\tilde\beta^2/\tilde\alpha$, floored at $-225$.
+  $\tilde\beta \le 0.2$:
+  $\ell = \ell(\alpha_1,\beta_1) + \tfrac12\ln(\alpha_1/\tilde\alpha) - c_\text{liq}\tilde\beta^2/\tilde\alpha$,
+  floored at $-225$.
 - **Table** otherwise. With $i$, $j$ the cells holding $\tilde\alpha$ and $\tilde\beta$
   (moved one node down when they are the last cell), $\ell$ is interpolated by three-point
   quadratics: first in $\alpha$ through nodes $i, i+1, i+2$ on rows $j$, $j+1$, $j+2$,
@@ -446,7 +447,7 @@ tables do not depend on their number.
   that the table's cdf no longer integrates its pdf. Against a direct quadrature of the kernel for U-238 at 1200 K,
   between $10^{-5}$ and $2\times10^{-4}$ eV, THERMR's cumulative in $E'$ is off by 2.8 to $4.4\times10^{-3}$ and kika's by
   at most $1.5\times10^{-4}$ (NJOY 2016.78, `tol` $= 10^{-3}$, measured 2026-12-22).
-  kika integrates the angle in closed form ({eq}`eq-thermal-scattering-tables-fg-mass`),
+  kika integrates the angle in closed form, {eq}`eq-thermal-scattering-tables-fg-mass`,
   refines the tails against the peak scale, and builds pdf and cdf from the same areas.
   The free-gas law, the $\beta$ panels and the cross-section (the
   broadened elastic) are THERMR's.
