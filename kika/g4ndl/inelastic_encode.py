@@ -443,6 +443,13 @@ def _modelledSections(channel, composite, reaction, entries, suite, targetMass, 
         labels = set(photonLabels(photonFields))
         products = [p for p in products if p.label not in labels]
         out.update(_photonSections(reaction, photonEntry, suite, targetMass, where, report))
+    elif not entries and composite and isLumped(reaction.id.ENDF_MT):
+        orphan = orphanPhotons(suite, reaction.id.ENDF_MT)
+        if orphan is not None:
+            import copy
+            view = copy.copy(orphan)
+            view.crossSection = reaction.crossSection
+            out.update(_photonSections(view, None, suite, targetMass, where, report))
     if form is None and (products or any(e["dataType"] == DT_CROSS_SECTION for e in entries)):
         raise G4NDLUnsupportedError(
             f"{where} has no '{RECONSTRUCTED_LABEL}' cross section: G4NDL is pointwise "
@@ -492,6 +499,18 @@ def _photonFields(reaction, entries):
     if not entries and ({"mf12", "mf13"} & set(fields)):
         return fields, None
     return None, None
+
+
+def lumpHasSigma(suite, lumped: int) -> bool:
+    """Whether the suite states the lumped MT of a composite channel, or partials to make it from."""
+    partials = next(parts for mt, parts in LUMPED_MTS.values() if mt == lumped)
+    return any(r.ENDF_MT == lumped or r.ENDF_MT in partials for r in [*suite.reactions, *suite.sums])
+
+
+def orphanPhotons(suite, mt: int):
+    """The ``orphanProduct`` with the MF12/MF13 photons ENDF states for the sum ``mt``, or ``None``."""
+    return next((o for o in suite.orphanProducts if o.ENDF_MT == mt and {"mf12", "mf13"} & set(
+        getattr(_endfProvenance(o), "headerFields", None) or {})), None)
 
 
 def _photonSections(reaction, bag, suite, targetMass, where, report) -> Dict[int, object]:

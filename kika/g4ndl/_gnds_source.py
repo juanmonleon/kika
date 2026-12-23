@@ -28,16 +28,22 @@ def asEndfRead(suite, report):
     import kika
     from kika.endf.writers.assemble import writeEndfTape
     from kika.g4ndl.decode import RECONSTRUCTED_LABEL
+    from kika.g4ndl.encode import unplacedPhotons
     from kika.nuclear_data.model import EVAL_LABEL
 
     with tempfile.TemporaryDirectory() as folder:
         tape = Path(folder) / "suite.endf"
         onTheTape = writeEndfTape(suite, tape, files=_FILES)
         out = kika.read(tape, format="endf", covariances=False)
+    # What the evaluated MF3 of its resonance range is, the encoders ask of these.
+    out.resonances = suite.resonances
+    unplaced = tuple(f"MT{o.ENDF_MT}:" for o in unplacedPhotons(out))
     for kind in ("losses", "approximations", "unsupported", "warnings"):
         getattr(report, kind).extend(
             message for message in getattr(onTheTape, kind)
-            if not any(text in message for text in _TAPE_ONLY) and message not in getattr(report, kind))
+            if not any(text in message for text in _TAPE_ONLY)
+            and not (unplaced and message.startswith(unplaced) and "MF13" in message)
+            and message not in getattr(report, kind))
     mine = {}
     for reaction in [*suite.sums, *suite.reactions]:
         mine[reaction.ENDF_MT] = getattr(reaction.crossSection, "forms", None) or {}

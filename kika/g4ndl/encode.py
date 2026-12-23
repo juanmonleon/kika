@@ -665,6 +665,39 @@ def isotopeFiles(suite, root, elementName: Optional[str] = None) -> List[Path]:
     return [path for path in candidates if path.is_file()]
 
 
+#: The MTs of the elastic, capture and fission writers.
+_NOT_INELASTIC = frozenset({2, 18, 19, 20, 21, 38, 102})
+
+
+def unplacedPhotons(suite) -> List:
+    """The orphan products whose photons no G4NDL channel takes: those of MT3, and of an MT with no MF3."""
+    from kika.g4ndl.inelastic_decode import isLumped
+    from kika.g4ndl.inelastic_encode import lumpHasSigma
+
+    return [o for o in suite.orphanProducts
+            if not (isLumped(o.ENDF_MT) and lumpHasSigma(suite, o.ENDF_MT))
+            and any(p.pid == "photon" for p in (o.outputChannel.products if o.outputChannel else ()))]
+
+
+def _reportUnplaced(suite, report) -> None:
+    from kika.g4ndl.inelastic_encode import channelOf
+
+    for orphan in unplacedPhotons(suite):
+        count = sum(p.pid == "photon" for p in orphan.outputChannel.products)
+        report.lost(f"MT{orphan.ENDF_MT}: its {count} photon(s) are not in the G4NDL files, which "
+                    f"hold photons only with a channel and its cross section")
+    for reaction in suite.reactions:
+        mt = reaction.ENDF_MT
+        # MT201-207 are productions, summed over the channels.
+        if mt is None or mt in _NOT_INELASTIC or 200 < mt < 300 or channelOf(reaction) is not None:
+            continue
+        form = (getattr(reaction.crossSection, "forms", None) or {}).get(RECONSTRUCTED_LABEL)
+        y = np.asarray(form.toEndfRegions()[1]) if isinstance(form, (XYs1d, Regions1d)) else np.zeros(1)
+        if y.max() > 0:
+            report.lost(f"MT{mt}: Geant4 has no channel for it, so its cross section (up to "
+                        f"{y.max():.3g} b) is not in the G4NDL files nor in their inelastic total")
+
+
 @contextmanager
 def _allOrNothing(suite, root, elementName):
     """The isotope's files in ``root`` put back as they were when the block fails: Geant4 reads half an
@@ -743,6 +776,8 @@ def writeSuite(suite, root, *, processes: Optional[Sequence[str]] = None,
                             f"reaction cross section, so no {process} is written")
     with (_allOrNothing(suite, root, elementName),
           linearCrossSections(suite, crossSectionLabel or RECONSTRUCTED_LABEL, report)):
+        if processes is None:
+            _reportUnplaced(suite, report)
         if "elastic" in wanted:
             report.extend(writeElastic(suite, root, compressed=compressed,
                                        crossSectionLabel=crossSectionLabel,

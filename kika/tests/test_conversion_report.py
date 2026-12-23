@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import kika
@@ -256,6 +257,50 @@ def test_unread_covariances_leave_no_redirect_in_the_report():
     suite, covariances = _readWithoutCovariances(source, None)
     assert covariances == ["MF40"]
     assert not any("decodeCovarianceSuite" in entry for entry in suite.report.unsupported)
+
+
+def _photonsOf(root, channel, mt, stem):
+    from kika.g4ndl.inelastic_parse import parse_inelastic_fs
+    from kika.g4ndl.tokens import TokenStream
+    record = parse_inelastic_fs(TokenStream((root / "Inelastic" / channel / stem).read_text()), channel)
+    return next(s.body for s in record.sections if (s.sfType, s.dataType) == (mt, 13))
+
+
+def test_photons_stated_for_a_sum_go_to_g4ndl_and_the_rest_are_reported_lost(tmp_path):
+    path = _tape("endfb81", "n-007_N_014.endf")
+    entry, = kika.convert([path], tmp_path, format="g4ndl").files
+    mf13 = kika.read_endf(str(path)).mf[13].mt
+    energies = np.array([8e6, 1.4e7])
+    for channel, mt in (("F01", 4), ("F23", 103), ("F27", 107)):
+        body = _photonsOf(tmp_path, channel, mt, "7_14_Nitrogen")
+        assert len(body.partials) == mf13[mt].num_photons
+        got = sum(np.interp(energies, p.sigma.x, p.sigma.y) for p in body.partials)
+        total = mf13[mt].total
+        assert got == pytest.approx(np.interp(energies, total.x, total.y), rel=1e-5)
+    lost = entry["stages"]["write"]["lost"]
+    assert [m.split(":")[0] for m in lost] == ["MT28", "MT32"]
+
+
+def test_a_reaction_without_a_geant4_channel_is_reported_lost(tmp_path):
+    entry, = kika.convert([_tape("jendl5", "n_013-Al-026.dat")], tmp_path, format="g4ndl").files
+    assert any(m.startswith("MT155: Geant4 has no channel") for m in entry["stages"]["write"]["lost"])
+
+
+def test_the_background_of_a_gnds_file_is_not_written_as_its_cross_section(tmp_path):
+    from kika.g4ndl.encode import writeSuite
+    from kika.g4ndl.exceptions import G4NDLUnsupportedError
+    path = (nuclear_data("gnds") or Path("missing")) / "endfb81" / "n-013_Al_026m1.endf.gnds.xml"
+    if not path.is_file():
+        pytest.skip(f"needs {path}")
+    suite = kika.read(path)
+    with pytest.raises(G4NDLUnsupportedError, match="only the background"):
+        writeSuite(suite, tmp_path, processes=["elastic"], crossSectionLabel="eval")
+
+
+def test_a_failed_reconstruction_check_is_a_warning():
+    from kika.conversion_report import FAIL, _status
+    entry = dict(error=None, stages={}, reconstruction=dict(checks=[dict(id="x", status=FAIL)]))
+    assert _status(entry) == "warning"
 
 
 @pytest.mark.parametrize("library, name", [("jeff40", "n_28-Ni-059g.jeff"), ("endfb81", "n-026_Fe_056.endf")])
