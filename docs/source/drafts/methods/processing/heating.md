@@ -75,14 +75,15 @@ MT 901 is not an ENDF-6 number: it is the one OpenMC reads as local heating.
 Parts of the sums can be asked for (`heatingPartials` in `processSuite`, or `partialsOf` on the
 result), with the numbers of HEATR (the heating module of NJOY): 300 + MT for the heat of one
 reaction, 303, 304, 318, 401 and
-403 to 407 for groups of them (nonelastic, inelastic, fission, all capture, and each charged
-particle), 445 to 447 for the damage of the elastic, the inelastic and the capture, and 442 for
+403 to 407 for groups of them (nonelastic, inelastic, fission, everything that absorbs the neutron
+without fission, and each charged particle), 445 to 447 for the damage of the elastic, the inelastic
+and that absorption, and 442 for
 the photon energy. MT 443 is HEATR's kinematic check of the heat; it is a diagnostic, not a
 bound.
 
 The energy defect is delivered per reaction and per energy, and is not in MT 301. In MT 901 each
 reaction leaves $H_r+G_r+\Delta_r$, the defect with its sign. With the energy the evaluation gives the
-neutrons it adds up to $E+Q$ in every reaction but MT 5, whatever the photons of the file are.
+neutrons it adds up to $E+Q$ in every reaction but MT 5 and fission, whatever the photons of the file are.
 
 ## Method
 
@@ -135,7 +136,10 @@ $$ (eq-heating-unit-base)
 
 which is quadratic in $f$: a straight line between $\langle E'\rangle_1$ and
 $\langle E'\rangle_2$ is another distribution. Without unit base (the plain blend of the two
-tables) the moments are linear in $f$. Outside its tables a distribution keeps the moments of the
+tables) the moments are linear in $f$. File 6 admits only the unit-base and the corresponding-point
+laws, but many files join its tables with the plain one (INT=2). Their neutrons, charged particles and
+recoils are read by unit base, because the plain blend gives them energies above the kinematic
+limit; their photons are read as the file says. Outside its tables a distribution keeps the moments of the
 nearest one.
 
 The yield $y_i$ of a particle is the table of the evaluation. MF 13 gives photons as a production
@@ -223,7 +227,8 @@ electrons, and the name in parentheses the one the report uses.
 2. **Inelastic level, MT 51-90, whose residual stays whole** (`two-body`; the flag LR of MF 3, which says how the residual
    breaks up, is 0, 31, 39 or 40):
    $H_r=E+Q_I-\langle E'_n\rangle+e_c$.
-3. **Inelastic level whose residual breaks up into charged particles** (`two-body`):
+3. **Inelastic level whose residual breaks up into charged particles** (`two-body`; any other LR but 1,
+   whose particles are in MF 6 and which goes to rules 5 to 7):
    $H_r=E+Q_r-\langle E'_n\rangle-G_r$.
 4. **Charged-particle level** (`two-body`; MT 600-648, 650-698, 700-748, 750-798, 800-848):
    $H_r=E+Q_I+e_c$.
@@ -605,7 +610,7 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
 - **MT 901 is what the neutrons leave of the available energy.** HEATR's local heating is the same
   difference. Adding up the stated products instead would lose the energy that none carries, and
   deposit energy that does not exist where they carry too much: 17 evaluations of ENDF/B-VIII.1 give the photons
-  of the capture twice, on MT 102 and on MT 3 (Se-78, Hf-176), and at thermal energies the sum is
+  of the capture twice, on MT 102 and on MT 3 (Se-78, Hf-176), and at low energies the sum is
   twice the energy of the capture.
 - **Energy that no stated product carries is in MT 901 alone.** In a level that the evaluation
   leaves excited it is photon energy. Elsewhere the file does not say whose it is: a photon, or a
@@ -650,10 +655,17 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
   energy (`qbar`); a constant one does nothing above MT 100 unless the products are in MF 6, and a
   note says so. **`NotImplementedError`:** an auxiliary Q value for a fission without an
   energy release. Where there is one, the release decides the heat and the auxiliary value is
-  only noted.
+  only noted. A tabulated one that is not a one-dimensional function of the data model is a
+  **`TypeError`**, and one that does not cover the energies of the heating a `ValueError`.
 - **Without the evaluation** (`heatingOf` called without `evaluation`), charged particles and
   recoils have no source: the reactions that emit them close by balance, except the
   charged-particle levels, and their damage is that of a cross-section alone.
+- **A neutron that cannot be read.** If a reaction emits a neutron and none of its distributions can be
+  tabulated (the tables of the evaluation are all zero, for instance), the energy the neutron takes is
+  not known and all the energy of the reaction counts as heat, which is too much. A note names the
+  reaction.
+- **The damage of a level that breaks up** is that of the whole recoil before it breaks up, although
+  its heat counts the fragments.
 - **Mean over orders:** {eq}`eq-heating-momentum` does not know the order of emission nor the
   correlation of the particles. The note of the report that names these reactions gives the largest
   difference found with any other order of emission, and says when the recoil is used above
@@ -688,8 +700,7 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
   $2\cdot10^{-4}$ of MT 301, and MT 901 does not depend on it. Many evaluations move the photons of a
   reaction from one file to another at some energy, and the production has a step there. Within
   a Doppler width of such a step, or of a ramp narrower than that width, broadening would move the
-  photons of one side only, and the bound does not hold (Pu-241 of ENDF/B-VIII.1 has a ramp of
-  10 eV at 0.1 MeV). A note names the reactions, and says so when the temperature is above 3000 K,
+  photons of one side only, and the bound does not hold. A note names the reactions, and says so when the temperature is above 3000 K,
   where the difference is not known.
 - **Photons of MF 13 where the cross-section is zero.** Where the reaction delivered has no
   cross-section the photons are in no heat, and a note gives the energies and the size. Where MF 3
@@ -801,6 +812,9 @@ What should worry the reader, first to last:
 7. **A capture with a single-photon recoil** in a material whose low-energy damage matters: the
    damage is an upper bound.
 
+A note "a neutron leaves and none of its distributions could be used" means that MT 301 and MT 901 are
+too high in that reaction.
+
 A note "damage of MT…, as NJOY HEATR" names the reactions whose damage takes one of two
 approximations: fission, and a charged particle given by its cross-section alone.
 
@@ -828,6 +842,8 @@ By default the heating is computed only for the ACE and HDF5 files being written
   the elastic on a gas, the partition, the damage of each kind of reaction and the displacement
   models.
 - `kika.processing.heating_capture`: the damage of a cascade.
+- `kika.hdf5.fission_energy`: the energies of MF 1/MT 458 at each incident energy, translated from
+  OpenMC (see `NOTICE`).
 - `kika.processing.heating_grid`: the added energies (`heatingOnGrid`, what the files use).
 - `kika.processing.heating_cosines`: the check of the mean cosines.
 - `kika.endf.process` (the heating stage and its report), `kika.hdf5.processing` and
