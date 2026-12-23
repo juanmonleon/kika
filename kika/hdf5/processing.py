@@ -46,6 +46,7 @@ from kika import algebra
 from kika.nuclear_data.model.endf_conversion import reactionQI
 from kika.processing.gas_production import (_LIGHT_ZA, _PID_ZA, EMITTED_BY_MT, GAS_SERIES,  # noqa: F401
                                             gasMultiplicities, gasState, requireProducts)
+from kika.processing.photon_production import noteDelayedPhotons, requirePhotons
 
 from .exceptions import HDF5FormatError
 from .names import (EVAL_LABEL, FISSION_MTS, K_BOLTZMANN, MONTE_CARLO_LABEL, PHOTON_LINES, RECON_LABEL,
@@ -811,6 +812,7 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
         raise ValueError("heatingPartials cannot be requested while all heating is omitted")
     tabOptions = tabulation or TabulationOptions()
     requireProducts(suite)
+    requirePhotons(suite)
 
     target = suite.PoPs[suite.target] if suite.target in suite.PoPs else None
     if target is None or getattr(target, "Z", None) is None:
@@ -1167,16 +1169,6 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
                     f"because the URR tables name it")
     for piece in omit:
         report.lost(f"{piece} was not written: omitted on request")
-    # Photons the ENDF reader kept verbatim (no cross section to hang from:
-    # Pu-241's MF13 on MT3, which MF3 does not give) are not in the model, so
-    # not in the file either; the official file has them on a redundant MT3.
-    from kika.endf.model_adapter.photons import PHOTONS_VERBATIM_KEY
-
-    kept = (getattr(getattr(work, "provenance", None), "headerFields", None) or {}).get(PHOTONS_VERBATIM_KEY) or {}
-    for mt in sorted({int(key.split("/")[1]) for key in kept}):
-        files = "/".join(sorted(key.split("/")[0] for key in kept if int(key.split("/")[1]) == mt))
-        report.lost(f"MT{mt}: the photons of MF{files} were kept verbatim by the ENDF reader "
-                    f"(no MF3 cross section to hang from) and are not written")
     out.report = report
     return out
 
@@ -2133,6 +2125,8 @@ def _fission(work, out, report):
             nu = neutron.multiplicity.form if neutron is not None else None
             fission.outputChannel.fissionFragmentData = m.FissionFragmentData(
                 fissionEnergyReleases=[openmcTerms(source.fissionEnergyReleases[0], nu, report)])
+    if any(p.pid == "photon" for p in fission.outputChannel.products):
+        noteDelayedPhotons(fission.outputChannel.fissionFragmentData, fission.ENDF_MT, report)
 
 
 

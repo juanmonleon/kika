@@ -31,6 +31,9 @@
   evaluation states. It moves by a few parts in ten thousand at most.
 - Inelastic photons of 13 isomeric targets of ENDF/B-VIII.1 (such as Hg-197m1 and Re-186m1) are no
   longer missing: in Hg-197m1, 13 of 24 levels had none.
+- An evaluation whose photons cannot be written as it states them is now refused for heating, ACE and
+  HDF5: S-35 and Ca-41 of ENDF/B-VIII.1, whose photon probabilities go up to 1.8e7.
+- The report now says how much energy of delayed fission photons the photon yields leave out.
 - Primary capture photons of MF12 (LP=2) are now written without the recoil energy of the residual
   nucleus, 6.9 keV in H-2 and about 1 keV in Cl-35.
 
