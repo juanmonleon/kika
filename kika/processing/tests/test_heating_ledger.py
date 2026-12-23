@@ -217,6 +217,7 @@ def test_what_the_products_leave_out_is_in_mt901_however_few_photons_are_given(c
     np.testing.assert_allclose(result.defect[107], E + Q - stated, atol=1.)
     said = [note for note in result.notes if "less energy than the reactions have" in note]
     assert len(said) == (cover < 4.) and all("MT107" in note and "not in MT301" in note for note in said)
+    assert any("MT301 can be too low" in note for note in result.notes) == (cover < 4.)
     assert any("more energy than the reactions have" in note for note in result.notes) == (cover == 4.)
 
 

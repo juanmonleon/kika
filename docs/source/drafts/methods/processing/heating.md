@@ -367,7 +367,8 @@ For a capture without photons of its own, $u_{102}=(1-\kappa_s)(E+Q-H_{102})$, w
 no sum has photons either; this part joins $\Delta_{102}$ at the end and is not in $U_s$.
 A negative defect (products with more energy than the reaction has) is corrected nowhere: the
 products are in both outputs as stated. The report names both cases above 1 % of MT 901, with the
-reaction, the energies and, for a positive defect, how much MT 301 may lack.
+reaction and the energies. Where the missing energy is of a reaction that emits charged particles,
+it also says how much MT 301 may lack: only there can it belong to something that stays.
 
 ### Fission
 

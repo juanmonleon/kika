@@ -4139,7 +4139,7 @@ def _uncoveredNotes(short, local, grid) -> List[str]:
     return out
 
 
-def _closureNotes(local, moved, available, short, left, heats, lumps, sigma, defect, photonEnergy, grid) -> List[str]:
+def _closureNotes(local, moved, available, short, charged, left, heats, lumps, sigma, defect, photonEnergy, grid) -> List[str]:
     """Where the stated products carry over 1 % of MT901 more, or less, than the reactions have, and which section does it."""
     def where(gap):
         share = np.divide(gap, local, out=np.zeros(len(grid)), where=local > 0)
@@ -4166,12 +4166,23 @@ def _closureNotes(local, moved, available, short, left, heats, lumps, sigma, def
     if (under := where(short)) is not None:
         at, text = under
         whose = max(left, key=lambda mt: sigma[mt][at] * left[mt][at])
-        times = np.divide(short, moved, out=np.zeros(len(grid)), where=moved > 0)
-        worst = int(np.argmax(times))
-        out.append(f"the evaluation gives the products less energy than the reactions have, {text}MT{whose}); the rest, "
-                   "whichever product it belongs to, is in MT901 and not in MT301, no transport receives it, and MT301 "
-                   f"can be too low by it (up to {times[worst]:.2g} times MT301, at {grid[worst]:g} eV)")
+        out.append(f"the evaluation gives the products less energy than the reactions have, {text}MT{whose}); the rest is "
+                   "in MT901 and not in MT301, and no transport receives it")
+    times = np.divide(charged, moved, out=np.zeros(len(grid)), where=moved > 0)
+    worst = int(np.argmax(times)) if len(grid) else 0
+    if len(grid) and times[worst] > 1e-2:
+        here = np.flatnonzero(times > 1e-2)
+        whose = max((mt for mt in left if _emitsCharged(mt)), key=lambda mt: sigma[mt][worst] * left[mt][worst])
+        out.append(f"MT301 can be too low, in part of the range between {grid[here[0]]:g} and {grid[here[-1]]:g} eV: reactions "
+                   "that emit charged particles have energy that no stated product carries, and the file does not say "
+                   f"whose it is (up to {times[worst]:.2g} times MT301, at {grid[worst]:g} eV, mostly MT{whose})")
     return out
+
+
+def _emitsCharged(mt) -> bool:
+    from .heating_ledger import _emittedBy
+
+    return mt != 102 and not 51 <= mt <= 91 and set(_emittedBy(mt, 0) or (0,)) != {1}
 
 
 def _quotientError(photons, moments, grid) -> np.ndarray:
@@ -4522,7 +4533,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     if captured is not None:
         missing, heats[102] = heats[102] - captured[0], captured[0]
         defect[102] = defect[102] + missing
-    left, short = {}, np.zeros(len(grid))
+    left, short, charged = {}, np.zeros(len(grid)), np.zeros(len(grid))
     for mt in heats:
         if mt in (2, 5):
             continue
@@ -4546,6 +4557,8 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         available += np.where(s > 0, s * (carried + photonEnergy[mt] + defect.get(mt, 0.0)), 0.0)
         if mt in left:
             short += np.where((s > 0) & ((mt != 102) | (photonEnergy[mt] > 0)), s * left[mt], 0.0)
+            if _emitsCharged(mt):
+                charged += np.where(s > 0, s * left[mt], 0.0)
         perReaction[mt] = (carried, everything, damages[mt])
     local += sum(uncovered.values(), np.zeros(len(grid)))
     whole = local + (0.0 if fissionLocal is None else fissionLocal)
@@ -4557,8 +4570,8 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
                               kerma + (0.0 if fissionKerma is None else fissionKerma), grid, 3 in lumps)
     notes += _breakupNotes(breakupQs) + _negativeHeat(heats, sigma, grid)
     if withoutHeat is None:
-        notes += _closureNotes(whole, kerma + (0.0 if fissionKerma is None else fissionKerma), available, short, left,
-                               heats, lumps, crossOf, defect, photonEnergy, grid)
+        notes += _closureNotes(whole, kerma + (0.0 if fissionKerma is None else fissionKerma), available, short,
+                               charged, left, heats, lumps, crossOf, defect, photonEnergy, grid)
     notes += cosines.notes(kerma - gasHeat + (0.0 if fissionKerma is None else fissionKerma), HEATING_TOLERANCE)
     if fissionKerma is not None:
         ways[18] = "release"
