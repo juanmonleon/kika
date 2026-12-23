@@ -942,7 +942,7 @@ def test_the_monte_carlo_outputs_omit_what_the_decoded_tape_keeps_aside(
     monkeypatch.setattr(ace, "encodeAce", lambda *args, **kwargs: (table, None))
     monkeypatch.setattr(aceWriter, "write_ace_checked", lambda *args, **kwargs: None)
     run = EndfProcessing.__new__(EndfProcessing)
-    run._processed, run._urr, run.stages = None, {}, []
+    run._processed, run._decoded, run._urr, run.stages = None, None, {}, []
     run._heated = run._broadened = {293.6: None}
     run.thnmax, run.plan = None, ProcessingPlan(heating=False)
     run.reconstruction = SimpleNamespace(context=None)
