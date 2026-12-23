@@ -944,7 +944,7 @@ def _fissionPhotonBodies(reaction, suite, entries, targetMass, where, report):
     mat = getattr(endf, "mat", None) or 0
     bodies = photonBodiesFromModel(suite, reaction, bag, mat, report, mass)
     if bodies is None:
-        report.warn(f"{where}: the fission photons could not be written from the model")
+        report.lost(f"{where}: the fission photons could not be written from the model")
         return {}
     mean, angular, energies = bodies
     dt = 13 if mean.__class__.__name__ == "PhotonPartialsBody" else DT_PHOTON_MULTIPLICITY

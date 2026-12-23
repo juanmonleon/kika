@@ -788,4 +788,12 @@ def writeSuite(suite, root, *, processes: Optional[Sequence[str]] = None,
             if process in wanted:
                 report.extend(write(suite, root, compressed=compressed, header=header,
                                     targetMass=targetMass, elementName=elementName))
+    if processes is None and "inelastic" in wanted:
+        from kika.g4ndl.library import GAMMAS_DIR
+        key = targetKey(suite)
+        scheme = f"{GAMMAS_DIR}/z{key.Z}.a{key.A}"
+        if not (Path(root) / scheme).is_file():
+            report.warn(f"{scheme}, the level scheme Geant4 takes the photons of an excited residual "
+                        f"from when its channel states none, is not in this folder: no evaluation "
+                        f"holds it, and G4NDL releases do")
     return report

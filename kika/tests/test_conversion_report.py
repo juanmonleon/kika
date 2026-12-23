@@ -94,7 +94,7 @@ def test_nothing_is_written_over_without_replace(tmp_path):
     path = Path(first["target"]["path"])
     path.write_text("mine")
     entry, = kika.convert([H1], out, format="gnds").files
-    assert entry["status"] == "failed" and "already exists" in entry["error"] and path.read_text() == "mine"
+    assert entry["status"] == "failed" and "already holds" in entry["error"] and path.read_text() == "mine"
     with pytest.raises(FileExistsError):
         kika.convert(H1, path)
     assert kika.convert([H1], out, format="gnds", replace=True).files[0]["error"] is None
@@ -279,6 +279,33 @@ def test_photons_stated_for_a_sum_go_to_g4ndl_and_the_rest_are_reported_lost(tmp
         assert got == pytest.approx(np.interp(energies, total.x, total.y), rel=1e-5)
     lost = entry["stages"]["write"]["lost"]
     assert [m.split(":")[0] for m in lost] == ["MT28", "MT32"]
+
+
+def test_an_undescribed_lr_is_lost_to_gnds_and_stated_by_g4ndl(tmp_path):
+    path = _tape("endfb81", "n-005_B_010.endf")
+    def groups(fmt):
+        entry, = kika.convert([path], tmp_path / fmt, format=fmt).files
+        return [g for g, messages in entry["stages"]["read"].items() if any("LR=40" in m for m in messages)]
+    assert groups("gnds") == ["lost"]
+    assert groups("g4ndl") == ["routine"]
+
+    from kika.g4ndl.inelastic_parse import parse_inelastic_fs
+    from kika.g4ndl.tokens import TokenStream
+    text = (tmp_path / "g4ndl" / "Inelastic" / "F23" / "5_10_Boron").read_text()
+    body = next(s.body for s in parse_inelastic_fs(TokenStream(text), "F23").sections
+                if (s.sfType, s.dataType) == (604, 3))
+    assert body.LR == 40
+
+
+def test_the_level_scheme_geant4_also_reads_is_named_while_it_is_not_there(tmp_path):
+    path = _tape("endfb81", "n-005_B_010.endf")
+    def named():
+        entry, = kika.convert([path], tmp_path, format="g4ndl", replace=True).files
+        return any(m.startswith("Inelastic/Gammas/z5.a10") for m in entry["stages"]["write"]["notes"])
+    assert named()
+    (tmp_path / "Inelastic" / "Gammas").mkdir()
+    (tmp_path / "Inelastic" / "Gammas" / "z5.a10").write_text("0 0 0")
+    assert not named()
 
 
 def test_a_reaction_without_a_geant4_channel_is_reported_lost(tmp_path):

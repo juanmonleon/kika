@@ -520,7 +520,7 @@ def _photonSections(reaction, bag, suite, targetMass, where, report) -> Dict[int
     mat = getattr(_endfProvenance(reaction), "mat", None) or 0
     bodies = photonBodiesFromModel(suite, reaction, bag, mat, report, mass)
     if bodies is None:
-        report.warn(f"{where}: the photons could not be written from the model (a "
+        report.lost(f"{where}: the photons could not be written from the model (a "
                     f"cascade, or no MF12/MF13 bookkeeping); they are not written")
         return {}
     mean, angular, energies = bodies

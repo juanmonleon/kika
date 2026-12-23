@@ -134,7 +134,7 @@ def _decayChannel(residualZA: int, lr: int, q: float, report, mt: int, domain):
             f"residual's decay is not modelled. A GNDS file keeps LR in kika's own block",
             # LR names the residual's decay, never the reaction's cross section
             # (B-10 MT604, LR=40, was refused by reconstruction for it).
-            unaffectedScopes=("cross-sections",), routine=True,
+            unaffectedScopes=("cross-sections",),
         )
         return None
     if domain is None:
