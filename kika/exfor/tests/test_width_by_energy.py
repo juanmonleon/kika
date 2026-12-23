@@ -28,6 +28,11 @@ def test_a_relative_width_stays_a_fraction():
     assert [f for _, f in rec["fwhm_fraction_by_energy"]] == pytest.approx([0.02, 0.04])
 
 
+def test_columns_compiled_in_base_units_have_no_converted_copy():
+    rec = _parsed({"units": "EV", "dat0": [2e6, 3e6]}, {"units": "EV", "dat0": [1e5, 2e5]})
+    assert rec["fwhm_ev_by_energy"] == [[2e6, 2e5], [3e6, 4e5]]
+
+
 def test_a_common_width_or_unmatched_columns_give_no_table():
     assert "fwhm_ev_by_energy" not in _parsed({"dat1": [2e6]}, {"ifComm": True, "com1": 1e5})
     assert "fwhm_ev_by_energy" not in _parsed({"dat1": [2e6]}, {"dat1": [1e5, 2e5]})

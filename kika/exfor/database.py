@@ -617,8 +617,12 @@ def _fwhm_by_energy(
     width: Dict[str, Any], energy: Dict[str, Any], convention: str
 ) -> Optional[List[List[float]]]:
     """``[energy_ev, fwhm]`` pairs of a width column that has its own value on each row (median per energy)."""
-    widths = width.get("dat1")
-    energies = energy.get("dat1") or [energy.get("com1")] * len(widths or [])
+    def column(var: Dict[str, Any], converted: str, compiled: str) -> Any:
+        in_base_units = str(var.get("units", "")).upper() == str(var.get("basicUnits", "")).upper()
+        return var.get(converted) or (var.get(compiled) if in_base_units else None)
+
+    widths = column(width, "dat1", "dat0")
+    energies = column(energy, "dat1", "dat0") or [column(energy, "com1", "com0")] * len(widths or [])
     if not widths or len(energies) != len(widths):
         return None
     scale = 2.0 if convention == "half_width" else 1.0
@@ -2187,6 +2191,12 @@ class X4ProDatabase:
             if ratio is not None:
                 declared["fwhm_over_energy"] = ratio
             energy_resolution_input["declared"] = declared
+            curated = energy_resolution_input.get("curated_resolution")
+            table = declared.get("fwhm_ev_by_energy")
+            if curated and table:
+                # The curation settles the convention; its `fwhm_mev` is a mean over the energies.
+                reread = curated["convention"] == "half_width" and declared["convention"] == "unspecified"
+                curated["fwhm_ev_by_energy"] = [[e, w * (2.0 if reread else 1.0)] for e, w in table]
             energy_resolution_input["source"] = {
                 "full_width": "exfor_rsl_fw",
                 "half_width": "exfor_rsl_hw",
