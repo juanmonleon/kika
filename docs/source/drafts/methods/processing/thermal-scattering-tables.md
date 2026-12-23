@@ -234,15 +234,15 @@ On the S(α,β) path the points then go through what THERMR leaves on its tape a
 ACER does with it:
 
 1. **The tape.** The density is divided by $\sigma_\text{in}(E)$ and rounded to 7
-   significant figures (6 below $10^{-9}$); every number is then rounded as NJOY's
+   significant figures (6 below $10^{-9}$); the density and the cosines are then rounded as NJOY's
    11-column ENDF writer prints it (for positive values, 8 decimals between 0.1 and 1 and 9 figures from
-   there to $10^7$; else 7, 6 or 5 figures by exponent width). Two outgoing
-   energies that differ beyond that precision become equal, and the second is skipped.
+   there to $10^7$; else 7, 6 or 5 figures by exponent width). The outgoing energies are not rounded.
 2. **ACER `iwt=2`.** The cosines of the first and last points are copied from their
    neighbours (where $\sigma = 0$ they carry no information). Walking up in $E'$, the
    trapezoid area since the last written point is accumulated, and a point is written as
    soon as it exceeds $10^{-6}$ of the (unit) total; intervals below that are merged into
-   the next. Each written point carries $E'$, its density, its interval area and THERMR's
+   the next. The merge must not smear a step of the density: when the chord from the last written point to the next one holds
+   an area that differs from the accumulated one by more than $10^{-6}$, the last merged point is written first. Each written point carries $E'$, its density, its interval area and THERMR's
    cosines at that $E'$. Then $c_j = \sum_{l\le j} a_l / \sum_l a_l$ and
    $p_j = y_j/\sum_l a_l$. The point $E' = 0$ is never written, so $c_1 > 0$.
 3. **OpenMC's form.** The cosines are sorted. When $c_1 > 0$, a point $E' = 0$ with
@@ -347,10 +347,14 @@ tables do not depend on their number.
 
 ## Conventions and choices
 
-- **The outgoing grid is THERMR's and the merge ACER's, roundings included.** The kernel they integrate is the right
-  one, and with their bisection, `sigfig`, tape rounding and $10^{-6}$ merge the tables stay within the promise
+- **The outgoing grid is THERMR's and the merge ACER's, with both sides of a step kept.** The kernel they integrate is the right
+  one, and with their bisection, `sigfig` and $10^{-6}$ merge the tables stay within the promise
   (see *Validation*). The 20-point stacks, which limit the resolution of long panels, come with them. The points themselves are not
-  those of the official files, because 64 cosines are tested where NJOY's users ask for 16.
+  those of the official files, because 64 cosines are tested where NJOY's users ask for 16. Where the
+  tabulated $S$ gives way to the short-collision-time law the density has a step, two points with almost no area between them. ACER's merge drops the
+  second, and NJOY's tape rounding can make the two energies equal; the straight line left spreads the step over the next
+  interval. That is $10^{-3}$ of $P_3$ in para-hydrogen at 14 K, whatever the tolerance (measured 2026-12-22). Keeping both sides adds at most 0.3 % of the
+  points in most tables, 1.6 % in light water at 293.6 K, and leaves the energies unrounded.
 - **$S$ is read by quadratics in $\ln S$, whatever law the tape states.** All 1046 tapes of
   ENDF/B-VIII.0, VIII.1 and JEFF-4.0 state $\ln S$ linear in $\alpha$ and in $\beta$
   (INT = 4), and FUDGE reads them so. $S$ is a smooth function put on a grid, and the straight
@@ -519,7 +523,7 @@ The kernel's pieces are tested in `kika/processing/tests/test_thermal.py`:
   range.
 - `test_the_native_ace_tables_are_the_python_loop_bit_for_bit`: the native THERMR tape
   rounding and ACER thinning equal, bit for bit, a direct Python transcription of the two
-  routines kept in the test, on six random tables of 400 outgoing points.
+  routines, with kika's rule for steps, kept in the test, on six random tables of 400 outgoing points.
 - `test_the_tables_do_not_depend_on_the_workers`: one thread and four give identical
   tables.
 - `test_the_incident_grid_keeps_thermrs_nodes_and_adds_what_reading_needs`: for a cross-section, a spectrum

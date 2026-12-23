@@ -27,6 +27,8 @@ changes. They are not the version of NJOY2016 available from LANL.
   adds a closed-form free-gas integration that is not NJOY's, it continues where
   THERMR stops with an error, and a zero of S beyond kika's own bound goes to the
   short-collision-time law, where THERMR reads it as exp(-225) in part of the grid.
+  The outgoing energies are not rounded, and the thinning keeps both sides of a
+  step of the density.
 - kika/processing/thermal.py: THERMR's incident-energy grid, free-gas beta grid
   and cut of ln S at -225, copied; the inputs calcem prepares from MF7 (ln S,
   the bound cross sections, the effective temperatures and the diffusion
@@ -67,7 +69,7 @@ changes. They are not the version of NJOY2016 available from LANL.
 - kika/energy_grids/grids.py: group structures transcribed from GROUPR's
   built-in tables (groupr.f90). The structures themselves are published standards.
 - kika/processing/tests/test_thermal.py: a Python reproduction of acesix
-  (aceth.f90), used as the reference for the C kernel.
+  (aceth.f90), with the change above, used as the reference for the C kernel.
 
 The other modules of kika.processing and kika.ace follow the methods of NJOY2016
 modules (BROADR, UNRESR, PURR, HEATR, ACER) in code of their own, and cite the

@@ -962,9 +962,9 @@ static PyObject *py_endf11(PyObject *self, PyObject *args) {
 }
 
 /* THERMR's tpend then ACER's acesix (iwt = 2) on one incident energy, operation for
- * operation thermal._acer's reference loop (kept in the tests): the density over the
- * integrated cross section to 7 figures (6 below 1e-9), every field through NJOY's a11
- * writer, then the equiprobable-area thinning. Out: E', the density before
+ * operation the reference loop kept in the tests: the density over the integrated cross
+ * section to 7 figures (6 below 1e-9), density and cosines through NJOY's a11 writer, then
+ * the merge of small areas, which keeps both sides of a step. Out: E', the density before
  * normalisation, each point's area and its clipped cosines; the caller normalises. */
 typedef struct { double *x, *y, *f, *c; Py_ssize_t n, cap; int nang; } AceOut;
 
@@ -1013,12 +1013,13 @@ static int ace_energy(const double *xin, const double *yin, Py_ssize_t nep, int 
     if (!ok) goto done;
     double rx = 1.0 / xsi;
     for (Py_ssize_t i = 0; i < nep; i++) {
-        x[i] = endf11(xin[i]);
+        x[i] = xin[i];
         double v = yin[i * nl] * rx;
         y[i] = endf11(v >= 1e-9 ? sigfig(v, 7, 0) : sigfig(v, 6, 0));
     }
     const double eps = 1e-5;
     double xl = nep ? x[0] : 0, yl = nep ? y[0] : 0, total = 0.0, fract = 1.0;
+    double px = xl, py = yl;
     Py_ssize_t i = 0, k = 1;
     while (i < nep) {
         double xi = x[i], yi = y[i], xn;
@@ -1042,7 +1043,10 @@ static int ace_energy(const double *xin, const double *yin, Py_ssize_t nep, int 
                     xn = xi < a ? xi : a;
                 }
             }
-            double yn = yl + (yi - yl) * (xn - xl) / (xi - xl);
+            /* Not ACER's: where the skipped points are a step of the density, the point before it stays. */
+            int step = xl > px && fabs((yi + py) * (xi - px) / 2 - (total + add)) > eps / 10;
+            if (step) { xn = xl; fract = total; }
+            double yn = step ? yl : yl + (yi - yl) * (xn - xl) / (xi - xl);
             /* the first THERMR point at or above xn (aceth.f90:432-443); xn only grows */
             while (k < nep - 1 && x[k] < xn) k++;
             double lo = x[k - 1], hi = x[k];
@@ -1052,7 +1056,7 @@ static int ace_energy(const double *xin, const double *yin, Py_ssize_t nep, int 
             else if (fabs(xn - lo) < eps) memcpy(c, cl, nang * sizeof(double));
             else for (int j = 0; j < nang; j++) c[j] = cl[j] + (ck[j] - cl[j]) * (xn - lo) / (hi - lo);
             if (!ace_push(o, xn, yn, fract, c)) { ok = 0; goto done; }
-            xl = xn; yl = yn; fract = 1.0; total = 0.0;
+            xl = px = xn; yl = py = yn; fract = 1.0; total = 0.0;
             if (xl < xi) continue;
             break;
         }
@@ -1116,6 +1120,6 @@ PyMODINIT_FUNC PyInit__thermal_native(void) {
     fill_p10();
     PyObject *m = PyModule_Create(&module);
     if (m == NULL) return NULL;
-    if (PyModule_AddIntConstant(m, "API_VERSION", 4) < 0) { Py_DECREF(m); return NULL; }
+    if (PyModule_AddIntConstant(m, "API_VERSION", 5) < 0) { Py_DECREF(m); return NULL; }
     return m;
 }

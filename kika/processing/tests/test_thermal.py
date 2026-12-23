@@ -15,11 +15,10 @@ def _reference_tpend(x, y, xsi):
     """What THERMR's ``tpend`` leaves on the tape ACER reads: ``(E', y)``.
 
     The density is σ(E→E')/σ(E), to 7 figures (6 below 1e-9) -- so ACER's 1e-6
-    merge threshold is on a unit area, not in barns -- and every number then
-    goes through NJOY's 11-column ENDF writer (``endf.f90`` ``a11``): 7
+    merge threshold is on a unit area, not in barns -- and the density and the cosines
+    then go through NJOY's 11-column ENDF writer (``endf.f90`` ``a11``): 7
     significant figures in exponent form, 9 in the fixed form it uses for
-    positive values in (0.1, 1e7). Two outgoing energies that differ beyond
-    the 7th figure read back equal, and ACER skips the second.
+    positive values in (0.1, 1e7). The outgoing energies are not rounded, unlike ``tpend``'s.
     """
     out = y.copy()
     rx = 1.0 / xsi
@@ -27,7 +26,6 @@ def _reference_tpend(x, y, xsi):
                  for v in y[:, 0]]
     x = np.ascontiguousarray(x, dtype=float).copy()
     out = np.ascontiguousarray(out, dtype=float)
-    native.endf11(x)
     native.endf11(out.reshape(-1))
     return x, out
 
@@ -35,7 +33,8 @@ def _reference_tpend(x, y, xsi):
 def _reference_acer(x, y, nang):
     """ACER's ``acesix`` (``iwt = 2``, translated; see ``NOTICE``) on one incident energy: ``(E', pdf, cdf, cosines)``.
 
-    ``y`` is what THERMR's ``tpend`` leaves on the tape (:func:`_reference_tpend`).
+    ``y`` is what THERMR's ``tpend`` leaves on the tape (:func:`_reference_tpend`). Where the points it skips are a
+    step of the density, the last of them stays; ``acesix`` drops it.
     """
     nep = len(x)
     cos = y[:, 1:1 + nang].copy()
@@ -45,7 +44,7 @@ def _reference_acer(x, y, nang):
     sig = y[:, 0]
     eps = 1e-5
     out_x, out_y, out_f, out_c = [], [], [], []
-    xl, yl = x[0], sig[0]
+    xl, yl = px, py = x[0], sig[0]
     total = 0.0
     fract = 1.0
     i = 0
@@ -73,7 +72,10 @@ def _reference_acer(x, y, nang):
                     xn = xl - yl / f + np.sign(f) * np.sqrt(disc)
                 else:
                     xn = min(xl + (fract - total) / yl, xi)
-            yn = yl + (yi - yl) * (xn - xl) / (xi - xl)
+            step = xl > px and abs((yi + py) * (xi - px) / 2 - (total + add)) > eps / 10
+            if step:
+                xn, fract = xl, total
+            yn = yl if step else yl + (yi - yl) * (xn - xl) / (xi - xl)
             # The cosines at xn, found as ACER finds them: the first THERMR
             # point at or above xn (aceth.f90:432-443), then that point's own
             # cosines when xn is within eps of it (iwt=2: it always is).
@@ -91,7 +93,7 @@ def _reference_acer(x, y, nang):
             out_y.append(yn)
             out_f.append(fract)
             out_c.append(np.clip(c, -1.0, 1.0))
-            xl, yl = xn, yn
+            xl, yl = px, py = xn, yn
             fract = 1.0
             total = 0.0
             if xl < xi:
@@ -134,11 +136,23 @@ def test_sig_at_a_table_node_is_the_tabulated_s():
 def test_acer_merges_intervals_below_one_millionth_of_the_area():
     x = np.array([0.0, 1e-9, 2e-9, 1.0, 2.0])
     y = np.zeros((5, 3))
-    y[:, 0] = [0.0, 1e-4, 1e-4, 1.0, 0.0]                # the first intervals carry < 1e-6
+    y[:, 0] = [0.0, 1e-9, 2e-9, 1.0, 0.0]                # the first intervals carry < 1e-6
     y[:, 1:] = [[0.1, 0.2]] * 5
     ex, pdf, cdf, cos = _aceTables(x, y, 1.0, 2)
     assert ex.tolist() == [1.0, 2.0]                     # 1e-9, 2e-9 merged into 1.0
     assert cdf[-1] == pytest.approx(1.0)
+
+
+def test_both_sides_of_a_step_of_the_density_are_kept():
+    x = np.array([0.0, 1.0, 1.0 + 1e-9, 2.0, 3.0])
+    y = np.zeros((5, 3))
+    y[:, 0] = [1.0, 1.0, 0.1, 0.1, 0.0]                  # the step has no area; the chord from 1 to 2 would have 0.55
+    y[:, 1:] = [[0.1, 0.2], [0.1, 0.2], [0.5, 0.6], [0.5, 0.6], [0.5, 0.6]]
+    ex, pdf, cdf, cos = _aceTables(x, y, 1.0, 2)
+    assert ex.tolist() == [1.0, 1.0 + 1e-9, 2.0, 3.0]
+    assert pdf == pytest.approx(np.array([1.0, 0.1, 0.1, 0.0]) / 1.15)
+    assert np.diff(cdf)[1] == pytest.approx(0.1 / 1.15)
+    assert cos[1].tolist() == [0.5, 0.6]
 
 
 @pytest.mark.parametrize("seed", range(6))

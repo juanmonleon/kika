@@ -15,7 +15,8 @@ documented in the manual (``methods/processing/thermal-scattering-tables``).
   outgoing-energy and cosine grids with their ``sigfig`` roundings. Where THERMR
   stops with "no legal solution" for a cosine bin, the kernel takes the panel end.
 - **ACER** (``aceth.f90`` ``acesix``, ``iwt = 2``) is the merge of every
-  interval whose accumulated area is below 1e-6 b into the next, and the
+  interval whose accumulated area is below 1e-6 into the next, except that both
+  sides of a step of the density stay, and the
   normalisation to pdf and cdf; the cosines of the first and last outgoing
   points are copied from their neighbours.
 - **OpenMC** (``thermal.py`` ``from_ace``): cosines sorted, and a 0 eV point with
@@ -162,7 +163,7 @@ def _native():
             raise
         raise ImportError("kika's compiled thermal-scattering extension is missing, and "
                           "thermal processing has no Python version. " + FIX) from exc
-    if getattr(_thermal_native, "API_VERSION", 0) != 4:
+    if getattr(_thermal_native, "API_VERSION", 0) != 5:
         raise ImportError("kika's compiled thermal-scattering extension is out of date. " + FIX)
     return _thermal_native
 
@@ -346,11 +347,11 @@ def _aceTables(x, y, xsi, nang):
     ``(E', pdf, cdf, cosines)``, from :func:`_calcem`'s ``(x, y, xsi)``.
 
     ``tpend`` writes the density as σ(E→E')/σ(E) to 7 figures (6 below 1e-9) -- so ACER's
-    1e-6 merge threshold is on a unit area, not in barns -- and every number through NJOY's
-    11-column ENDF writer (``endf.f90`` ``a11``): two outgoing energies that differ beyond
-    the 7th figure read back equal, and ACER skips the second. ACER then thins the points to
-    equal areas and takes each one's cosines from the first THERMR point at or above it
-    (``aceth.f90``:432-443). The native kernel does both without the GIL; the Python loop it
+    1e-6 merge threshold is on a unit area, not in barns -- and it and the cosines through NJOY's
+    11-column ENDF writer (``endf.f90`` ``a11``). ACER then merges the intervals under the
+    threshold and takes each point's cosines from the first THERMR point at or above it
+    (``aceth.f90``:432-443). Two things are not theirs: the outgoing energies are not rounded, and
+    where the merged points are a step of the density the one before it stays. The native kernel does both without the GIL; the Python loop it
     reproduces bit for bit is kept in ``tests/test_thermal.py``.
     """
     y = np.ascontiguousarray(y, dtype=float)
