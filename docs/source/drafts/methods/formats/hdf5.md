@@ -157,6 +157,13 @@ The encoder enforces, and refuses to break, what OpenMC's C++ assumes:
   neutron is drawn on its own, so a collision can emit two from the same subsection, and the report
   says so. Multiplicities that change with energy, and
   subsections in different frames, are refused;
+- no neutron under a reaction the C++ absorbs. It absorbs MT 600 to 849 by number, and ENDF-6 lets a
+  level of (n,p) or (n,α) emit a neutron with a yield $y \le 1$, the fraction of its events that do
+  (six light nuclides of JENDL-5). The cross section $y\sigma$ is added to MT 28 (levels of a proton) or
+  MT 22 (levels of an alpha), whose neutron distribution becomes the mixture of all of them, each with
+  its share of the cross section within $5\times10^{-4}$. The level keeps $(1-y)\sigma$, and so does
+  the sum MT 103 or MT 107. The other products keep the yields of the level in both places, because the
+  evaluation does not say which events give them. The report names each level and its $y$;
 - fission products in the C++'s order: the prompt (or total) neutron, then the delayed
   groups, then the rest;
 - photons stated as cross sections (MF13) are products of one redundant reaction, MT202, which
@@ -315,7 +322,8 @@ evaluation gives at 153 energies, which the official file writes isotropic.
   `kika.hdf5.fission_energy`. The licence page lists them with their notices ({doc}`/license`).
 - `kika.hdf5.records`: the HDF5 tree as plain records; `kika.hdf5.api`: the doors and the
   dispatch on `filetype`.
-- `kika.hdf5.neutron_decode`, `neutron_encode`: neutron files ↔ model;
+- `kika.hdf5.neutron_decode`, `neutron_encode`: neutron files ↔ model; `kika.hdf5.breakup`: the
+  neutrons of the levels OpenMC absorbs;
   `kika.hdf5.distributions`, `functions`: OpenMC's distributions and `Function1D` ↔ model
   forms; `kika.hdf5.names`: the names the format fixes.
 - `kika.hdf5.thermal_decode`, `thermal_encode`, `ace_thermal`: thermal files and thermal

@@ -801,7 +801,9 @@ class _Encoder:
         if absorption is None:
             from kika.hdf5.names import isDisappearance
 
-            absorption = sum((full(mt, f"MT{mt}") for mt in self.partials(nodes) if isDisappearance(mt)),
+            # MCNP looks for a neutron in what is left of the total
+            absorption = sum((full(mt, f"MT{mt}") for mt in self.partials(nodes)
+                              if isDisappearance(mt) and not self.emitsNeutron(nodes[mt][1])),
                              np.zeros(nes))
         heating = np.zeros(nes)
         kerma = full(HEATING_MT, "MT301")
@@ -842,6 +844,11 @@ class _Encoder:
         self.report.warn("ESZ's heating number is HEATR's local = 0 KERMA: MT301 without the delayed "
                          "betas (EB) OpenMC's fission KERMA adds")
         return np.asarray(evaluate(release.delayedBetaEnergy, grid), dtype=float) * sigmaF
+
+    @staticmethod
+    def emitsNeutron(reaction) -> bool:
+        channel = getattr(reaction, "outputChannel", None)
+        return channel is not None and any(p.pid == "n" for p in channel.products)
 
     def partials(self, nodes):
         s = self.suite

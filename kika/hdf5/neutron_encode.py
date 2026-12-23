@@ -12,7 +12,8 @@ in the processed shape :mod:`kika.hdf5.neutron_decode` produces and
 - every distribution and yield as a ``MonteCarlo`` form (tables with their CDF).
   A photon spectrum with lines, one table in the suite and in an ACE file, is
   written as a law for each line and one for the continuum;
-- the photons an evaluation states as cross sections (MF13), on the redundant MT202.
+- the photons an evaluation states as cross sections (MF13), on the redundant MT202;
+- the neutrons of (n,p) and (n,alpha) levels, on MT28 and MT22 (:mod:`.breakup`).
 
 The contract it enforces, and refuses to break:
 
@@ -39,6 +40,7 @@ from kika.processing.photon_production import SIGMA_GAMMA, productionOf
 from kika.processing.tabulation.photon_lines import lineLaws
 
 from . import records as R
+from .breakup import withoutAbsorbedNeutrons
 from .distributions import encodeDistribution
 from .exceptions import HDF5FormatError, HDF5UnsupportedError
 from .functions import encodeFunction
@@ -300,6 +302,7 @@ def encodeNeutron(suite, temperatures=None, *, awr: Optional[float] = None,
 
     reactions = g.require("reactions")
     written = {}
+    moved = withoutAbsorbedNeutrons(suite, temps, report)
     for container, reaction in _allReactions(suite):
         mt = reaction.ENDF_MT
         if mt is None:
@@ -312,6 +315,10 @@ def encodeNeutron(suite, temperatures=None, *, awr: Optional[float] = None,
             report.warn("MT1 is never written: the C++ rebuilds the total and a reaction_001 "
                         "would be read as the elastic")
             continue
+        if mt in moved:
+            reaction = moved[mt]
+            if reaction is None:
+                continue
         key = f"reaction_{mt:03d}"
         if key in written:
             raise HDF5FormatError(f"two reactions with MT{mt}")

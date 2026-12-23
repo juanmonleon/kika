@@ -202,7 +202,7 @@ parser in strict mode, so the object returned is the one a file read from disk g
 What is derived because the model does not carry it in ACE's form:
 
 - ESZ: the union grid is the longest heated cross-section's energies; the total and
-  absorption are MT 1 and MT 101 (summed from the partials when the suite has neither);
+  absorption are MT 1 and MT 101 (summed from the partials when the suite has neither; a reaction that emits a neutron is never part of the absorption, whatever its MT);
   the heating number is the KERMA divided by the total, zero where the total is zero;
 - TY: the constant multiplicity, or a value above 100 with the yield written in DLW;
   negative in the centre-of-mass frame; 19 for the fission neutron;

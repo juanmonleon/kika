@@ -28,6 +28,9 @@
 - Neutrons that an evaluation gives in several parts for one reaction are now one product in the ACE and
   HDF5 tables. The second neutron of F-19(n,2n) in ENDF/B-VIII.1 and JEFF-4.0, and of one Be-9 reaction in
   JEFF-4.0, was never emitted.
+- The neutrons that (n,p) and (n,alpha) levels emit (Ne-20, C-14 and four more nuclides of JENDL-5) now reach
+  the transport codes: OpenMC lost them, up to 0.1 neutrons per collision in Ne-20. In the HDF5 table those events
+  are in MT22 and MT28, and in the ACE table they are no longer part of the absorption.
 - Inelastic levels that give energy to the neutron (isomeric targets such as Am-242m1) are now
   written so. The ACE and HDF5 tables took that energy away from it instead.
 - The energy of light charged particles from discrete levels now uses the particle mass the
