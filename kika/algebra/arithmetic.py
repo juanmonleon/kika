@@ -27,7 +27,7 @@ from .grid import union
 from .laws import validate
 from .refine import LINEARIZATION_TOLERANCE, to_linlin
 
-__all__ = ["add", "domain_steps", "multiply", "on_common_grid"]
+__all__ = ["add", "domain_steps", "multiply", "on_common_grid", "shares"]
 
 
 def domain_steps(x: np.ndarray, y: np.ndarray, lo: float, hi: float) -> list:
@@ -170,6 +170,86 @@ def multiply(f, g, *, tol: float = LINEARIZATION_TOLERANCE, floor: float = 0.0):
         t = (middle[cut] - u[cut]) / (u[cut + 1] - u[cut])
         u = np.insert(u, cut + 1, middle[cut])
         a, b = (np.insert(v, cut + 1, v[cut] + d[cut] * t) for v, d in ((a, da), (b, db)))
+
+
+def shares(tables: Sequence, tol: float = LINEARIZATION_TOLERANCE):
+    """The fraction that each table is of the sum of all, as lin-lin tables on one grid.
+
+    Each fraction times the sum (:func:`add`, linear between the same nodes) gives its
+    table back within ``tol`` of its value everywhere. Between two nodes the fraction is a
+    quotient of two lines; read as a line, it is off by ``df ds t (1 - t)`` in the product,
+    whose worst relative value is known, so no point is sampled. Where the sum vanishes the
+    fractions are their limits, and over an interval where it is zero, those of the next one.
+
+    Parameters
+    ----------
+    tables : sequence of (x, y, laws)
+        The parts of the sum, non-negative: each with abscissae (non-decreasing),
+        ordinates and one interpolation law per interval (codes 1-5, or one code for
+        all). Each is zero off its own domain.
+    tol : float
+        Relative tolerance, positive; a quarter of it is the lin-lin re-expression's
+        when a table has another law.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(x, f)``: the abscissae, non-decreasing, with a repeated one where a fraction
+        steps, and the fractions, one row per table. Both are empty when the sum is zero
+        everywhere.
+
+    Raises
+    ------
+    ValueError
+        If a table is not valid (:func:`~kika.algebra.validate`) or has a negative
+        ordinate, or *tol* is not positive.
+    RefinementError
+        If the lin-lin re-expression of a table does not converge.
+    """
+    if not tol > 0:
+        raise ValueError("tol must be positive")
+    tables = [validate(*t) for t in tables]
+    if any(np.any(y < 0) for _, y, _ in tables):
+        raise ValueError("the parts of a sum to divide must not be negative")
+    curved = any(np.any(laws > 2) for _, _, laws in tables)
+    linear = [to_linlin(x, y, laws, 0.25 * tol) for x, y, laws in tables]
+    spans = [lx for lx, _ in linear if lx.size]
+    empty = np.zeros(0), np.zeros((len(tables), 0))
+    if not spans:
+        return empty
+    lo, hi = min(x[0] for x in spans), max(x[-1] for x in spans)
+    u = union(spans, steps=[e for lx, ly in linear for e in domain_steps(lx, ly, lo, hi)])
+    parts = np.array([sample_on_union(lx, ly, 2, u) for lx, ly in linear])
+    wide = np.flatnonzero(np.diff(u) > 0)
+    x1, x2, p1, p2 = u[wide], u[wide + 1], parts[:, wide], parts[:, wide + 1]
+    share = tol * (0.75 if curved else 1.0)
+    while True:
+        s1, s2 = p1.sum(axis=0), p2.sum(axis=0)
+        lit = s1 + s2 > 0
+        if not lit.any():
+            return empty
+        f1 = np.where(s1 > 0, p1, p2) / np.where(s1 > 0, s1, np.where(lit, s2, 1.0))
+        f2 = np.where(s2 > 0, p2, p1) / np.where(s2 > 0, s2, np.where(lit, s1, 1.0))
+        roots = (np.sqrt(p1) + np.sqrt(p2)) ** 2
+        off = (np.abs(f2 - f1) * np.abs(s2 - s1) / np.where(roots > 0, roots, 1.0)).max(axis=0)
+        middle = 0.5 * (x1 + x2)
+        cut = np.flatnonzero((off > share) & (middle > x1) & (middle < x2))
+        if not cut.size:
+            break
+        t = (middle[cut] - x1[cut]) / (x2[cut] - x1[cut])
+        at = p1[:, cut] + t * (p2[:, cut] - p1[:, cut])
+        x2, p2 = np.insert(x2, cut, middle[cut]), np.insert(p2, cut, at, axis=1)
+        x1, p1 = np.insert(x1, cut + 1, middle[cut]), np.insert(p1, cut + 1, at, axis=1)
+    index = np.flatnonzero(lit)
+    source = index[np.minimum(np.searchsorted(index, np.arange(lit.size)), index.size - 1)]
+    after = source > np.arange(lit.size)
+    f1 = np.where(lit, f1, np.where(after, f1[:, source], f2[:, source]))
+    f2 = np.where(lit, f2, f1)
+    x = np.stack([x1, x2], axis=1).ravel()
+    f = np.stack([f1, f2], axis=2).reshape(len(tables), -1)
+    keep = np.ones(x.size, bool)
+    keep[1:] = (np.diff(x) > 0) | np.any(np.diff(f, axis=1) != 0, axis=0)
+    return x[keep], f[:, keep]
 
 
 def _from_inside(x, y, u):
