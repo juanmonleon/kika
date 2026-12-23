@@ -124,11 +124,12 @@ def _multiplicitySumHref(label: str) -> str:
 CHANCE_DIRECTORY: Dict[int, str] = {mt: ch for ch, mt in CHANCE_MT.items()}
 
 #: The order the sections are written in when the provenance gives none: the
-#: order of the 23 G4NDL 4.7.1 files that have every non-photon section.
+#: order of the 23 G4NDL 4.7.1 files that have every section.
 _DEFAULT_ORDER = ((INFO_NU_TOTAL, DT_YIELD), (INFO_DELAYED, DT_YIELD),
                   (INFO_NU_PROMPT, DT_YIELD), (INFO_ENERGY_RELEASE, DT_YIELD),
                   (INFO_NEUTRONS, DT_ANGULAR), (INFO_NEUTRONS, DT_ENERGY),
-                  (INFO_DELAYED, DT_ENERGY))
+                  (INFO_DELAYED, DT_ENERGY), (INFO_NEUTRONS, DT_PHOTON_MULTIPLICITY),
+                  (INFO_NEUTRONS, 13), (INFO_NEUTRONS, 14), (INFO_NEUTRONS, 15))
 
 #: The cross-section bookkeeping integers of ``Fission/CrossSection`` in both libraries.
 _MT18_BOOKKEEPING = (0, 0)
@@ -931,14 +932,20 @@ def _fissionPhotons(reaction, suite, photonSections, where, report) -> None:
 
 def _fissionPhotonBodies(reaction, suite, entries, targetMass, where, report):
     """MT18's photons from the model as ``{(1, dataType): body}``."""
-    from kika.g4ndl.inelastic_encode import _endfProvenance
+    import copy
+
+    from kika.g4ndl.inelastic_encode import _endfProvenance, orphanPhotons
     from kika.g4ndl.photons import photonBodiesFromModel
 
     bag = next((e["photons"] for e in entries
                 if e.get("photons") is not None and e.get("verbatim") is None), None)
     endf = _endfProvenance(reaction)
     fields = getattr(endf, "headerFields", None) or {}
-    if bag is None and not (not entries and {"mf12", "mf13"} & set(fields)):
+    orphan = None if entries else orphanPhotons(suite, reaction.ENDF_MT)
+    if orphan is not None:  # MT18 is the sum of MT19-21 and MT38
+        sigma, reaction = reaction.crossSection, copy.copy(orphan)
+        reaction.crossSection = sigma
+    elif bag is None and not (not entries and {"mf12", "mf13"} & set(fields)):
         return {}
     mass = targetMass if targetMass is not None else (bag or {}).get("targetMass")
     mat = getattr(endf, "mat", None) or 0

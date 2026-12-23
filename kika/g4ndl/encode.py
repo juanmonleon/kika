@@ -670,12 +670,16 @@ _NOT_INELASTIC = frozenset({2, 18, 19, 20, 21, 38, 102})
 
 
 def unplacedPhotons(suite) -> List:
-    """The orphan products whose photons no G4NDL channel takes: those of MT3, and of an MT with no MF3."""
+    """The orphan products whose photons no G4NDL file takes: those of MT3, and of an MT with no MF3."""
     from kika.g4ndl.inelastic_decode import isLumped
     from kika.g4ndl.inelastic_encode import lumpHasSigma
 
+    def placed(mt):
+        return (mt == 18 and suite.findReactionByENDF_MT(18) is not None
+                or isLumped(mt) and lumpHasSigma(suite, mt))
+
     return [o for o in suite.orphanProducts
-            if not (isLumped(o.ENDF_MT) and lumpHasSigma(suite, o.ENDF_MT))
+            if not placed(o.ENDF_MT)
             and any(p.pid == "photon" for p in (o.outputChannel.products if o.outputChannel else ()))]
 
 

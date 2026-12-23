@@ -281,6 +281,24 @@ def test_photons_stated_for_a_sum_go_to_g4ndl_and_the_rest_are_reported_lost(tmp
     assert [m.split(":")[0] for m in lost] == ["MT28", "MT32"]
 
 
+@pytest.mark.parametrize("name, stem", [("n-094_Pu_243.endf", "94_243_Plutonium"),
+                                        ("n-092_U_240.endf", "92_240_Uranium")])  # MT18 is a sum
+def test_the_photons_of_fission_go_to_g4ndl(tmp_path, name, stem):
+    from kika.g4ndl.fission import parse_fission_fs
+    from kika.g4ndl.tokens import TokenStream
+    path = _tape("endfb81", name)
+    entry, = kika.convert([path], tmp_path, format="g4ndl").files
+    record = parse_fission_fs(TokenStream((tmp_path / "Fission" / "FS" / stem).read_text()))
+    bodies = {s.dataType: s.body for s in record.sections if s.infoType == 1}
+    assert {12, 14, 15} <= set(bodies)
+    section = kika.read_endf(str(path)).mf[12].mt[18]
+    total = section.total or section.photons[0]
+    energies = np.array([1.0, 1e5, 1e6])
+    got = sum(np.interp(energies, line.yield_.x, line.yield_.y) for line in bodies[12].lines)
+    assert got == pytest.approx(np.interp(energies, total.x, total.y), rel=1e-6)
+    assert not any("MT18" in m for m in entry["stages"]["write"]["lost"])
+
+
 def test_an_undescribed_lr_is_lost_to_gnds_and_stated_by_g4ndl(tmp_path):
     path = _tape("endfb81", "n-005_B_010.endf")
     def groups(fmt):
