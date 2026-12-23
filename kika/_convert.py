@@ -133,6 +133,8 @@ def _readWithoutCovariances(source: Path, sourceFormat):
     files += [entry.path for entry in getattr(suite, "externalFiles", None) or ()
               if "covariance" in entry.label.lower()]
     _dropRedirectsWeActedOn(report, COVARIANCE_MF)
+    unread = tuple(f"MF{mf}/" for mf in COVARIANCE_MF)
+    report.losses[:] = [m for m in report.losses if not m.startswith(unread)]
     return suite, files
 
 

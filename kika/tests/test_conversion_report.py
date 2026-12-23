@@ -245,6 +245,12 @@ def test_a_format_without_covariances_notes_those_of_the_source(tmp_path, fmt, n
     assert not entry["stages"]["read"]["lost"] and entry["status"] == "note"
 
 
+def test_a_covariance_that_cannot_be_read_is_no_loss_for_a_format_without_them():
+    suite, covariances = _readWithoutCovariances(_tape("jeff40", "n_28-Ni-059g.jeff"), None)
+    assert "MF33" in covariances
+    assert not [m for m in suite.report.losses if m.startswith("MF33/")]
+
+
 def test_unread_covariances_leave_no_redirect_in_the_report():
     source = Path(kika.__file__).parent / "endf" / "tests" / "data" / "micro_nb93_b81_mf40.endf"
     suite, covariances = _readWithoutCovariances(source, None)
