@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 import kika
-from kika._convert import _readWithoutCovariances
+from kika._convert import _name, _readWithoutCovariances
 from kika._nuclear_data import nuclear_data
 from kika.conversion_report import GROUPS, ConversionRecord, ConversionRunReport, stage
 from kika.nuclear_data.model import ConversionReport
@@ -87,6 +87,74 @@ def test_a_refused_write_is_a_row_with_its_reason(tmp_path):
     assert entry["stages"]["read"] is not None and entry["stages"]["write"] is None
 
 
+def test_nothing_is_written_over_without_replace(tmp_path):
+    out = tmp_path / "out"
+    first, = kika.convert([H1], out, format="gnds").files
+    path = Path(first["target"]["path"])
+    path.write_text("mine")
+    entry, = kika.convert([H1], out, format="gnds").files
+    assert entry["status"] == "failed" and "already exists" in entry["error"] and path.read_text() == "mine"
+    with pytest.raises(FileExistsError):
+        kika.convert(H1, path)
+    assert kika.convert([H1], out, format="gnds", replace=True).files[0]["error"] is None
+    assert path.read_text() != "mine"
+
+
+def test_a_file_being_converted_is_never_written_over(tmp_path):
+    source = tmp_path / "h1.endf"
+    source.write_bytes(H1.read_bytes())
+    entry, = kika.convert([source], tmp_path, format="endf", replace=True).files
+    assert "one of the files being converted" in entry["error"] and source.read_bytes() == H1.read_bytes()
+
+
+@pytest.mark.parametrize("fmt", ["gnds", "g4ndl"])
+def test_two_sources_of_one_output_are_not_both_converted(tmp_path, fmt):
+    sources = []
+    for folder in ("a", "b"):
+        (tmp_path / folder).mkdir()
+        sources.append(tmp_path / folder / "h1.endf")
+        sources[-1].write_bytes(H1.read_bytes())
+    first, second = kika.convert(sources, tmp_path / "out", format=fmt, replace=True).files
+    assert first["error"] is None
+    assert "this run wrote" in second["error"] and str(sources[0]) in second["error"]
+
+
+def test_a_write_that_fails_leaves_the_isotope_as_it_was(tmp_path, monkeypatch):
+    import kika.g4ndl.capture
+    out = tmp_path / "lib"
+    kika.convert([H1], out, format="g4ndl")
+    before = {p: p.read_bytes() for p in out.rglob("*") if p.is_file()}
+
+    def fails(*args, **kwargs):
+        raise RuntimeError("disk full")
+    monkeypatch.setattr(kika.g4ndl.capture, "writeCapture", fails)
+    for folder, expected in ((out, before), (tmp_path / "empty", {})):
+        entry, = kika.convert([H1], folder, format="g4ndl", compressed=True, replace=True).files
+        assert "disk full" in entry["error"]
+        assert {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()} == expected
+
+
+def test_negative_cross_sections_go_to_g4ndl_as_zero(tmp_path):
+    report = kika.convert([_tape("endfb81", "n-026_Fe_054.endf")], tmp_path, format="g4ndl")
+    entry, = report.files
+    assert entry["error"] is None
+    assert any(m.startswith("MT2: 99 negative cross-section") for m in entry["stages"]["write"]["changed"])
+
+
+@pytest.mark.parametrize("name, stem", [("n-026_Fe_056.endf.gnds.xml", "n-026_Fe_056"),
+                                        ("n_17-Cl-035g.jeff", "n_17-Cl-035g"), (".endf", ".endf")])
+def test_the_output_is_named_without_the_source_format(name, stem):
+    assert _name(Path(name), "endf") == stem + ".endf"
+
+
+def test_a_thermal_law_says_how_it_goes_to_g4ndl(tmp_path):
+    path = (nuclear_data("tsl") or Path("missing")) / "endfb80" / "tsl-Be-metal.endf"
+    if not path.is_file():
+        pytest.skip(f"needs {path}")
+    entry, = kika.convert([path], tmp_path, format="g4ndl").files
+    assert "write_g4ndl_thermal" in entry["error"]
+
+
 def _above_zero_kelvin(tmp_path) -> Path:
     """The H-1 micro tape with TEMP = 293.6 K in its fourth MF1/451 control record."""
     lines = H1.read_bytes().decode("ascii").splitlines(True)
@@ -108,7 +176,8 @@ def test_an_evaluation_above_zero_kelvin_is_a_row_with_its_reason(tmp_path):
 
 
 def test_an_evaluation_is_reconstructed_at_zero_kelvin_before_g4ndl(tmp_path):
-    report = kika.convert([H1, H1], tmp_path / "g4", format="g4ndl")
+    report = kika.convert(H1, tmp_path / "g4", format="g4ndl")
+    report = ConversionRunReport(report.to_dict() | {"files": report.files * 2})
     entry = report.files[1]
     assert entry["error"] is None and (tmp_path / "g4" / "Elastic").is_dir()
     zeroKelvin = entry["reconstruction"]
