@@ -141,8 +141,9 @@ tables) the moments are linear in $f$. Outside its tables a distribution keeps t
 nearest one.
 
 The yield $y_i$ of a particle is the table of the evaluation. MF 13 gives photons as a production
-cross-section $\sigma_\text{prod}(E)$ with its own interpolation law, and there
-$y=\sigma_\text{prod}(E)/\sigma(E)$ at every energy, with the cross-section $\sigma$ of the evaluation.
+cross-section $\sigma_\text{prod}(E)$ with its own interpolation law. There
+$y=\sigma_\text{prod}(E)/\sigma(E,T)$ at every energy, with the cross-section $\sigma$ that the heat
+multiplies it by, so that the photons delivered are $\sigma_\text{prod}$ at every temperature.
 
 ### The recoil of a two-body reaction
 
@@ -665,6 +666,17 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
   read linearly between them, and yield times cross-section is then not that production. Above a
   threshold given with few energies the photon energy of the files can be several times too high.
   A note gives the reaction, the energies and the size.
+- **The production of MF 13 is not broadened.** The format gives it without a temperature. Up to
+  3000 K the difference with broadening each continuous stretch of it stays below
+  $5\cdot10^{-4}$ of MT 901 and $2\cdot10^{-4}$ of MT 301. Many evaluations move the photons of a
+  reaction from one file to another at some energy, and the production has a step there. Within
+  a Doppler width of such a step, broadening would move the photons of one side only.
+- **Photons of MF 13 where the cross-section is zero.** Where the reaction delivered has no
+  cross-section the photons are in no heat, and a note gives the energies and the size. Where MF 3
+  itself is zero, as under resolved resonances, the reading cannot turn the production into a
+  yield, and declares it. There the heat has no photons to count, and the excitation of the levels
+  is in MT 901 and not in MT 301, as in any reaction without them (O-16 of JEFF-4.0, MT 107 from
+  5.6 to 6 MeV).
 - **$E_d$ and $k_L$ are properties of an element.** In a compound the recoil also moves among other
   atoms, and MT 444 of one nuclide assumes a lattice of itself.
 
@@ -702,8 +714,11 @@ The checks of the physics, all in `kika/processing/tests/`:
   the energy they do not cover is counted once
   (`test_heating.py::test_what_the_photons_of_a_sum_do_not_cover_is_uncovered_once`,
   `::test_a_level_keeps_in_mt901_what_the_photons_of_mt3_do_not_carry`).
-- Photons given in MF 13 keep their production between the energies of the table
-  (`test_heating.py::test_the_photons_of_mf13_are_linear_in_their_production_not_in_its_quotient`).
+- Photons given in MF 13 have the production of the tape at every energy, whatever the
+  cross-section of the reaction
+  (`test_heating.py::test_the_photons_of_mf13_are_the_production_of_the_tape_at_every_temperature`),
+  and broadening it moves the heat by less than the bounds given in the limits
+  (`::test_the_production_of_mf13_hardly_needs_the_doppler_broadening`).
 - The Q value of a breakup is that of the masses
   (`test_breakup_q.py::test_the_q_is_that_of_what_is_emitted`), and a QM that already has it
   stands (`::test_qm_stands`).

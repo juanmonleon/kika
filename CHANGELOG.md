@@ -59,8 +59,9 @@
 - MT901 where the evaluation gives the photons of several reactions together (MT3, MT4, MT103 to MT107; 159 evaluations)
   and they do not carry all the energy: the rest is now in MT901, and the report says how much. It matters above 0.1 MeV:
   up to 36 % of MT901 at 14 MeV (Na-23 of ENDF/B-VIII.1).
-- Heating where the evaluation gives the photons as a production cross section (MF13, 44 evaluations): it is linear between
-  its energies, where the yield kika stored was. MT301 of N-15 is no longer negative near 10.9 MeV.
+- Heating where the evaluation gives the photons as a production cross section (MF13, 44 evaluations): the photons are
+  that production at every energy and temperature. MT301 of N-15 is no longer negative near 10.9 MeV, and MT901 moves by
+  up to 1.7 % (U-234 of JEFF-4.0).
 - Damage energy (MT444) of the ACE and HDF5 files: it comes from the same quadrature as the PENDF's, which is closer
   to the exact integral. It moves by up to 3e-3 just above the energy where the damage of the elastic begins.
 - `HeatingResult.partialsOf(local=True)`: the damage partials no longer include photon energy, and MT901 includes the

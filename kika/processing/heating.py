@@ -1372,19 +1372,34 @@ def _tabulatedYield(product, grid):
 
 
 def _yield(product, grid):
-    """The product's multiplicity on ``grid``; of a photon of MF13, its production over the reaction (:func:`_producedPhotons`)."""
+    """The product's multiplicity on the grid being heated; of a photon of MF13, its production over the reaction there."""
     plain = _tabulatedYield(product, grid)
-    produced, divisor = _PRODUCED.get().get(id(product), (None, None))
+    produced, section = _PRODUCED.get().get(id(product), (None, None))
     if produced is None:
         return plain
-    under = np.asarray(divisor.evaluate(grid), dtype=float)
-    return np.where(under > 0, np.asarray(produced.evaluate(grid), dtype=float) / np.where(under > 0, under, 1.0), plain)
+    return np.divide(produced, section, out=plain.copy(), where=section > 0)
 
 
-def _producedPhotons(suite, evaluation) -> dict:
-    """``{id(product): (production, divisor)}`` of the photons of MF13, whose multiplicity is their quotient at its nodes.
+def _sectionOn(suite, evaluation, reaction, grid, sigma) -> np.ndarray:
+    """The cross section on ``grid`` of a reaction, of a sum, or of what photons are stated on without either."""
+    mt = reaction.ENDF_MT
+    if any(reaction is orphan for orphan in getattr(suite, "orphanProducts", None) or ()):
+        source = next((r for r in getattr(evaluation, "orphanProducts", None) or () if r.ENDF_MT == mt), reaction)
+        return np.asarray(next(iter(source.crossSection.forms.values())).evaluate(grid), dtype=float)
+    if mt in sigma:
+        return np.asarray(sigma[mt], dtype=float)
+    if mt == 18 and (whole := _fissionCross(sigma, grid)) is not None:
+        return whole
+    present = {r.ENDF_MT for r in [*suite.reactions, *getattr(suite, "fissionComponents", ())]}
+    return sum((np.asarray(sigma[part], dtype=float) for part in sorted(present & set(SUM_MEMBERS.get(mt, ())))
+                if part in sigma), np.zeros(len(grid)))
 
-    ENDF makes the production linear between them, not the quotient, which can change by decades above a threshold.
+
+def _producedPhotons(suite, evaluation, grid, sigma) -> dict:
+    """``{id(product): (production, cross section)}`` on ``grid`` of the photons of MF13.
+
+    The production is that of the evaluation at every temperature, linear between its energies, which the
+    multiplicity made of it is not; the cross section is the one that multiplies the yield.
     """
     from kika.algebra.evaluate import sample_on_union
     from kika.algebra.laws import LINLIN, interval_laws
@@ -1416,10 +1431,12 @@ def _producedPhotons(suite, evaluation) -> dict:
         if divisor is None:
             continue
         sx, sy = table(divisor)
+        section = _sectionOn(suite, evaluation, host, grid, sigma)
         for product in host.outputChannel.products:
             if product.pid == "photon" and product.multiplicity is not None and product.multiplicity.form is not None:
                 x, y = table(product.multiplicity.form)
-                found[id(product)] = (XYs1d(xs=x, ys=y * sample_on_union(sx, sy, LINLIN, x)), XYs1d(xs=sx, ys=sy))
+                production = XYs1d(xs=x, ys=y * sample_on_union(sx, sy, LINLIN, x))
+                found[id(product)] = (np.asarray(production.evaluate(grid), dtype=float), section)
     return found
 
 
@@ -3955,7 +3972,7 @@ def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
     # their displacements are asked for, and keeps them for their own passes when they are.
     jointModels = tuple(displacementModels(Z, ed).values())
     jointTokens = (_JOINT.set(jointModels), _JOINT_STORE.set({} if displacements else None)) if jointModels else None
-    produced = _PRODUCED.set(_producedPhotons(suite, evaluation))
+    produced = _PRODUCED.set(_producedPhotons(suite, evaluation, grid, sigma))
     try:
         return _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarget,
                             report, kinematic, displacements, auxiliaryFissions, given,
@@ -4084,12 +4101,12 @@ def _breakupQOf(mt, lr, QM, Q, zaTarget, evaluation, photons, A) -> Optional[flo
         nodes = given(product)
         if product.pid in ("n",) + _LIGHT_PARTICLES and len(nodes):
             za = zaFromPid(product.pid)
-            yields[za] = yields.get(za, 0.0) + float(np.max(_yield(product, nodes)))
+            yields[za] = yields.get(za, 0.0) + float(np.max(_tabulatedYield(product, nodes)))
     energy = 0.0
     for product, form in photons:
         nodes = given(product)
         if len(nodes):
-            energy += float(np.max(_yield(product, nodes) * momentsOf(form, Boost(nodes, A), 0.0, Q).energy))
+            energy += float(np.max(_tabulatedYield(product, nodes) * momentsOf(form, Boost(nodes, A), 0.0, Q).energy))
     return breakupQ(mt, lr, QM, Q, zaTarget, yields, energy)
 
 
@@ -4127,6 +4144,25 @@ def _quotientError(photons, moments, grid) -> np.ndarray:
                 for (product, _), photon in zip(photons, moments) if id(product) in _PRODUCED.get()), np.zeros(len(grid)))
 
 
+def _darkProduction(photons, moments, section) -> np.ndarray:
+    """Photon energy (eV-barn) that MF13 states where the reaction has no cross section to give it."""
+    produced = _PRODUCED.get()
+    return sum((np.where(section > 0, 0.0, produced[id(product)][0]) * photon.energy
+                for (product, _), photon in zip(photons, moments) if id(product) in produced), np.zeros(len(section)))
+
+
+def _darkNotes(dark, local, grid) -> List[str]:
+    out = []
+    for mt, lost in sorted(dark.items()):
+        here = grid[lost > 1e-6 * np.maximum(local, 0.0)]
+        if len(here):
+            worst = int(np.argmax(lost))
+            out.append(f"MT{mt}: MF13 states photons between {here[0]:g} and {here[-1]:g} eV, where its cross section is zero; "
+                       f"they are in no heat (up to {lost[worst]:.2g} eV-barn at {grid[worst]:g} eV, where MT901 is "
+                       f"{local[worst]:.3g})")
+    return out
+
+
 def _quotientNotes(quotients, local, grid) -> List[str]:
     found = []
     for mt, extra in sorted(quotients.items()):
@@ -4137,8 +4173,8 @@ def _quotientNotes(quotients, local, grid) -> List[str]:
                                              f"(from {grid[here[0]]:g} to {grid[here[-1]]:g} eV)"))
     if not found:
         return []
-    return ["the evaluation gives the production of these photons (MF13), and the heat uses it; the ACE and HDF5 files carry "
-            "a yield linear between its energies, whose photon energy differs from it: "
+    return ["the evaluation gives the production of these photons (MF13), and the heat uses it as given, not broadened; the "
+            "ACE and HDF5 files carry a yield linear between its energies, whose photon energy differs from it: "
             + ", ".join(text for _, text in sorted(found, reverse=True))]
 
 
@@ -4186,6 +4222,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     broken: Dict[int, int] = {}
     breakupQs: Dict[int, tuple] = {}
     quotients: Dict[int, np.ndarray] = {}
+    dark: Dict[int, np.ndarray] = {}
     captured = None
     cosines, gasHeat = CosineCheck(grid, _KEPT.get()), 0.0
     breakups = reactionBreakups(evaluation) if evaluation is not None else {}
@@ -4234,7 +4271,8 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         neutronYield = sum((y for y, _, _ in neutronMoments), np.zeros(len(grid)))
         emitted = labEnergy(neutronMoments, boost)
         gammas = sum((y * photon.energy for y, _, photon in photonMoments), np.zeros(len(grid)))
-        quotients[mt] = s * _quotientError(photons, [photon for _, _, photon in photonMoments], grid)
+        moments = [photon for _, _, photon in photonMoments]
+        quotients[mt], dark[mt] = s * _quotientError(photons, moments, grid), _darkProduction(photons, moments, s)
         QM = 0.0 if mt == 2 else float(qm.get(mt, Q))
         breakup = _breakupQOf(mt, breakups.get(mt, 0), QM, Q, zaTarget, evaluation, photons, A)
         if breakup is not None:
@@ -4394,19 +4432,11 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         photons = [(p, f) for p, f in photons if f is not None]
         if not photons:
             continue
-        if any(reaction is orphan for orphan in orphans):
-            own = next(iter(reaction.crossSection.forms.values()))
-            s = np.interp(grid, own.xs, own.ys, left=0.0, right=0.0)
-        elif mt in sigma:
-            s = np.asarray(sigma[mt], dtype=float)
-        else:
-            parts = {r.ENDF_MT for r in [*suite.reactions, *fissions]} & set(SUM_MEMBERS.get(mt, ()))
-            s = sum((np.asarray(sigma[part], dtype=float) for part in sorted(parts) if part in sigma),
-                    np.zeros(len(grid)))
+        s = _sectionOn(suite, evaluation, reaction, grid, sigma)
         crossOf[mt] = s
         moments = [momentsOf(form, boost, 0.0, 0.0) for _, form in photons]
         gammas = sum(_yield(product, grid) * photon.energy for (product, _), photon in zip(photons, moments))
-        quotients[mt] = s * _quotientError(photons, moments, grid)
+        quotients[mt], dark[mt] = s * _quotientError(photons, moments, grid), _darkProduction(photons, moments, s)
         local += np.where(s > 0, s * gammas, 0.0)
         photonEnergy[mt] = lumps[mt] = gammas
         defect[mt] = -gammas
@@ -4457,7 +4487,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         perReaction[mt] = (carried, everything, damages[mt])
     local += sum(uncovered.values(), np.zeros(len(grid)))
     whole = local + (0.0 if fissionLocal is None else fissionLocal)
-    notes += _uncoveredNotes(uncovered, whole, grid) + _quotientNotes(quotients, whole, grid)
+    notes += _uncoveredNotes(uncovered, whole, grid) + _quotientNotes(quotients, whole, grid) + _darkNotes(dark, whole, grid)
     notes += _ledgerNotes(ways, reasons, photonless, {mt: np.asarray(sigma[mt]) for mt in ways}, grid)
     if captured is not None:
         notes += _captureNote(missing, captured[1], np.asarray(sigma[102]),

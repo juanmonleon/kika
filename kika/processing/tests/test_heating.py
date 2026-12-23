@@ -639,7 +639,7 @@ def test_zero_lower_unit_base_support_has_closed_incident_dependence():
 
 
 @pytest.mark.parametrize("host", ("reaction", "sum", "sum without a section", "neither"))
-def test_the_photons_of_mf13_are_linear_in_their_production_not_in_its_quotient(host):
+def test_the_photons_of_mf13_are_the_production_of_the_tape_at_every_temperature(host):
     from types import SimpleNamespace as NS
     x = np.array([1e6, 2e6, 3e6])
     sigma, production = np.array([0., 1e-8, 1e-2]), np.array([0., 2e-4, 3e-2])
@@ -656,20 +656,84 @@ def test_the_photons_of_mf13_are_linear_in_their_production_not_in_its_quotient(
               "sum without a section": {"eval": m.XYs1d(xs=x, ys=production)}, "neither": {"eval": own}}[host]
     given = NS(reactions=[], orphanProducts=[], findReactionByENDF_MT=lambda mt: whole)
     (given.reactions if host == "reaction" else given.orphanProducts).append(reaction(stated, mf13=True))
-    out = NS(reactions=[], sums=[], orphanProducts=[])
-    {"reaction": out.reactions, "neither": out.orphanProducts}.get(host, out.sums).append(reaction({"heated_294K": own}))
-    hung = (out.reactions + out.sums + out.orphanProducts)[0].outputChannel.products[0]
-    E = np.linspace(1.01e6, 3e6, 50)
-    token = H._PRODUCED.set(H._producedPhotons(out, given))
+    out = NS(reactions=[NS(ENDF_MT=mt) for mt in (51, 103)], sums=[], orphanProducts=[])
+    hung = reaction({"heated_294K": own})
+    {"reaction": out.reactions, "neither": out.orphanProducts}.get(host, out.sums).append(hung)
+    product = hung.outputChannel.products[0]
+    E = np.linspace(0.9e6, 3e6, 64)
+    # What the processing delivers is not what the reading divided by: here, a resonance the evaluation leaves to MF2.
+    hot = 1e-3 + 1.0 / (1.0 + ((E - 1.7e6) / 5e4) ** 2)
+    hot[-1] = 0.0
+    now = {"reaction": {3: hot}, "sum": {3: hot}, "sum without a section": {51: 0.25 * hot, 103: 0.75 * hot}, "neither": {}}[host]
+    token = H._PRODUCED.set(H._producedPhotons(out, given, E, now))
     try:
-        got = H._yield(hung, E) * np.interp(E, x, own.ys)
-        extra = own.evaluate(E) * H._quotientError([(hung, None)], [NS(energy=1e6)], E)
+        section = H._sectionOn(out, given, hung, E, now)
+        got, plain = H._yield(product, E) * section, H._tabulatedYield(product, E) * section
+        extra = section * H._quotientError([(product, None)], [NS(energy=1e6)], E)
+        dark = H._darkProduction([(product, None)], [NS(energy=1e6)], section)
     finally:
         H._PRODUCED.reset(token)
-    np.testing.assert_allclose(got, np.interp(E, x, production), rtol=1e-12)
-    np.testing.assert_allclose(extra, 1e6 * (own.evaluate(E) * hung.multiplicity.form.evaluate(E) - got), atol=1e-6)
+    tape = np.interp(E, x, production, left=0.0)
+    lit = np.ones(len(E), dtype=bool)
+    lit[-1] = host == "neither"
+    np.testing.assert_allclose(got[lit], tape[lit], rtol=1e-12)
+    np.testing.assert_allclose(dark, np.where(lit, 0.0, 1e6 * tape), rtol=1e-12)
+    np.testing.assert_allclose(extra[lit], 1e6 * (plain - got)[lit], atol=1e-6)
     said = H._quotientNotes({105: extra}, np.full(len(E), 1e5), E)
     assert (len(said) == 1 and "MT105 by up to" in said[0]) == (host != "neither")
+    said = H._darkNotes({105: dark}, np.full(len(E), 1e5), E)
+    assert (len(said) == 1 and "MT105" in said[0]) == (host != "neither")
+
+
+@pytest.mark.tape
+@pytest.mark.slow
+@pytest.mark.parametrize("name, bound", (("endfb81/n-005_B_011.endf", 5e-4), ("jendl5/n_009-F-019.dat", 2e-4)))
+def test_the_production_of_mf13_hardly_needs_the_doppler_broadening(name, bound, monkeypatch):
+    """The worst of the 44 evaluations with MF13, away from the steps of the production: MT901 of B-11, MT301 of F-19."""
+    from pathlib import Path
+
+    from kika._nuclear_data import nuclear_data
+    from kika.endf.process import ProcessingPlan, process_endf
+    from kika.processing import heating_grid
+    from kika.processing.doppler import DopplerContext, DopplerOptions, SupportPolicy
+    from kika.processing.doppler.core import evaluate_broadened, prepare_curve
+
+    path = (nuclear_data("endf") or Path("missing")) / name
+    if not path.exists():
+        pytest.skip(f"{path} not available")
+    given, compute, seen = H._producedPhotons, heating_grid.heatingOnGrid, []
+
+    def gas(production, grid, awr, T):
+        cuts = np.flatnonzero(np.diff(np.log(np.maximum(production, 1e-300))) > 5.0) + 1  # each stretch between steps
+        out = np.array(production)
+        for part in np.split(np.arange(len(grid)), cuts):
+            if len(part) > 1 and np.any(production[part] > 0):
+                curve = prepare_curve(((grid[part], production[part]),), context=DopplerContext(awr), source_temperature=0.0,
+                                      support=SupportPolicy("two_point", "constant"), negative_policy="preserve_signed")
+                out[part] = evaluate_broadened(curve, grid[part], temperature=T,
+                                               options=DopplerOptions(rtol=1e-5, atol=1e-14)).values
+        return out
+
+    def both(suite, grid, sigma, **options):
+        as_given = compute(suite, grid, sigma, **{**options, "kept": None})
+        T = options["temperature"]
+        if T:
+            points = as_given[0]
+            cross = {mt: np.interp(points, grid, v) for mt, v in sigma.items()}
+            pick = {k: v for k, v in options.items() if k not in ("kept", "tolerance")}
+            with monkeypatch.context() as patch:
+                patch.setattr(H, "_producedPhotons", lambda *a: {
+                    key: (gas(made, points, options["awr"], T), section) for key, (made, section) in given(*a).items()})
+                hot = H.heatingOf(suite, points, cross, **{**pick, "workers": 1})
+            cold = as_given[2]
+            here = points < 1.9e7
+            seen.append(max(float(np.max(np.abs(getattr(cold, q) - getattr(hot, q))[here] / np.abs(getattr(hot, q))[here]))
+                            for q in ("kerma", "kermaLocal")))
+        return as_given
+
+    monkeypatch.setattr(heating_grid, "heatingOnGrid", both)
+    process_endf(str(path), ProcessingPlan(temperatures=(293.6, 3000.0), heating=True, workers=1, urr=False))
+    assert len(seen) == 2 and 0 < max(seen) < bound, seen
 
 
 def test_what_the_photons_of_a_sum_do_not_cover_is_uncovered_once():

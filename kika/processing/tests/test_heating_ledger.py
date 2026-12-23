@@ -209,7 +209,7 @@ def test_a_level_that_breaks_up_leaves_its_energy_in_the_fragments(photons):
     gamma = m.Uncorrelated(energy=m.DiscretePhotonEnergy(primaryFlag=0, energy=line, atomicWeightRatio=A),
                            productFrame=m.Frame.lab)
     E = np.array([1.2e7, 1.8e7])
-    orphan = NS(ENDF_MT=28, crossSection=NS(forms={"293K": NS(xs=E, ys=np.array([.5, .5]))}),
+    orphan = NS(ENDF_MT=28, crossSection=NS(forms={"293K": m.XYs1d(xs=E, ys=[.5, .5])}),
                 outputChannel=NS(products=[NS(pid="photon", distribution=NS(forms={"MonteCarlo": gamma}),
                                               multiplicity=number)]))
     result = H.heatingOf(NS(reactions=[level], orphanProducts=[orphan] if photons else []), E, {60: np.ones(2)},
