@@ -937,7 +937,9 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
             first = _flatten(reconForms[label])[0]
             nonzero = np.flatnonzero(np.asarray(_flatten(reconForms[label])[1]) != 0)
             start = first[max(int(nonzero[0]) - 1, 0)] if nonzero.size else first[0]
-            values[leaf.mt] = (y, _threshold(y, start, grid))
+            index = _threshold(y, start, grid)
+            y[:index] = 0.0
+            values[leaf.mt] = (y, index)
         grid, values, products = _withGasNodes(grid, values, yields, heatedTolerances(thinning)[0])
         grids[T] = grid
         if thinning:
@@ -950,6 +952,8 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
             _thinningCheck({leaf.mt: below[leaf.reaction.label] for leaf in leaves},
                            {mt: (grid[i:], y[i:]) for mt, (y, i) in values.items()}, hi, thinning,
                            temperature, clip=True)
+        grid, values = _withStartFaces(grid, values)
+        grids[T] = grid
         if stated:
             grid, values = _withNodes(grid, [x for x, _ in stated.values()], values)
             grids[T] = grid
@@ -2085,6 +2089,28 @@ def _withNodes(grid, nodes, values):
         values = {mt: (algebra.evaluate(grid, y, algebra.LINLIN, finer), int(np.searchsorted(finer, grid[start])))
                   for mt, (y, start) in values.items()}
     return finer, values
+
+
+def _withStartFaces(grid, values):
+    """The grid with a node just below each energy where the reactions that start are over ``PHOTON_TOTAL_TOLERANCE`` of the total.
+
+    Without it the total, linear from the node before, holds part of a reaction that is not there yet.
+    """
+    total = np.sum([y for y, _ in values.values()], axis=0)
+    opening = np.zeros_like(total)
+    for y, start in values.values():
+        opening[start] += y[start]
+    opening[0] = 0.0
+    starts = np.flatnonzero(opening > PHOTON_TOTAL_TOLERANCE * total + HEATED_FLOOR)
+    below = grid[starts] * (1.0 - 1.0e-12)
+    below = below[np.nextafter(below, 0.0) > grid[starts - 1]]
+    if not below.size:
+        return grid, values
+    first = {mt: grid[start] for mt, (_, start) in values.items()}
+    grid, values = _withNodes(grid, [below], values)
+    for mt, (y, _) in values.items():
+        y[grid < first[mt]] = 0.0
+    return grid, values
 
 
 def _withGasNodes(grid, values, yields, rtol):

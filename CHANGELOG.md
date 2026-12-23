@@ -31,6 +31,9 @@
 - The neutrons that (n,p) and (n,alpha) levels emit (Ne-20, C-14 and four more nuclides of JENDL-5) now reach
   the transport codes: OpenMC lost them, up to 0.1 neutrons per collision in Ne-20. In the HDF5 table those events
   are in MT22 and MT28, and in the ACE table they are no longer part of the absorption.
+- ACE and HDF5 tables: a reaction that starts with a step (MT5 at 20 or 30 MeV) is no longer counted in the total
+  below its first energy, and sums no longer hold what their parts leave out below their thresholds. The grids
+  are smaller, by 14 % in Cl-37 of JEFF-4.0 and 46 % in C-11 of JENDL-5.
 - Inelastic levels that give energy to the neutron (isomeric targets such as Am-242m1) are now
   written so. The ACE and HDF5 tables took that energy away from it instead.
 - The energy of light charged particles from discrete levels now uses the particle mass the
