@@ -24,6 +24,7 @@ are in Part II.
 - {doc}`probability-tables`: unresolved-resonance probability tables.
 - {doc}`heating`: heating (KERMA) and damage cross-sections.
 - {doc}`gas-production`: gas production (MT 203-207).
+- {doc}`photon-production`: the photons of the neutron reactions.
 - {doc}`tabulation`: evaluated distributions as the tables Monte Carlo codes sample.
 - {doc}`thermal-scattering-tables`: thermal inelastic scattering as cross-sections and
   outgoing tables.
@@ -45,6 +46,7 @@ unresolved-resonances
 probability-tables
 heating
 gas-production
+photon-production
 tabulation
 thermal-scattering-tables
 dosimetry-tables
