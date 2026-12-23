@@ -106,7 +106,8 @@ The S(α,β) path reproduces THERMR (`calcem`, `sigl`, `sig`, `terpq`) and ACER
 (`acesix` with `iwt=2`) step by step at each incident energy, with their roundings of the density and the cosines, and
 adds incident energies where THERMR's fixed grid is too coarse; the reasons are under
 *Conventions and choices*. The outgoing grid is also tested in $P_2$ and $P_3$. The outgoing energies are not rounded, and
-the merge keeps both sides of a step of the density. There are two departures in the integral over $\mu$: a panel that holds
+the merge keeps both sides of a step of the density; no panel is left whole because its area is small, and the edges of the rule for
+liquids are nodes. There are two departures in the integral over $\mu$: a panel that holds
 more than three nodes of the $\alpha$ table is always halved, and where THERMR's `sigl` stops with
 "no legal solution" for a cosine bin, kika takes the end of the panel and goes on. The free-gas path
 refines THERMR's incident grid by the same rule, keeps its outgoing panels and replaces the angular integration and
@@ -225,8 +226,8 @@ $S(\alpha,\beta)$, $E_\text{max}$ is the last one. At each $E$:
    when $\sigma(E\to E')$ is within `tol` of the chord relatively, each cosine and the row's means of $P_2$ and $P_3$ within
    `tol` absolutely, and the sum of the cosines within
    $2\,\texttt{tol}\,|\sum_k\bar\mu_k| + 10^{-5}$. The panel between the two nodes at $E' = E$ is not subdivided.
-   At a step of the density the stack always ends first: over ENDF/B-VIII.1 and JEFF-4.0 the panels left there hold
-   at most $4\times10^{-7}$ of $\sigma_\text{in}$ (measured 2026-12-23).
+   At a step of the density the stack can end first: at twelve incident energies of each table of ENDF/B-VIII.1 and JEFF-4.0,
+   the panels it leaves hold at most $4\times10^{-7}$ of $\sigma_\text{in}$ (measured 2026-12-23).
 4. $\sigma_\text{in}(E)$ is the trapezoid sum of $\sigma(E\to E')$ over the accepted
    points, rounded to 9 figures. Stored values carry THERMR's rounding (9 figures, 8
    below $10^{-9}$) and cosines are clipped to $[-1, 1]$. The last point, at
@@ -354,15 +355,14 @@ tables do not depend on their number.
 
 ## Conventions and choices
 
-- **The outgoing grid is THERMR's and the merge ACER's, with both sides of a step kept.** The kernel they integrate is the right
-  one, and with their bisection, `sigfig` and $10^{-6}$ merge the tables stay within the promise
-  (see *Validation*). The 20-point stacks, which limit the resolution of long panels, come with them. The points themselves are not
+- **The outgoing nodes and the bisection are THERMR's and the merge ACER's, with both sides of a step kept.** The kernel they integrate is the right
+  one, and with the bisection, the rounding of the values and the $10^{-6}$ merge the tables stay within the promise
+  (see *Validation*). *Panels of outgoing energy*, below, says where the panels differ. The 20-point stacks, which limit the resolution of long panels, come with them. The points themselves are not
   those of the official files, because 64 cosines are tested where NJOY's users ask for 16. Where the
   tabulated $S$ gives way to the short-collision-time law the density has a step, two points with almost no area between them. ACER's merge drops the
   second, and NJOY's tape rounding can make the two energies equal; the straight line left spreads the step over the next
   interval. That costs $10^{-3}$ of the first three Legendre moments in para-hydrogen at 14 K. Keeping both sides needs the two
-  energies as computed, so the outgoing energies are not rounded. The two changes add at most 0.3 % of the points in 22 of 23 tables and
-  1.6 % in light water at 293.6 K, where the rounding made many energies equal (measured 2026-12-22).
+  energies as computed, so the outgoing energies are not rounded.
 - **$S$ is read by quadratics in $\ln S$, whatever law the tape states.** All 1046 tapes of
   ENDF/B-VIII.0, VIII.1 and JEFF-4.0 state $\ln S$ linear in $\alpha$ and in $\beta$
   (INT = 4), and FUDGE reads them so. $S$ is a smooth function put on a grid, and the straight
@@ -407,8 +407,8 @@ tables do not depend on their number.
   add energies where the cross-section needs them, without testing the spectrum. {numref}`fig-thermal-incident-grid` shows what the fixed list costs in light water. Read half way between THERMR's 118 energies, the free gas of hydrogen at 293.6 K misses the promise in 32 of 117
   intervals for the cross-section, 70 for the cumulative and 77 for the moments, and the elastic cross-section of
   U-238 reads as 4.5 b beside the 6.67 eV resonance where it is 0.58 b (ENDF/B-VIII.1, measured 2026-12-22).
-  kika keeps every THERMR node, so that the tables still compare with NJOY's node by node. The cost is 1.8 to
-  8.2 times as many incident energies as THERMR, the most in para-hydrogen.
+  kika keeps every THERMR node, so that the tables still compare with NJOY's node by node. The cost, over the scattering laws of
+  ENDF/B-VIII.1 and JEFF-4.0, is 1.6 to 8.7 times as many incident energies as THERMR, 2.0 in the median table and the most in para-hydrogen (measured 2026-12-23).
 
   ```{figure} /_static/methods/thermal_incident_grid.*
   :name: fig-thermal-incident-grid
@@ -434,16 +434,18 @@ tables do not depend on their number.
   ENDF-6 states it ($M_n\sigma_{fn}$). THERMR divides by $M_n$. On the benzene
   and SiO₂ of ENDF/B-VIII.1 the two cross-sections differ by at most $5\times10^{-7}$, because
   the short-collision-time law hardly enters below $E_\text{max}$. A free-gas secondary is not in the table, as in THERMR.
-- **Panels of outgoing energy.** THERMR rounds $E'$ to 8 figures and drops a panel when the trapezoid between its
+- **Panels of outgoing energy.** THERMR rounds $E'$ to 8 figures and leaves a panel whole when the trapezoid between its
   end points holds less than $5\times10^{-7}$ b. The first is too coarse for the diffusion peak of a liquid at
-  $E' = E$: for hydrogen in paraffinic oil (ENDF/B-VIII.1, 293.6 K) it adds 1.5 % to the cross-section at 4.85 eV,
+  $E' = E$: for hydrogen in paraffinic oil (ENDF/B-VIII.1, 293.6 K) it adds 1.4 % to the cross-section at 4.9 eV,
   where kika is within 0.01 % of a direct integration of the kernel. The second misses the mass inside a panel whose
-  density steps at one end, as it does where the short-collision-time law gives way to the table, and at 20 K it is 1.7 % of the cross-section of diamond.
-  kika bisects every panel down to `tol` (NJOY 2016.78, `tol` $= 10^{-3}$, measured 2026-12-23).
+  density steps at one end, as it does where the short-collision-time law gives way to the table. In diamond at 20 K (JEFF-4.0) the cross-section is $3\times10^{-5}$ b at
+  4.5 meV, so that one such panel can be 1.7 % of it, and THERMR's cumulative is off by up to $8\times10^{-3}$ below 10 meV.
+  kika keeps $E'$ unrounded and has no area threshold (NJOY 2016.78, `tol` $= 10^{-3}$, measured 2026-12-23).
 - **No temperature interpolation.** $S(\alpha,\beta)$ is used only at the temperatures it
   is tabulated at, as THERMR requires: interpolating a scattering law in temperature is a
   physics choice that the evaluation does not make, and OpenMC already interpolates
-  between the temperatures of a library.
+  between the temperatures of a library. kika takes the nearest one. THERMR takes the first within $T/500$, and with it its $kT$, so
+  that from 500 K, on a tape with temperatures 1 K apart, it gives the table of the lower one (NJOY 2016.78, read in `calcem`).
 - **The free gas does not reproduce THERMR.** THERMR integrates the free-gas kernel over
   $\mu$ with the same piecewise-linear panels and the $\alpha \ge 10^{-6}$ floor as for a
   tabulated law, which clips the integrable singularity at $E' = E$, $\mu = 1$; its
@@ -521,6 +523,14 @@ The kernel's pieces are tested in `kika/processing/tests/test_thermal.py`:
   than $10^{-6}$ of the area are merged into the next point, and the cdf ends at 1.
 - `test_both_sides_of_a_step_of_the_density_are_kept`: two points $10^{-9}$ eV apart with densities 1 and 0.1 both stay, with
   the area and the cosines of their own side.
+- `test_a_diffusion_peak_narrower_than_eight_digits_keeps_its_area`: a peak at most $5\times10^{-6}$ of the incident energy wide keeps the bound
+  cross-section, to $2\times10^{-3}$.
+- `test_a_step_of_the_density_inside_the_first_panel_is_not_lost`: the density just below $\tilde\beta = 0.2$ in a law with the rule for
+  liquids, against an integration over $\mu$, to $2\times10^{-3}$.
+- `test_the_spectrum_does_not_depend_on_the_size_of_the_cross_section`: a law of 1 b and the same law of $10^{-5}$ b give the same
+  cumulative, to $10^{-4}$.
+- `test_an_alpha_grid_that_starts_out_of_reach_is_reported`: the energy and the share of the flux of the warning on the $\alpha$ grid
+  (*Diagnostics*).
 - `test_the_energies_where_a_resonance_spoils_the_free_gas_are_named`: {eq}`eq-thermal-scattering-tables-resonance` is zero for a
   constant cross-section and marks one range around a narrow level.
 - `test_sig_free_gas_is_the_closed_form_kernel`: the free-gas kernel equals
@@ -569,17 +579,28 @@ The kernel's pieces are tested in `kika/processing/tests/test_thermal.py`:
 
 These comparisons are not tests of this repository: NJOY is neither a dependency of kika nor the truth.
 
-THERMR of NJOY 2016.78 (`tol` $= 10^{-3}$) and kika were run on 22 tables of 13 evaluations of ENDF/B-VIII.1 and
-JEFF-4.0, from 14 K to 1200 K: liquids, crystals, metals, hydrides, para-hydrogen (`lasym=1`, $S$ stated at the
-temperature of the table) and SiO₂ (a short-collision-time secondary). THERMR was given its own 118 energies below
-$E_\text{max}$ and $E_\text{max}$ as the energies of the cross-section, so nothing is interpolated in it. At those energies, all of
-which kika has, 19 tables agree within $1.5\times10^{-4}$ in the cross-section and $1.6\times10^{-3}$ in the cumulative
-of the spectrum (measured 2026-12-22). The other three differ where the methods do (*Conventions and choices*):
+THERMR of NJOY 2016.78 and kika, both with `tol` $= 10^{-3}$, were run on the 1012 scattering laws of ENDF/B-VIII.1 and
+JEFF-4.0, each at its first and last temperature: 2003 tables. THERMR was given its own 118 energies below
+$E_\text{max}$ and $E_\text{max}$ as the energies of the cross-section, so nothing is interpolated in it. The two are compared at THERMR's
+energies below $E_\text{max}$, all of which kika has (measured 2026-12-23). In 1395 tables they agree: the cross-section within $1.9\times10^{-4}$ and the
+cumulative of the spectrum within $1.5\times10^{-4}$ in 99 % of them, and within $1.6\times10^{-3}$ in the worst, Ca in CaH₂ at 296 K (JEFF-4.0), whose
+cross-section is an extrapolation (*Diagnostics*). The other 608 differ where the methods do (*Conventions and choices*):
 
-- H in polystyrene and potassium (`K_1160` of JEFF-4.0), both at 20 K, between 0.6 and 4.9 eV: the zeros of $S$. The
-  cross-section differs by up to 12 % and 0.2 %, and the cumulative by up to 0.10 and 0.28.
+- 520 tables above 500 K, from evaluations of JEFF-4.0 with two temperatures 1 K apart. THERMR gives the table of the lower one.
+  The cross-section differs by up to $3.2\times10^{-3}$, and the ratio of the two codes is that of the kernel at the two
+  temperatures within $3\times10^{-4}$.
+- 83 tables at 20 K: the zeros of $S$. In 52 of them the false tail of THERMR's spectrum, with up to 43 % more area than its
+  cross-section, is the whole difference: without it the cross-sections agree within $8\times10^{-5}$ and the cumulatives within
+  $3\times10^{-4}$. In the other 31, half of them hydrogen, its cross-section moves too, down to half of kika's in toluene. The kernel with
+  THERMR's rule for the zeros gives THERMR's cross-section within $2\times10^{-3}$. One of the 31, diamond (JEFF-4.0), also differs below 10 meV, by up
+  to $8\times10^{-3}$ in the cumulative: the area threshold of the panels.
+- H in paraffinic oil, at 293.6 K and 400 K in both libraries: the rounded outgoing energies. THERMR's cross-section is up to
+  $1.4\times10^{-2}$ high.
 - Beryllium metal with coherent one-phonon scattering at 77 K, between 4 and 22 meV: the peaks of
-  $S(\alpha)$ that the integral over $\mu$ steps over. The cross-section differs by up to $3.3\times10^{-3}$.
+  $S(\alpha)$ that the integral over $\mu$ steps over. THERMR's cross-section is up to $3\times10^{-3}$ low.
+
+At the energies where the last 88 tables differ most, kika was also compared with a direct integration of the kernel, with the same rule for the
+zeros: the cross-section is within $3.0\times10^{-4}$ and the cumulative within $1.1\times10^{-4}$.
 
 The free gas of H-1, O-16 and U-238 at 293.6 K and 1200 K agrees with THERMR's within $1.1\times10^{-3}$ in the cumulative,
 except U-238 below $1.3\times10^{-4}$ eV, where THERMR is off (*Conventions and choices*; measured 2026-12-22).
@@ -596,8 +617,8 @@ from. These say what produced the tables and signal no problem.
 
 When more than 1 % of a Maxwellian flux at the temperature lies below $\alpha_1 A kT/4$, a warning gives that energy and that
 share ($kT_0$ with `lat=1`). A neutron of less energy that keeps it scatters with $\alpha < \alpha_1$ at every angle, so that its
-cross-section comes from the extrapolation of the table. At 293.6 K that is the case of Ca in CaH₂ (96 %) and of Zr in two
-hydrides of JEFF-4.0 (20 %).
+cross-section comes from the extrapolation of the table. In JEFF-4.0 that is the case of Ca in CaH₂ at 296 K (96 %) and of Zr in
+ZrH₁.₅ and ZrH₂ at 293.6 K (21 % and 20 %; measured 2026-12-23).
 
 For the free gas, another warning lists each range of energy where {eq}`eq-thermal-scattering-tables-resonance` passes $10^{-2}$,
 with its largest value: there the spectra can be off by that much. Without the elastic at 0 K the warning says that the ranges
