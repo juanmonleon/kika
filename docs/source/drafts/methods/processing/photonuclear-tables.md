@@ -244,7 +244,7 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   laboratory energies with that. The difference in Be-9's charged particles' heating is up
   to 3 %.
 - **Sums are not reactions.** ACER adds MT 201-207 into the total: Zr-90's total comes out
-  10.9 times MT 5 at the giant resonance, and its PHN and THN are per that total. kika
+  2.0 times MT 5 at the giant resonance and 10.9 times at 200 MeV, and its PHN and THN are per that total. kika
   leaves them out, and the other sums (H-2 states MT 3 beside its only partial, MT 50).
 - **De-excitation photons are written.** ACER does not read MF 12 to MF 15. Eight
   evaluations of ENDF/B-VIII.1 state photons there (719 sections, seven of them on the
@@ -301,10 +301,11 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   to that resolution, and the check of the finished table leaves out the last two and a half steps.
   A cone narrower than $2^{-20}$ in $1 - \mu$ (the first $10^{-9}$ of the energy above a threshold) has too few
   of these steps for the tolerance inside it.
-- The joint probabilities are compared on a mesh of 129 cosines, and 129 more inside a cone, by 130 or more energies.
-  An edge of the evaluated spectrum moves across it from one incident energy to the next, and
-  between two points of the mesh the error can be a little over its limit (17 % in the worst of
-  940 intervals of Be-9 and Co-59 looked at with four times as many points).
+- Within one incident energy, what a zone loses is bounded between the cosines looked at too. Between two
+  incident energies the joint probabilities are compared on a mesh of 129 cosines, and 129 more inside a
+  cone, by 130 or more energies. An edge of the evaluated spectrum moves across it from one incident energy
+  to the next, and between two points of the mesh the error can be a little over its limit (17 % in the worst
+  of 940 intervals of Be-9 and Co-59 looked at with four times as many points).
 - {py:class}`~kika.processing.tabulation.check.TableCheckError` when a finished table, read again, is
   farther from the evaluation than its tolerance.
 - {py:func}`~kika.endf.photonuclear_ace` raises {py:class}`~kika.endf.ProcessingOutputError`:
@@ -367,21 +368,26 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
 - Against NJOY2016.78 ACER `iopt = 5`, after RECONR at 0.001 as its tests run it, on
   sixteen ENDF/B-VIII.1 evaluations (H-2, He-3, Be-9, C-12, O-16, Ca-40, Fe-56, Co-59,
   Zr-90, Nb-93, Pb-208, Bi-209, Th-232, U-235, U-238, Pu-239), on the energies both grids
-  have (measured 2026-10-20):
+  have (measured 2026-12-24):
   - the same reactions (but Zr-90's MT 201-207) and particle kinds, and the same reactions
     for each particle;
-  - cross sections within 4·10⁻⁷ (NJOY's seven digits), except U-235 and U-238, which
-    state a law other than lin-lin, within 7·10⁻⁴ (NJOY linearises to 10⁻³, kika to 10⁻⁴);
-  - production cross sections within 8·10⁻⁷, except where kika writes what NJOY drops:
-    Co-59's de-excitation photons, and the delayed neutrons of U-235, U-238 and Pu-239
-    (0.1 to 1.2 %);
-  - particle heating numbers equal where the laws are equal and away from thresholds
-    (Pb-208 within 2·10⁻⁵, Ca-40 within 6·10⁻⁵); the other differences are the choices
-    above, two-body kinematics, the centre of mass's velocity and the interpolation of
-    spectra (Be-9's charged particles, up to 3 %);
-  - THN less the neutrons' and photons' PHN equal to NJOY's THN for Pb-208 and Ca-40 (2·10⁻⁶
-    and 3·10⁻⁵), where every reaction states its products' energies; elsewhere the differences
-    of the heating bullets above.
+  - cross sections within $5\times10^{-7}$ (NJOY's seven digits), except U-235 and U-238, which
+    state a law other than lin-lin, within $7\times10^{-4}$ (NJOY linearises to $10^{-3}$, kika to
+    $10^{-4}$);
+  - production cross sections within $2\times10^{-5}$, except where kika writes what NJOY drops:
+    Co-59's de-excitation photons, and the delayed neutrons of Th-232, U-235, U-238 and Pu-239
+    (0.1 to 2.3 % at most);
+  - the heat of each particle (its heating number times the total) within $3\times10^{-5}$ in Pb-208, and in
+    Ca-40 within $3\times10^{-4}$ but for the deuteron ($1.1\times10^{-3}$). In the others the medians are
+    at most $1.2\times10^{-2}$, except He-3's deuteron, which takes its channel's $Q$ (31 %), and the choices above
+    explain the rest: two-body kinematics, the velocity
+    of the centre of mass and the energies between two that the evaluation states. There NJOY takes the
+    mean energy as linear, and kika the mean of the spectrum that a code samples there, read by unit base.
+    Just above a threshold they are 20 % apart (the neutrons of Fe-56 at 11.5 MeV and of Nb-93 at 9 MeV).
+    At the energies stated for those two they are within $3\times10^{-3}$, but for Fe-56 at 12 MeV: the mean of its
+    evaluated spectrum, in the laboratory, is 0.56507 MeV; kika gives that and NJOY 0.580;
+  - THN less the neutrons' and photons' PHN, against NJOY's THN, within $10^{-4}$ for Pb-208, Ca-40, U-238
+    and Pu-239; elsewhere the differences of the heating bullets above.
 - The whole ENDF/B-VIII.1 photonuclear sublibrary (222 evaluations) through
   {py:func}`kika.endf.photonuclear_ace`: every table is written and read back strictly, and
   NJOY2016.78's own reader of photonuclear tables (ACER `iopt = 7`, the check its tests run)
