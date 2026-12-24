@@ -5,7 +5,7 @@
 **Computes:** the photonuclear ACE (A Compact ENDF) table of a nuclide: reaction cross sections, their sum, a heating number and, for each particle the reactions emit, its production, yields, angles and energies.
 **Applies to:** ENDF-6 (Evaluated Nuclear Data File) photonuclear evaluations (sublibrary `g`, NSUB = 0): MF 3, MF 4, MF 5, MF 6, MF 1 MT 452/455/456/458, and the level de-excitation MF 12/MF 14 states on the residuals.
 **Entry points:** {py:func}`kika.endf.photonuclear_ace`, {py:func}`kika.ace.processing.photonuclear.photonuclearTable`, {py:class}`kika.ace.classes.photonuclear.PhotonuclearAce`.
-**Status:** experimental.
+**Status:** experimental — since 0.5.0 (the products in the laboratory, the energies added to the grid and the heating of every particle: not yet in a release).
 ```
 
 ## Background
@@ -26,8 +26,8 @@ The layout is the one NJOY2016's ACER writes with `iopt = 5` (`acepn.f90`, `phno
   (`JXS(3)` = `JXS(2)` and `JXS(4)` = 0 otherwise); `JXS(5)` at the heating number
   (MeV per collision); `JXS(6)` to `JXS(9)` at MTR, the Q values (MeV), the locators and
   the cross sections, each `IE, NE` and NE values from grid point IE; `JXS(10)` at the
-  particle entries.
-- Each particle entry has 12 words: IPT (1 n, 2 γ, 9 p, 31 d, 32 t, 33 ³He, 34 α), the
+  particle entries and `JXS(11)` at the words after them.
+- Each particle entry has 12 words: IPT (1 n, 2 γ, 9 p, 31 d, 32 t, 33 He-3, 34 α), the
   number of reactions, and the locations of its production cross section (PXS), its
   heating number (PHN), its reactions (MTRP), their frames (TYRP, +1 laboratory, −1 centre
   of mass), and the yields, angles and energy laws of each (SIGP, ANDP, DLWP, with their
@@ -43,7 +43,8 @@ a_\gamma(E, E_b) = a_n(E, E_b)\,\sqrt{\frac{E}{2 m_n}}\;\min\!\left(4, \max\!\le
 f(\mu, E, E_b) = \frac{f_0}{2}\left[(1 - r) + r\,\frac{a}{\sinh a}\,e^{a\mu}\right],
 $$ (eq-photonuclear-tables-kalbach)
 
-with $E$, $E_b$ (the emitted particle's centre-of-mass energy) and the neutron mass
+with $f_0$ the density of the emitted energy, $r$ the pre-compound fraction and $a = a_\gamma$ the slope;
+$E$, $E_b$ (the emitted particle's centre-of-mass energy) and the neutron mass
 $m_n$ in MeV, and $a_n$ the neutron's slope with $E$ in place of the neutron's energy
 (compound nucleus = target + neutron). $a_\gamma = 4\,a_n\sqrt{E/2m_n}$ at $E_b = 0$.
 
@@ -81,7 +82,8 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
    exactly. The intervals are halved until the chord is within
    $10^{-3}\,(P + 10^{-9} \max P)$ of the production $P$ of every particle. They are halved again until
    the heat of every particle, and what stays at the collision, are read within the same bound at a quarter, half
-   and three quarters of each. Intervals of $10^{-9}$ of the energy or less are not halved.
+   and three quarters of each. Intervals of $10^{-9}$ of the energy or less are not halved, and the report counts
+   those where the heat is not within it.
 2. **Two-body kinematics.** For a particle $b$ of a two-body reaction (MF 6 LAW 2), and
    for a light recoil that comes with it (LAW 4), the centre-of-mass energy is exact and
    relativistic. With $s = M_A^2 + 2EM_A$, $M_B = M_A - m_b - Q$:
@@ -95,7 +97,8 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
    nuclear masses of the 2020 Atomic Mass Evaluation (atomic less $Z$ electron masses). $Q$
    is the reaction's, except in MT 5, which lumps channels and states $Q = 0$: there it is
    the channel's, $M_A - m_b - M_B^{(0)} - E_{lev}$, with the residual's ground-state mass
-   and its level energy from the evaluation. A recoil's angle is its partner's with
+   and its level energy from the evaluation. A product with a spectrum uses the evaluation's mass of the
+   target, in neutron masses, for $M_A$, and the ratio of the light particle for $m_b$. A recoil's angle is its partner's with
    $\mu^* \to -\mu^*$.
 3. **Energy and angle in the laboratory.** Every product stated in the centre of mass
    (Kalbach-Mann, Legendre series, an isotropic spectrum, two bodies) is written in the
@@ -119,8 +122,8 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
    - *Cosines.* A code that samples law 61 takes the cosine from the table of the nearer
      energy in cumulative probability, so each table answers for a zone of energies: half
      the probability to each side of its own. It holds the density of the cosine averaged
-     over that zone, linear between its cosines to $10^{-3}$ of itself (or to
-     $5\times10^{-9}$ of it where the density per unit cosine is smaller than that).
+     over that zone, linear between its cosines to $10^{-3}$ of itself (of
+     $5\times10^{-9}$ per unit cosine where the density is smaller than that).
    - *Together.* What a zone loses is the relation between energy and cosine inside it.
      Zones are halved until the probability of an energy below $T$ and a cosine below
      $\mu$, read from the table as a code does, is within $5\times10^{-4}$ of the exact one
@@ -130,11 +133,12 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
      $\mu^* = (T + m_b - \gamma(T^* + m_b))/(\gamma\beta p^*)$. Each table of cosines holds the average
      over its zone, which spans only the cosines that occur in it. The first table is at
      $E_{th}(1 + 10^{-6})$, where every product has the velocity of the centre of mass.
-   - *Incident energies.* Between two tables a code reads their energies by unit base. Intervals
+   - *Incident energies.* Between two tables a code reads their energies by unit base (each
+     spectrum as a function of the fraction of its own range). Intervals
      are halved until that reading puts the joint probability off by less than
      $2.5\times10^{-4}$, except where the production of the particle by the reaction is zero, and
      except where its channel has just opened: there an interval narrower than
-     $w E$, $w = \sqrt{kT/M_Ac^2}$ with $T = 293.6$ K, is left as it is ($w$ is $3.7\times10^{-6}$
+     $w E$, $w = \sqrt{k_B\Theta/M_Ac^2}$ with $k_B$ Boltzmann's constant and $\Theta = 293.6$ K, is left as it is ($w$ is $3.7\times10^{-6}$
      for H-2 and $3.4\times10^{-7}$ for Th-232). A channel has just opened while its product is slower
      than the centre of mass or its largest $T^*$ is below $1000\,wE$. The evaluation is read by unit base in
      the centre of mass (the photons that state INT=2, at a fixed $T^*$: {doc}`tabulation`), and
@@ -152,7 +156,8 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
    probability $\bar\nu_p/\bar\nu$ and each family's spectrum with $\bar\nu_i/\bar\nu$. When
    the prompt law carries its angle (law 61), each family is written as law 61 with
    isotropic cosine tables. The delayed neutrons of MT 455 that have no spectrum are added
-   to $\bar\nu_p$ and take the prompt spectrum.
+   to $\bar\nu_p$ and take the prompt spectrum. Without MT 18, the first, second and later chances of fission
+   are written as reactions.
 7. **Laboratory energies.** The mean laboratory energy of a product stated in the centre of
    mass comes from the evaluation, not from its table:
 
@@ -176,15 +181,19 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
    emits, except in MT 5. Where the evaluation gives one no distribution, and its other
    products do not add up to the target, the table does not emit it. The reaction then
    leaves $E + Q_r$ less the mean energies of the products it does state.
-10. **Fission.** $F_r = \mathrm{EFR}(E) + \mathrm{EGP}(E)$ from MF 1 MT 458 when the
+10. **Fission.** $F_r = \mathrm{EFR}(E) + \mathrm{EGP}(E)$, the kinetic energy of the fragments and the prompt photons, from MF 1 MT 458 when the
    evaluation has it, as for neutrons ({doc}`heating`). Without it,
-   $F_r = E + Q_r - \sum y\langle E'_n\rangle$ over the fission neutrons, which keeps the
+   $F_r = E + Q_r - \sum y\langle E'_n\rangle$ over the fission neutrons (0 when the stated $Q_r$ is not
+   positive), which keeps the
    delayed betas' and gammas' energy local too.
 11. **Production and heating blocks.** PXS starts one grid point below the lowest energy
     where the particle is produced. PHN and THN are
-    {eq}`eq-photonuclear-tables-thn` on the grid. MTRP lists MF 4/MF 5 reactions first,
-    then MF 6 ones, ascending. Yields are MFTYPE 6 (12 for MF 4/MF 5 neutrons and for
-    de-excitation photons), lin-lin.
+    {eq}`eq-photonuclear-tables-thn` on the grid; where the total is zero the heating number is that of the
+    next energy, because a code interpolates from it. MTRP is in ascending order, for neutrons the MF 4/MF 5
+    reactions first and the MF 6 ones after. Yields are lin-lin, with MFTYPE (their kind in the table) 6, or 12 for
+    MF 4/MF 5 neutrons and for de-excitation photons. When a reaction gives a particle several times (the 23 photons
+    of the capture of N-14), it is one entry: the yields add and the laws are a chain, each with its part of the
+    yield.
 12. **Encoding and writing.** The blocks are laid out in `phnout`'s order. Counts,
     locators, MT numbers, frames and interpolation codes are integer words (I20), the rest
     reals (E20.11). The header has ZAID $1000Z + A$ (an isomer $+\,300 + 100m$), the
@@ -198,23 +207,24 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   the production and the total, each read lin-lin. On the grid of the cross sections alone, as
   ACER writes it, a production between two energies is off by more than 1 % in 213 of the 222
   evaluations of ENDF/B-VIII.1, since a yield that starts at zero multiplies a cross section
-  that does too. The added energies bring the tables from 35-1308 energies to 35-1324, with a
-  median of 578, and the largest error to $10^{-3}$.
+  that does too. The energies added for the productions bring the grids from 35-1308 energies to 35-1324, with a
+  median of 578, before those added for the heat, and the largest error to $10^{-3}$ (measured 2026-12-24).
 - **And the heat of each particle on its own.** A code multiplies a heating number by the total, both read
   lin-lin, after taking from THN the numbers of the particles it follows. An error that is small in the sum
   is not small in what is left. So the energies also keep, to $10^{-3}$ and $10^{-9}$ of its largest value, the heat
   of every particle and what stays when all are followed. As all are positive, any choice of particles is
-  then within the same bound. Of 13 evaluations (measured 2026-12-24) the grids grow by 15 to 1097 energies,
-  and the largest error between them is $1.2\times10^{-3}$, where before it was over $0.4$ of what was left in
-  N-14 and O-16 and more than the heat itself in Be-9.
+  then within the same bound where it is checked. Of 13 evaluations (measured 2026-12-24) the grids grow by 15 to 1097 energies,
+  and the largest error between them is $1.2\times10^{-3}$. With the energies of the productions alone it is $0.4$ of what
+  is left in N-14 and O-16, and more than the heat itself in Be-9.
 - **Kalbach-Mann is the photon's.** ENDF-6 defines Eq. {eq}`eq-photonuclear-tables-kalbach`
   for an incident photon, and FUDGE implements it. ACER computes a neutron's slope and
   writes law 44, a neutron's shape, which cannot hold the photon's.
 - **Energy and angle are written in the laboratory.** The class admits the centre of mass, and
   ACER writes it. The code then has to take the product to the laboratory, and the reader that was
   designed with the class does it without the photon's momentum (White, p. 60): the product keeps
-  its centre-of-mass energy. That is an error of more than $10^{-3}$ of the energy in 83 % of 60 tables drawn at random from those
-  of ENDF/B-VIII.1 (measured 2026-12-23). In the laboratory nothing is left to the reader.
+  its centre-of-mass energy. Read that way, the particles of 60 tables with a spectrum drawn at random from
+  ENDF/B-VIII.1 are displaced by more than $10^{-3}$ (the mean of $|\Delta\ln T| + |\Delta\mu|$) in 83 % of the tables,
+  and by more than $10^{-2}$ in 33 % (measured 2026-12-23). In the laboratory nothing is left to the reader.
 - **Each cosine table is an average over its zone.** A table of the cosines at its own energy is
   what the tabulated value of a law would be, and a code would use it for every energy of the zone.
   The average gives the distribution of the cosine exactly, whatever the width of the zone.
@@ -222,32 +232,32 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   the products are slow in the centre of mass and its velocity is not: the shape in the laboratory
   changes with the square root of the distance to the threshold, and the tables a fixed error needs
   follow a geometric series towards it. Where the products of H-2 and He-3 are slower than the
-  centre of mass they come out in a cone that closes at the threshold, and tens of thousands
-  of tables do not reach the error. The motion of a nucleus at temperature $T$ spreads the energy a photon has
-  for it by $w = \sqrt{kT/M_Ac^2}$ of itself, which neither the table nor the code applies. Between two
+  centre of mass they come out in a cone that closes at the threshold, and halving the intervals does not
+  end. The motion of a nucleus at temperature $\Theta$ spreads the energy a photon has
+  for it by $w = \sqrt{k_B\Theta/M_Ac^2}$ of itself, which neither the table nor the code applies. Between two
   tables nearer than that, a code reads the distribution of a photon whose energy is off by less than $w$
   at room temperature (at 20 K the spread is 3.8 times smaller). Anywhere else, two tables that
   near are halved further, and the processing stops if they do not hold the error.
-- **Two-body energies are exact.** ACER writes one law 33 in the centre of mass with
+- **Two-body energies are exact.** ACER writes one law 33 (an energy linear in the incident one) in the centre of mass with
   $E' = (A - A_b)/A\,(E + Q)$, which neglects the photon's momentum, puts the threshold
-  at $-Q$ and is off by up to 2.6 % (Be-9). Law 33 is a line in the incident energy and
-  $T_b^*$ is not, and it can only be read in the centre of mass.
+  at $-Q$ and is off by 0.8 % for the proton of Be-9 at 20 MeV and by 1.1 % at 100 MeV, more the nearer to
+  the threshold. $T_b^*$ is not linear in the incident energy, and law 33 can only be read in the centre of mass.
 - **MT 5's two-body channels take their own Q.** MT 5 states $Q = 0$. With it, He-3's
   deuteron of $\gamma + {}^3\mathrm{He} \to p + d$ would carry the 5.49 MeV binding as
   kinetic energy; ACER's law 33 does.
-- **Masses from AME2020.** The evaluation's AWR and AWP are rounded: from them He-3's
-  $p + d$ Q comes out −6.52 MeV, where AME2020 gives −5.49 MeV. The table is packaged with
+- **Masses from AME2020.** The energy of two bodies near a threshold rests on differences of masses. The
+  evaluation gives masses as ratios to the neutron's, to six or seven digits and only for the products it lists;
+  AME2020 gives every nucleus on one scale. The table is packaged with
   kika (`data/ame2020_masses.npz`), regenerated from the evaluation's `mass_1.mas20` by
   `data/make_ame_table.py`.
 - **The centre of mass moves with the photon's momentum.** A neutron of energy $E$ gives
-  it $\beta = \sqrt{2E/m_n}/(A + 1)$, 2.9 to 9.7 times the photon's; ACER takes its
-  laboratory energies with that. The difference in Be-9's charged particles' heating is up
-  to 3 %.
+  it $\beta = \sqrt{2E/m_n}/(A + 1)$, for Be-9 8.7 times the photon's at 20 MeV and 2.8 times at 200 MeV; ACER takes its
+  laboratory energies with that.
 - **Sums are not reactions.** ACER adds MT 201-207 into the total: Zr-90's total comes out
   2.0 times MT 5 at the giant resonance and 10.9 times at 200 MeV, and its PHN and THN are per that total. kika
   leaves them out, and the other sums (H-2 states MT 3 beside its only partial, MT 50).
 - **De-excitation photons are written.** ACER does not read MF 12 to MF 15. Eight
-  evaluations of ENDF/B-VIII.1 state photons there (719 sections, seven of them on the
+  evaluations of ENDF/B-VIII.1 state photons there (719 sections of MF 12, in seven of the evaluations on the
   residuals' levels), and ACER's tables have none of them.
 - **Delayed neutrons are written.** ACER writes the prompt $\bar\nu$ only (MT 456 over
   MT 452 when both are given). The table has no delayed block, and a chain in MT 18's entry
@@ -275,20 +285,19 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
 - **The heating sums energies, not balances.** {eq}`eq-photonuclear-tables-thn` adds the mean
   energies of the products the evaluation states. ACER builds its THN from $E + Q$ terms: with
   $Q = 0$ in MT 5 that keeps every emitted nucleon's binding energy as heat (5.1 MeV per
-  collision in Bi-209 at 8 MeV, where the recoil is a fraction of a keV, and five times the
-  exact balance of H-2's photodisintegration), counts capture twice and adds the law-2
-  particles' energy. The balance $E + Q - \sum_{n,\gamma} y\langle E'\rangle$ is not used
-  instead: MT 5 states no $Q$, and its yields do not conserve A and Z in a quarter of the
-  points measured.
+  collision in Bi-209 at 8 MeV, where the recoil is a fraction of a keV), counts capture twice and adds the law-2
+  particles' energy: for H-2 its THN is 2.5 times $E + Q$, the whole energy there is. The balance $E + Q - \sum_{n,\gamma} y\langle E'\rangle$ is not used
+  instead: MT 5 states no $Q$, because it lumps channels.
 - **The nuclei of MT 5 without a distribution do not heat.** MT 5 gives the mean number of each particle and
   not which ones leave together, and the momentum left to a nucleus depends on that. In the photodisintegration
   of Li-6 at 5 MeV, whose open channels are known, the momentum of the mean products gives 715 keV and the
   channels 2.5 keV. Heating by it would put in the table an energy that nobody states, so it stays out, as in
   a neutron table ({doc}`heating`). In 38 evaluations of ENDF/B-VIII.1 that do state these recoils, the momentum
-  of the mean products gives them within 3 to 5 % (median, 10 to 50 MeV) and 29 % at 140 MeV, so it serves
+  of the mean products gives them with a median error of 3 to 8 % between 10 and 50 MeV, and of 19 % at 100 MeV and 31 %
+  at 140 MeV, where it is too high. So it serves
   to say how much is missing: of all the heat, 0.3 % at 15 MeV and 1.0 % at 140 MeV (medians of the 168
   evaluations without them), and 17 % at 15 MeV in the worst, F-19. It weighs more in what stays at the collision when
-  neutrons and photons are followed: 69 % at 15 MeV and 2.7 % at 140 MeV (measured 2026-12-24).
+  neutrons and photons are followed: medians of 69 % at 15 MeV and 2.7 % at 140 MeV (measured 2026-12-24).
 - **Each reaction starts at its first evaluated energy**, as in ACER. A neutron table
   starts one point below the first non-zero value; here the evaluation's threshold point is
   kept so that the reactions keep their stated ranges.
@@ -299,25 +308,28 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   density has an integrable infinity at the edge of the cone, and at the energy of a product at rest
   in the centre of mass that of a continuous spectrum has one at $\mu = 1$. The table follows them
   to that resolution, with the exact probability in the step that ends at $\mu = 1$ (when it is more than
-  $10^{-5}$ of the table), and the check of the finished table leaves out the last two and a half steps.
+  $10^{-5}$ of the table), and the check of the finished table leaves out the cosine intervals narrower than two and a half of these steps.
   A cone narrower than $2^{-20}$ in $1 - \mu$ (the first $10^{-9}$ of the energy above a threshold) has too few
   of these steps for the tolerance inside it.
 - Within one incident energy, what a zone loses is bounded between the cosines looked at too. Between two
   incident energies the joint probabilities are compared on a mesh of 129 cosines, and 129 more inside a
   cone, by 130 or more energies. An edge of the evaluated spectrum moves across it from one incident energy
-  to the next, and between two points of the mesh the error can be a little over its limit (17 % in the worst
-  of 940 intervals of Be-9 and Co-59 looked at with four times as many points).
+  to the next, and between two points of the mesh the error can be over its limit.
 - {py:class}`~kika.processing.tabulation.check.TableCheckError` when a finished table, read again, is
   farther from the evaluation than its tolerance.
 - {py:func}`~kika.endf.photonuclear_ace` raises {py:class}`~kika.endf.ProcessingOutputError`:
   - `ace-failed` for a tape that is not photonuclear, for one with resonance parameters,
     and when the table cannot be built or does not read back as written;
-  - `ace-table-exists` when the `xsdir` already names the table, unless `replace=True`.
-- A two-body particle whose emitted or residual nucleus is not in AME2020 raises
-  `KeyError` (none in ENDF/B-VIII.1).
-- A Monte Carlo form an ACE law cannot hold (an N-body phase space, a prompt chain with
-  delayed families) raises `NotImplementedError`, and so does an evaluation with the elastic scattering of
-  the photon (MT 2); none in ENDF/B-VIII.1.
+  - `ace-table-exists` when the `xsdir` already names the table, unless `replace=True`; the table file is
+    written by then and stays.
+- {py:func}`~kika.ace.processing.photonuclear.photonuclearTable` raises `NotImplementedError` for what it does not write: a
+  product stated in the centre of mass in a form other than Kalbach-Mann, a Legendre series or an isotropic
+  tabulated spectrum (an N-body phase space, a tabulated cosine); discrete lines in the centre of mass; a
+  Kalbach-Mann distribution in the laboratory; a primary photon; one particle in both frames in one reaction; a
+  prompt chain with delayed families; a two-body angle with a step in the incident energy; and the elastic
+  scattering of the photon (MT 2). It raises `ValueError` when 10 000 outgoing energies do not hold the joint
+  probability, and `KeyError` when a mass it needs is not in AME2020. {py:func}`~kika.endf.photonuclear_ace` gives each of
+  them as `ace-failed`.
 - What stays at the collision lacks the recoil of the nuclei of MT 5 when the evaluation gives them no distribution.
 - The recoil of the other residuals without a distribution neglects the correlations between the
   emitted particles' momenta but for the recoil they share. It is exact for one emitted particle and,
@@ -338,7 +350,8 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   normalised and with $\langle\mu\rangle = r(\coth a - 1/a)$ to $10^{-10}$
   (`kika/processing/tabulation/tests/test_boosted.py`); the photon slope
   is the neutron's times its factor; AME2020 gives He-3's break-up Q; the two-body energies
-  conserve energy and momentum; the centre-of-mass energy is $\tfrac12 m_b\beta^2$
+  conserve energy and momentum; a product at rest in the centre of mass has $\tfrac12 m_b\beta^2$ in the laboratory, with
+  the photon's $\beta$
   (`kika/ace/tests/test_photonuclear_tables.py`).
 - The laboratory tables without data (`test_boosted.py`): $1.2\times10^{6}$ products drawn on a
   regular mesh of the centre of mass and sent to the laboratory by their four-momenta, against what a
@@ -348,7 +361,7 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   photon within $10^{-3}$.
 - Content, on ENDF/B-VIII.1 where it is on disk (`test_photonuclear_tables.py`):
   - H-2's heating is $E + Q$, the energy its photodisintegration gives the two particles, to
-    $10^{-6}$ (`::test_deuteron_photodisintegration_heats_by_the_exact_balance`);
+    $10^{-6}$ from the threshold of the exact kinematics on (`::test_deuteron_photodisintegration_heats_by_the_exact_balance`);
   - the heating numbers of O-16 times its total, read between the energies of the table, are the heat of each
     particle and what stays when all are followed, to $1.3\times10^{-3}$
     (`::test_the_heat_read_lin_lin_is_the_one_of_the_evaluation`);
@@ -359,7 +372,7 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
     (`::test_productions_read_lin_lin_are_yield_times_cross_section`);
   - He-3's deuteron takes what the $p + d$ channel's Q leaves
     (`::test_lumped_two_body_takes_the_channel_q`);
-  - W-180, whose capture states no photon, heats by $E$ at 5 MeV, where nothing else is open
+  - W-180, whose capture states no photon, heats by $E$ at its first energy, where nothing else is open
     (`::test_a_particle_nothing_distributes_leaves_its_energy_at_the_collision`);
   - U-235's fission neutrons are $\bar\nu_p + \bar\nu_d$, with one law per delayed family
     (`::test_fission_neutrons_include_the_delayed_ones`), and Pu-238's, which has no delayed
@@ -371,8 +384,8 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   sixteen ENDF/B-VIII.1 evaluations (H-2, He-3, Be-9, C-12, O-16, Ca-40, Fe-56, Co-59,
   Zr-90, Nb-93, Pb-208, Bi-209, Th-232, U-235, U-238, Pu-239), on the energies both grids
   have (measured 2026-12-24):
-  - the same reactions (but Zr-90's MT 201-207) and particle kinds, and the same reactions
-    for each particle;
+  - the same reactions (but the sums MT 201 and 203-207 that NJOY writes for Zr-90) and particle kinds, and the
+    same reactions for each particle but Co-59's photons, where kika has the de-excitation ones;
   - cross sections within $5\times10^{-7}$ (NJOY's seven digits), except U-235 and U-238, which
     state a law other than lin-lin, within $7\times10^{-4}$ (NJOY linearises to $10^{-3}$, kika to
     $10^{-4}$);
@@ -380,14 +393,15 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
     Co-59's de-excitation photons, and the delayed neutrons of Th-232, U-235, U-238 and Pu-239
     (0.1 to 2.3 % at most);
   - the heat of each particle (its heating number times the total) within $3\times10^{-5}$ in Pb-208, and in
-    Ca-40 within $3\times10^{-4}$ but for the deuteron ($1.1\times10^{-3}$). In the others the medians are
-    at most $1.2\times10^{-2}$, except He-3's deuteron, which takes its channel's $Q$ (31 %), and the choices above
-    explain the rest: two-body kinematics, the velocity
-    of the centre of mass and the energies between two that the evaluation states. There NJOY takes the
-    mean energy as linear, and kika the mean of the spectrum that a code samples there, read by unit base.
-    Just above a threshold they are 20 % apart (the neutrons of Fe-56 at 11.5 MeV and of Nb-93 at 9 MeV).
-    At the energies stated for those two they are within $3\times10^{-3}$, but for Fe-56 at 12 MeV: the mean of its
-    evaluated spectrum, in the laboratory, is 0.56507 MeV; kika gives that and NJOY 0.580;
+    Ca-40 within $4\times10^{-4}$ but for the deuteron ($1.1\times10^{-3}$). In the others the medians are
+    at most $1.2\times10^{-2}$, except He-3's deuteron, which takes its channel's $Q$ (31 %). The largest differences are
+    just above a threshold: 37 % for the alpha particle of Be-9 at 2.7 MeV, 29 % for its neutron at 1.69 MeV, 21 % for
+    the neutrons of Nb-93 at 9 MeV and 20 % for those of Fe-56 at 11.5 MeV and for the photons of Th-232 at 5 MeV;
+  - at the energies that the evaluation states, the mean energy of the neutrons of MT 5 of Fe-56 and Nb-93 against
+    the products of the evaluated spectrum sent to the laboratory one by one: kika within $4\times10^{-4}$ and
+    NJOY within $7\times10^{-3}$, but for Fe-56 at 12 MeV, where it is $2.7\times10^{-2}$ above. Between two
+    of those energies NJOY takes the mean as linear, and kika the mean of the spectrum that a code samples there,
+    read by unit base;
   - THN less the neutrons' and photons' PHN, against NJOY's THN, within $10^{-4}$ for Pb-208, Ca-40, U-238
     and Pu-239; elsewhere the differences of the heating bullets above.
 - The whole ENDF/B-VIII.1 photonuclear sublibrary (222 evaluations) through
@@ -404,14 +418,17 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
 ## Diagnostics
 
 The report of {py:func}`~kika.ace.processing.photonuclear.photonuclearTable` (`table.report`)
-says:
+says, in its lists `warnings`, `approximations` and `losses`:
 
 - which MTs were left out as sums, and which of those the evaluation states more than $10^{-3}$ away from the sum of
   their parts (in ENDF/B-VIII.1, the MT 3 of Be-9, by 0.45 % at 20 MeV);
 - for each product taken to the laboratory, the incident energies added, and between how many pairs of
   them the reading is off by more than its tolerance because the channel has just opened, with the largest
   error and its energy;
-- how many energies the productions added to the grid, and how many the heating;
+- how many energies the productions added to the grid, and how many the heating, and how many intervals of
+  $10^{-9}$ of the energy were left with the heat off by more than its bound;
+- the particles that a reaction gives several times, written as one entry, and the delayed families written with the
+  prompt neutrons;
 - the reactions whose evaluation states no photons and whose particles leave part of $E + Q$, with
   the largest energy per collision that the heating lacks;
 - which delayed families have no spectrum, and the share of the fission neutrons they are;
@@ -434,8 +451,9 @@ The sums, the grid, the recoils and fission's betas are the method. The others s
   ({py:func}`~kika.ace.processing.photonuclear.photonuclearTable`). The masses are
   `data/ame2020_masses.npz`, regenerated by `data/make_ame_table.py`.
 - {py:mod}`kika.processing.tabulation.boosted`: the products of the centre of mass in the
-  laboratory, their mean energies and the photon's Kalbach shape; the slope is in
-  {py:mod}`kika.processing.tabulation.kalbach`. The two integrals that take most of the time are
+  laboratory, their mean energies and the photon's Kalbach shape. The neutron's slope that the photon's scales is in
+  {py:mod}`kika.processing.tabulation.kalbach`, translated from OpenMC's `kalbach_slope`, which takes mass numbers for the
+  separation energies and natural carbon as C-12; the licence page lists it with its notice. The two integrals that take most of the time are
   compiled (`_boosted_native`, C), with a NumPy version that gives the same numbers to $3\times10^{-6}$ of
   themselves. The checks of the finished tables are in
   {py:mod}`kika.processing.tabulation.check`.
@@ -454,10 +472,12 @@ The sums, the grid, the recoils and fission's betas are the method. The others s
   §6.2.3.2 (Kalbach-Mann for incident photons), §12, §14.
 - M. C. White, *Development and Implementation of Photonuclear Cross-Section Data for Mutually
   Coupled Neutron-Photon Transport Calculations in the Monte Carlo N-Particle (MCNP) Radiation
-  Transport Code*, LA-13744-T, Los Alamos National Laboratory (2000): appendix A.
+  Transport Code*, LA-13744-T, Los Alamos National Laboratory (2000): p. 60 (the frame) and appendix A (the table).
 - M. B. Chadwick, P. G. Young and S. Chiba, *Photonuclear angular distribution systematics
   in the quasideuteron regime*, J. Nucl. Sci. Technol. 32, 1154-1158 (1995).
 - W. J. Huang, M. Wang, F. G. Kondev, G. Audi and S. Naimi, *The AME 2020 atomic mass
-  evaluation (I)*, Chinese Physics C 45, 030002 (2021).
+  evaluation (I)*, Chinese Physics C 45, 030002 (2021); M. Wang et al., *(II)*, ibid. 030003.
+- P. K. Romano et al., *OpenMC: A state-of-the-art Monte Carlo code for research and development*, Ann. Nucl.
+  Energy 82, 90-97 (2015): `openmc.data.kalbach_slope`.
 - C. Kalbach, *Systematics of continuum angular distributions: extensions to higher
   energies*, Phys. Rev. C 37, 2350 (1988).

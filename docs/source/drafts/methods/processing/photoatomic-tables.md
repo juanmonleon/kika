@@ -5,7 +5,8 @@
 **Computes:** the photo-atomic ACE (A Compact ENDF) table of an element in the EPRDATA layout (photon interactions, atomic relaxation, Compton profiles and electron interactions), and OpenMC's photon file, from its ENDF-6 (Evaluated Nuclear Data File) evaluations.
 **Applies to:** the photo-atomic (MF 23, MF 27), atomic-relaxation (MF 28) and electro-atomic (MF 23, MF 26) sublibraries of one element.
 **Entry points:** {py:func}`kika.endf.process_photoatomic`, {py:meth}`kika.endf.PhotoatomicProcessing.write_ace`, {py:meth}`kika.endf.PhotoatomicProcessing.write_hdf5`, {py:func}`kika.ace.processing.photoatomic.photoatomicTable`.
-**Status:** experimental.
+**Status:** experimental — since 0.5.0 (OpenMC's file, the momenta added to the Compton profiles and the heating off a bound electron: not
+yet in a release).
 ```
 
 ## Background
@@ -84,7 +85,7 @@ collision (see *Method*). Here $m_ec^2 = 510\,998.950\,69$ eV.
    incoherent, coherent, pair, photo-electric and each subshell, against the lin-lin law, and
    the heating per collision and per atom, against {eq}`eq-photoatomic-tables-heating` at
    those energies. To choose the nodes, the free-electron part of the heating is read from
-   200 energies per decade (within $2\cdot10^{-5}$ of it); the heating written is computed at
+   200 energies per decade; the heating written is computed at
    every node. An interval a column opens from zero (the pair
    threshold) first gets a node at
 
@@ -201,7 +202,7 @@ with the electron number and binding energy of the evaluation. Its profile is
 - BMM's for the other $j$ where they give only that one (28 subshells in 25 elements, such
   as Pb 6p3/2, which carries the 6p1/2 profile).
 
-BMM's configuration of Bk has no 6d electron, and the evaluation has one. It carries the
+BMM's configuration of Bk has no 6d electron, and the evaluation has one, shared by 6d3/2 and 6d5/2. Both carry the
 6d3/2 profile of Cm, the nearest element with one, and the notes name it. A
 BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
 
@@ -219,8 +220,8 @@ kika takes $\ln J$ as a monotone cubic (Fritsch and Butland 1984) in $\ln(1 + p_
 - **Grid and cross-sections.** The electron cross-sections go on their own union grid, the
   same way as the photon grid (steps 1-4), and are cut below 10 eV. Elastic scattering
   starts there, and a total below it would be incomplete. The columns are the total
-  (MT 525 + 527 + 528 + the ionisation of every subshell), bremsstrahlung (MT 527),
-  excitation (MT 528), elastic at large angles (MT 525) and each subshell's ionisation. No
+  (MT 525 + 527 + 528 + the ionisation of every subshell), elastic at large angles (MT 525), bremsstrahlung (MT 527),
+  excitation (MT 528), the sum of the ionisations and each subshell's. No
   node is added: MCNP 6.3.2 reads these tables lin-lin by default, the law of the
   evaluation.
 - **Distributions.** Each tabulated distribution is normalised, with its cumulative last
@@ -276,7 +277,9 @@ assumes without checking (`kika.hdf5.contract.checkPhotonTree`).
   read NXS(6) = 3 and expect them.
 - **The grid reads log-log within the tolerance.** eprdata25 writes the evaluation's
   lin-lin nodes alone. Between them, the log-log reading of the transport codes misses the
-  evaluation by up to 9 % (Fe pair threshold) and 4.6 % (H coherent at 1 eV). The
+  coherent cross-section by up to 51 % (Li between 1 and 2 eV) and by more than $10^{-3}$ in all 100 elements, and the
+  photo-electric one in one interval below 10 eV of two elements (67 % in Ag). The other cross-sections read either way within
+  $10^{-3}$ (measured 2026-12-24). The
   refinement costs 141 to 298 points per element (a median of 1.8 % of the grid, 13 % in
   hydrogen; measured 2026-12-23).
 - **Transition energies from the binding energies.**
@@ -284,8 +287,8 @@ assumes without checking (`kika.hdf5.contract.checkPhotonTree`).
     K → L2: 6349.85 eV against 7117 − 726 = 6391 eV).
   - GNDS has no node for them.
   - eprdata25 recomputes them, and kika does the same.
-  - Where the binding energies make an Auger transition's energy zero or negative (117
-    transitions in 41 elements of ENDF/B-VIII.1), it is written as it comes out, and the
+  - Where the binding energies make a transition's energy zero or negative (117
+    transitions in 41 elements of ENDF/B-VIII.1, three of them radiative), it is written as it comes out, and the
     run notes the count.
 - **The heating counts the collision that is sampled.** The heating number is the
   track-length estimate of the energy the transport deposits collision by collision, so the
@@ -387,7 +390,7 @@ two agree.
   only the `xsdir` is unchanged), and with `ace-failed` otherwise.
   {py:meth}`~kika.endf.PhotoatomicProcessing.write_hdf5` raises it with `hdf5-failed`.
 - The electro-atomic evaluation has to be an ENDF tape. kika does not read the mean energy of
-  the outgoing electron from GNDS (Generalised Nuclear Database Structure), and the electron
+  the outgoing electron from GNDS (Generalized Nuclear Database Structure), and the electron
   blocks need it: a `ValueError` says so. The other two may come from either format.
 
 ## Validation
@@ -401,8 +404,8 @@ two agree.
   (`::test_a_computed_column_enters_the_grid_test`).
 - **Free electron.** The incoherent mean equals an adaptive quadrature to $10^{-9}$
   relative in $E - \bar E$ (`::test_incoherent_mean_agrees_with_an_adaptive_quadrature`).
-- **Bound electron.** The deposit equals the mean of sampled collisions within their
-  statistical error
+- **Bound electron.** The deposit equals the mean of some $6\times10^5$ sampled collisions within four
+  standard errors
   (`kika/ace/tests/test_photoatomic_incoherent.py::test_the_mean_is_that_of_sampled_collisions`),
   and the scattered energy satisfies {eq}`eq-photoatomic-tables-doppler`
   (`::test_the_scattered_energy_is_the_one_of_the_stated_momentum`).
@@ -425,7 +428,8 @@ two agree.
   `::test_the_fitted_values_hold_in_the_linear_reading`), and the published values
   kept (`::test_the_published_values_are_kept_and_no_profile_rises`).
 - **OpenMC's photon file.** Its contents and its checks
-  (`kika/hdf5/tests/test_photon_file.py`).
+  (`kika/hdf5/tests/test_photon_file.py::test_the_cross_sections_are_those_of_the_ace_table`,
+  `::test_the_file_is_written_indexed_and_keeps_the_contract`).
 - **Entry point.** On ENDF/B-VIII.1 hydrogen: the table is written with its `xsdir` line
   and reads back with every block, electrons included; a repeated name is refused; all
   three evaluations are required (`kika/processing/tests/test_process_photoatomic.py`).
@@ -481,7 +485,7 @@ two agree.
   electrons tapes (100 each) are read into the model and written back byte for byte
   (`kika/endf/model_adapter/tests/test_photoatomic_model.py`,
   `test_electroatomic_model.py`).
-- **Cost.** The 100 elements take 590 s of processor time, 1.6 to 8.9 s each, electrons included
+- **Cost.** The 100 elements take 570 s of processor time, 1.3 to 8.9 s each, electrons included
   (measured 2026-12-24, Core i9-11900K).
 
 ## Diagnostics
@@ -505,7 +509,7 @@ for which electrons.
   relaxation, fluorescence and heating numbers, Compton shells, and the header
   ({py:func}`~kika.ace.processing.photoatomic.photoatomicData`). The fluorescence data
   (`_fluorescence`, `_edgeRatio`, `_isClose`) are adapted from
-  `createFluorescenceDataBlock.hpp` of dryad (NJOY3, commit 378b5e7f).
+  `createFluorescenceDataBlock.hpp` of dryad (NJOY3); the licence page has its notice.
 - {py:mod}`kika.ace.processing.photoatomic.compton`: the BMM table, its matching to the
   subshells and the two ways of writing a profile. The data file is `data/bmm_compton_profiles.npz`, regenerated from NJOY3's
   transcription by `data/make_bmm_table.py`.

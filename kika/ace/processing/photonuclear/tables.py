@@ -28,8 +28,8 @@ the first energy where the particle is produced, as ACER does.
 photon as projectile:
 
 - whatever is stated in the centre of mass is taken to the laboratory exactly
-  (:mod:`kika.processing.tabulation.boosted`) and written as law 61: a transport code
-  takes the frame of a photon's reaction for that of a neutron's;
+  (:mod:`kika.processing.tabulation.boosted`) and written as law 61: the
+  reader the class was designed with gives it no momentum of the photon;
 - a two-body particle (MF6 LAW 2), and the light recoil that comes with it (LAW 4:
   H-2's proton, its angle the partner's with mu -> -mu), has the exact relativistic
   energy of a massless photon on a target at rest, :func:`photonTwoBodyEnergy`. The

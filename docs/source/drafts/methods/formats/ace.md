@@ -224,7 +224,7 @@ What is derived because the model does not carry it in ACE's form:
   negative in the centre-of-mass frame; 19 for the fission neutron;
 - LOCB = −1 for a reaction whose law carries its own angle (laws 44, 61, 66, 67), and
   LOCB = 0 for an isotropic one;
-- a cosine table that is a histogram with equal probabilities becomes equiprobable bins,
+- a cosine table that is a histogram of 32 bins of equal probability becomes equiprobable bins,
   the two-point isotropic histogram an isotropic entry, any other a tabulated entry;
 - where an angular distribution changes at one incident energy, the table on the left of the
   step is written one unit lower in the twelfth digit of the energy, since the file cannot
@@ -253,7 +253,7 @@ What is derived because the model does not carry it in ACE's form:
   divided by. In a table read from an ACE file it is the multiplicity times the reaction's cross-section
   on the union grid, which returns the numbers of the file;
 - a photon's cosines are isotropic or equiprobable bins, the only forms ANDP holds (a table
-  that is already $N$ such bins keeps them): any other cosine table is cut into 32 bins of equal probability by inverting its own
+  that is already 32 such bins keeps them): any other cosine table is cut into 32 bins of equal probability by inverting its own
   CDF exactly (linear in a histogram panel, quadratic in a lin-lin one), as ACER does
   with MF 14.
 
@@ -273,7 +273,8 @@ survives its union grid):
 - neutrons that the evaluation gives in several subsections are one TYR and one chain of laws, with
   the probabilities of {doc}`hdf5`. LOCB is one for the whole chain, so when one law is correlated an
   isotropic uncorrelated one is written as law 61 too, with the same energy table and two-point cosine
-  tables;
+  tables (`kika/hdf5/tests/test_joined_neutrons.py::test_an_isotropic_law_beside_a_correlated_one_keeps_its_spectrum`). Any other
+  uncorrelated law beside a correlated one raises `NotImplementedError`;
 - each reaction starts one point before its first nonzero value, so a gas production is
   not written from MT 5's threshold;
 - photons numbered $1000\,\mathrm{MT} + i$, with the MFTYPE of the file they were stated
@@ -284,9 +285,9 @@ survives its union grid):
 - the delayed $\bar\nu$ is that of MF 1/MT 455; a suite that states only each delayed family's
   yield (an OpenMC file) writes their sum, and says so;
 - ESZ's heating number is NJOY HEATR's KERMA with photons deposited elsewhere
-  (`local = 0`), which is what MCNP's tables carry. A processed suite's MT 301 is OpenMC's,
-  whose fission part adds the delayed betas' energy to the fragments'; the encoder takes
-  $E_B\,\sigma_f$ out again. MT 901, the KERMA with local photons, has no ACE place and
+  (`local = 0`), which is what MCNP's tables carry, and so is the MT 301 of a suite kika processed. In a file made by
+  OpenMC's own tools the fission part of MT 301 also has the energy $E_B$ of the delayed betas (EB of MF 1 MT 458); from
+  a suite read from one of those the encoder takes $E_B\,\sigma_f$ out, and says so. MT 901, the KERMA with local photons, has no ACE place and
   is reported lost;
 - a yield that is one whole number at every energy is written as TY, not as a table; the
   cosine-table locators of law 61 are positive, which is what OpenMC reads; an outgoing-energy
@@ -372,7 +373,7 @@ is written as THERMR computes it: $\sigma(E) = \tfrac{\sigma_b}{2}\,(1 - e^{-2c}
 with $c = 2EW'$, on the inelastic incident grid, with the mean cosine of each of 64
 equiprobable bins of $p(\mu) \propto e^{-c(1-\mu)}$. The error of the second and third Legendre
 moments depends only on $c$ and on the number of bins: over every $c$ it is $2.2\times10^{-3}$ at most
-with 64, and $1.0\times10^{-2}$ with the 16 of OpenMC's NJOY input. NJOY's own table interpolates
+with 64. NJOY's own table interpolates
 that σ, written to 7 digits on the free-atom PENDF grid, back to its energies; kika
 evaluates it where it is written.
 

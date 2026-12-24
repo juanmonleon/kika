@@ -22,7 +22,8 @@ heating.
 {py:func}`kika.processing.tabulation.tabulateEnergyAngular`,
 {py:func}`kika.processing.tabulation.tabulateAngularEnergy`.
 
-**Status:** experimental — not yet in a release (after 0.4.0).
+**Status:** experimental — since 0.5.0 (the products of an incident photon in the laboratory, the lists given twice and the second
+look at the finished tables: not yet in a release).
 ```
 
 ## Background
@@ -209,19 +210,22 @@ $r_\text{tol} = a_\text{tol} = 10^{-3}$.
 - **N-body phase space** and level energies are kept as laws.
 - **Products listed twice** (MT 16 of H-2 in JENDL-5). The tape gives the two neutrons and the proton
   as LAW=7 tables, and gives them again above 20 MeV as a three-body phase space, LAW=6. Added up, as MF 6
-  asks of its subsections, they are six nucleons, and three are there. Where each list has by itself every nucleon
-  there is, kika writes one of them at each incident energy, the one whose mean laboratory energies
-  add up to $E + Q$, and the report says so. The heating counts the same list. In that tape it is the LAW=7 list up to 20 MeV and the phase
+  asks of its subsections, they are six nucleons, and three are there. Each list has by itself, over every interval
+  between two energies of its yields, all the $A + 1$ nucleons or none. In an interval where only one is whole kika
+  writes that one, and where both are, the one whose mean laboratory energies
+  add up to $E + Q$. The report says so. The heating counts the same list. In that tape it is the LAW=7 list up to 20 MeV and the phase
   space above. The two laws are in different frames, and a reaction has one in a transport table, so
   the phase space becomes a joint table in the laboratory (ENDF-6 eq. 6.25):
 
   $$
-  f(E', \mu) \propto \sqrt{E'}\,\left[E_\text{max} - \left(E^* + E' - 2\mu\sqrt{E^* E'}\right)\right]^{3n/2 - 4},
-  \qquad E^* = \frac{E\,m}{(A+1)^2},
+  f(E', \mu) \propto \sqrt{E'}\,\left[E_\text{max} - \left(E^* + E' - 2\mu\sqrt{E^* E'}\right)\right]^{3N/2 - 4},
+  \qquad E^* = \frac{E\,a_b}{(A+1)^2},
+  \qquad E_\text{max} = \frac{a_t - a_b}{a_t}\left(\frac{A}{A+1}\,E + Q\right),
   $$ (eq-tabulation-phase-space)
 
-  with $n$ bodies, $m$ the mass of the product in neutron masses and $E_\text{max}$ its largest energy
-  in the centre of mass. It is zero where the bracket is negative. Incident energies are added by bisection.
+  with $N$ bodies of total mass $a_t$, $a_b$ the mass of the product, both in neutron masses, and $E_\text{max}$ its
+  largest energy in the centre of mass. It is zero where the bracket is negative. Incident energies are added by
+  bisection.
 - **A sum of weighted spectra** (ENDF NK > 1) becomes a mixture: one `uncorrelated` term
   per spectrum, each with the same angular tables and its own weight $p_k(E)$.
 
@@ -441,8 +445,9 @@ transport code reads it, and compared with the evaluation at the fractions 0.146
   integrated again from the evaluation.
 - **Correlated distributions**: the joint cumulative at nine cosines, the last one $\mu=1$, where it
   is the cumulative of the spectrum, within $r_\text{tol}/2$. This holds for the lin-lin series,
-  for `angularEnergy`, for a Kalbach-Mann histogram whose slope comes from the systematics, and for an energy in
-  the laboratory with a cosine in the centre of mass.
+  for `angularEnergy`, for a Kalbach-Mann histogram whose slope comes from the systematics, for an energy in
+  the laboratory with a cosine in the centre of mass, and for the phase space in the laboratory. The tables of an
+  incident photon have their own reading ({doc}`photonuclear-tables`).
 - **Madland-Nix spectra**: the density at the tables within $r_\text{tol}$ and the cumulative between
   them within $r_\text{tol}/2$.
 - **A logarithmic law between incident energies** (INT=3): the cumulative between the tables,
@@ -597,9 +602,12 @@ The other tables are the evaluation's own points and are not compared.
   at an incident energy where such a law has no outgoing energy.
 - Products listed twice are written once only when each list has, at every energy, either all the nucleons or none, with
   constant yields. Anything else is left as the evaluation gives it. `HDF5FormatError` when the lists
-  have different yields, or when one that is needed is neither a laboratory table with nodes at the energies where the
+  have different yields, when the reaction states no $Q$, or when one that is needed is neither a laboratory table with nodes at the energies where the
   choice changes nor a phase space. The report says which list is written, and how far each is from $E + Q$.
 - `ValueError` for a phase space at an incident energy below its threshold.
+- `NotImplementedError` for a neutron law beside a correlated one in an ACE reaction when it is not isotropic, or its energy is
+  not a table: only an isotropic tabulated spectrum is rewritten as joint tables. No evaluation of the three libraries
+  has one.
 - `ValueError` for a law between incident energies with no tabulation: INT=4, 5, 13 to 15 and
   23 to 25, and INT=1 or 3 in a correlated distribution. No evaluation of ENDF/B-VIII.1,
   JEFF-4.0 or JENDL-5 has one. Also for a spectrum with lines and INT=3.
@@ -701,8 +709,10 @@ mean energy within $8.7\times10^{-4}$. Read all in the centre of mass, their mea
 5.7 % high.
 
 The same file reads the phase space of {eq}`eq-tabulation-phase-space` for a neutron of H-2(n,2n) between 20 and 200 MeV as a
-transport code does: its mean energy and its mean momentum along the beam are within $10^{-3}$ of the exact ones.
-`kika/hdf5/tests/test_restated.py` has the choice between two lists.
+transport code does: its mean energy and its mean momentum along the beam are within $10^{-3}$ of the exact ones at each incident energy
+written.
+The choice between two lists is in
+`kika/hdf5/tests/test_restated.py::test_the_list_whose_energies_add_up_is_written_at_each_energy`.
 
 The Madland-Nix spectra of the evaluations that have them, against the formula computed with SciPy
 (measured 2026-12-22): between two tables, at nine energies, the cumulative is within
@@ -794,10 +804,13 @@ the reason: no file is written without it.
 - `kika.processing.tabulation.two_frames`: an energy in the laboratory with a cosine in the centre
   of mass, and the phase space in the laboratory.
 - `kika.hdf5.restated`: products listed twice.
-- `kika.processing.tabulation.correlated`: Kalbach-Mann, `energyAngular`, `angularEnergy`.
+- `kika.processing.tabulation.correlated`: Kalbach-Mann, `energyAngular`, `angularEnergy`, and an isotropic spectrum
+  as joint tables (`isotropicEnergyAngular`).
 - `kika.processing.tabulation.distribution`: the dispatch on the evaluated form, the
   level kinematics.
 - `kika.processing.tabulation.check`: the second look at the finished tables.
+- `kika.processing.tabulation.boosted`: the products of an incident photon in the laboratory, with its integrals compiled in
+  `_boosted_native.c` ({doc}`photonuclear-tables`).
 - `kika.processing.tabulation.two_body`: the primary photon, the residual of a capture and
   the mirrored cosine.
 - `kika.hdf5.processing` (step 4 of {py:func}`kika.hdf5.processing.processSuite`) calls the

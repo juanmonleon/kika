@@ -19,7 +19,7 @@ tables as `MonteCarlo` (see {doc}`../../architecture/canonical-model`).
 {py:func}`kika.hdf5.library.overlay`, {py:func}`kika.hdf5.contract.checkNeutronFile`,
 {py:func}`kika.hdf5.contract.checkPhotonFile`, {py:func}`kika.hdf5.compare.compareNeutron`.
 
-**Status:** experimental — since 0.5.0 (the photon file and the neutrons of absorbed levels:
+**Status:** experimental — since 0.5.0 (the photon file, the neutrons of absorbed levels and the products listed twice:
 not yet in a release).
 ```
 
@@ -125,9 +125,9 @@ Writing also refuses:
 - two reactions with one MT;
 - several neutron products of one reaction that cannot be one (below);
 - a neutron under a reaction OpenMC absorbs that has no place elsewhere: a yield outside
-  $(0, 1]$, an evaluation without the reaction that takes it (MT 28, 32, 33, 34 or 22) or one
-  where it emits no neutron or emits it in the other frame, and a sum (MT 103 to 107) with
-  products of its own;
+  $(0, 1]$ or that changes with energy, an evaluation without the reaction that takes it (MT 28, 32, 33, 34 or 22) or one
+  where it does not emit one neutron or emits it in the other frame, a neutron of several laws, and a sum
+  (MT 103 to 107) with products of its own;
 - processing options on a suite that is already processed, and a thermal evaluation without
   the neutron evaluation of its nucleus and OpenMC's name for the material (`endf=`, `name=`).
 
@@ -197,8 +197,8 @@ The encoder enforces, and refuses to break, what OpenMC's C++ assumes:
   (six light nuclides of JENDL-5). The cross-section $y\sigma$ is added to the reaction that emits
   a neutron and the same particle: MT 28 for the levels of a proton, 32 a deuteron, 33 a triton, 34
   He-3 and 22 an alpha. Its neutron distribution becomes the mixture of all of them, each with
-  its share of the cross-section within $10^{-4}$. The level keeps $(1-y)\sigma$, and so does
-  the sum MT 103 or MT 107. The other products keep the yields of the level in both places, because the
+  its share of the cross-section, at the first temperature of the file, within $10^{-4}$. The level keeps $(1-y)\sigma$ (one with
+  $y = 1$ is not written), and the sum it belongs to, MT 103 to 107, loses the same. The other products keep the yields of the level in both places, because the
   evaluation does not say which events give them. The report names each level and its $y$. A
   reaction read from an OpenMC file is written as it was read;
 - fission products in the C++'s order: the prompt (or total) neutron, then the delayed
@@ -299,11 +299,12 @@ incoherent, inelastic-only and mixed elastic):
   (`kika/endf/tests/test_process_endf.py::test_hdf5_equals_the_hdf5_writer_from_scratch`).
 - `import kika` does not import h5py or this package (`kika/hdf5/tests/test_dormancy.py`).
 - What the writer moves: the neutrons of absorbed levels, every event counted once where OpenMC
-  reads it (`kika/hdf5/tests/test_breakup.py`); several neutron products as one
-  (`kika/hdf5/tests/test_joined_neutrons.py`); the photons of MF 13 on MT 202
-  (`kika/hdf5/tests/test_mf13_production.py`); the node before a reaction that opens with a step
-  (`kika/hdf5/tests/test_start_faces.py`); the reactions that end early
-  (`kika/hdf5/tests/test_reactions_that_end_early.py`).
+  reads it (`kika/hdf5/tests/test_breakup.py::test_every_event_is_counted_once_where_openmc_reads_it`); several neutron products as one
+  (`kika/hdf5/tests/test_joined_neutrons.py::test_the_yields_add_and_each_law_keeps_its_share`); the photons of MF 13 on MT 202
+  (`kika/hdf5/tests/test_mf13_production.py::test_the_openmc_file_has_them_on_one_redundant_reaction`); the node before a reaction that opens with a step
+  (`kika/hdf5/tests/test_start_faces.py::test_the_step_has_both_faces`); the reactions that end early
+  (`kika/hdf5/tests/test_reactions_that_end_early.py::test_only_a_reaction_that_stops_with_a_value_is_named`); one of two lists
+  (`kika/hdf5/tests/test_restated.py::test_the_list_whose_energies_add_up_is_written_at_each_energy`).
 
 ### Comparison with the official OpenMC library
 
@@ -379,9 +380,8 @@ evaluation gives at 153 energies, which the official file writes isotropic.
   `kika.hdf5.fission_energy`, the Kalbach-Mann slope of `kika.processing.tabulation.kalbach`
   (`kalbach_slope`) and the bremsstrahlung and density-effect data of
   `kika/hdf5/data/electron_data.npz`. Adapted from it: the bremsstrahlung of
-  `kika.hdf5.photon_encode` (`IncidentPhoton._add_bremsstrahlung`). Adapted from NJOY2016: the
-  choice of the Bragg edges a thermal file keeps, in `kika.hdf5.thermal_processing` (ACER,
-  `aceth.f90`). The licence page lists them with their notices ({doc}`/license`).
+  `kika.hdf5.photon_encode` (`IncidentPhoton._add_bremsstrahlung`), and the order of work and the reading of the
+  elastic part of `kika.hdf5.thermal_processing` (`ThermalScattering.from_njoy`). The licence page lists them with their notices ({doc}`/license`).
 - `kika.hdf5.records`: the HDF5 tree as plain records; `kika.hdf5.api`: the doors and the
   dispatch on `filetype`.
 - `kika.hdf5.neutron_decode`, `neutron_encode`: neutron files ↔ model; `kika.hdf5.breakup`: the
