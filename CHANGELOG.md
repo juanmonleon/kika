@@ -85,6 +85,8 @@
 - The heating numbers of photo-atomic tables now count Compton collisions with bound, moving electrons, as the
   transport samples them. They change by up to 1.3 % in H and 0.3 % in heavier elements, and are
   within 0.1 % between the energies of the grid too.
+- The Compton profiles of photo-atomic tables have more momenta (157 for 31), because transport codes read them
+  linearly: the mean momentum of an electron came out 4 % high. OpenMC's file keeps the 31 momenta, with fitted values.
 - The coherent form factor of photo-atomic tables has a few more nodes (23 at most), so that the scattering
   angle a transport code draws from it is within 0.1 %.
 - The heating of an ACE table, which a transport code reads as the heating number times the total, is now within 0.1 %

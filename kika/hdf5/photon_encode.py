@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from kika._constants import ATOMIC_NUMBER_TO_SYMBOL
+from kika.ace.processing.photoatomic.compton import bmmProfiles, linearProfile
 
 from . import records as R
 from .exceptions import HDF5FormatError
@@ -119,8 +120,9 @@ def encodePhoton(data) -> R.Group:
     shells = data.comptonShells
     element["compton_profiles/num_electrons"] = R.Dataset.of(np.array([s.electrons for s in shells], dtype=float))
     element["compton_profiles/binding_energy"] = R.Dataset.of(np.array([s.bindingEnergy for s in shells], dtype=float))
-    element["compton_profiles/pz"] = R.Dataset.of(shells[0].pz)
-    element["compton_profiles/J"] = R.Dataset.of(np.array([s.J for s in shells], dtype=float))
+    pz = np.asarray(bmmProfiles(data.z)[0], dtype=float)
+    element["compton_profiles/pz"] = R.Dataset.of(pz)
+    element["compton_profiles/J"] = R.Dataset.of(np.array([linearProfile(pz, s.J) for s in shells], dtype=float))
     element["bremsstrahlung"] = _bremsstrahlung(data.z)
     return root
 

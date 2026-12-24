@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 import kika
-from kika.ace.processing.photoatomic import photoatomicData
+from kika.ace.processing.photoatomic import bmmProfiles, linearProfile, photoatomicData
 from kika.hdf5 import records as R
 from kika.hdf5.contract import checkPhotonFile, checkPhotonTree
 from kika.hdf5.photon_encode import _bremsstrahlung, _electronData, encodePhoton, writePhoton
@@ -42,6 +42,13 @@ def test_the_cross_sections_are_those_of_the_ace_table(data, tree):
     assert np.array_equal(parts, data.pairElectron + data.pairNuclear)
     x2, integral = h["coherent/integrated_scattering_factor"].data
     assert np.array_equal(x2, h["coherent/scattering_factor"].data[0] ** 2) and integral[0] == 0.0
+
+
+def test_the_compton_profiles_are_on_the_momenta_openmc_shares(data, tree):
+    pz, J = tree["H/compton_profiles/pz"].data, tree["H/compton_profiles/J"].data
+    published, _, values = bmmProfiles(1)
+    assert np.array_equal(pz, published) and np.array_equal(J, [linearProfile(pz, v) for v in values])
+    assert data.comptonShells[0].pz.size == 157
 
 
 def test_a_subshell_starts_on_the_upper_side_of_its_edge(tree):

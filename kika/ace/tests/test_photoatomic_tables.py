@@ -235,7 +235,9 @@ def test_blocks_agree_with_eprdata25(z):
         pairs = np.array([0, 1, 2, 2, 3, 4, 4, 5, 5, 6])
         assert _rel(np.bincount(pairs, k.shell_electrons), e.shell_electrons) < 1e-12
         assert np.array_equal(k.shell_binding_energies, k.subshell_binding_energies)
-        assert _rel(k.compton_profiles[0].pdf, e.compton_profiles[0].pdf) < 1e-12
+        mine, theirs = k.compton_profiles[0], e.compton_profiles[0]   # the same values, at more momenta and normalised on them
+        shape = mine.pdf[np.searchsorted(mine.pz, theirs.pz * (1.0 - 1e-9))] / mine.pdf[0]
+        assert _rel(shape, theirs.pdf / theirs.pdf[0]) < 1e-12
     else:   # Pb: eprdata25's arrays are out of step with its 23 profiles; kika's sum to Z
         assert k.shell_electrons.sum() == pytest.approx(82.0)
         assert e.shell_electrons.sum() == pytest.approx(80.67)

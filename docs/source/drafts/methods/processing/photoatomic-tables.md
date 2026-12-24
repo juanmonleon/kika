@@ -205,6 +205,15 @@ BMM's configuration of Bk has no 6d electron, and the evaluation has one. It car
 6d3/2 profile of Cm, the nearest element with one, and the notes name it. A
 BMM profile with no subshell in the evaluation is not used (Ir 6s1/2, Ce 5d3/2).
 
+BMM give $J$ at 31 momenta, and a transport code reads it linearly between them. $J$ is convex over
+most of the range, so that reading is too high between two momenta. Between the published values
+kika takes $\ln J$ as a monotone cubic (Fritsch and Butland 1984) in $\ln(1 + p_z)$, even in $p_z$. From it:
+
+- **ACE**: the 31 published values and 126 between them, at steps of $\ln(1 + 10\,p_z)$ of 0.05 at most.
+- **OpenMC's file**: the 31 momenta, with values $J_i$ fitted by least squares so that the linear reading has the
+  cumulative of the cubic. Each step down is at least half the published one, so the
+  profile keeps falling to its last momentum (OpenMC stops on a tail that does not).
+
 ### Electron blocks
 
 - **Grid and cross-sections.** The electron cross-sections go on their own union grid, the
@@ -248,7 +257,7 @@ to it:
 OpenMC keeps one grid of electron momenta, one of electron energies and one of reduced
 photon energies for the whole problem, and reads them from the first element it loads. A
 file on other grids would be misread beside an official one. kika therefore writes the
-same 31 momenta, 200 electron energies and 30 reduced photon energies as OpenMC.
+same 31 momenta (with the fitted profiles of *Compton shells*), 200 electron energies and 30 reduced photon energies as OpenMC.
 
 The file is read back, compared with what was meant, and checked against what OpenMC
 assumes without checking (`kika.hdf5.contract.checkPhotonTree`).
@@ -307,6 +316,16 @@ assumes without checking (`kika.hdf5.contract.checkPhotonTree`).
   - kika repeats a profile where two subshells share it, so the arrays and the profiles
     always correspond. LANL's tables have fewer Compton shells than subshells (7 against 10
     in iron); a table of kika with one per subshell has not been run in MCNP.
+- **A Compton profile is written for the code that reads it.**
+  - dryad, eprdata25 and OpenMC's own files carry the 31 published values. Read linearly, the
+    cumulative of a hydrogenic 1s profile is off by up to $2.1\cdot10^{-2}$ and its mean momentum by 5.8 %.
+  - With the momenta kika adds they are $6.1\cdot10^{-4}$ and $1.1\cdot10^{-3}$. MCNP5 takes $J$ as constant from each
+    momentum on (Sood and White 2004), and its cumulative is then off by $7.8\cdot10^{-4}$.
+    That routine is the one published; what MCNP 6.3 does has not been checked.
+  - The added momenta cannot go in OpenMC's file. OpenMC reads the momenta of the first element for
+    every other one, without checking them. The fitted values leave
+    $2.5\cdot10^{-3}$ and $1.6\cdot10^{-3}$. They are not the published ones: they serve a linear reading only,
+    and in the reading of MCNP5 they would be off by $3.3\cdot10^{-2}$.
 - **The europium (Z = 63) profile is the paper's.** NJOY3's transcription of BMM reads the 2p1/2 value
   at $p_z = 30$ a.u. as `4.61-03`, which C++ evaluates as 1.61. The paper's value is
   $4.61\cdot10^{-3}$.
@@ -398,6 +417,10 @@ two agree.
   `::test_a_subshell_nobody_tabulates_is_refused`,
   `::test_compton_shells_drop_a_profile_the_evaluation_lacks`,
   `::test_europium_profile_has_the_paper_value`).
+- **Compton profiles.** The figures of *Conventions and choices*, over seven hydrogenic profiles of scale 1 to 82
+  atomic units (`kika/ace/tests/test_photoatomic_profiles.py::test_the_filled_profile_holds_in_both_readings`,
+  `::test_the_fitted_values_hold_in_the_linear_reading`), and the published values
+  kept (`::test_the_published_values_are_kept_and_no_profile_rises`).
 - **OpenMC's photon file.** Its contents and its checks
   (`kika/hdf5/tests/test_photon_file.py`).
 - **Entry point.** On ENDF/B-VIII.1 hydrogen: the table is written with its `xsdir` line
@@ -409,7 +432,7 @@ two agree.
   - $S(x)$ and $F(x)$: equal. The integral $I$ differs, since eprdata25 takes it by the
     trapezoid in $x^2$;
   - JFLO, binding energies, transition energies and probabilities: $5\cdot10^{-13}$;
-  - each Compton profile eprdata25 lists, against the nearest of kika's: $5\cdot10^{-13}$,
+  - each Compton profile eprdata25 lists, against the nearest of kika's at the published momenta: $5\cdot10^{-13}$,
     except cerium, where it lists one that belongs to no subshell of the evaluation, and
     europium, where it carries the misprint above;
   - electron blocks: 2 736 460 words, none off by more than $10^{-12}$, except in Ni and Ag,
@@ -446,7 +469,7 @@ two agree.
   give the same histories as eprdata25, bit for bit; lead gives $\chi^2/\nu$ between 0.14 and
   0.76 (p ≥ 0.97) and analogue heating within $0.3\sigma$, and its flux differs ($-8.1\sigma$ at
   1 MeV) because eprdata25's Compton arrays are out of step there (see *Conventions and
-  choices*), as with LED. TODO: these runs used one Compton shell per BMM profile and the
+  choices*), as with LED. TODO: these runs used one Compton shell per BMM profile, the 31 published momenta and the
   heating number of a free electron; repeat them.
   Under TTB the sum of $\phi\,\Sigma_t H$ exceeds the analogue heating at 10 MeV (+1.7 %
   water, +7.5 % iron, +19 % lead) for every heating number, OpenMC's own included: TTB
@@ -480,8 +503,8 @@ for which electrons.
   ({py:func}`~kika.ace.processing.photoatomic.photoatomicData`). The fluorescence data
   (`_fluorescence`, `_edgeRatio`, `_isClose`) are adapted from
   `createFluorescenceDataBlock.hpp` of dryad (NJOY3, commit 378b5e7f).
-- {py:mod}`kika.ace.processing.photoatomic.compton`: the BMM table and its matching to the
-  subshells. The data file is `data/bmm_compton_profiles.npz`, regenerated from NJOY3's
+- {py:mod}`kika.ace.processing.photoatomic.compton`: the BMM table, its matching to the
+  subshells and the two ways of writing a profile. The data file is `data/bmm_compton_profiles.npz`, regenerated from NJOY3's
   transcription by `data/make_bmm_table.py`.
 - `kika/ace/processing/photoatomic/coherent.py`: the integral of the form factor and
   its nodes.
@@ -501,6 +524,8 @@ for which electrons.
 
 - F. Biggs, L. B. Mendelsohn and J. B. Mann, "Hartree-Fock Compton profiles for the
   elements", *Atomic Data and Nuclear Data Tables* 16, 201-309 (1975).
+- F. N. Fritsch and J. Butland, "A method for constructing local monotone piecewise cubic
+  interpolants", *SIAM Journal on Scientific and Statistical Computing* 5, 300-304 (1984).
 - H. G. Hughes, *An Electron/Photon/Relaxation Data Library for MCNP6*, LA-UR-13-27377,
   Los Alamos National Laboratory (2013).
 - H. G. Hughes, *Improvements in Electron-Photon-Relaxation Data for MCNP6*, LA-UR-16-20840,

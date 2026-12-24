@@ -14,6 +14,11 @@ the one BMM give for its n, l and j, or for its n and l where they do not split 
 (Z < 36). Where BMM give only the other j (Pb 6p3/2), the subshell takes that one, and
 the 6d electron of Bk, whose configuration in BMM has none, takes the 6d3/2 profile of
 Cm; the notes say so in both cases.
+
+**Two ways to write a profile.** Transport codes read J linearly between momenta, and the 31
+published ones are too far apart for that. An ACE table has room for more momenta
+(:func:`filledProfile`); OpenMC reads the momenta of the first element for all of them, so
+its file keeps the 31, with values fitted to that reading (:func:`linearProfile`).
 """
 from __future__ import annotations
 
@@ -24,13 +29,19 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 import numpy as np
+from scipy.interpolate import PchipInterpolator
+from scipy.optimize import nnls
 
 from kika.processing.tabulation import TabulationOptions, normalisedTable
 
-__all__ = ["ComptonShell", "bmmProfiles", "comptonShells"]
+__all__ = ["ComptonShell", "bmmProfiles", "comptonShells", "filledProfile", "linearProfile"]
 
 _DATA = Path(__file__).with_name("data") / "bmm_compton_profiles.npz"
 _LENT = {(97, 6, "d"): (96, "6d3/2")}
+#: The largest step of ln(1 + 10 p_z) between two momenta of a filled profile.
+_STEP = 0.05
+#: The momenta a cumulative is integrated on, and every how many of them the fit compares it.
+_FINE, _EVERY = np.concatenate(([0.0], np.geomspace(1e-3, 100.0, 20001))), 40
 _LABEL = re.compile(r"(\d+)([spdfgh])(?:(\d+)/2)?$")
 
 
@@ -47,14 +58,15 @@ class ComptonShell:
     bindingEnergy : float
         Its binding energy in eV.
     pz : numpy.ndarray
-        The projected electron momentum in atomic units (BMM's 31 momenta).
+        The projected electron momentum in atomic units: BMM's 31 momenta and those
+        :func:`filledProfile` puts between them.
     pdf : numpy.ndarray
-        The profile J(p_z) divided by its trapezoid integral over ``pz``.
+        The filled profile divided by its trapezoid integral over ``pz``.
     cdf : numpy.ndarray
         The cumulative trapezoid integral of ``pdf``, starting at 0; its last value
         is set to exactly 1.
     J : numpy.ndarray
-        The profile as BMM tabulate it, in inverse atomic units.
+        The profile as BMM tabulate it on their 31 momenta, in inverse atomic units.
     profile : str
         The label of the BMM shell whose profile it carries (``"2p"`` or ``"2p3/2"``;
         ``"6d3/2 of Z = 96"`` for Bk 6d).
@@ -100,6 +112,79 @@ def bmmProfiles(z: int) -> Tuple[np.ndarray, List[str], np.ndarray]:
     if f"labels_{z}" not in t:
         raise KeyError(f"Biggs-Mendelsohn-Mann tabulate no profiles for Z = {z}")
     return t["pz"], [str(v) for v in t[f"labels_{z}"]], t[f"J_{z}"]
+
+
+def _between(pz, J, at):
+    """J at the momenta ``at``: a monotone cubic of ln J in ln(1 + p_z), even in p_z."""
+    live = J > 0.0
+    u, y = np.log1p(pz[live]), np.log(J[live])
+    cubic = PchipInterpolator(np.concatenate((-u[:0:-1], u)), np.concatenate((y[:0:-1], y)))
+    last = pz[live][-1]
+    return np.where(at <= last, np.exp(cubic(np.log1p(np.minimum(at, last)))), 0.0)
+
+
+def filledProfile(pz, J) -> Tuple[np.ndarray, np.ndarray]:
+    """``(p_z, J)`` with momenta added until a linear reading holds.
+
+    Between the published values, which are kept, ln J is a monotone cubic in ln(1 + p_z).
+
+    Parameters
+    ----------
+    pz : numpy.ndarray
+        The momenta of the published profile, from 0, in atomic units.
+    J : numpy.ndarray
+        The published profile, not negative and positive at the first two momenta.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        The momenta, 157 for the 31 of Biggs, Mendelsohn and Mann, and the profile on them.
+    """
+    pz, J = np.asarray(pz, dtype=float), np.asarray(J, dtype=float)
+    u = np.log1p(10.0 * pz)
+    parts = [np.append(pz[i], np.expm1(u[i] + (u[i + 1] - u[i]) * np.arange(1, n) / n) / 10.0)
+             for i in range(pz.size - 1) for n in [int(np.ceil((u[i + 1] - u[i]) / _STEP))]]
+    at = np.append(np.concatenate(parts), pz[-1])
+    filled = _between(pz, J, at)
+    filled[np.searchsorted(at, pz)] = J
+    return at, filled
+
+
+def _cumulative(y):
+    return np.concatenate(([0.0], np.cumsum(0.5 * np.diff(_FINE) * (y[1:] + y[:-1]))))
+
+
+@lru_cache(maxsize=4)
+def _tents(momenta):
+    """The cumulatives of the linear tents on ``momenta``, a column each."""
+    return np.array([_cumulative(np.interp(_FINE, momenta, row)) for row in np.eye(len(momenta))]).T
+
+
+def linearProfile(pz, J) -> np.ndarray:
+    """Values on the published momenta that, read linearly, have the cumulative of the filled profile.
+
+    Least squares. Every step down is at least half the published one, so the profile falls where the
+    published one does, up to the last momentum (OpenMC stops on a tail that does not).
+
+    Parameters
+    ----------
+    pz : numpy.ndarray
+        The momenta of the published profile, from 0 to 100 atomic units.
+    J : numpy.ndarray
+        The published profile, not negative and positive at the first two momenta.
+
+    Returns
+    -------
+    numpy.ndarray
+        The fitted profile on ``pz``.
+    """
+    pz, J = np.asarray(pz, dtype=float), np.asarray(J, dtype=float)
+    steps = np.triu(np.ones((pz.size, pz.size)))
+    least = 0.5 * np.maximum(np.append(J[:-1] - J[1:], J[-1]), 0.0)
+    matrix = _tents(tuple(pz)) @ steps
+    wanted = _cumulative(_between(pz, J, _FINE)) - matrix @ least
+    rows = np.vstack((matrix[::_EVERY], 1e3 * matrix[-1]))
+    return steps @ (least + nnls(rows, np.append(wanted[::_EVERY], 1e3 * wanted[-1]))[0])
 
 
 def _parse(label: str) -> Tuple[int, str, Optional[int]]:
@@ -150,9 +235,10 @@ def comptonShells(z: int, subshells) -> Tuple[List[ComptonShell], List[str]]:
                 raise ValueError(f"Z = {z}: Biggs-Mendelsohn-Mann tabulate no profile for subshell {name}")
             notes.append(f"subshell {name} has no BMM profile of its own; it carries that of {found[0]}")
         label, profile = found
-        _, pdf, cdf, _ = normalisedTable(pz, profile, options=TabulationOptions(negative="raise"),
+        momenta, filled = filledProfile(pz, profile)
+        _, pdf, cdf, _ = normalisedTable(momenta, filled, options=TabulationOptions(negative="raise"),
                                          what=f"Z = {z} Compton profile {label}")
-        shells.append(ComptonShell(name, float(electrons), float(binding), np.asarray(pz, dtype=float),
+        shells.append(ComptonShell(name, float(electrons), float(binding), momenta,
                                    pdf, cdf, np.asarray(profile, dtype=float), label))
     used = {shell.profile for shell in shells}
     notes += [f"BMM shell {label} has no subshell in the evaluation; its profile is not written"
