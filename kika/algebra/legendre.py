@@ -13,7 +13,7 @@ except ImportError:
 if getattr(_native, "API_VERSION", None) != 1:
     _native = None
 
-__all__ = ["legendre_values", "legendre_zeros", "legendre_lobes"]
+__all__ = ["legendre_cumulative", "legendre_rows", "legendre_values", "legendre_zeros", "legendre_lobes"]
 
 
 def legendre_values(c, x) -> np.ndarray:
@@ -38,6 +38,53 @@ def legendre_values(c, x) -> np.ndarray:
         if _native.legendre_values(np.ascontiguousarray(c), points, out):
             return out.reshape(x.shape)[()]
     return legendre.legval(x, c)
+
+
+def legendre_rows(c, x) -> np.ndarray:
+    """``sum_l c_l P_l(x)`` of many series, one for each value of ``x``.
+
+    Parameters
+    ----------
+    c : array_like
+        The coefficients, ``l`` along the last axis.
+    x : array_like
+        Where to evaluate: its shape broadcasts with that of *c* without its last axis.
+
+    Returns
+    -------
+    numpy.ndarray
+        The values, of the broadcast shape.
+    """
+    c, x = np.asarray(c, dtype=float), np.asarray(x, dtype=float)
+    out = c[..., 0] + np.zeros_like(x)
+    before, now = 1.0, x
+    for l in range(1, c.shape[-1]):
+        out = out + c[..., l] * now
+        before, now = now, ((2 * l + 1) * x * now - l * before) / (l + 1)
+    return out
+
+
+def legendre_cumulative(c, x) -> np.ndarray:
+    """The integral from -1 to ``x`` of ``sum_l c_l P_l``, of many series.
+
+    Parameters
+    ----------
+    c, x : array_like
+        As in :func:`legendre_rows`.
+
+    Returns
+    -------
+    numpy.ndarray
+        The integrals, of the broadcast shape.
+    """
+    c, x = np.asarray(c, dtype=float), np.asarray(x, dtype=float)
+    out = c[..., 0] * (1.0 + x)
+    before, now = 1.0, x
+    for l in range(1, c.shape[-1]):
+        after = ((2 * l + 1) * x * now - l * before) / (l + 1)
+        out = out + c[..., l] * (after - before) / (2 * l + 1)
+        before, now = now, after
+    return out
 
 
 def legendre_zeros(c) -> np.ndarray:

@@ -243,7 +243,8 @@
   `bounded_log` and `restore_sum_rule`. With `bounded_log`, a relative covariance of -1 or below
   can be drawn in log space.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
-- `kika.algebra.legendre_values`, `legendre_zeros` and `legendre_lobes`, for Legendre series.
+- `kika.algebra.legendre_values`, `legendre_rows`, `legendre_cumulative`, `legendre_zeros` and `legendre_lobes`,
+  for Legendre series.
 
 ### Changed
 

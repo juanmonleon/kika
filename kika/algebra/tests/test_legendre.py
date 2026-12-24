@@ -44,3 +44,13 @@ def test_a_steep_series_of_order_60_keeps_its_integral():
     b = np.arange(61)
     _, integrals = A.legendre_lobes(0.9 ** b * (2 * b + 1) / 2, order=1)
     assert integrals.sum(axis=1) == pytest.approx([1.0, 0.9], rel=1e-12)
+
+
+def test_many_series_at_once_are_numpys_one_by_one():
+    rng = np.random.default_rng(1)
+    c, x = rng.normal(size=(4, 1, 7)), rng.uniform(-1, 1, (4, 5))
+    values, below = A.legendre_rows(c, x), A.legendre_cumulative(c, x)
+    for row, at, v, b in zip(c[:, 0], x, values, below):
+        np.testing.assert_allclose(v, np.polynomial.legendre.legval(at, row), rtol=1e-13, atol=1e-14)
+        np.testing.assert_allclose(b, np.polynomial.legendre.legval(at, np.polynomial.legendre.legint(row, lbnd=-1)),
+                                   rtol=1e-12, atol=1e-14)
