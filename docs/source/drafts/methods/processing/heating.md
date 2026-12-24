@@ -793,7 +793,41 @@ The checks of the physics, all in `kika/processing/tests/`:
 - The delayed energies of fission are in neither output
   (`test_heating.py::test_fission_leaves_its_fragments_and_its_photons_are_counted_once`).
 
-TODO(measure): comparison with NJOY 2016.78 HEATR over the three libraries
+### Comparison with HEATR
+
+NJOY is neither a dependency of kika nor the truth, and this comparison is not a test of the
+repository. NJOY 2016.78 (RECONR and BROADR at $10^{-3}$, then HEATR with its own $E_d$, once with
+the photons transported and once with them deposited) and kika (default tolerances, $E_d$ of
+Konobeyev et al. 2017) processed ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 at 293.6 K. Both give MT 301
+and MT 901 in 1 846 evaluations and MT 444 in 1 940 (measured 2026-12-24). The table has the ratio of kika to HEATR: its median and, in
+brackets, the range that holds 90 % of the evaluations where both are positive. The
+averages are over $1/E$ (0.5 eV to 0.1 MeV), the Watt spectrum of U-235 and 13.5 to 14.5 MeV.
+
+| | 0.0253 eV | $1/E$ | Watt | 14 MeV |
+|---|---|---|---|---|
+| MT 301 | 0.97 (0.30-1.07) | 0.98 (0.55-1.02) | 0.86 (0.058-1.02) | 0.88 (0.12-1.24) |
+| MT 901 | 1.000 (0.999-1.034) | 1.005 (0.988-1.042) | 1.001 (0.999-1.007) | 1.001 (0.998-1.005) |
+| MT 444 | 1.05 (0.52-2.1) | 1.00 (0.87-1.4) | 1.00 (0.97-1.04) | 1.00 (0.93-1.07) |
+
+- **MT 901 is the same quantity in both codes**, and differs by more than 1 % in 1.4 % of the evaluations
+  at 14 MeV, 2.8 % in the Watt spectrum and 18 % at 0.0253 eV. The largest thermal differences are captures
+  where HEATR's value is not the energy available: 2.1 MeV per capture in W-184 of ENDF/B-VIII.1, whose
+  $Q$ is 5.75 MeV. kika's is $E+Q$ to $10^{-3}$ for MT 102 to 117 in every evaluation.
+- **MT 301 is another quantity.** HEATR's has the energy that no product carries, and kika's
+  does not. HEATR's is negative somewhere in 193 evaluations, where the photons of the file take more than its balance has.
+  kika's is in 14: twelve where the target gas gives energy to the neutron (H-3, He-4, Be-10, C-14, N-15), and S-35 and
+  Ca-41 of ENDF/B-VIII.1, by the spectra that the evaluation gives. By groups of reactions (elastic,
+  discrete and continuum inelastic, fission, capture, the rest), HEATR's heat is within 3 % of MT 301 of kika's
+  sum, or of that sum plus the defect, in 977 evaluations up to 1 eV, 727 up to 0.1 MeV, 965 up to 3 MeV
+  and 579 up to 19.5 MeV. The others have three main causes:
+  - the recoil of the capture. In the eight evaluations checked against their own files kika's is
+    theirs to $5\cdot10^{-4}$, and HEATR's is 1.1 to 1.5 times higher at low energies;
+  - the straight line between mean energies, where the file asks for unit base. In ten
+    evaluations a separate reader of the photons of MT 91 agrees with kika to $1.4\cdot10^{-6}$, and
+    HEATR is off by 0.15 to 55 %;
+  - reactions that HEATR sums and others that it closes by balance within the same group.
+- **MT 444 differs by the threshold at low energies and little at high ones**: by more than 10 % in 1 047
+  evaluations at 0.0253 eV, 17 in the Watt spectrum and 107 at 14 MeV.
 
 ## Diagnostics
 
