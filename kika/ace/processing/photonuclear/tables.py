@@ -220,6 +220,20 @@ def _massRatio(pops, pid) -> float:
     return float(pops[pid].mass.convertedTo("amu").value) / NEUTRON_MASS_AMU
 
 
+class _Kept:
+    """A function of the incident energy, or several of them, that remembers the energies it has seen."""
+
+    def __init__(self, function):
+        self.function, self.known = function, {}
+
+    def __call__(self, energies):
+        new = [e for e in dict.fromkeys(energies.tolist()) if e not in self.known]
+        if new:
+            found = np.asarray(self.function(np.array(new)))
+            self.known.update(zip(new, found.T))
+        return np.array([self.known[e] for e in energies.tolist()]).T
+
+
 class _Builder:
     def __init__(self, suite, report, options):
         m = _m()
@@ -410,61 +424,29 @@ class _Builder:
         entries["n"] = self.withDelayed(entries["n"])
         entries = {pid: self.merged(pid, found) for pid, found in entries.items()}
 
+        sources = [self.source(r, entries, twoBody[int(r.ENDF_MT)]) for r in reactions]
         grid = self.grid(tables, entries)
-        values = {}
-        for mt, (x, y) in tables.items():
-            start = int(np.searchsorted(grid, x[0], side="left"))
-            values[mt] = (start, _onGrid(x, y, grid, start))
-        for found in entries.values():
-            for e in found:
-                e["sigma"] = values[e["mt"]][1]
-        total = np.sum([v for _, v in values.values()], axis=0)
+        heat = self.heat(sources, entries, grid)
+        total = heat["total"]
         table = PhotonuclearAce(za=self.za, isomeric_state=int(getattr(self.suite.PoPs[self.suite.target],
                                                                        "index", 0) or 0))
         table.energies, table.total = grid, total
         for r in reactions:
             mt = int(r.ENDF_MT)
-            start, v = values[mt]
+            start, v = heat["sigma"][mt]
             table.reactions.append(PhotonuclearReaction(mt=mt, q_value=float(reactionQI(r, self.suite) or 0.0),
                                                         first_index=start + 1, cross_section=v[start:]))
 
-        local = np.zeros(grid.size)
-        lost_residuals, estimated, silent = [], [], {}
-        photonless, unstatedEnergy = [], np.zeros(grid.size)
-        for r in reactions:
-            mt = int(r.ENDF_MT)
-            Q = float(reactionQI(r, self.suite) or 0.0)
-            sigma = values[mt][1]
-            emitted = [(pid, e) for pid, found in entries.items() for e in found if e["mt"] == mt]
-            unstated, stated = [], np.zeros(grid.size)
-            for product in r.outputChannel.products:
-                if product.pid in entries:
-                    continue
-                heat = self.residualHeating(product, r, mt, Q, grid, twoBody[mt], lost_residuals)
-                if heat is None:
-                    unstated.append(product)
-                else:
-                    local += sigma * heat
-                    stated += heat
-            missing, residual = self.missing(r, {pid for pid, _ in emitted})
-            nuclei = self.nuclei(unstated, mt, grid)
-            if residual:
-                nuclei.append((np.ones(grid.size), nuclearRestEnergy(residual)))
-            if missing:
-                local += sigma * self.undistributed(r, missing, residual, emitted, Q, stated, grid)
-                silent.setdefault(tuple(missing), []).append((mt, sigma))
-            elif nuclei:
-                recoil = self.momentumRecoil(nuclei, emitted, grid)
-                local += sigma * recoil
-                stated += recoil
-                estimated.append(mt)
-            if mt == 18:
-                local += sigma * self.fission(r, entries["n"], grid, Q)
-            elif mt != LUMPED_MT and not missing and all(pid != "photon" for pid, _ in emitted):
-                short = sigma * np.clip(grid + Q - stated - self.carried(emitted, grid), 0.0, None)
-                if np.any(short > 1e-3 * sigma * np.abs(grid + Q)):
-                    photonless.append(mt)
-                    unstatedEnergy += short
+        lost_residuals = [s["mt"] for s in sources for _ in range(s["lost"])]
+        estimated = [s["mt"] for s in sources if s["nuclei"] and not s["missing"]]
+        silent, photonless, unstatedEnergy = {}, [], np.zeros(grid.size)
+        for s in sources:
+            sigma, short = heat["sigma"][s["mt"]][1], heat["short"].get(s["mt"])
+            if s["missing"]:
+                silent.setdefault(tuple(s["missing"]), []).append((s["mt"], sigma))
+            if short is not None and np.any(short > 1e-3 * sigma * np.abs(grid + s["Q"])):
+                photonless.append(s["mt"])
+                unstatedEnergy += short
 
         if lost_residuals:
             report.warn(f"{len(lost_residuals)} residual nuclei with no distribution in MT "
@@ -485,19 +467,79 @@ class _Builder:
             report.approximated(f"MT{sorted(set(estimated))}: residual nuclei given without a distribution, or not "
                                 f"given, heat by their recoil from momentum balance, the emissions taken as independent")
 
-        thn = np.array(local)
         for pid, ipt in PARTICLES:
-            if not entries[pid]:
-                continue
-            block = self.particle(pid, ipt, entries[pid], grid, total)
-            table.particles.append(block)
-            thn[block.heating_first_index - 1:] += block.heating * total[block.heating_first_index - 1:]
-        table.heating = np.divide(thn, total, out=np.zeros(grid.size), where=total > 0)
+            if entries[pid]:
+                table.particles.append(self.particle(pid, ipt, entries[pid], total, *heat["particles"][pid]))
+        table.heating = np.divide(heat["all"], total, out=np.zeros(grid.size), where=total > 0)
         return table
 
     # --- heating pieces ----------------------------------------------------
 
-    def residualHeating(self, product, reaction, mt, Q, grid, twoBody, lost):
+    def source(self, reaction, entries, twoBody):
+        """What one reaction heats by, before any grid."""
+        from kika.nuclear_data.model.endf_conversion import reactionQI
+
+        mt, Q = int(reaction.ENDF_MT), float(reactionQI(reaction, self.suite) or 0.0)
+        emitted = [(pid, e) for pid, found in entries.items() for e in found if e["mt"] == mt]
+        unstated, stated, lost = [], [], 0
+        for product in reaction.outputChannel.products:
+            if product.pid in entries:
+                continue
+            found = self.residual(product, reaction, mt, Q, twoBody)
+            if found is None:
+                unstated.append(product)
+            elif found == "lost":
+                lost += 1
+            elif found:
+                stated.append(found)
+        missing, rest = self.missing(reaction, {pid for pid, _ in emitted})
+        nuclei = self.nuclei(unstated, mt)
+        if rest:
+            nuclei.append((None, nuclearRestEnergy(rest)))
+        if missing and rest and mt != 18:
+            self.checkQ(reaction, rest, Q)
+        fission = self.fission(reaction, entries["n"], Q) if mt == 18 else None
+        return dict(mt=mt, Q=Q, emitted=emitted, stated=stated, lost=lost, nuclei=nuclei, missing=missing, fission=fission)
+
+    def heat(self, sources, entries, grid):
+        """The cross sections, the productions and the energies left at the collision, times the cross section, on ``grid``."""
+        sigma, short, local = {}, {}, np.zeros(grid.size)
+        for mt, (x, y) in self.tables.items():
+            start = int(np.searchsorted(grid, x[0], side="left"))
+            sigma[mt] = (start, _onGrid(x, y, grid, start))
+        for s in sources:
+            mt, Q, on = s["mt"], s["Q"], sigma[s["mt"]][1]
+            stated = np.zeros(grid.size)
+            for yields, mean in s["stated"]:
+                heat = mean(grid) if yields is None else np.interp(grid, *yields, left=0.0, right=0.0) * mean(grid)
+                local += on * heat
+                stated += heat
+            if s["missing"] and mt != 18:
+                local += on * np.clip(grid + Q - stated - self.carried(s["emitted"], grid), 0.0, None)
+            elif s["nuclei"] and not s["missing"]:
+                recoil = self.momentumRecoil([(np.ones(grid.size) if y is None else np.interp(grid, *y, left=0.0, right=0.0), M)
+                                              for y, M in s["nuclei"]], s["emitted"], grid)
+                local += on * recoil
+                stated += recoil
+            if mt == 18:
+                local += on * s["fission"](grid)
+            elif mt != LUMPED_MT and not s["missing"] and all(pid != "photon" for pid, _ in s["emitted"]):
+                short[mt] = on * np.clip(grid + Q - stated - self.carried(s["emitted"], grid), 0.0, None)
+        particles, whole = {}, np.array(local)
+        for pid, found in entries.items():
+            production, heat = np.zeros(grid.size), np.zeros(grid.size)
+            for e in sorted(found, key=lambda e: (e["mftype"] != 12 or pid != "n", e["mt"])):
+                on = np.interp(grid, *e["yields"], left=0.0, right=0.0)
+                production += on * sigma[e["mt"]][1]
+                heat += on * sigma[e["mt"]][1] * self.meanOf(pid, e, grid)
+            particles[pid] = production, heat
+            whole = whole + heat
+        return dict(sigma=sigma, short=short, total=np.sum([v for _, v in sigma.values()], axis=0),
+                    particles=particles, all=whole)
+
+    def residual(self, product, reaction, mt, Q, twoBody):
+        """``(yields, mean energy on a grid)`` of a product that is not a light particle: ``None`` without a distribution,
+        ``"lost"`` or empty when it cannot be had."""
         m = self.m
         from kika.hdf5.processing import _evaluated
         from kika.processing.heating import _Kinematics, _meanEnergyOf
@@ -508,48 +550,44 @@ class _Builder:
         form = _evaluated(product.distribution)
         if isinstance(form, m.AngularTwoBody) and form.isRecoil:
             if twoBody is None:
-                lost.append(mt)
-                return np.zeros(grid.size)
+                return "lost"
             angular, masses = twoBody
-            return _twoBodyProduct(mirrored(angular), _otherBody(masses), self.options).meanEnergy(grid)
+            return None, _Kept(_twoBodyProduct(mirrored(angular), _otherBody(masses), self.options).meanEnergy)
         if form is None or isinstance(form, (m.Unspecified, m.Branching3d)):
             return None
-        lo, hi = self.ranges[mt]
-        mult = _multiplicity(product, mt, lo, hi, self.report)
+        mult = _multiplicity(product, mt, *self.ranges[mt], self.report)
         if mult is None:
-            return np.zeros(grid.size)
+            return ()
         awp = _massRatio(self.suite.PoPs, product.pid) if product.pid in self.suite.PoPs else float(
             m.zaFromPid(product.pid) % 1000)
         context = self.context(product, reaction, mt, Q, awp=awp)
         law = boostedLaw(form, context)
         if law is not None:
-            mean = law.meanEnergy(grid)
-        else:
-            tabulated = tabulateDistribution(form, context)
-            if tabulated is None:
-                lost.append(mt)
-                return np.zeros(grid.size)
-            mean = _meanEnergyOf(tabulated, grid, _Kinematics(A=self.awr, Q=Q, awp=awp, photon=True))
-        return np.interp(grid, mult[0], mult[1], left=0.0, right=0.0) * mean
+            return mult, _Kept(law.meanEnergy)
+        tabulated = tabulateDistribution(form, context)
+        if tabulated is None:
+            return "lost"
+        kinematics = _Kinematics(A=self.awr, Q=Q, awp=awp, photon=True)
+        return mult, _Kept(lambda grid: _meanEnergyOf(tabulated, grid, kinematics))
 
     def meanOf(self, pid, e, grid):
-        """A product entry's ⟨E'_lab⟩ on ``grid`` (eV), computed once: of the evaluation where it is stated in the
+        """A product entry's ⟨E'_lab⟩ on ``grid`` (eV): of the evaluation where it is stated in the
         centre of mass, of its tables otherwise."""
-        if "mean" in e:
-            return e["mean"]
         if "parts" in e:
             each = [np.interp(grid, *part["yields"], left=0.0, right=0.0) for part in e["parts"]]
             carried = sum(y * self.meanOf(pid, part, grid) for y, part in zip(each, e["parts"]))
             made = np.sum(each, axis=0)
-            e["mean"] = np.divide(carried, made, out=np.zeros(grid.size), where=made > 0)
-        elif e.get("law") is not None:
-            e["mean"] = e["law"].meanEnergy(grid)
-        else:
-            from kika.processing.heating import _Kinematics, _meanEnergyOf
+            return np.divide(carried, made, out=np.zeros(grid.size), where=made > 0)
+        if "mean" not in e:
+            if e.get("law") is not None:
+                e["mean"] = _Kept(e["law"].meanEnergy)
+            else:
+                from kika.processing.heating import _Kinematics, _meanEnergyOf
 
-            awp = LIGHT_PARTICLE_AWP.get(pid, 1.0 if pid == "n" else 0.0)
-            e["mean"] = _meanEnergyOf(e["form"], grid, _Kinematics(A=self.awr, Q=e["Q"], awp=awp, photon=True))
-        return e["mean"]
+                awp = LIGHT_PARTICLE_AWP.get(pid, 1.0 if pid == "n" else 0.0)
+                kinematics = _Kinematics(A=self.awr, Q=e["Q"], awp=awp, photon=True)
+                e["mean"] = _Kept(lambda energies: _meanEnergyOf(e["form"], energies, kinematics))
+        return e["mean"](grid)
 
     def missing(self, reaction, given):
         """``(pids, za)``: the particles the MT names and nothing distributes, and the nucleus the products leave out.
@@ -592,28 +630,23 @@ class _Builder:
             return pids, 0
         return pids, int(1000 * whole[0] + whole[1])
 
-    def undistributed(self, reaction, missing, residual, emitted, Q, stated, grid):
-        """The energy (eV per reaction) a reaction leaves in place of the particles nothing distributes."""
+    def checkQ(self, reaction, residual, Q):
+        """Say so where the heat of a reaction rests on a stated Q that is not that of the masses."""
         from kika.processing.gas_production import _PID_ZA, _named
 
-        mt = int(reaction.ENDF_MT)
-        if mt == 18:
-            return np.zeros(grid.size)
-        if residual:
-            masses = nuclearRestEnergy(self.za) - nuclearRestEnergy(residual) - sum(
-                count * nuclearRestEnergy(za) for za, count in zip(_PID_ZA.values(), _named(reaction)))
-            if abs(Q - masses) > Q_DISAGREEMENT:
-                self.report.warn(f"MT{mt}: the evaluation states Q = {Q / 1e6:.4g} MeV and the masses give "
-                                 f"{masses / 1e6:.4g} MeV; the heat of the reaction rests on the first")
-        return np.clip(grid + Q - stated - self.carried(emitted, grid), 0.0, None)
+        masses = nuclearRestEnergy(self.za) - nuclearRestEnergy(residual) - sum(
+            count * nuclearRestEnergy(za) for za, count in zip(_PID_ZA.values(), _named(reaction)))
+        if abs(Q - masses) > Q_DISAGREEMENT:
+            self.report.warn(f"MT{int(reaction.ENDF_MT)}: the evaluation states Q = {Q / 1e6:.4g} MeV and the masses give "
+                             f"{masses / 1e6:.4g} MeV; the heat of the reaction rests on the first")
 
     def carried(self, emitted, grid):
         """The mean laboratory energy (eV per reaction) of the entries of one reaction."""
         return sum((np.interp(grid, *e["yields"], left=0.0, right=0.0) * self.meanOf(pid, e, grid)
                     for pid, e in emitted), np.zeros(grid.size))
 
-    def nuclei(self, residuals, mt, grid):
-        """``[(yield on grid, rest energy)]`` of products listed without a distribution."""
+    def nuclei(self, residuals, mt):
+        """``[(yields, rest energy)]`` of products listed without a distribution."""
         m = self.m
         lo, hi = self.ranges[mt]
         out = []
@@ -626,7 +659,7 @@ class _Builder:
                 M = nuclearRestEnergy(za)
             except KeyError:
                 M = float(self.suite.PoPs[product.pid].mass.convertedTo("amu").value) * U_EV
-            out.append((np.interp(grid, mult[0], mult[1], left=0.0, right=0.0), M))
+            out.append((mult, M))
         return out
 
     def momentumRecoil(self, nuclei, emitted, grid):
@@ -650,36 +683,31 @@ class _Builder:
         ecR = _Kinematics(A=self.awr, Q=0.0, awp=1.0, photon=True).boost(grid) * M_R / NEUTRON_REST_ENERGY
         return yR * ecR + np.divide(balance, M_R, out=np.zeros(grid.size), where=M_R > 0) * (yR > 0)
 
-    def fission(self, reaction, neutrons, grid, Q):
-        """The fragments' energy per fission (eV) on ``grid``."""
+    def fission(self, reaction, neutrons, Q):
+        """The fragments' energy per fission (eV), a function of the grid."""
         data = reaction.outputChannel.fissionFragmentData
         releases = list(getattr(data, "fissionEnergyReleases", ()) or [])
         release = releases[0] if releases else None
         if release is not None and release.promptProductKE is not None and release.promptGammaEnergy is not None:
-            efr = np.array([float(release.promptProductKE.evaluate(e)) for e in grid])
-            egp = np.array([float(release.promptGammaEnergy.evaluate(e)) for e in grid])
-            return efr + egp
-        carried = self.carried([("n", e) for e in neutrons if e["mt"] == 18], grid)
+            return lambda grid: sum(np.array([float(part.evaluate(e)) for e in grid])
+                                    for part in (release.promptProductKE, release.promptGammaEnergy))
         self.report.warn("MT18: no MF1/458; the fragments' share is the E + Q the neutrons leave, which "
                          "keeps the delayed betas and gammas local too")
-        return np.clip(grid + Q - carried, 0.0, None) if Q > 0 else np.zeros(grid.size)
+        fissions = [("n", e) for e in neutrons if e["mt"] == 18]
+        return lambda grid: np.clip(grid + Q - self.carried(fissions, grid), 0.0, None) if Q > 0 else np.zeros(grid.size)
 
     # --- one particle ------------------------------------------------------
 
-    def particle(self, pid, ipt, entries, grid, total) -> ParticleProduction:
+    def particle(self, pid, ipt, entries, total, production, heat) -> ParticleProduction:
         m = self.m
         from kika.ace.model_adapter.encode import (_angularOf, _angularRecord, _chain, _correlatedRecord,
                                                    _frameOf, CORRELATED_LAWS)
 
         entries = sorted(entries, key=lambda e: (e["mftype"] != 12 or pid != "n", e["mt"]))
-        production, heat = np.zeros(grid.size), np.zeros(grid.size)
         reactions = []
         for e in entries:
             mt, form = e["mt"], e["form"]
             x, y = e["yields"]
-            on = np.interp(grid, x, y, left=0.0, right=0.0)
-            production += on * e["sigma"]
-            heat += on * e["sigma"] * self.meanOf(pid, e, grid)
             laws, numbers = _chain(form, {}, f"{pid} MT{mt}", self.ranges[mt])
             if any(n in CORRELATED_LAWS for n in numbers):
                 angular, kind = _correlatedRecord(mt), -1
@@ -694,7 +722,7 @@ class _Builder:
             reactions.append(ProductReaction(mt=mt, frame=frame, yield_=yields, angular_locator=kind,
                                              angular=angular, laws=laws))
         start = max(int(np.argmax(production > 0)) - 1, 0)
-        heating = np.divide(heat, total, out=np.zeros(grid.size), where=total > 0)
+        heating = np.divide(heat, total, out=np.zeros(total.size), where=total > 0)
         return ParticleProduction(ipt=ipt, production_first_index=start + 1, production=production[start:],
                                   heating_first_index=start + 1, heating=heating[start:],
                                   reactions=reactions)
@@ -724,7 +752,7 @@ class _Builder:
             for form, y in zip(_alike([e["form"] for e in group]), each):
                 weight = m.XYs1d(xs=xs, ys=np.divide(y, total, out=np.zeros(xs.size), where=total > 0))
                 terms.append(m.Weighted(weight=weight, functional=form))
-            joined = {**group[0], "parts": group}
+            joined = {**{k: v for k, v in group[0].items() if k not in ("mean", "moments")}, "parts": group}
             joined["form"] = m.DistributionMixture(weighted=terms, label="MonteCarlo")
             joined["yields"] = (xs, total)
             out.append(joined)
