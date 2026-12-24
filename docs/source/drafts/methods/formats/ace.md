@@ -235,7 +235,9 @@ What is derived because the model does not carry it in ACE's form:
   step of a cross-section, 10⁻¹² apart) are written apart: the nearest to that number keeps it,
   so the table gives at the step the side that the HDF5 file gives, and the others take the
   twelve-digit numbers next to it, each on its own side, at most 10⁻¹¹ of the energy away; the
-  report counts them and gives the largest move;
+  report counts them and gives the largest move. The yield tables of the products and of fission
+  write an energy of the grid with the number that the grid has for it, so that a yield and the
+  cross-section it multiplies are read on the same side of the step;
 - one interpolation region that is lin-lin is written with NR = 0, as NJOY writes it;
   any other interpolation is written as the form states it, so the incident-energy
   interpolation of an energy law keeps the evaluation's unit-base code (INT = 22) where

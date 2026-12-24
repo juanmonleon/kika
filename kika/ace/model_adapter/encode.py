@@ -653,7 +653,7 @@ class _Encoder:
         self.tableAttributes = _attributes(suite)
         self.overrides = header or {}
         self.domain = (0.0, 0.0)
-        self.unionGrid = None
+        self.unionGrid = self.gridMeV = None
         self.steps = {}
 
     # --- reactions -------------------------------------------------------
@@ -777,6 +777,12 @@ class _Encoder:
         # NXS(5): the reactions with secondary neutrons first (contract)
         return [mt for mt in order if mt in neutronMTs] + [mt for mt in order if mt not in neutronMTs]
 
+    def mev(self, energies) -> np.ndarray:
+        """The energies (eV) of a yield in MeV, one of the union grid as the grid writes it."""
+        energies = np.asarray(energies, dtype=float)
+        at = np.minimum(np.searchsorted(self.unionGrid, energies), len(self.unionGrid) - 1)
+        return np.where(self.unionGrid[at] == energies, self.gridMeV[at], _mev(energies))
+
     # --- the table -------------------------------------------------------
 
     def encode(self):
@@ -784,7 +790,8 @@ class _Encoder:
         nodes = self.nodes()
         esz = self.esz(nodes, self.grid(nodes))
         grid = self.unionGrid
-        esz.energies, apart, moved = _apartMeV(grid)
+        self.gridMeV, apart, moved = _apartMeV(grid)
+        esz.energies = self.gridMeV
         if apart:
             self.report.approximated(f"{len(apart)} energies of the grid stand for two or more that twelve digits do not tell apart ("
                                      + ", ".join(f"{e:.6g}" for e in apart) + " eV); the nearest keeps the number and the others are "
@@ -1006,7 +1013,7 @@ class _Encoder:
                 values[0] == int(values[0]) and values[0] > 0:
             # a constant integer yield (Be-9's MT16: 2) is TY, as ACER writes it
             return sign * int(values[0])
-        energy.neutron_yields[mt] = NS(nbt=nbt, interp=interp, energies=_mev(x), yields=y)
+        energy.neutron_yields[mt] = NS(nbt=nbt, interp=interp, energies=self.mev(x), yields=y)
         return sign * 101
 
     def isFissionNeutron(self, product) -> bool:
@@ -1034,9 +1041,9 @@ class _Encoder:
             mode = "prompt" if (totalSum is not None or groups) else "total"
         prompt = total = None
         if mode == "prompt" and totalSum is not None:
-            prompt, total = _nuRecord(nu), _nuRecord(_multiplicityForm(totalSum.multiplicity))
+            prompt, total = _nuRecord(nu, self.mev), _nuRecord(_multiplicityForm(totalSum.multiplicity), self.mev)
         else:
-            total = _nuRecord(nu)
+            total = _nuRecord(nu, self.mev)
         delayed = None
         dnu = None
         if groups:
@@ -1048,7 +1055,7 @@ class _Encoder:
                 dnu = _summedYields([_multiplicityForm(g.product.multiplicity) for g in groups])
                 self.report.approximated("DNU is the sum of the delayed groups' yields "
                                          "(the suite states no delayed nu, MT455)")
-            delayed = _nuRecord(dnu)
+            delayed = _nuRecord(dnu, self.mev)
         nubar = NS(has_nubar=True, has_both_nu_types=prompt is not None, prompt=prompt, total=total,
                    has_delayed=delayed is not None, delayed=delayed)
         if not groups:
@@ -1132,7 +1139,7 @@ class _Encoder:
         if stated:
             rank = {v: i for i, v in enumerate(stated)}
             entries.sort(key=lambda e: (rank.get(e[0], len(rank)), e[0]))
-        sigp, mtrps, multipliers = {}, [], []
+        sigp, mtrps, multipliers, yieldEnergies = {}, [], [], {}
         for mtrp, mt, node, product, attributes in entries:
             mtrps.append(mtrp)
             mftype = _photonType(product) or (13 if id(node) in orphans else 16)
@@ -1140,8 +1147,9 @@ class _Encoder:
             if mftype in (12, 16):
                 x, y, nbt, interp = _regions(multiplicity)
                 sigp[mtrp] = NS(mt=mtrp, mftype=mftype, mtmult=mt, interpolation_bounds=nbt,
-                                interpolation_schemes=interp, energies=_mev(x), yields=y)
+                                interpolation_schemes=interp, energies=self.mev(x), yields=y)
                 multipliers.append(mt)
+                yieldEnergies[mtrp] = x
             elif productionOf(product) is not None:
                 # What the evaluation states, which has nothing to do with the σ it hangs from.
                 x, y = productionOf(product)
@@ -1194,7 +1202,7 @@ class _Encoder:
                     gpdTotal[i:i + len(entry.cross_sections)] += entry.cross_sections
                 else:
                     host = self.xs(nodes[entry.mtmult][1], f"MT{entry.mtmult}")
-                    y = np.interp(grid, entry.energies * EV_PER_MEV, entry.yields, left=0.0, right=0.0)
+                    y = np.interp(grid, yieldEnergies[mtrp], entry.yields, left=0.0, right=0.0)
                     gpdTotal += y * np.interp(grid, host.xs, host.ys, left=0.0, right=0.0)
             self.report.approximated("GPD is the sum of the photon productions (the suite states no total)")
         return NS(total_xs=gpdTotal, outgoing_energies=None), mtrps, sigp, yp
@@ -1266,7 +1274,7 @@ class _Encoder:
                 else:
                     x, y, nbt, interp = _regions(multiplicity)
                 records[key] = NS(mt=key, mftype=12, mtmult=mt, interpolation_bounds=nbt,
-                                 interpolation_schemes=interp, energies=_mev(x),
+                                 interpolation_schemes=interp, energies=self.mev(x),
                                  yields=np.asarray(y, dtype=float))
                 made.append((node.crossSection.forms[self.label], multiplicity))
                 sigma = np.zeros(len(grid))
@@ -1421,7 +1429,7 @@ def _summedYields(forms):
     return m.XYs1d(xs=x, ys=y)
 
 
-def _nuRecord(form):
+def _nuRecord(form, mev):
     """A ν form → the parser's ν record: LNU = 1 polynomial (coefficients per MeV^i) or 2 tabulated."""
     m = _m()
     if isinstance(form, m.Polynomial1d):
@@ -1430,7 +1438,7 @@ def _nuRecord(form):
             c[i] *= EV_PER_MEV ** i
         return NS(format="polynomial", polynomial=NS(coefficients=c))
     x, y, nbt, interp = _regions(form)
-    return NS(format="tabulated", tabulated=NS(interpolation_regions=list(zip(nbt, interp)), energies=_mev(x),
+    return NS(format="tabulated", tabulated=NS(interpolation_regions=list(zip(nbt, interp)), energies=mev(x),
                                                nubar_values=y))
 
 

@@ -207,7 +207,8 @@
 - Where an angular distribution changes at one incident energy (usually 20 MeV), ACE tables now give two
   energies that differ in the twelfth digit. They gave the same energy twice.
 - The main energy grid of neutron ACE tables no longer repeats an energy where a cross section has a step: the two
-  sides differ in the twelfth digit, and at the step the table gives the same side as the HDF5 file.
+  sides differ in the twelfth digit, and at the step the table gives the same side as the HDF5 file. The photon
+  yields do the same.
 - ACE tables give the tabulated part of an N-body phase space (law 66: H-2 and Li-6 of ENDF/B-VIII.1, H-2 of
   JENDL-5). NJOY could not read those tables again without it.
 - Photonuclear ACE: where a reaction emits a particle whose distribution the evaluation does not give

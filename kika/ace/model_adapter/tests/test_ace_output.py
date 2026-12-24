@@ -256,3 +256,15 @@ def test_a_constant_number_of_neutrons_is_a_whole_one_or_is_refused():
     for form in constants(0.5):
         with pytest.raises(AceEncodeError, match="not an integer"):
             _constantYield(form, 16)
+
+
+def test_a_yield_writes_an_energy_of_the_grid_as_the_grid_does():
+    from kika.ace.model_adapter.encode import _apartMeV, _Encoder
+
+    opens = 12345678.901234567                                     # the number nearest to its twelve digits is the one below it
+    faces = [opens * (1.0 - 1.0e-12), opens, opens * (1.0 + 1.0e-12)]
+    encoder = object.__new__(_Encoder)
+    encoder.unionGrid = np.array([1.0e6, *faces, 2.0e7])
+    encoder.gridMeV = _apartMeV(encoder.unionGrid)[0]
+    assert np.array_equal(encoder.mev(faces[1:] + [3.0e6, 2.0e7]), [*encoder.gridMeV[2:4], 3.0, 20.0])
+    assert len({f"{e:.11E}" for e in encoder.gridMeV}) == 5
