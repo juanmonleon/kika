@@ -212,6 +212,14 @@ What is derived because the model does not carry it in ACE's form:
   end of it, and otherwise the union of all of them with the two faces of each step (a suite
   read from GNDS), on which each cross-section is read; the total and absorption are MT 1 and MT 101 (summed from the partials when the suite has neither; a reaction that emits a neutron is never part of the absorption, whatever its MT);
   the heating number is the KERMA divided by the total, zero where the total is zero;
+- energies of the heating: a transport code reads the heating number and the total between two
+  energies and multiplies them. Both are linear there and so is the KERMA $k$, but the product of
+  two lines is not a line. It misses $k$ by $\Delta h\,\Delta\sigma_t\,t(1-t)$, with $\Delta h$ and
+  $\Delta\sigma_t$ the changes of the two over the interval and $t$ the fraction of it. An interval
+  where that is more than $10^{-3}$ of $k$ is halved until none is left. Where $k$ changes sign the
+  bound is $10^{-3}$ of the larger of its two ends. The new energies go to the whole table, with
+  every cross-section read on its own line, and the report counts them. A table read from ACE keeps
+  its grid. The HDF5 file states the KERMA itself and needs none;
 - TY: the constant multiplicity, or a value above 100 with the yield written in DLW;
   negative in the centre-of-mass frame; 19 for the fission neutron;
 - LOCB = −1 for a reaction whose law carries its own angle (laws 44, 61, 66, 67), and
@@ -406,7 +414,8 @@ because the suite has none, the charged-particle blocks it does not write becaus
 suite carries no light charged products, an HPD rebuilt because its yields or
 cross-sections changed, and a particle's mean energy it could not compute (its heating
 counted as 0). It also says when the suite has no KERMA (the heating numbers are 0), when MT 901
-is left out, that the delayed betas were taken out of the heating number, that the delayed
+is left out, that the delayed betas were taken out of the heating number, how many energies the
+heating number added to the grid, that the delayed
 $\bar\nu$ is the sum of its groups, that GPD is the sum of the photon productions, a total photon
 production with no photon to write, and the angular tables moved at a step.
 
@@ -474,7 +483,8 @@ production with no photon to write, and the angular tables moved at a step.
   (`::test_a_step_in_the_incident_energy_is_two_energies_in_the_files_twelve_digits`); the MFTYPE of each photon
   (`::test_a_photon_keeps_the_file_it_was_stated_in`).
 - Conversions: an OpenMC file to ACE and back with the same cross-sections, the delayed
-  $\bar\nu$ of a fissile, the heating number, MT 4 for the unresolved-range competition,
+  $\bar\nu$ of a fissile, the heating number, at the energies of the grid and between them
+  (`::test_the_heating_number_times_the_total_is_the_heating_between_two_energies`), MT 4 for the unresolved-range competition,
   OpenMC thermal files to `.t`, THERMR's incoherent cosines, and FUDGE's photon flags
   (`kika/ace/model_adapter/tests/test_ace_conversions.py`).
 - Perturbation samples without NJOY, and the unperturbed processing equal to

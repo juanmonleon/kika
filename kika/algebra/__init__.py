@@ -72,7 +72,7 @@ from .chebyshev import chebyshev_basis, chebyshev_points
 from .legendre import legendre_lobes, legendre_values, legendre_zeros
 from .fold import box_gaussian_fold_nodes, fold_tabulated, gaussian_fold_nodes
 from .refine import RefinementError, RefineResult, drive, refine, refine_steps, to_linlin
-from .arithmetic import add, add_products, multiply, on_common_grid, shares
+from .arithmetic import add, add_products, multiply, on_common_grid, quotient_nodes, shares
 from .prepared import prepare_evaluator
 from .thin import thin_common_grid
 from .compare import (difference, interpolate_to_grid, mixed_error_ratio, read_pair,
@@ -91,7 +91,7 @@ __all__ = [
     "chebyshev_basis", "chebyshev_points", "legendre_lobes", "legendre_values", "legendre_zeros",
     "box_gaussian_fold_nodes", "fold_tabulated", "gaussian_fold_nodes",
     "RefinementError", "RefineResult", "drive", "refine", "refine_steps", "to_linlin",
-    "add", "add_products", "multiply", "on_common_grid", "shares", "prepare_evaluator",
+    "add", "add_products", "multiply", "on_common_grid", "quotient_nodes", "shares", "prepare_evaluator",
     "difference", "interpolate_to_grid", "mixed_error_ratio", "read_pair", "steps_difference", "window_difference",
     "thin_common_grid",
     "LinearUpdate", "linear_update",

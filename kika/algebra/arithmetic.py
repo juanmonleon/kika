@@ -27,7 +27,7 @@ from .grid import union
 from .laws import validate
 from .refine import LINEARIZATION_TOLERANCE, to_linlin
 
-__all__ = ["add", "domain_steps", "multiply", "on_common_grid", "shares"]
+__all__ = ["add", "domain_steps", "multiply", "on_common_grid", "quotient_nodes", "shares"]
 
 
 def domain_steps(x: np.ndarray, y: np.ndarray, lo: float, hi: float) -> list:
@@ -318,6 +318,59 @@ def shares(tables: Sequence, tol: float = LINEARIZATION_TOLERANCE):
     keep = np.ones(x.size, bool)
     keep[1:] = (np.diff(x) > 0) | np.any(np.diff(f, axis=1) != 0, axis=0)
     return x[keep], f[:, keep]
+
+
+def quotient_nodes(x, numerator, denominator, tol: float = LINEARIZATION_TOLERANCE, *, bend=0.0) -> np.ndarray:
+    """The abscissae to add so that a quotient read lin-lin, times its denominator, gives its numerator back.
+
+    Between two nodes the product is off by ``df ds t (1 - t)``, with ``df`` and ``ds`` the
+    changes of the quotient and of the denominator. Its worst value relative to the numerator
+    is known, so no point is sampled. Where the numerator changes sign, the error is
+    relative to the larger of its two ends.
+
+    Parameters
+    ----------
+    x : array_like
+        Abscissae, non-decreasing; a repeated one is a step.
+    numerator, denominator : array_like
+        Ordinates at *x*, both lin-lin between them. The denominator must not be negative;
+        where it is zero the quotient counts as zero.
+    tol : float
+        Relative tolerance, positive.
+    bend : array_like
+        What the numerator adds to its line in each interval, over ``t (1 - t)``. A numerator that
+        contains the product of two lines has minus the product of their changes. Zero by default.
+
+    Returns
+    -------
+    numpy.ndarray
+        The new abscissae, increasing: middles of the intervals that fail and of their halves.
+
+    Raises
+    ------
+    ValueError
+        If the lengths differ, *x* decreases, the denominator is negative or *tol* is not positive.
+    """
+    x, n, d = (np.asarray(v, dtype=float) for v in (x, numerator, denominator))
+    if not (x.shape == n.shape == d.shape) or x.ndim != 1:
+        raise ValueError("x, numerator and denominator must have the same length")
+    if np.any(np.diff(x) < 0) or np.any(d < 0) or not tol > 0:
+        raise ValueError("x must not decrease, the denominator must not be negative and tol must be positive")
+    x1, x2, n1, n2, d1, d2 = x[:-1], x[1:], n[:-1], n[1:], d[:-1], d[1:]
+    c = np.broadcast_to(np.asarray(bend, dtype=float), x1.shape)
+    added = []
+    while True:
+        f1, f2 = (np.divide(a, b, out=np.zeros(a.size), where=b > 0) for a, b in ((n1, d1), (n2, d2)))
+        size = np.where(n1 * n2 >= 0, (np.sqrt(np.abs(n1)) + np.sqrt(np.abs(n2))) ** 2, 4 * np.maximum(np.abs(n1), np.abs(n2)))
+        middle = 0.5 * (x1 + x2)
+        cut = (np.abs((f2 - f1) * (d2 - d1) + c) > tol * size) & (middle > x1) & (middle < x2)
+        if not cut.any():
+            return np.sort(np.concatenate(added)) if added else np.zeros(0)
+        x1, x2, m, n1, n2, d1, d2, c = (v[cut] for v in (x1, x2, middle, n1, n2, d1, d2, c))
+        added.append(m)
+        nm, dm, c = 0.5 * (n1 + n2) + 0.25 * c, 0.5 * (d1 + d2), np.tile(0.25 * c, 2)
+        x1, x2 = np.concatenate([x1, m]), np.concatenate([m, x2])
+        n1, n2, d1, d2 = (np.concatenate(v) for v in ((n1, nm), (nm, n2), (d1, dm), (dm, d2)))
 
 
 def _from_inside(x, y, u):

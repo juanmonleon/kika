@@ -103,6 +103,8 @@ PARTICLE_TYPES = {"H1": (9, 0.99862347), "H2": (31, 1.99626), "H3": (32, 2.98960
                   "He3": (33, 2.98903), "He4": (34, 3.96713)}
 #: OpenMC's local-photon KERMA; an ACE table has only ESZ's heating number
 LOCAL_HEATING_MT = 901
+#: How far heating number times total may be from the heating between two energies, over it
+HEATING_TOLERANCE = 1.0e-3
 
 
 class AceEncodeError(ValueError):
@@ -140,6 +142,14 @@ def _distinctMeV(energies) -> Tuple[np.ndarray, List[float]]:
                 mev[i] = float(twelve.next_minus(above))
                 steps.append(float(energies[i + 1]))
     return mev, steps
+
+
+def _writable(energies, grid) -> np.ndarray:
+    """``energies`` (eV) as twelve digits of MeV hold them, without those a neighbour on ``grid`` is written as."""
+    written = [f"{e:.11E}" for e in _mev(energies)]
+    after = np.searchsorted(grid, energies)
+    beside = zip(_mev(grid[after - 1]), _mev(grid[after]))
+    return np.unique([float(w) * EV_PER_MEV for w, pair in zip(written, beside) if w not in [f"{e:.11E}" for e in pair]])
 
 
 def _regions(function) -> Tuple[np.ndarray, np.ndarray, List[int], List[int]]:
@@ -699,7 +709,9 @@ class _Encoder:
     def encode(self):
         s, m = self.suite, self.m
         nodes = self.nodes()
-        grid = self.grid(nodes)
+        esz = self.esz(nodes, self.grid(nodes))
+        grid = self.unionGrid
+        self.totalOnGrid = esz.total_xs
         self.domain = (float(grid[0]), float(grid[-1]))
 
         # neutron products of every node (the elastic's is the AND elastic record)
@@ -721,8 +733,6 @@ class _Encoder:
         mtr = self.mtr(nodes, set(neutrons), photonHosts)
         secondary = [mt for mt in mtr if mt in neutrons]
 
-        esz = self.esz(nodes, grid)
-        self.totalOnGrid = esz.total_xs
         if LOCAL_HEATING_MT in nodes:
             self.report.lost("MT901, the KERMA with local photons: an ACE table has one heating "
                              "number, ESZ's (MT301, photons deposited elsewhere)")
@@ -819,19 +829,39 @@ class _Encoder:
             absorption = sum((full(mt, f"MT{mt}") for mt in self.partials(nodes)
                               if isDisappearance(mt) and not self.emitsNeutron(nodes[mt][1])),
                              np.zeros(nes))
-        heating = np.zeros(nes)
+        esz = NS(energies=_mev(grid), total_xs=total, absorption_xs=absorption, elastic_xs=elastic,
+                 heating_numbers=np.zeros(nes), has_data=True)
         kerma = full(HEATING_MT, "MT301")
         if kerma is None:
             self.report.lost("the suite has no KERMA (MT301): ESZ's heating numbers are 0")
-        else:
-            kerma = kerma - self.delayedBetaKerma(nodes, grid, full)
-            nonzero = total != 0.0
-            heating[nonzero] = kerma[nonzero] / (total[nonzero] * EV_PER_MEV)
-        return NS(energies=_mev(grid), total_xs=total, absorption_xs=absorption, elastic_xs=elastic,
-                  heating_numbers=heating, has_data=True)
+            return esz
+        return self.withHeating(esz, grid, kerma, *self.delayedBetas(nodes, grid, full))
 
-    def delayedBetaKerma(self, nodes, grid, full) -> np.ndarray:
-        """EB·σ_f, the delayed betas OpenMC's MT301 counts and HEATR's does not.
+    def withHeating(self, esz, grid, kerma, betas, sigmaF) -> NS:
+        """``esz`` with its heating numbers, and the energies they need to give the KERMA between two others.
+
+        A code multiplies the heating number by the total, each read lin-lin, and
+        a quotient of two lines is not a line. A table read from ACE keeps its grid.
+        """
+        eb = betas(grid)
+        if not isinstance(self.suite.provenance, AceProvenance) and getattr(self.suite, "photonProductionTotal", None) is None:
+            more = algebra.quotient_nodes(grid, kerma - eb * sigmaF, esz.total_xs, HEATING_TOLERANCE,
+                                          bend=np.diff(eb) * np.diff(sigmaF))
+            more = _writable(more, grid)
+            if more.size:
+                self.unionGrid = algebra.union([grid, more])
+                esz.total_xs, esz.absorption_xs, esz.elastic_xs, kerma, sigmaF = (
+                    algebra.sample_on_union(grid, y, LINLIN, self.unionGrid)
+                    for y in (esz.total_xs, esz.absorption_xs, esz.elastic_xs, kerma, sigmaF))
+                esz.energies, eb = _mev(self.unionGrid), betas(self.unionGrid)
+                self.report.warn(f"{more.size} energies added to the grid ({more.size / grid.size:.2%}), so that the heating "
+                                 f"number times the total gives the heating between two energies")
+        esz.heating_numbers = np.divide(kerma - eb * sigmaF, esz.total_xs * EV_PER_MEV,
+                                        out=np.zeros(kerma.size), where=esz.total_xs != 0.0)
+        return esz
+
+    def delayedBetas(self, nodes, grid, full):
+        """``(EB(E), σ_f)``, the delayed betas OpenMC's MT301 counts and HEATR's does not.
 
         ESZ's heating number is ACER's, HEATR's ``local = 0`` KERMA / σ_t, whose
         fission part is the fragments' kinetic energy (EFR). A processed suite's
@@ -839,9 +869,9 @@ class _Encoder:
         3.8 % of the fission KERMA): they are taken out again. A suite read from
         ACE carries ACER's own number, and is left as it is.
         """
+        none = (lambda energies: np.zeros(len(energies))), np.zeros(len(grid))
         if isinstance(self.suite.provenance, AceProvenance):
-            return np.zeros(len(grid))
-        fission = nodes.get(18)
+            return none
         release = None
         for mt in FISSION_MTS:
             node = nodes.get(mt)
@@ -850,14 +880,14 @@ class _Encoder:
                 release = data.fissionEnergyReleases[0]
                 break
         if release is None or getattr(release, "delayedBetaEnergy", None) is None:
-            return np.zeros(len(grid))
+            return none
         from kika.hdf5.fission_energy import evaluate
 
-        sigmaF = full(18, "MT18") if fission is not None else sum(
+        sigmaF = full(18, "MT18") if 18 in nodes else sum(
             (full(mt, f"MT{mt}") for mt in (19, 20, 21, 38) if mt in nodes), np.zeros(len(grid)))
         self.report.warn("ESZ's heating number is HEATR's local = 0 KERMA: MT301 without the delayed "
                          "betas (EB) OpenMC's fission KERMA adds")
-        return np.asarray(evaluate(release.delayedBetaEnergy, grid), dtype=float) * sigmaF
+        return (lambda energies: np.asarray(evaluate(release.delayedBetaEnergy, energies), dtype=float)), sigmaF
 
     @staticmethod
     def emitsNeutron(reaction) -> bool:

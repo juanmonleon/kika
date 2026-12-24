@@ -79,6 +79,32 @@ def test_the_heating_number_is_heatrs_without_the_delayed_betas(tmp_path):
     np.testing.assert_allclose(kerma, expected, rtol=1e-12, atol=1e-12 * np.abs(expected).max())
 
 
+def test_the_heating_number_times_the_total_is_the_heating_between_two_energies():
+    """The two are read lin-lin and multiplied; the few energies of this file alone are 50 % off."""
+    from kika.ace.model_adapter.encode import encodeAce
+    from kika.hdf5.fission_energy import evaluate
+
+    suite = _read(DATA / "U235.h5")
+    T = _kelvin(suite)[0]
+    esz = encodeAce(suite, T, extension=".80c")[0].esz_block
+    label = f"heated_{next(s.label.split('_', 1)[1] for s in suite.styles if s.label.startswith('heated_'))}"
+    mt301 = next(r for r in suite.productions if int(r.ENDF_MT) == 301).crossSection.forms[label]
+    fission = next(r for r in suite.reactions if int(r.ENDF_MT) == 18)
+    sigmaF, betas = fission.crossSection.forms[label], fission.outputChannel.fissionFragmentData.fissionEnergyReleases[0]
+
+    def off(grid, total, number):
+        q = (grid[:-1, None] + np.diff(grid)[:, None] * np.linspace(0.05, 0.95, 19)).ravel()
+        kerma = np.interp(q, mt301.xs, mt301.ys) - evaluate(betas.delayedBetaEnergy, q) * np.interp(q, sigmaF.xs, sigmaF.ys)
+        return np.max(np.abs(np.interp(q, grid, total) * np.interp(q, grid, number) / kerma - 1.0))
+
+    grid = np.asarray(esz.energies) * 1e6
+    total, number = np.asarray(esz.total_xs), np.asarray(esz.heating_numbers) * 1e6
+    own = np.isin(grid, np.asarray(mt301.xs) / 1e6 * 1e6)
+    assert own.sum() == len(mt301.xs) < grid.size
+    assert off(grid[own], total[own], number[own]) > 1e-3
+    assert off(grid, total, number) <= 1.001e-3
+
+
 @pytest.mark.parametrize("name, elastic", [("c_H_in_ZrH", "incoherent"), ("c_Graphite", "coherent")])
 def test_an_openmc_thermal_file_goes_to_ace(tmp_path, name, elastic):
     from kika.tsl.ace import read_ace_thermal
