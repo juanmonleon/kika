@@ -71,15 +71,43 @@ static double density(const Law *t, double e, double mu, Py_ssize_t *hint)
     return out > 0.0 ? out : 0.0;
 }
 
-static int ascending(const void *a, const void *b)
+/* Sorts x by merging the runs it already comes in, a few long ones here; spare is as long as x. */
+static void sort(double *x, Py_ssize_t n, double *spare)
 {
-    const double x = *(const double *)a, y = *(const double *)b;
-    return (x > y) - (x < y);
+    for (Py_ssize_t i = 0, end; i < n; i = end) {
+        end = i + 1;
+        while (end < n && x[end] < x[end - 1]) ++end;
+        for (Py_ssize_t a = i, b = end - 1; a < b; ++a, --b) { const double swap = x[a]; x[a] = x[b]; x[b] = swap; }
+        while (end < n && x[end] >= x[end - 1]) ++end;
+    }
+    double *from = x, *to = spare;
+    for (;;) {
+        Py_ssize_t start = 0, k = 0, runs = 0;
+        while (start < n) {
+            Py_ssize_t middle = start + 1, end;
+            while (middle < n && from[middle] >= from[middle - 1]) ++middle;
+            for (end = middle < n ? middle + 1 : n; end < n && from[end] >= from[end - 1];) ++end;
+            Py_ssize_t i = start, j = middle;
+            while (i < middle && j < end) {
+                const int second = from[j] < from[i];
+                to[k++] = second ? from[j] : from[i];
+                j += second;
+                i += !second;
+            }
+            while (i < middle) to[k++] = from[i++];
+            while (j < end) to[k++] = from[j++];
+            start = end;
+            ++runs;
+        }
+        double *swap = from; from = to; to = swap;
+        if (runs <= 1) break;
+    }
+    if (from != x) memcpy(x, from, (size_t)n * sizeof(double));
 }
 
 static double clipped(double x, double low, double high) { return x < low ? low : x > high ? high : x; }
 
-static double integral(const Law *t, const double *stated, double a, double b, double mu, double *cuts)
+static double integral(const Law *t, const double *stated, double a, double b, double mu, double *cuts, double *spare)
 {
     const double m = t->mass, sh = t->sinh_, less = t->less, ch = 1.0 + less, low = t->low, high = t->high;
     const double sine = (1.0 - mu) * (1.0 + mu), across = sh * sh * sine, root1 = sqrt(1.0 + across);
@@ -105,7 +133,7 @@ static double integral(const Law *t, const double *stated, double a, double b, d
     }
     if (!t->arounds) cuts[count++] = clipped(turn, a, b);
     for (Py_ssize_t k = 0; k < t->arounds; ++k) cuts[count++] = clipped(turn * t->around[k], a, b);
-    qsort(cuts, (size_t)count, sizeof(double), ascending);
+    sort(cuts, count, spare);
     const double scale = (high - low) / (t->energies[t->nodes - 1] - t->energies[0]);
     double whole = 0.0;
     Py_ssize_t hint = 0;
@@ -132,7 +160,7 @@ static double integral(const Law *t, const double *stated, double a, double b, d
 }
 
 /* The integral from -1 to mu of the density at an energy: (table) filled by read_at. */
-typedef struct { double f, *c, part, slope; } Shape;
+typedef struct { double f, *c, part, slope, whole; } Shape;
 
 static void read_at(const Law *t, double e, Py_ssize_t *hint, Shape *out)
 {
@@ -144,17 +172,19 @@ static void read_at(const Law *t, double e, Py_ssize_t *hint, Shape *out)
         out->part = (1.0 - r) * a[1] + r * b[1];
         out->slope = slope(t, e);
         if (out->slope < 1.0e-9) out->slope = 1.0e-9;
+        out->whole = 0.0;
         return;
     }
     for (Py_ssize_t l = 0; l < n; ++l) out->c[l] = (1.0 - r) * a[l] + r * b[l];
     out->f = 2.0 * out->c[0];
 }
 
-static double below(const Law *t, const Shape *s, double mu)
+static double below(const Law *t, Shape *s, double mu)
 {
     if (t->kalbach) {
         const double a = s->slope, r = s->part;
-        return s->f * ((1.0 - r) * (1.0 + mu) / 2.0 + r * exp(a * (mu - 1.0)) * expm1(-a * (1.0 + mu)) / expm1(-2.0 * a));
+        if (s->whole == 0.0) s->whole = expm1(-2.0 * a);
+        return s->f * ((1.0 - r) * (1.0 + mu) / 2.0 + r * exp(a * (mu - 1.0)) * expm1(-a * (1.0 + mu)) / s->whole);
     }
     if (!(s->f > 0)) return 0.0;
     double out = s->c[0] * (1.0 + mu), before = 1.0, now = mu;
@@ -187,9 +217,17 @@ static void at_cosine(const Law *t, double tc, double mu, double *upper, double 
     *lower = slow && !never ? clipped((-root - s * g) / (mu * mu + s), -1.0, 1.0) : -1.0;
 }
 
-static Py_ssize_t first_at(const double *x, Py_ssize_t n, double at)
+/* searchsorted(side="left"), from the place of a value near this one. */
+static Py_ssize_t first_at(const double *x, Py_ssize_t n, double at, Py_ssize_t near)
 {
-    Py_ssize_t lo = 0, hi = n;
+    Py_ssize_t lo = near, hi = near, step = 1;
+    if (near < n && x[near] < at) {
+        for (hi = near + 1; hi < n && x[hi] < at; step *= 2) { lo = hi + 1; hi += step; }
+        if (hi > n) hi = n;
+    } else {
+        for (lo = near - 1; lo >= 0 && x[lo] >= at; step *= 2) { hi = lo; lo -= step; }
+        lo = lo < 0 ? 0 : lo + 1;
+    }
     while (lo < hi) {
         const Py_ssize_t mid = (lo + hi) / 2;
         if (x[mid] < at) lo = mid + 1; else hi = mid;
@@ -207,8 +245,8 @@ static double joint_cumulative(const Law *t, const double *T, Py_ssize_t rows, c
     const Py_ssize_t most = t->nodes + evens + cones + 2 * rows + 2 * columns + 2 * rows + 2;
     double *nodes = work, *first = nodes + t->nodes, *last = first + rows, *cone = last + rows, *start = cone + columns,
            *change = start + rows * columns, *gained = change + rows * columns, *cut = gained + 2 * rows * columns,
-           *lower = cut + most, *between_ = lower + most;
-    double whole = 0.0;
+           *lower = cut + most, *between_ = lower + most, *spare = between_ + most;
+    double whole = 0.0, furthest = 0.0;
     for (Py_ssize_t k = 0; k < t->nodes; ++k) nodes[k] = sqrt(t->low + (t->energies[k] - e0) * scale);
     for (Py_ssize_t j = 0; j < columns; ++j) {
         const double p = m > 0 ? m * sh * sqrt((1.0 - mu[j]) * (1.0 + mu[j])) : 0.0;
@@ -219,6 +257,7 @@ static double joint_cumulative(const Law *t, const double *T, Py_ssize_t rows, c
         double a = along - sh * p, b = along + sh * p;
         first[i] = sqrt(clipped(a > 0.0 ? a : 0.0, t->low, t->high));
         last[i] = sqrt(clipped(b > 0.0 ? b : 0.0, t->low, t->high));
+        if (last[i] > furthest) furthest = last[i];
         Py_ssize_t count = 0;
         cut[count++] = first[i];
         cut[count++] = last[i];
@@ -231,10 +270,12 @@ static double joint_cumulative(const Law *t, const double *T, Py_ssize_t rows, c
             const double c = clipped(sqrt(clipped(tc, t->low, t->high)), first[i], last[i]);
             double s = cone[j] > first[i] ? cone[j] : first[i];
             if (s > c) s = c;
-            change[i * columns + j] = cut[count++] = c;
-            start[i * columns + j] = cut[count++] = s;
+            change[i * columns + j] = c;
+            start[i * columns + j] = s;
         }
-        qsort(cut, (size_t)count, sizeof(double), ascending);
+        for (Py_ssize_t j = 0; j < columns; ++j) cut[count++] = change[i * columns + j];
+        for (Py_ssize_t j = 0; j < columns; ++j) cut[count++] = start[i * columns + j];
+        sort(cut, count, spare);
         Py_ssize_t hint = 0;
         lower[0] = 0.0;
         for (Py_ssize_t k = 1; k < count; ++k) {
@@ -247,9 +288,12 @@ static double joint_cumulative(const Law *t, const double *T, Py_ssize_t rows, c
             }
             lower[k] = lower[k - 1] + panel / scale;
         }
+        Py_ssize_t changes = 0, starts = 0;
         for (Py_ssize_t j = 0; j < columns; ++j) {
-            const double at = lower[first_at(cut, count, change[i * columns + j])];
-            gained[2 * (i * columns + j)] = at - lower[first_at(cut, count, start[i * columns + j])];
+            changes = first_at(cut, count, change[i * columns + j], changes);
+            starts = first_at(cut, count, start[i * columns + j], starts);
+            const double at = lower[changes];
+            gained[2 * (i * columns + j)] = at - lower[starts];
             gained[2 * (i * columns + j) + 1] = lower[count - 1] - at;
         }
     }
@@ -261,16 +305,14 @@ static double joint_cumulative(const Law *t, const double *T, Py_ssize_t rows, c
             const double x = cone[j] * widths[k];
             if (m > 0 && x >= nodes[0] && x <= nodes[t->nodes - 1]) cut[count++] = x;
         }
-        for (Py_ssize_t i = 0; i < rows; ++i) {
-            cut[count++] = first[i];
-            cut[count++] = last[i];
-            cut[count++] = start[i * columns + j];
-            cut[count++] = change[i * columns + j];
-        }
-        qsort(cut, (size_t)count, sizeof(double), ascending);
+        for (Py_ssize_t i = 0; i < rows; ++i) cut[count++] = first[i];
+        for (Py_ssize_t i = 0; i < rows; ++i) cut[count++] = last[i];
+        for (Py_ssize_t i = 0; i < rows; ++i) cut[count++] = start[i * columns + j];
+        for (Py_ssize_t i = 0; i < rows; ++i) cut[count++] = change[i * columns + j];
+        sort(cut, count, spare);
         Py_ssize_t hint = 0;
-        lower[0] = between_[0] = whole = 0.0;
-        for (Py_ssize_t k = 1; k < count; ++k) {
+        lower[0] = between_[0] = 0.0;
+        for (Py_ssize_t k = 1; k < count && (j == 0 || cut[k - 1] < furthest); ++k) {
             const double h = cut[k] - cut[k - 1];
             double under = 0.0, inside = 0.0;
             if (h != 0.0) for (Py_ssize_t q = 0; q < t->order; ++q) {
@@ -281,18 +323,21 @@ static double joint_cumulative(const Law *t, const double *T, Py_ssize_t rows, c
                 const double least = bottom > -1.0 ? below(t, shape, bottom) : 0.0;
                 under += least * share;
                 inside += ((top > -1.0 ? below(t, shape, top) : 0.0) - least) * share;
-                whole += shape->f * share;
+                if (j == 0) whole += shape->f * share;
             }
             lower[k] = lower[k - 1] + under / scale;
             between_[k] = between_[k - 1] + inside / scale;
         }
+        Py_ssize_t firsts = 0, place[3] = {0, 0, 0};
         for (Py_ssize_t i = 0; i < rows; ++i) {
             const Py_ssize_t at = i * columns + j;
             const double ends[3] = {start[at], change[at], last[i]};
-            double found = T[i] >= rest ? between_[first_at(cut, count, first[i])] : 0.0;
+            firsts = first_at(cut, count, first[i], firsts);
+            for (int side = 0; side < 3; ++side) place[side] = first_at(cut, count, ends[side], place[side]);
+            double found = T[i] >= rest ? between_[firsts] : 0.0;
             for (int side = 0; side < 2; ++side) {
                 const double v = (ends[side] + ends[side + 1]) / 2.0, tc = v * v, limit = at_energy(t, tc, T[i]);
-                const Py_ssize_t from = first_at(cut, count, ends[side]), to = first_at(cut, count, ends[side + 1]);
+                const Py_ssize_t from = place[side], to = place[side + 1];
                 double top, bottom;
                 at_cosine(t, tc, mu[j], &top, &bottom);
                 if (limit >= top) found += between_[to] - between_[from];
@@ -354,13 +399,13 @@ static PyObject *called(PyObject *args, int joint)
         goto done;
     }
     const Py_ssize_t evens = b[1].len / 8, most = t.nodes + evens + t.arounds + 4 * rows + 2 * columns + 2;
-    scratch = PyMem_Malloc((size_t)(joint ? t.columns + t.nodes + 2 * rows + columns + 4 * rows * columns + 3 * most
-                                          : 3 * t.nodes + t.arounds + 3) * sizeof(double));
+    scratch = PyMem_Malloc((size_t)(joint ? t.columns + t.nodes + 2 * rows + columns + 4 * rows * columns + 4 * most
+                                          : t.nodes + 2 * (2 * t.nodes + t.arounds + 3)) * sizeof(double));
     if (!scratch) { PyErr_NoMemory(); goto done; }
     const double *a = b[0].buf, *upper = b[1].buf, *mu = b[2].buf;
-    double *out = b[11].buf, *stated = scratch, *cuts = scratch + t.nodes;
+    double *out = b[11].buf, *stated = scratch, *cuts = scratch + t.nodes, *spare = cuts + 2 * t.nodes + t.arounds + 3;
     if (joint) {
-        Shape shape = {0.0, scratch, 0.0, 0.0};
+        Shape shape = {0.0, scratch, 0.0, 0.0, 0.0};
         double whole;
         Py_BEGIN_ALLOW_THREADS
         whole = joint_cumulative(&t, a, rows, mu, columns, upper, evens, t.around, t.arounds, out, scratch + t.columns, &shape);
@@ -371,7 +416,7 @@ static PyObject *called(PyObject *args, int joint)
     Py_BEGIN_ALLOW_THREADS
     const double scale = (t.high - t.low) / (t.energies[t.nodes - 1] - t.energies[0]);
     for (Py_ssize_t k = 0; k < t.nodes; ++k) stated[k] = t.low + (t.energies[k] - t.energies[0]) * scale;
-    for (Py_ssize_t i = 0; i < rows; ++i) out[i] += t.weight * integral(&t, stated, a[i], upper[i], mu[i], cuts);
+    for (Py_ssize_t i = 0; i < rows; ++i) out[i] += t.weight * integral(&t, stated, a[i], upper[i], mu[i], cuts, spare);
     Py_END_ALLOW_THREADS
     result = Py_NewRef(Py_None);
 done:

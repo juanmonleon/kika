@@ -188,6 +188,30 @@ def normalisedTable(x, p, *, histogram: bool = False, options: Optional[Tabulati
     return x, p, cdf, clipped
 
 
+def pdfTables(tables, outers, *, options=None, what="table") -> list:
+    """:func:`pdfTable` of many lin-lin densities without lines, ``(x, p)`` each, at the outer coordinates ``outers``."""
+    from kika.algebra import cumulative_integrals
+    from kika.algebra.laws import LINLIN
+    from kika.nuclear_data.model import Xs_pdf_cdf1d
+
+    options = options or TabulationOptions()
+    sizes = np.array([len(x) for x, _ in tables])
+    x, p = (np.concatenate([t[k] for t in tables]) for k in (0, 1))
+    if np.any(p < 0):
+        if options.negative == "raise":
+            raise ValueError(f"{what}: negative density {p.min():.3e}")
+        p[p < 0] = 0.0
+    c = cumulative_integrals(x, p, LINLIN, sizes)
+    ends = np.cumsum(sizes)
+    whole = c[ends - 1]
+    if not np.all(whole > 0):
+        raise ValueError(f"{what}: the density integrates to zero")
+    p, c = p / np.repeat(whole, sizes), c / np.repeat(whole, sizes)
+    c[ends - 1] = 1.0
+    return [Xs_pdf_cdf1d(xs=x[a:b], pdf=p[a:b], cdf=c[a:b], outerDomainValue=float(outer))
+            for a, b, outer in zip((ends - sizes).tolist(), ends.tolist(), outers)]
+
+
 def pdfTable(xs, pdf, *, histogram=False, options=None, discrete=0, outer=None, what="table"):
     """An ``Xs_pdf_cdf1d`` from a density, normalised, with its cumulative.
 

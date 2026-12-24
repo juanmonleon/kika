@@ -317,3 +317,16 @@ def test_repeated_joint_angles_are_cached_with_independent_mutable_arrays(monkey
         assert not np.shares_memory(t.pdf,tables[0].pdf)
     old=tables[1].pdf.copy();tables[0].pdf[0]+=1
     np.testing.assert_array_equal(tables[1].pdf,old)
+
+
+def test_many_tables_at_once_are_those_of_each():
+    from kika.processing.tabulation.tables import pdfTable, pdfTables
+
+    random = np.random.default_rng(5)
+    tables = [(np.sort(random.normal(size=n)), random.random(n) - 0.05) for n in (2, 9, 2, 4)]
+    for made, (x, p), outer in zip(pdfTables(tables, range(4)), tables, range(4)):
+        one, _ = pdfTable(x, p, outer=outer)
+        assert all(np.array_equal(getattr(made, name), getattr(one, name)) for name in ("xs", "pdf", "cdf"))
+        assert made.outerDomainValue == one.outerDomainValue and made.interpolation == one.interpolation
+    with pytest.raises(ValueError, match="integrates to zero"):
+        pdfTables([(np.array([0.0, 1.0]), np.zeros(2))], [0.0])

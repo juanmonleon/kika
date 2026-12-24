@@ -130,6 +130,12 @@ def _cumulatives(tables, at):
             out[rows[0]] = _cumulative(tables[rows[0]], at)
             continue
         x, p, c = (np.array([getattr(tables[k], name) for k in rows]) for name in ("xs", "pdf", "cdf"))
+        if size == 2:
+            h = x[:, 1:] - x[:, :1]
+            d = np.clip(at, x[:, :1], x[:, 1:]) - x[:, :1]
+            rise = np.divide(p[:, 1:] - p[:, :1], h, out=np.zeros(h.shape), where=h > 0)
+            out[rows] = c[:, :1] + d * (p[:, :1] + 0.5 * rise * d)
+            continue
         i = np.clip(np.sum(x[:, None, :] <= at[None, :, None], axis=2) - 1, 0, size - 2)
         pick = lambda v, i: np.take_along_axis(v, i, axis=1)  # noqa: E731
         left, h = pick(x, i), pick(x, i + 1) - pick(x, i)
@@ -569,22 +575,29 @@ def checkBoosted(emissions, made, checks: TableChecks, options: TabulationOption
                    options.rtol, name)
 
         ends = np.concatenate([x[:1], _halves(x, p)[0], x[-1:]])
-        mu = np.concatenate([_inside(t.xs, nodes).ravel() for t in tables])
-        given = np.concatenate([_inside(t.pdf, nodes).ravel() for t in tables])
-        steps = np.concatenate([np.outer(np.diff(t.xs), weights).ravel() for t in tables])
-        zone = np.repeat(np.arange(x.size), [4 * (t.xs.size - 1) for t in tables])
+        sizes = np.array([t.xs.size for t in tables])
+        starts = np.cumsum(sizes) - sizes
+        cosine, pdf = (np.concatenate([getattr(t, name) for t in tables]) for name in ("xs", "pdf"))
+        within = np.ones(cosine.size - 1, dtype=bool)
+        within[starts[1:] - 1] = False
+        step = np.diff(cosine)[within]
+        mu, given = (_inside(v, nodes)[within].ravel() for v in (cosine, pdf))
+        steps = np.outer(step, weights).ravel()
+        zone = np.repeat(np.arange(x.size), 4 * (sizes - 1))
         density = emission.zone(ends[zone], ends[zone + 1], mu, orders=(7, 32))
         whole = np.bincount(zone, density * steps, minlength=x.size)
         # an interval of one or two grains cannot be halved, and a node without probability is never read
-        wide = np.concatenate([np.repeat(np.diff(t.xs) > 2.5 * GRAIN, 4) for t in tables])
+        wide = np.repeat(step > 2.5 * GRAIN, 4)
         half = (table.cdf[1:] + table.cdf[:-1]) / 2.0
         chosen = np.diff(np.concatenate([[0.0], half, [1.0]])) > 0
         served = (chosen & (whole > 0))[zone] & wide
         density = density[served] / whole[zone][served]
         off = np.abs(given[served] - density) / np.maximum(density, SERIES_FLOOR)
-        for worst in np.bincount(zone[served], minlength=x.size).nonzero()[0]:
-            checks.add("cosine", np.max(off[zone[served] == worst]), options.rtol, f"{name}, E'={x[worst]:g} eV",
-                       allowance=GRAIN * float(tables[worst].pdf.max()))        # where the edge of its cone falls
+        seen, first = np.unique(zone[served], return_index=True)
+        # the allowance: where the edge of its cone falls
+        for k, distance, highest in zip(seen, np.maximum.reduceat(off, first) if first.size else (),
+                                        np.maximum.reduceat(pdf, starts)[seen]):
+            checks.add("cosine", distance, options.rtol, f"{name}, E'={x[k]:g} eV", allowance=GRAIN * highest)
 
         cosines = emission.places(BOOSTED_COSINES)
         given = _cumulatives(tables, cosines)

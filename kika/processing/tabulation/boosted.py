@@ -18,7 +18,7 @@ from kika._native import load as load_native
 
 from .incident import INCIDENT_SHARE, betweenEnergies
 from .kalbach import kalbachSlope, photonSlopeParameters
-from .tables import TabulationOptions, pdfTable, refine
+from .tables import TabulationOptions, pdfTable, pdfTables, refine
 
 __all__ = ["BoostedProduct", "boostedProduct", "KalbachLaw", "LegendreLaw", "TwoBodyLaw", "TwoBodyProduct", "tabulateBoosted",
            "twoBodyLaws"]
@@ -864,14 +864,20 @@ def _insideMiss(emission, low, middle, high, limit):
     """
     worst, todo = np.zeros(low.size), np.arange(low.size)
     cosines = emission.places(COSINES)
-    joined = np.ones(cosines.size - 1, dtype=bool)
+    joined, last = np.ones(cosines.size - 1, dtype=bool), None
     for _ in range(HALVINGS):
         if not todo.size:
             break
         a, b = low[todo], high[todo]
         inside = [(a + middle[todo]) / 2.0, middle[todo], (middle[todo] + b) / 2.0]
         at = np.unique(np.concatenate([a, b, *inside]))
-        joint = emission.joint(at, cosines)
+        if last is None:
+            joint = emission.joint(at, cosines)
+        else:
+            known = np.isin(cosines, last[1])
+            joint = np.empty((at.size, cosines.size))
+            joint[:, known] = last[2][np.ix_(np.searchsorted(last[0], at), np.searchsorted(last[1], cosines[known]))]
+            joint[:, ~known] = emission.joint(at, cosines[~known])
         below, above = (joint[np.searchsorted(at, v)] for v in (a, b))
         shape = (above - below) / np.maximum(above - below, 1e-300)[:, -1:]
         bound = np.zeros((todo.size, joined.size))
@@ -883,6 +889,7 @@ def _insideMiss(emission, low, middle, high, limit):
         doubt = (bound > limit) & joined & (worst[todo] <= limit)[:, None]
         todo, cut = todo[doubt.any(axis=1)], np.flatnonzero(doubt.any(axis=0))
         ends = np.column_stack([cosines[cut], (cosines[cut] + cosines[cut + 1]) / 2.0, cosines[cut + 1]])
+        last = at, cosines, joint
         # the last cosine is always 1: the cumulative there is all that is below the energy
         cosines = np.unique(np.append(ends, 1.0))
         joined = np.isin(cosines[:-1], ends[:, :2])
@@ -1031,16 +1038,14 @@ def _lineCosines(emission, cuts, options):
     straight = np.all(np.abs(chord - exact) <= 0.5 * options.rtol * exact, axis=0) & (np.min(density, axis=0) > 0)
     if turn is not None:
         straight &= ~((low < turn) & (turn < high))
-    tables = []
-    for k in range(low.size):
-        if straight[k]:
-            order = [0, 1] if ends[0, k] < ends[1, k] else [1, 0]
-            tables.append((ends[order, k], density[order, k]))
-        elif turn is not None and low[k] < turn < high[k]:
-            tables.append(_aroundTurn(emission, low[k], high[k], bends, options, floors[k]))
+    order = np.where(ends[0] < ends[1], [[0], [1]], [[1], [0]])
+    tables = list(zip(*(np.take_along_axis(v, order, axis=0).T for v in (ends, density))))
+    for k in np.flatnonzero(~straight):
+        if turn is not None and low[k] < turn < high[k]:
+            tables[k] = _aroundTurn(emission, low[k], high[k], bends, options, floors[k])
         else:
-            tables.append(_halved(emission, np.unique(np.concatenate(
-                [[low[k], high[k]], bends[(bends > low[k]) & (bends < high[k])]])), options, floors[k]))
+            tables[k] = _halved(emission, np.unique(np.concatenate(
+                [[low[k], high[k]], bends[(bends > low[k]) & (bends < high[k])]])), options, floors[k])
     return tables
 
 
@@ -1126,8 +1131,7 @@ def tabulateBoosted(product, options: TabulationOptions, *, production=None):
             x, p, ends = _spectrum(emission, options)
             cosines = _cosines(emission, ends, options)
         return (pdfTable(x, p, options=options, outer=energy)[0],
-                m.XYs2d(function1ds=[pdfTable(mu, f, options=options, outer=e)[0] for e, (mu, f) in zip(x, cosines)],
-                        outerDomainValue=energy))
+                m.XYs2d(function1ds=pdfTables(cosines, x, options=options), outerDomainValue=energy))
 
     spectra, angular = zip(*onThreads(tables, emissions, emissions[0].line is None))
     return m.EnergyAngularMC(energy=m.XYs2d(function1ds=list(spectra)), energyAngular=m.XYs3d(function2ds=list(angular)),
