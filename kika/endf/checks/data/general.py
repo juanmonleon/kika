@@ -391,8 +391,8 @@ def _fission_energy(tape: Tape, out: Out) -> None:
     if sec is None:
         if tape.neutron_projectile and tape.section(3, 18) is not None:
             out.add("fission_energy_missing", NOTE,
-                    "MF3 has fission but MF1 gives no fission energy release (MT458): heating has "
-                    "to assume how the energy is shared", mf=1, mt=458)
+                    "MF3 has fission but MF1 gives no fission energy release (MT458): the heat of "
+                    "fission is not known", mf=1, mt=458)
         return
     lfc = getattr(sec, "_lfc", 0)
     vals = (getattr(sec, "_thermal_values", None) if lfc == 1 else getattr(sec, "_coefficients", None)) or []

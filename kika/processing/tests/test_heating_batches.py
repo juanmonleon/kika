@@ -89,7 +89,7 @@ def test_joint_two_body_batch_is_the_per_energy_quadrature(monkeypatch, threads,
 @pytest.mark.parametrize("threads", [1, 4])
 @pytest.mark.parametrize("model", [None, "nrt", "arc-dpa"])
 @pytest.mark.parametrize("flat", [False, True])
-@pytest.mark.parametrize("particle", [None, (2, 4.0, 1. / 56.), (2, 4.0, 0.), (0, 1.0, 1. / 56.)])
+@pytest.mark.parametrize("particle", [None, (2, 4.0, True), (2, 4.0, False), (0, 1.0, True)])
 def test_emission_batch_is_the_per_energy_quadrature(monkeypatch, threads, model, flat, particle):
     spectrum = _spectrum(flat)
     token = H._DISPLACEMENTS.set(None if model is None else H.displacementModels(26, 40.0)[model])
@@ -105,7 +105,7 @@ def test_emission_batch_is_the_per_energy_quadrature(monkeypatch, threads, model
 
 
 @pytest.mark.parametrize("threads", [1, 4])
-@pytest.mark.parametrize("particle", [None, (2, 4.0, 1. / 56.), (2, 4.0, 0.)])
+@pytest.mark.parametrize("particle", [None, (2, 4.0, True), (2, 4.0, False)])
 def test_joint_emission_batch_is_the_per_energy_quadrature(monkeypatch, threads, particle):
     spectrum = _spectrum()
     batched, reference = _both(
@@ -152,8 +152,8 @@ def test_batch_refuses_inconsistent_buffers():
     with pytest.raises(ValueError, match="inconsistent"):
         native.twobody_batch(one, np.empty(1), np.empty(1), np.array([-1., 1.]), np.array([.5, .5]),
                              np.array([0., 2.]), one, one, one, np.zeros(3), np.zeros(3), one, one, one,
-                             55.4, 1., 0., 0., 40., 1., 1., 40., False, False, 0, 0., 0., 1., 0, 0., 0., 1.)
+                             55.4, 1., 0., 0., 40., 1., 1., 40., True, False, False, 0, 0., 0., 1., 0, 0., 0., 1.)
     with pytest.raises((BufferError, ValueError)):
         native.twobody_batch(one, b"12345678", np.empty(1), np.array([-1., 1.]), np.array([.5, .5]),
                              np.array([0., 2.]), one, one, one, np.zeros(120), np.zeros(120), one, one, one,
-                             55.4, 1., 0., 0., 40., 1., 1., 40., False, False, 0, 0., 0., 1., 0, 0., 0., 1.)
+                             55.4, 1., 0., 0., 40., 1., 1., 40., True, False, False, 0, 0., 0., 1., 0, 0., 0., 1.)

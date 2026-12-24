@@ -102,6 +102,11 @@ CHECKS = (
            WARN: "A negative MF3 background takes some sampled cross sections below zero. No band is "
                  "negative, and the tables keep the evaluation's values; the background itself is "
                  "worth reporting to the evaluators."}),
+    Check("heating_fission", "The heat of fission is known",
+          "The heat of a fission is the kinetic energy of its fragments, which only MF1/MT458 states.",
+          {PASS: "The evaluation states it, or the material does not fission.",
+           WARN: "The evaluation has a fission and no MF1/MT458: no file carries KERMA (MT301, MT901), and an "
+                 "ACE table's heating numbers are 0. The damage (MT444) does not need it and is given."}),
     Check("heating_sign", "Heating is not negative",
           "KERMA (MT301) is the energy left locally per reaction. A negative value means the "
           "evaluation gives the outgoing particles more energy than the reaction makes available.",
@@ -198,7 +203,8 @@ def build(run) -> dict:
         software=dict(rd["software"], kika_revision=_revision()),
         plan=dict(temperatures=list(plan.temperatures), broaden=plan.broaden, thinning=plan.thinning,
                   thnmax=plan.thnmax, urr=plan.urr, urr_bins=plan.urr_bins,
-                  heating=plan.heating, workers=plan.workers),
+                  heating=plan.heating, workers=plan.workers,
+                  displacement_energy=plan.displacement_energy),
         temperatures=[float(t) for t in run.temperatures], thnmax_eV=run.thnmax,
         summary=summary, stages=stages, checks=checks, outputs=outputs,
         choices=_choices(run, rd, outputs), steps=_all_steps(run, rd, stages, outputs),
@@ -469,6 +475,8 @@ def _stage_checks(sid, run, record):
                       else _check("urr_statistics", PASS, result, stage=sid))
         return [statistics, _urr_background_check(record, sid)]
     if sid == "heating":
+        if record.get("category") == "heating-unsupported":
+            return [_check("heating_fission", WARN, "KERMA (MT301) not given; damage (MT444) given.", stage=sid)]
         rows = _heating_rows(run)
         bad = [r for r in rows if r["negative_points"]]
         if not bad:
@@ -560,6 +568,8 @@ def _doppler_rows(run):
 def _heating_rows(run):
     rows = []
     for T, tables in sorted((run._heating or {}).items()):
+        if 301 not in tables:
+            continue
         x, h = tables[301]
         neg = h < 0
         i = int(np.argmin(h)) if len(h) else 0
@@ -679,9 +689,22 @@ def _stage_line(sid, record, run, rd):
     if sid == "heating":
         temps = d.get("temperatures") or []
         dpa = sorted({name for v in (run.displacements or {}).values() for name in v})
-        return (f"KERMA (MT301) and damage energy (MT444) at {_temps(temps)}"
+        given = "Damage energy (MT444), without KERMA (MT301)," if record.get("category") else \
+            "KERMA (MT301) and damage energy (MT444)"
+        return (f"{given} at {_temps(temps)}"
                 + (f"; displacements per atom ({', '.join(dpa)})" if dpa else "") + ".")
     return record.get("summary") or ""
+
+
+def _damage_choice(run):
+    stage = next((s for s in run.stages if s.stage == "heating"), None)
+    ed = (stage.details if stage is not None else {}).get("displacement_energy_eV")
+    names = sorted({name for v in (run.displacements or {}).values() for name in v}, reverse=True)
+    threshold = (f"damage energy of the recoils that reach the threshold displacement energy, {ed:g} eV" if ed else
+                 "damage energy of every recoil, since the element has no tabulated threshold displacement energy"
+                 if run.plan.displacement_energy is None else "damage energy of every recoil, as asked")
+    return threshold + (f"; displacements per atom by {' and '.join(n.replace('nrt', 'NRT') for n in names)}."
+                        if names else "; no displacements per atom.")
 
 
 def _thresholds(n):
@@ -769,12 +792,10 @@ def _choices(run, rd, outputs):
                             "and NJOY's 20-value width table biases the self-shielding."))
     if "heating" in ran:
         out.append(dict(topic="Heating",
-                        choice="Photons carried away (NJOY's local = 0); damage energy with the displacement "
-                               "energy of each element; displacements per atom by NRT"
-                               + (" and arc-dpa" if any("arc-dpa" in v for v in (run.displacements or {}).values())
-                                  else "") + ".",
-                        why="The transport code deposits the photons where they end; the damage model is the "
-                            "one NJOY's HEATR uses, with arc-dpa added where its constants exist (Fe, Ni, Cu, Pd, Pt, W)."))
+                        choice="Photons carried away; " + _damage_choice(run),
+                        why="The transport code deposits the photons where they end; the threshold displacement "
+                            "energies are the averages of Konobeyev et al. (2017), and arc-dpa is added where its "
+                            "constants exist (Fe, Ni, Cu, Pd, Pt, W)."))
     if any(o["format"] == "ace" and o["written"] for o in outputs):
         out.append(dict(topic="ACE tables",
                         choice="Named ZAID plus the suffix of the temperature (.02c at 293.6 K), legacy "

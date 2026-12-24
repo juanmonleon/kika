@@ -791,10 +791,39 @@ def test_the_heating_stage_gives_mt301_and_mt444_on_each_mt1_grid(heated_run):
         assert set(tables) == {301, 444}
         e1, _ = heated_run.cross_sections(T)[1]
         x, h = tables[301]
-        assert len(x) == len(e1) and np.allclose(x, e1, rtol=1e-11)
+        added = stage.details["added_points"][f"{T:g}"]
+        assert 0 < added < 0.02 * len(e1) and len(x) == len(e1) + added
+        assert np.all(np.min(np.abs(x[np.clip(np.searchsorted(x, e1) + np.array([[-1], [0]]), 0, len(x) - 1)] / e1 - 1), axis=0) < 1e-11)
         assert np.all(np.isfinite(h)) and np.all(np.isfinite(tables[444][1]))
         # Elastic and capture heat a structural nuclide at every energy.
         assert np.all(h[x > 1.0] > 0)
+    balance = stage.details["energy_balance"]
+    assert balance[2]["way"] == "two-body" and abs(balance[2]["defect_share"]) < 1e-9
+    assert all(entry["energy_eV"] <= 2e7 for entry in balance.values() if "energy_eV" in entry)
+    assert not any("as NJOY HEATR" in note for note in stage.details["notes"])  # elastic and capture alone
+
+
+def test_a_fission_without_its_energy_release_gives_the_damage_alone(monkeypatch, tmp_path):
+    import dataclasses
+    import kika
+    from kika.endf import read_endf
+    from kika.processing import heating as H
+    real = H.heatingOf
+    monkeypatch.setattr(H, "heatingOf", lambda *a, **k: dataclasses.replace(real(*a, **k), fissionWithoutHeat=1e-5))
+    run = process_endf(TAPE, ProcessingPlan(temperatures=(293.6,), heating=True, workers=1))
+    stage = run.stage("heating")
+    assert (stage.status, stage.category, stage.details["mts"]) == ("done", "heating-unsupported", [444])
+    assert all(set(tables) == {444} for tables in run.heating.values())
+    run.write_pendf(tmp_path / "x.pendf")
+    sections = read_endf(str(tmp_path / "x.pendf"), mf_numbers=[3]).mf[3].mt
+    assert "heating (MT444)" in run.stages[-1].summary
+    assert 444 in sections and 301 not in sections
+    run.write_hdf5(tmp_path / "x.h5")
+    assert run.stages[-1].details["omitted"] == [staged.NO_KERMA_HDF5]
+    responses = {r.ENDF_MT for r in kika.read(tmp_path / "x.h5").productions}
+    assert 444 in responses and not responses & {301, 901}
+    checks = {c["id"]: c["status"] for c in run.report_document().to_dict()["checks"]}
+    assert checks["heating_fission"] == "warning" and "heating_sign" not in checks
 
 
 def test_the_heating_stage_gives_the_displacements_on_mt444s_grid(heated_run):
@@ -916,7 +945,7 @@ def test_the_monte_carlo_outputs_omit_what_the_decoded_tape_keeps_aside(
     monkeypatch.setattr(ace, "encodeAce", lambda *args, **kwargs: (table, None))
     monkeypatch.setattr(aceWriter, "write_ace_checked", lambda *args, **kwargs: None)
     run = EndfProcessing.__new__(EndfProcessing)
-    run._processed, run._urr, run.stages = None, {}, []
+    run._processed, run._decoded, run._urr, run.stages = None, None, {}, []
     run._heated = run._broadened = {293.6: None}
     run.thnmax, run.plan = None, ProcessingPlan(heating=False)
     run.reconstruction = SimpleNamespace(context=None)

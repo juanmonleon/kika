@@ -214,10 +214,11 @@ parameters, not from the broadened MF 3, so `broaden=False` with temperatures st
 them.
 
 **5. `heating`** (the work of HEATR, only when `heating=True`). MT 301 (heating, eV·b)
-and MT 444 (damage energy production, eV·b) at 0 K and at every broadened temperature,
-on that temperature's MT 1 grid, as HEATR computes them with `local = 0`
-({doc}`heating`), and the displacement cross-sections (NRT and, for the materials it is
-parametrised for, arc-dpa) on MT 444's grid
+and MT 444 (damage energy production, eV·b) at 0 K and at every broadened temperature, for a
+calculation that transports the photons ({doc}`heating`), and the displacement cross-sections
+(NRT and, for the materials it is parametrised for, arc-dpa). They are on that temperature's
+MT 1 grid with energies added until the heat and the damage are linear to $10^{-3}$; the displacements are on the
+grid of MT 444
 ({py:attr}`kika.endf.EndfProcessing.displacements`). The method needs the secondary
 distributions, which are tabulated
 for this stage from the whole evaluation ({doc}`tabulation`); that makes it the slowest
@@ -322,11 +323,9 @@ over the destination; an existing file is never left half-written.
   the unresolved parameters and the smooth cross-sections; the tables of different
   temperatures share their ladders, so they are correlated as PURR's are
   ({doc}`probability-tables`).
-- **MT 301 differs between the PENDF and the HDF5, on purpose.** The PENDF carries HEATR's
-  definition (fission as $\sigma_f\,(E_\text{FR} + E_\text{GP})$ from MF 1/MT 458 less its
-  prompt photons), because the readers of a PENDF expect HEATR's numbers; the HDF5
-  carries OpenMC's ($\sigma_f\,(E_\text{FR} + E_\text{B})$), because OpenMC reads it
-  ({doc}`heating`).
+- **MT 301 and MT 444 are the same in the PENDF, the ACE and the HDF5.** The three take the heat of
+  a fission to be the kinetic energy of its fragments, as the format manual defines it. The HDF5
+  adds MT 901, with the photons deposited where they are born ({doc}`heating`).
 - **MT 153 is written as PURR writes it without HEATR**: band values as factors on the
   smooth cross-sections (LSSF = 1) and a zero heating row.
 - **A GNDS file's own processed styles are ignored.** kika reconstructs from the evaluated
@@ -441,7 +440,7 @@ marked, in `kika/endf/tests/test_process_endf.py`:
   (`::test_process_gnds_runs_every_stage`), writes its outputs
   (`::test_process_gnds_outputs`) and kika reprocesses its own GNDS
   (`::test_process_gnds_reprocesses_kikas_own_gnds`);
-- the heating stage gives MT 301 and MT 444 on each MT 1 grid
+- the heating stage gives MT 301 and MT 444 on each MT 1 grid, with energies added
   (`::test_the_heating_stage_gives_mt301_and_mt444_on_each_mt1_grid`), the displacements
   on MT 444's grid (`::test_the_heating_stage_gives_the_displacements_on_mt444s_grid`), and
   the PENDF carries them in every material
@@ -513,7 +512,8 @@ one per output written: `stage`, `status` (`done`, `skipped`, `rejected`), `seco
   `partial`, the MT with most of it, and `energy_eV`), and on a rejection `engine_category` (the Doppler
   engine's own category) and `error`;
 - `urr`: `temperatures`, `n_energies`, `bins`, `ladders`, `range_eV`;
-- `heating`: `temperatures`, `mts`, `local`, `n_points`, `notes`;
+- `heating`: `temperatures`, `mts`, `local`, `n_points`, `notes`, and the energy balance, the negative
+  regions, the added energies and the threshold $E_d$ ({doc}`heating`);
 - `write`: `format`, `path`, `temperatures`, and `omitted` (what the format could not
   carry) or `mt153` and `heating` for a PENDF; `files` (the tables written) for ACE;
   `notes` for ACE and HDF5: what the tables approximate, move or leave out, one line each.

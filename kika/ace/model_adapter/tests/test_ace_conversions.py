@@ -58,8 +58,8 @@ def test_an_openmc_fissile_states_its_delayed_nu_as_the_sum_of_its_groups(tmp_pa
     assert total == pytest.approx(1.0, rel=1e-6)
 
 
-def test_the_heating_number_is_heatrs_without_the_delayed_betas(tmp_path):
-    """ESZ's heating is HEATR's local = 0 KERMA: OpenMC's MT301 less EB·σ_f."""
+def test_the_heating_number_of_an_openmc_file_leaves_out_the_delayed_betas():
+    """ESZ's heating is OpenMC's MT301 less EB·σ_f, and kika's MT301, which it marks, as it is."""
     from kika.ace.model_adapter.encode import encodeAce
     from kika.hdf5.fission_energy import evaluate
 
@@ -77,6 +77,13 @@ def test_the_heating_number_is_heatrs_without_the_delayed_betas(tmp_path):
     expected = np.interp(E, mt301.xs, mt301.ys) - evaluate(release.delayedBetaEnergy, E) * \
         np.interp(E, sigmaF.xs, sigmaF.ys, left=0.0, right=0.0)
     np.testing.assert_allclose(kerma, expected, rtol=1e-12, atol=1e-12 * np.abs(expected).max())
+
+    marked = next(r for r in suite.productions if int(r.ENDF_MT) == 301)
+    marked.provenance.attributes["fission_heating"] = "EFR"
+    ace, report = encodeAce(suite, T, extension=".80c")
+    assert not any("delayed betas" in line for line in report.warnings)
+    kerma = np.asarray(ace.esz_block.heating_numbers) * np.asarray(ace.esz_block.total_xs) * 1e6
+    np.testing.assert_allclose(kerma, np.interp(E, mt301.xs, mt301.ys), rtol=1e-12)
 
 
 def test_the_heating_number_times_the_total_is_the_heating_between_two_energies():

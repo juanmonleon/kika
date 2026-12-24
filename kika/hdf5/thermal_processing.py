@@ -179,6 +179,7 @@ def processThermal(thermal, neutron=None, *, name: str, nuclides=None, temperatu
                         f"has {undefined[T][0]} values for {undefined[T][1]} Bragg edges")
         temps = [T for T in temps if T not in undefined]
     awr = _principalAwr(tsl, inelastic)
+    incoherent = _law(tsl, m.IncoherentElastic)
     # The table's AWR is ACER's: the principal nuclide's, read from its neutron
     # tape (graphite 11.89365, Zr 89.1324), where the scattering law's B(3)
     # differs (11.898, 90.436). THERMR computes with B(3).
@@ -195,6 +196,7 @@ def processThermal(thermal, neutron=None, *, name: str, nuclides=None, temperatu
         suite.styles.add(m.Heated(label=label, derivedFrom=EVAL_LABEL,
                                   temperature=m.PhysicalQuantity(value=kT, unit="eV/k")))
         inXs, inDist, energyMaxT = inelasticTables(inelastic, T, nmix=atoms, awr=awr, report=report,
+                                                   debyeWaller=incoherent.debyeWaller(T) if incoherent else None,
                                                    options=options or ThermalInelasticOptions())
         elXs, elDist = _evaluatedElastic(tsl, T, report, atoms)
         for kind, mt, xs, dist in (("elastic", 2, elXs, elDist), ("inelastic", 4, inXs, inDist)):

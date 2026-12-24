@@ -50,6 +50,7 @@ typedef struct {
     int lat, lasym, iinc;
     Py_ssize_t na, nb;
     const double *alpha, *beta, *sab;   /* sab[ia + na*ib], 0-based */
+    double lambda;                      /* > 0: a crystal, whose S integrates over beta to 1 - exp(-lambda alpha) */
 } Ctx;
 
 #define SAB(c, ia, ib) ((c)->sab[(ia) + (c)->na * (ib)])
@@ -239,6 +240,11 @@ static double row_sig(const Ctx *c, Row *r, double u) {
         goto l160;
     }
     if (cell->floored) goto l170;
+    if (c->lambda > 0 && a < c->alpha[0]) {
+        s = row_beta(r, cell->first[0], cell->first[1], cell->first[2])
+          + log(expm1(-c->lambda * a) / expm1(-c->lambda * c->alpha[0]));
+        goto l160;
+    }
     ib = r->ib;
     if (ia + 1 == na - 1) ia = ia - 1;
     if (ib + 1 == c->nb - 1) ib = ib - 1;
@@ -831,14 +837,14 @@ static int buffer(PyObject *obj, Py_buffer *b, Py_ssize_t count, int writable) {
 }
 
 static PyObject *calcem(PyObject *self, PyObject *args) {
-    double enow, tev, tevz, az, sb, sb2, az2, teff, teff2, cliq, tol;
+    double enow, tev, tevz, az, sb, sb2, az2, teff, teff2, cliq, tol, lambda = 0;
     int lat, lasym, nl, iinc = 2;
     Py_ssize_t na, nb, cap;
     PyObject *o[5];
     Py_buffer b[5] = {{0}};
-    if (!PyArg_ParseTuple(args, "ddddddddddiiidnnnOOOOO|i", &enow, &tev, &tevz, &az, &sb, &sb2, &az2,
+    if (!PyArg_ParseTuple(args, "ddddddddddiiidnnnOOOOO|id", &enow, &tev, &tevz, &az, &sb, &sb2, &az2,
                           &teff, &teff2, &cliq, &lat, &lasym, &nl, &tol, &na, &nb, &cap,
-                          &o[0], &o[1], &o[2], &o[3], &o[4], &iinc))
+                          &o[0], &o[1], &o[2], &o[3], &o[4], &iinc, &lambda))
         return NULL;
     if (iinc != 1 && iinc != 2) {
         PyErr_SetString(PyExc_ValueError, "iinc is 1 (free gas) or 2 (S(alpha,beta))");
@@ -856,7 +862,7 @@ static PyObject *calcem(PyObject *self, PyObject *args) {
         }
     }
     Ctx c = {tev, tevz, az, sb, sb2, az2, teff, teff2, cliq, lat, lasym, iinc, na, nb,
-             b[0].buf, b[1].buf, b[2].buf};
+             b[0].buf, b[1].buf, b[2].buf, lambda};
     double xsi = 0;
     int overflow = 0;
     Py_ssize_t n;
@@ -872,14 +878,14 @@ static PyObject *calcem(PyObject *self, PyObject *args) {
 }
 
 static PyObject *py_sig(PyObject *self, PyObject *args) {
-    double e, ep, u, tev, tevz, az, sb, sb2, az2, teff, teff2, cliq;
+    double e, ep, u, tev, tevz, az, sb, sb2, az2, teff, teff2, cliq, lambda = 0;
     int lat, lasym, iinc = 2;
     Py_ssize_t na, nb;
     PyObject *o[3];
     Py_buffer b[3] = {{0}};
-    if (!PyArg_ParseTuple(args, "ddddddddddddiinnOOO|i", &e, &ep, &u, &tev, &tevz, &az, &sb, &sb2,
+    if (!PyArg_ParseTuple(args, "ddddddddddddiinnOOO|id", &e, &ep, &u, &tev, &tevz, &az, &sb, &sb2,
                           &az2, &teff, &teff2, &cliq, &lat, &lasym, &na, &nb, &o[0], &o[1], &o[2],
-                          &iinc))
+                          &iinc, &lambda))
         return NULL;
     if (iinc != 1 && iinc != 2) {
         PyErr_SetString(PyExc_ValueError, "iinc is 1 (free gas) or 2 (S(alpha,beta))");
@@ -893,7 +899,7 @@ static PyObject *py_sig(PyObject *self, PyObject *args) {
         }
     }
     Ctx c = {tev, tevz, az, sb, sb2, az2, teff, teff2, cliq, lat, lasym, iinc, na, nb,
-             b[0].buf, b[1].buf, b[2].buf};
+             b[0].buf, b[1].buf, b[2].buf, lambda};
     double v;
     if (iinc == 1) v = gas_sig(&c, e, ep, u);
     else { Row row; row_start(&c, e, ep, &row); v = row_sig(&c, &row, u); }
@@ -1125,6 +1131,6 @@ PyMODINIT_FUNC PyInit__thermal_native(void) {
     fill_p10();
     PyObject *m = PyModule_Create(&module);
     if (m == NULL) return NULL;
-    if (PyModule_AddIntConstant(m, "API_VERSION", 5) < 0) { Py_DECREF(m); return NULL; }
+    if (PyModule_AddIntConstant(m, "API_VERSION", 6) < 0) { Py_DECREF(m); return NULL; }
     return m;
 }

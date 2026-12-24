@@ -24,7 +24,7 @@ from typing import Optional
 
 from . import DERIVED, DerivationContext, register
 
-__all__ = ["LR_PRODUCTS", "reactionHref", "deriveReaction", "reactionQValues"]
+__all__ = ["LR_PRODUCTS", "reactionHref", "deriveReaction", "reactionBreakups", "reactionQValues"]
 
 _LIGHT = {"n", "H1", "H2", "H3", "He3", "He4"}
 
@@ -259,6 +259,16 @@ def reactionQValues(suite, report=None) -> dict:
     writes from that suite. So the heating of a GNDS evaluation is HEATR's on
     kika's ENDF of it, and the two routes agree when the GNDS is lossless.
     """
+    return {mt: (qi, qm) for mt, (qi, qm, _) in _headers(suite, report).items()}
+
+
+def reactionBreakups(suite) -> dict:
+    """``{MT: LR}`` of the reactions of *suite* whose residual breaks up: MF3's flag, read or derived."""
+    return {mt: lr for mt, (_, _, lr) in _headers(suite).items() if lr}
+
+
+def _headers(suite, report=None) -> dict:
+    """``{MT: (QI, QM, LR)}``, the tape's where the reaction carries them."""
     from kika.nuclear_data.model import ConversionReport
     from kika.nuclear_data.model.endf_conversion import reactionQI
     from . import hasEndfProvenance
@@ -268,7 +278,7 @@ def reactionQValues(suite, report=None) -> dict:
     if hasEndfProvenance(suite):
         context.za, context.awr = suite.provenance.za, suite.provenance.awr
     table = {}
-    for container in (suite.reactions, suite.sums, getattr(suite, "fissionComponents", ())):
+    for container in (suite.reactions, getattr(suite, "sums", ()), getattr(suite, "fissionComponents", ())):
         for reaction in container:
             if reaction.ENDF_MT is None or int(reaction.ENDF_MT) in table:
                 continue
@@ -276,13 +286,14 @@ def reactionQValues(suite, report=None) -> dict:
             provenance = reaction.provenance
             if hasEndfProvenance(reaction) and getattr(provenance, "qm", None) is not None:
                 qi = (getattr(provenance, "headerFields", None) or {}).get("qi", reactionQI(reaction, suite))
-                table[mt] = (None if qi is None else float(qi), float(provenance.qm))
+                table[mt] = (None if qi is None else float(qi), float(provenance.qm),
+                             int(getattr(provenance, "lr", 0) or 0))
                 continue
             try:
-                _, qi, qm, _ = _qValues(reaction, mt, context, report)
+                _, qi, qm, lr = _qValues(reaction, mt, context, report)
             except ValueError:
                 continue
-            table[mt] = (qi, qm)
+            table[mt] = (qi, qm, int(lr or 0))
     return table
 
 
