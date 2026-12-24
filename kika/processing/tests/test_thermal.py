@@ -390,6 +390,29 @@ def test_the_law_is_read_at_the_nearest_tabulated_temperature(temperature, S):
     assert np.exp(np.asarray(th.thermalInputs(law, temperature).sab)) == pytest.approx(S)
 
 
+@pytest.mark.parametrize("lat, lasym", [(0, 0), (1, 0), (0, 1)])
+def test_below_the_first_alpha_a_crystal_keeps_its_sum_rule(lat, lasym):
+    alpha, beta = np.array([0.5, 1.0, 2.0]), np.array([0.0, 0.5, 1.0])
+    sab = np.array([-1.2, -1.5, -2.0, -1.3, -1.5, -1.9, -1.6, -1.7, -1.8])
+    tev, az, e, lam = 0.04, 10.0, 0.05, 3.0
+    ep = e + 0.3 * tev
+    unit = az * (th.KT0 if lat else tev)
+    read = lambda a, *crystal: native.sig(e, ep, (e + ep - a * unit) / (2 * np.sqrt(e * ep)), tev, th.KT0, az, 20.0, 0.0, 0.0,  # noqa: E731
+                                          tev, tev, 0.0, lat, lasym, 3, 3, alpha, beta, sab, 2, *crystal)
+    for a in (0.01, 0.1, 0.45, 0.5 * (1 - 1e-12)):
+        assert read(a, lam) / read(0.5) == pytest.approx(np.expm1(-lam * a) / np.expm1(-lam * 0.5), rel=1e-9)
+    assert read(0.7, lam) == read(0.7), "the table itself is not touched"
+
+
+def test_the_debye_waller_factor_turns_the_rule_for_liquids_off():
+    law = _law([293.6], [[[0.5, 0.4], [0.3, 0.3]]])
+    liquid, crystal = th.thermalInputs(law, 293.6), th.thermalInputs(law, 293.6, debyeWaller=10.0)
+    assert liquid.cliq > 0 and liquid.lam == 0
+    assert crystal.cliq == 0 and crystal.lam == pytest.approx(crystal.az * crystal.tev * 10.0)
+    with pytest.raises(ValueError, match="positive"):
+        th.thermalInputs(law, 293.6, debyeWaller=0.0)
+
+
 @pytest.mark.parametrize("first, warned", [(0.5, True), (0.005, False)])
 def test_an_alpha_grid_that_starts_out_of_reach_is_reported(first, warned):
     from types import SimpleNamespace

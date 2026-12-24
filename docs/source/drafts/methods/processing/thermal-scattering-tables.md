@@ -107,7 +107,7 @@ The S(α,β) path reproduces THERMR (`calcem`, `sigl`, `sig`, `terpq`) and ACER
 adds incident energies where THERMR's fixed grid is too coarse; the reasons are under
 *Conventions and choices*. The outgoing grid is also tested in $P_2$ and $P_3$. The outgoing energies are not rounded, and
 the merge keeps both sides of a step of the density; no panel is left whole because its area is small, and the edges of the rule for
-liquids are nodes. There are two departures in the integral over $\mu$: a panel that holds
+liquids are nodes. Below the first $\alpha$ of the table, a crystal is read with its Debye-Waller factor. There are two departures in the integral over $\mu$: a panel that holds
 more than three nodes of the $\alpha$ table is always halved, and where THERMR's `sigl` stops with
 "no legal solution" for a cosine bin, kika takes the end of the panel and goes on. The free-gas path
 refines THERMR's incident grid by the same rule, keeps its outgoing panels and replaces the angular integration and
@@ -142,7 +142,16 @@ whether $S$ is symmetric (`lasym`) and whether it was computed at $T_0 = 0.0253/
 A secondary atom enters only when it follows the SCT approximation: its mass ratio $A_2$,
 its effective temperature, and the weight $\sigma_{b2} n_2/n_\text{p}$, its bound cross-section
 times the $n_2$ atoms of its kind per molecule over the $n_\text{p}$ principal ones. A secondary
-free-gas atom is not used. If $\ell(\alpha_1,\beta_1) > \ell(\alpha_2,\beta_1)$ (a liquid,
+free-gas atom is not used.
+
+Two constants say how $S$ is read below the first $\alpha$ of the table. When the evaluation has an incoherent elastic part (MF 7/MT 2 with
+LTHR = 2 or 3), the scatterer is a crystal and its Debye-Waller integral $W'(T)$ gives
+
+$$
+\lambda = A\,W'(T)\,kT \qquad (kT_0 \text{ instead of } kT \text{ with } \texttt{lat=1}).
+$$ (eq-thermal-scattering-tables-lambda)
+
+Without $W'$, if $\ell(\alpha_1,\beta_1) > \ell(\alpha_2,\beta_1)$ (a liquid,
 where $S$ falls with $\alpha$ at $\beta=0$), the diffusion constant is
 
 $$
@@ -174,6 +183,13 @@ $$ (eq-thermal-scattering-tables-sct)
   $\tilde\beta \le 0.2$:
   $\ell = \ell(\alpha_1,\beta_1) + \tfrac12\ln(\alpha_1/\tilde\alpha) - c_\text{liq}\tilde\beta^2/\tilde\alpha$,
   floored at $-225$.
+- **Crystal** when the evaluation gives $W'$ and $\tilde\alpha < \alpha_1$: the first row, scaled,
+
+$$
+S(\tilde\alpha,\beta) = S(\alpha_1,\beta)\,\frac{1-e^{-\lambda\tilde\alpha}}{1-e^{-\lambda\alpha_1}},
+$$ (eq-thermal-scattering-tables-crystal)
+
+  with $S(\alpha_1,\beta)$ interpolated in $\beta$ as in the next case.
 - **Table** otherwise. With $i$, $j$ the cells holding $\tilde\alpha$ and $\tilde\beta$
   (moved one node down when they are the last cell), $\ell$ is interpolated by three-point
   quadratics: first in $\alpha$ through nodes $i, i+1, i+2$ on rows $j$, $j+1$, $j+2$,
@@ -374,6 +390,19 @@ tables do not depend on their number.
   quadratics. The quadratics are THERMR's (`terpq`), and so is their fall back to a straight
   line where $\ln S$ jumps by more than 2, which has no derivation. NJOY and FRENDY read $S$ the
   same way.
+- **Below the first $\alpha$.** A slow neutron, or one that hardly changes its momentum, scatters below $\alpha_1$. In a liquid $S$ is there the peak of a free
+  translation, which grows as $1/\sqrt\alpha$: THERMR's rule {eq}`eq-thermal-scattering-tables-cliq` has that form. THERMR applies it whenever
+  $S(\alpha,0)$ falls between the first two $\alpha$, and that also happens in a crystal whose grid starts too high. In a crystal the inelastic part
+  vanishes with $\alpha$ and the elastic part takes the rest: $\int e^{-\beta/2}S\,d\beta = 1 - e^{-\lambda\alpha}$, with the $\lambda$ of the elastic
+  cross-section. {eq}`eq-thermal-scattering-tables-crystal` keeps that integral at every $\alpha$, needs nothing that is not on the tape and is
+  continuous at $\alpha_1$. The two parts of a tape agree on it: at $\lambda\alpha \approx 1$ the integral is within 1 % of $1 - e^{-\lambda\alpha}$ in 240 of
+  255 tables of ENDF/B-VIII.1 and JEFF-4.0 (one tape per material, first and last temperature). The rule changes little where the grid starts low enough ($\lambda\alpha_1 \ll 1$): of the 1241 tables of those
+  materials, the inelastic cross-section moves by more than 1 % in 26, all of Ca in CaH₂ and of Zr in ZrH₁.₅ and ZrH₂ of JEFF-4.0. For Ca in CaH₂
+  ($\lambda\alpha_1 = 2.3$ at 296 K), THERMR's rule gives 0.570 b of inelastic scattering per barn of bound cross-section at 0.0253 eV and
+  kika 0.138 b. The evaluation of the same material in ENDF/B-VIII.1, whose grid starts lower, gives 0.152 b. FUDGE extends each row of $\beta$ as a power of
+  $\alpha$. On a Debye crystal with the $\lambda$ and the grids of that tape, whose law is known, kika's cross-section at 0.0253 eV is 14 % low, THERMR's
+  rule is 4.5 times too high and the powers 8 times. The cumulative of its total scattering, elastic included, is off by 0.02 with
+  kika's reading and by 0.2 with THERMR's (measured 2026-12-24).
 - **The integral over $\mu$ visits the $\alpha$ table.** `sigl` starts from three cosines and accepts a
   panel when its midpoint lies close to the chord, so it can step over peaks of $S(\alpha)$. In
   beryllium metal with coherent one-phonon scattering (ENDF/B-VIII.1, 77 K) that rule loses 5.8 % of the area at one
@@ -531,6 +560,9 @@ The kernel's pieces are tested in `kika/processing/tests/test_thermal.py`:
   cumulative, to $10^{-4}$.
 - `test_an_alpha_grid_that_starts_out_of_reach_is_reported`: the energy and the share of the flux of the warning on the $\alpha$ grid
   (*Diagnostics*).
+- `test_below_the_first_alpha_a_crystal_keeps_its_sum_rule`: the ratio of {eq}`eq-thermal-scattering-tables-crystal` to $10^{-9}$ at four
+  $\alpha$, with each `lat` and `lasym`, and the table unchanged above $\alpha_1$.
+- `test_the_debye_waller_factor_turns_the_rule_for_liquids_off`: which of the two constants a law gets.
 - `test_the_energies_where_a_resonance_spoils_the_free_gas_are_named`: {eq}`eq-thermal-scattering-tables-resonance` is zero for a
   constant cross-section and marks one range around a narrow level.
 - `test_sig_free_gas_is_the_closed_form_kernel`: the free-gas kernel equals
@@ -582,7 +614,7 @@ These comparisons are not tests of this repository: NJOY is neither a dependency
 THERMR of NJOY 2016.78 and kika, both with `tol` $= 10^{-3}$, were run on the 1012 scattering laws of ENDF/B-VIII.1 and
 JEFF-4.0, each at its first and last temperature: 2003 tables. THERMR was given its own 118 energies below
 $E_\text{max}$ and $E_\text{max}$ as the energies of the cross-section, so nothing is interpolated in it. The two are compared at THERMR's
-energies below $E_\text{max}$, all of which kika has (measured 2026-12-23). In 1395 tables they agree: the cross-section within $1.9\times10^{-4}$ and the
+energies below $E_\text{max}$, all of which kika has (measured 2026-12-23), and both read $S$ below the first $\alpha$ with THERMR's rule. In 1395 tables they agree: the cross-section within $1.9\times10^{-4}$ and the
 cumulative of the spectrum within $1.5\times10^{-4}$ in 99 % of them, and within $1.6\times10^{-3}$ in the worst, Ca in CaH₂ at 296 K (JEFF-4.0), whose
 cross-section is an extrapolation (*Diagnostics*). The other 608 differ where the methods do (*Conventions and choices*):
 
@@ -598,6 +630,10 @@ cross-section is an extrapolation (*Diagnostics*). The other 608 differ where th
   $1.4\times10^{-2}$ high.
 - Beryllium metal with coherent one-phonon scattering at 77 K, between 4 and 22 meV: the peaks of
   $S(\alpha)$ that the integral over $\mu$ steps over. THERMR's cross-section is up to $3\times10^{-3}$ low.
+
+With kika's reading of a crystal below the first $\alpha$, the inelastic cross-section of eight of the 1395 tables moves by more than $10^{-3}$: Ca in CaH₂
+and Zr in ZrH₁.₅ and ZrH₂ of JEFF-4.0 at both temperatures, by up to 88 %, H in ZrH of ENDF/B-VIII.1 at 296 K, by $5\times10^{-3}$, and H in CaH₂ of JEFF-4.0
+at 296 K, by $10^{-3}$ (at five energies up to 0.06 eV, measured 2026-12-24).
 
 At the energies where the last 88 tables differ most, kika was also compared with a direct integration of the kernel, with the same rule for the
 zeros: the cross-section is within $3.0\times10^{-4}$ and the cumulative within $1.2\times10^{-4}$.
@@ -624,7 +660,8 @@ from. These say what produced the tables and signal no problem.
 
 When more than 1 % of a Maxwellian flux at the temperature lies below $\alpha_1 A kT/4$, a warning gives that energy and that
 share ($kT_0$ with `lat=1`). A neutron of less energy that keeps it scatters with $\alpha < \alpha_1$ at every angle, so that its
-cross-section comes from the extrapolation of the table. In JEFF-4.0 that is the case of Ca in CaH₂ at 296 K (96 %) and of Zr in
+cross-section comes from the extrapolation of the table: with {eq}`eq-thermal-scattering-tables-crystal` in a crystal, whose first row then stands
+for every smaller $\alpha$. That keeps the area of $S$ and not its shape in $\beta$, so there the inelastic spectrum is worse known than the cross-section. In JEFF-4.0 that is the case of Ca in CaH₂ at 296 K (96 %) and of Zr in
 ZrH₁.₅ and ZrH₂ at 293.6 K (21 % and 20 %; measured 2026-12-23).
 
 For the free gas, another warning lists each range of energy where {eq}`eq-thermal-scattering-tables-resonance` passes $10^{-2}$,
@@ -646,6 +683,7 @@ thermal treatment.
 - From OpenMC 0.16.0: the point at $E' = 0$ and the order of the cosines (`ThermalScattering.from_ace`) are adapted in
   `kika.processing.thermal`, the order of work of `ThermalScattering.from_njoy` in `kika.hdf5.thermal_processing`, and the
   registry of table names is copied in `kika.hdf5.thermal_names`.
+- The reading of a crystal below the first $\alpha$ is kika's own, in `_thermal_native` with the constant from `kika.processing.thermal`.
 - `kika.processing.thermal`: the inputs from the model law (`thermalInputs`,
   `freeGasInputs`), the incident grid and its refinement, the free-gas table, the threads
   over incident energies, and the model forms.

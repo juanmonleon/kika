@@ -13,7 +13,8 @@ documented in the manual (``methods/processing/thermal-scattering-tables``).
   step by step for S(alpha, beta): the quadratic interpolation of ln S, the
   liquid (diffusion) branch, the short-collision-time tail, the adaptive
   outgoing-energy and cosine grids. The outgoing energies are not rounded, and no panel of them
-  is left whole because its area is small. Where THERMR
+  is left whole because its area is small. Below the first alpha a crystal is read with its
+  Debye-Waller factor, which is not THERMR's. Where THERMR
   stops with "no legal solution" for a cosine bin, the kernel takes the panel end.
 - **ACER** (``aceth.f90`` ``acesix``, ``iwt = 2``) is the merge of every
   interval whose accumulated area is below 1e-6 into the next, except that both
@@ -146,6 +147,7 @@ class _Inputs:
     tev: float
     iinc: int = 2
     zeros: Optional["_Zeros"] = None
+    lam: float = 0.0         # of 1 - exp(-lam alpha), the integral of a crystal's S over beta; 0 without a Debye-Waller factor
 
 
 @dataclass
@@ -165,7 +167,7 @@ def _native():
             raise
         raise ImportError("kika's compiled thermal-scattering extension is missing, and "
                           "thermal processing has no Python version. " + FIX) from exc
-    if getattr(_thermal_native, "API_VERSION", 0) != 5:
+    if getattr(_thermal_native, "API_VERSION", 0) != 6:
         raise ImportError("kika's compiled thermal-scattering extension is out of date. " + FIX)
     return _thermal_native
 
@@ -200,7 +202,7 @@ def _logS(S, beta, emax: float, lasym: int):
     return lnS, _Zeros(int(value.sum()), int((~live & ~value).sum()), int(((S > 0) & ~live).sum()))
 
 
-def thermalInputs(law, temperature: float, awr: Optional[float] = None) -> _Inputs:
+def thermalInputs(law, temperature: float, awr: Optional[float] = None, debyeWaller: Optional[float] = None) -> _Inputs:
     """THERMR's inputs at one tabulated temperature (``calcem``, ``thermr.f90:1655-1964``).
 
     ``awr`` overrides the principal atom's mass ratio (ENDF B(3), exactly as the
@@ -217,6 +219,11 @@ def thermalInputs(law, temperature: float, awr: Optional[float] = None) -> _Inpu
         there is no interpolation in temperature.
     awr
         Mass ratio of the principal atom. None takes it from the law's mass.
+    debyeWaller
+        W'(T) of the evaluation's incoherent elastic law, in 1/eV
+        (:meth:`~kika.nuclear_data.model.IncoherentElastic.debyeWaller`). With it, S below the
+        first alpha is its row there times (1 - exp(-lam alpha)) / (1 - exp(-lam alpha_1)); None
+        reads it as THERMR does, liquids included.
 
     Returns
     -------
@@ -227,17 +234,20 @@ def thermalInputs(law, temperature: float, awr: Optional[float] = None) -> _Inpu
         ratio), ``sb`` (bound cross section of the principal atom in b), ``az2``, ``sb2`` and ``teff2`` (the secondary atom,
         zero if none), ``teff`` (effective kT in eV), ``tev`` (kT in eV), ``emax``
         (upper incident energy of the law, in eV), ``lat``, ``lasym`` and ``cliq``
-        (THERMR's flags and liquid-branch constant), ``iinc`` (2) and ``zeros``
-        (how many S = 0 were read as a value and how many were not).
+        (THERMR's flags and liquid-branch constant, 0 with *debyeWaller*), ``iinc`` (2), ``zeros``
+        (how many S = 0 were read as a value and how many were not) and ``lam``.
 
     Raises
     ------
     ValueError
         If the principal atom's kernel is not a tabulated S(alpha, beta, T), the
         temperature is not tabulated or has no S above zero, or there is more than
-        one secondary short-collision-time atom.
+        one secondary short-collision-time atom, or *debyeWaller* is not positive.
     """
     from kika.nuclear_data import model as m
+
+    if debyeWaller is not None and not debyeWaller > 0:
+        raise ValueError(f"the Debye-Waller factor W'(T) is positive, got {debyeWaller}")
 
     atom = law.principal
     kernel = atom.selfScatteringKernel.kernel
@@ -277,11 +287,12 @@ def thermalInputs(law, temperature: float, awr: Optional[float] = None) -> _Inpu
                      if other.T_effective is not None else temperature * BOLTZMANN_EV)
     na = len(alpha)
     cliq = 0.0
-    if lnS[0, 0] > lnS[0, 1]:
+    lam = az * (KT0 if lat else tev) * debyeWaller if debyeWaller is not None else 0.0
+    if lam == 0 and lnS[0, 0] > lnS[0, 1]:
         cliq = (lnS[0, 0] - lnS[1, 0]) * alpha[0] / beta[1] ** 2
     return _Inputs(alpha=alpha, beta=beta, sab=sab, az=az, sb=sb, sb2=sb2, az2=az2, teff=teff,
                    teff2=teff2, lat=lat, lasym=lasym, cliq=cliq,
-                   emax=emax, tev=tev, zeros=zeros)
+                   emax=emax, tev=tev, zeros=zeros, lam=lam)
 
 
 def freeGasInputs(awr: float, temperature: float, emax: float) -> _Inputs:
@@ -340,7 +351,7 @@ def _calcem(inputs: _Inputs, enow: float, options: ThermalInelasticOptions, cosi
         enow, inputs.tev, KT0, inputs.az, inputs.sb, inputs.sb2, inputs.az2, inputs.teff,
         inputs.teff2, inputs.cliq, inputs.lat, inputs.lasym, nl, options.tol,
         len(inputs.alpha), len(inputs.beta), options.capacity,
-        inputs.alpha, inputs.beta, inputs.sab, xs, ys, inputs.iinc)
+        inputs.alpha, inputs.beta, inputs.sab, xs, ys, inputs.iinc, inputs.lam)
     return xs[:n].copy(), ys[:n * (nl + 2)].reshape(n, nl + 2).copy(), xsi
 
 
@@ -388,7 +399,7 @@ def _discreteTables(cos, ex):
             for row, outer in zip(values, ex)]
 
 
-def inelasticTables(law, temperature: float, *, nmix: int = 1, awr: Optional[float] = None,
+def inelasticTables(law, temperature: float, *, nmix: int = 1, awr: Optional[float] = None, debyeWaller: Optional[float] = None,
                     options: ThermalInelasticOptions = ThermalInelasticOptions(), report=None):
     """``(cross section, EnergyAngularMC, energy_max)`` at ``temperature`` (K).
 
@@ -406,6 +417,9 @@ def inelasticTables(law, temperature: float, *, nmix: int = 1, awr: Optional[flo
         per principal one.
     awr
         Overrides the principal atom's mass ratio. None takes the law's.
+    debyeWaller
+        W'(T) in 1/eV of the evaluation's incoherent elastic law at *temperature*, None if it
+        has none. It sets how S is read below the first alpha; see :func:`thermalInputs`.
     options : ThermalInelasticOptions
         ``iinc`` must be 2 and ``emax`` None. Default options: ``tol=0.001``,
         ``capacity=50000``.
@@ -441,7 +455,7 @@ def inelasticTables(law, temperature: float, *, nmix: int = 1, awr: Optional[flo
     if options.emax is not None:
         raise ValueError("emax overrides only the free gas; S(alpha, beta) takes the "
                          "evaluation's B(4)")
-    inputs = thermalInputs(law, temperature, awr)
+    inputs = thermalInputs(law, temperature, awr, debyeWaller)
     zeros = inputs.zeros
     if report is not None and (zeros.values or zeros.shortTime):
         report.warn(f"S = 0 at {temperature:g} K: {zeros.values} nodes where no value under the smallest of the table "
@@ -451,7 +465,8 @@ def inelasticTables(law, temperature: float, *, nmix: int = 1, awr: Optional[flo
     below = _belowTheAlphaGrid(inputs)
     if report is not None and below[1] > 0.01:
         report.warn(f"the alpha grid of the evaluation starts at {inputs.alpha[0]:g}: at {temperature:g} K, under {below[0]:.3g} eV "
-                    f"every neutron that keeps its energy scatters below it, and S is extrapolated there. That is "
+                    f"every neutron that keeps its energy scatters below it, and S is extrapolated there"
+                    f"{' with the Debye-Waller factor of the elastic law' if inputs.lam else ''}. That is "
                     f"{100 * below[1]:.0f} % of a Maxwellian flux at that temperature")
     return _tables(inputs, temperature, nmix, options, report, None)
 

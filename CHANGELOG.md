@@ -4,6 +4,8 @@
 
 ### Changed results
 
+- The scattering law of a crystal is read below its first tabulated alpha with the Debye-Waller factor of the evaluation. In
+  JEFF-4.0 the total thermal cross section of Ca in CaH2 falls by about 30 %, and that of Zr in ZrH1.5 by 2 % at 293.6 K and 25 % at 700 K.
 - A thermal table is read at the tabulated temperature nearest to the one asked for. Above 500 K, in evaluations with
   temperatures 1 K apart (UO2, PuO2 and Zircaloy in JEFF-4.0), it took the lower one: up to 1.4 % in the cross section.
 - Thermal tables resolve a narrow quasi-elastic peak and very small cross sections. That of hydrogen in paraffinic oil was
