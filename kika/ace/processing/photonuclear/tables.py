@@ -25,19 +25,16 @@ the first energy where the particle is produced, as ACER does.
 **Distributions** are tabulated by :mod:`kika.processing.tabulation` with the
 photon as projectile:
 
-- Kalbach-Mann is ENDF-6 Eq. 6.5-6.6, as an ``energyAngularMC`` (law 61);
+- whatever is stated in the centre of mass is taken to the laboratory exactly
+  (:mod:`kika.processing.tabulation.boosted`) and written as law 61: a transport code
+  takes the frame of a photon's reaction for that of a neutron's;
 - a two-body particle (MF6 LAW 2), and the light recoil that comes with it (LAW 4:
-  H-2's proton, its angle the partner's with mu -> -mu), has its centre-of-mass energy from the
-  exact relativistic kinematics of a massless photon on a target at rest,
-  :func:`photonTwoBodyEnergy`, written as a chain of law-33 pieces, each the
-  chord of that energy, split until every piece is within
-  :data:`TWO_BODY_TOLERANCE` of it (ACER's single law 33 neglects the photon's
-  momentum: up to 2.6 % off for Be-9). The rest energies are the nuclear masses
-  of the 2020 Atomic Mass Evaluation (``data/ame2020_masses.npz``: atomic less
-  Z electrons), and Q is the reaction's, except in MT 5, which lumps channels
-  and states Q = 0: there it is the channel's, from those masses and the
-  residual level's energy (He-3's p + d: -5.49 MeV, where Q = 0 gives the
-  deuteron the binding energy, as ACER's law 33 does);
+  H-2's proton, its angle the partner's with mu -> -mu), has the exact relativistic
+  energy of a massless photon on a target at rest, :func:`photonTwoBodyEnergy`. The
+  rest energies are the nuclear masses of the 2020 Atomic Mass Evaluation
+  (``data/ame2020_masses.npz``: atomic less Z electrons), and Q is the reaction's,
+  except in MT 5, which lumps channels and states Q = 0: there it is the channel's,
+  from those masses and the residual level's energy (He-3's p + d: -5.49 MeV);
 - a photon line (a discrete energy) is a law-4 table of one discrete line, the
   form a ``.u`` reader takes (``phnout`` refuses law 2); and the products of one
   kind a reaction states separately (N-14's MF 12 lines) are one entry, their
@@ -83,10 +80,8 @@ from kika._constants import NEUTRON_MASS_AMU
 from kika.ace.classes.photonuclear import (ParticleProduction, PhotonuclearAce, PhotonuclearReaction,
                                            ProductReaction, ProductYield)
 
-__all__ = ["photonuclearTable", "photonTwoBodyEnergy", "TWO_BODY_TOLERANCE"]
+__all__ = ["photonuclearTable", "photonTwoBodyEnergy"]
 
-#: Relative error of the chain of law-33 pieces against the exact two-body energy.
-TWO_BODY_TOLERANCE = 1.0e-4
 #: The particles a photonuclear table carries, in ACER's order, with their IPT.
 PARTICLES = (("n", 1), ("photon", 2), ("H1", 9), ("H2", 31), ("H3", 32), ("He3", 33), ("He4", 34))
 #: Light particles' mass ratios to the neutron, as ENDF states them (AWP).
@@ -151,103 +146,29 @@ def photonTwoBodyEnergy(E, *, targetMass: float, emittedMass: float, Q: float) -
     M_A, m_b = float(targetMass), float(emittedMass)
     M_B = M_A - m_b - float(Q)
     s = M_A * M_A + 2.0 * E * M_A
-    root = np.sqrt(s)
-    p2 = np.maximum((s - (m_b + M_B) ** 2) * (s - (m_b - M_B) ** 2), 0.0) / (4.0 * s)
+    # s less the square of m_b + M_B = M_A - Q, without the cancellation next to the threshold
+    above = 2.0 * M_A * (E + Q) - float(Q) ** 2
+    p2 = np.maximum(above * (s - (m_b - M_B) ** 2), 0.0) / (4.0 * s)
     # T = sqrt(p² + m²) − m, written without the cancellation of a small p
-    return p2 / (np.sqrt(p2 + m_b * m_b) + m_b) if m_b > 0 else np.sqrt(p2) + 0.0 * root
+    return p2 / (np.sqrt(p2 + m_b * m_b) + m_b) if m_b > 0 else np.sqrt(p2)
 
 
 def _twoBodyThreshold(targetMass, emittedMass, Q) -> float:
-    M_B = targetMass - emittedMass - Q
-    return max(((emittedMass + M_B) ** 2 - targetMass ** 2) / (2.0 * targetMass), 0.0)
+    return max(-Q + Q * Q / (2.0 * targetMass), 0.0)
 
 
-def _chordPieces(T, lo: float, hi: float, tol: float) -> List[float]:
-    """Energies cutting [lo, hi] into pieces where the chord of ``T`` is within ``tol`` (relative)."""
-    edges = [lo, hi]
-    fractions = np.array([0.1, 0.25, 0.5, 0.75, 0.9])
-    for _ in range(60):
-        added = []
-        for a, b in zip(edges[:-1], edges[1:]):
-            q = a + (b - a) * fractions
-            ta, tb, tq = T(np.array([a]))[0], T(np.array([b]))[0], T(q)
-            chord = ta + (tb - ta) * fractions
-            if np.any(np.abs(tq - chord) > tol * np.abs(tq)):
-                added.append(0.5 * (a + b))
-        if not added:
-            return edges
-        edges = sorted(edges + added)
-    raise ValueError("the two-body energy did not come within its tolerance in 60 halvings")
+def _twoBodyProduct(angular, masses, options):
+    """The :class:`TwoBodyProduct` of a photon's two-body reaction, its cosines in the centre of mass as ``angular`` gives them."""
+    from kika.processing.kinematics import NEUTRON_REST_ENERGY
+    from kika.processing.tabulation.boosted import TwoBodyProduct, twoBodyLaws
+
+    return TwoBodyProduct(*twoBodyLaws(angular, options), masses["targetMass"] / NEUTRON_REST_ENERGY,
+                          masses["emittedMass"], lambda e: photonTwoBodyEnergy(e, **masses), _twoBodyThreshold(**masses))
 
 
-def _twoBodyForm(form, *, targetMass: float, emittedMass: float, Q: float, hi: float, options):
-    """A two-body (MF6 LAW 2) particle → a mixture of ``LevelEnergy`` pieces, centre of mass.
-
-    Each piece is ``C (E - Ec)``, the chord of :func:`photonTwoBodyEnergy` between
-    its ends, applying (probability 1) from its lower end to the next one's; the
-    last one up to ``hi`` included.
-    """
-    m = _m()
-    from kika.processing.tabulation.angular import tabulateAngular
-
-    M_A, m_b = float(targetMass), float(emittedMass)
-    lo = _twoBodyThreshold(M_A, m_b, Q)
-    if not hi > lo:
-        return None
-
-    def T(e):
-        return photonTwoBodyEnergy(e, targetMass=M_A, emittedMass=m_b, Q=Q)
-
-    edges = _chordPieces(T, lo, hi, TWO_BODY_TOLERANCE)
-    angular, _ = tabulateAngular(form.angular, options)
-    if isinstance(angular, m.Isotropic2d):
-        angular, _ = tabulateAngular(m.XYs2d(function1ds=[
-            m.XYs1d(xs=[-1.0, 1.0], ys=[0.5, 0.5], outerDomainValue=lo),
-            m.XYs1d(xs=[-1.0, 1.0], ys=[0.5, 0.5], outerDomainValue=hi)]), options)
-    terms = []
-    pieces = list(zip(edges[:-1], edges[1:]))
-    for k, (a, b) in enumerate(pieces):
-        ta, tb = float(T(np.array([a]))[0]), float(T(np.array([b]))[0])
-        slope = (tb - ta) / (b - a)
-        ec = a - ta / slope
-        level = m.Uncorrelated(angular=angular, energy=m.LevelEnergy(threshold=ec, massRatio=slope),
-                               label="MonteCarlo", productFrame=m.Frame.centerOfMass)
-        last = k == len(pieces) - 1
-        xs = ([lo] if k else []) + [a, b] + ([] if last else [hi])
-        ys = ([0.0] if k else []) + ([1.0, 1.0] if last else [1.0, 0.0]) + ([] if last else [0.0])
-        xs, ys = _distinct(xs, ys)
-        weight = m.XYs1d(xs=xs, ys=ys, interpolation=m.Interpolation.flat)
-        terms.append(m.Weighted(weight=weight, functional=level))
-    return m.DistributionMixture(weighted=terms, label="MonteCarlo")
-
-
-def _distinct(xs, ys):
-    out_x, out_y = [], []
-    for x, y in zip(xs, ys):
-        if out_x and x <= out_x[-1]:
-            out_y[-1] = y
-            continue
-        out_x.append(x)
-        out_y.append(y)
-    if len(out_x) == 1:
-        out_x.append(out_x[0] * (1.0 + 1e-12))
-        out_y.append(out_y[0])
-    return out_x, out_y
-
-
-def _twoBodyRecoil(form, grid, *, A: float, targetMass: float, emittedMass: float, Q: float):
-    """⟨E_lab⟩ of the residual a two-body photon reaction leaves (eV), on ``grid``."""
-    from kika.processing.heating import NEUTRON_REST_ENERGY, _Kinematics, _meanMu
-
-    M_A, m_b = float(targetMass), float(emittedMass)
-    M_B = M_A - m_b - Q
-    tb = photonTwoBodyEnergy(grid, targetMass=M_A, emittedMass=m_b, Q=Q)
-    p2 = tb * (tb + 2.0 * m_b)
-    tr = p2 / (np.sqrt(p2 + M_B * M_B) + M_B)
-    k = _Kinematics(A=A, Q=Q, awp=M_B / NEUTRON_REST_ENERGY, photon=True)
-    ec = k.boost(grid)
-    mu = -_meanMu(form.angular, grid)
-    return tr + ec + 2.0 * np.sqrt(ec * tr) * mu
+def _otherBody(masses):
+    """The masses of :meth:`_Builder.twoBodyMasses` seen from the residual."""
+    return {**masses, "emittedMass": masses["targetMass"] - masses["emittedMass"] - masses["Q"]}
 
 
 # ----------------------------------------------------------------------
@@ -342,43 +263,42 @@ class _Builder:
 
     # --- products ----------------------------------------------------------
 
-    def tabulated(self, product, reaction, mt, Q):
-        """``(Monte Carlo form, mftype)`` of one light product, or ``None``."""
+    def tabulated(self, product, reaction, mt, Q, yields):
+        """The entry of one light product: its Monte Carlo form and what its mean energy comes from, or ``None``."""
         m = self.m
-        from kika.hdf5.processing import _evaluated, _inFileSix, _mf6Record
-        from kika.processing.tabulation import TabulationContext, tabulateDistribution
+        from kika.algebra import evaluate
+        from kika.algebra.laws import LINLIN
+        from kika.hdf5.processing import _evaluated, _mf6Record
+        from kika.processing.tabulation import tabulateDistribution
+        from kika.processing.tabulation.distribution import boostedLaw, tabulateBoostedLaw
+        from kika.processing.tabulation.two_body import mirrored
 
         form = _evaluated(product.distribution)
         record = _mf6Record(reaction, product)
         mftype = 6 if record is not None or product.pid != "n" else 12
-        awp = LIGHT_PARTICLE_AWP.get(product.pid, 1.0 if product.pid == "n" else 0.0)
+        sigma = self.tables[mt]
+        made = lambda e: float(evaluate(*yields, LINLIN, e) * evaluate(*sigma, LINLIN, e))  # noqa: E731
         if isinstance(form, m.AngularTwoBody):
-            hi = float(self.ranges[mt][1])
+            partner = form
             if form.isRecoil:
-                # the light recoil of a two-body reaction (H-2's proton): its partner's
-                # kinematics with its own mass, and the partner's angle reversed
-                partner = next((o for o in reaction.outputChannel.products if o is not product
-                                and isinstance(_evaluated(o.distribution), m.AngularTwoBody)
-                                and not _evaluated(o.distribution).isRecoil), None)
-                if partner is None:
+                other = next((o for o in reaction.outputChannel.products if o is not product
+                              and isinstance(_evaluated(o.distribution), m.AngularTwoBody)
+                              and not _evaluated(o.distribution).isRecoil), None)
+                if other is None:
                     self.report.lost(f"MT{mt} {product.label}: a recoil with no two-body partner")
                     return None
-                masses = self.twoBodyMasses(reaction, partner, mt, Q)
-                masses = dict(targetMass=masses["targetMass"], Q=masses["Q"],
-                              emittedMass=masses["targetMass"] - masses["emittedMass"] - masses["Q"])
-                form = _Reversed(_evaluated(partner.distribution))
+                partner, masses = _evaluated(other.distribution), self.twoBodyMasses(reaction, other, mt, Q)
+                law = _twoBodyProduct(mirrored(partner.angular), _otherBody(masses), self.options)
             else:
                 masses = self.twoBodyMasses(reaction, product, mt, Q)
-            two = _twoBodyForm(form, hi=hi, options=self.options, **masses)
-            return (two, mftype, (two, masses)) if two is not None else None
+                law = _twoBodyProduct(form.angular, masses, self.options)
+            context = self.context(product, reaction, mt, Q, production=made)
+            return dict(form=tabulateBoostedLaw(law, context), mftype=mftype, law=law, twoBody=(partner.angular, masses))
         if form is None or isinstance(form, (m.Unspecified, m.Branching3d)):
             self.report.lost(f"MT{mt} {product.label}: no distribution; product not written")
             return None
         discrete = (record.get("law_fields") or {}).get("nd") if record is not None else None
-        context = TabulationContext(awr=self.awr, zaTarget=self.za, mt=mt, Q=Q, pid=product.pid,
-                                    zaEmitted=0 if product.pid == "photon" else m.zaFromPid(product.pid),
-                                    discrete=discrete, options=self.options, report=self.report,
-                                    projectile="photon", fileSix=_inFileSix(reaction, product, None))
+        context = self.context(product, reaction, mt, Q, discrete=discrete, production=made)
         tabulated = tabulateDistribution(form, context)
         if tabulated is None:
             self.report.lost(f"MT{mt} {product.label}: a {type(form).__name__} has no Monte Carlo form")
@@ -388,7 +308,7 @@ class _Builder:
 
             _explicitPhotonAngle(tabulated, reaction)
             tabulated = _linesAsTables(tabulated, *self.ranges[mt])
-        return tabulated, mftype, form
+        return dict(form=tabulated, mftype=mftype, law=boostedLaw(form, context))
 
     def twoBodyMasses(self, reaction, product, mt, Q):
         """``targetMass``, ``emittedMass`` (eV) and the channel's ``Q`` of a two-body product."""
@@ -409,8 +329,17 @@ class _Builder:
                 break
         return dict(targetMass=M_A, emittedMass=m_b, Q=M_A - m_b - nuclearRestEnergy(residual) - level)
 
+    def context(self, product, reaction, mt, Q, **more):
+        from kika.hdf5.processing import _inFileSix
+        from kika.processing.tabulation import TabulationContext
+
+        return TabulationContext(awr=self.awr, zaTarget=self.za, mt=mt, Q=Q, pid=product.pid,
+                                 zaEmitted=0 if product.pid == "photon" else self.m.zaFromPid(product.pid),
+                                 options=self.options, report=self.report, projectile="photon",
+                                 fileSix=_inFileSix(reaction, product, None), **more)
+
     def products(self, r, entries):
-        """Add the light products of a reaction to *entries*; the form and masses of a two-body one, or ``None``."""
+        """Add the light products of a reaction to *entries*; the angle and masses of a two-body one, or ``None``."""
         m = self.m
         from kika.hdf5.processing import _cascadePhotons
         from kika.nuclear_data.model.endf_conversion import reactionQI
@@ -422,16 +351,14 @@ class _Builder:
         for product in r.outputChannel.products:
             if product.pid not in entries:
                 continue
-            made = self.tabulated(product, r, mt, Q)
-            if made is None:
-                continue
-            form, mftype, evaluated = made
-            if isinstance(evaluated, tuple):
-                twoBody = evaluated
             mult = _multiplicity(product, mt, lo, hi, self.report)
             if mult is None:
                 continue
-            entries[product.pid].append(dict(mt=mt, form=form, mftype=mftype, yields=mult, Q=Q, reaction=r))
+            made = self.tabulated(product, r, mt, Q, mult)
+            if made is None:
+                continue
+            twoBody = made.pop("twoBody", twoBody)
+            entries[product.pid].append(dict(mt=mt, yields=mult, Q=Q, reaction=r, **made))
             explicitPhoton |= product.pid == "photon"
         if explicitPhoton:
             return twoBody
@@ -476,7 +403,7 @@ class _Builder:
         from kika.nuclear_data.model.endf_conversion import reactionQI
 
         reactions = self.reactions()
-        tables = self.crossSections(reactions)
+        tables = self.tables = self.crossSections(reactions)
         self.ranges = {mt: (x[0], x[-1]) for mt, (x, _) in tables.items()}
         entries: Dict[str, list] = {pid: [] for pid, _ in PARTICLES}
         twoBody = {int(r.ENDF_MT): self.products(r, entries) for r in reactions}
@@ -574,36 +501,50 @@ class _Builder:
         m = self.m
         from kika.hdf5.processing import _evaluated
         from kika.processing.heating import _Kinematics, _meanEnergyOf
-        from kika.processing.tabulation import TabulationContext, tabulateDistribution
+        from kika.processing.tabulation import tabulateDistribution
+        from kika.processing.tabulation.distribution import boostedLaw
+        from kika.processing.tabulation.two_body import mirrored
 
         form = _evaluated(product.distribution)
         if isinstance(form, m.AngularTwoBody) and form.isRecoil:
             if twoBody is None:
                 lost.append(mt)
                 return np.zeros(grid.size)
-            partner, masses = twoBody
-            return _twoBodyRecoil(partner.weighted[0].functional, grid, A=self.awr, **masses)
+            angular, masses = twoBody
+            return _twoBodyProduct(mirrored(angular), _otherBody(masses), self.options).meanEnergy(grid)
         if form is None or isinstance(form, (m.Unspecified, m.Branching3d)):
             return None
         lo, hi = self.ranges[mt]
         mult = _multiplicity(product, mt, lo, hi, self.report)
         if mult is None:
             return np.zeros(grid.size)
-        context = TabulationContext(awr=self.awr, zaTarget=self.za, mt=mt, Q=Q, pid=product.pid,
-                                    zaEmitted=m.zaFromPid(product.pid), options=self.options,
-                                    report=self.report, projectile="photon")
-        tabulated = tabulateDistribution(form, context)
-        if tabulated is None:
-            lost.append(mt)
-            return np.zeros(grid.size)
         awp = _massRatio(self.suite.PoPs, product.pid) if product.pid in self.suite.PoPs else float(
             m.zaFromPid(product.pid) % 1000)
-        mean = _meanEnergyOf(tabulated, grid, _Kinematics(A=self.awr, Q=Q, awp=awp, photon=True))
+        context = self.context(product, reaction, mt, Q, awp=awp)
+        law = boostedLaw(form, context)
+        if law is not None:
+            mean = law.meanEnergy(grid)
+        else:
+            tabulated = tabulateDistribution(form, context)
+            if tabulated is None:
+                lost.append(mt)
+                return np.zeros(grid.size)
+            mean = _meanEnergyOf(tabulated, grid, _Kinematics(A=self.awr, Q=Q, awp=awp, photon=True))
         return np.interp(grid, mult[0], mult[1], left=0.0, right=0.0) * mean
 
     def meanOf(self, pid, e, grid):
-        """A product entry's ⟨E'_lab⟩ on ``grid`` (eV), computed once."""
-        if "mean" not in e:
+        """A product entry's ⟨E'_lab⟩ on ``grid`` (eV), computed once: of the evaluation where it is stated in the
+        centre of mass, of its tables otherwise."""
+        if "mean" in e:
+            return e["mean"]
+        if "parts" in e:
+            each = [np.interp(grid, *part["yields"], left=0.0, right=0.0) for part in e["parts"]]
+            carried = sum(y * self.meanOf(pid, part, grid) for y, part in zip(each, e["parts"]))
+            made = np.sum(each, axis=0)
+            e["mean"] = np.divide(carried, made, out=np.zeros(grid.size), where=made > 0)
+        elif e.get("law") is not None:
+            e["mean"] = e["law"].meanEnergy(grid)
+        else:
             from kika.processing.heating import _Kinematics, _meanEnergyOf
 
             awp = LIGHT_PARTICLE_AWP.get(pid, 1.0 if pid == "n" else 0.0)
@@ -718,14 +659,7 @@ class _Builder:
             efr = np.array([float(release.promptProductKE.evaluate(e)) for e in grid])
             egp = np.array([float(release.promptGammaEnergy.evaluate(e)) for e in grid])
             return efr + egp
-        from kika.processing.heating import _Kinematics, _meanEnergyOf
-
-        carried = np.zeros(grid.size)
-        for e in neutrons:
-            if e["mt"] != 18:
-                continue
-            mean = _meanEnergyOf(e["form"], grid, _Kinematics(A=self.awr, Q=Q, awp=1.0, photon=True))
-            carried += np.interp(grid, e["yields"][0], e["yields"][1], left=0.0, right=0.0) * mean
+        carried = self.carried([("n", e) for e in neutrons if e["mt"] == 18], grid)
         self.report.warn("MT18: no MF1/458; the fragments' share is the E + Q the neutrons leave, which "
                          "keeps the delayed betas and gammas local too")
         return np.clip(grid + Q - carried, 0.0, None) if Q > 0 else np.zeros(grid.size)
@@ -736,10 +670,8 @@ class _Builder:
         m = self.m
         from kika.ace.model_adapter.encode import (_angularOf, _angularRecord, _chain, _correlatedRecord,
                                                    _frameOf, CORRELATED_LAWS)
-        from kika.processing.heating import _Kinematics, _meanEnergyOf
 
         entries = sorted(entries, key=lambda e: (e["mftype"] != 12 or pid != "n", e["mt"]))
-        awp = LIGHT_PARTICLE_AWP.get(pid, 1.0 if pid == "n" else 0.0)
         production, heat = np.zeros(grid.size), np.zeros(grid.size)
         reactions = []
         for e in entries:
@@ -748,8 +680,7 @@ class _Builder:
             on = np.interp(grid, x, y, left=0.0, right=0.0)
             production += on * e["sigma"]
             heat += on * e["sigma"] * self.meanOf(pid, e, grid)
-            attributes = {"laws": [33] * len(form.weighted)} if _isLevelChain(form) else {}
-            laws, numbers = _chain(form, attributes, f"{pid} MT{mt}", self.ranges[mt])
+            laws, numbers = _chain(form, {}, f"{pid} MT{mt}", self.ranges[mt])
             if any(n in CORRELATED_LAWS for n in numbers):
                 angular, kind = _correlatedRecord(mt), -1
             else:
@@ -787,12 +718,12 @@ class _Builder:
             xs = np.unique(np.concatenate([e["yields"][0] for e in group]))
             each = [np.interp(xs, *e["yields"], left=0.0, right=0.0) for e in group]
             total = np.sum(each, axis=0)
+            if any(isinstance(e["form"], m.DistributionMixture) for e in group):
+                raise NotImplementedError(f"MT{mt} {pid}: a law chain inside a joined entry")
             terms = []
-            for e, y in zip(group, each):
-                if isinstance(e["form"], m.DistributionMixture):
-                    raise NotImplementedError(f"MT{mt} {pid}: a law chain inside a joined entry")
+            for form, y in zip(_alike([e["form"] for e in group]), each):
                 weight = m.XYs1d(xs=xs, ys=np.divide(y, total, out=np.zeros(xs.size), where=total > 0))
-                terms.append(m.Weighted(weight=weight, functional=e["form"]))
+                terms.append(m.Weighted(weight=weight, functional=form))
             joined = {**group[0], "parts": group}
             joined["form"] = m.DistributionMixture(weighted=terms, label="MonteCarlo")
             joined["yields"] = (xs, total)
@@ -815,11 +746,11 @@ class _Builder:
                 if product is None or product.distribution is None or not len(product.distribution):
                     unspectred.append(family.label)
                     continue
-                made = self.tabulated(product, e["reaction"], 18, e["Q"])
                 mult = _multiplicity(product, 18, *self.ranges[18], self.report)
-                if made is None or mult is None:
+                made = None if mult is None else self.tabulated(product, e["reaction"], 18, e["Q"], mult)
+                if made is None:
                     continue
-                families.append((made[0], mult))
+                families.append((made["form"], mult))
             if unspectred:
                 e = self.withTotalNu(e, families, unspectred)
             if not families:
@@ -829,11 +760,7 @@ class _Builder:
             prompt = np.interp(xs, *e["yields"])
             each = [np.interp(xs, *f[1]) for f in families]
             totalNu = prompt + np.sum(each, axis=0)
-            forms = [e["form"]] + [f[0] for f in families]
-            if _correlated(e["form"]):
-                from kika.processing.tabulation.correlated import isotropicEnergyAngular
-
-                forms = [e["form"]] + [isotropicEnergyAngular(f) for f in forms[1:]]
+            forms = _alike([e["form"]] + [f[0] for f in families])
             terms = []
             for form, nu in zip(forms, [prompt] + each):
                 weight = m.XYs1d(xs=xs, ys=np.divide(nu, totalNu, out=np.zeros(xs.size), where=totalNu > 0))
@@ -841,7 +768,7 @@ class _Builder:
                 if isinstance(form, m.DistributionMixture):
                     raise NotImplementedError("MT18: a prompt law chain with delayed families")
                 terms.append(m.Weighted(weight=weight, functional=functional))
-            joined = {k: v for k, v in e.items() if k != "mean"}
+            joined = {**e, "parts": [e] + [dict(form=form, yields=y, Q=e["Q"]) for form, y in families]}
             joined["form"] = m.DistributionMixture(weighted=terms, label="MonteCarlo")
             joined["yields"] = (xs, totalNu)
             out.append(joined)
@@ -871,30 +798,6 @@ class _Builder:
         out = {k: v for k, v in e.items() if k != "mean"}
         out["yields"] = (xs, prompt + rest)
         return out
-
-
-class _Reversed:
-    """A two-body form seen from the other body: the cosine reversed (mu -> -mu)."""
-
-    def __init__(self, form):
-        m = _m()
-        self.isRecoil = False
-        self.productFrame = form.productFrame
-        angular = form.angular
-        if isinstance(angular, m.Isotropic2d) or angular is None:
-            self.angular = angular
-            return
-        flipped = []
-        for f in angular.function1ds:
-            if isinstance(f, m.Legendre):
-                c = np.array(f.coefficients, dtype=float)
-                c[1::2] *= -1.0
-                flipped.append(m.Legendre(coefficients=c, outerDomainValue=f.outerDomainValue))
-            else:
-                x, y = np.asarray(f.xs, dtype=float), np.asarray(f.ys, dtype=float)
-                flipped.append(m.XYs1d(xs=-x[::-1], ys=y[::-1], interpolation=f.interpolation,
-                                       outerDomainValue=f.outerDomainValue))
-        self.angular = m.XYs2d(function1ds=flipped, interpolation=angular.interpolation)
 
 
 class _NoLightResiduals:
@@ -960,16 +863,18 @@ def _linesAsTables(form, lo, hi):
     return form
 
 
-def _isLevelChain(form) -> bool:
-    m = _m()
-    return isinstance(form, m.DistributionMixture) and all(
-        isinstance(w.functional, m.Uncorrelated) and isinstance(w.functional.energy, m.LevelEnergy)
-        for w in form.weighted)
-
-
 def _correlated(form) -> bool:
     m = _m()
     return isinstance(form, (m.EnergyAngularMC, m.KalbachMann))
+
+
+def _alike(forms):
+    """The forms of one chain of laws: if one has its cosines in the energy law, all of them."""
+    from kika.processing.tabulation.correlated import isotropicEnergyAngular
+
+    if not any(map(_correlated, forms)):
+        return forms
+    return [form if _correlated(form) else isotropicEnergyAngular(form) for form in forms]
 
 
 def photonuclearTable(suite, *, report=None, options=None) -> PhotonuclearAce:

@@ -68,6 +68,7 @@ jobs:
             'kika.processing.doppler._doppler_native',
             'kika.processing._thermal_native',
             'kika.processing._heating_native',
+            'kika.processing.tabulation._boosted_native',
             'kika.algebra._polynomial_native',
             'kika.algebra._thin_native',
             'kika._records_native')];

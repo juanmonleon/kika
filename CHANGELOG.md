@@ -216,6 +216,10 @@
   photofission now includes the energy of the photon.
 - Photonuclear ACE: the energy grid now includes the points that the production of each particle needs to
   be right within 0.1 % between them. It was off by more than 1 % in most evaluations, mostly near thresholds.
+- Photonuclear ACE: products whose energy or angle the evaluation gives in the centre of mass are now
+  written in the laboratory (law 61), with the incident energies that a code needs to read them right in
+  between. They were left in the centre of mass, where a code takes them to the laboratory without the photon's
+  momentum in full. Files are several times larger.
 
 ### Added
 

@@ -4,10 +4,6 @@
   its cumulative, ``r`` stays on the same outgoing grid, and the slope ``a``
   is the evaluator's when given and Kalbach's systematics otherwise
   (:mod:`.kalbach`).
-- **Kalbach-Mann with an incident photon**: the slope is Eq. 6.5 and the
-  shape Eq. 6.6 of ENDF-6 (:func:`.kalbach.photonKalbachDensity`), which no ACE
-  law 44 can hold, so it becomes an ``energyAngularMC`` (law 61): the same
-  outgoing spectrum, and at each E' the shape tabulated in mu.
 - **energyAngular** (MF6 LAW=1 LANG=1, NA > 0): at each (E, E') the series
   ``sum (2l+1)/2 f_l P_l(mu)``; ``f_0`` is the outgoing spectrum, and the
   angular table at E' is the series averaged over the energies the reader
@@ -28,13 +24,13 @@ import numpy as np
 from .angular import _linlinXY, _negativePart, muTable
 from .incident import mapFunction2d
 from .joint import servedCosines
-from .kalbach import histogramSlopes, kalbachSlope, photonKalbachDensity
-from .tables import TabulationOptions, pdfTable, refine
+from .kalbach import histogramSlopes, kalbachSlope
+from .tables import TabulationOptions, pdfTable
 
 #: The parts of ``rtol`` left to the joint distribution of energy and cosine of one incident energy.
 JOINT_SHARE = 0.5
 
-__all__ = ["tabulateKalbachMann", "tabulatePhotonKalbachMann", "tabulateEnergyAngular",
+__all__ = ["tabulateKalbachMann", "tabulateEnergyAngular",
            "tabulateAngularEnergy", "isotropicEnergyAngular"]
 
 
@@ -52,7 +48,7 @@ def _flat(form):
 
 
 def tabulateKalbachMann(form, options: TabulationOptions, *, zaEmitted: int, zaTarget: int,
-                        discrete: Optional[Sequence[int]] = None, zaProjectile: int = 1):
+                        discrete: Optional[Sequence[int]] = None):
     """KalbachMann(f, r[, a]) → KalbachMann of tables, ``r`` and ``a`` on f's grid.
 
     Parameters
@@ -70,8 +66,6 @@ def tabulateKalbachMann(form, options: TabulationOptions, *, zaEmitted: int, zaT
         evaluation gives no ``a``.
     discrete
         Per incident energy, how many leading outgoing points are lines.
-    zaProjectile
-        1 for a neutron (default), 0 for a photon (ENDF-6 Eq. 6.5).
 
     Returns
     -------
@@ -106,8 +100,8 @@ def tabulateKalbachMann(form, options: TabulationOptions, *, zaEmitted: int, zaT
         if part:
             negative.append((part, float(f.outerDomainValue)))
         r = onGrid(rs[k], table.xs)
-        if histogram and as_ is None and zaProjectile and len(table.xs) - nd > 1:
-            at = lambda e: kalbachSlope(float(table.outerDomainValue), e, zaEmitted, zaTarget, zaProjectile)  # noqa: E731
+        if histogram and as_ is None and len(table.xs) - nd > 1:
+            at = lambda e: kalbachSlope(float(table.outerDomainValue), e, zaEmitted, zaTarget)  # noqa: E731
             edges, interval, a = histogramSlopes(table.xs[nd:], np.diff(table.cdf[nd:]), r[nd:-1], at,
                                                  JOINT_SHARE * options.rtol, options.maxPoints)
             slopes[k] = np.r_[at(table.xs[:nd]), a, at(table.xs[-1:])]
@@ -142,49 +136,12 @@ def tabulateKalbachMann(form, options: TabulationOptions, *, zaEmitted: int, zaT
             return column(k, slopes[k])
         if as_ is not None:
             return column(k, onGrid(as_[k], table.xs))
-        return column(k, kalbachSlope(float(table.outerDomainValue), table.xs, zaEmitted, zaTarget,
-                                      zaProjectile))
+        return column(k, kalbachSlope(float(table.outerDomainValue), table.xs, zaEmitted, zaTarget))
 
     rForm = mapFunction2d(form.f, rAt)
     aForm = mapFunction2d(form.f, aAt)
     return m.KalbachMann(f=fTables, r=rForm, a=aForm, label="MonteCarlo",
                          productFrame=form.productFrame), negative
-
-
-def tabulatePhotonKalbachMann(form, options: TabulationOptions, *, zaEmitted: int, zaTarget: int,
-                              discrete: Optional[Sequence[int]] = None):
-    """KalbachMann(f, r[, a]) of an incident photon → energyAngularMC (ENDF-6 Eq. 6.5-6.6).
-
-    The outgoing spectrum and ``r`` are :func:`tabulateKalbachMann`'s, the slope
-    the evaluator's or Eq. 6.5; at each E' point the cosine table is Eq. 6.6
-    refined to the tabulation's tolerance. Returns ``(form, negative)`` as they do.
-    """
-    m = _m()
-    km, negative = tabulateKalbachMann(form, options, zaEmitted=zaEmitted, zaTarget=zaTarget, discrete=discrete,
-                                       zaProjectile=0)
-    fTables, rTables, aTables = (list(_flat(km.f)), list(_flat(km.r)), list(_flat(km.a)))
-    seeds = np.linspace(-1.0, 1.0, max(3, options.angularSeeds))
-    angular = []
-    for table, r, a in zip(fTables, rTables, aTables):
-        tables = []
-        for eOut, rr, aa in zip(table.xs, r.ys, a.ys):
-            rr, aa = float(rr), float(aa)
-            if aa == 0.0 or rr == 0.0:
-                tables.append(_isotropicTable(float(eOut)))
-                continue
-            mu, p = refine(lambda q, rr=rr, aa=aa: photonKalbachDensity(q, rr, aa), seeds, options)
-            mu_table, _ = pdfTable(mu, p, options=options, outer=float(eOut), what="photon Kalbach angle")
-            tables.append(mu_table)
-        angular.append(m.XYs2d(function1ds=tables, outerDomainValue=table.outerDomainValue,
-                               interpolation=m.Interpolation.flat if table.interpolation == m.Interpolation.flat
-                               else m.Interpolation.linlin))
-    energyForm = km.f
-    xys = form.f
-    return m.EnergyAngularMC(energy=energyForm,
-                             energyAngular=m.XYs3d(function2ds=angular,
-                                                   interpolation=getattr(xys, "interpolation", m.Interpolation.linlin),
-                                                   interpolationQualifier=getattr(xys, "interpolationQualifier", None)),
-                             label="MonteCarlo", productFrame=form.productFrame), negative
 
 
 def _isotropicTable(outer):

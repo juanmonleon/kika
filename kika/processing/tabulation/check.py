@@ -18,12 +18,14 @@ from .incident import INCIDENT_SHARE, _regions, incidentLaws
 from .kalbach import kalbachSlope
 from .tables import TabulationOptions
 
-__all__ = ["TableCheckError", "TableChecks", "checkJoint", "checkTables"]
+__all__ = ["TableCheckError", "TableChecks", "checkBoosted", "checkBoostedBetween", "checkJoint", "checkTables"]
 
 #: Fractions of an interval where a finished table is read.
 POSITIONS = np.array([0.145898, 0.381966, 0.618034, 0.854102])
 #: Cosines where a joint cumulative is read; at 1 it is the outgoing spectrum's.
 COSINES = np.array([-0.93, -0.61, -0.27, 0.11, 0.43, 0.71, 0.89, 0.98, 1.0])
+#: And of the tables sent to the laboratory, whose edges move with the energy.
+BOOSTED_COSINES = np.concatenate([np.linspace(-1.0, 1.0, 66)[:-1] + 0.0123, [1.0]])
 #: The part of ``rtol`` a joint cumulative may be off.
 JOINT_LIMIT = 0.5
 
@@ -77,6 +79,12 @@ class TableChecks:
         count, largest = self.found.get(kind, (0, 0.0))
         self.found[kind] = count + 1, max(largest, distance - allowance)
 
+    def join(self, other: "TableChecks") -> None:
+        """Count the tables of another."""
+        for kind, (more, distance) in other.found.items():
+            count, largest = self.found.get(kind, (0, 0.0))
+            self.found[kind] = count + more, max(largest, distance)
+
 
 def _gauss(order: int):
     nodes, weights = np.polynomial.legendre.leggauss(order)
@@ -108,6 +116,27 @@ def _cumulative(table, at):
     if table.interpolation == _m().Interpolation.flat:
         rise = np.zeros(np.shape(h))
     return c[i] + d * (p[i] + 0.5 * rise * d)
+
+
+def _cumulatives(tables, at):
+    """:func:`_cumulative` of many tables (rows) at the same values (columns); the short ones of a size together."""
+    out = np.empty((len(tables), len(at)))
+    groups = {}
+    for k, t in enumerate(tables):
+        short = len(t.xs) <= 8 and not t.numberOfDiscrete and t.interpolation == _m().Interpolation.linlin
+        groups.setdefault(len(t.xs) if short else -1 - k, []).append(k)
+    for size, rows in groups.items():
+        if size < 0:
+            out[rows[0]] = _cumulative(tables[rows[0]], at)
+            continue
+        x, p, c = (np.array([getattr(tables[k], name) for k in rows]) for name in ("xs", "pdf", "cdf"))
+        i = np.clip(np.sum(x[:, None, :] <= at[None, :, None], axis=2) - 1, 0, size - 2)
+        pick = lambda v, i: np.take_along_axis(v, i, axis=1)  # noqa: E731
+        left, h = pick(x, i), pick(x, i + 1) - pick(x, i)
+        d = np.clip(at, x[:, :1], x[:, -1:]) - left
+        rise = np.divide(pick(p, i + 1) - pick(p, i), h, out=np.zeros(h.shape), where=h > 0)
+        out[rows] = pick(c, i) + d * (pick(p, i) + 0.5 * rise * d)
+    return out
 
 
 def seriesDistance(coefficients, table) -> float:
@@ -216,7 +245,7 @@ def _energyAngular(form, made, negative, checks, options, what, discrete):
             share = table.cdf[-1] - table.cdf[lines]
             if share > 0:
                 continuum.pdf = continuum.pdf / share
-            given = np.array([_cumulative(t, COSINES) for t in cosineTables[lines:]])
+            given = _cumulatives(cosineTables[lines:], COSINES)
             distance, served = jointDistance(continuum, given, eOut[lines:], c[lines:], basis)
             checks.add("joint", distance * share, JOINT_LIMIT * options.rtol, name, negative.get(surface.outerDomainValue, 0.0))
             series = np.vstack([c[:lines], served])
@@ -244,7 +273,7 @@ def _angularEnergy(form, made, negative, checks, options, what):
         law = HISTOGRAM if surface.interpolation == m.Interpolation.flat else LINLIN
         at = np.union1d(mu, COSINES)
         basis = np.array([cumulative_integral(at, evaluate(mu, row, law, at), law) for row in np.eye(len(mu))])
-        given = np.array([_cumulative(t, COSINES) for t in cosines.function1ds])
+        given = _cumulatives(cosines.function1ds, COSINES)
         distance, _ = jointDistance(table, given, eOut, f, basis[:, np.searchsorted(at, COSINES)])
         checks.add("joint", distance, JOINT_LIMIT * options.rtol, f"{what} at {surface.outerDomainValue:g} eV",
                    negative.get(surface.outerDomainValue, 0.0))
@@ -406,7 +435,7 @@ def checkJoint(law, made, checks: TableChecks, options: TabulationOptions, *, wh
     for table, cosines in zip(_tables(made.energy), made.energyAngular.function2ds):
         energy = float(table.outerDomainValue)
         x, mass = table.xs, np.diff(table.cdf)
-        given = np.array([_cumulative(t, COSINES) for t in cosines.function1ds])
+        given = _cumulatives(cosines.function1ds, COSINES)
 
         def true(high):
             e = _inside(x, high * nodes)
@@ -423,6 +452,149 @@ def checkJoint(law, made, checks: TableChecks, options: TabulationOptions, *, wh
             worst = max(worst, np.max(np.abs(before[:-1] + true(u)[0] / whole - near * given[:-1]
                                              - (part - near) * given[1:])))
         checks.add("joint", worst, JOINT_LIMIT * options.rtol, f"{what} at {energy:g} eV")
+
+
+def _jointRead(table, cosines, places):
+    """The joint cumulative a reader of law 61 gives a table at energies ``places``, its cosines read at some of them (``cosines``)."""
+    i = _between(table.xs, places)
+    c = _cumulative(table, places)
+    half = (table.cdf[i] + table.cdf[i + 1]) / 2.0
+    below = np.vstack([np.zeros(cosines.shape[1]),
+                       np.cumsum(np.diff(table.cdf)[:, None] / 2.0 * (cosines[:-1] + cosines[1:]), axis=0)])
+    return (below[i] + (np.minimum(c, half) - table.cdf[i])[:, None] * cosines[i]
+            + np.maximum(c - half, 0.0)[:, None] * cosines[i + 1])
+
+
+def checkBoostedBetween(product, made, checks: TableChecks, options: TabulationOptions, *, production=None,
+                        what: str = "distribution") -> list:
+    """Read the tables of :func:`.boosted.tabulateBoosted` between their incident energies.
+
+    Parameters
+    ----------
+    product : BoostedProduct
+        The law of the evaluation.
+    made : EnergyAngularMC
+        The finished tables.
+    checks : TableChecks
+        Where they are counted.
+    options : TabulationOptions
+        The tolerances.
+    production : callable, optional
+        The one the tables were made with.
+    what : str
+        Name of the product, for an error.
+
+    Returns
+    -------
+    list of tuple
+        ``(energy, distance)`` of the pairs farther than that next to the opening of the channel.
+
+    Raises
+    ------
+    TableCheckError
+        If the joint cumulative read at an energy is farther from the evaluation than its tolerance.
+    """
+    from .boosted import justOpen, nothingMade, onThreads
+
+    tables = _tables(made.energy)
+    joint = made.energyAngular.function2ds
+
+    def read(k):
+        """``(energy, distance, whether the channel has just opened)`` between two tables."""
+        a, b = tables[k:k + 2]
+        low, high = a.outerDomainValue, b.outerDomainValue
+        r = POSITIONS[1]
+        energy = low + r * (high - low)
+        if not high - low > 1e-12 * high or nothingMade(production, low, energy, high):
+            return None
+        ends = [(1.0 - r) * p + r * q for p, q in ((a.xs[0], b.xs[0]), (a.xs[-1], b.xs[-1]))]
+        exact = product.at(energy)
+        places = np.linspace(exact.low, exact.high, 98)
+        u = np.clip((places - ends[0]) / (ends[1] - ends[0]), 0.0, 1.0)
+        cosines = exact.places(BOOSTED_COSINES)
+        pair = [_cumulatives(joint[i].function1ds, cosines) for i in (k, k + 1)]
+        given = sum(w * _jointRead(t, c, t.xs[0] + u * (t.xs[-1] - t.xs[0]))
+                    for w, t, c in ((1.0 - r, a, pair[0]), (r, b, pair[1])))
+        return energy, float(np.max(np.abs(given - exact.joint(places, cosines)))), justOpen(low, high, exact, product.width)
+
+    far, limit = [], (JOINT_LIMIT + INCIDENT_SHARE) * options.rtol
+    for k, found in enumerate(onThreads(read, range(len(tables) - 1), product.at(product.energies[0], 0).line is None)):
+        if found is None:
+            continue
+        energy, distance, opening = found
+        if distance > limit and opening:
+            far.append((energy, distance))
+        else:
+            checks.add("incident", distance, limit, f"{what} between {tables[k].outerDomainValue:g} and "
+                                                    f"{tables[k + 1].outerDomainValue:g} eV")
+    return far
+
+
+def checkBoosted(emissions, made, checks: TableChecks, options: TabulationOptions, *, what: str = "distribution") -> None:
+    """Read again the joint tables of :func:`.boosted.tabulateBoosted`.
+
+    Parameters
+    ----------
+    emissions : iterable
+        The exact emission at each incident energy of the tables.
+    made : EnergyAngularMC
+        The finished tables.
+    checks : TableChecks
+        Where they are counted.
+    options : TabulationOptions
+        The tolerances.
+    what : str
+        Name of the product, for an error.
+
+    Raises
+    ------
+    TableCheckError
+        If the density of the energy, that of a cosine table or the joint cumulative is
+        farther from the evaluation than its tolerance.
+    """
+    from .boosted import GRAIN, onThreads
+    from .joint import _halves
+
+    nodes, weights = _gauss(4)
+
+    def read(item):
+        emission, table, cosines = item
+        checks = TableChecks()
+        name = f"{what} at {float(table.outerDomainValue):g} eV"
+        x, p, tables = table.xs, table.pdf, cosines.function1ds
+        at = _inside(x, nodes)
+        exact = emission.spectrum(at.ravel()).reshape(at.shape)
+        exact = exact / (np.diff(x) @ exact @ weights)
+        checks.add("spectrum", np.max(np.abs(_inside(p, nodes) - exact) / (exact + options.atol / options.rtol * p.max())),
+                   options.rtol, name)
+
+        ends = np.concatenate([x[:1], _halves(x, p)[0], x[-1:]])
+        mu = np.concatenate([_inside(t.xs, nodes).ravel() for t in tables])
+        given = np.concatenate([_inside(t.pdf, nodes).ravel() for t in tables])
+        steps = np.concatenate([np.outer(np.diff(t.xs), weights).ravel() for t in tables])
+        zone = np.repeat(np.arange(x.size), [4 * (t.xs.size - 1) for t in tables])
+        density = emission.zone(ends[zone], ends[zone + 1], mu, orders=(7, 32))
+        whole = np.bincount(zone, density * steps, minlength=x.size)
+        # an interval of one or two grains cannot be halved, and a node without probability is never read
+        wide = np.concatenate([np.repeat(np.diff(t.xs) > 2.5 * GRAIN, 4) for t in tables])
+        half = (table.cdf[1:] + table.cdf[:-1]) / 2.0
+        chosen = np.diff(np.concatenate([[0.0], half, [1.0]])) > 0
+        served = (chosen & (whole > 0))[zone] & wide
+        density = density[served] / whole[zone][served]
+        off = np.abs(given[served] - density) / np.maximum(density, SERIES_FLOOR)
+        for worst in np.bincount(zone[served], minlength=x.size).nonzero()[0]:
+            checks.add("cosine", np.max(off[zone[served] == worst]), options.rtol, f"{name}, E'={x[worst]:g} eV",
+                       allowance=GRAIN * float(tables[worst].pdf.max()))        # where the edge of its cone falls
+
+        cosines = emission.places(BOOSTED_COSINES)
+        given = _cumulatives(tables, cosines)
+        places = np.sort(np.concatenate([x, _inside(x).ravel()]))
+        checks.add("joint", np.max(np.abs(_jointRead(table, given, places) - emission.joint(places, cosines, order=6))),
+                   JOINT_LIMIT * options.rtol, name)
+        return checks
+
+    for found in onThreads(read, zip(emissions, _tables(made.energy), made.energyAngular.function2ds), emissions[0].line is None):
+        checks.join(found)
 
 
 def checkTables(form, made, checks: TableChecks, options: TabulationOptions, *, negative=(), what: str = "distribution",

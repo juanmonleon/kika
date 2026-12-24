@@ -15,6 +15,8 @@ uncorrelated                           uncorrelated of tables (or kept laws);
                                        a :class:`DistributionMixture`
 KalbachMann                            KalbachMann of tables, slope added
 energyAngular / angularEnergy          energyAngularMC
+the last three in the centre of mass   energyAngularMC in the laboratory
+of a photon and its target             (:mod:`.boosted`)
 =====================================  =========================================
 
 The level kinematics are two-body ones, ``threshold = -(A+1)/A Q`` with the sign
@@ -25,12 +27,12 @@ heavy recoil, a branching) is reported and left without a Monte Carlo form.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional, Sequence
+from typing import Callable, Optional, Sequence
 
 from .angular import tabulateAngular
-from .correlated import (tabulateAngularEnergy, tabulateEnergyAngular, tabulateKalbachMann,
-                         tabulatePhotonKalbachMann)
-from .check import TableChecks, checkJoint, checkTables
+from .boosted import boostedProduct, tabulateBoosted
+from .correlated import tabulateAngularEnergy, tabulateEnergyAngular, tabulateKalbachMann
+from .check import TableChecks, checkBoosted, checkBoostedBetween, checkJoint, checkTables
 from .energy import tabulateEnergy
 from .photon_lines import PhotonLines
 from .incident import checkedLaws
@@ -38,7 +40,7 @@ from .two_frames import TwoFrames, tabulateJoint
 from .tables import TabulationOptions
 from .two_body import captureResidual, captureResidualError, lessRecoil, mirrored
 
-__all__ = ["TabulationContext", "tabulateDistribution", "isLevelMT", "levelEnergy",
+__all__ = ["TabulationContext", "boostedLaw", "tabulateBoostedLaw", "tabulateDistribution", "isLevelMT", "levelEnergy",
            "MONTE_CARLO_LABEL"]
 
 MONTE_CARLO_LABEL = "MonteCarlo"
@@ -139,7 +141,8 @@ class TabulationContext:
         A ``ConversionReport``: gets a line when negative densities were clipped, and
         the count of the finished tables read again; None records nothing.
     projectile : {"n", "photon"}
-        ``"photon"`` makes a Kalbach-Mann product follow ENDF-6 Eq. 6.5 and 6.6.
+        With ``"photon"`` a product with an energy distribution stated in the centre of
+        mass is tabulated in the laboratory.
     awp : float or None
         Mass ratio of the product to the neutron, as the evaluation states it.
         None takes kika's own for a light charged particle.
@@ -155,6 +158,10 @@ class TabulationContext:
     fileSix : bool
         The product is stated in File 6, where a particle's INT=2 between incident energies
         is read by unit base; a photon's, and a File 5 neutron's, at a fixed outgoing energy.
+    production : callable or None
+        ``production(E)``: how much of the product is made at an incident energy (eV), in any
+        unit. With a photon projectile a larger error is allowed between incident energies
+        where little is made. None allows the same everywhere.
     """
 
     awr: float
@@ -167,13 +174,13 @@ class TabulationContext:
     lines: Optional[PhotonLines] = None
     options: TabulationOptions = field(default_factory=TabulationOptions)
     report: Optional[object] = None
-    #: "n" or "photon": a photon's Kalbach-Mann is ENDF-6 Eq. 6.5-6.6
     projectile: str = "n"
     awp: Optional[float] = None
     partner: Optional[tuple] = None
     bindingEnergy: bool = False
     laboratoryEnergy: bool = False
     fileSix: bool = False
+    production: Optional[Callable[[float], float]] = None
 
     @property
     def massRatio(self) -> float:
@@ -231,6 +238,53 @@ def _uncorrelated(angular, energy, frame, context):
                       f"densities set to zero before normalising")
     return m.Uncorrelated(angular=tabAngular, energy=tabEnergy, label=MONTE_CARLO_LABEL,
                           productFrame=frame)
+
+
+def boostedLaw(form, context: TabulationContext):
+    """The :class:`.boosted.BoostedProduct` of a form an incident photon's product has in the centre of mass.
+
+    Parameters
+    ----------
+    form
+        The product's evaluated distribution.
+    context : TabulationContext
+        The reaction and nuclide.
+
+    Returns
+    -------
+    BoostedProduct or None
+        None for another projectile, a form in the laboratory, or a two-body or empty one.
+    """
+    from ..kinematics import NEUTRON_REST_ENERGY
+
+    m = _m()
+    if context.projectile != "photon" or not isinstance(form, (m.KalbachMann, m.EnergyAngular, m.Uncorrelated)) \
+            or form.productFrame != m.Frame.centerOfMass:
+        return None
+    if context.discrete is not None and any(context.discrete):
+        raise NotImplementedError(f"MT{context.mt} {context.pid}: lines in the centre of mass of a photon and its target")
+    mass = 0.0 if context.pid == "photon" else context.massRatio * NEUTRON_REST_ENERGY
+    return boostedProduct(form, A=context.awr, mass=mass, zaEmitted=context.zaEmitted, zaTarget=context.zaTarget)
+
+
+def tabulateBoostedLaw(law, context: TabulationContext):
+    """The checked tables in the laboratory of a :class:`.boosted.BoostedProduct` or :class:`.boosted.TwoBodyProduct`."""
+    what = f"MT{context.mt} {context.pid}"
+    made, emissions = tabulateBoosted(law, context.options, production=context.production)
+    checks = TableChecks()
+    checkBoosted(emissions, made, checks, context.options, what=what)
+    far = checkBoostedBetween(law, made, checks, context.options, production=context.production, what=what)
+    _report(checks, context)
+    added = len(emissions) - law.energies.size
+    if added or far:
+        less = ""
+        if far:
+            energy, distance = max(far, key=lambda f: f[1])
+            less = (f"; where its channel has just opened, between {len(far)} pairs of them nearer than {law.width:.1e} of "
+                    f"their energy up to {distance:.1e} of the emission is read out of place (at {energy:.7g} eV)")
+        _say(context, f"{what}: {added} incident energies added to the {law.energies.size} of the evaluation, so that "
+                      f"unit base between them gives its distribution in the laboratory{less}")
+    return made
 
 
 def _twoFrames(form, context):
@@ -300,6 +354,9 @@ def tabulateDistribution(form, context: TabulationContext):
     """
     m = _m()
     options = context.options
+    boosted = boostedLaw(form, context)
+    if boosted is not None:
+        return tabulateBoostedLaw(boosted, context)
     if isinstance(form, m.AngularTwoBody):
         if form.isRecoil:
             known = context.partner is not None and context.pid in LIGHT_PARTICLE_AWP and context.Q is not None
@@ -350,15 +407,15 @@ def tabulateDistribution(form, context: TabulationContext):
         checkedLaws(form.f if isinstance(form, m.KalbachMann) else form.xys3d, (2, 12, 22),
                     f"MT{context.mt} {context.pid}")
         if isinstance(form, m.KalbachMann):
-            tabulate = tabulatePhotonKalbachMann if context.projectile == "photon" else tabulateKalbachMann
-            tabulated, negative = tabulate(form, options, zaEmitted=context.zaEmitted, zaTarget=context.zaTarget,
-                                           discrete=context.discrete)
+            if context.projectile == "photon":
+                raise NotImplementedError(f"MT{context.mt} {context.pid}: a photon's Kalbach-Mann in the laboratory")
+            tabulated, negative = tabulateKalbachMann(form, options, zaEmitted=context.zaEmitted,
+                                                      zaTarget=context.zaTarget, discrete=context.discrete)
         elif isinstance(form, m.EnergyAngular):
             tabulated, negative = tabulateEnergyAngular(form, options, discrete=context.discrete)
         else:
             tabulated, negative = tabulateAngularEnergy(form, options)
-        if context.projectile != "photon":
-            _check(form, tabulated, context, negative)
+        _check(form, tabulated, context, negative)
         _sayNegative(context, negative, "distribution in energy and cosine")
         return tabulated
     if isinstance(form, (m.Unspecified, m.Branching3d)):

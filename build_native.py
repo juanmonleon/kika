@@ -71,6 +71,8 @@ def _run(compiler=None,force=False):
         ['kika/processing/_thermal_native.c']), Extension(
         'kika.processing._heating_native',
         ['kika/processing/_heating_native.c']), Extension(
+        'kika.processing.tabulation._boosted_native',
+        ['kika/processing/tabulation/_boosted_native.c']), Extension(
         'kika.algebra._polynomial_native',
         ['kika/algebra/_polynomial_native.c']), Extension(
         'kika.algebra._thin_native',

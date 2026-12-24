@@ -7,12 +7,11 @@ elsewhere.
 
 import numpy as np
 import pytest
-from scipy.integrate import quad
 
 from kika.processing.heating import NEUTRON_REST_ENERGY, _cmToLab, _Kinematics
 from kika.ace.processing.photonuclear.tables import nuclearRestEnergy, photonTwoBodyEnergy
 from kika._nuclear_data import nuclear_data
-from kika.processing.tabulation.kalbach import kalbachSlope, photonKalbachDensity
+from kika.processing.tabulation.kalbach import kalbachSlope
 
 LIBRARY = nuclear_data("photonuclear", "endfb81", "gammas-version.VIII.1")
 
@@ -25,15 +24,6 @@ def _tape(name):
 
 
 # --- no data ---------------------------------------------------------------
-
-@pytest.mark.parametrize("r, a", [(0.3, 1.5), (0.9, 0.05), (0.5, 40.0), (1.0, 600.0)])
-def test_photon_kalbach_shape_is_normalised_with_its_mean_cosine(r, a):
-    """ENDF-6 Eq. 6.6: integral 1 over mu, <mu> = r (coth a - 1/a) (integrating the equation)."""
-    norm = quad(lambda m: photonKalbachDensity(m, r, a), -1, 1, limit=500)[0]
-    mean = quad(lambda m: m * photonKalbachDensity(m, r, a), -1, 1, limit=500)[0]
-    assert norm == pytest.approx(1.0, abs=1e-12)
-    assert mean == pytest.approx(r * (1.0 / np.tanh(a) - 1.0 / a), rel=1e-10)
-
 
 def test_photon_kalbach_slope_is_the_neutron_one_times_eq_6_5():
     """a_gamma = a_n(E_gamma) sqrt(E_gamma / 2 m_n) min(4, max(1, 9.3/sqrt(E_b))), MeV; 4 at E_b = 0."""

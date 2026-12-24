@@ -12,7 +12,7 @@ extension (ENDF-6 §6.2.3.2, Eq. 6.5): the neutron's slope with the photon's
 energy put where the neutron's goes (compound = target + neutron), times
 ``sqrt(E_gamma / 2 m_n) min(4, max(1, 9.3 / sqrt(E_b,cm)))``, energies and the
 neutron's mass in MeV. Its angular shape is not Kalbach's either (Eq. 6.6,
-:func:`photonKalbachDensity`).
+:class:`.boosted.KalbachLaw`).
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import numpy as np
 
 from .joint import MARGIN
 
-__all__ = ["kalbachSlope", "histogramSlopes", "separationEnergy", "photonKalbachDensity"]
+__all__ = ["kalbachSlope", "histogramSlopes", "meanCosine", "separationEnergy"]
 
 #: ENDF-6 Appendix H, Table 3: break-up energies of the light particles, MeV.
 _BREAKUP = {1: 0.0, 1001: 0.0, 1002: 2.224566, 1003: 8.481798, 2003: 7.718043, 2004: 28.29566}
@@ -130,7 +130,27 @@ def kalbachSlope(energyIncident, energyEmitted, zaEmitted, zaTarget, zaProjectil
     return 0.04 * x1 + 1.8e-6 * x1 ** 3 + 6.7e-7 * M * m * x3 ** 4
 
 
-def _meanCosine(a):
+def photonSlopeParameters(energyIncident, zaEmitted, zaTarget) -> np.ndarray:
+    """``(k, s, c1, c3, c4, factor)`` of an incident photon's :func:`kalbachSlope` at one energy.
+
+    The slope is ``(c1 b + c3 b^3 + c4 b^4) factor min(4, max(1, 9.3 / sqrt(e)))``, with ``b = k e + s`` the energy
+    of the outgoing channel, MeV, and ``e`` the emitted energy.
+    """
+    from kika._constants import NEUTRON_MASS_MEV
+
+    if int(zaEmitted) not in _m:
+        raise NotImplementedError(f"Kalbach's slope systematics give no slope for an emitted particle of ZA={zaEmitted}")
+    zaEmitted, zaTarget = (6012 if za == 6000 else int(za) for za in (zaEmitted, zaTarget))
+    compound = zaTarget + 1
+    residual = compound - zaEmitted
+    At, Ar, Ab = _zan(zaTarget)[1], _zan(residual)[1], _zan(zaEmitted)[1]
+    eA = energyIncident * At / (At + 1) / 1.0e6 + separationEnergy(compound, zaTarget, 1)
+    r1, r3 = min(eA, 130.0) / eA, min(eA, 41.0) / eA
+    return np.array([(Ar + Ab) / (Ar * 1.0e6), separationEnergy(compound, residual, zaEmitted), 0.04 * r1, 1.8e-6 * r1 ** 3,
+                     6.7e-7 * _M[1] * _m[zaEmitted] * r3 ** 4, np.sqrt(energyIncident / 1.0e6 / (2.0 * NEUTRON_MASS_MEV))])
+
+
+def meanCosine(a):
     """``coth(a) - 1/a``, the mean cosine of a Kalbach density over its ``r``."""
     a = np.asarray(a, dtype=float)
     small = np.abs(a) < 1.0e-2
@@ -139,11 +159,11 @@ def _meanCosine(a):
 
 
 def _slopeOfMeanCosine(value, a):
-    """The slope whose :func:`_meanCosine` is *value*, by Newton's method from *a*."""
+    """The slope whose :func:`meanCosine` is *value*, by Newton's method from *a*."""
     for _ in range(50):
         small = np.abs(a) < 1.0e-2
         big = np.where(small, 1.0, a)
-        step = (_meanCosine(a) - value) / np.where(small, 1.0 / 3.0 - a ** 2 / 15.0,
+        step = (meanCosine(a) - value) / np.where(small, 1.0 / 3.0 - a ** 2 / 15.0,
                                                    1.0 / big ** 2 - 1.0 / np.sinh(big) ** 2)
         a = a - step
         if np.all(np.abs(step) <= 1.0e-10 * np.maximum(np.abs(a), 1.0)):
@@ -202,7 +222,7 @@ def histogramSlopes(x, probability, r, slope, tolerance: float, maxPoints: int):
         width = np.diff(x)[interval] / parts[interval]
         low = x[interval] + width * within
         stated = slope(low[:, None, None] + width[:, None, None] * _GAUSS)
-        a = _slopeOfMeanCosine(_meanCosine(stated).mean(axis=(1, 2)), stated.mean(axis=(1, 2)))
+        a = _slopeOfMeanCosine(meanCosine(stated).mean(axis=(1, 2)), stated.mean(axis=(1, 2)))
         edges = np.append(low, x[-1])
         p = probability[interval] / parts[interval]
         if not whole > 0:
@@ -219,19 +239,3 @@ def histogramSlopes(x, probability, r, slope, tolerance: float, maxPoints: int):
         if parts.sum() >= maxPoints:
             raise ValueError(f"{maxPoints} outgoing energies do not keep the joint distribution of energy and "
                              f"cosine within {tolerance:.1e}")
-
-
-def photonKalbachDensity(mu, r: float, a: float):
-    """ENDF-6 Eq. 6.6, normalised over ``mu`` in [-1, 1]: ``[(1 - r) + r a/sinh(a) e^(a mu)] / 2``.
-
-    The angular shape of a Kalbach-Mann product when the projectile is a photon:
-    an isotropic part and a forward exponential, where a neutron's is
-    ``a/(2 sinh a) [cosh(a mu) + r sinh(a mu)]``. ``a = 0`` is isotropic.
-    """
-    mu = np.asarray(mu, dtype=float)
-    if a == 0.0:
-        return np.full(mu.shape, 0.5)
-    # a/sinh(a) e^(a mu) = 2a e^(a(mu - 1)) / (1 - e^(-2a)): no overflow at large a
-    forward = 2.0 * a * np.exp(a * (mu - 1.0)) / -np.expm1(-2.0 * a) if a > 0.0 else \
-        a / np.sinh(a) * np.exp(a * mu)
-    return 0.5 * ((1.0 - r) + r * forward)
