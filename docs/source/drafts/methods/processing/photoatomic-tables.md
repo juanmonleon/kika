@@ -435,7 +435,7 @@ two agree.
   - $S(x)$ and $F(x)$: equal. The integral $I$ differs, since eprdata25 takes it by the
     trapezoid in $x^2$;
   - JFLO, binding energies, transition energies and probabilities: $5\cdot10^{-13}$;
-  - each Compton profile eprdata25 lists, against the nearest of kika's at the published momenta: $5\cdot10^{-13}$,
+  - each Compton profile eprdata25 lists, over its value at rest, against the nearest of kika's at the published momenta: $10^{-12}$,
     except cerium, where it lists one that belongs to no subshell of the evaluation, and
     europium, where it carries the misprint above;
   - electron blocks: 2 736 460 words, none off by more than $10^{-12}$, except in Ni and Ag,
