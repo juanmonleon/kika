@@ -209,6 +209,8 @@
 - Photonuclear ACE: where a reaction emits a particle whose distribution the evaluation does not give
   (N-14, W-180, W-182, W-183 and W-186 of ENDF/B-VIII.1), its energy is now in the heating and the report
   names it. Residual nuclei that the evaluation does not list heat by their recoil.
+- Photonuclear ACE: the delayed neutrons of Th-232 and Pu-238 of ENDF/B-VIII.1, which have no spectrum
+  there, are written with the prompt one. They were left out (up to 2 % of the fission neutrons).
 
 ### Added
 

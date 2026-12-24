@@ -47,8 +47,8 @@ photon as projectile:
 - fission's delayed neutrons go with the prompt ones on MT 18: the yield is
   ν̄_p + ν̄_d and the energy law a chain, the prompt law with probability
   ν̄_p/ν̄ and each delayed family's spectrum with ν̄_i/ν̄ (ACER drops them).
-  A family without a spectrum (Th-232, Pu-238 of ENDF/B-VIII.1) is not written,
-  and the report says so.
+  The neutrons of a family without a spectrum (Th-232, Pu-238 of ENDF/B-VIII.1)
+  are counted with the prompt ones, and the report says so.
 
 **Heating** (MeV per collision in the table, eV here): what is not carried by a
 transported neutron or photon stays where the collision happens. THN is
@@ -762,18 +762,19 @@ class _Builder:
                 out.append(e)
                 continue
             data = e["reaction"].outputChannel.fissionFragmentData
-            families = []
+            families, unspectred = [], []
             for family in (getattr(data, "delayedNeutrons", ()) or []):
                 product = family.product
                 if product is None or product.distribution is None or not len(product.distribution):
-                    self.report.warn(f"MT18: delayed family {family.label} has no spectrum; its neutrons "
-                                     f"are not written")
+                    unspectred.append(family.label)
                     continue
                 made = self.tabulated(product, e["reaction"], 18, e["Q"])
                 mult = _multiplicity(product, 18, *self.ranges[18], self.report)
                 if made is None or mult is None:
                     continue
                 families.append((made[0], mult))
+            if unspectred:
+                e = self.withTotalNu(e, families, unspectred)
             if not families:
                 out.append(e)
                 continue
@@ -799,6 +800,29 @@ class _Builder:
             out.append(joined)
             self.report.warn(f"MT18: {len(families)} delayed families written with the prompt neutrons, "
                              f"yield nu_p + nu_d and one law each")
+        return out
+
+
+    def withTotalNu(self, e, families, labels):
+        """The fission neutrons with the delayed ones that have no spectrum counted among the prompt ones."""
+        from kika.hdf5.processing import _evaluated
+
+        summed = self.suite.sums.multiplicitySums.byENDF_MT(455)
+        form = _evaluated(summed.multiplicity) if summed is not None else None
+        if form is None:
+            self.report.lost(f"MT18: delayed families {', '.join(labels)} have neither a yield nor a spectrum; "
+                             f"their neutrons are not written")
+            return e
+        delayed = _linlin(form)
+        xs = np.unique(np.concatenate([e["yields"][0], delayed[0]] + [y[0] for _, y in families]))
+        prompt = np.interp(xs, *e["yields"])
+        rest = np.interp(xs, *delayed) - np.sum([np.interp(xs, *y) for _, y in families], axis=0)
+        rest = np.clip(rest, 0.0, None)
+        share = np.divide(rest, prompt + rest, out=np.zeros(xs.size), where=prompt + rest > 0)
+        self.report.approximated(f"MT18: delayed families {', '.join(labels)} have no spectrum; their neutrons, up to "
+                                 f"{100 * share.max():.2g} % of the total, are written with the prompt spectrum")
+        out = {k: v for k, v in e.items() if k != "mean"}
+        out["yields"] = (xs, prompt + rest)
         return out
 
 

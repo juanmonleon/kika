@@ -146,6 +146,22 @@ def test_fission_neutrons_include_the_delayed_ones():
     assert y == pytest.approx(float(form.evaluate(1e7)) + delayed, rel=1e-6)
 
 
+def test_delayed_neutrons_without_a_spectrum_are_counted_with_the_prompt_ones():
+    """Pu-238 states nu_d and no delayed spectrum: the yield is the total nu of MT 452."""
+    import kika
+    from kika.ace.processing.photonuclear import photonuclearTable
+
+    suite = kika.read(str(_tape("g-094_Pu_238.endf")))
+    t = photonuclearTable(suite)
+    entry = next(r for r in t.particle("n").reactions if r.mt == 18)
+    stated = suite.sums.multiplicitySums.byENDF_MT(452).multiplicity
+    form = stated[list(stated)[0]]
+    E = np.array([7e6, 1e7, 1.5e7])
+    assert np.interp(E, entry.yield_.energies, entry.yield_.values) == pytest.approx(
+        [float(form.evaluate(e)) for e in E], rel=1e-5)
+    assert any("with the prompt spectrum" in x for x in t.report.approximations)
+
+
 def test_photonuclear_ace_writes_a_table_that_reads_back(tmp_path):
     import kika
     from kika.ace import read_ace

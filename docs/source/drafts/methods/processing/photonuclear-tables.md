@@ -111,7 +111,8 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
    $\bar\nu_p + \sum_i \bar\nu_i$ and the energy law a chain, the prompt law with
    probability $\bar\nu_p/\bar\nu$ and each family's spectrum with $\bar\nu_i/\bar\nu$. When
    the prompt law carries its angle (law 61), each family is written as law 61 with
-   isotropic cosine tables.
+   isotropic cosine tables. The delayed neutrons of MT 455 that have no spectrum are added
+   to $\bar\nu_p$ and take the prompt spectrum.
 7. **Laboratory energies.** A centre-of-mass mean energy goes to the laboratory as
 
    $$
@@ -192,9 +193,13 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   residuals' levels), and ACER's tables have none of them.
 - **Delayed neutrons are written.** ACER writes the prompt $\bar\nu$ only (MT 456 over
   MT 452 when both are given). The table has no delayed block, and a chain in MT 18's entry
-  keeps the number of neutrons and their spectra. An evaluation that gives a family no
-  spectrum (Th-232 and Pu-238 of ENDF/B-VIII.1) has those neutrons left out, and the report
-  says so.
+  keeps the number of neutrons and their spectra.
+- **A delayed neutron without a spectrum takes the prompt one.** The evaluation states how many
+  there are, and the closest distribution it gives is that of the prompt neutrons of the same
+  fission. Th-232 and Pu-238 of ENDF/B-VIII.1 need it: the delayed neutrons are up to 2 %
+  and 0.07 % of their total above 6 MeV. Leaving them out would lose neutrons that the evaluation counts.
+  The report says so, because the mean energy of these neutrons is then too high (delayed
+  neutrons have a few hundred keV).
 - **A particle without a distribution is left out, and reported.** Its number is known and
   its energy is not. A spectrum made up for it would transport particles that no
   evaluation supports, so its energy stays at the collision. Five evaluations of
@@ -258,7 +263,9 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   - W-180, whose capture states no photon, heats by $E$ at 5 MeV, where nothing else is open
     (`::test_a_particle_nothing_distributes_leaves_its_energy_at_the_collision`);
   - U-235's fission neutrons are $\bar\nu_p + \bar\nu_d$, with one law per delayed family
-    (`::test_fission_neutrons_include_the_delayed_ones`);
+    (`::test_fission_neutrons_include_the_delayed_ones`), and Pu-238's, which has no delayed
+    spectrum, are $\bar\nu$ of MT 452
+    (`::test_delayed_neutrons_without_a_spectrum_are_counted_with_the_prompt_ones`);
   - {py:func}`kika.endf.photonuclear_ace` writes He-3's table, which reads back
     (`::test_photonuclear_ace_writes_a_table_that_reads_back`).
 - Against NJOY2016.78 ACER `iopt = 5`, after RECONR at 0.001 as its tests run it, on
@@ -295,7 +302,7 @@ The report of {py:func}`~kika.ace.processing.photonuclear.photonuclearTable` (`t
 says:
 
 - which MTs were left out as sums;
-- which delayed families had no spectrum;
+- which delayed families have no spectrum, and the share of the fission neutrons they are;
 - that residuals without a distribution were given their momentum-balance recoil, and in
   which MTs;
 - that fission without MF 1 MT 458 keeps the delayed betas' and gammas' energy local;
