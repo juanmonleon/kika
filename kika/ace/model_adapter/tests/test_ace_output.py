@@ -4,6 +4,7 @@ A table of kika's processing is one temperature of the processed suite the
 OpenMC writer takes, written by ``encodeAce`` with ACER's conventions and read
 back in strict mode before it replaces a file.
 """
+import math
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -222,6 +223,25 @@ def test_energies_of_the_grid_equal_in_twelve_digits_are_written_apart(parts, wr
     assert [Decimal(f"{e:.11E}") for e in energies] == [1, *map(Decimal, written), 30]
     assert len(apart) == (parts not in [(-5e-12, 0.0), (0.0, 0.0)])
     assert moved <= 1.0e-11
+
+
+@pytest.mark.parametrize("bodies", [3, 4, 5])
+def test_law_66_carries_the_phase_space_in_xi(bodies):
+    from scipy.special import betainc
+
+    from kika._constants import NEUTRON_MASS_AMU
+    from kika.ace.model_adapter.encode import _law
+    from kika.nuclear_data import model as m
+
+    form = m.Uncorrelated(angular=m.Isotropic2d(), energy=m.NBodyPhaseSpace(bodies, m.PhysicalQuantity(3.0 * NEUTRON_MASS_AMU, "amu")))
+    law = _law(form, None, {}, "here")
+    b = 1.5 * bodies - 3.0
+    shape = lambda x: np.sqrt(x) * (1.0 - x) ** (b - 1.0) * 2.0 / np.sqrt(np.pi) * math.gamma(b + 1.5) / math.gamma(b)
+    x = np.linspace(0.0, 1.0, 20001)
+    assert (law.npsx, law.ap, law.intt, law.xi_grid[0], law.xi_grid[-1], law.cdf[-1]) == (bodies, 3.0, 2, 0.0, 1.0, 1.0)
+    assert np.all(np.abs(np.interp(x, law.xi_grid, law.pdf) - shape(x)) <= 1e-3 * (shape(x) + shape(x).max()))
+    assert law.cdf == pytest.approx(betainc(1.5, b, law.xi_grid), abs=1e-3)
+    assert len(_law(form, 66, {"laws": [66]}, "a table that had the two words alone").xi_grid) == 0
 
 
 def test_a_constant_number_of_neutrons_is_a_whole_one_or_is_refused():

@@ -146,6 +146,17 @@ def _distinctMeV(energies) -> Tuple[np.ndarray, List[float]]:
     return mev, steps
 
 
+def _phaseSpaceShape(bodies: int):
+    """``(xi, pdf, cdf)``, lin-lin: ENDF-6 eq. 6.21 in xi, the energy over its maximum."""
+    from kika.processing.tabulation.tables import TabulationOptions, normalisedTable, refine
+
+    power = 1.5 * bodies - 4.0
+    top = 0.5 / (0.5 + power)
+    grid = np.sort(np.append((1.0 - np.cos(np.linspace(0.0, np.pi, 17))) / 2.0, top))
+    xi, density = refine(lambda x: np.sqrt(x) * np.maximum(1.0 - x, 0.0) ** power, grid, TabulationOptions())
+    return normalisedTable(xi, density, what="phase space")[:3]
+
+
 def _apartMeV(energies) -> Tuple[np.ndarray, List[float], float]:
     """A grid (eV) in MeV with no two energies equal in twelve digits, those (eV) that were, and the largest relative move.
 
@@ -471,6 +482,8 @@ def _law(functional, lawNumber: Optional[int], attributes: dict, where: str) -> 
             xi = attributes.get("law66")
             if xi:
                 law.intt, law.xi_grid, law.pdf, law.cdf = int(xi["intt"]), xi["xi"], xi["pdf"], xi["cdf"]
+            elif "laws" not in attributes:
+                law.intt, (law.xi_grid, law.pdf, law.cdf) = 2, _phaseSpaceShape(law.npsx)
             return law
         if isinstance(energy, (m.SimpleMaxwellianFission, m.Evaporation, m.Watt, m.GeneralEvaporation)):
             return _spectrum(energy, where)

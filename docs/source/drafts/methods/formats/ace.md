@@ -125,7 +125,9 @@ Secondary neutrons become the neutron product of their reaction:
 - law 2 is a discrete photon line; laws 3 and 33 a level; laws 1 and 4 a table of outgoing
   energies, discrete lines first; laws 5, 7, 9 and 11 the general evaporation, Maxwellian,
   evaporation and Watt spectra; law 44 Kalbach-Mann; law 61 a tabulated energy-angle
-  distribution; law 66 N-body phase space;
+  distribution; law 66 N-body phase space, whose density in $\xi = E'/E'_\text{max}$, $\sqrt{\xi}\,(1 - \xi)^{3n/2 - 4}$
+  for $n$ bodies, is written after NPSX and $A_p$ as the format lays down, on the points that the tolerances of a
+  tabulated density need (the format manual, LAW=66; MCNP's manual and OpenMC sample from the two numbers alone);
 - an uncorrelated law takes its angle from AND: an isotropic reaction is `Isotropic2d`,
   and 32 equiprobable cosine bins are a histogram.
 
