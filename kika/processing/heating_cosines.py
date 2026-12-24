@@ -5,6 +5,8 @@ from typing import List, Optional
 
 import numpy as np
 
+from kika.algebra import LINLIN, integral
+
 from .heating import _readHeld
 from .heating_ledger import _cosineOnGrid, _isFlat, _meanCosine, _regions
 
@@ -32,7 +34,7 @@ def _stated(table):
         return mean, positive, 0.0
     law = Legendre(c / c[0] * (2 * np.arange(len(c)) + 1) / 2)
     x = np.linspace(-1.0, 1.0, 4001)
-    return mean, positive, float(-np.trapezoid(np.minimum(law(x), 0.0), x))
+    return mean, positive, float(-integral(x, np.minimum(law(x), 0.0), LINLIN))
 
 
 class CosineCheck:
