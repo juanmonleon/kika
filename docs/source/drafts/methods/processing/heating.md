@@ -640,9 +640,11 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
 - **Energies are added.** HEATR gives its results on the energies of the total cross-section, and
   what is between them depends on the tolerance of RECONR and BROADR for another quantity. Where the
   cross-sections already need a dense grid (resonances) few energies are added.
-- **Negative heats are kept.** A negative $H_r$ (apart from the elastic) says that the
-  evaluation's own emission carries more than is available. Setting it to zero would hide it and
-  add energy. It is reported.
+- **Negative heats are kept.** A negative $H_r$ (apart from the elastic) says that the emission
+  carries more than is available: in a table of the evaluation, or between two of them, where the
+  unit-base law fills the gap after a threshold (common in (n,2n) and (n,3n), whose first table is
+  often a narrow flat box). A transport code samples those same energies. Setting the heat to zero
+  would hide it and add energy. It is reported.
 
 ## Limits and failure modes
 
