@@ -64,8 +64,8 @@ from .evaluate import (chord, chord_error, evaluate, interpolate_between, left_l
                        sample_on_union)
 from .grid import (compress_and_join_flat, compress_flat, compress_flat_pieces, discontinuities,
                    join_continuous_pieces, join_pieces, one_sided_limits, split_at_discontinuities, union)
-from .integrate import (GAUSS3_FRACTIONS, GAUSS3_WEIGHTS, cumulative_integral, group_averages, group_integrals,
-                        integral, integration_weights, interval_averages, interval_integrals,
+from .integrate import (GAUSS3_FRACTIONS, GAUSS3_WEIGHTS, cumulative_integral, cumulative_integrals,
+                        group_averages, group_integrals, integral, integration_weights, interval_averages, interval_integrals,
                         log_window_averages, legendre_coefficients, legendre_moments, panel_integrals,
                         product_group_integrals)
 from .chebyshev import chebyshev_basis, chebyshev_points
@@ -85,8 +85,8 @@ __all__ = [
     "chord", "chord_error", "evaluate", "interpolate_between", "left_limit", "right_limit", "sample_on_union",
     "compress_and_join_flat", "compress_flat", "compress_flat_pieces", "discontinuities",
     "join_continuous_pieces", "join_pieces", "one_sided_limits", "split_at_discontinuities", "union",
-    "GAUSS3_FRACTIONS", "GAUSS3_WEIGHTS", "cumulative_integral", "group_averages", "group_integrals", "integral",
-    "integration_weights", "interval_averages", "interval_integrals", "log_window_averages",
+    "GAUSS3_FRACTIONS", "GAUSS3_WEIGHTS", "cumulative_integral", "cumulative_integrals", "group_averages",
+    "group_integrals", "integral", "integration_weights", "interval_averages", "interval_integrals", "log_window_averages",
     "legendre_coefficients", "legendre_moments", "panel_integrals", "product_group_integrals",
     "chebyshev_basis", "chebyshev_points", "legendre_cumulative", "legendre_lobes", "legendre_rows",
     "legendre_values", "legendre_zeros",

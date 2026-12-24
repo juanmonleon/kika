@@ -235,6 +235,52 @@ def cumulative_integral(x, y, laws, weight: Optional[str] = None) -> np.ndarray:
     return np.concatenate(([0.0], np.cumsum(p)))
 
 
+def cumulative_integrals(x, y, law, sizes) -> np.ndarray:
+    """:func:`cumulative_integral` of many tables laid one after another, each from 0.
+
+    Parameters
+    ----------
+    x, y
+        The abscissae and ordinates of all the tables, the first table first. The
+        abscissae are non-decreasing within each.
+    law : int
+        The interpolation law of every interval: 1 (histogram) or 2 (lin-lin).
+    sizes : array_like of int
+        How many points each table has, at least one.
+
+    Returns
+    -------
+    numpy.ndarray
+        The running integral at every point of every table, ``len(x)`` values.
+
+    Raises
+    ------
+    ValueError
+        If *x* and *y* are not one-dimensional and of the length *sizes* add up to; if a
+        size is not positive; if *law* is not 1 or 2; if a value is not finite; or if *x*
+        decreases within a table.
+    """
+    x, y, sizes = np.asarray(x, dtype=float), np.asarray(y, dtype=float), np.asarray(sizes, dtype=np.int64)
+    if x.ndim != 1 or x.shape != y.shape or sizes.ndim != 1 or np.any(sizes < 1) or sizes.sum() != x.size:
+        raise ValueError(f"tables of {sizes.sum()} points in all need as many x and y, got {x.shape} and {y.shape}")
+    if law not in (HISTOGRAM, LINLIN):
+        raise ValueError(f"law must be {HISTOGRAM} or {LINLIN}, got {law!r}")
+    if not (np.all(np.isfinite(x)) and np.all(np.isfinite(y))):
+        raise ValueError("table has non-finite values")
+    ends = np.cumsum(sizes)
+    inside = np.ones(x.size, dtype=bool)
+    inside[ends - sizes] = False
+    at = np.flatnonzero(inside)
+    if np.any(x[at] < x[at - 1]):
+        raise ValueError("abscissae must be non-decreasing")
+    out = np.zeros(x.size)
+    out[at] = _integrate_panels(x[at - 1], x[at], y[at - 1], y[at], np.full(at.size, law), None)
+    for size in np.unique(sizes):
+        rows = (ends - sizes)[sizes == size][:, None] + np.arange(size)
+        out[rows] = np.cumsum(out[rows], axis=1)
+    return out
+
+
 def group_integrals(x, y, laws, edges, weight: Optional[str] = None) -> np.ndarray:
     """``int_{e_j}^{e_{j+1}} y w dx`` for every group of *edges*.
 

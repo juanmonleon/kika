@@ -398,3 +398,25 @@ def test_to_linlin_writes_a_vanishing_panel_as_its_step(law):
     assert np.array_equal(A.evaluate(lx, ly, 2, q), A.evaluate(FALL_X, FALL_Y, [2, law], q))
     for side in (A.left_limit, A.right_limit):
         assert side(lx, ly, 2, 3e7) == side(FALL_X, FALL_Y, [2, law], 3e7)
+
+
+def test_the_cumulative_integrals_of_many_tables_are_those_of_each():
+    from kika.algebra import cumulative_integral, cumulative_integrals
+
+    random = np.random.default_rng(3)
+    sizes = np.array([2, 5, 1, 2, 7, 5])
+    tables = [(np.sort(random.normal(size=n)), random.random(n)) for n in sizes]
+    x, y = (np.concatenate(v) for v in zip(*tables))
+    for law in (1, 2):
+        each = [cumulative_integral(*t, law) if len(t[0]) > 1 else np.zeros(1) for t in tables]
+        assert np.array_equal(cumulative_integrals(x, y, law, sizes), np.concatenate(each))
+
+
+@pytest.mark.parametrize("x, law, sizes, said", [
+    ([0.0, 1.0, 0.5, 2.0], 2, [3, 1], "non-decreasing"), ([0.0, 1.0, 0.5, 2.0], 5, [2, 2], "law"),
+    ([0.0, 1.0, 0.5, 2.0], 2, [2, 1], "3 points"), ([0.0, np.inf, 0.5, 2.0], 2, [2, 2], "finite")])
+def test_the_cumulative_integrals_refuse_tables_that_are_not(x, law, sizes, said):
+    from kika.algebra import cumulative_integrals
+
+    with pytest.raises(ValueError, match=said):
+        cumulative_integrals(x, np.ones(4), law, sizes)
