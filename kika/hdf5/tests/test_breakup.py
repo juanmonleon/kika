@@ -40,10 +40,10 @@ def reaction(kind, mt, ys, *products):
     return out
 
 
-def suite(host=True, yields=None):
+def suite(host=True, yields=None, emits="n"):
     out = m.ReactionSuite(projectile="n", target="Ne20", evaluation="made")
     if host:
-        out.reactions.append(reaction(m.Reaction, 22, HOST, product("n", (1.0, 1.0), spectrum(0.1))))
+        out.reactions.append(reaction(m.Reaction, 22, HOST, product(emits, (1.0, 1.0), spectrum(0.1))))
     for i, (mt, (fraction, ys)) in enumerate(LEVELS.items()):
         out.reactions.append(reaction(m.Reaction, mt, ys, product("n", yields or (fraction, fraction), spectrum(0.2 + 0.1 * i)),
                                       product("photon", (PHOTON_YIELD, PHOTON_YIELD))))
@@ -85,7 +85,8 @@ def test_the_neutrons_and_the_photons_are_those_of_the_evaluation():
 
 
 @pytest.mark.parametrize("case, words", [(dict(host=False), "no MT22"), (dict(yields=(0.2, 0.4)), "changes with energy"),
-                                         (dict(yields=(2.0, 2.0)), "2 neutrons per event")])
+                                         (dict(yields=(2.0, 2.0)), "2 neutrons per event"),
+                                         (dict(emits="He4"), "MT22 does not emit one neutron")])
 def test_what_has_no_place_is_refused(case, words):
     with pytest.raises(HDF5UnsupportedError, match=words):
         withoutAbsorbedNeutrons(suite(**case), TEMPS, ConversionReport())

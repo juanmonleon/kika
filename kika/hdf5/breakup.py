@@ -86,8 +86,8 @@ def _joined(suite, host, levels, temps):
     if reaction is None:
         raise HDF5UnsupportedError(f"MT{levels[0][0].ENDF_MT} emits a neutron, OpenMC absorbs it, and there is no MT{host} "
                                    f"to take it")
-    own = next(p for p in reaction.outputChannel.products if p.pid == "n")
-    if _constant(own.multiplicity, f"MT{host}") != 1.0:
+    own = next((p for p in reaction.outputChannel.products if p.pid == "n"), None)
+    if own is None or _constant(own.multiplicity, f"MT{host}") != 1.0:
         raise HDF5UnsupportedError(f"MT{host} does not emit one neutron")
     parts = [(reaction, own, 1.0), *levels]
     first = heatedLabel(next(iter(temps)))
