@@ -17,7 +17,8 @@ from .heating import (_GL4, _KEPT, _LIGHT_PARTICLES, _UNIT_YIELD, _analyticSpect
                       _isFlat, _levelParticle, _massRatio, _readHeld, _tabulateHeavy)
 from .kinematics import Boost, NEUTRON_REST_ENERGY
 
-__all__ = ["Boost", "Moments", "ReactionLedger", "labEnergy", "ledgerOf", "momentsOf", "momentumRecoil"]
+__all__ = ["Boost", "Moments", "ReactionLedger", "labEnergy", "ledgerOf", "meanLabEnergy", "momentsOf",
+           "momentumRecoil"]
 
 #: Points in the incident fraction where a unit-base moment that does not scale is computed.
 _CHEBYSHEV = 0.5 * (1.0 - np.cos(np.pi * (np.arange(12) + 0.5) / 12))
@@ -490,6 +491,12 @@ def ledgerOf(reaction, evaluation, boost: Boost, *, A: float, zaTarget: int, Q: 
         own = labEnergy([residual], boost)
         return closed(labEnergy(heavy, boost) + own, "stated", momentum=recoil, stated=own)
     return closed(labEnergy(heavy, boost) + recoil, "momentum")
+
+
+def meanLabEnergy(form, grid, *, awr: float, awp: float, Q: float) -> np.ndarray:
+    """Mean lab energy (eV) of one particle of ``awp`` neutron masses emitted as ``form`` says; tables with INT=2 by unit base."""
+    boost, mass = Boost(grid, awr), awp * NEUTRON_REST_ENERGY
+    return labEnergy([(np.ones(len(boost.E)), mass, momentsOf(form, boost, mass, Q, unitBase=True))], boost)
 
 
 def labEnergy(products: Sequence[tuple], boost: Boost) -> np.ndarray:

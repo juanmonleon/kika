@@ -137,6 +137,8 @@
 - Neutrons that an evaluation gives in several parts for one reaction are now one product in the ACE and
   HDF5 tables. The second neutron of F-19(n,2n) in ENDF/B-VIII.1 and JEFF-4.0, and of one Be-9 reaction in
   JEFF-4.0, was never emitted.
+- ACE tables: the heating numbers of the charged particles follow the energies that the heating counts for them. Those of
+  O-16 in ENDF/B-VIII.1 change by up to 4 %.
 - A heating or damage that is not a finite number is refused, naming the reactions, and never written.
 - H-2 of JENDL-5 can be written as an ACE or HDF5 table. Its (n,2n) products are listed twice above 20 MeV, and the
   list that conserves energy is written, with a line in the report.

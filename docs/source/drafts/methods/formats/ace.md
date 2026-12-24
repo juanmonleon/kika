@@ -304,7 +304,8 @@ survives its union grid):
   reactions with a yield, and HPD the production cross-section
   $\sum_r y_r\,\sigma_r$ on the union grid, from one point before its first nonzero value,
   with the heating number $\sum_r y_r\,\sigma_r\,\bar E_r / \sigma_t$ in MeV, $\bar E_r$
-  the particle's mean emitted energy. A suite read from ACE gets its own HPD back while
+  the particle's mean laboratory energy as the heating counts it in MT 301 (relativistic, and by unit base
+  between two incident energies). A suite read from ACE gets its own HPD back while
   the cross-sections and yields are unchanged, and a rebuilt one, with a report entry,
   once they change. A suite with no light charged products (one read from OpenMC) writes
   no particle blocks, and the report says so.

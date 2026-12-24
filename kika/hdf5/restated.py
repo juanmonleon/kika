@@ -73,12 +73,12 @@ def _pieces(lists, available):
 
 def _imbalance(one, tabulated, low, high, awr, Q):
     """How far the energies of a list are from ``E + Q``, over it, at the worst energy inside an interval."""
-    from kika.processing.heating import _Kinematics, _meanEnergyOf
+    from kika.processing.heating_ledger import meanLabEnergy
     from kika.processing.tabulation.distribution import LIGHT_PARTICLE_AWP
 
     at = low + _INSIDE * (high - low)
-    emitted = sum(_yields(p, at) * _meanEnergyOf(tabulated(p).distribution[MONTE_CARLO_LABEL], at, _Kinematics(
-        A=awr, Q=Q, awp=LIGHT_PARTICLE_AWP.get(p.pid, 1.0))) for p in one)
+    emitted = sum(_yields(p, at) * meanLabEnergy(tabulated(p).distribution[MONTE_CARLO_LABEL], at, awr=awr,
+                                                 awp=LIGHT_PARTICLE_AWP.get(p.pid, 1.0), Q=Q) for p in one)
     return float(np.max(np.abs(emitted / (at + Q) - 1.0)))
 
 

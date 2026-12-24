@@ -7,7 +7,7 @@ import pytest
 from kika.nuclear_data import model as m
 from kika.processing.heating import NEUTRON_REST_ENERGY as MN
 from kika.processing import heating as H
-from kika.processing.heating_ledger import Boost, Moments, momentsOf, momentumRecoil
+from kika.processing.heating_ledger import Boost, Moments, meanLabEnergy, momentsOf, momentumRecoil
 
 
 def _table(x, p, outer, flat=False):
@@ -103,6 +103,9 @@ def test_file_6_particles_with_int_2_are_read_by_unit_base():
     assert abs(plain[0][2] / plain[1][2] - 1) > 0.3
     for one in (unit, points):
         np.testing.assert_array_equal(*one)
+    np.testing.assert_allclose(meanLabEnergy(m.Uncorrelated(angular=m.Isotropic2d(), productFrame=m.Frame.lab,
+                                                            energy=m.XYs2d(function1ds=tables)), boost.E, awr=100.0, awp=1.0, Q=0.0),
+                               [0.5e6, 0.875e6, 1.25e6, 2e6], rtol=1e-12)
 
 
 def test_recoil_of_one_particle_is_the_two_body_one():

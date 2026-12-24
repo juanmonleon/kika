@@ -1138,7 +1138,7 @@ class _Encoder:
         """
         from kika.ace.classes.ixs_keys import ixs_keys
         from kika.hdf5.names import MONTE_CARLO_LABEL
-        from kika.processing.heating import _Kinematics, _meanEnergyOf
+        from kika.processing.heating_ledger import meanLabEnergy
 
         s, m = self.suite, self.m
         ids, mtrh, tyrh, hpd, sigh, yh = [], [], [], {}, {}, {}
@@ -1196,7 +1196,7 @@ class _Encoder:
                 production += contribution
                 Q = reactionQI(node, self.suite) or 0.0
                 try:
-                    mean = _meanEnergyOf(form, grid, _Kinematics(A=awr, Q=float(Q), awp=awp))
+                    mean = meanLabEnergy(form, grid, awr=awr, awp=awp, Q=float(Q))
                 except (TypeError, ValueError, NotImplementedError) as error:
                     self.report.approximated(f"HPD {pid}: MT{mt}'s mean energy not computed ({error}); "
                                              f"its heating counted as 0")
