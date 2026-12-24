@@ -1620,8 +1620,8 @@ def _oneListOfProducts(reaction, channel, mt, awr, zaTarget, options, report, po
                                   qi=qi, pops=pops)
         return done[product.label]
 
-    Q = qi if qi is not None else reaction.outputChannel.Q.value
-    oneList(list(reaction.outputChannel.products), channel, mt, awr, zaTarget % 1000, float(Q), options, report, tabulated)
+    Q = qi if qi is not None else getattr(getattr(reaction.outputChannel, "Q", None), "value", None)
+    oneList(list(reaction.outputChannel.products), channel, mt, awr, zaTarget % 1000, Q, options, report, tabulated)
 
 
 def _joinNeutrons(channel, mt, report):

@@ -119,6 +119,8 @@ def oneList(evaluated, channel, mt, awr, target, Q, options, report, tabulated) 
     pieces = lists and _pieces(lists, target + 1)
     if not pieces:
         return
+    if Q is None:
+        raise HDF5FormatError(f"MT{mt}: products listed twice in a reaction without a Q value")
     chosen, said = [], []
     for low, high, whole in pieces:
         off = {k: _imbalance(lists[k], tabulated, low, high, awr, Q) for k in whole} if len(whole) > 1 else {whole[0]: 0.0}
