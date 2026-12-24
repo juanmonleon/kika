@@ -1576,6 +1576,8 @@ def _products(reaction, channel, mt, awr, zaTarget, options, report, pops=None, 
             if new is not None:
                 channel.products.products.append(new)
                 explicitPhotons = True
+    if "n" in particles:
+        _oneListOfProducts(reaction, channel, mt, awr, zaTarget, options, report, pops, flags, qi)
     _joinNeutrons(channel, mt, report)
     _primaryPhotonBound(channel, mt, awr, report)
     if not explicitPhotons:
@@ -1595,6 +1597,22 @@ def _products(reaction, channel, mt, awr, zaTarget, options, report, pops=None, 
             channel.fissionFragmentData.delayedNeutrons.append(
                 m.DelayedNeutron(label=family.label, rate=family.rate, product=new))
         channel.fissionFragmentData.fissionEnergyReleases = list(data.fissionEnergyReleases)
+
+
+def _oneListOfProducts(reaction, channel, mt, awr, zaTarget, options, report, pops, flags, qi):
+    from .restated import oneList
+
+    done = {}
+
+    def tabulated(product):
+        if product.label not in done:
+            done[product.label] = next((p for p in channel.products.products if p.label == product.label), None) or \
+                _tabulatedProduct(product, reaction, mt, awr, zaTarget, options, _m().ConversionReport(), flags=flags,
+                                  qi=qi, pops=pops)
+        return done[product.label]
+
+    Q = qi if qi is not None else reaction.outputChannel.Q.value
+    oneList(list(reaction.outputChannel.products), channel, mt, awr, zaTarget % 1000, float(Q), options, report, tabulated)
 
 
 def _joinNeutrons(channel, mt, report):

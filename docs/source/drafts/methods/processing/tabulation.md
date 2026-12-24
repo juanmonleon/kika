@@ -207,6 +207,21 @@ $r_\text{tol} = a_\text{tol} = 10^{-3}$.
   photon (LP=2, which needs the target's mass ratio $A$; the emitted energy is then
   $E_0 + E\,A/(A+1)$, with $E_0$ from {eq}`eq-tabulation-primary`).
 - **N-body phase space** and level energies are kept as laws.
+- **Products listed twice** (MT 16 of H-2 in JENDL-5). The tape gives the two neutrons and the proton
+  as LAW=7 tables, and gives them again above 20 MeV as a three-body phase space, LAW=6. Added up, as MF 6
+  asks of its subsections, they are six nucleons, and three are there. Where each list has by itself every nucleon
+  there is, kika writes one of them at each incident energy, the one whose mean laboratory energies
+  add up to $E + Q$, and the report says so. In that tape it is the LAW=7 list up to 20 MeV and the phase
+  space above. The two laws are in different frames, and a reaction has one in a transport table, so
+  the phase space becomes a joint table in the laboratory (ENDF-6 eq. 6.25):
+
+  $$
+  f(E', \mu) \propto \sqrt{E'}\,\left[E_\text{max} - \left(E^* + E' - 2\mu\sqrt{E^* E'}\right)\right]^{3n/2 - 4},
+  \qquad E^* = \frac{E\,m}{(A+1)^2},
+  $$ (eq-tabulation-phase-space)
+
+  with $n$ bodies, $m$ the mass of the product in neutron masses and $E_\text{max}$ its largest energy
+  in the centre of mass. It is zero where the bracket is negative. Incident energies are added by bisection.
 - **A sum of weighted spectra** (ENDF NK > 1) becomes a mixture: one `uncorrelated` term
   per spectrum, each with the same angular tables and its own weight $p_k(E)$.
 
@@ -680,6 +695,10 @@ shares no code with kika (measured 2026-12-22): joint cumulative within $4.6\tim
 mean energy within $8.7\times10^{-4}$. Read all in the centre of mass, their mean energy was 2.7 to
 5.7 % high.
 
+The same file reads the phase space of {eq}`eq-tabulation-phase-space` for a neutron of H-2(n,2n) between 20 and 200 MeV as a
+transport code does: its mean energy and its mean momentum along the beam are within $10^{-3}$ of the exact ones.
+`kika/hdf5/tests/test_restated.py` has the choice between two lists.
+
 The Madland-Nix spectra of the evaluations that have them, against the formula computed with SciPy
 (measured 2026-12-22): between two tables, at nine energies, the cumulative is within
 $4.1\times10^{-4}$ and the mean energy within $9.3\times10^{-4}$; at the tables, the density is within
@@ -768,7 +787,8 @@ the reason: no file is written without it.
   added nodes.
 - `kika.processing.tabulation.incident`: the law between incident energies.
 - `kika.processing.tabulation.two_frames`: an energy in the laboratory with a cosine in the centre
-  of mass.
+  of mass, and the phase space in the laboratory.
+- `kika.hdf5.restated`: products listed twice.
 - `kika.processing.tabulation.correlated`: Kalbach-Mann, `energyAngular`, `angularEnergy`.
 - `kika.processing.tabulation.distribution`: the dispatch on the evaluated form, the
   level kinematics.

@@ -18,7 +18,7 @@ from .incident import INCIDENT_SHARE, _regions, incidentLaws
 from .kalbach import kalbachSlope
 from .tables import TabulationOptions
 
-__all__ = ["TableCheckError", "TableChecks", "checkTables", "checkTwoFrames"]
+__all__ = ["TableCheckError", "TableChecks", "checkJoint", "checkTables"]
 
 #: Fractions of an interval where a finished table is read.
 POSITIONS = np.array([0.145898, 0.381966, 0.618034, 0.854102])
@@ -381,22 +381,19 @@ def _madlandNix(law, made, checks, options, what):
                    f"{what} between {a.outerDomainValue:g} and {b.outerDomainValue:g} eV")
 
 
-def checkTwoFrames(law, made, checks: TableChecks, options: TabulationOptions, *, awr: float,
-                   what: str = "distribution") -> None:
-    """Read again the joint tables of :func:`.two_frames.tabulateTwoFrames`.
+def checkJoint(law, made, checks: TableChecks, options: TabulationOptions, *, what: str = "distribution") -> None:
+    """Read again the joint tables of :func:`.two_frames.tabulateJoint`.
 
     Parameters
     ----------
-    law
-        The ``P(E'|E)`` of the evaluation, in the laboratory; the cosine is isotropic in the centre of mass.
+    law : TwoFrames or PhaseSpace
+        The law of the evaluation, with its density in the laboratory.
     made : EnergyAngularMC
         The finished tables.
     checks : TableChecks
         Where they are counted.
     options : TabulationOptions
         The tolerances.
-    awr : float
-        Mass of the target in neutron masses.
     what : str
         Name of the product, for an error.
 
@@ -408,14 +405,13 @@ def checkTwoFrames(law, made, checks: TableChecks, options: TabulationOptions, *
     nodes, weights = _gauss(6)
     for table, cosines in zip(_tables(made.energy), made.energyAngular.function2ds):
         energy = float(table.outerDomainValue)
-        speed = np.sqrt(energy) / (awr + 1.0)
         x, mass = table.xs, np.diff(table.cdf)
         given = np.array([_cumulative(t, COSINES) for t in cosines.function1ds])
 
         def true(high):
             e = _inside(x, high * nodes)
-            weight = np.diff(x)[:, None] * high * weights * law.evaluate(energy, e.ravel()).reshape(e.shape)
-            return np.einsum("ij,ijk->ik", weight, _laboratoryCumulative(e, speed)), weight.sum()
+            weight = np.diff(x)[:, None] * high * weights * law.spectrum(energy, e.ravel()).reshape(e.shape)
+            return np.einsum("ij,ijk->ik", weight, law.cumulative(energy, e, COSINES)), weight.sum()
 
         every, whole = true(1.0)
         before = np.vstack([np.zeros(len(COSINES)),
@@ -427,17 +423,6 @@ def checkTwoFrames(law, made, checks: TableChecks, options: TabulationOptions, *
             worst = max(worst, np.max(np.abs(before[:-1] + true(u)[0] / whole - near * given[:-1]
                                              - (part - near) * given[1:])))
         checks.add("joint", worst, JOINT_LIMIT * options.rtol, f"{what} at {energy:g} eV")
-
-
-def _laboratoryCumulative(eOut, speed: float):
-    """The cumulative in the laboratory cosine of an emission isotropic in the centre of mass."""
-    s = np.sqrt(np.maximum(eOut, 1e-300))[..., None]
-    cm = (s * COSINES - speed) / np.sqrt(np.maximum(s * s + speed ** 2 - 2.0 * speed * s * COSINES, 1e-300))
-    top = -np.sqrt(np.maximum(1.0 - (s / speed) ** 2, 0.0))
-    slow = s < speed
-    whole = np.where(slow, 2.0 * (top + 1.0), 2.0)
-    value = np.where(slow & (COSINES > s / speed), 2.0 * (top + 1.0) - (cm + 1.0), cm + 1.0)
-    return value / np.where(whole > 0, whole, 1.0)
 
 
 def checkTables(form, made, checks: TableChecks, options: TabulationOptions, *, negative=(), what: str = "distribution",

@@ -30,11 +30,11 @@ from typing import Optional, Sequence
 from .angular import tabulateAngular
 from .correlated import (tabulateAngularEnergy, tabulateEnergyAngular, tabulateKalbachMann,
                          tabulatePhotonKalbachMann)
-from .check import TableChecks, checkTables, checkTwoFrames
+from .check import TableChecks, checkJoint, checkTables
 from .energy import tabulateEnergy
 from .photon_lines import PhotonLines
 from .incident import checkedLaws
-from .two_frames import tabulateTwoFrames
+from .two_frames import TwoFrames, tabulateJoint
 from .tables import TabulationOptions
 from .two_body import captureResidual, captureResidualError, lessRecoil, mirrored
 
@@ -195,14 +195,23 @@ def _sayNegative(context, negative, what="angular distribution"):
                       f"(up to {part:.1e}, at {energy:.4g} eV); its positive part is written, normalised")
 
 
-def _check(form, made, context, negative=(), look=checkTables, **words):
+def _check(form, made, context, negative=()):
     checks = TableChecks()
-    look(form, made, checks, context.options, what=f"MT{context.mt} {context.pid}",
-         **words or dict(negative=negative, discrete=context.discrete, zaEmitted=context.zaEmitted,
-                         zaTarget=context.zaTarget))
+    checkTables(form, made, checks, context.options, what=f"MT{context.mt} {context.pid}", negative=negative,
+                discrete=context.discrete, zaEmitted=context.zaEmitted, zaTarget=context.zaTarget)
+    _report(checks, context)
+
+
+def _report(checks, context):
     if context.report is not None:
         for kind, (count, distance) in checks.found.items():
             context.report.tablesChecked(kind, count, distance)
+
+
+def _checkJoint(law, made, context):
+    checks = TableChecks()
+    checkJoint(law, made, checks, context.options, what=f"MT{context.mt} {context.pid}")
+    _report(checks, context)
 
 
 def _uncorrelated(angular, energy, frame, context):
@@ -229,8 +238,9 @@ def _twoFrames(form, context):
     if not isinstance(form.angular, m.Isotropic2d) or not hasattr(form.energy, "outgoingGrid"):
         raise ValueError("a cosine in the centre of mass with an energy in the laboratory is supported for an "
                          "isotropic cosine and a parametrised energy law")
-    tabulated, share = tabulateTwoFrames(form.energy, context.awr, context.options)
-    _check(form.energy, tabulated, context, look=checkTwoFrames, awr=context.awr)
+    law = TwoFrames(form.energy, context.awr)
+    tabulated, share = tabulateJoint(law, context.options)
+    _checkJoint(law, tabulated, context)
     _say(context, f"MT{context.mt} {context.pid}: the evaluation gives the cosine in the centre of mass and the "
                   f"energy in the laboratory; written in the laboratory, without the cosines that cannot occur "
                   f"(at most {share:.1e} of the emission)")

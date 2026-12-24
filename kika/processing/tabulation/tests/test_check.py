@@ -6,8 +6,8 @@ import pytest
 
 from kika.nuclear_data import model as m
 from kika.processing.tabulation import TabulationContext, TabulationOptions, tabulateDistribution
-from kika.processing.tabulation.check import TableCheckError, TableChecks, checkTables, checkTwoFrames
-from kika.processing.tabulation.two_frames import tabulateTwoFrames
+from kika.processing.tabulation.check import TableCheckError, TableChecks, checkJoint, checkTables
+from kika.processing.tabulation.two_frames import TwoFrames, tabulateJoint
 
 OPTIONS = TabulationOptions()
 
@@ -136,12 +136,13 @@ def test_the_processing_report_says_what_was_read_again():
 
 def test_two_frames_read_again():
     law = m.Evaporation(U=m.PhysicalQuantity(1e6, "eV"), theta=m.XYs1d(xs=np.array([1.2e7, 1.4e7]), ys=np.array([1e6, 1.2e6])))
-    made, _ = tabulateTwoFrames(law, 17.8, OPTIONS)
+    law = TwoFrames(law, 17.8)
+    made, _ = tabulateJoint(law, OPTIONS)
     checks = TableChecks()
-    checkTwoFrames(law, made, checks, OPTIONS, awr=17.8, what="MT16 n")
+    checkJoint(law, made, checks, OPTIONS, what="MT16 n")
     assert checks.found["joint"][1] < 5e-4
     nodes = made.energyAngular.function2ds[0].function1ds
     k = len(nodes) // 2
     nodes[k - 5:k + 5] = [copy.copy(nodes[k - 60]) for _ in range(10)]
     with pytest.raises(TableCheckError):
-        checkTwoFrames(law, made, checks, OPTIONS, awr=17.8, what="MT16 n")
+        checkJoint(law, made, checks, OPTIONS, what="MT16 n")
