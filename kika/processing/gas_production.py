@@ -9,7 +9,8 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-from kika.algebra import interval_laws, left_limit, right_limit, to_linlin
+from kika.algebra import interval_laws, left_limit, refine, right_limit, to_linlin
+from kika.algebra.refine import LINEARIZATION_TOLERANCE
 
 __all__ = ["EMITTED_BY_MT", "GAS_BY_ZA", "GAS_SERIES", "UNBOUND", "gasMultiplicities", "gasState",
            "requireProducts"]
@@ -136,6 +137,15 @@ def _named(reaction) -> Optional[np.ndarray]:
 
 
 def _linear(form) -> Tuple[np.ndarray, np.ndarray]:
+    from kika.nuclear_data.model import Polynomial1d
+
+    if isinstance(form, Polynomial1d):
+        ends = np.array([form.domainMin, form.domainMax], dtype=float)
+        if len(form.coefficients) <= 2:
+            return ends, form.evaluate(ends)
+        made = refine(ends, form.evaluate(ends), lambda e, _: form.evaluate(e),
+                      lambda actual, chord: np.abs(chord - actual) / (LINEARIZATION_TOLERANCE * np.abs(actual)))
+        return made.x, made.y
     if hasattr(form, "toEndfRegions"):
         x, y, pairs = form.toEndfRegions()
         laws = interval_laws(len(x), pairs)

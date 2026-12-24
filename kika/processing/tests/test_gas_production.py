@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 import kika
-from kika.nuclear_data.model import Constant1d, XYs1d
+from kika.nuclear_data.model import Constant1d, Polynomial1d, XYs1d
 from kika.processing.gas_production import _LIGHT_ZA, UNBOUND, gasMultiplicities, gasState, requireProducts
 
 GAS = {"p": 203, "d": 204, "t": 205, "h": 206, "a": 207}
@@ -89,6 +89,15 @@ def test_a_yield_that_crosses_the_mt_keeps_its_corner_and_its_steps():
     yields = ([1e6, 3e6, 3e6, 5e6], [0.0, 2.0, 3.0, 3.0])
     form = gasMultiplicities(_reaction(107, _product("He4", yields)), None)[207]
     assert np.allclose(form.xs, [1e6, 2e6, 3e6, 3e6, 5e6]) and np.allclose(form.ys, [1.0, 1.0, 2.0, 3.0, 3.0])
+
+
+@pytest.mark.parametrize("coefficients", [[1.5275], [1.5275, 5.8e-8], [1.5, 1e-8, 4e-15]])
+def test_a_polynomial_yield_is_read_on_its_domain(coefficients):
+    alpha = _product("He4", 1.0)
+    alpha.multiplicity.form = Polynomial1d(coefficients=np.array(coefficients), domainMin_=1e-5, domainMax_=2e7)
+    form = gasMultiplicities(_reaction(18, alpha), 88223)[207]
+    at = np.linspace(1e-5, 2e7, 301)
+    assert np.allclose(form.evaluate(at), alpha.multiplicity.form.evaluate(at), rtol=1.1e-4)
 
 
 def test_a_level_beside_what_it_breaks_up_into_counts_once():
