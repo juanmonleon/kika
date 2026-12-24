@@ -366,6 +366,15 @@ def test_capture_damage_of_a_spectrum_is_that_of_simulated_cascades(monkeypatch)
         assert abs(value - d.mean()) < 4 * d.std() / np.sqrt(n)
 
 
+def test_capture_damage_below_the_displacement_threshold_is_not_negative(monkeypatch):
+    A, Z = 9.93, 4
+    photons = _photonLines([3.7e5, 7.4e5], A)
+    rate = {id(p): v for (p, _), v in zip(photons, (1.57, 1e-12))}
+    monkeypatch.setattr(H, "_yield", lambda p, E: np.full(len(E), rate[id(p)]))
+    got = H._captureDamage(photons, np.array([1e-5, .0253, 1.0]), A, Z, H.displacementEnergy(Z), 5e5)
+    assert np.all(got >= 0.0) and np.all(got < 1e-3)
+
+
 def test_capture_damage_without_photon_data_is_one_photon_of_all_the_energy(monkeypatch):
     A, Z, Q = 55., 26, 7.6e6
     ed, grid = H.displacementEnergy(Z), np.array([.0253, 1e5, 2e6])

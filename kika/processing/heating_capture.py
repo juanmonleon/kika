@@ -127,7 +127,7 @@ def _cascadeAt(spectra, recoil, i, E, P, bins=_BINS):
     for count, share in ((fewer, 1.0 - more), (fewer + 1, more)):
         if count and share > 0:
             value = value + share * 2.0 * kernel @ idct(one ** count)
-    return value
+    return np.maximum(value, 0.0)  # the cosine sums ring by about 1e-7 of the photons
 
 
 def cascadeDamage(grid, P, spectra: List[PhotonSpectrum], recoil: MovingRecoil, nodes, *, absolute, relative):
