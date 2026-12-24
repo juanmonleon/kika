@@ -20,6 +20,8 @@ from typing import Callable, List, NamedTuple, Optional, Sequence
 
 import numpy as np
 
+from kika.algebra import LINLIN, evaluate
+
 from .kinematics import kineticOf
 
 __all__ = ["MovingRecoil", "PhotonSpectrum", "cascadeDamage"]
@@ -163,4 +165,4 @@ def cascadeDamage(grid, P, spectra: List[PhotonSpectrum], recoil: MovingRecoil, 
             queue += zip(cuts[:-1], cuts[1:])
     kept = np.array(sorted(known))
     table = np.array([known[i] for i in kept])
-    return np.array([np.interp(grid, grid[kept], row) for row in table.T])
+    return np.array([evaluate(grid[kept], row, LINLIN, grid, outside="hold") for row in table.T])

@@ -797,7 +797,7 @@ The checks of the physics, all in `kika/processing/tests/`:
 
 NJOY is neither a dependency of kika nor the truth, and this comparison is not a test of the
 repository. NJOY 2016.78 (RECONR and BROADR at $10^{-3}$, then HEATR with its own $E_d$, once with
-the photons transported and once with them deposited) and kika (default tolerances, $E_d$ of
+the photons transported and once with them deposited) and kika (its default $10^{-3}$, $E_d$ of
 Konobeyev et al. 2017) processed ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 at 293.6 K. Both give MT 301
 and MT 901 in 1 846 evaluations and MT 444 in 1 940 (measured 2026-12-24). The table has the ratio of kika to HEATR: its median and, in
 brackets, the range that holds 90 % of the evaluations where both are positive. The
@@ -806,28 +806,31 @@ averages are over $1/E$ (0.5 eV to 0.1 MeV), the Watt spectrum of U-235 and 13.5
 | | 0.0253 eV | $1/E$ | Watt | 14 MeV |
 |---|---|---|---|---|
 | MT 301 | 0.97 (0.30-1.07) | 0.98 (0.55-1.02) | 0.86 (0.058-1.02) | 0.88 (0.12-1.24) |
-| MT 901 | 1.000 (0.999-1.034) | 1.005 (0.988-1.042) | 1.001 (0.999-1.007) | 1.001 (0.998-1.005) |
+| MT 901 | 1.000 (0.999-1.034) | 1.005 (0.988-1.042) | 1.001 (0.999-1.006) | 1.001 (0.998-1.005) |
 | MT 444 | 1.05 (0.52-2.1) | 1.00 (0.87-1.4) | 1.00 (0.97-1.04) | 1.00 (0.93-1.07) |
 
 - **MT 901 is the same quantity in both codes**, and differs by more than 1 % in 1.4 % of the evaluations
-  at 14 MeV, 2.8 % in the Watt spectrum and 18 % at 0.0253 eV. The largest thermal differences are captures
+  at 14 MeV, 2.8 % in the Watt spectrum and 18 % at 0.0253 eV. Most of the largest thermal differences are captures
   where HEATR's value is not the energy available: 2.1 MeV per capture in W-184 of ENDF/B-VIII.1, whose
   $Q$ is 5.75 MeV. kika's is $E+Q$ to $10^{-3}$ for MT 102 to 117 in every evaluation.
 - **MT 301 is another quantity.** HEATR's has the energy that no product carries, and kika's
   does not. HEATR's is negative somewhere in 193 evaluations, where the photons of the file take more than its balance has.
   kika's is in 14: twelve where the target gas gives energy to the neutron (H-3, He-4, Be-10, C-14, N-15), and S-35 and
-  Ca-41 of ENDF/B-VIII.1, by the spectra that the evaluation gives. By groups of reactions (elastic,
+  Ca-41 of ENDF/B-VIII.1, by photon branching ratios far above 1 in their MF 12. By groups of reactions (elastic,
   discrete and continuum inelastic, fission, capture, the rest), HEATR's heat is within 3 % of MT 301 of kika's
-  sum, or of that sum plus the defect, in 977 evaluations up to 1 eV, 727 up to 0.1 MeV, 965 up to 3 MeV
-  and 579 up to 19.5 MeV. The others have three main causes:
+  sum, or of that sum plus the defect, in 977 evaluations below 1 eV, 727 from 1 eV to 0.1 MeV, 965 from 0.1
+  to 3 MeV and 579 from 3 to 19.5 MeV. The causes found in the others:
   - the recoil of the capture. In the eight evaluations checked against their own files kika's is
     theirs to $5\cdot10^{-4}$, and HEATR's is 1.1 to 1.5 times higher at low energies;
-  - the straight line between mean energies, where the file asks for unit base. In ten
+  - the straight line between mean energies, where the file asks for unit base. In nine
     evaluations a separate reader of the photons of MT 91 agrees with kika to $1.4\cdot10^{-6}$, and
-    HEATR is off by 0.15 to 55 %;
+    HEATR is off by 3.9 to 54 % between the incident energies of the file;
   - reactions that HEATR sums and others that it closes by balance within the same group.
-- **MT 444 differs by the threshold at low energies and little at high ones**: by more than 10 % in 1 047
-  evaluations at 0.0253 eV, 17 in the Watt spectrum and 107 at 14 MeV.
+- **MT 444 differs at low energies and little at high ones**: by more than 10 % in 1 047
+  evaluations at 0.0253 eV, 17 in the Watt spectrum and 107 at 14 MeV. The values of $E_d$ are not the
+  main reason: at 0.0253 eV that share is 58 % where both codes use the same one and 57 % where they do not.
+  Most of the thermal damage is that of the capture, one recoil in kika and one for each photon in HEATR.
+  kika's agrees with simulated cascades (see the tests above); neither code's was set against a measurement.
 
 ## Diagnostics
 
@@ -865,7 +868,7 @@ What should worry the reader, first to last:
    MT 901 or another photon source.
 4. **`negative` with `material`.** The reactions named emit more than they have.
 5. **`balance` as the way of an important reaction.** Its heat carries every error of its neutron
-   and photon data, and its defect of zero proves nothing. If it has no photons either, a note
+   and photon data, and its defect of zero proves nothing. If it emits charged particles and has no photons either, a note
    ("cannot be too high by more than that") gives its largest part of MT 301.
 6. **Notes on the mean cosine.** The angular table that is sampled moves the heat of the two-body
    reactions by more than $10^{-3}$ of MT 301, or the evaluation's Legendre series goes negative;
