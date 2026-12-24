@@ -1,19 +1,4 @@
-"""A step in a 0 K cross section is still a step at temperature.
-
-ENDF writes a discontinuity as a repeated energy. ``processSuite`` built each
-temperature's union grid with ``np.unique`` of the raw abscissae, which keeps
-one knot per energy, so the two faces of a step collapsed into one: the value
-at the step was the left face and the right face was only reached at the next
-grid point, a ramp of one interval. Measured on ENDF/B-VIII.1 Au-197 at
-293.6 K, the elastic at the top of the URR went 9.9007 b at 100 000 eV to
-9.7934 b at 100 250 eV, where the official OpenMC file (and NJOY) has the jump
-in place, 9.9007 -> 9.7986 b; MT51 was off by 8.95 % in the middle of that
-ramp. On the committed Fe-56 slice the right face of the 850 keV step came out
-1.4407 b (MT2) and 0.004762 b (MT102) against 1.3959 and 0.0055107.
-
-The grid now takes each form's abscissae with the repeated energy nudged up
-first, as ACER does, so both faces are knots.
-"""
+"""A step in a 0 K cross section keeps its two faces in the 0 K table, and is broadened in the heated one."""
 from pathlib import Path
 
 import numpy as np
@@ -46,22 +31,20 @@ def _steps(suite):
 
 
 @pytest.mark.slow
-def test_both_faces_of_a_step_are_on_the_processed_grid(suites):
+def test_a_step_has_both_faces_at_0_K_and_is_broadened_at_temperature(suites):
     suite, processed = suites
     steps = _steps(suite)
-    # The slice's step is 850 keV in MT2 and MT102, above the broadening
-    # ceiling, where the 0 K values are carried unchanged.
     assert set(steps) == {2, 102}, steps
-    for mt, faces in steps.items():
-        form = processed.reactionByENDF_MT(mt).crossSection
-        label = next(label for label in form.forms if label.startswith("heated"))
-        x, y = np.asarray(form[label].xs), np.asarray(form[label].ys)
-        for energy, _left, right in faces:
-            # Two knots, one on each face. (The left face is not compared: below
-            # 850 keV MT2 and MT102 are the reconstructed resonances, not MF3's
-            # background, which is what the 0 K step's left value is.)
-            at = int(np.searchsorted(x, energy))
-            assert x[at] == energy and 0 < x[at + 1] / energy - 1 < 1e-11, (mt, x[at:at + 2])
-            # Just past the step: the right face, not a point on a ramp.
-            assert np.interp(energy * (1 + 1e-9), x, y) == pytest.approx(right, rel=1e-6), (
-                mt, energy)
+    # The elastic is the one that keeps its 0 K table.
+    forms = processed.reactionByENDF_MT(2).crossSection.forms
+    x, y = np.asarray(forms["recon"].xs), np.asarray(forms["recon"].ys)
+    heated = forms[next(label for label in forms if label.startswith("heated"))]
+    ((energy, _, right),) = steps[2]
+    # The left face is the reconstructed resonances, not MF3's background, which is the 0 K step's left value.
+    at = int(np.searchsorted(x, energy))
+    assert x[at] == energy and 0 < x[at + 1] / energy - 1 < 1e-11, x[at:at + 2]
+    assert np.interp(energy * (1 + 1e-9), x, y) == pytest.approx(right, rel=1e-6)
+    # The Doppler width there is 39 eV.
+    before, after = np.interp([energy - 1.0, energy + 1.0], heated.xs, heated.ys)
+    assert abs(after - before) < 0.1 * abs(y[at + 1] - y[at])
+    assert min(y[at:at + 2]) < after < max(y[at:at + 2])
