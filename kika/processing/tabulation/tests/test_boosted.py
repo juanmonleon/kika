@@ -8,6 +8,7 @@ from scipy.integrate import quad
 from kika.nuclear_data import model as m
 from kika.processing.kinematics import NEUTRON_REST_ENERGY
 from kika.processing.tabulation import TabulationContext, TabulationOptions, tabulateDistribution
+from kika.processing.tabulation import boosted
 from kika.processing.tabulation.check import TableCheckError, TableChecks, checkBoosted
 from kika.processing.tabulation.boosted import KalbachLaw, TwoBodyLaw, TwoBodyProduct, tabulateBoosted, twoBodyLaws
 from kika.processing.tabulation.distribution import boostedLaw, tabulateBoostedLaw
@@ -120,6 +121,21 @@ def test_the_joint_cumulative_does_not_depend_on_its_quadrature():
     assert np.all(np.diff(joint, axis=0) >= -1e-12) and np.all(np.diff(joint, axis=1) >= -1e-12)
 
 
+def test_what_a_zone_is_off_by_is_found_from_any_cosines(monkeypatch):
+    emission = boostedLaw(_kalbach(), _context("He4")).at(2.3e7)
+    ends, mu = np.linspace(emission.low, emission.high, 18), np.linspace(-1.0, 1.0, 801)
+    low, high = ends[:-1], ends[1:]
+    off = []
+    for a, b in zip(low, high):
+        joint = emission.joint(np.array([a, 0.75 * a + 0.25 * b, (a + b) / 2.0, 0.25 * a + 0.75 * b, b]), mu)
+        part = joint - joint[0]
+        off.append(np.max(np.abs(part - part[:, -1:] * part[-1] / part[-1, -1])))
+    monkeypatch.setattr(boosted, "COSINES", np.array([-1.0, 1.0]))
+    for limit in np.quantile(off, (0.1, 0.55, 0.9)):
+        found = boosted._insideMiss(emission, low, (low + high) / 2.0, high, limit)
+        np.testing.assert_array_equal(found > limit, np.array(off) > limit)
+
+
 def test_a_table_of_zero_energies_takes_a_few_points():
     """What a tape states at a threshold: every product at rest, within 1e-5 eV, in a range that goes on."""
     nodes = [(0.0, 1.0e5), (1.0e-5, 0.0), (1.0e8, 0.0)]
@@ -192,7 +208,7 @@ def test_the_tables_hold_a_two_body_product(energies, slow):
     energy, cosine, weight = _twoBodyCloud(emission)
     assert (emission._farthest() is not None) == slow and (cosine.min() > 0) == slow
     x, node, probability, cosines = _emitted(made, 0)
-    for mu in np.quantile(cosine, (0.1, 0.5, 0.9)):
+    for mu in np.quantile(cosine, (0.1, 0.55, 0.9)):
         below = np.array([_below(t, min(max(mu, t.xs[0]), t.xs[-1])) for t in cosines])
         for T in np.quantile(energy, (0.1, 0.4, 0.8, 1.0)):
             assert np.sum((probability * below[node])[x <= T]) == pytest.approx(weight[(energy <= T) & (cosine <= mu)].sum(), abs=1e-3)

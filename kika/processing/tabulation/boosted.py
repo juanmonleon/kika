@@ -48,6 +48,8 @@ COSINES = np.unique(np.concatenate([np.linspace(-1.0, 1.0, 25), [0.95, 0.98, 0.9
 #: And where what holds there is looked at again: an edge or a peak of the evaluation moves between two of the others.
 FINE_PARTS = np.unique(np.concatenate([PARTS, np.linspace(0.0, 1.0, 129)]))
 FINE_COSINES = np.linspace(-1.0, 1.0, 129)
+#: How many times the interval of two cosines is halved, at most, to know the largest distance inside.
+HALVINGS = 12
 
 
 @lru_cache(maxsize=None)
@@ -849,26 +851,36 @@ def _spectrum(emission, options):
         x, p = np.insert(x, cut + 1, new), np.insert(p, cut + 1, emission.spectrum(new))
 
 
-def _insideMiss(emission, low, middle, high, limit, cosines=COSINES):
+def _insideMiss(emission, low, middle, high, limit):
     """How far one cosine table for the energies from low to high takes the joint cumulative inside.
 
-    What is within ``limit`` and could be over it between two of the cosines is looked at again at ``FINE_COSINES``.
+    Between two cosines both cumulatives grow, which bounds the distance there: an interval is halved while
+    its bound is over ``limit`` and nothing found in its zone is.
     """
-    if not low.size:
-        return np.zeros(0)
-    inside = [(low + middle) / 2.0, middle, (middle + high) / 2.0]
-    at = np.unique(np.concatenate([low, high, *inside]))
-    joint = emission.joint(at, cosines)
-    below, above = (joint[np.searchsorted(at, v)] for v in (low, high))
-    shape = (above - below) / np.maximum(above - below, 1e-300)[:, -1:]
-    worst = np.zeros(low.size)
-    for v in inside:
-        part = joint[np.searchsorted(at, v)] - below
-        worst = np.maximum(worst, np.max(np.abs(part - part[:, -1:] * shape), axis=1))
-    if cosines is COSINES:
-        between = np.max(np.diff(above - below, axis=1), axis=1)
-        doubt = np.flatnonzero((worst <= limit) & (worst + 0.75 * between > limit))
-        worst[doubt] = _insideMiss(emission, low[doubt], middle[doubt], high[doubt], limit, emission.places())
+    worst, todo = np.zeros(low.size), np.arange(low.size)
+    cosines = emission.places(COSINES)
+    joined = np.ones(cosines.size - 1, dtype=bool)
+    for _ in range(HALVINGS):
+        if not todo.size:
+            break
+        a, b = low[todo], high[todo]
+        inside = [(a + middle[todo]) / 2.0, middle[todo], (middle[todo] + b) / 2.0]
+        at = np.unique(np.concatenate([a, b, *inside]))
+        joint = emission.joint(at, cosines)
+        below, above = (joint[np.searchsorted(at, v)] for v in (a, b))
+        shape = (above - below) / np.maximum(above - below, 1e-300)[:, -1:]
+        bound = np.zeros((todo.size, joined.size))
+        for v in inside:
+            part = joint[np.searchsorted(at, v)] - below
+            whole = part[:, -1:] * shape
+            worst[todo] = np.maximum(worst[todo], np.max(np.abs(part - whole), axis=1))
+            bound = np.maximum(bound, np.maximum(part[:, 1:] - whole[:, :-1], whole[:, 1:] - part[:, :-1]))
+        doubt = (bound > limit) & joined & (worst[todo] <= limit)[:, None]
+        todo, cut = todo[doubt.any(axis=1)], np.flatnonzero(doubt.any(axis=0))
+        ends = np.column_stack([cosines[cut], (cosines[cut] + cosines[cut + 1]) / 2.0, cosines[cut + 1]])
+        # the last cosine is always 1: the cumulative there is all that is below the energy
+        cosines = np.unique(np.append(ends, 1.0))
+        joined = np.isin(cosines[:-1], ends[:, :2])
     return worst
 
 
