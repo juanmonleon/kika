@@ -256,10 +256,10 @@ def _isotropicTable(t) -> bool:
 
 
 def _equiprobableTable(t) -> bool:
-    """32 (or N) equiprobable bins: a histogram with CDF k/N and P = 1/(N·width)."""
+    """The format's 32 equiprobable bins: a histogram with CDF k/32 and P = 1/(32·width)."""
     m = _m()
     n = len(t.xs) - 1
-    if n < 2 or t.interpolation != m.Interpolation.flat:
+    if n != EQUIPROBABLE_BINS or t.interpolation != m.Interpolation.flat:
         return False
     if not np.allclose(t.cdf, np.linspace(0.0, 1.0, n + 1), rtol=0.0, atol=1e-12):
         return False

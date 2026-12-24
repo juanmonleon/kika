@@ -143,6 +143,19 @@ def test_a_photon_cosine_table_is_cut_into_32_equiprobable_bins(interpolation):
     np.testing.assert_allclose(np.diff([cdf(x) for x in edges]), 1.0 / 32, rtol=0, atol=1e-12)
 
 
+@pytest.mark.parametrize("bins, form", [(32, "equiprobable"), (16, "tabulated")])
+def test_only_32_bins_of_equal_probability_are_written_as_equiprobable(bins, form):
+    """The record has room for 33 cosines and no count."""
+    from kika.ace.model_adapter.encode import _angularRecord
+    from kika.nuclear_data import model as m
+
+    mu = np.cos(np.linspace(np.pi, 0.0, bins + 1))
+    pdf = np.append(1.0 / (bins * np.diff(mu)), 0.0)
+    tables = [m.Xs_pdf_cdf1d(xs=mu, pdf=pdf, cdf=np.linspace(0.0, 1.0, bins + 1), interpolation=m.Interpolation.flat,
+                             outerDomainValue=E) for E in (1.0e6, 2.0e7)]
+    assert _angularRecord(m.XYs2d(function1ds=tables), 2).energy_forms == [form, form]
+
+
 def test_an_isomer_takes_lanls_zaid():
     """Am-242m1: LISO 1 → 95642 (A + 300 + 100 m), as MCNP and OpenMC read it."""
     from kika.hdf5.processing import metastableIndex
