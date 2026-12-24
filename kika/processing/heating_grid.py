@@ -9,6 +9,8 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 
+from kika.algebra import LINLIN, evaluate
+
 from . import heating
 from .heating import FISSION_MTS, HeatingResult, _elasticCutoff, _recoilThreshold, _yieldNodes, displacementEnergy
 
@@ -46,8 +48,8 @@ def heatingOnGrid(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: i
     anchors = _anchors(grid, sigma, options.get("evaluation"))
 
     def compute(points):
-        parts.append(heating.heatingOf(suite, points, {mt: np.interp(points, grid, v) for mt, v in sigma.items()},
-                                       awr=awr, Z=Z, kept=kept, **options))
+        at = {mt: evaluate(grid, v, LINLIN, points, outside="hold") for mt, v in sigma.items()}
+        parts.append(heating.heatingOf(suite, points, at, awr=awr, Z=Z, kept=kept, **options))
 
     compute(np.union1d(grid, anchors))
     given = _givenEnergies(suite, options.get("evaluation"))
@@ -95,7 +97,8 @@ def heatingOnGrid(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: i
     final = np.unique(np.concatenate(nodes))
     if len(final) == len(grid) and not moved:
         return grid, sigma, result, steps
-    return final, {mt: np.interp(final, grid, v) for mt, v in sigma.items()}, _joined(parts, final, moved), steps
+    read = {mt: evaluate(grid, v, LINLIN, final, outside="hold") for mt, v in sigma.items()}
+    return final, read, _joined(parts, final, moved), steps
 
 
 def _faces(low, high, end):
@@ -137,7 +140,7 @@ def _givenEnergies(*suites) -> np.ndarray:
 
 
 def _read(energy, grid, values):
-    return np.insert(values, np.searchsorted(grid, energy), np.interp(energy, grid, values))
+    return np.insert(values, np.searchsorted(grid, energy), evaluate(grid, values, LINLIN, energy, outside="hold"))
 
 
 def _promised(result) -> np.ndarray:
