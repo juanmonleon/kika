@@ -325,7 +325,7 @@ class _Builder:
         return sorted(chosen, key=lambda r: int(r.ENDF_MT))
 
     def crossSections(self, reactions):
-        from kika.algebra.grid import union
+        """``{MT: (energies, cross section)}``, lin-lin."""
         from kika.hdf5.processing import _evaluated
 
         tables = {}
@@ -334,12 +334,7 @@ class _Builder:
             if form is None:
                 raise ValueError(f"MT{r.ENDF_MT} has no cross section")
             tables[int(r.ENDF_MT)] = _linlin(form)
-        grid = union([x for x, _ in tables.values()])
-        values = {}
-        for mt, (x, y) in tables.items():
-            start = int(np.searchsorted(grid, x[0], side="left"))
-            values[mt] = (start, _onGrid(x, y, grid, start))
-        return grid, tables, values
+        return tables
 
     # --- products ----------------------------------------------------------
 
@@ -410,13 +405,69 @@ class _Builder:
                 break
         return dict(targetMass=M_A, emittedMass=m_b, Q=M_A - m_b - nuclearRestEnergy(residual) - level)
 
+    def products(self, r, entries):
+        """Add the light products of a reaction to *entries*; the form and masses of a two-body one, or ``None``."""
+        m = self.m
+        from kika.hdf5.processing import _cascadePhotons
+        from kika.nuclear_data.model.endf_conversion import reactionQI
+
+        mt = int(r.ENDF_MT)
+        Q = float(reactionQI(r, self.suite) or 0.0)
+        lo, hi = self.ranges[mt]
+        explicitPhoton, twoBody = False, None
+        for product in r.outputChannel.products:
+            if product.pid not in entries:
+                continue
+            made = self.tabulated(product, r, mt, Q)
+            if made is None:
+                continue
+            form, mftype, evaluated = made
+            if isinstance(evaluated, tuple):
+                twoBody = evaluated
+            mult = _multiplicity(product, mt, lo, hi, self.report)
+            if mult is None:
+                continue
+            entries[product.pid].append(dict(mt=mt, form=form, mftype=mftype, yields=mult, Q=Q, reaction=r))
+            explicitPhoton |= product.pid == "photon"
+        if explicitPhoton:
+            return twoBody
+        # every line of the level's cascade in one entry: the yield is their sum,
+        # the energy law a table of discrete lines with probabilities y_i / sum y
+        lines = [(float(p.distribution["MonteCarlo"].energy.energy), float(p.multiplicity.form.ys[0]))
+                 for p in _cascadePhotons(self.suite.PoPs, _NoLightResiduals(r), self.awr)]
+        if lines:
+            form = m.Uncorrelated(angular=_isotropicLab(lo, hi), energy=_lineTable(lines, lo, hi),
+                                  label="MonteCarlo", productFrame=m.Frame.lab)
+            count = sum(y for _, y in lines)
+            entries["photon"].append(dict(mt=mt, form=form, mftype=12, Q=Q, reaction=r,
+                                          yields=(np.array([lo, hi]), np.array([count, count]))))
+        return twoBody
+
+    def grid(self, tables, entries):
+        from kika.algebra.grid import union
+
+        return union([x for x, _ in tables.values()])
+
     def build(self) -> PhotonuclearAce:
         m, report = self.m, self.report
         from kika.nuclear_data.model.endf_conversion import reactionQI
 
         reactions = self.reactions()
-        grid, tables, values = self.crossSections(reactions)
+        tables = self.crossSections(reactions)
         self.ranges = {mt: (x[0], x[-1]) for mt, (x, _) in tables.items()}
+        entries: Dict[str, list] = {pid: [] for pid, _ in PARTICLES}
+        twoBody = {int(r.ENDF_MT): self.products(r, entries) for r in reactions}
+        entries["n"] = self.withDelayed(entries["n"])
+        entries = {pid: self.merged(pid, found) for pid, found in entries.items()}
+
+        grid = self.grid(tables, entries)
+        values = {}
+        for mt, (x, y) in tables.items():
+            start = int(np.searchsorted(grid, x[0], side="left"))
+            values[mt] = (start, _onGrid(x, y, grid, start))
+        for found in entries.values():
+            for e in found:
+                e["sigma"] = values[e["mt"]][1]
         total = np.sum([v for _, v in values.values()], axis=0)
         table = PhotonuclearAce(za=self.za, isomeric_state=int(getattr(self.suite.PoPs[self.suite.target],
                                                                        "index", 0) or 0))
@@ -427,7 +478,6 @@ class _Builder:
             table.reactions.append(PhotonuclearReaction(mt=mt, q_value=float(reactionQI(r, self.suite) or 0.0),
                                                         first_index=start + 1, cross_section=v[start:]))
 
-        entries: Dict[str, list] = {pid: [] for pid, _ in PARTICLES}
         local = np.zeros(grid.size)
         lost_residuals, estimated, silent = [], [], {}
         photonless, unstatedEnergy = [], np.zeros(grid.size)
@@ -435,50 +485,17 @@ class _Builder:
             mt = int(r.ENDF_MT)
             Q = float(reactionQI(r, self.suite) or 0.0)
             sigma = values[mt][1]
-            lo, hi = self.ranges[mt]
-            explicitPhoton = False
-            twoBody = None
-            before = {pid: len(v) for pid, v in entries.items()}
-            for product in r.outputChannel.products:
-                if product.pid in entries:
-                    made = self.tabulated(product, r, mt, Q)
-                    if made is None:
-                        continue
-                    form, mftype, evaluated = made
-                    if isinstance(evaluated, tuple):
-                        twoBody = evaluated
-                    mult = _multiplicity(product, mt, lo, hi, report)
-                    if mult is None:
-                        continue
-                    entries[product.pid].append(dict(mt=mt, form=form, mftype=mftype, yields=mult,
-                                                     sigma=sigma, Q=Q, reaction=r))
-                    explicitPhoton |= product.pid == "photon"
-            # residuals: their energy stays local
+            emitted = [(pid, e) for pid, found in entries.items() for e in found if e["mt"] == mt]
             unstated, stated = [], np.zeros(grid.size)
             for product in r.outputChannel.products:
                 if product.pid in entries:
                     continue
-                heat = self.residualHeating(product, r, mt, Q, grid, twoBody, lost_residuals)
+                heat = self.residualHeating(product, r, mt, Q, grid, twoBody[mt], lost_residuals)
                 if heat is None:
                     unstated.append(product)
                 else:
                     local += sigma * heat
                     stated += heat
-            if not explicitPhoton:
-                from kika.hdf5.processing import _cascadePhotons
-
-                # every line of the level's cascade in one entry: the yield is their sum,
-                # the energy law a table of discrete lines with probabilities y_i / sum y
-                lines = [(float(p.distribution["MonteCarlo"].energy.energy), float(p.multiplicity.form.ys[0]))
-                         for p in _cascadePhotons(self.suite.PoPs, _NoLightResiduals(r), self.awr)]
-                if lines:
-                    form = m.Uncorrelated(angular=_isotropicLab(lo, hi), energy=_lineTable(lines, lo, hi),
-                                          label="MonteCarlo", productFrame=m.Frame.lab)
-                    count = sum(y for _, y in lines)
-                    entries["photon"].append(dict(mt=mt, form=form, mftype=12,
-                                                  yields=(np.array([lo, hi]), np.array([count, count])),
-                                                  sigma=sigma, Q=Q, reaction=r))
-            emitted = [(pid, e) for pid, v in entries.items() for e in v[before[pid]:]]
             missing, residual = self.missing(r, {pid for pid, _ in emitted})
             nuclei = self.nuclei(unstated, mt, grid)
             if residual:
@@ -698,10 +715,7 @@ class _Builder:
                                                    _frameOf, CORRELATED_LAWS)
         from kika.processing.heating import _Kinematics, _meanEnergyOf
 
-        if pid == "n":
-            entries = self.withDelayed(entries)
-        entries = self.merged(pid, entries)
-        entries.sort(key=lambda e: (e["mftype"] != 12 or pid != "n", e["mt"]))
+        entries = sorted(entries, key=lambda e: (e["mftype"] != 12 or pid != "n", e["mt"]))
         awp = LIGHT_PARTICLE_AWP.get(pid, 1.0 if pid == "n" else 0.0)
         production, heat = np.zeros(grid.size), np.zeros(grid.size)
         thresholds = []
