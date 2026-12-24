@@ -80,6 +80,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from kika.algebra.evaluate import evaluate
+from kika.algebra.integrate import integral
 from kika.algebra.laws import HISTOGRAM, LINLIN
 
 from .heating_capture import MovingRecoil, PhotonSpectrum, cascadeDamage
@@ -269,8 +270,7 @@ def dpa(table, flux, edges=None, *, weight: Optional[str] = None):
         *edges*, given without them, or not one of the two above; or if a
         panel or group wholly outside the table's energy range carries flux.
     """
-    from kika.algebra import LINLIN, group_averages, sample_on_union, union
-    from kika.algebra.arithmetic import domain_steps
+    from kika.algebra import LINLIN, group_averages, product_group_integrals
 
     x, s = _dpaTable(table, "table")
     lo, hi = float(x[0]), float(x[-1])
@@ -281,14 +281,8 @@ def dpa(table, flux, edges=None, *, weight: Optional[str] = None):
         carried = (f[:-1] != 0) | (f[1:] != 0)
         if np.any(((xf[1:] <= lo) | (xf[:-1] >= hi)) & carried):
             raise ValueError(f"the flux has panels wholly outside the table's range [{lo:g}, {hi:g}] eV")
-        span = (min(lo, float(xf[0])), max(hi, float(xf[-1])))
-        u = union([x, xf], steps=domain_steps(x, s, *span) + domain_steps(xf, f, *span))
-        a = sample_on_union(x, s, LINLIN, u)
-        b = sample_on_union(xf, f, LINLIN, u)
-        # Both factors are straight on every panel of the union: Simpson's rule is exact.
-        h = np.diff(u)
-        total = np.sum(h * (2 * a[:-1] * b[:-1] + a[:-1] * b[1:] + a[1:] * b[:-1] + 2 * a[1:] * b[1:])) / 6.0
-        return float(total * 1e-24)
+        total = product_group_integrals((x, s, LINLIN), (xf, f, LINLIN), [min(lo, float(xf[0])), max(hi, float(xf[-1]))])
+        return float(total[0] * 1e-24)
     if weight not in _DPA_GROUP_WEIGHTS:
         raise ValueError(f"a group flux needs weight in {tuple(_DPA_GROUP_WEIGHTS)}, got {weight!r}")
     edges = np.asarray(edges, dtype=float)
@@ -1073,11 +1067,10 @@ def _unitBaseCMMean(form, grid, k):
             frac=(width*r*r-x[:-1,None])/np.maximum(np.diff(x)[:,None],1e-300)
             if _isFlat(table):
                 density=p[:-1,None];angle=mu[:-1,None]
-                norm=float(np.sum(np.diff(x)*p[:-1]))
             else:
                 density=p[:-1,None]+np.diff(p)[:,None]*frac
                 angle=mu[:-1,None]+np.diff(mu)[:,None]*frac
-                norm=float(np.sum(np.diff(x)*(p[:-1]+p[1:])/2))
+            norm=integral(x,p,HISTOGRAM if _isFlat(table) else LINLIN)
             unitCross.append(float(np.sum((right-left)/2*weights*2*r*r*width*density*angle))/norm)
         query=np.asarray(grid,dtype=float);widths=np.array([w for a,w in ranges]);unitMean=np.asarray(means)/widths;unitCross=np.asarray(unitCross)
         j=np.clip(np.searchsorted(energies,query,side="right")-1,0,len(energies)-1);upper=np.minimum(j+1,len(energies)-1)
@@ -1632,8 +1625,7 @@ def _twoBodyChunk(cuts,u,w,x,p,offset,slope,partition,ed,hist):
 def _twoBodyChunkNumpy(cuts,u,w,x,p,offset,slope,partition,ed,hist):
     half=np.diff(cuts)/2;mid=(cuts[:-1]+cuts[1:])/2
     mu=mid[:,None]+half[:,None]*u
-    if hist:density=p[np.clip(np.searchsorted(x,mu,side='right')-1,0,len(p)-1)]
-    else:density=evaluate(x, p, LINLIN, mu, outside="hold")
+    density=evaluate(x, p, HISTOGRAM if hist else LINLIN, mu, outside="hold")
     return float(np.sum(half[:,None]*w*density*lindhard(np.maximum(offset-slope*mu,0.),*partition,ed)))
 
 
@@ -1649,8 +1641,7 @@ def _twoBodyChunkJoint(cuts,u,w,x,p,offset,slope,partition,ed,hist,models):
 def _twoBodyChunkJointNumpy(cuts,u,w,x,p,offset,slope,partition,ed,hist,models):
     half=np.diff(cuts)/2;mid=(cuts[:-1]+cuts[1:])/2
     mu=mid[:,None]+half[:,None]*u
-    if hist:density=p[np.clip(np.searchsorted(x,mu,side='right')-1,0,len(p)-1)]
-    else:density=evaluate(x, p, LINLIN, mu, outside="hold")
+    density=evaluate(x, p, HISTOGRAM if hist else LINLIN, mu, outside="hold")
     values=_jointValues(np.maximum(offset-slope*mu,0.),partition,ed,models)
     factor=half[:,None]*w*density
     return np.array([float(np.sum(factor*values[c])) for c in range(3)])
@@ -1718,9 +1709,7 @@ def _emissionChunkJointNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,law,threshold
     aa=np.sqrt(cuts[:-1]);bb=np.sqrt(cuts[1:]);half=(bb-aa)/2
     v=(aa[:,None]+bb[:,None])/2+half[:,None]*g;ep=v*v
     source=x[0]+(ep-low)*oldwidth/width
-    if hist:
-        pos=np.clip(np.searchsorted(x,source,side='right')-1,0,len(x)-2);density=p[pos]
-    else:density=evaluate(x, p, LINLIN, source, outside="hold")
+    density=evaluate(x, p, HISTOGRAM if hist else LINLIN, source, outside="hold")
     if partition[0]==0:
         angular=np.zeros((3,)+ep.shape)
     elif lab:
@@ -1917,7 +1906,7 @@ def _twoBodyDamage(form,grid,A,Q,Z,ed,elastic):
  data=[]
  for t in tables or []:
   x=np.asarray(t.xs);p=np.asarray(t.pdf if hasattr(t,'pdf') else t.ys);hist=_isFlat(t)
-  norm=float(np.sum(np.diff(x)*(p[:-1] if hist else (p[:-1]+p[1:])/2)))
+  norm=integral(x,p,HISTOGRAM if hist else LINLIN)
   if not norm>0:raise ValueError('angular damage requires a positive density mass')
   data.append((x,p,hist,norm))
  cutoff=_elasticCutoff(edge,A) if elastic else 0.
@@ -1995,7 +1984,7 @@ def _twoBodyDamageJoint(form,grid,A,Q,Z,ed,elastic,models):
  data=[]
  for t in tables or []:
   x=np.asarray(t.xs);p=np.asarray(t.pdf if hasattr(t,'pdf') else t.ys);hist=_isFlat(t)
-  norm=float(np.sum(np.diff(x)*(p[:-1] if hist else (p[:-1]+p[1:])/2)))
+  norm=integral(x,p,HISTOGRAM if hist else LINLIN)
   if not norm>0:raise ValueError('angular damage requires a positive density mass')
   data.append((x,p,hist,norm))
  cutoff=_elasticCutoff(edLow,A) if elastic else 0.
@@ -2105,9 +2094,7 @@ def _emissionChunkNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,law,edge,ed,partit
     aa=np.sqrt(cuts[:-1]);bb=np.sqrt(cuts[1:]);half=(bb-aa)/2
     v=(aa[:,None]+bb[:,None])/2+half[:,None]*g;ep=v*v
     source=x[0]+(ep-low)*oldwidth/width
-    if hist:
-        pos=np.clip(np.searchsorted(x,source,side='right')-1,0,len(x)-2);density=p[pos]
-    else:density=evaluate(x, p, LINLIN, source, outside="hold")
+    density=evaluate(x, p, HISTOGRAM if hist else LINLIN, source, outside="hold")
     if lab:
         # In the laboratory frame the particle energy is angle independent.
         angular=lindhard(ep,*partition,ed)
@@ -2154,7 +2141,7 @@ def _tabulatedEmissionDamage(spectrum,grid,A,Z,ed,*,particle=None):
     for t in tables:
         x=np.asarray(t.xs,dtype=float);p=np.asarray(t.pdf if hasattr(t,'pdf') else t.ys,dtype=float)
         hist=_isFlat(t);width=x[-1]-x[0]
-        norm=float(np.sum(np.diff(x)*(p[:-1] if hist else (p[:-1]+p[1:])/2)))
+        norm=integral(x,p,HISTOGRAM if hist else LINLIN)
         if not width>0 or not norm>0:raise ValueError('tabulated recoil spectrum requires positive width and mass')
         prepared.append((x,p/norm,hist,width))
     gauss={n:_gaussRule(n) for n in (8,16,32,64,128)}
@@ -2229,7 +2216,7 @@ def _tabulatedEmissionDamageJoint(spectrum,grid,A,Z,ed,particle,models):
     for t in tables:
         x=np.asarray(t.xs,dtype=float);p=np.asarray(t.pdf if hasattr(t,'pdf') else t.ys,dtype=float)
         hist=_isFlat(t);width=x[-1]-x[0]
-        norm=float(np.sum(np.diff(x)*(p[:-1] if hist else (p[:-1]+p[1:])/2)))
+        norm=integral(x,p,HISTOGRAM if hist else LINLIN)
         if not width>0 or not norm>0:raise ValueError('tabulated recoil spectrum requires positive width and mass')
         prepared.append((x,p/norm,hist,width))
     gauss={n:_gaussRule(n) for n in (8,16,32,64,128)}
