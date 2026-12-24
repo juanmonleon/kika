@@ -79,7 +79,9 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
    productions need. Between two energies where every $y_{r,k}$ and $\sigma_r$ is linear, the
    production $\sum_r y_{r,k}\sigma_r$ is a parabola, and its distance to its chord is known
    exactly. The intervals are halved until the chord is within
-   $10^{-3}\,(P + 10^{-9} \max P)$ of the production $P$ of every particle.
+   $10^{-3}\,(P + 10^{-9} \max P)$ of the production $P$ of every particle. They are halved again until
+   the heat of every particle, and what stays at the collision, are read within the same bound at a quarter, half
+   and three quarters of each. Intervals of $10^{-9}$ of the energy or less are not halved.
 2. **Two-body kinematics.** For a particle $b$ of a two-body reaction (MF 6 LAW 2), and
    for a light recoil that comes with it (LAW 4), the centre-of-mass energy is exact and
    relativistic. With $s = M_A^2 + 2EM_A$, $M_B = M_A - m_b - Q$:
@@ -198,6 +200,13 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   evaluations of ENDF/B-VIII.1, since a yield that starts at zero multiplies a cross section
   that does too. The added energies bring the tables from 35-1308 energies to 35-1324, with a
   median of 578, and the largest error to $10^{-3}$.
+- **And the heat of each particle on its own.** A code multiplies a heating number by the total, both read
+  lin-lin, after taking from THN the numbers of the particles it follows. An error that is small in the sum
+  is not small in what is left. So the energies also keep, to $10^{-3}$ and $10^{-9}$ of its largest value, the heat
+  of every particle and what stays when all are followed. As all are positive, any choice of particles is
+  then within the same bound. Of 13 evaluations (measured 2026-12-24) the grids grow by 15 to 1097 energies,
+  and the largest error between them is $1.2\times10^{-3}$, where before it was over $0.4$ of what was left in
+  N-14 and O-16 and more than the heat itself in Be-9.
 - **Kalbach-Mann is the photon's.** ENDF-6 defines Eq. {eq}`eq-photonuclear-tables-kalbach`
   for an incident photon, and FUDGE implements it. ACER computes a neutron's slope and
   writes law 44, a neutron's shape, which cannot hold the photon's.
@@ -336,8 +345,12 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   photon within $10^{-3}$.
 - Content, on ENDF/B-VIII.1 where it is on disk (`test_photonuclear_tables.py`):
   - H-2's heating is $E + Q$, the energy its photodisintegration gives the two particles, to
-    $10^{-3}$
-    (`::test_deuteron_photodisintegration_heats_by_the_exact_balance`);
+    $10^{-6}$ (`::test_deuteron_photodisintegration_heats_by_the_exact_balance`);
+  - the heating numbers of O-16 times its total, read between the energies of the table, are the heat of each
+    particle and what stays when all are followed, to $1.3\times10^{-3}$
+    (`::test_the_heat_read_lin_lin_is_the_one_of_the_evaluation`);
+  - Fe-56, whose nuclei of MT 5 have no distribution, heats by its particles alone, and the report says what is
+    missing (`::test_the_nuclei_of_mt_5_without_energy_do_not_heat_and_are_reported`);
   - He-3's productions, read between the energies of the table, are the yields times the cross
     section of the evaluation to $10^{-3}$
     (`::test_productions_read_lin_lin_are_yield_times_cross_section`);
@@ -389,7 +402,7 @@ says:
 - for each product taken to the laboratory, the incident energies added, and between how many pairs of
   them the reading is off by more than its tolerance because the channel has just opened, with the largest
   error and its energy;
-- how many energies the productions added to the grid;
+- how many energies the productions added to the grid, and how many the heating;
 - the reactions whose evaluation states no photons and whose particles leave part of $E + Q$, with
   the largest energy per collision that the heating lacks;
 - which delayed families have no spectrum, and the share of the fission neutrons they are;

@@ -7,7 +7,8 @@ computed from the model; nothing is an option.
 :data:`~kika.algebra.refine.LINEARIZATION_TOLERANCE` (only a law other than
 lin-lin adds points). The grid is the union of the reactions' grids and of the
 energies that keep the production of every particle, a sum of yields times cross
-sections, lin-lin to :data:`PRODUCTION_TOLERANCE`. Each
+sections, lin-lin to :data:`PRODUCTION_TOLERANCE`, and of those that keep the heat of each
+particle, and of what stays, to :data:`HEATING_TOLERANCE`. Each
 reaction is stated from its first MF3 energy (IE), as ACER states it. The
 particle-production sums MT 201-207 are not reactions and stay out of MTR and of
 the total, which is the sum of the reactions written: ACER adds them in, and
@@ -53,7 +54,8 @@ photon as projectile:
 :math:`\sum_r \sigma_r h_r / \sigma_t`, with :math:`h_r` the sum over every
 particle the reaction emits, neutrons and photons included, and the residual
 nuclei of :math:`y \langle E'_{lab}\rangle`: a code subtracts the PHN of the
-particles it transports. The energies are
+particles it transports. Where :math:`\sigma_t` is zero the number is that of the next
+energy, from which a reader interpolates. The energies are
 the centre-of-mass ones taken to the laboratory with the photon's own
 kinematics (:class:`kika.processing.heating._Kinematics`). A residual whose
 evaluation gives no distribution recoils against what was emitted, by the rule of a
@@ -95,6 +97,11 @@ SUMS_OF = {1: None, 3: None, 4: range(50, 92), 103: range(600, 650), 104: range(
 LUMPED_MT = 5
 #: Relative error of a production read lin-lin, and the part of its maximum below which it is not kept.
 PRODUCTION_TOLERANCE, PRODUCTION_FLOOR = 1.0e-3, 1.0e-9
+#: The same of the heat of each particle, and of what stays at the collision.
+HEATING_TOLERANCE, HEATING_FLOOR = 1.0e-3, 1.0e-9
+#: An interval this narrow, over its energy, is not halved: it is a step, or nearer than the digits of a table.
+NARROWEST = 1.0e-9
+_PROBES = np.array([0.25, 0.5, 0.75])
 #: A stated Q this far (eV) from the mass difference is reported where the heating rests on it.
 Q_DISAGREEMENT = 1.0e5
 #: Electron mass (u) and the energy of 1 u (eV), CODATA 2018.
@@ -184,6 +191,16 @@ def _linlin(form) -> Tuple[np.ndarray, np.ndarray]:
     x, y, pairs = whole.toEndfRegions()
     return to_linlin(np.asarray(x, dtype=float), np.asarray(y, dtype=float), interval_laws(len(x), pairs),
                      tol=LINEARIZATION_TOLERANCE)
+
+
+def _perCollision(heat, total):
+    """``heat`` over ``total``. Where the total is zero, the number of the next energy: the reader interpolates from it."""
+    given = np.flatnonzero(total > 0)
+    if not given.size:
+        return np.zeros(total.size)
+    numbers = np.divide(heat, total, out=np.zeros(total.size), where=total > 0)
+    after = given[np.minimum(np.searchsorted(given, np.arange(total.size)), given.size - 1)]
+    return numbers[after]
 
 
 def _onGrid(x, y, grid, start):
@@ -424,7 +441,7 @@ class _Builder:
         entries = {pid: self.merged(pid, found) for pid, found in entries.items()}
 
         sources = [self.source(r, entries, twoBody[int(r.ENDF_MT)]) for r in reactions]
-        grid = self.grid(tables, entries)
+        grid = self.heatedGrid(sources, entries, self.grid(tables, entries))
         heat = self.heat(sources, entries, grid)
         total = heat["total"]
         table = PhotonuclearAce(za=self.za, isomeric_state=int(getattr(self.suite.PoPs[self.suite.target],
@@ -472,7 +489,7 @@ class _Builder:
         for pid, ipt in PARTICLES:
             if entries[pid]:
                 table.particles.append(self.particle(pid, ipt, entries[pid], total, *heat["particles"][pid]))
-        table.heating = np.divide(heat["all"], total, out=np.zeros(grid.size), where=total > 0)
+        table.heating = _perCollision(heat["all"], total)
         return table
 
     # --- heating pieces ----------------------------------------------------
@@ -503,6 +520,44 @@ class _Builder:
         fission = self.fission(reaction, entries["n"], Q) if mt == 18 else None
         return dict(mt=mt, Q=Q, emitted=emitted, stated=stated, lost=lost, nuclei=nuclei, missing=missing, fission=fission)
 
+    def heatedGrid(self, sources, entries, grid):
+        """``grid`` with the energies that the heat needs to be read right in between.
+
+        A code reads the heating number and the total lin-lin and multiplies them, after taking away the numbers
+        of the particles it follows. So each particle and what stays at the collision must hold on its own.
+        """
+        from kika.ace.model_adapter.encode import _writable
+        from kika.algebra import union
+
+        def curves(energies):
+            found = self.heat(sources, entries, energies)
+            return found["total"], np.array([found["local"]] + [h for _, h in found["particles"].values()])
+
+        peak = np.max(curves(grid)[1], axis=1, keepdims=True)
+        low, high, added, steps = grid[:-1], grid[1:], [], []
+        while low.size:
+            points = low + (high - low) * _PROBES[:, None]
+            energies = np.unique(np.concatenate([low, high, points.ravel()]))
+            total, heats = curves(energies)
+            i, j, k = (np.searchsorted(energies, e) for e in (low, high, points))
+            a, b = (np.divide(heats[:, n], total[n], out=np.zeros((len(heats), n.size)), where=total[n] > 0) for n in (i, j))
+            a = np.where(total[i] > 0, a, b)
+            read = (a[:, None] + (b - a)[:, None] * _PROBES[:, None]) * total[k]
+            wrong = np.any(np.abs(read - heats[:, k]) > HEATING_TOLERANCE * (heats[:, k] + HEATING_FLOOR * peak[:, None]), axis=(0, 1))
+            narrow = high - low <= NARROWEST * high
+            steps.extend(high[wrong & narrow])
+            low, middle, high = (e[wrong & ~narrow] for e in (low, points[1], high))
+            added.append(middle)
+            low, high = np.concatenate([low, middle]), np.concatenate([middle, high])
+        more = _writable(np.unique(np.concatenate(added + [np.zeros(0)])), grid)
+        if more.size:
+            self.report.warn(f"{more.size} energies added to {grid.size}, so that the heating numbers times the total give "
+                             f"the heat of each particle and the rest to {HEATING_TOLERANCE:g}")
+        if steps:
+            self.report.warn(f"{len(steps)} intervals no wider than {NARROWEST:g} of their energy, the first at {min(steps) / 1e6:.6g} MeV, are not "
+                             f"halved: between their ends the heat is off by more than {HEATING_TOLERANCE:g}")
+        return union([grid, more])
+
     def heat(self, sources, entries, grid):
         """The cross sections, the productions and the energies left at the collision, times the cross section, on ``grid``."""
         sigma, short, local = {}, {}, np.zeros(grid.size)
@@ -526,7 +581,7 @@ class _Builder:
                 local += on * s["fission"](grid)
             elif mt != LUMPED_MT and not s["missing"] and all(pid != "photon" for pid, _ in s["emitted"]):
                 short[mt] = on * np.clip(grid + Q - stated - self.carried(s["emitted"], grid), 0.0, None)
-        particles, whole = {}, np.array(local)
+        particles, whole = {}, local
         for pid, found in entries.items():
             production, heat = np.zeros(grid.size), np.zeros(grid.size)
             for e in sorted(found, key=lambda e: (e["mftype"] != 12 or pid != "n", e["mt"])):
@@ -536,7 +591,7 @@ class _Builder:
             particles[pid] = production, heat
             whole = whole + heat
         return dict(sigma=sigma, short=short, total=np.sum([v for _, v in sigma.values()], axis=0),
-                    particles=particles, all=whole)
+                    local=local, particles=particles, all=whole)
 
     def residual(self, product, reaction, mt, Q, twoBody):
         """``(yields, mean energy on a grid)`` of a product that is not a light particle: ``None`` without a distribution,
@@ -743,7 +798,7 @@ class _Builder:
             reactions.append(ProductReaction(mt=mt, frame=frame, yield_=yields, angular_locator=kind,
                                              angular=angular, laws=laws))
         start = max(int(np.argmax(production > 0)) - 1, 0)
-        heating = np.divide(heat, total, out=np.zeros(total.size), where=total > 0)
+        heating = _perCollision(heat, total)
         return ParticleProduction(ipt=ipt, production_first_index=start + 1, production=production[start:],
                                   heating_first_index=start + 1, heating=heating[start:],
                                   reactions=reactions)

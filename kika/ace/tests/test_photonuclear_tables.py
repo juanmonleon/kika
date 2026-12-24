@@ -63,74 +63,6 @@ def test_photon_boost_is_the_centre_of_mass_velocity():
 
 # --- ENDF/B-VIII.1 ----------------------------------------------------------
 
-def test_deuteron_photodisintegration_heats_by_the_exact_balance():
-    """H-2 (gamma, n) p: the energies of the two particles, the whole heating, are E + Q to 1e-3."""
-    import kika
-    from kika.ace.processing.photonuclear import photonuclearTable
-
-    t = photonuclearTable(kika.read(str(_tape("g-001_H_002.endf"))))
-    assert t.mt_numbers == [50] and [p.particle for p in t.particles] == ["n", "H1"]
-    sigma = t.reaction(50).on_grid(t.energies.size)
-    use = sigma > 1e-3 * sigma.max()
-    assert np.allclose(t.heating[use], t.energies[use] + t.reaction(50).q_value, rtol=1e-3)
-
-
-def test_lumped_two_body_takes_the_channel_q():
-    """He-3 MT 5 states Q = 0; its deuteron (p + d channel) gets what -5.49 MeV leaves.
-
-    In the laboratory <E_d> = T*_d + E_c + 2 sqrt(E_c T*_d) <mu_cm>, so it lies within
-    2 sqrt(E_c T*_d) of T*_d + E_c, T*_d the exact centre-of-mass energy at Q(p + d).
-    """
-    import kika
-    from kika.ace.processing.photonuclear import photonuclearTable
-
-    t = photonuclearTable(kika.read(str(_tape("g-002_He_003.endf"))))
-    d = t.particle("H2")
-    E = t.energies
-    i = int(np.searchsorted(E, 6e6))
-    sigma = t.reaction(5).on_grid(E.size)
-    heat = d.heating[i - d.heating_first_index + 1] * t.total[i]
-    mean = heat / sigma[i]                                      # y_d = 1 at 6 MeV
-    M, mp, md = nuclearRestEnergy(2003), nuclearRestEnergy(1001), nuclearRestEnergy(1002)
-    cm = photonTwoBodyEnergy(E[i:i + 1], targetMass=M, emittedMass=md, Q=M - mp - md)[0]
-    ec = _Kinematics(A=M / NEUTRON_REST_ENERGY, Q=0.0, awp=md / NEUTRON_REST_ENERGY, photon=True).boost(E[i])
-    assert abs(mean - (cm + ec)) <= 2.0 * np.sqrt(ec * cm) * (1.0 + 1e-6)
-    assert mean < E[i] + (M - mp - md)
-
-
-def test_productions_read_lin_lin_are_yield_times_cross_section():
-    """He-3 MT 5: between two energies of the table each production is y sigma of the tape to 1e-3."""
-    import kika
-    from kika.ace.processing.photonuclear import photonuclearTable
-
-    suite = kika.read(str(_tape("g-002_He_003.endf")))
-    t = photonuclearTable(suite)
-    reaction = suite.findReactionByENDF_MT(5)
-    sigma = reaction.crossSection[list(reaction.crossSection)[0]]
-    q = 0.5 * (t.energies[1:] + t.energies[:-1])
-    tape = np.array([float(sigma.evaluate(e)) for e in q])
-    assert t.energies.size > 100
-    for particle in t.particles:
-        y = particle.reactions[0].yield_
-        expected = np.interp(q, y.energies, y.values) * tape
-        read = np.interp(q, t.energies[particle.production_first_index - 1:], particle.production, left=0.0)
-        assert np.allclose(read, expected, rtol=1.0e-3, atol=1.0e-12 * expected.max())
-
-
-def test_a_particle_nothing_distributes_leaves_its_energy_at_the_collision():
-    """W-180 states no photon for its capture, the only reaction at 5 MeV, no alpha for MT 22 and 107, and no
-    residual for MT 16: the first two heat by E + Q less the neutrons, the last by its recoil."""
-    import kika
-    from kika.ace.processing.photonuclear import photonuclearTable
-
-    t = photonuclearTable(kika.read(str(_tape("g-074_W_180.endf"))))
-    assert t.heating[0] == pytest.approx(t.energies[0], rel=1e-12)
-    lost = " ".join(t.report.losses)
-    assert "MT[102]: the evaluation gives no distribution for photon" in lost
-    assert "MT[22, 107]: the evaluation gives no distribution for He4" in lost
-    assert "MT[16, 17, 50" in " ".join(t.report.approximations)
-
-
 @pytest.fixture
 def heated(monkeypatch):
     """A table with its numbers and no distributions, which take most of the time."""
@@ -153,6 +85,84 @@ def _numbers(table):
     for p in table.particles:
         out[p.particle][p.heating_first_index - 1:] = p.heating
     return out
+
+
+def test_deuteron_photodisintegration_heats_by_the_exact_balance(heated):
+    """H-2 (gamma, n) p: the energies of the two particles, the whole heating, are E + Q to 1e-3."""
+    t = heated("g-001_H_002.endf")
+    assert t.mt_numbers == [50] and [p.particle for p in t.particles] == ["n", "H1"]
+    Q = t.reaction(50).q_value
+    # the tape opens the reaction at -Q, 1.3 keV below the energy that also moves the centre of mass
+    use = t.energies > -Q * (1.0 - Q / (2.0 * nuclearRestEnergy(1002))) * (1.0 + 1.0e-6)
+    assert np.sum(~use) < 10 and np.allclose(t.heating[use], t.energies[use] + Q, rtol=1e-6)
+
+
+def test_lumped_two_body_takes_the_channel_q(heated):
+    """He-3 MT 5 states Q = 0; its deuteron (p + d channel) gets what -5.49 MeV leaves.
+
+    In the laboratory <E_d> = T*_d + E_c + 2 sqrt(E_c T*_d) <mu_cm>, so it lies within
+    2 sqrt(E_c T*_d) of T*_d + E_c, T*_d the exact centre-of-mass energy at Q(p + d).
+    """
+    t = heated("g-002_He_003.endf")
+    d = t.particle("H2")
+    E = t.energies
+    i = int(np.searchsorted(E, 6e6))
+    sigma = t.reaction(5).on_grid(E.size)
+    heat = d.heating[i - d.heating_first_index + 1] * t.total[i]
+    mean = heat / sigma[i]                                      # y_d = 1 at 6 MeV
+    M, mp, md = nuclearRestEnergy(2003), nuclearRestEnergy(1001), nuclearRestEnergy(1002)
+    cm = photonTwoBodyEnergy(E[i:i + 1], targetMass=M, emittedMass=md, Q=M - mp - md)[0]
+    ec = _Kinematics(A=M / NEUTRON_REST_ENERGY, Q=0.0, awp=md / NEUTRON_REST_ENERGY, photon=True).boost(E[i])
+    assert abs(mean - (cm + ec)) <= 2.0 * np.sqrt(ec * cm) * (1.0 + 1e-6)
+    assert mean < E[i] + (M - mp - md)
+
+
+def test_productions_read_lin_lin_are_yield_times_cross_section(heated):
+    """He-3 MT 5: between two energies of the table each production is y sigma of the tape to 1e-3."""
+    import kika
+
+    suite = kika.read(str(_tape("g-002_He_003.endf")))
+    t = heated("g-002_He_003.endf")
+    reaction = suite.findReactionByENDF_MT(5)
+    sigma = reaction.crossSection[list(reaction.crossSection)[0]]
+    q = 0.5 * (t.energies[1:] + t.energies[:-1])
+    tape = np.array([float(sigma.evaluate(e)) for e in q])
+    assert t.energies.size > 100
+    for particle in t.particles:
+        y = particle.reactions[0].yield_
+        expected = np.interp(q, y.energies, y.values) * tape
+        read = np.interp(q, t.energies[particle.production_first_index - 1:], particle.production, left=0.0)
+        assert np.allclose(read, expected, rtol=1.0e-3, atol=1.0e-12 * expected.max())
+
+
+def test_a_particle_nothing_distributes_leaves_its_energy_at_the_collision(heated):
+    """W-180 states no photon for its capture, the only reaction at 5 MeV, no alpha for MT 22 and 107, and no
+    residual for MT 16: the first two heat by E + Q less the neutrons, the last by its recoil."""
+    t = heated("g-074_W_180.endf")
+    assert t.heating[0] == pytest.approx(t.energies[0], rel=1e-12)
+    lost = " ".join(t.report.losses)
+    assert "MT[102]: the evaluation gives no distribution for photon" in lost
+    assert "MT[22, 107]: the evaluation gives no distribution for He4" in lost
+    assert "MT[16, 17, 50" in " ".join(t.report.approximations)
+
+
+def test_the_heat_read_lin_lin_is_the_one_of_the_evaluation(heated, monkeypatch):
+    """O-16: number times total, between the energies, for each particle and for what is left when all are followed."""
+    from kika.ace.processing.photonuclear.tables import _Builder
+
+    kept, heatedGrid = {}, _Builder.heatedGrid
+    monkeypatch.setattr(_Builder, "heatedGrid", lambda self, sources, entries, grid: kept.update(
+        at=lambda energies: self.heat(sources, entries, energies)) or heatedGrid(self, sources, entries, grid))
+    t = heated("g-008_O_016.endf")
+    numbers, E = _numbers(t), t.energies
+    q = np.unique(E[:-1] + np.diff(E) * np.array([[0.11], [0.37], [0.62], [0.9]]))
+    there = kept["at"](q)
+    wanted = {pid: heat for pid, (_, heat) in there["particles"].items() if pid in numbers}
+    numbers["rest"], wanted["rest"] = t.heating - sum(numbers.values()), there["local"]
+    assert len(wanted) > 4
+    for name, heat in wanted.items():
+        read = np.interp(q, E, numbers[name]) * np.interp(q, E, t.total)
+        assert np.all(np.abs(read - heat) <= 1.3e-3 * heat + 1.0e-9 * t.heating.max() * t.total.max()), name
 
 
 def test_the_nuclei_of_mt_5_without_energy_do_not_heat_and_are_reported(heated):
