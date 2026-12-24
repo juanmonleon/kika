@@ -1,7 +1,8 @@
 r"""The model of a photonuclear evaluation → the contents of a ``.u`` ACE table.
 
-What NJOY2016's ACER (``acephn``) does, with the choices below. Every number is
-computed from the model; nothing is an option.
+The contents and the order of the blocks are those NJOY2016's ACER writes (``acephn``,
+``phnout``), the only specification of the class; how each number is computed is below, and
+nothing is an option.
 
 **Cross sections.** Each reaction's MF3 is made lin-lin to
 :data:`~kika.algebra.refine.LINEARIZATION_TOLERANCE` (only a law other than
@@ -201,6 +202,12 @@ def _perCollision(heat, total):
     numbers = np.divide(heat, total, out=np.zeros(total.size), where=total > 0)
     after = given[np.minimum(np.searchsorted(given, np.arange(total.size)), given.size - 1)]
     return numbers[after]
+
+
+def _at(grid, x, y, outside="zero") -> np.ndarray:
+    from kika.algebra import LINLIN, evaluate
+
+    return evaluate(x, y, LINLIN, grid, outside)
 
 
 def _onGrid(x, y, grid, start):
@@ -568,7 +575,7 @@ class _Builder:
             mt, Q, on = s["mt"], s["Q"], sigma[s["mt"]][1]
             stated = np.zeros(grid.size)
             for yields, mean in s["stated"]:
-                heat = mean(grid) if yields is None else np.interp(grid, *yields, left=0.0, right=0.0) * mean(grid)
+                heat = mean(grid) if yields is None else _at(grid, *yields) * mean(grid)
                 local += on * heat
                 stated += heat
             if s["missing"] and mt != 18:
@@ -585,7 +592,7 @@ class _Builder:
         for pid, found in entries.items():
             production, heat = np.zeros(grid.size), np.zeros(grid.size)
             for e in sorted(found, key=lambda e: (e["mftype"] != 12 or pid != "n", e["mt"])):
-                on = np.interp(grid, *e["yields"], left=0.0, right=0.0)
+                on = _at(grid, *e["yields"])
                 production += on * sigma[e["mt"]][1]
                 heat += on * sigma[e["mt"]][1] * self.meanOf(pid, e, grid)
             particles[pid] = production, heat
@@ -630,7 +637,7 @@ class _Builder:
         """A product entry's ⟨E'_lab⟩ on ``grid`` (eV): of the evaluation where it is stated in the
         centre of mass, of its tables otherwise."""
         if "parts" in e:
-            each = [np.interp(grid, *part["yields"], left=0.0, right=0.0) for part in e["parts"]]
+            each = [_at(grid, *part["yields"]) for part in e["parts"]]
             carried = sum(y * self.meanOf(pid, part, grid) for y, part in zip(each, e["parts"]))
             made = np.sum(each, axis=0)
             return np.divide(carried, made, out=np.zeros(grid.size), where=made > 0)
@@ -698,7 +705,7 @@ class _Builder:
 
     def carried(self, emitted, grid):
         """The mean laboratory energy (eV per reaction) of the entries of one reaction."""
-        return sum((np.interp(grid, *e["yields"], left=0.0, right=0.0) * self.meanOf(pid, e, grid)
+        return sum((_at(grid, *e["yields"]) * self.meanOf(pid, e, grid)
                     for pid, e in emitted), np.zeros(grid.size))
 
     def nuclei(self, residuals, mt):
@@ -734,10 +741,10 @@ class _Builder:
                 moments = Moments(*law.moments(grid), True)
             else:
                 moments = momentsOf(e["form"], boost, mass, Q)
-            found.append((np.interp(grid, *e["yields"], left=0.0, right=0.0), mass, moments))
+            found.append((_at(grid, *e["yields"]), mass, moments))
         if source["mt"] != LUMPED_MT:
             return momentumRecoil(found, boost, Q)
-        nuclei = [(np.interp(grid, *y, left=0.0, right=0.0), M) for y, M in source["nuclei"]]
+        nuclei = [(_at(grid, *y), M) for y, M in source["nuclei"]]
         listed = np.sum([y for y, _ in nuclei], axis=0)
         left = np.clip(boost.masses - sum(y * mass for y, mass, _ in found), 0.0, None)
         mass = np.divide(np.sum([y * M for y, M in nuclei], axis=0), listed, out=left.copy(), where=listed > 0)
@@ -820,7 +827,7 @@ class _Builder:
             if len(frames) > 1:
                 raise NotImplementedError(f"MT{mt} {pid}: products in both frames cannot share one entry")
             xs = np.unique(np.concatenate([e["yields"][0] for e in group]))
-            each = [np.interp(xs, *e["yields"], left=0.0, right=0.0) for e in group]
+            each = [_at(xs, *e["yields"]) for e in group]
             total = np.sum(each, axis=0)
             if any(isinstance(e["form"], m.DistributionMixture) for e in group):
                 raise NotImplementedError(f"MT{mt} {pid}: a law chain inside a joined entry")
@@ -861,8 +868,8 @@ class _Builder:
                 out.append(e)
                 continue
             xs = np.unique(np.concatenate([e["yields"][0]] + [f[1][0] for f in families]))
-            prompt = np.interp(xs, *e["yields"])
-            each = [np.interp(xs, *f[1]) for f in families]
+            prompt = _at(xs, *e["yields"], outside="hold")
+            each = [_at(xs, *f[1], outside="hold") for f in families]
             totalNu = prompt + np.sum(each, axis=0)
             forms = _alike([e["form"]] + [f[0] for f in families])
             terms = []
@@ -893,8 +900,8 @@ class _Builder:
             return e
         delayed = _linlin(form)
         xs = np.unique(np.concatenate([e["yields"][0], delayed[0]] + [y[0] for _, y in families]))
-        prompt = np.interp(xs, *e["yields"])
-        rest = np.interp(xs, *delayed) - np.sum([np.interp(xs, *y) for _, y in families], axis=0)
+        prompt = _at(xs, *e["yields"], outside="hold")
+        rest = _at(xs, *delayed, outside="hold") - np.sum([_at(xs, *y, outside="hold") for _, y in families], axis=0)
         rest = np.clip(rest, 0.0, None)
         share = np.divide(rest, prompt + rest, out=np.zeros(xs.size), where=prompt + rest > 0)
         self.report.approximated(f"MT18: delayed families {', '.join(labels)} have no spectrum; their neutrons, up to "

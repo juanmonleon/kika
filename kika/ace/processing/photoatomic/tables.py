@@ -374,7 +374,7 @@ def _incoherentMean(energies: np.ndarray, sx: np.ndarray, sy: np.ndarray, chunk:
             ep = 1.0 / inv
             kp = ep / mc2
             mu = 1.0 + 1.0 / k[:, None] - 1.0 / kp
-            s = np.interp(np.minimum(x, xmax_tab), sx, sy)
+            s = evaluate(sx, sy, LINLIN, np.minimum(x, xmax_tab), "hold")
             f = s * (1.0 + mu * mu + k[:, None] * kp * (1.0 - mu) ** 2)
             jac = ep * ep * 4.0 * x / (ce * ce * mc2)          # |dE'/dx|
             w = (h[:, None] * _GL_W[None, :]) * jac * live[:, None]
@@ -513,7 +513,7 @@ def _incoherentDeposit(lowest, highest, sx, sy, compton, xray, notes: Photoatomi
         return np.linspace(lo, hi, int(np.ceil((hi - lo) / np.log(10.0) * perDecade)) + 1)
 
     u = ladder(_PER_DECADE)
-    scattering = lambda e, turn: np.interp(_X_PER_EV * e * np.sqrt(0.5 * turn), sx, sy)  # noqa: E731
+    scattering = lambda e, turn: evaluate(sx, sy, LINLIN, _X_PER_EV * e * np.sqrt(0.5 * turn), "hold")  # noqa: E731
     shift = bindingShift(np.exp(u), ELECTRON_REST_ENERGY, scattering, compton, xray)
     struck = np.isfinite(shift)
     if not struck.all():
@@ -523,10 +523,10 @@ def _incoherentDeposit(lowest, highest, sx, sy, compton, xray, notes: Photoatomi
     free = 1.0 - _incoherentMean(np.exp(v), sx, sy) / np.exp(v)
 
     def deposit(e):
-        return e * (1.0 + np.interp(np.log(e), u, shift)) - _incoherentMean(e, sx, sy)
+        return e * (1.0 + evaluate(u, shift, LINLIN, np.log(e), "hold")) - _incoherentMean(e, sx, sy)
 
     def near(e):
-        return e * (np.interp(np.log(e), v, free) + np.interp(np.log(e), u, shift))
+        return e * (evaluate(v, free, LINLIN, np.log(e), "hold") + evaluate(u, shift, LINLIN, np.log(e), "hold"))
 
     return deposit, near
 

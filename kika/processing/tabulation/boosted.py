@@ -185,7 +185,9 @@ class TwoBodyLaw:
         self.cosines, self.table, self._cumulative = cosines, density / whole[-1], whole / whole[-1]
 
     def density(self, mu):
-        return np.interp(mu, self.cosines, self.table)
+        from kika.algebra import LINLIN, evaluate
+
+        return evaluate(self.cosines, self.table, LINLIN, mu, "hold")
 
     @cached_property
     def meanCosine(self):
@@ -735,6 +737,8 @@ def boostedProduct(form, *, A: float, mass: float, zaEmitted: int, zaTarget: int
     NotImplementedError
         For another form or interpolation.
     """
+    from kika.algebra import LINLIN, evaluate
+
     from .correlated import _flat, _linlinXY
     from .incident import checkedLaws
 
@@ -753,7 +757,7 @@ def boostedProduct(form, *, A: float, mass: float, zaEmitted: int, zaTarget: int
                 kept = (photonSlopeParameters(E, zaEmitted, zaTarget), np.zeros(0))
             else:
                 xa, ya, _ = _linlinXY(slopes[k])
-                slope = lambda e, xa=xa, ya=ya: np.interp(e, xa, ya)  # noqa: E731
+                slope = lambda e, xa=xa, ya=ya: evaluate(xa, ya, LINLIN, e, "hold")  # noqa: E731
                 kept = (np.array(xa, dtype=float), np.array(ya, dtype=float))
             laws.append(KalbachLaw(x, y, yr, histogram, slope, kept))
         energies = [float(f.outerDomainValue) for f in _flat(form.f)]
@@ -1002,7 +1006,7 @@ def _lineTables(emission, options):
 
     The energy fixes the cosine, so what a zone loses is a quarter of its probability, whatever its width.
     """
-    from kika.algebra import cumulative_integral
+    from kika.algebra import cumulative_integral, evaluate
     from kika.algebra.laws import LINLIN
 
     kinks = emission.kinks()
@@ -1011,12 +1015,12 @@ def _lineTables(emission, options):
     count = int(np.ceil(1.0 / (4.0 * LINE_SHARE * options.rtol)))
     # the energy is linear in the cosine of the centre of mass
     place = lambda c: emission.low + (emission.high - emission.low) * (1.0 + c) / 2.0  # noqa: E731
-    x = np.unique(place(np.interp(np.linspace(0.0, below[-1], count + 1), below, c)))
+    x = np.unique(place(evaluate(below, c, LINLIN, np.linspace(0.0, below[-1], count + 1), "hold")))
     x[[0, -1]] = emission.low, emission.high
     exact = emission.spectrum(kinks)
     while True:
         p = emission.spectrum(x)
-        off = np.abs(np.interp(kinks, x, p) - exact) > 0.5 * (options.rtol * exact + options.atol * p.max())
+        off = np.abs(evaluate(x, p, LINLIN, kinks, "hold") - exact) > 0.5 * (options.rtol * exact + options.atol * p.max())
         c = cumulative_integral(x, p, LINLIN)
         marginal = np.max(np.abs(c / c[-1] - emission.joint(x, np.ones(1))[:, 0]))
         ends, mass = _served(x, p)

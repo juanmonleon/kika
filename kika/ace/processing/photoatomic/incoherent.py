@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from kika.algebra import LINLIN, evaluate
+
 __all__ = ["bindingShift"]
 
 #: The momentum of an electron, in units of m_e c, per atomic unit of momentum (CODATA 2022).
@@ -54,7 +56,7 @@ def _shift(energy, restEnergy, scattering, shells, xray, momenta, density):
         open_ = np.clip(last - left[part], 0.0, None) * (whole < width.size)
         at = left[part][:, None] + open_[:, None] * _PAIR
         r = _energyRatio(k, turn[:, None], at)
-        q = 0.25 * shell.electrons * open_[:, None] * np.interp(np.abs(at), shell.pz, shell.pdf) * r
+        q = 0.25 * shell.electrons * open_[:, None] * evaluate(shell.pz, shell.pdf, LINLIN, np.abs(at), "hold") * r
         each, twice = each + q.sum(axis=1), twice + (q * r).sum(axis=1)
         norm += each
         kept += twice
@@ -93,5 +95,6 @@ def bindingShift(energies, restEnergy, scattering, shells, xray) -> np.ndarray:
     momenta = np.concatenate((-half[:0:-1], half))
     at = momenta[:-1, None] + np.diff(momenta)[:, None] * _PAIR
     # A profile is normalised on p_z ≥ 0 (a half) and each point has half the panel (a half).
-    density = [0.25 * s.electrons * np.diff(momenta)[:, None] * np.interp(np.abs(at), s.pz, s.pdf) for s in shells]
+    density = [0.25 * s.electrons * np.diff(momenta)[:, None] * evaluate(s.pz, s.pdf, LINLIN, np.abs(at), "hold")
+               for s in shells]
     return np.array([_shift(e, restEnergy, scattering, shells, xray, momenta, density) for e in energies])
