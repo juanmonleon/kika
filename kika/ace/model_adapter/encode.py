@@ -622,12 +622,11 @@ class _Encoder:
         if grid is None:
             return form
         x = np.asarray(form.xs, dtype=float)
-        start = int(np.searchsorted(grid, x[0], side="left"))
-        if np.array_equal(grid[start:start + len(x)], x):
+        if _position(grid, x) is not None:
             return form
         from kika.algebra.evaluate import sample_on_union
 
-        on = grid[start:int(np.searchsorted(grid, x[-1], side="right"))]
+        on = grid[int(np.searchsorted(grid, x[0])):int(np.searchsorted(grid, x[-1], side="right"))]
         return self.m.XYs1d(xs=on, ys=sample_on_union(x, form.ys, LINLIN, on), axes=form.axes)
 
     def grid(self, nodes) -> np.ndarray:

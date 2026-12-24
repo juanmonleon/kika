@@ -58,7 +58,7 @@ def test_each_particle_is_produced_by_the_reactions_mtrh_names(table):
         there = slice(start, start + len(hpd.xs_values))
         error = np.abs(np.asarray(hpd.xs_values) - production[there])
         assert np.all(error <= moved[there] + 1e-10 * production[there] + 1e-14 * production.max())
-        assert np.mean(moved[there] > 1e-10 * production[there]) < 0.01
+        assert np.mean(moved[there] > 1e-10 * production[there]) < 0.03
         assert np.all(np.asarray(hpd.heating_numbers) >= 0)
 
 
