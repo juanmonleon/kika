@@ -390,6 +390,18 @@ def _conversion(pops, reaction, source) -> float:
                      for pid in levels if pid in pops for line in m.cascadeLines(pops, pid)))
 
 
+def statedProducts(reaction, source) -> list:
+    """The products ``source`` states; where it lists them twice, the list that the tables carry."""
+    from kika.hdf5.restated import LISTED_TWICE
+
+    written = [] if reaction.outputChannel is None else list(reaction.outputChannel.products)
+    for product in written:
+        chosen = (getattr(getattr(product, "provenance", None), "attributes", None) or {}).get(LISTED_TWICE)
+        if chosen:
+            return chosen
+    return [] if source is None else list(source.outputChannel.products)
+
+
 def ledgerOf(reaction, evaluation, boost: Boost, *, A: float, zaTarget: int, Q: float,
              Qbal, neutrons: Sequence[tuple], photons: Sequence[tuple], lr: int = 0) -> ReactionLedger:
     """The ledger of one reaction of a processed suite (not MT5, capture or fission).
@@ -434,7 +446,7 @@ def ledgerOf(reaction, evaluation, boost: Boost, *, A: float, zaTarget: int, Q: 
     heavy, residual, found, silent = [], None, {1: 0.0}, False
     for y, _, _ in neutrons:
         found[1] = found[1] + float(np.max(y))
-    for product in (source.outputChannel.products if source is not None else ()):
+    for product in statedProducts(reaction, source):
         if product.pid in ("n", "photon"):
             continue
         forms = product.distribution.forms if product.distribution is not None else {}

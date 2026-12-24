@@ -137,6 +137,7 @@
 - Neutrons that an evaluation gives in several parts for one reaction are now one product in the ACE and
   HDF5 tables. The second neutron of F-19(n,2n) in ENDF/B-VIII.1 and JEFF-4.0, and of one Be-9 reaction in
   JEFF-4.0, was never emitted.
+- A heating or damage that is not a finite number is refused, naming the reactions, and never written.
 - H-2 of JENDL-5 can be written as an ACE or HDF5 table. Its (n,2n) products are listed twice above 20 MeV, and the
   list that conserves energy is written, with a line in the report.
 - The neutrons that (n,p) and (n,alpha) levels emit (Ne-20, C-14 and four more nuclides of JENDL-5) now reach

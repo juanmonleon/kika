@@ -14,7 +14,7 @@ AWR, Q, LOW, STEP, TOP = 1.9968, -2.2247e6, 3.4e6, 2e7, 2e8
 
 
 def product(pid, label, form, xs, ys):
-    out = m.Product(pid=pid, label=label)
+    out = m.Product(pid=pid, label=label, provenance=m.Hdf5Provenance(attributes={}))
     out.distribution = m.Distribution()
     out.distribution["MonteCarlo"] = form
     out.multiplicity = m.Multiplicity(form=m.XYs1d(xs=np.array(xs), ys=np.array(ys)))
@@ -58,6 +58,27 @@ def test_the_list_whose_energies_add_up_is_written_at_each_energy():
     assert [c.outerDomainValue for c in form.energyAngular.function2ds] == incident
     assert 3 * np.trapezoid(spectra[-1].xs * spectra[-1].pdf, spectra[-1].xs) == pytest.approx(TOP + Q, rel=1e-3)
     assert "lists the products 2 times" in report.approximations[0] and report.tableChecks["joint"][0] > 2
+
+
+def test_the_heating_counts_the_list_that_is_written():
+    from types import SimpleNamespace as NS
+
+    from kika.processing.heating import NEUTRON_REST_ENERGY, Boost
+    from kika.processing.heating_ledger import ledgerOf, momentsOf
+
+    evaluated = deuteron()
+    stated = NS(outputChannel=NS(products=evaluated))
+    channel = m.OutputChannel()
+    channel.products.products.append(evaluated[0])
+    oneList(evaluated, channel, 16, AWR, 2, Q, TabulationOptions(), ConversionReport(), lambda p: p)
+    boost = Boost(np.array([5e6, 1e8]), AWR)
+    neutron = channel.products.products[0]
+    neutrons = [(np.full(2, 2.0), NEUTRON_REST_ENERGY, momentsOf(neutron.distribution["MonteCarlo"], boost, NEUTRON_REST_ENERGY, Q))]
+    evaluation = NS(findReactionByENDF_MT=lambda mt: stated, PoPs={})
+    ledger = ledgerOf(NS(ENDF_MT=16, outputChannel=NS(products=[neutron])), evaluation, boost, A=AWR, zaTarget=1002, Q=Q, Qbal=Q,
+                      neutrons=neutrons, photons=[])
+    assert ledger.way == "stated"
+    np.testing.assert_allclose(ledger.deposit, (boost.E + Q) / 3, rtol=2e-3)
 
 
 def test_a_reaction_with_one_whole_list_is_left_alone():

@@ -2585,6 +2585,8 @@ def _tabulateHeavy(form, context):
     """
     from kika.processing.tabulation import tabulateDistribution
 
+    if getattr(form, "label", None) == MONTE_CARLO:
+        return form
     key = (context.awr, context.zaTarget, context.mt, context.Q, context.pid, context.zaEmitted,
            context.options)
     entry = _HEAVY_TABULATIONS.get(id(form))
@@ -2629,6 +2631,7 @@ def _heavyJobs(suite, evaluation, mts, A, zaTarget):
     from kika.nuclear_data.model import Isotropic2d, zaFromPid
     from kika.nuclear_data.model.endf_conversion import reactionQI
     from kika.processing.tabulation import TabulationContext
+    from .heating_ledger import statedProducts
 
     jobs = []
     for reaction in suite.reactions:
@@ -2641,10 +2644,10 @@ def _heavyJobs(suite, evaluation, mts, A, zaTarget):
         Q = float(reactionQI(source, evaluation) or 0.0)
         level = _levelParticle(mt)
         charged, neutrons = [], []
-        for product in source.outputChannel.products:
+        for product in statedProducts(reaction, source):
             forms = product.distribution.forms if product.distribution is not None else {}
             form = forms.get("eval") or (next(iter(forms.values())) if forms else None)
-            if form is None or isinstance(form, Isotropic2d) or product.multiplicity is None:
+            if form is None or isinstance(form, Isotropic2d) or product.multiplicity is None or MONTE_CARLO in forms:
                 continue
             if product.pid == "n":
                 neutrons.append((form, TabulationContext(awr=A, zaTarget=zaTarget, mt=mt, Q=Q, pid="n",
@@ -2705,7 +2708,7 @@ def _heavyProducts(reaction, evaluation, grid, A, Z, zaTarget, ed, notes, damage
     if source is None:
         return None
     from kika.nuclear_data.model.endf_conversion import reactionQI
-    from .heating_ledger import labEnergy, momentsOf
+    from .heating_ledger import labEnergy, momentsOf, statedProducts
     Q = float(reactionQI(source, evaluation) or 0.0)
     boost = Boost(grid, A)
     deposit = np.zeros(len(grid))
@@ -2713,7 +2716,7 @@ def _heavyProducts(reaction, evaluation, grid, A, Z, zaTarget, ed, notes, damage
     found = False
     light, residual, twoBody, neutrons = [], False, False, []
     level = _levelParticle(reaction.ENDF_MT)
-    for product in source.outputChannel.products:
+    for product in statedProducts(reaction, source):
         if product.pid == "n" and product.distribution is not None and product.multiplicity is not None:
             neutrons.append(product)
         ownLevel = level is not None and product.pid == level
@@ -3905,6 +3908,8 @@ def heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, workers: Optional[in
         reaction, or a scalar ``qa`` is not finite.
     TypeError
         If a ``qbar`` is not a model ``Function1d``.
+    ArithmeticError
+        If the heating or the damage of a reaction is not a finite number.
     NotImplementedError
         If an auxiliary fission Q is given and the suite has no fission-release
         data.
@@ -3913,10 +3918,25 @@ def heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, workers: Optional[in
     count = resolve(workers, pool_default())
     token, keeping = _energyThreads.set(count), _KEPT.set(kept)
     try:
-        return _heatingOf(suite, grid, sigma, **options)
+        result = _heatingOf(suite, grid, sigma, **options)
+        _requireFinite(result, sigma)
+        return result
     finally:
         _energyThreads.reset(token)
         _KEPT.reset(keeping)
+
+
+def _requireFinite(result, sigma):
+    """Raise if a total is not finite, naming the reactions whose share of it is not."""
+    grid = result.grid
+    bad = ~(np.isfinite(result.kerma) & np.isfinite(result.kermaLocal) & np.isfinite(result.damage))
+    if not np.any(bad):
+        return
+    guilty = sorted(mt for mt, parts in result.perReaction.items()
+                    if mt in sigma and any(p is not None and not np.all(np.isfinite(np.where(np.asarray(sigma[mt]) > 0.0, p, 0.0)))
+                                           for p in parts))
+    raise ArithmeticError(f"the heating or the damage is not a finite number between {grid[bad][0]:.6g} and "
+                          f"{grid[bad][-1]:.6g} eV" + (f" (MT{', MT'.join(map(str, guilty))})" if guilty else ""))
 
 
 def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,

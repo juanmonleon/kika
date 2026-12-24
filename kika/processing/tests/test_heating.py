@@ -245,6 +245,16 @@ def test_elastic_ignores_the_isomer_energy_stated_as_its_q(monkeypatch):
     np.testing.assert_array_equal(stated.damage, zero.damage)
 
 
+def test_a_heating_that_is_not_a_number_is_refused_naming_its_reaction():
+    from types import SimpleNamespace as NS
+
+    one, bad = np.ones(3), np.array([1.0, np.nan, 1.0])
+    result = NS(grid=np.array([1.0, 2.0, 3.0]), kerma=bad, kermaLocal=one, damage=one,
+                perReaction={2: (one, one, one), 16: (bad, one, None), 17: (bad, one, one)})
+    with pytest.raises(ArithmeticError, match=r"between 2 and 2 eV \(MT16\)"):
+        H._requireFinite(result, {2: one, 16: one, 17: np.array([0.0, 0.0, 1.0])})
+
+
 def test_an_elastic_whose_neutron_could_not_be_tabulated_says_so():
     from types import SimpleNamespace as NS
     E = np.array([1e3, 2e6])

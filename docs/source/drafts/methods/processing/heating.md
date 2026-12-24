@@ -660,6 +660,8 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
   **`TypeError`**, and one that does not cover the energies of the heating a `ValueError`.
 - **A distribution that cannot be tabulated** rejects the heating stage with the category
   `heating-distribution`, and any other error with `heating-failed`. The earlier results are kept.
+- **A heating or a damage that is not a finite number** is never written: `heatingOf` raises an `ArithmeticError` that
+  names the reactions, and the stage is rejected with `heating-failed`.
 - **Without the evaluation** (`heatingOf` called without `evaluation`), charged particles and
   recoils have no source: the reactions that emit them close by balance, except the
   charged-particle levels, and their damage is that of a cross-section alone.

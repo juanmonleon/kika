@@ -13,7 +13,11 @@ from kika import algebra
 from .exceptions import HDF5FormatError
 from .names import MONTE_CARLO_LABEL
 
-__all__ = ["oneList"]
+__all__ = ["oneList", "LISTED_TWICE"]
+
+#: Provenance attribute, on the first product of a reaction that is listed twice: the whole list chosen, with
+#: the particles that are not written, for the heating.
+LISTED_TWICE = "listedTwice"
 
 _NUCLEONS = {"n": 1, "H1": 1, "H2": 2, "H3": 3, "He3": 3, "He4": 4}
 #: Where the energies of a list are added, in parts of an interval between two yields' energies.
@@ -132,11 +136,8 @@ def oneList(evaluated, channel, mt, awr, target, Q, options, report, tabulated) 
             chosen[-1] = (chosen[-1][0], high, best)
         else:
             chosen.append((low, high, best))
-    products = channel.products.products
+    products, whole = channel.products.products, []
     for slot, pid in enumerate(p.pid for p in lists[0]):
-        mine = [p for p in products if p.pid == pid]
-        if not mine:
-            continue
         what = f"MT{mt} {pid}"
         yields = {float(_yields(lists[k][slot], np.array([(low + high) / 2]))[0]) for low, high, k in chosen}
         if len(yields) != 1:
@@ -151,13 +152,15 @@ def oneList(evaluated, channel, mt, awr, target, Q, options, report, tabulated) 
                 spectra[-1], angular[-1] = copy(spectra[-1]), copy(angular[-1])
                 spectra[-1].outerDomainValue = angular[-1].outerDomainValue = below
             spectra, angular = spectra + s, angular + a
-        kept = mine[0]
+        kept = next((p for p in products if p.pid == pid), None) or tabulated(lists[0][slot])
+        whole.append(kept)
         kept.distribution[MONTE_CARLO_LABEL] = m.EnergyAngularMC(
             energy=m.XYs2d(function1ds=spectra), energyAngular=m.XYs3d(function2ds=angular),
             label=MONTE_CARLO_LABEL, productFrame=m.Frame.lab)
         kept.multiplicity = m.Multiplicity(form=m.XYs1d(
             xs=np.array([chosen[0][0], chosen[-1][1]]), ys=np.full(2, yields.pop())))
         products[:] = [p for p in products if p.pid != pid or p is kept]
+    whole[0].provenance.attributes[LISTED_TWICE] = whole
     report.approximated(f"MT{mt}: the evaluation lists the products {len(lists)} times, with more nucleons than there are; "
                         f"one list is written at each energy, the one whose energies add up ("
                         + "; ".join(said) + ")")

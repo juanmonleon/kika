@@ -211,7 +211,7 @@ $r_\text{tol} = a_\text{tol} = 10^{-3}$.
   as LAW=7 tables, and gives them again above 20 MeV as a three-body phase space, LAW=6. Added up, as MF 6
   asks of its subsections, they are six nucleons, and three are there. Where each list has by itself every nucleon
   there is, kika writes one of them at each incident energy, the one whose mean laboratory energies
-  add up to $E + Q$, and the report says so. In that tape it is the LAW=7 list up to 20 MeV and the phase
+  add up to $E + Q$, and the report says so. The heating counts the same list. In that tape it is the LAW=7 list up to 20 MeV and the phase
   space above. The two laws are in different frames, and a reaction has one in a transport table, so
   the phase space becomes a joint table in the laboratory (ENDF-6 eq. 6.25):
 
