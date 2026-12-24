@@ -185,7 +185,8 @@ The encoder enforces, and refuses to break, what OpenMC's C++ assumes:
   The total then lacks their tail within some Doppler widths below that energy. A reaction that ends
   with a value before the evaluation does is zero above its end, and the report names it;
 - one neutron product per reaction, because the transport reads no other. ENDF-6 can give the neutrons of
-  a reaction in several MF 6 subsections (F-19(n,2n): one neutron each in two of them). They
+  a reaction in several MF 6 subsections (F-19(n,2n): one neutron each in two of them). When the subsections list
+  the same products twice (H-2 of JENDL-5), one list is written, as {doc}`../processing/tabulation` explains. Otherwise they
   become one product whose yield is $\sum_i y_i$ and whose distribution is the $i$-th with probability
   $y_i/\sum_j y_j$. The number of neutrons and their mean spectrum are the evaluation's. Each
   neutron is drawn on its own, so a collision can emit two from the same subsection, and the report

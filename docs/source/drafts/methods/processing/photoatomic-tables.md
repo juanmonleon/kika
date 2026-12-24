@@ -364,6 +364,9 @@ two agree.
 
 ## Limits and failure modes
 
+- An ACE table of kika converted with OpenMC's own Python keeps its 157 Compton momenta. In one problem with elements from another
+  library, OpenMC reads every profile on the momenta of the first element, with no message or stopping at a tail it
+  does not accept. The file kika writes for OpenMC does not have this problem.
 - {py:func}`~kika.endf.process_photoatomic` raises `ValueError`:
   - when an evaluation is missing;
   - when one is not the sublibrary it should be (photo-atomic NSUB 3, relaxation NSUB 6,
@@ -478,8 +481,8 @@ two agree.
   electrons tapes (100 each) are read into the model and written back byte for byte
   (`kika/endf/model_adapter/tests/test_photoatomic_model.py`,
   `test_electroatomic_model.py`).
-- **Cost.** The 100 elements take 780 s of processor time, 2 to 13 s each, electrons included
-  (measured 2026-12-23, on a loaded Core i9-11900K).
+- **Cost.** The 100 elements take 590 s of processor time, 1.6 to 8.9 s each, electrons included
+  (measured 2026-12-24, Core i9-11900K).
 
 ## Diagnostics
 

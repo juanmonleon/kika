@@ -32,6 +32,7 @@ import numpy as np
 from scipy.interpolate import PchipInterpolator
 from scipy.optimize import nnls
 
+from kika.algebra import LINLIN, cumulative_integral, evaluate
 from kika.processing.tabulation import TabulationOptions, normalisedTable
 
 __all__ = ["ComptonShell", "bmmProfiles", "comptonShells", "filledProfile", "linearProfile"]
@@ -150,14 +151,11 @@ def filledProfile(pz, J) -> Tuple[np.ndarray, np.ndarray]:
     return at, filled
 
 
-def _cumulative(y):
-    return np.concatenate(([0.0], np.cumsum(0.5 * np.diff(_FINE) * (y[1:] + y[:-1]))))
-
-
 @lru_cache(maxsize=4)
 def _tents(momenta):
     """The cumulatives of the linear tents on ``momenta``, a column each."""
-    return np.array([_cumulative(np.interp(_FINE, momenta, row)) for row in np.eye(len(momenta))]).T
+    return np.array([cumulative_integral(_FINE, evaluate(momenta, row, LINLIN, _FINE), LINLIN)
+                     for row in np.eye(len(momenta))]).T
 
 
 def linearProfile(pz, J) -> np.ndarray:
@@ -182,7 +180,7 @@ def linearProfile(pz, J) -> np.ndarray:
     steps = np.triu(np.ones((pz.size, pz.size)))
     least = 0.5 * np.maximum(np.append(J[:-1] - J[1:], J[-1]), 0.0)
     matrix = _tents(tuple(pz)) @ steps
-    wanted = _cumulative(_between(pz, J, _FINE)) - matrix @ least
+    wanted = cumulative_integral(_FINE, _between(pz, J, _FINE), LINLIN) - matrix @ least
     rows = np.vstack((matrix[::_EVERY], 1e3 * matrix[-1]))
     return steps @ (least + nnls(rows, np.append(wanted[::_EVERY], 1e3 * wanted[-1]))[0])
 

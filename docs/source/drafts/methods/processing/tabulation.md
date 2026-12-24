@@ -595,6 +595,11 @@ The other tables are the evaluation's own points and are not compared.
 - `ValueError` for a cosine in the centre of mass with an energy in the laboratory when the cosine
   is not isotropic or the energy law is a table. No evaluation of the three libraries has one. Also
   at an incident energy where such a law has no outgoing energy.
+- Products listed twice are written once only when each list has, at every energy, either all the nucleons or none, with
+  constant yields. Anything else is left as the evaluation gives it. `HDF5FormatError` when the lists
+  have different yields, or when one that is needed is neither a laboratory table with nodes at the energies where the
+  choice changes nor a phase space. The report says which list is written, and how far each is from $E + Q$.
+- `ValueError` for a phase space at an incident energy below its threshold.
 - `ValueError` for a law between incident energies with no tabulation: INT=4, 5, 13 to 15 and
   23 to 25, and INT=1 or 3 in a correlated distribution. No evaluation of ENDF/B-VIII.1,
   JEFF-4.0 or JENDL-5 has one. Also for a spectrum with lines and INT=3.

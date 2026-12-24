@@ -90,7 +90,7 @@
 - The coherent form factor of photo-atomic tables has a few more nodes (23 at most), so that the scattering
   angle a transport code draws from it is within 0.1 %.
 - The heating of an ACE table, which a transport code reads as the heating number times the total, is now within 0.1 %
-  between the energies of the grid too. It was up to 5 % off in Au-197, and the grids have up to 1 % more points.
+  between the energies of the grid too. It was up to 5 % off in Au-197, and the grids have up to 2 % more points.
 - The total photon production read between the energies of an ACE or HDF5 table is now within 0.1 %.
   The grids have a few more points, 13 in C-12 and 133 in Au-197.
 - A photon yield is now zero outside the energies where the evaluation gives it, and the report
