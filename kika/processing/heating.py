@@ -1161,7 +1161,7 @@ def _unitBaseCMMean(form, grid, k):
     output=np.empty(len(grid))
     for index,(nodes,values) in enumerate(meshes):
         mask=side==index
-        output[mask]=np.interp(np.asarray(grid)[mask],nodes,values)
+        output[mask]=evaluate(nodes, values, LINLIN, np.asarray(grid)[mask], outside="hold")
     below=grid<lo;above=grid>hi
     if np.any(below):output[below]=held(grid[below],True)
     if np.any(above):output[above]=held(grid[above],False)
@@ -1327,7 +1327,7 @@ def _meanEnergyOf(form, grid, k: _Kinematics, moment=1):
             mubar = np.array([_expect(u, lambda x: x) for u in mus.function1ds])
             nodes = np.asarray(t.xs, dtype=float)
             cross.append(_expect(t, lambda e, nodes=nodes, mubar=mubar:
-                                 np.sqrt(e) * np.interp(e, nodes, mubar)))
+                                 np.sqrt(e) * evaluate(nodes, mubar, LINLIN, e, outside="hold")))
         return _cmToLab(grid, mean, _onGrid(energies, cross, grid, flat), k)
     if isinstance(form, m.KalbachMann):
         if not cm or k.awp==0.:
@@ -1342,8 +1342,8 @@ def _meanEnergyOf(form, grid, k: _Kinematics, moment=1):
         cross = []
         for t, r, a in zip(tables, rs, As):
             def g(e, r=r, a=a):
-                rr = np.interp(e, r.xs, r.ys)
-                aa = np.interp(e, a.xs, a.ys)
+                rr = evaluate(r.xs, r.ys, LINLIN, e, outside="hold")
+                aa = evaluate(a.xs, a.ys, LINLIN, e, outside="hold")
                 safe = np.where(np.abs(aa) > 1e-6, aa, 1.0)
                 mu = np.where(np.abs(aa) > 1e-6, 1.0 / np.tanh(safe) - 1.0 / safe, aa / 3.0)
                 return np.sqrt(e) * rr * mu
@@ -1633,7 +1633,7 @@ def _twoBodyChunkNumpy(cuts,u,w,x,p,offset,slope,partition,ed,hist):
     half=np.diff(cuts)/2;mid=(cuts[:-1]+cuts[1:])/2
     mu=mid[:,None]+half[:,None]*u
     if hist:density=p[np.clip(np.searchsorted(x,mu,side='right')-1,0,len(p)-1)]
-    else:density=np.interp(mu,x,p)
+    else:density=evaluate(x, p, LINLIN, mu, outside="hold")
     return float(np.sum(half[:,None]*w*density*lindhard(np.maximum(offset-slope*mu,0.),*partition,ed)))
 
 
@@ -1650,7 +1650,7 @@ def _twoBodyChunkJointNumpy(cuts,u,w,x,p,offset,slope,partition,ed,hist,models):
     half=np.diff(cuts)/2;mid=(cuts[:-1]+cuts[1:])/2
     mu=mid[:,None]+half[:,None]*u
     if hist:density=p[np.clip(np.searchsorted(x,mu,side='right')-1,0,len(p)-1)]
-    else:density=np.interp(mu,x,p)
+    else:density=evaluate(x, p, LINLIN, mu, outside="hold")
     values=_jointValues(np.maximum(offset-slope*mu,0.),partition,ed,models)
     factor=half[:,None]*w*density
     return np.array([float(np.sum(factor*values[c])) for c in range(3)])
@@ -1720,7 +1720,7 @@ def _emissionChunkJointNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,law,threshold
     source=x[0]+(ep-low)*oldwidth/width
     if hist:
         pos=np.clip(np.searchsorted(x,source,side='right')-1,0,len(x)-2);density=p[pos]
-    else:density=np.interp(source,x,p)
+    else:density=evaluate(x, p, LINLIN, source, outside="hold")
     if partition[0]==0:
         angular=np.zeros((3,)+ep.shape)
     elif lab:
@@ -2107,7 +2107,7 @@ def _emissionChunkNumpy(cuts,g,w,mu,wm,x,p,low,width,oldwidth,law,edge,ed,partit
     source=x[0]+(ep-low)*oldwidth/width
     if hist:
         pos=np.clip(np.searchsorted(x,source,side='right')-1,0,len(x)-2);density=p[pos]
-    else:density=np.interp(source,x,p)
+    else:density=evaluate(x, p, LINLIN, source, outside="hold")
     if lab:
         # In the laboratory frame the particle energy is angle independent.
         angular=lindhard(ep,*partition,ed)
@@ -2357,7 +2357,7 @@ def _analyticEmissionDamage(spectrum, grid, A, Z, ed):
                 if abs(value - (va + (vb - va) * f)) > .05 * scale + rt5 * abs(value):
                     additions[E] = value
         if not additions:
-            output[active] = np.interp(validGrid, nodes, values)
+            output[active] = evaluate(nodes, values, LINLIN, validGrid, outside="hold")
             return output
         if len(nodes) + len(additions) > 20000:
             raise ValueError("analytic emission damage interpolation exceeds capacity")
@@ -2443,7 +2443,7 @@ def _analyticEmissionDamageJoint(spectrum, grid, A, Z, ed, models):
                     additions[E] = value
         if not additions:
             for c in range(3):
-                output[active, c] = np.interp(validGrid, nodes, values[:, c])
+                output[active, c] = evaluate(nodes, values[:, c], LINLIN, validGrid, outside="hold")
             return output
         if len(nodes) + len(additions) > 20000:
             raise ValueError("analytic emission damage interpolation exceeds capacity")
@@ -3134,8 +3134,8 @@ def _recoilDamageAt(form, grid, k, zr, ar, Z, A, ed, models=()):
         def valueAt(job):
             E, t, r, a = job
             e, w = _ruleOf(t, _RECOIL_SPLIT)
-            rr = np.interp(e, r.xs, r.ys)[:, None]
-            aa = np.interp(e, a.xs, a.ys)[:, None]
+            rr = evaluate(r.xs, r.ys, LINLIN, e, outside="hold")[:, None]
+            aa = evaluate(a.xs, a.ys, LINLIN, e, outside="hold")[:, None]
             safe = np.where(np.abs(aa) > 1e-6, aa, 1.0)
             norm = np.where(np.abs(aa) > 1e-6, safe / (2.0 * np.sinh(safe)), 0.5)
             p = norm * (np.cosh(aa * mu) + rr * np.sinh(aa * mu)) * wmu
@@ -3265,8 +3265,8 @@ def _emissionRule(form, i, E, cache=None):
         r, a = list(m.toEndfTab2(form.r)[0])[i], list(m.toEndfTab2(form.a)[0])[i]
         mu, wmu = _gaussRule(32)
         e, w = _ruleOf(tables[i], 2)
-        rr = np.interp(e, r.xs, r.ys)[:, None]
-        aa = np.interp(e, a.xs, a.ys)[:, None]
+        rr = evaluate(r.xs, r.ys, LINLIN, e, outside="hold")[:, None]
+        aa = evaluate(a.xs, a.ys, LINLIN, e, outside="hold")[:, None]
         safe = np.where(np.abs(aa) > 1e-6, aa, 1.0)
         norm = np.where(np.abs(aa) > 1e-6, safe / (2.0 * np.sinh(safe)), 0.5)
         p = norm * (np.cosh(aa * mu) + rr * np.sinh(aa * mu)) * wmu
@@ -3497,7 +3497,8 @@ def _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed, Q=0.0):
     nodes = np.unique(np.concatenate([_incidentNodes(form) for form, _, _ in particles] + [[lo, hi]]))
     nodes = nodes[(nodes >= lo) & (nodes <= hi)]
     # A yield read between the grid's points around a threshold is a fraction.
-    counts = tuple(tuple(int(round(np.interp(E, grid, y))) for _, _, y in particles) for E in nodes)
+    yields = [evaluate(grid, y, LINLIN, nodes, outside="hold") for _, _, y in particles]
+    counts = tuple(tuple(int(round(float(y))) for y in row) for row in zip(*yields))
     return _jointly(_independentRecoilAt, tuple(form for form, _, _ in particles), grid, tuple(awp for _, awp, _ in particles),
                     tuple(map(float, nodes)), counts, A, Z, zr, ar, ed, Q)
 
@@ -3753,7 +3754,7 @@ def _gasElasticHeatNumpy(grid, xs, sigma, factor, A, kT):
             nodes, weights = _gaussRule(order)
             half = 0.5 * step[use, None]
             x = start[use, None] + half * (1.0 + nodes)
-            s, f = (np.interp(x * x, xs * xs, v) for v in (sigma, factor))
+            s, f = (evaluate(xs * xs, v, LINLIN, x * x, outside="hold") for v in (sigma, factor))
             down, up = np.exp(-(x - y) ** 2), np.exp(-(x + y) ** 2)
             w = half * weights * x * x * s
             rate += float(np.sum(w * (down - up)))
@@ -3779,7 +3780,8 @@ def _elasticHeat(grid, rest, form, A, elastic, temperature, thnmax):
         # The mean cosine is linear between its own tables, which the cross section's points may straddle.
         extra = np.setdiff1d([e for e in _tables(form.angular)[0] if energies[0] < e < energies[-1]], energies)
         at = np.searchsorted(energies, extra)
-        energies, sigma = np.insert(energies, at, extra), np.insert(sigma, at, np.interp(extra, energies, sigma))
+        between = evaluate(energies, sigma, LINLIN, extra, outside="hold")
+        energies, sigma = np.insert(energies, at, extra), np.insert(sigma, at, between)
     moving = grid <= (np.inf if thnmax is None else float(thnmax))
     out = np.array(rest, dtype=float)
     E = grid[moving]
