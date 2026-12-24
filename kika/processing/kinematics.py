@@ -1,4 +1,4 @@
-"""Relativistic kinematics of a neutron reaction on a target at rest (ENDF-102, appendix E), in eV with c = 1."""
+"""Relativistic kinematics of a reaction on a target at rest (ENDF-102, appendix E), in eV with c = 1."""
 from __future__ import annotations
 
 import numpy as np
@@ -10,10 +10,13 @@ NEUTRON_REST_ENERGY = 1.00866491595 * 931.49410242e6
 
 
 class Boost:
-    """The centre of mass of a neutron of energy ``E`` (eV) on a target of ``A`` neutron masses at rest."""
+    """The centre of mass of a particle of energy ``E`` (eV) on a target of ``A`` neutron masses at rest.
 
-    def __init__(self, E, A):
-        m, M = NEUTRON_REST_ENERGY, A * NEUTRON_REST_ENERGY
+    ``projectile`` is its rest energy in eV: a neutron's, or 0 for a photon.
+    """
+
+    def __init__(self, E, A, projectile=NEUTRON_REST_ENERGY):
+        m, M = projectile, A * NEUTRON_REST_ENERGY
         self.E = np.asarray(E, dtype=float)
         self.P = np.sqrt(self.E * (self.E + 2.0 * m))
         #: Kinetic energy available in the centre of mass, before Q.
