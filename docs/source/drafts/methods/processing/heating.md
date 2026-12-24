@@ -641,9 +641,11 @@ the elastic heat falls to zero at 0.050 eV and is negative at lower energies.
 - **Energies are added.** HEATR gives its results on the energies of the total cross-section, and
   what is between them depends on the tolerance of RECONR and BROADR for another quantity. Where the
   cross-sections already need a dense grid (resonances) few energies are added.
-- **Negative heats are kept.** A negative $H_r$ (apart from the elastic) says that the
-  evaluation's own emission carries more than is available. Setting it to zero would hide it and
-  add energy. It is reported.
+- **Negative heats are kept.** A negative $H_r$ (apart from the elastic) says that the emission
+  carries more than is available: in a table of the evaluation, or between two of them, where the
+  unit-base law fills the gap after a threshold (common in (n,2n) and (n,3n), whose first table is
+  often a narrow flat box). A transport code samples those same energies. Setting the heat to zero
+  would hide it and add energy. It is reported.
 
 ## Limits and failure modes
 
@@ -830,7 +832,8 @@ averages are over $1/E$ (0.5 eV to 0.1 MeV), the Watt spectrum of U-235 and 13.5
   evaluations at 0.0253 eV, 17 in the Watt spectrum and 107 at 14 MeV. The values of $E_d$ are not the
   main reason: at 0.0253 eV that share is 58 % where both codes use the same one and 57 % where they do not.
   Most of the thermal damage is that of the capture, one recoil in kika and one for each photon in HEATR.
-  kika's agrees with simulated cascades (see the tests above); neither code's was set against a measurement.
+  The simulated cascades of the tests check kika's arithmetic and not its model, since they too draw the
+  photons independently. Which of the two is closer to the real damage is not known.
 
 ## Diagnostics
 

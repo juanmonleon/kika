@@ -20,7 +20,7 @@ from typing import Callable, List, NamedTuple, Optional, Sequence
 
 import numpy as np
 
-from kika.algebra import LINLIN, evaluate
+from kika.algebra import LINLIN, cumulative_integral, evaluate
 
 from .kinematics import kineticOf
 
@@ -56,8 +56,7 @@ class MovingRecoil:
         T = np.unique(np.r_[T, sides])
         self.square = T * (T + 2.0 * mass)
         self.values = np.atleast_2d(damage(T))
-        panels = 0.5 * np.diff(self.square) * (self.values[:, 1:] + self.values[:, :-1])
-        self.primitive = np.concatenate([np.zeros((len(panels), 1)), np.cumsum(panels, axis=1)], axis=1)
+        self.primitive = np.array([cumulative_integral(self.square, row, LINLIN) for row in self.values])
 
     def _integral(self, square, i):
         q, v = self.square, self.values

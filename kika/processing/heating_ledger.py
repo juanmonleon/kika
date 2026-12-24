@@ -13,6 +13,8 @@ from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 
+from kika.algebra import HISTOGRAM, LINLIN, legendre_moments
+
 from .heating import (_GL4, _KEPT, _LIGHT_PARTICLES, _UNIT_YIELD, _analyticSpectrumMoment,
                       _isFlat, _levelParticle, _massRatio, _readHeld, _tabulateHeavy)
 from .kinematics import Boost, NEUTRON_REST_ENERGY
@@ -72,13 +74,8 @@ def _meanCosine(table) -> float:
     total, value = float(p[:nd].sum()), float(np.sum(p[:nd] * x[:nd]))
     x, p = x[nd:], p[nd:]
     if len(x) > 1:
-        a, b, h = x[:-1], x[1:], np.diff(x)
-        if _isFlat(table):
-            total += float(np.sum(h * p[:-1]))
-            value += float(np.sum(h * p[:-1] * (a + b) / 2.0))
-        else:
-            total += float(np.sum(h * (p[:-1] + p[1:]) / 2.0))
-            value += float(np.sum(h * (p[:-1] * (2.0 * a + b) + p[1:] * (a + 2.0 * b)) / 6.0))
+        zeroth, first = legendre_moments(x, p, HISTOGRAM if _isFlat(table) else LINLIN, 1)
+        total, value = total + float(zeroth), value + float(first)
     return value / total if total > 0 else 0.0
 
 
