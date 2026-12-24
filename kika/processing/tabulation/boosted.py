@@ -51,6 +51,10 @@ FINE_COSINES = np.linspace(-1.0, 1.0, 129)
 #: The part of a cosine table above which its last step is given the probability it has: below, the difference of two
 #: cumulatives does not tell it, and it does not count.
 LAST_STEP = 1.0e-5
+#: Steps of ``GRAIN`` in the narrowest cone whose cosines a table follows, and in the narrowest it is checked in.
+FOLLOWED, CHECKED = 512.0, 1024.0
+#: The least change of frame: of a photon, a smaller one is lost in the rounding of its energy.
+STILL = 1.0e-9
 #: How many times the interval of two cosines is halved, at most, to know the largest distance inside.
 HALVINGS = 12
 
@@ -211,6 +215,8 @@ class _Emission:
     def __init__(self, energy, parts, boost, mass, line=None):
         self.outerDomainValue, self.parts, self.mass, self.line = float(energy), parts, mass, line
         self.sinh, self.less = float(boost.sinh), float(boost.coshLess1)
+        if not mass and self.sinh < STILL:
+            self.sinh, self.less = STILL, STILL ** 2 / 2.0
         self.cosh, self.rest = 1.0 + self.less, mass * self.less
         low = min(p[2] for p in parts)
         high = max(p[3] for p in parts)
@@ -337,7 +343,7 @@ class _Emission:
         ratio = self._momentum(self.line) * self.cosh / ((self.line + self.mass) * self.sinh)
         return -float(ratio) if ratio < 1.0 else None
 
-    def places(self, cosines=FINE_COSINES):
+    def places(self, cosines=FINE_COSINES, narrowest=FOLLOWED):
         """``cosines``, and as many among the ones the product has where they are fewer: two bodies, or a cone."""
         if self.line is not None:
             return np.unique(np.concatenate([cosines, self._sent(cosines)]))
@@ -345,7 +351,7 @@ class _Emission:
             return cosines
         square = 1.0 - self.top * (self.top + 2.0 * self.mass) / (self.mass * self.sinh) ** 2
         edge = float(np.sqrt(max(square, 0.0)))
-        if 1.0 - edge < 1024.0 * GRAIN:                             # a step of the cosine is more than the tolerance
+        if 1.0 - edge < narrowest * GRAIN:                          # a step of the cosine is more than the tolerance
             return cosines
         return np.unique(np.concatenate([cosines, edge + (1.0 - edge) * (1.0 + cosines) / 2.0]))
 
@@ -447,6 +453,16 @@ class _Emission:
 
     def moments(self):
         """``(<T>, <T^2>, <p mu>)`` in the centre of mass, eV: with them any mean energy in the laboratory is exact."""
+        whole, energy, square, along = self._sums
+        return energy / whole, square / whole, along / whole
+
+    @property
+    def whole(self) -> float:
+        """The integral of :meth:`spectrum`."""
+        return self._sums[0] if self.line is None else sum(w * float(law.cumulative(None, np.ones(1))[0]) for w, law, *_ in self.parts)
+
+    @cached_property
+    def _sums(self):
         s, w = _G4
         whole = energy = square = along = 0.0
         for weight, law, low, high in self.parts:
@@ -461,7 +477,7 @@ class _Emission:
             energy += mass @ T
             square += mass @ (T * T)
             along += mass @ (self._momentum(T) * law.meanCosine(shape))
-        return energy / whole, square / whole, along / whole
+        return whole, energy, square, along
 
     def _centre(self, T, mu):
         """``(momentum, energy, cosine)`` in the centre of mass of a product with energy T and cosine mu in the laboratory."""

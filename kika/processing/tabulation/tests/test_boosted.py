@@ -9,8 +9,8 @@ from kika.nuclear_data import model as m
 from kika.processing.kinematics import NEUTRON_REST_ENERGY
 from kika.processing.tabulation import TabulationContext, TabulationOptions, tabulateDistribution
 from kika.processing.tabulation import boosted
-from kika.processing.tabulation.check import TableCheckError, TableChecks, checkBoosted
-from kika.processing.tabulation.boosted import KalbachLaw, TwoBodyLaw, TwoBodyProduct, tabulateBoosted, twoBodyLaws
+from kika.processing.tabulation.check import TableCheckError, TableChecks, checkBoosted, checkBoostedBetween
+from kika.processing.tabulation.boosted import KalbachLaw, LegendreLaw, TwoBodyLaw, TwoBodyProduct, tabulateBoosted, twoBodyLaws
 from kika.processing.tabulation.distribution import boostedLaw, tabulateBoostedLaw
 
 AWR = 15.8575
@@ -192,6 +192,46 @@ def test_a_pair_that_near_elsewhere_is_refused():
     product._energy = lambda e: energy(e) * (1.0 if e < 1.9e7 else 0.8)
     with pytest.raises(TableCheckError, match="incident"):
         tabulateBoostedLaw(product, _context())
+
+
+def _checked(product, options=TabulationOptions()):
+    """The finished tables, all of them read again."""
+    made, emissions = tabulateBoosted(product, options)
+    checks = TableChecks()
+    checkBoosted(emissions, made, checks, options)
+    assert checkBoostedBetween(product, made, checks, options) == []
+    return made, emissions
+
+
+def test_a_photon_of_nearly_no_energy_keeps_its_spectrum():
+    """The first table of many evaluations: 1e-5 eV, where the change of frame is less than the rounding."""
+    first = LegendreLaw([0.0, 1.0e-5, 1.0e-5, 1.0e8], [[1.0e5], [0.0], [0.0], [0.0]], True)
+    second = LegendreLaw([0.0, 1.0e6, 1.0e8], [[1.0e-6], [0.0], [0.0]], True)
+    made, emissions = _checked(boosted.BoostedProduct([1.0e-5, 2.0e6], [first, second], 89.0, 0.0, cartesian=True))
+    inside = np.linspace(1.0e-7, 0.99e-5, 50)
+    np.testing.assert_allclose(emissions[0].spectrum(inside), 1.0e5, rtol=1.0e-6)
+    assert len(made.energy.function1ds[0].xs) < 100
+
+
+def test_a_long_tail_does_not_change_the_normalisation_of_the_check():
+    """One interval of the table holds the small steps of the tail: a quadrature of the interval does not add them up."""
+    x = np.concatenate([[0.0], np.arange(0.75e6, 1.85e7, 5.0e5), [1.3e8]])
+    y = np.where(x < 8.7e6, np.exp(-x / 3.0e6), 1.0e-5)
+    y[x > 1.7e7] = 1.0e-4
+    y[-2:] = 0.0
+    law = LegendreLaw(x, (y / np.sum(y[:-1] * np.diff(x)))[:, None], True)
+    _, emissions = _checked(boosted.BoostedProduct([2.0e7, 2.01e7], [law, law], 25.8, 0.0, cartesian=True))
+    assert emissions[0].whole == pytest.approx(1.0, abs=1.0e-9)
+
+
+def test_a_cone_is_followed_from_before_it_is_checked():
+    """A slow product between two incident energies on both sides of the narrowest cone the check looks into."""
+    slow = KalbachLaw([0.0, 1.0e-5], [1.0e5, 0.0], [0.0, 0.0], True, None, (np.zeros(0), np.zeros(0)))
+    slow.slope = lambda e: np.ones(np.shape(e))
+    slow.slopeTable = np.array([0.0, 1.0]), np.array([1.0, 1.0])
+    made, emissions = _checked(boosted.BoostedProduct([1.4390625e7, 1.44375e7], [slow, slow], 205.42, 1875616866.378015))
+    widths = [1.0 - e.places(np.array([-1.0]), 0.0)[1] for e in emissions]
+    assert widths[0] > boosted.CHECKED * boosted.GRAIN > widths[-1] > boosted.FOLLOWED * boosted.GRAIN
 
 
 def _twoBody(energies=(1.3e7, 2.5e7), A=AWR):

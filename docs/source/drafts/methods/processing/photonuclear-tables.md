@@ -309,8 +309,9 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   in the centre of mass that of a continuous spectrum has one at $\mu = 1$. The table follows them
   to that resolution, with the exact probability in the step that ends at $\mu = 1$ (when it is more than
   $10^{-5}$ of the table), and the check of the finished table leaves out the cosine intervals narrower than two and a half of these steps.
-  A cone narrower than $2^{-20}$ in $1 - \mu$ (the first $10^{-9}$ of the energy above a threshold) has too few
-  of these steps for the tolerance inside it.
+  The table follows the cosines inside a cone wider than $2^{-21}$ in $1 - \mu$ and the check looks inside one
+  wider than $2^{-20}$. A narrower one (the first $10^{-9}$ of the energy above a threshold) has too few of these
+  steps for the tolerance.
 - Within one incident energy, what a zone loses is bounded between the cosines looked at too. Between two
   incident energies the joint probabilities are compared on a mesh of 129 cosines, and 129 more inside a
   cone, by 130 or more energies. An edge of the evaluated spectrum moves across it from one incident energy

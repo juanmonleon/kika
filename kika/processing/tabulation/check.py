@@ -501,7 +501,7 @@ def checkBoostedBetween(product, made, checks: TableChecks, options: TabulationO
     TableCheckError
         If the joint cumulative read at an energy is farther from the evaluation than its tolerance.
     """
-    from .boosted import justOpen, nothingMade, onThreads
+    from .boosted import CHECKED, justOpen, nothingMade, onThreads
 
     tables = _tables(made.energy)
     joint = made.energyAngular.function2ds
@@ -518,7 +518,7 @@ def checkBoostedBetween(product, made, checks: TableChecks, options: TabulationO
         exact = product.at(energy)
         places = np.linspace(exact.low, exact.high, 98)
         u = np.clip((places - ends[0]) / (ends[1] - ends[0]), 0.0, 1.0)
-        cosines = exact.places(BOOSTED_COSINES)
+        cosines = exact.places(BOOSTED_COSINES, CHECKED)
         pair = [_cumulatives(joint[i].function1ds, cosines) for i in (k, k + 1)]
         given = sum(w * _jointRead(t, c, t.xs[0] + u * (t.xs[-1] - t.xs[0]))
                     for w, t, c in ((1.0 - r, a, pair[0]), (r, b, pair[1])))
@@ -559,7 +559,7 @@ def checkBoosted(emissions, made, checks: TableChecks, options: TabulationOption
         If the density of the energy, that of a cosine table or the joint cumulative is
         farther from the evaluation than its tolerance.
     """
-    from .boosted import GRAIN, onThreads
+    from .boosted import CHECKED, GRAIN, onThreads
     from .joint import _halves
 
     nodes, weights = _gauss(4)
@@ -571,7 +571,7 @@ def checkBoosted(emissions, made, checks: TableChecks, options: TabulationOption
         x, p, tables = table.xs, table.pdf, cosines.function1ds
         at = _inside(x, nodes)
         exact = emission.spectrum(at.ravel()).reshape(at.shape)
-        exact = exact / (np.diff(x) @ exact @ weights)
+        exact = exact / emission.whole
         checks.add("spectrum", np.max(np.abs(_inside(p, nodes) - exact) / (exact + options.atol / options.rtol * p.max())),
                    options.rtol, name)
 
@@ -599,7 +599,7 @@ def checkBoosted(emissions, made, checks: TableChecks, options: TabulationOption
                                         np.maximum.reduceat(pdf, starts)[seen]):
             checks.add("cosine", distance, options.rtol, f"{name}, E'={x[k]:g} eV", allowance=GRAIN * highest)
 
-        cosines = emission.places(BOOSTED_COSINES)
+        cosines = emission.places(BOOSTED_COSINES, CHECKED)
         given = _cumulatives(tables, cosines)
         places = np.sort(np.concatenate([x, _inside(x).ravel()]))
         checks.add("joint", np.max(np.abs(_jointRead(table, given, places) - emission.joint(places, cosines, order=6))),

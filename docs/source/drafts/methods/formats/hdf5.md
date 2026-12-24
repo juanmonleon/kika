@@ -308,27 +308,29 @@ incoherent, inelastic-only and mixed elastic):
 
 ### Comparison with the official OpenMC library
 
-TODO: the numbers of this section describe kika as it was on their date. The grids, the
-thinning, the nodes of the yields and the photons have changed since; measure them again.
-
 Against the official OpenMC ENDF/B-VIII.1 library (processed by NJOY), for H-1, O-16,
 Fe-56, U-234, U-235, U-238, Pu-239, Pu-240 and Pu-241 written by kika from the ENDF/B-VIII.1
 evaluations at 293.6 K with the default tolerance, with
-{py:func}`kika.hdf5.compare.compareNeutron` (measured 2026-10-21): the same reactions in
-all nine; no structural difference in eight (U-234 has fewer cascade lines in five high
-levels, MT 69, 75, 76, 80 and 86, 19 to 45 photon products against 39 to 54); the
+{py:func}`kika.hdf5.compare.compareNeutron` (measured 2026-12-24): the same reactions in all nine,
+but for MT 202 of O-16, Pu-240 and Pu-241, which holds the photons of MF 13 that the official files hang
+from MT 4 and MT 3; one distribution per photon line where the official file has one for all the photons of a
+reaction (U-234, Pu-239); and fewer cascade lines in five high levels of U-234. The
 resonance integral (0.5 eV to 1 MeV, 1/E) and the Maxwellian average at the file's $kT$ of
-MT 2, 18 and 102 within 0.041 % (O-16 MT 102), and within 0.021 % for the other eight.
+MT 2, 18 and 102 agree within 0.041 % (O-16 MT 102), and within 0.012 % for the other eight.
 
 For JEFF-4.0 (H-1, O-16, Fe-56, U-235, U-238, Pu-239) against the official OpenMC JEFF-4.0
-library, the same reactions, no structural difference, and the same integrals within
-0.021 %, except the capture of O-16 (0.17 mb at 0.0253 eV): resonance integral −0.11 %,
-Maxwellian average −0.070 % (measured 2026-10-21). The Maxwellian difference is the
+library, the same differences of layout (MT 202 of O-16; one distribution per line in U-235, U-238 and Pu-239)
+and the same integrals within
+0.011 %, except the capture of O-16 (0.17 mb at 0.0253 eV): resonance integral −0.12 %,
+Maxwellian average −0.070 % (measured 2026-12-24). The Maxwellian difference is the
 official table's. Below 1 eV both files hold the capture as $1/v$ at their nodes (to
-$2.5\cdot10^{-4}$), and against the exact $1/v$ law the Maxwellian average of kika's table
-is low by 0.0065 % and the official one high by 0.064 %: read lin-lin, a chord of a convex
+$3\cdot10^{-4}$), and against that law the Maxwellian average of kika's table is high by 0.004 % and the
+official one by 0.074 %: read lin-lin, a chord of a convex
 curve lies above it, and the official grid has 234 points below 1.27 eV ($50\,kT$) against
-kika's 405.
+kika's 386.
+
+TODO: the table and the text below, up to the size of the files, were measured with kika as it was on
+2026-10-21. Repeat the OpenMC runs.
 
 In OpenMC 0.16.0, the official ENDF/B-VIII.1 library with kika's files for those nine
 nuclides (and, in the UO₂ pin cell, kika's H in H₂O, processed by kika from the ENDF/B-VIII.1
@@ -362,15 +364,20 @@ the $k$ values is compared with an experiment:
 
 The size of kika's files, as {py:func}`~kika.hdf5.compare.compareNeutron` measures it (the
 data at the temperatures both files hold and the data that does not depend on the
-temperature), is 0.91 (Pu-241) to 1.65 (U-238) times the official one for eight of the nine
-ENDF/B-VIII.1 nuclides, and 3.0 times for H-1 (measured 2026-10-21). Three choices make
-kika's files larger, each for a precision NJOY's tables do not have: the cross-sections of
-a temperature are thinned to the share of the $10^{-3}$ tolerance the 0 K source and the
-broadening leave, where NJOY thins to the whole $10^{-3}$ after reconstructing and broadening
-to it; tabulated angular distributions hold the density to $10^{-3}$, where NJOY's ACER
-thins its Legendre tables to $2\cdot10^{-3}$ (O-16's elastic tables hold 1.7 times the
-official cosines); and H-1's capture photon carries the angular distribution the
-evaluation gives at 153 energies, which the official file writes isotropic.
+temperature), is 1.05 (Pu-241) to 2.55 (Fe-56) times the official one for eight of the nine
+ENDF/B-VIII.1 nuclides, and 4.1 times for H-1 (measured 2026-12-24). Four choices make
+kika's files larger, and the first three are for a precision NJOY's tables do not have:
+
+- The cross-sections of a temperature are thinned to the share of the $10^{-3}$ tolerance the 0 K source and the
+  broadening leave, where NJOY thins to the whole $10^{-3}$ after reconstructing and broadening
+  to it. The grid also has the points that the heating and the yields need. Fe-56's has 2.5 times the points of the official one.
+- Tabulated angular distributions hold the density to $10^{-3}$, where NJOY's ACER
+  thins its Legendre tables to $2\cdot10^{-3}$: O-16's neutrons take 2.3 times as many numbers. In Fe-56 the joint
+  distributions of energy and angle take 2.5 times as many.
+- H-1's capture photon carries the angular distribution the
+  evaluation gives at 153 energies, which the official file writes isotropic.
+- The yields of the photons of MF 13 are given at every energy of the cross-section of MT 202: O-16's take
+  6.5 times as many numbers.
 
 ## Implementation
 
