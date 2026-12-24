@@ -830,7 +830,8 @@ averages are over $1/E$ (0.5 eV to 0.1 MeV), the Watt spectrum of U-235 and 13.5
   evaluations at 0.0253 eV, 17 in the Watt spectrum and 107 at 14 MeV. The values of $E_d$ are not the
   main reason: at 0.0253 eV that share is 58 % where both codes use the same one and 57 % where they do not.
   Most of the thermal damage is that of the capture, one recoil in kika and one for each photon in HEATR.
-  kika's agrees with simulated cascades (see the tests above); neither code's was set against a measurement.
+  The simulated cascades of the tests check kika's arithmetic and not its model, since they too draw the
+  photons independently. Which of the two is closer to the real damage is not known.
 
 ## Diagnostics
 
