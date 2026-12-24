@@ -14,7 +14,7 @@ documented in the manual (``methods/processing/thermal-scattering-tables``).
   liquid (diffusion) branch, the short-collision-time tail, the adaptive
   outgoing-energy and cosine grids. The outgoing energies are not rounded, and no panel of them
   is left whole because its area is small. Below the first alpha a crystal is read with its
-  Debye-Waller factor, which is not THERMR's. Where THERMR
+  Debye-Waller integral; that reading is not THERMR's. Where THERMR
   stops with "no legal solution" for a cosine bin, the kernel takes the panel end.
 - **ACER** (``aceth.f90`` ``acesix``, ``iwt = 2``) is the merge of every
   interval whose accumulated area is below 1e-6 into the next, except that both

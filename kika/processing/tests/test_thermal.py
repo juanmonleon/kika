@@ -2,6 +2,8 @@
 
 The free gas, whose kernel has a closed form, is also checked as a whole table.
 """
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -409,8 +411,45 @@ def test_the_debye_waller_factor_turns_the_rule_for_liquids_off():
     liquid, crystal = th.thermalInputs(law, 293.6), th.thermalInputs(law, 293.6, debyeWaller=10.0)
     assert liquid.cliq > 0 and liquid.lam == 0
     assert crystal.cliq == 0 and crystal.lam == pytest.approx(crystal.az * crystal.tev * 10.0)
+    law.calculatedAtThermal = True
+    thermal = th.thermalInputs(law, 293.6, debyeWaller=10.0)
+    assert thermal.lat == 1 and thermal.lam == pytest.approx(thermal.az * th.KT0 * 10.0)
     with pytest.raises(ValueError, match="positive"):
         th.thermalInputs(law, 293.6, debyeWaller=0.0)
+
+
+def _gaussian_crystal(alpha, beta, lam):
+    """S of a crystal whose n-phonon terms are Gaussians in beta: detailed balance, recoil and the sum rule hold exactly."""
+    from scipy.special import gammaln
+
+    n = np.arange(1, 200)
+    a, b = (np.asarray(v, float)[..., None] for v in np.broadcast_arrays(alpha, beta))
+    w = n / lam
+    return np.exp(-lam * a + n * np.log(lam * a) - gammaln(n + 1) - (b * b + w * w) / (4 * w) - 0.5 * np.log(4 * np.pi * w)).sum(-1)
+
+
+def _gaussian_crystal_sigma(e, az, tev, lam):
+    beta = np.linspace(-e / tev, 25, 1501)
+    x, weight = np.polynomial.legendre.leggauss(48)
+    low, high = (np.abs(np.sqrt(e) + s * np.sqrt(e + beta * tev)) / np.sqrt(az * tev) for s in (-1, 1))
+    root = (low + high)[:, None] / 2 + (high - low)[:, None] / 2 * x
+    inner = (_gaussian_crystal(root**2, beta[:, None], lam) * 2 * root * weight).sum(1) * (high - low) / 2
+    return az * tev / (4 * e) * np.trapezoid(inner * np.exp(-beta / 2), beta)
+
+
+@pytest.mark.parametrize("lam, first, low, high", [(4.57, 0.02, 0.997, 1.001), (4.57, 0.5, 0.85, 1.27), (18.3, 0.247, 0.86, 1.79)])
+def test_a_crystal_whose_alpha_grid_starts_high_keeps_its_cross_section(lam, first, low, high):
+    alpha, beta = np.geomspace(first, 60, 60), np.concatenate([np.linspace(0, 4, 41), np.linspace(4.25, 20, 64)])
+    lnS = np.log(np.maximum(_gaussian_crystal(alpha, beta[:, None], lam), 1e-97))
+    crystal = dataclasses.replace(th.freeGasInputs(39.7, 296.0, 1.0), alpha=alpha, beta=beta, sab=lnS.ravel(), iinc=2, sb=1.0, lam=lam)
+    options = th.ThermalInelasticOptions(workers=1)
+    sigma = lambda inputs, e: th._entry(th._calcem(inputs, e, options, 8), e, inputs, 1, None)["sigma"]  # noqa: E731
+    for e in (1e-4, 1e-3, 5e-3, 0.0253, 0.06):
+        assert low < sigma(crystal, e) / _gaussian_crystal_sigma(e, crystal.az, crystal.tev, lam) < high
+    if first > 0.1:
+        liquid = dataclasses.replace(crystal, lam=0.0, cliq=(lnS[0, 0] - lnS[1, 0]) * alpha[0] / beta[1] ** 2)
+        assert lnS[0, 0] > lnS[0, 1], "THERMR takes this crystal for a liquid"
+        assert sigma(liquid, 1e-3) > 8 * _gaussian_crystal_sigma(1e-3, crystal.az, crystal.tev, lam)
 
 
 @pytest.mark.parametrize("first, warned", [(0.5, True), (0.005, False)])
