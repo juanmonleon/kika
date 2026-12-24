@@ -79,96 +79,88 @@
 - Heating of fission: MT301 is the kinetic energy of the fragments (EFR of MF1/MT458) in the PENDF, ACE and
   HDF5 files alike, and MT901 adds the prompt photons (EGP). The HDF5 file no longer counts the delayed betas: its
   MT301 for ENDF/B-VIII.1 U-235 falls by 3.7 %, below that of OpenMC's own tools.
-- A reaction whose table is zero at every point but the last, such as an (n,3n) that is zero at
-  18.5 MeV and 0.0143 b at 20 MeV, is Doppler broadened. Versions
-  0.5.0 to 0.6.0 gave it as 0 b at every temperature, over the whole energy range, and left it
-  out of the total. It affects 41 of the 1946 evaluations of ENDF/B-VIII.1 (25), JEFF-4.0 (3) and
-  JENDL-5 (13); the largest loss is 0.069 b at 20 MeV, 1 % of the total (ENDF/B-VIII.1 Ra-224
-  MT37). With a `thnmax` given, any reaction that starts to rise in the interval `thnmax` cuts
-  was lost the same way. The 0 K tables were right. Every reaction is now broadened, whatever its
-  values: with a `thnmax` given, the other tables can move within their tolerance.
-- Probability tables: a ladder sample between interfering resonances, where the elastic nearly
-  vanishes, can come out just below zero, because far resonances were summed at
-  0 K. Version 0.6.0 refused the whole table (`urr-negative-resonance`). Far resonances are now
-  broadened too (below), and a sample that still comes out below zero is
-  computed again with the exact line of every resonance, if the approximations of its sum explain the
-  difference; otherwise the table is still refused. The samples computed again are counted in
-  `ProbabilityTables.statistics.recomputedSamples` and in the processing report. JENDL-5 Ce-144 gets
-  its tables.
-- The processing chain broadens each reaction on the energies that reaction needs, where it broadened
-  the reactions with comparable 0 K grids together, every one at every energy any of them needed. The
-  tables still go on one common grid afterwards and are thinned and checked to the same tolerance, so
-  they move within it and their number of points by about 1 %. The broadening is faster, most where
-  an evaluation splits a reaction into many partials (JENDL-5 Te-124 at 293.6 and 900 K, one
-  process: three hours to about fifteen minutes); an evaluation whose time is in one or two resonant reactions gains
-  little. The absolute floor of the broadened tables, 1e-12 b, is shared among the reactions, so a sum
-  of many tiny partials keeps it too. With that floor a tiny partial on a coarse source can need more
-  refinement passes, up to 66 in JENDL-5, so `DopplerOptions.max_iterations` defaults to 200 (it was 40);
-  a table that converged within 40 passes is unchanged.
-- The Doppler table is read from local polynomials. The broadened curve is smooth on the scale of the
-  Doppler width, so where a table asks for many energies within a few widths, the kernel is evaluated
-  at 12 of them and the polynomial through those is checked against the kernel at five more; it is
-  used if four times its largest difference there stays within a twentieth of the table's tolerance
-  allocation, and it declares that whole twentieth as uncertainty. A polynomial over values that change
-  sign takes the allocation at zero, since the curve crosses it between those values. Elsewhere, and where a polynomial is
-  refused, the kernel is evaluated as before. The tolerance and the four checks of every interval
-  stay, but the nodes and those checks read the polynomials: the comparison with the kernel is the one
-  at the five energies. `verify_table()` still evaluates the kernel afresh. In 24 evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 at 293.6 and 900 K the
-  worst error of each reaction against the exact integral moves by 0.1 of the tolerance at most, and the
-  tables have the same number of points (26 more in 97.9 million). The broadening stage takes about
-  four times less CPU time there, with what is under *Changed*; estimated over the three libraries, 16 hours
-  for 63, and the whole chain 38 for 88.
-- Probability tables: the 512 levels of a ring come from four matrices of the Gaussian orthogonal
-  ensemble, 128 levels each, in place of one matrix of 512. Every table is another draw within its
-  statistical error; the self-shielding factors move by about 1e-3 at most on average, against an
-  error target of 5e-3. A ladder takes 1.3 to 1.5 times less CPU time.
-- Probability tables: the compiled kernel sums the 0 K tails of a ring's levels with a short series
-  for the phase next to a level, where it called the C library's sine and cosine, and with AVX2 it
-  takes the near levels' 0 K Lorentzians off four samples at a time. The tables move by rounding
-  only (7.5e-16 relative at most in Fe-58, Gd-157, U-235 and U-238 of ENDF/B-VIII.1) and take 1.4 to
-  1.5 times less CPU time.
-- Probability tables: the compiled kernel computes the eigenvalues of the matrices behind the levels,
-  eight matrices at a time where it is built with GCC or clang, in place of one LAPACK call for each.
-  The random numbers are the same; the eigenvalues differ by 2.3e-13 at most, the tables by 3.8e-10
-  relative and the self-shielding factors by 9e-12, in Fe-58, Gd-157, U-235 and U-238 of
-  ENDF/B-VIII.1, which take 1.49, 1.45, 1.07 and 1.28 times less CPU time.
-- Probability tables: a resonance is broadened exactly within 20 Doppler widths of a sample and to
-  second order in the width beyond, where it was broadened out to 160 and taken at 0 K beyond. Where
-  the Doppler width is two level spacings or more, the sums of a ring come from its Fourier series,
-  without the approximation of the line shape. The table values move by 1e-4 relative at most and the
-  self-shielding factors by 6.8e-7, 1.4e-3 of their statistical error, in Fe-58, Gd-157, U-235 and
-  U-238 of ENDF/B-VIII.1, which take 1.59, 1.33, 3.26 and 1.62 times less CPU time.
+- The scattering law of a crystal is read below its first tabulated alpha with the Debye-Waller factor of the evaluation. In
+  JEFF-4.0 the scattering cross section of Ca in CaH2 at 0.0253 eV falls by about 30 %, and that of Zr in ZrH1.5 by 2 % at 293.6 K and 25 % at 700 K.
+- A thermal table is read at the tabulated temperature nearest to the one asked for. Above 500 K, in evaluations with
+  temperatures 1 K apart (UO2, PuO2 and Zircaloy in JEFF-4.0), it took the lower one: up to 1.4 % in the cross section.
+- Thermal tables resolve a narrow quasi-elastic peak and very small cross sections. That of hydrogen in paraffinic oil was
+  up to 1.5 % too high above 1 eV, and up to 0.7 % of the spectrum of diamond at 20 K was misplaced.
+- Thermal tables with coherent elastic scattering keep every Bragg edge of the evaluation up to the
+  top energy of the table. Earlier versions left out the weakest edges, which moved the elastic cross
+  section by up to 2.5e-4 and dropped the first edge of SiO2.
+- Thermal tables at low temperature no longer carry a false tail at low outgoing energies, which held up
+  to 43 % of the spectrum at 20 K, and their inelastic cross section is no longer low near 1 eV: at 20 K
+  it rises by 10 % for polystyrene and 59 % for toluene.
+- Thermal tables now end at the upper energy of the evaluation. They ended at the last energy of a fixed
+  grid below it: 9.85 eV for a law valid up to 10 eV, 4.9 eV for one valid up to 5 eV.
+- The inelastic cross section of beryllium metal with coherent one-phonon scattering rises by up to 0.3 %
+  between 4 and 22 meV at 77 K. Peaks of the scattering law were stepped over in the integral over angle.
+- Thermal tables store 32, 64, 128 or 256 equiprobable cosines per outgoing energy, the fewest that keep the angular
+  moments; they stored 16, which was not enough in any table tested. Most files are two to four times larger.
+  `ThermalInelasticOptions` no longer takes `nbin`.
+- Thermal tables have incident energies wherever a transport code would misread the spectrum or the angles between two of
+  them, not only the cross section, and the free gas is refined too. They have 1.3 to 4.2 times as many energies.
+- Thermal tables of light nuclides scattering nearly forward are finer in outgoing energy. The second angular moment
+  of the free gas of hydrogen at 20 K was off by up to 0.019 at 9 eV.
+- Thermal ACE tables carry the incoherent elastic scattering with 64 equiprobable cosines (16 before) and on energies of
+  its own. On those of the inelastic part its cross section was misread by up to 0.2 % between two of them.
+  `write_thermal_suite` no longer takes `bins`.
+- The incoherent elastic cross section of a thermal table is now per atom in the evaluations that give it for the whole
+  molecule. Versions 0.5.0 to 0.6.0 wrote it 2 to 12 times too high for polyethylene (CH2), lucite, ice, mesitylene, toluene and Al2O3.
+- Thermal tables no longer spread a step of the outgoing spectrum over the next interval, which moved the angular moments of
+  para-hydrogen at 14 K by up to 1e-3. They have up to 1.6 % more outgoing energies.
+- Doppler broadening no longer drops a reaction whose table is zero everywhere except at its last
+  point. Versions 0.5.0 to 0.6.0 returned 0 b for it and left it out of the total. This affects 41
+  evaluations of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, by up to 1 % of the total at 20 MeV.
+- Processing a library up to the heated PENDF is about ten times faster, mostly in the Doppler
+  broadening. The tolerance is the same, the tables move within it, and each reaction keeps fewer
+  points.
+- Probability tables are about five times faster. The tables are a new random draw, within their
+  statistical error.
+- A probability table with a slightly negative sample between interfering resonances is now corrected
+  where possible. Version 0.6.0 refused the whole table (JENDL-5 Ce-144).
+- A relative covariance of -1 or below is refused in every log-space draw. With
+  `conditioningPlan=False`, or in the ACE, PENDF and nu-bar samplers, it was drawn as 0
+  (ENDF/B-VIII.1 and JEFF-4.0 Fe-56 MT102 between 582 and 620 keV).
 
 ### Added
 
-- `kika.algebra.chebyshev_points` and `chebyshev_basis`: the Chebyshev points of an interval and the
-  Lagrange basis through them, for interpolating a smooth function and bounding what the errors of its
-  values do to the polynomial.
+- `nuclides=` in `kika.process` and `processThermal`: a thermal scattering table takes any name when its
+  nuclides are given, not only the names of OpenMC's registry.
+- A free-gas table names in its report the energies where a resonance of the nuclide spoils its spectra, which take a
+  constant cross section. `freeGasTables` takes the elastic at 0 K for it (`elastic0K=`).
+- The report of a thermal table says when the alpha grid of the evaluation starts so high that the cross section at
+  thermal energies is an extrapolation (calcium in CaH2 of JEFF-4.0).
+- `kika.sampling.diagnosis.diagnose` looks for the cause of a covariance that cannot be sampled as
+  stated and gives the correction for it, with its effect on the variances, the correlations and
+  the sums (`kika.cov.impact.measure_impact`). The sampler does not run it by itself.
+- A conditioning plan can also run the corrections of a diagnosis: `zero_regions`, `zero_rows`,
+  `bounded_log` and `restore_sum_rule`. With `bounded_log`, a relative covariance of -1 or below
+  can be drawn in log space.
+- `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 
 ### Changed
 
-- The Windows wheels compile the C kernels with clang, where MSVC left out their vector and AVX2
-  versions. Against the same code built with MSVC, the probability tables of Fe-58 and U-238 of
-  ENDF/B-VIII.1 take about three times less time and their values move by rounding only (6.3e-16
-  relative at most). On Windows, `build_native.py` tries `clang-cl` first, then MSVC, then MinGW GCC,
-  and says so when one of them fails.
-- The broadening stage does less work around the kernel, with the same tables bit for bit: a
-  reaction goes to it without the evaluation's other particles and conversion report, which were
-  fingerprinted twice for every reaction; the refinement evaluates its energies in larger batches;
-  and `kika.algebra.thin_common_grid` tests a chord on the tables that have started.
+- Cross sections and nu-bar are drawn in log space only: `space="linear"` is refused for MF31 and
+  MF33 in every sampler, since it could write negative cross sections. MF34 keeps both. The joint
+  MF33-MF34 sampler still draws linearly and stops if a cross-section factor is not positive.
+- `DopplerOptions.max_iterations` defaults to 200 (it was 40).
+- The Windows wheels are compiled with clang and run faster.
+- The error function of the Doppler kernel now comes from fdlibm, which has a clear licence. Results
+  are the same up to rounding.
 
 ### Fixed
 
-- The wheels for Python 3.13 and 3.14 no longer carry the compiled extensions of the older Python
-  versions.
-- The check that an evaluation's totals equal the sum of their parts compares them as the
-  evaluation states them. Where reconstruction had moved a threshold up to its kinematic value, the
-  moved part was compared with the unmoved total, and the report blamed the evaluation for a gap of
-  up to 1000 times the tolerance next to the threshold (ENDF/B-VIII.1 Fe-56 MT4 at 862 keV). The
-  tables do not change.
-- `ProcessingPlan(thnmax=...)` refuses a string and a boolean, which it accepted (`True` was read
-  as 1 eV). The documentation and the processing report give the smallest
-  number of ladders drawn at each unresolved energy as it is, 16.
+- The 64 thermal scattering tapes of JEFF-4.0 that lost their elastic or inelastic part on reading (60
+  of zirconium and tin in Zircaloy, and ortho and para hydrogen and deuterium) are read whole. A temperature
+  whose Bragg list does not match the edges is left out with a warning.
+- In a thermal law with a second atom treated in the short-collision-time approximation, that atom now
+  counts every one of its atoms per molecule. The cross sections of benzene and SiO2 change by
+  less than 1e-6.
+- The Python 3.13 and 3.14 wheels no longer carry compiled files for older Python versions.
+- The processing report no longer blames an evaluation for a mismatch between a total and its parts
+  next to a threshold when the mismatch came from kika's own check.
+- `ProcessingPlan(thnmax=...)` refuses strings and booleans.
 
 ## 0.6.0 (2026-12-17)
 

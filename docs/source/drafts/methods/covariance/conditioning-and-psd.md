@@ -201,7 +201,8 @@ plain numbers, so a plan written on one machine matches on another.
 `apply_plan` runs, for each block in input order, the steps that name it, in the order
 the plan lists them (capping and then projecting is not the same matrix as projecting and
 then capping). The repairs it can run are `none`, `clip`, `clip_rescale`, `higham`,
-`cap`, `rescale_to_family_median` and `mask_inert`:
+`cap`, `rescale_to_family_median`, `mask_inert`, `zero_regions`, `zero_rows`,
+`bounded_log` and `restore_sum_rule`:
 
 - `clip`: {eq}`eq-conditioning-and-psd-clip` with floor 0, no symmetrisation, and a block
   with no negative eigenvalue returned untouched, which is exactly what the SVD draw does
@@ -211,7 +212,15 @@ then capping). The repairs it can run are `none`, `clip`, `clip_rescale`, `higha
 - `rescale_to_family_median`: the one-sided congruence with the `indices` and `targets`
   the `variance_outliers` finding carries;
 - `mask_inert`: the rows and columns the `inert_rows` test marks are set to zero (the
-  order of the block does not change, so the indices of later steps stay valid).
+  order of the block does not change, so the indices of later steps stay valid);
+- `zero_regions` and `zero_rows`: the blocks, or the rows and columns, named by index are set
+  to zero;
+- `bounded_log`: in a block of $\ln(1 + C)$, an entry with no value ($C_{ij} \le -1$) becomes
+  $-\sqrt{L_{ii} L_{jj}}$ and the others are limited to $\pm\sqrt{L_{ii} L_{jj}}$;
+- `restore_sum_rule`: $J C J^\top$ with $J = I - P\,1^\top$ and $P$ the group probabilities.
+
+In a run these four, and `mask_inert`, have to come before any projection of the same block
+if it has entries with no logarithm. The factors of a row in `zero_rows` are exactly 1.
 
 Each record carries the block, the repair, its parameters and reason, $n$, whether the
 matrix changed, $\delta_{\text{diag}}$ and $\delta_F$ against the matrix before that step,
@@ -428,7 +437,8 @@ Refused, all with `ValueError`:
   decomposition;
 - in a plan: an unknown repair; `preserve` (the sum rule's constraint on the choice of
   repair, not an operation); `cap` without `max_variance`; `rescale_to_family_median`
-  without `indices` and `targets`; `mask_inert` with any parameter but `floor`; a step
+  without `indices` and `targets`; `mask_inert` with any parameter but `floor`; an entry
+  repair with other arguments than its own or a row outside the block; a step
   naming a block that is not present; a plan of a version other than 1;
 - in the congruence rescale, index and target lists of different lengths.
 

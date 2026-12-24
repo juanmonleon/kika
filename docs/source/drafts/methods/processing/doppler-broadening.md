@@ -644,8 +644,8 @@ integration units, so it is not the count of source panels.
 
 Three pieces are adapted from another program, and all three are listed in the
 licence page: the exponential `kexp` of `_doppler_native` takes the two-term split of
-$\ln 2$ from fdlibm's `e_exp.c`; its `kerfc` adapts W. J. Cody's rational
-approximations of erfc from SPECFUN's CALERF (Cody 1969); and the thermal factor of
+$\ln 2$ from fdlibm's `e_exp.c`; its `kerfc` adapts the four rational approximations of
+erfc in fdlibm's `s_erf.c`; and the thermal factor of
 {mod}`kika.processing.tolerances` is adapted from RECONR and BROADR, as
 {doc}`resonance-reconstruction` states. One follows an NJOY routine, read in its source,
 without its code: the node-shared tails {eq}`eq-doppler-node-tails` take the arrangement of
@@ -703,8 +703,8 @@ for generated contracts.
 D. E. Cullen and C. R. Weisbin, *Exact Doppler broadening of tabulated cross
 sections*, Nucl. Sci. Eng. 60 (1976) 199-229.
 
-W. J. Cody, *Rational Chebyshev approximations for the error function*, Math. Comp.
-23 (1969) 631-637.
+fdlibm, the freely distributable C mathematical library of Sun Microsystems,
+<https://www.netlib.org/fdlibm/>.
 
 Bret R. Beck, *Correcting a cross section for a thermal target*, Lawrence
 Livermore National Laboratory, FUDGE documentation, Theory (`rrEq`,

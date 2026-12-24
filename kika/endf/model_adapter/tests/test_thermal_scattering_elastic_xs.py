@@ -11,7 +11,9 @@ whatever the file says.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -19,7 +21,7 @@ import pytest
 import kika
 from kika.endf.model_adapter import decodeReactionSuite
 from kika.endf.read_endf import read_endf
-from kika.nuclear_data.model import CoherentElastic, IncoherentElastic
+from kika.nuclear_data.model import CoherentElastic, IncoherentElastic, Interpolation
 
 _DATA = Path(__file__).resolve().parents[2] / "tests" / "data"
 _TAPES = ("sch4", "un_elastic", "bemetal_elastic", "jeff_be_elastic")
@@ -69,6 +71,10 @@ def test_coherent_temperatures_are_exact_and_the_staircase_is_required(tape):
     for form in _forms(suite, CoherentElastic):
         with pytest.raises(KeyError, match="not tabulated"):
             form.crossSection(0.1, 351.0)
+        temperatures, edges = form.S_table.grids
+        form.S_table = SimpleNamespace(grids=[temperatures, replace(edges, interpolation=Interpolation.linlin)])
+        with pytest.raises(ValueError, match="staircase"):
+            form.crossSection(0.1, form.temperatures[0])
 
 
 def test_debye_waller_is_refused_outside_its_table(tape):

@@ -9,6 +9,8 @@ from __future__ import annotations
 from functools import partial
 from pathlib import Path
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -57,7 +59,7 @@ def test_a_refusal_names_the_entry_and_leaves_the_plan(below_minus_one, tmp_path
     mt = below_minus_one["component"].mt
     message = str(refused.value)
     assert f"MF33 MT{mt}" in message and "relative covariance -2" in message
-    assert "space={33: 'linear'}" in message and f"leave MT{mt} out" in message
+    assert "linear" not in message and f"Leave MT{mt} out" in message
     assert "conditioning_plan.json" in message
 
     plan = ConditioningPlan.read(tmp_path / "conditioning_plan.json")
@@ -71,10 +73,31 @@ def test_a_refusal_names_the_entry_and_leaves_the_plan(below_minus_one, tmp_path
                    if b["subject"] == failure["blocking"][0]["subject"])
     fixes = {f["title"]: f["text"] for f in failure["fixes"]}
     assert f"MT{mt}" in fixes["Leave those reactions out"]
-    assert 'space={33: "linear"}' in fixes["Draw that quantity in linear space"]
+    assert not any("linear" in text for text in fixes.values())
     assert "conditioning_plan.json" in failure["lead"]
     assert "refusal in its notes" in {f["name"]: f["what"] for f in data["files"]}[
         "conditioning_plan.json"]
+
+
+@pytest.mark.parametrize("remedy", [None, "none", "clip"])
+def test_no_plan_lets_such_an_entry_be_drawn_as_zero(below_minus_one, tmp_path, remedy):
+    """``conditioningPlan=False`` and a plan that does not mask the rows refuse too."""
+    if remedy is None:
+        plan = False
+    else:
+        with pytest.raises(ValueError):
+            perturbFromModel(TAPE, REQUEST, 1, seed=SEED, outputDir=tmp_path / "auto")
+        written = ConditioningPlan.read(tmp_path / "auto" / "conditioning_plan.json")
+        plan = ConditioningPlan(steps=tuple(
+            dataclasses.replace(step, remedy=remedy) for step in written.steps))
+        below_minus_one.clear()
+    out = tmp_path / "run"
+    with pytest.raises(ValueError, match="relative covariance -2"):
+        perturbFromModel(TAPE, REQUEST, 1, seed=SEED, outputDir=out, conditioningPlan=plan)
+    failure = PerturbationReport.read(out).to_dict()["failure"]
+    assert failure["stage"] == "inspected"
+    assert "relative covariance -2" in failure["blocking"][0]["message"]
+    assert not list(out.rglob("*.endf"))
 
 
 def test_without_a_folder_the_refusal_points_to_the_inspection(below_minus_one):

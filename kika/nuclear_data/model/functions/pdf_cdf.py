@@ -81,7 +81,8 @@ class Xs_pdf_cdf1d(Function1d):  # noqa: N801 - GNDS node name
         if not (self.xs.shape == self.pdf.shape == self.cdf.shape) or self.xs.ndim != 1:
             raise ValueError(f"xs, pdf and cdf must be 1-d of one length, got "
                              f"{self.xs.shape}, {self.pdf.shape}, {self.cdf.shape}")
-        self.interpolation = Interpolation(self.interpolation)
+        if type(self.interpolation) is not Interpolation:
+            self.interpolation = Interpolation(self.interpolation)
         self.numberOfDiscrete = int(self.numberOfDiscrete)
 
     @classmethod

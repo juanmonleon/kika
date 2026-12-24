@@ -56,7 +56,7 @@ The draw itself (scrambled Sobol by default, SVD, one seed per block) is the sam
 
 `kika.sampling.pendf_perturbation.perturb_PENDF_files(endf_files, mt_list, num_samples,
 ...)` reconstructs each tape with NJOY RECONR (cached), reads the MF 33 covariance on its
-own energy grid, draws relative factors (log space by default) and multiplies the PENDF's
+own energy grid, draws relative factors (always in log space) and multiplies the PENDF's
 pointwise MF 3 by them, bin by bin. With `output_formats=("pendf", "ace")` (the default)
 it then runs NJOY on the original ENDF tape and the perturbed PENDF, skipping RECONR, to
 produce ACE files and xsdir lines. An empty `mt_list` means every MT that MF 33 states.
@@ -79,7 +79,7 @@ Legendre coefficients. An order-0 factor never scales a Legendre coefficient.
 ### `perturb_nubar_files`: neutron multiplicities
 
 `kika.sampling.nubar_perturbation.perturb_nubar_files(endf_files, num_samples, ...)`
-reads MF 31, draws relative factors (log space by default) and rewrites the MF 1
+reads MF 31, draws relative factors (always in log space) and rewrites the MF 1
 $\bar\nu$ tables (MT 452, 455, 456) of each tape, keeping
 $\bar\nu_\text{total} = \bar\nu_p + \bar\nu_d$: one member of the family (MT 452 unless
 `derived_mt` says otherwise) is recomputed from the others. `generate_ace=True` (the
@@ -100,7 +100,7 @@ say so (`"mf35_unchanged": True`).
 `kika.sampling.combined_perturbation.perturb_ENDF_PENDF_combined(endf_files,
 mt_list_mf33, mt_list_mf34, legendre_coeffs, num_samples, ...)` runs the two samplers
 above one after the other: `perturb_ENDF_files` for MF 4 (seed `seed + 1`, linear by
-default) and `perturb_PENDF_files` for MF 3 (seed `seed`, log by default), then pairs
+default) and `perturb_PENDF_files` for MF 3 (seed `seed`, always log), then pairs
 sample $i$ of one with sample $i$ of the other in one NJOY run per pair. **The two files
 are drawn independently**, so any covariance an evaluation states between the
 cross-section and the angular coefficients (the MF 34 L=0 blocks) is absent from the
@@ -114,8 +114,8 @@ correlates them, and in independent blocks with different seeds otherwise.
 
 `kika.sampling.joint_perturbation.perturb_joint_mf33_mf34(covariance_endf, base_endf,
 num_samples, ...)` assembles the joint covariance of $\sigma$ (MF 33) and the Legendre
-coefficients (MF 34, with its L=0 cross blocks) of one reaction, draws it once (linear by
-default) and splits each sample into factors on MF 4 (written on `base_endf`) and on
+coefficients (MF 34, with its L=0 cross blocks) of one reaction, draws it once (in linear
+space; a cross-section factor at or below zero ends the run) and splits each sample into factors on MF 4 (written on `base_endf`) and on
 MF 3 (written on the PENDF), then runs NJOY. `which` selects the ensemble: `"joint"` (the
 whole matrix), `"mf34"` (the shape block alone, MF 3 left nominal) or `"mf33"` (the
 magnitude block alone, MF 4 left nominal). The frozen half is not written once per
@@ -126,7 +126,7 @@ a tape that states no L=0 cross blocks is refused under `which="joint"`.
 
 `kika.sampling.ace_perturbation.perturb_ACE_files(ace_files, cov_files, mt_list,
 num_samples, ...)` reads a multigroup covariance matrix from a processed file
-(SCALE or NJOY format), draws group factors (log space by default) and multiplies each
+(SCALE or NJOY format), draws group factors (always in log space) and multiplies each
 ACE cross-section value by the factor of the group its energy falls in. It never reads an
 ENDF tape. A factor on a lumped MT is applied to every partial of the group present in
 the ACE file, unless the request names only some of those partials. A reaction with any

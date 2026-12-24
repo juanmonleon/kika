@@ -47,6 +47,7 @@ import numpy as np
 
 from kika._covariance_forms import local_sections
 from kika.cov.conditioning import block_key_text
+from kika.sampling.errors import LogDomainError
 from kika.sampling.joint_blocks import (assembleRequest, collectEntries,
                                         componentDomains, describeRequest)
 from kika.sampling.model_blocks import mf34_frames
@@ -1855,6 +1856,15 @@ def _splitBySemantics(blocks, index):
 #: that gets it wrong is told what the choices are.
 SPACES = ("log", "linear")
 
+#: nu-bar and cross sections: positive, so never drawn in linear space.
+LOG_ONLY_MFS = (31, 33)
+
+
+def _refuseLinear(mf: int) -> None:
+    from kika.sampling.core import require_log_space
+
+    require_log_space("linear", f"MF{mf}")
+
 
 def resolveSpaces(blocks, index, space):
     """``{blockKey: space}`` -- which space each block is drawn in.
@@ -1873,7 +1883,8 @@ def resolveSpaces(blocks, index, space):
     a negative number is not an evaluation. A Legendre coefficient is not a
     magnitude -- it is signed, and an evaluation that states a_1 near zero
     states an uncertainty that straddles zero -- so a log draw of it cannot
-    represent what the file says, and a linear draw can.
+    represent what the file says, and a linear draw can. ``"linear"`` is
+    therefore refused for the quantities of :data:`LOG_ONLY_MFS`.
 
     A block that carries components of two quantities is drawn once. If they
     ask for the same space it is that one; if not it is ``"mixed"``, and each
@@ -1888,6 +1899,11 @@ def resolveSpaces(blocks, index, space):
     if isinstance(space, str):
         if space not in SPACES:
             raise ValueError(f"space must be one of {SPACES}, got {space!r}")
+        if space == "linear":
+            for key, _matrix in blocks:
+                for component in index[key]["components"]:
+                    if component.mf in LOG_ONLY_MFS:
+                        _refuseLinear(component.mf)
         return {key: space for key, _matrix in blocks}
 
     byMf: Dict[int, str] = {}
@@ -1900,6 +1916,8 @@ def resolveSpaces(blocks, index, space):
         if value not in SPACES:
             raise ValueError(
                 f"space for MF{mf} must be one of {SPACES}, got {value!r}")
+        if value == "linear" and mf in LOG_ONLY_MFS:
+            _refuseLinear(mf)
         byMf[mf] = value
 
     resolved: Dict[Hashable, str] = {}
@@ -2524,33 +2542,86 @@ def _readSource(source, log, covarianceSource=None, pendfSource=None):
 #: congruence (``clip_rescale``, ``cap``) maps 1 to D·1 and took it to 2.2e-3;
 #: Higham degraded it ~40x. The masks and rescales drop or move rows, which
 #: breaks the sum on the retained subspace.
-SUM_RULE_SAFE_REMEDIES = ("none", "clip")
+SUM_RULE_SAFE_REMEDIES = ("none", "clip", "restore_sum_rule")
 
 
 def _refuseSumRuleBreakingRepairs(blocks, index, plan) -> None:
-    """Raise if *plan* would repair a spectrum band with anything but ``clip``.
+    """Raise if *plan* would leave a spectrum band without its sum rule.
 
     A band of group probabilities carries ``C·1 ≈ 0`` because the probabilities
     sum to one, and that is what lets a linear draw preserve the spectrum's
     normalisation. A repair that breaks it does not fail: the projection in
     ``pfns_ratio_rule`` absorbs the drift and the run completes, with a
     covariance the file never stated. The automatic plan already chooses
-    ``clip`` for these blocks; this is for a plan a human edited.
+    ``clip`` for these blocks; this is for a plan a human edited. An entry
+    repair is taken if ``restore_sum_rule`` comes after it, and that step is
+    refused on a relative block, which has no such rule.
     """
+    from kika.cov.conditioning import _entry_steps_first
+
     _factorBlocks, deltaBlocks = _splitBySemantics(blocks, index)
     absolute = {block_key_text(key) for key, _matrix in deltaBlocks}
-    bad = [step for step in plan.steps
-           if block_key_text(step.key) in absolute
-           and step.remedy not in SUM_RULE_SAFE_REMEDIES]
+    restored = [step for step in plan.steps if step.remedy == "restore_sum_rule"]
+    relative = [step for step in restored if block_key_text(step.key) not in absolute]
+    if relative:
+        raise ValueError(
+            "the conditioning plan restores the sum rule of "
+            + ", ".join(sorted({block_key_text(step.key) for step in relative}))
+            + ", which is not a fission-spectrum (MF35) band and has none")
+    first = _entry_steps_first(plan).steps
+    if any(step not in first for step in restored):
+        raise ValueError("the conditioning plan restores a sum rule after projecting the "
+                         "block; put restore_sum_rule ahead of the projection")
+    bad = []
+    for key in absolute:
+        steps = plan.steps_for(key)
+        last = max((i for i, step in enumerate(steps)
+                    if step.remedy == "restore_sum_rule"), default=-1)
+        bad += [step for i, step in enumerate(steps)
+                if step.remedy not in SUM_RULE_SAFE_REMEDIES
+                and not (i < last and step.remedy in ("zero_rows", "zero_regions"))]
     if bad:
         raise ValueError(
             "the conditioning plan repairs a fission-spectrum (MF35) band with "
             + ", ".join(sorted({step.remedy for step in bad}))
             + f" on {len(bad)} block(s). An MF35 band carries a sum rule "
             "(C·1 ≈ 0, because the group probabilities sum to one) and only "
-            f"{' or '.join(SUM_RULE_SAFE_REMEDIES)} preserve it; anything else "
+            f"{', '.join(SUM_RULE_SAFE_REMEDIES)} keep it; anything else "
             "draws a covariance the file does not state and the projection "
             "hides it. Use 'clip' for these blocks.")
+
+
+def _sumRuleReference(statedBlocks, index, plan):
+    """The stated blocks, with the entry repairs of *plan* made in the spectrum bands.
+
+    The draw of a band is clamped and judged against its marginals, which a repair
+    of its entries moves on purpose and a projection does not.
+    """
+    from kika.cov.conditioning import _entry_steps_first, apply_plan
+
+    if plan is None:
+        return statedBlocks
+    _factorBlocks, deltaBlocks = _splitBySemantics(list(statedBlocks.items()), index)
+    keys = {block_key_text(key) for key, _matrix in deltaBlocks}
+    steps = tuple(step for step in _entry_steps_first(plan).steps
+                  if block_key_text(step.key) in keys)
+    repaired, _applied = apply_plan(deltaBlocks, dataclasses.replace(plan, steps=steps))
+    return {**statedBlocks, **dict(repaired)}
+
+
+def _pinRemovedRows(samples, index, plan) -> None:
+    """Make the factors of the rows a plan sets to zero exactly 1, in place.
+
+    A zero row comes out of the decomposition with rounding of the other rows in it.
+    """
+    from kika.cov.entry_repairs import rows_of
+
+    factorKeys = {block_key_text(key): key for key in samples
+                  if index[key]["components"][0].mf != 35}
+    for step in (plan.steps if plan is not None else ()):
+        key = factorKeys.get(block_key_text(step.key))
+        if step.remedy == "zero_rows" and key is not None:
+            samples[key][:, rows_of(step.parameters["rows"])] = 1.0
 
 
 def _asPlan(conditioningPlan):
@@ -2639,15 +2710,8 @@ def _refusalMessage(report, traced, outOfLog, planWritten) -> str:
                f"and no automatic repair applies: {report.summary()}. ")
     if traced:
         message += f"Traced to the file: {'; '.join(traced[:4])}. "
-    for item in outOfLog[:3]:
-        message += item["text"] + ". "
     if outOfLog:
-        mfs = sorted({mf for item in outOfLog for mf in item["mfs"]})
-        mts = sorted({mt for item in outOfLog for mt in item["reactions"]})
-        space = "{" + ", ".join(f"{mf}: 'linear'" for mf in mfs) + "}"
-        message += (f"Draw {'that quantity' if len(mfs) == 1 else 'those quantities'} in "
-                    f"linear space (space={space}), where a factor is 1 + y and can reach "
-                    f"zero, or leave {', '.join(f'MT{mt}' for mt in mts)} out of the request. ")
+        message += _outOfLogAdvice(outOfLog)
     if planWritten:
         message += ("The plan recommended for the blocks that can be repaired is saved as "
                     "conditioning_plan.json, with the blocking findings in its notes: edit it "
@@ -2656,6 +2720,38 @@ def _refusalMessage(report, traced, outOfLog, planWritten) -> str:
         message += ("kika.cov.conditioning.inspect_blocks gives the findings, and its "
                     "recommended_plan() a plan to edit and pass as conditioningPlan")
     return message
+
+
+def _logOutOfLog(outOfLog, log) -> None:
+    for item in outOfLog:
+        log.event("inspected", item["text"], subject=item["subject"],
+                  block=item["block"], level="warning", check="finiteness",
+                  severity="blocks", code="log_domain",
+                  reactions=item["reactions"], mfs=item["mfs"],
+                  worst=item["worst"], count=item["count"])
+
+
+def _outOfLogAdvice(outOfLog) -> str:
+    message = "".join(item["text"] + ". " for item in outOfLog[:3])
+    mfs = {mf for item in outOfLog for mf in item["mfs"]}
+    mts = sorted({mt for item in outOfLog for mt in item["reactions"]})
+    message += ("Draw MF34 in linear space (space={34: 'linear'}), or leave "
+                if 34 in mfs else "Leave ")
+    message += f"{', '.join(f'MT{mt}' for mt in mts)} out of the request"
+    if 33 in mfs:
+        message += (", and any sum over it too (naming MT1 adds the partials that "
+                    "carry a covariance)")
+    return message + ". "
+
+
+def _refuseOutOfLog(blocks, index, stated, labels, log) -> None:
+    """Refuse a log-space block with a relative covariance of -1 or below."""
+    outOfLog = _logDomainFailures(blocks, index, stated, labels)
+    if not outOfLog:
+        return
+    with log.timed("inspected", "log-space blocks"):
+        _logOutOfLog(outOfLog, log)
+        raise LogDomainError(_outOfLogAdvice(outOfLog).strip())
 
 
 def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFindings=(),
@@ -2667,7 +2763,8 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
     projects an indefinite block onto the PSD cone and does nothing else -- the
     ``clip`` the draw would otherwise make silently, now with a name and a
     reason in the run directory. ``False`` touches nothing: the blocks are
-    drawn as the file states them, which is what an equivalence gate wants. A
+    drawn as the file states them, which is what an equivalence gate wants.
+    An entry of -1 or below in a log-space block is refused in every mode. A
     :class:`~kika.cov.conditioning.ConditioningPlan` (or a dict of one, or the
     path of its JSON) is applied as given.
 
@@ -2686,12 +2783,13 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
 
     Returns ``(blocks, plan, report, applied, mode, attribution)``.
     """
-    from kika.cov.conditioning import apply_plan, inspect_blocks
+    from kika.cov.conditioning import _entry_steps_first, apply_plan, inspect_blocks
     from kika.sampling.joint_blocks import rowFamilies
     from kika.sampling.section_checks import attribute
 
     _logSectionFindings(sectionFindings, log)
     if conditioningPlan is False:
+        _refuseOutOfLog(blocks, index, stated or {}, labels, log)
         log.event("inspected", "conditioning skipped by request "
                   "(conditioningPlan=False): blocks drawn as stated", mode="none")
         return blocks, None, None, (), "none", ()
@@ -2729,12 +2827,7 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
                       severity=item["severity"], layer1=len(item["layer1"]))
         if not report.samplable:
             outOfLog = _logDomainFailures(blocks, index, stated or {}, labels)
-            for item in outOfLog:
-                log.event("inspected", item["text"], subject=item["subject"],
-                          block=item["block"], level="warning", check="finiteness",
-                          severity="blocks", code="log_domain",
-                          reactions=item["reactions"], mfs=item["mfs"],
-                          worst=item["worst"], count=item["count"])
+            _logOutOfLog(outOfLog, log)
             planWritten = False
             if outputDir is not None:
                 folder = Path(outputDir)
@@ -2749,6 +2842,17 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
         conditioningPlan = report.recommended_plan()
     else:
         conditioningPlan = _asPlan(conditioningPlan)
+        # A projection would read an entry with no logarithm as zero, so it has
+        # to be settled by the steps ahead of the first one.
+        settled = apply_plan(blocks, _entry_steps_first(conditioningPlan))[0]
+        logKeys = {block_key_text(key) for key in stated or {}}
+        linear = {block_key_text(step.key) for step in conditioningPlan.steps
+                  if step.remedy == "bounded_log"} - logKeys
+        if linear:
+            raise ValueError("the conditioning plan bounds the logarithm of "
+                             + ", ".join(sorted(linear))
+                             + ", which is not drawn in log space")
+        _refuseOutOfLog(settled, index, stated or {}, labels, log)
 
     _refuseSumRuleBreakingRepairs(blocks, index, conditioningPlan)
 
@@ -2763,6 +2867,7 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
                   subject=labels.get(record["block"], record["block"]),
                   block=record["block"], remedy=record["remedy"],
                   changed=record["changed"], reason=record["reason"],
+                  n_rows_removed=record["n_rows_removed"],
                   stated_diagonal_max_relative_change=record.get(
                       "stated_diagonal_max_relative_change"))
     return blocks, conditioningPlan, report, tuple(applied), mode, attribution
@@ -2783,12 +2888,27 @@ def _logSectionFindings(findings, log) -> None:
                   level="info", layer=1, check=check, severity="note", n=n)
 
 
+def _refuseNonPositiveFactors(samples, index) -> None:
+    """No cross section or nu-bar is ever scaled by a factor at or below zero."""
+    for key, drawn in samples.items():
+        stride = int(index[key]["stride"])
+        for position, component in enumerate(index[key]["components"]):
+            if component.mf not in LOG_ONLY_MFS:
+                continue
+            rows = np.asarray(drawn)[:, position * stride:(position + 1) * stride]
+            if not np.all(rows > 0.0):
+                raise ValueError(
+                    f"{component.describe()}: {int(np.sum(~(rows > 0.0)))} drawn "
+                    f"factor(s) are not positive (lowest {np.nanmin(rows):.4g}), and "
+                    f"the perturbed value would not be either. Nothing was written")
+
+
 def _checkRealisation(pset: PerturbationSet, log, sample: int) -> None:
     """What a dry run is for: say whether the realisation is one anybody can use.
 
     Factors under a multiplicative block must be finite and positive -- a
-    log-space draw guarantees it and a linear one does not -- and every block
-    must be finite. The sum rule and the spectrum normalisation are checked
+    log-space draw guarantees it and a linear one (MF34 only) does not -- and
+    every block must be finite. The sum rule and the spectrum normalisation are checked
     where they are applied; their notes reach the log through ``notes``.
 
     This applies to MF34 as much as to MF33, and that is deliberate even though
@@ -3363,7 +3483,8 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         the same distribution and different realisations for the same seed.
         Anything else is refused.
     space
-        ``"log"`` (the default) or ``"linear"``, for the whole run; or a **mapping
+        ``"log"`` (the default) or ``"linear"``, for the whole run; ``"linear"`` is
+        refused for MF31 and MF33, whose factors must stay positive. Or a **mapping
         stating it per quantity**, keyed by MF number or by the model's
         vocabulary::
 
@@ -3416,7 +3537,10 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         written. A :class:`~kika.cov.conditioning.ConditioningPlan`, a dict of one
         (:meth:`~kika.cov.conditioning.ConditioningPlan.to_dict`) or the path of
         its JSON, such as the ``conditioning_plan.json`` of an earlier run: apply
-        exactly that. The mode taken is on ``RunResult.conditioningMode``.
+        exactly that. A log-space block with a relative covariance of -1 or below is
+        drawn only if the plan settles it (``bounded_log``, ``zero_rows``,
+        ``zero_regions`` or ``mask_inert``) ahead of any projection.
+        The mode taken is on ``RunResult.conditioningMode``.
         Anything else raises ``TypeError``, after the covariance blocks are
         assembled.
     mat
@@ -3604,7 +3728,8 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         *g4ndl* options it needs, or those options fail their ``validate``;
         ``"g4ndl"`` is asked for a request whose draw does not reach MT2, or with ``resonanceRegion="evaluated"`` on a tape that
         states a resonance region; *nWorkers* is
-        below 1; *space*, *onMissing*, *resonanceRegion*, *reconstructionEngine*,
+        below 1; *space* is ``"linear"`` for MF31 or MF33; *space*, *onMissing*,
+        *resonanceRegion*, *reconstructionEngine*,
         *sumBlocks*, *decompositionMethod*, *samplingMethod*
         or *psdMethod* is not one of its allowed values; the request names a
         quantity twice, has a key that is neither an MF number nor a quantity, or
@@ -3617,6 +3742,8 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         ``nWorkers`` above 1 in a run that goes parallel);
         *covarianceSource* is missing or is another nuclide's; the pre-flight
         finds blocks that cannot be sampled and no automatic repair applies; a
+        block drawn in log space states a relative covariance of -1 or below,
+        whatever *conditioningPlan* is (unless it masks those rows); a
         *conditioningPlan* repairs a fission-spectrum band with a remedy other
         than ``"none"`` or ``"clip"``, or its file is not a plan's JSON; an ACE temperature has no extension and
         is not within 1 K of one that has an ACE suffix; or an absolute section
@@ -3737,6 +3864,10 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     checkSumBlockMode(sumBlocks)
     original = request
     request = normaliseRequest(request, suite)
+    if space == "linear":
+        for mf in LOG_ONLY_MFS:
+            if mf in request:
+                _refuseLinear(mf)
     from kika.sampling.resonance_region import needsReconstruction, resonanceRanges
 
     from kika.sampling.joint_blocks import _asSelections
@@ -3932,7 +4063,10 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
             blocks, index, nSamples, seed=seed, space=space,
             decompositionMethod=decompositionMethod,
             samplingMethod=samplingMethod, psdMethod=psdMethod, nullTol=nullTol,
-            logger=None, statedBlocks=statedBlocks, inDrawSpace=True)
+            logger=None, statedBlocks=_sumRuleReference(statedBlocks, index, plan),
+            inDrawSpace=True)
+        _pinRemovedRows(samples, index, plan)
+        _refuseNonPositiveFactors(samples, index)
     for key, diag in drawDiagnostics.items():
         log.event("drawn", f"rank {diag['rank']} of {diag['n']}, "
                   f"{diag['n_null']} null direction(s)",

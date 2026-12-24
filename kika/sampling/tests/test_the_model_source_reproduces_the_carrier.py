@@ -133,7 +133,7 @@ def _draw(key, matrix, meta, grid, *, space, thresholds):
     return factors
 
 
-@pytest.mark.parametrize("space", ["log", "linear"])
+@pytest.mark.parametrize("space", ["log"])
 @pytest.mark.parametrize("withThresholds", [False, True])
 def test_the_drawn_factors_are_bit_identical(mf33, space, withThresholds):
     grid = mf33["grid"]
