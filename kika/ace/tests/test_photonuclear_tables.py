@@ -108,6 +108,25 @@ def test_lumped_two_body_takes_the_channel_q():
     assert mean < E[i] + (M - mp - md)
 
 
+def test_productions_read_lin_lin_are_yield_times_cross_section():
+    """He-3 MT 5: between two energies of the table each production is y sigma of the tape to 1e-3."""
+    import kika
+    from kika.ace.processing.photonuclear import photonuclearTable
+
+    suite = kika.read(str(_tape("g-002_He_003.endf")))
+    t = photonuclearTable(suite)
+    reaction = suite.findReactionByENDF_MT(5)
+    sigma = reaction.crossSection[list(reaction.crossSection)[0]]
+    q = 0.5 * (t.energies[1:] + t.energies[:-1])
+    tape = np.array([float(sigma.evaluate(e)) for e in q])
+    assert t.energies.size > 100
+    for particle in t.particles:
+        y = particle.reactions[0].yield_
+        expected = np.interp(q, y.energies, y.values) * tape
+        read = np.interp(q, t.energies[particle.production_first_index - 1:], particle.production, left=0.0)
+        assert np.allclose(read, expected, rtol=1.0e-3, atol=1.0e-12 * expected.max())
+
+
 def test_a_particle_nothing_distributes_leaves_its_energy_at_the_collision():
     """W-180 states no photon for its capture, the only reaction at 5 MeV, no alpha for MT 22 and 107, and no
     residual for MT 16: the first two heat by E + Q less the neutrons, the last by its recoil."""

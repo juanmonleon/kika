@@ -51,8 +51,8 @@ $m_n$ in MeV, and $a_n$ the neutron's slope with $E$ in place of the neutron's e
 
 From the evaluation of a photon on a nucleus of rest energy $M_A$:
 
-1. The reaction cross sections $\sigma_r(E)$, lin-lin, on the union grid of the
-   reactions, each from its first evaluated energy; and their sum
+1. The reaction cross sections $\sigma_r(E)$, lin-lin, on one grid of energies, each from
+   its first evaluated energy; and their sum
    $\sigma_t = \sum_r \sigma_r$ over the reactions written.
 2. For each particle kind $k$, the reactions that emit it with their yields $y_{r,k}(E)$,
    their frames, angular records and energy laws; the production cross section
@@ -75,7 +75,11 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
    (particle production), MT 1 and MT 3 (when anything else is stated), MT 4 beside levels
    50-91 and MT 103-107 beside their levels. A cross section in a law other than lin-lin
    is linearised to a relative $10^{-4}$, the original points kept. The grid is the union
-   of the reactions' grids, a repeated energy kept as a step.
+   of the reactions' grids, a repeated energy kept as a step, and of the energies that the
+   productions need. Between two energies where every $y_{r,k}$ and $\sigma_r$ is linear, the
+   production $\sum_r y_{r,k}\sigma_r$ is a parabola, and its distance to its chord is known
+   exactly. The intervals are halved until the chord is within
+   $10^{-3}\,(P + 10^{-9} \max P)$ of the production $P$ of every particle.
 2. **Two-body kinematics.** For a particle $b$ of a two-body reaction (MF 6 LAW 2), and
    for a light recoil that comes with it (LAW 4), the centre-of-mass energy is exact and
    relativistic. With $s = M_A^2 + 2EM_A$, $M_B = M_A - m_b - Q$:
@@ -147,8 +151,7 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
    $F_r = E + Q_r - \sum y\langle E'_n\rangle$ over the fission neutrons, which keeps the
    delayed betas' and gammas' energy local too.
 11. **Production and heating blocks.** PXS starts one grid point below the lowest energy
-    where any reaction produces the particle (the reaction's first energy or the first
-    positive yield, whichever is higher). PHN and THN are
+    where the particle is produced. PHN and THN are
     {eq}`eq-photonuclear-tables-thn` on the grid. MTRP lists MF 4/MF 5 reactions first,
     then MF 6 ones, ascending. Yields are MFTYPE 6 (12 for MF 4/MF 5 neutrons and for
     de-excitation photons), lin-lin.
@@ -161,6 +164,12 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
 
 ## Conventions and choices
 
+- **The grid carries the productions.** A code takes the number of particles of a collision from
+  the production and the total, each read lin-lin. On the grid of the cross sections alone, as
+  ACER writes it, a production between two energies is off by more than 1 % in 213 of the 222
+  evaluations of ENDF/B-VIII.1, since a yield that starts at zero multiplies a cross section
+  that does too. The added energies bring the tables from 35-1308 energies to 35-1324, with a
+  median of 578, and the largest error to $10^{-3}$.
 - **Kalbach-Mann is the photon's.** ENDF-6 defines Eq. {eq}`eq-photonuclear-tables-kalbach`
   for an incident photon, and FUDGE implements it. ACER computes a neutron's slope and
   writes law 44, a neutron's shape. Law 44 cannot hold the photon's shape, so kika writes
@@ -265,6 +274,9 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   - H-2's heating is $E + Q$, the energy its photodisintegration gives the two particles, to
     $10^{-3}$
     (`::test_deuteron_photodisintegration_heats_by_the_exact_balance`);
+  - He-3's productions, read between the energies of the table, are the yields times the cross
+    section of the evaluation to $10^{-3}$
+    (`::test_productions_read_lin_lin_are_yield_times_cross_section`);
   - He-3's deuteron takes what the $p + d$ channel's Q leaves
     (`::test_lumped_two_body_takes_the_channel_q`);
   - W-180, whose capture states no photon, heats by $E$ at 5 MeV, where nothing else is open
@@ -310,6 +322,7 @@ The report of {py:func}`~kika.ace.processing.photonuclear.photonuclearTable` (`t
 says:
 
 - which MTs were left out as sums;
+- how many energies the productions added to the grid;
 - the reactions whose evaluation states no photons and whose particles leave part of $E + Q$, with
   the largest energy per collision that the heating lacks;
 - which delayed families have no spectrum, and the share of the fission neutrons they are;
@@ -321,7 +334,7 @@ says:
 - a stated $Q$ that is more than 0.1 MeV from the masses, where the heating rests on it;
 - each product left out, and why (no distribution, no multiplicity, no Monte Carlo form).
 
-The sums, the recoils and fission's betas are the method. The others should be read.
+The sums, the grid, the recoils and fission's betas are the method. The others should be read.
 
 ## Implementation
 

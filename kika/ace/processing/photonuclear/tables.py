@@ -5,7 +5,9 @@ computed from the model; nothing is an option.
 
 **Cross sections.** Each reaction's MF3 is made lin-lin to
 :data:`~kika.algebra.refine.LINEARIZATION_TOLERANCE` (only a law other than
-lin-lin adds points), the grid is the union of the reactions' grids, and each
+lin-lin adds points). The grid is the union of the reactions' grids and of the
+energies that keep the production of every particle, a sum of yields times cross
+sections, lin-lin to :data:`PRODUCTION_TOLERANCE`. Each
 reaction is stated from its first MF3 energy (IE), as ACER states it. The
 particle-production sums MT 201-207 are not reactions and stay out of MTR and of
 the total, which is the sum of the reactions written: ACER adds them in, and
@@ -97,6 +99,8 @@ SUMS_OF = {1: None, 3: None, 4: range(50, 92), 103: range(600, 650), 104: range(
            105: range(700, 750), 106: range(750, 800), 107: range(800, 850)}
 #: The reaction that lumps channels and states no Q of its own.
 LUMPED_MT = 5
+#: Relative error of a production read lin-lin, and the part of its maximum below which it is not kept.
+PRODUCTION_TOLERANCE, PRODUCTION_FLOOR = 1.0e-3, 1.0e-9
 #: A stated Q this far (eV) from the mass difference is reported where the heating rests on it.
 Q_DISAGREEMENT = 1.0e5
 #: Electron mass (u) and the energy of 1 u (eV), CODATA 2018.
@@ -444,9 +448,28 @@ class _Builder:
         return twoBody
 
     def grid(self, tables, entries):
-        from kika.algebra.grid import union
+        """The energies of the table: those of the cross sections, and those the production of each particle needs.
 
-        return union([x for x, _ in tables.values()])
+        A code reads the production lin-lin, and it is a sum of products of two lines.
+        """
+        from kika.ace.model_adapter.encode import _writable
+        from kika.algebra import add_products, union
+        from kika.algebra.laws import LINLIN
+
+        base = union([x for x, _ in tables.values()])
+        needed = [np.zeros(0)]
+        for found in entries.values():
+            pairs = [((*e["yields"], LINLIN), (*tables[e["mt"]], LINLIN)) for e in found]
+            if pairs:
+                peak = float(np.max(add_products(pairs, tol=1.0)[1], initial=0.0))
+                needed.append(add_products(pairs, tol=PRODUCTION_TOLERANCE,
+                                           floor=PRODUCTION_TOLERANCE * PRODUCTION_FLOOR * peak)[0])
+        more = np.setdiff1d(np.concatenate(needed), base)
+        more = _writable(more[(more > base[0]) & (more < base[-1])], base)
+        if more.size:
+            self.report.warn(f"{more.size} energies added to the {base.size} of the cross sections, so that the "
+                             f"production of each particle is lin-lin to {PRODUCTION_TOLERANCE:g}")
+        return union([base, more])
 
     def build(self) -> PhotonuclearAce:
         m, report = self.m, self.report
@@ -674,7 +697,7 @@ class _Builder:
         massR = np.sum([y * M for y, M in nuclei], axis=0)
         M_R = np.divide(massR, yR, out=np.full(grid.size, self.awr * NEUTRON_REST_ENERGY), where=yR > 0)
         balance = np.zeros(grid.size)
-        for pid, e in emitted:
+        for pid, e in ((pid, part) for pid, e in emitted for part in e.get("parts", [e])):
             y = np.interp(grid, e["yields"][0], e["yields"][1], left=0.0, right=0.0)
             mean = self.meanOf(pid, e, grid)
             if pid == "photon":
@@ -718,7 +741,6 @@ class _Builder:
         entries = sorted(entries, key=lambda e: (e["mftype"] != 12 or pid != "n", e["mt"]))
         awp = LIGHT_PARTICLE_AWP.get(pid, 1.0 if pid == "n" else 0.0)
         production, heat = np.zeros(grid.size), np.zeros(grid.size)
-        thresholds = []
         reactions = []
         for e in entries:
             mt, form = e["mt"], e["form"]
@@ -726,9 +748,6 @@ class _Builder:
             on = np.interp(grid, x, y, left=0.0, right=0.0)
             production += on * e["sigma"]
             heat += on * e["sigma"] * self.meanOf(pid, e, grid)
-            lo = self.ranges[mt][0]
-            positive = x[np.asarray(y) > 0]
-            thresholds.append(max(lo, float(positive[0])) if positive.size else lo)
             attributes = {"laws": [33] * len(form.weighted)} if _isLevelChain(form) else {}
             laws, numbers = _chain(form, attributes, f"{pid} MT{mt}", self.ranges[mt])
             if any(n in CORRELATED_LAWS for n in numbers):
@@ -743,9 +762,7 @@ class _Builder:
                                   values=np.asarray(y, dtype=float))
             reactions.append(ProductReaction(mt=mt, frame=frame, yield_=yields, angular_locator=kind,
                                              angular=angular, laws=laws))
-        threshold = min(thresholds)
-        first = int(np.searchsorted(grid, threshold * (1.0 - 1e-10), side="left"))
-        start = max(first - 1, 0)
+        start = max(int(np.argmax(production > 0)) - 1, 0)
         heating = np.divide(heat, total, out=np.zeros(grid.size), where=total > 0)
         return ParticleProduction(ipt=ipt, production_first_index=start + 1, production=production[start:],
                                   heating_first_index=start + 1, heating=heating[start:],
@@ -776,7 +793,7 @@ class _Builder:
                     raise NotImplementedError(f"MT{mt} {pid}: a law chain inside a joined entry")
                 weight = m.XYs1d(xs=xs, ys=np.divide(y, total, out=np.zeros(xs.size), where=total > 0))
                 terms.append(m.Weighted(weight=weight, functional=e["form"]))
-            joined = {k: v for k, v in group[0].items() if k != "mean"}
+            joined = {**group[0], "parts": group}
             joined["form"] = m.DistributionMixture(weighted=terms, label="MonteCarlo")
             joined["yields"] = (xs, total)
             out.append(joined)

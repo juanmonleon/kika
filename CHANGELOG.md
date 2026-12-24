@@ -214,6 +214,8 @@
 - Photonuclear ACE: the total heating number (THN) now counts the neutrons and photons too, as the format
   defines it, so that a code can subtract the particles it transports. Without MF1/458, the heating of
   photofission now includes the energy of the photon.
+- Photonuclear ACE: the energy grid now includes the points that the production of each particle needs to
+  be right within 0.1 % between them. It was off by more than 1 % in most evaluations, mostly near thresholds.
 
 ### Added
 
