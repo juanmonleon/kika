@@ -50,11 +50,12 @@ photon as projectile:
   The neutrons of a family without a spectrum (Th-232, Pu-238 of ENDF/B-VIII.1)
   are counted with the prompt ones, and the report says so.
 
-**Heating** (MeV per collision in the table, eV here): what is not carried by a
-transported neutron or photon stays where the collision happens. THN is
-:math:`\sum_r \sigma_r h_r / \sigma_t`, with :math:`h_r` the sum over the light
-charged particles and the residual nuclei of :math:`y \langle E'_{lab}\rangle`,
-centre-of-mass energies taken to the laboratory with the photon's own
+**Heating** (MeV per collision in the table, eV here). THN is
+:math:`\sum_r \sigma_r h_r / \sigma_t`, with :math:`h_r` the sum over every
+particle the reaction emits, neutrons and photons included, and the residual
+nuclei of :math:`y \langle E'_{lab}\rangle`: a code subtracts the PHN of the
+particles it transports. The energies are
+the centre-of-mass ones taken to the laboratory with the photon's own
 kinematics (:class:`kika.processing.heating._Kinematics`). A residual whose
 evaluation gives no distribution (MF6 LAW 0, the residuals of MT 5 in most of
 ENDF/B-VIII.1) recoils against what was emitted: in the centre of mass its
@@ -66,8 +67,7 @@ every emitted nucleon's binding energy local: 5 MeV per collision in Bi-209 at
 8 MeV, where only the recoil, keV, stays. A reaction whose MT names a particle that the
 evaluation gives no distribution for does leave E + Q, less what its other products carry:
 the table does not emit that particle, and the report says so. Fission adds its fragments: (EFR + EGP)(E) from MF1/458
-when the evaluation has it, else the reaction's Q less the neutrons' energy,
-which also keeps the delayed betas and gammas local, and the report says so.
+when the evaluation has it, else the E + Q its neutrons leave, which also keeps the delayed betas and gammas local, and the report says so.
 PHN of a particle is :math:`\sum y \sigma \langle E'_{lab}\rangle / \sigma_t`.
 """
 from __future__ import annotations
@@ -430,6 +430,7 @@ class _Builder:
         entries: Dict[str, list] = {pid: [] for pid, _ in PARTICLES}
         local = np.zeros(grid.size)
         lost_residuals, estimated, silent = [], [], {}
+        photonless, unstatedEnergy = [], np.zeros(grid.size)
         for r in reactions:
             mt = int(r.ENDF_MT)
             Q = float(reactionQI(r, self.suite) or 0.0)
@@ -486,10 +487,17 @@ class _Builder:
                 local += sigma * self.undistributed(r, missing, residual, emitted, Q, stated, grid)
                 silent.setdefault(tuple(missing), []).append((mt, sigma))
             elif nuclei:
-                local += sigma * self.momentumRecoil(nuclei, emitted, grid)
+                recoil = self.momentumRecoil(nuclei, emitted, grid)
+                local += sigma * recoil
+                stated += recoil
                 estimated.append(mt)
             if mt == 18:
                 local += sigma * self.fission(r, entries["n"], grid, Q)
+            elif mt != LUMPED_MT and not missing and all(pid != "photon" for pid, _ in emitted):
+                short = sigma * np.clip(grid + Q - stated - self.carried(emitted, grid), 0.0, None)
+                if np.any(short > 1e-3 * sigma * np.abs(grid + Q)):
+                    photonless.append(mt)
+                    unstatedEnergy += short
 
         if lost_residuals:
             report.warn(f"{len(lost_residuals)} residual nuclei with no distribution in MT "
@@ -500,6 +508,12 @@ class _Builder:
             report.lost(f"MT{[mt for mt, _ in group]}: the evaluation gives no distribution for "
                         f"{', '.join(missing)}, which the table does not emit; up to {100 * share[at]:.3g} % of the "
                         f"total cross section ({grid[at] / 1e6:.4g} MeV), whose energy E + Q stays at the collision")
+        if photonless:
+            energy = np.divide(unstatedEnergy, total, out=np.zeros(grid.size), where=total > 0)
+            at = int(np.argmax(energy))
+            report.warn(f"MT{photonless}: the evaluation states no photons and its particles leave part of E + Q, up to "
+                        f"{energy[at] / 1e6:.3g} MeV per collision ({grid[at] / 1e6:.4g} MeV); the heating does not "
+                        f"have it")
         if estimated:
             report.approximated(f"MT{sorted(set(estimated))}: residual nuclei given without a distribution, or not "
                                 f"given, heat by their recoil from momentum balance, the emissions taken as independent")
@@ -510,8 +524,7 @@ class _Builder:
                 continue
             block = self.particle(pid, ipt, entries[pid], grid, total)
             table.particles.append(block)
-            if pid not in ("n", "photon"):
-                thn[block.heating_first_index - 1:] += block.heating * total[block.heating_first_index - 1:]
+            thn[block.heating_first_index - 1:] += block.heating * total[block.heating_first_index - 1:]
         table.heating = np.divide(thn, total, out=np.zeros(grid.size), where=total > 0)
         return table
 
@@ -611,9 +624,12 @@ class _Builder:
             if abs(Q - masses) > Q_DISAGREEMENT:
                 self.report.warn(f"MT{mt}: the evaluation states Q = {Q / 1e6:.4g} MeV and the masses give "
                                  f"{masses / 1e6:.4g} MeV; the heat of the reaction rests on the first")
-        carried = stated + sum((np.interp(grid, *e["yields"], left=0.0, right=0.0) * self.meanOf(pid, e, grid)
-                                for pid, e in emitted), np.zeros(grid.size))
-        return np.clip(grid + Q - carried, 0.0, None)
+        return np.clip(grid + Q - stated - self.carried(emitted, grid), 0.0, None)
+
+    def carried(self, emitted, grid):
+        """The mean laboratory energy (eV per reaction) of the entries of one reaction."""
+        return sum((np.interp(grid, *e["yields"], left=0.0, right=0.0) * self.meanOf(pid, e, grid)
+                    for pid, e in emitted), np.zeros(grid.size))
 
     def nuclei(self, residuals, mt, grid):
         """``[(yield on grid, rest energy)]`` of products listed without a distribution."""
@@ -670,9 +686,9 @@ class _Builder:
                 continue
             mean = _meanEnergyOf(e["form"], grid, _Kinematics(A=self.awr, Q=Q, awp=1.0, photon=True))
             carried += np.interp(grid, e["yields"][0], e["yields"][1], left=0.0, right=0.0) * mean
-        self.report.warn("MT18: no MF1/458; the fragments' share is Q less the neutrons' energy, which "
+        self.report.warn("MT18: no MF1/458; the fragments' share is the E + Q the neutrons leave, which "
                          "keeps the delayed betas and gammas local too")
-        return np.clip(Q + grid * 0.0 - carried, 0.0, None) if Q > 0 else np.zeros(grid.size)
+        return np.clip(grid + Q - carried, 0.0, None) if Q > 0 else np.zeros(grid.size)
 
     # --- one particle ------------------------------------------------------
 

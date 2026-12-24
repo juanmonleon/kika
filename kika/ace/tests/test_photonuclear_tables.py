@@ -74,20 +74,15 @@ def test_photon_boost_is_the_centre_of_mass_velocity():
 # --- ENDF/B-VIII.1 ----------------------------------------------------------
 
 def test_deuteron_photodisintegration_heats_by_the_exact_balance():
-    """H-2 (gamma, n) p: the proton's energy, the only one left local, is E + Q - <E_n> to 1e-3."""
+    """H-2 (gamma, n) p: the energies of the two particles, the whole heating, are E + Q to 1e-3."""
     import kika
     from kika.ace.processing.photonuclear import photonuclearTable
 
     t = photonuclearTable(kika.read(str(_tape("g-001_H_002.endf"))))
     assert t.mt_numbers == [50] and [p.particle for p in t.particles] == ["n", "H1"]
-    E, total = t.energies, t.total
-    n = t.particle("n")
-    carried = np.zeros(E.size)
-    carried[n.heating_first_index - 1:] = n.heating * total[n.heating_first_index - 1:]
-    sigma = t.reaction(50).on_grid(E.size)
-    balance = sigma * (E + t.reaction(50).q_value) - carried
+    sigma = t.reaction(50).on_grid(t.energies.size)
     use = sigma > 1e-3 * sigma.max()
-    assert np.allclose(t.heating[use] * total[use], balance[use], rtol=1e-3)
+    assert np.allclose(t.heating[use], t.energies[use] + t.reaction(50).q_value, rtol=1e-3)
 
 
 def test_lumped_two_body_takes_the_channel_q():

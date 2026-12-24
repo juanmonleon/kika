@@ -59,14 +59,15 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
    $\sum_r y_{r,k}\,\sigma_r$ and the heating number
    $\mathrm{PHN}_k = \sum_r y_{r,k}\,\sigma_r \langle E'_{r,k}\rangle / \sigma_t$, with
    $\langle E'\rangle$ the mean laboratory energy.
-3. The heating number, the energy that stays where the collision happens:
+3. The heating number, the energy that every product of the collision carries:
 
    $$
-   \mathrm{THN}(E) = \frac{1}{\sigma_t}\sum_r \sigma_r(E)\Big[\sum_{k \in \{p,d,t,{}^3\mathrm{He},\alpha\}} y_{r,k}\langle E'_{r,k}\rangle + \sum_{R} y_{r,R}\langle E_{r,R}\rangle + F_r(E)\Big],
+   \mathrm{THN}(E) = \frac{1}{\sigma_t}\sum_r \sigma_r(E)\Big[\sum_{k} y_{r,k}\langle E'_{r,k}\rangle + \sum_{R} y_{r,R}\langle E_{r,R}\rangle + F_r(E)\Big],
    $$ (eq-photonuclear-tables-thn)
 
-   the light charged particles, the residual nuclei $R$, and for fission $F_r$, the
-   fragments' share. Neutrons and photons are transported and stay out of it.
+   the emitted particles $k$ (neutrons and photons included), the residual nuclei $R$, and for
+   fission $F_r$, the fragments' share. The energy left where the collision happens is THN
+   less the $\mathrm{PHN}_k$ of the particles that the code transports.
 
 ## Method
 
@@ -143,8 +144,8 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
    leaves $E + Q_r$ less the mean energies of the products it does state.
 10. **Fission.** $F_r = \mathrm{EFR}(E) + \mathrm{EGP}(E)$ from MF 1 MT 458 when the
    evaluation has it, as for neutrons ({doc}`heating`). Without it,
-   $F_r = Q_r - \sum y\langle E'_n\rangle$ over the fission neutrons, which keeps the delayed
-   betas' and gammas' energy local too.
+   $F_r = E + Q_r - \sum y\langle E'_n\rangle$ over the fission neutrons, which keeps the
+   delayed betas' and gammas' energy local too.
 11. **Production and heating blocks.** PXS starts one grid point below the lowest energy
     where any reaction produces the particle (the reaction's first energy or the first
     positive yield, whichever is higher). PHN and THN are
@@ -208,8 +209,14 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   and in W-182 and W-186 the neutron of levels 50 to 71, in W-182 up to 96 % of the total
   at 9.25 MeV). The heat rests on the $Q$ the evaluation states: N-14 states 0 for MT 103,
   where the masses give −7.55 MeV, and the report says so.
-- **The heating is what stays.** {eq}`eq-photonuclear-tables-thn` sums the energies of the
-  particles and nuclei that deposit locally. ACER builds its THN from $E + Q$ terms: with
+- **The heating counts every particle.** M. C. White, who defined the class, takes THN as the
+  energy deposited if every product stops where it is made, neutrons and photons included, and
+  has the code subtract the PHN of the particles it transports. With that definition PHN is
+  never above THN. ACER adds the charged particles only, so subtracting its neutrons' PHN takes
+  away an energy that was not there. The MCNP manual does not say which one it reads, and no
+  MCNP run has settled it.
+- **The heating sums energies, not balances.** {eq}`eq-photonuclear-tables-thn` adds the mean
+  energies of the products the evaluation states. ACER builds its THN from $E + Q$ terms: with
   $Q = 0$ in MT 5 that keeps every emitted nucleon's binding energy as heat (5.1 MeV per
   collision in Bi-209 at 8 MeV, where the recoil is a fraction of a keV, and five times the
   exact balance of H-2's photodisintegration), counts capture twice and adds the law-2
@@ -255,8 +262,8 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   conserve energy and momentum; the centre-of-mass energy is $\tfrac12 m_b\beta^2$
   (`kika/ace/tests/test_photonuclear_tables.py`).
 - Content, on ENDF/B-VIII.1 where it is on disk (same file):
-  - H-2's heating is the exact balance $E + Q - \langle E_n\rangle$ of its
-    photodisintegration to $10^{-3}$
+  - H-2's heating is $E + Q$, the energy its photodisintegration gives the two particles, to
+    $10^{-3}$
     (`::test_deuteron_photodisintegration_heats_by_the_exact_balance`);
   - He-3's deuteron takes what the $p + d$ channel's Q leaves
     (`::test_lumped_two_body_takes_the_channel_q`);
@@ -283,8 +290,9 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
     (Pb-208 within 2·10⁻⁵, Ca-40 within 6·10⁻⁵); the other differences are the choices
     above, two-body kinematics, the centre of mass's velocity and the interpolation of
     spectra (Be-9's charged particles, up to 3 %);
-  - THN equal for Pb-208 and Ca-40 (2·10⁻⁶ and 3·10⁻⁵), where every reaction states its
-    products' energies; elsewhere the differences of the heating bullet above.
+  - THN less the neutrons' and photons' PHN equal to NJOY's THN for Pb-208 and Ca-40 (2·10⁻⁶
+    and 3·10⁻⁵), where every reaction states its products' energies; elsewhere the differences
+    of the heating bullets above.
 - The whole ENDF/B-VIII.1 photonuclear sublibrary (222 evaluations) through
   {py:func}`kika.endf.photonuclear_ace`: every table is written and read back strictly, and
   NJOY2016.78's own reader of photonuclear tables (ACER `iopt = 7`, the check its tests run)
@@ -302,6 +310,8 @@ The report of {py:func}`~kika.ace.processing.photonuclear.photonuclearTable` (`t
 says:
 
 - which MTs were left out as sums;
+- the reactions whose evaluation states no photons and whose particles leave part of $E + Q$, with
+  the largest energy per collision that the heating lacks;
 - which delayed families have no spectrum, and the share of the fission neutrons they are;
 - that residuals without a distribution were given their momentum-balance recoil, and in
   which MTs;
@@ -311,7 +321,7 @@ says:
 - a stated $Q$ that is more than 0.1 MeV from the masses, where the heating rests on it;
 - each product left out, and why (no distribution, no multiplicity, no Monte Carlo form).
 
-The first four are the method. The last three should be read.
+The sums, the recoils and fission's betas are the method. The others should be read.
 
 ## Implementation
 
@@ -334,6 +344,9 @@ The first four are the method. The last three should be read.
   LA-UR-17-20093, Los Alamos National Laboratory (2016): ACER, `iopt = 5`.
 - ENDF-6 Formats Manual, CSEWG Document ENDF-102, BNL-203218-2018-INRE (2018): §1.2,
   §6.2.3.2 (Kalbach-Mann for incident photons), §12, §14.
+- M. C. White, *Development and Implementation of Photonuclear Cross-Section Data for Mutually
+  Coupled Neutron-Photon Transport Calculations in the Monte Carlo N-Particle (MCNP) Radiation
+  Transport Code*, LA-13744-T, Los Alamos National Laboratory (2000): appendix A.
 - M. B. Chadwick, P. G. Young and S. Chiba, *Photonuclear angular distribution systematics
   in the quasideuteron regime*, J. Nucl. Sci. Technol. 32, 1154-1158 (1995).
 - W. J. Huang, M. Wang, F. G. Kondev, G. Audi and S. Naimi, *The AME 2020 atomic mass
