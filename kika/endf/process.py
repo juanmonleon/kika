@@ -125,6 +125,8 @@ PROCESSING_REJECTION_CATEGORIES = {
     # heating (skipped / rejected)
     "heating-unsupported":
         "The evaluation lacks data the heating needs (a fission without MF1/458).",
+    "heating-distribution":
+        "A distribution of the evaluation cannot be tabulated, and the heating needs every one of them.",
     "heating-failed": "The heating (KERMA and damage) stopped with an internal error.",
     # write (ProcessingOutputError)
     "hdf5-needs-temperature":
@@ -1865,6 +1867,7 @@ def _heating(run, plan, report):
     run's broadening; the KERMA from :func:`kika.processing.heating.heatingOf`
     on each temperature's MT1 grid, as HEATR reads its PENDF."""
     from kika.hdf5 import processing as hp
+    from kika.hdf5.exceptions import HDF5FormatError
     from kika.processing.heating import heatingOf
     from kika.processing.resonances import UnsupportedResonanceError
     from kika.processing.resonances.suite import _entries
@@ -1908,7 +1911,8 @@ def _heating(run, plan, report):
         _raise_run_fault(error)
         category = getattr(error, "category", None)
         if category not in PROCESSING_REJECTION_CATEGORIES or not str(category).startswith("heating"):
-            category = "heating-unsupported" if isinstance(error, UnsupportedResonanceError) else "heating-failed"
+            category = ("heating-unsupported" if isinstance(error, UnsupportedResonanceError) else
+                        "heating-distribution" if isinstance(error, HDF5FormatError) else "heating-failed")
         details["error"] = "".join(traceback.format_exception_only(type(error), error)).strip()
         return StageReport("heating", "rejected", time.perf_counter() - t0, category,
                            f"{PROCESSING_REJECTION_CATEGORIES[category]} ({error})", details), {}

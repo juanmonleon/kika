@@ -369,7 +369,8 @@ $k^\text{loc} + k_f^\text{loc,HDF5}$.
 In {py:func}`kika.endf.process_endf` the stage never raises. It is `skipped` when not
 requested, or when the broadening was rejected (the heating needs every requested
 temperature); it is `rejected` with `heating-unsupported` for a fissionable target without
-MF 1/MT 458 (HEATR's fission heating needs it), and with `heating-failed` for any other
+MF 1/MT 458 (HEATR's fission heating needs it), with `heating-distribution` for a
+distribution of the evaluation that cannot be tabulated, and with `heating-failed` for any other
 error, keeping every earlier result.
 
 In {py:func}`kika.processing.heating.heatingOf`, a product whose form has no mean energy

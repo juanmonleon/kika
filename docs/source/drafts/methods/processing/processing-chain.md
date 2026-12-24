@@ -363,7 +363,9 @@ Rejected or skipped stages (category, then what it means):
   `doppler-failed`.
 - `urr`: `urr-absent` (no unresolved range; skipped), `urr-no-temperature` (none
   requested; skipped), `urr-unsupported`, `urr-failed`.
-- `heating`: `heating-unsupported` (a fission without MF 1/MT 458), `heating-failed`; and
+- `heating`: `heating-unsupported` (a fission without MF 1/MT 458), `heating-distribution` (a
+  distribution of the evaluation that cannot be tabulated, such as one that is zero at every
+  cosine), `heating-failed`; and
   skipped when the broadening was rejected, since heating needs every requested
   temperature.
 

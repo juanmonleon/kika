@@ -942,3 +942,17 @@ def test_a_tape_without_the_file_6_its_lr_names_is_refused(tmp_path):
     with pytest.raises(UnsupportedResonanceError, match="^MT610: .*LR = 1") as refused:
         process_endf(tape, plan)
     assert refused.value.category == "incomplete-reactions"
+
+
+def test_a_distribution_that_cannot_be_tabulated_is_the_evaluations_fault(monkeypatch):
+    from kika.hdf5 import processing as hp
+    from kika.hdf5.exceptions import HDF5FormatError
+
+    def refused(*args, **kwargs):
+        raise HDF5FormatError("MT2 n: AngularTwoBody not tabulated (the density integrates to zero)")
+
+    monkeypatch.setattr(hp, "_tabulatedProduct", refused)
+    run = process_endf(TAPE, ProcessingPlan(temperatures=(293.6,), heating=True, workers=1))
+    stage = run.stage("heating")
+    assert (stage.status, stage.category) == ("rejected", "heating-distribution")
+    assert "integrates to zero" in stage.summary and "internal error" not in stage.summary
