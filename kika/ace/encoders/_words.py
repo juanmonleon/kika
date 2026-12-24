@@ -13,6 +13,7 @@ numbers, locators, interpolation codes) or a real (E20.11): that becomes
 """
 from __future__ import annotations
 
+from array import array
 from typing import Iterable
 
 import numpy as np
@@ -22,8 +23,8 @@ class Words:
     __slots__ = ("values", "is_int")
 
     def __init__(self):
-        self.values: list = []
-        self.is_int: list = []
+        self.values = array("d")
+        self.is_int = bytearray()
 
     def __len__(self) -> int:
         return len(self.values)
@@ -49,9 +50,9 @@ class Words:
         self.int(*np.asarray(values, dtype=float).ravel().tolist())
 
     def reals(self, values: Iterable) -> None:
-        a = np.asarray(values, dtype=float).ravel().tolist()
-        self.values.extend(a)
-        self.is_int.extend([False] * len(a))
+        a = np.asarray(values, dtype=np.float64)
+        self.values.frombytes(a.tobytes())
+        self.is_int.extend(bytes(a.size))
 
     def reserve(self, n: int = 1) -> int:
         """Reserve ``n`` integer words to fill later with :meth:`set`; returns the 0-based index of the first."""
@@ -69,4 +70,4 @@ class Words:
 
     def arrays(self):
         """``(values float64, is_int bool)`` as numpy arrays."""
-        return np.asarray(self.values, dtype=np.float64), np.asarray(self.is_int, dtype=bool)
+        return np.array(self.values, dtype=np.float64), np.array(self.is_int, dtype=bool)

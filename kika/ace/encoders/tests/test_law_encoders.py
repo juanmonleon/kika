@@ -142,7 +142,7 @@ def test_law2_lp_is_an_integer_and_eg_a_real(lp, eg):
     assert (law.lp, law.eg) == (lp, eg)
     w = Words()
     encode_law_data(DiscreteEnergyDistribution(lp=lp, eg=eg), w)
-    assert w.is_int == [True, False]
+    assert list(w.is_int) == [True, False]
     _reencode_hand_laid(_record(2, [lp, eg]))
 
 
@@ -154,7 +154,7 @@ def test_law3_and_law33_are_two_reals():
     for d in (LevelScattering(), ParticleLevelScattering()):
         w = Words()
         encode_law_data(d, w)
-        assert w.is_int == [False, False]
+        assert list(w.is_int) == [False, False]
     _reencode_hand_laid(_record(33, [2.5, 0.25]))
 
 
@@ -182,7 +182,7 @@ def test_law1_round_trips_its_equiprobable_tables(nbt, interp):
     encode_law_data(src, w)
     nr = len(nbt)
     # NR, NBT, INT, NE: ints; E: reals; NET: int; the 3 x 4 boundaries: reals
-    assert w.is_int == [True] * (1 + 2 * nr + 1) + [False] * 3 + [True] + [False] * 12
+    assert list(w.is_int) == [True] * (1 + 2 * nr + 1) + [False] * 3 + [True] + [False] * 12
     assert w.values[1 + 2 * nr + 1 + 3] == 4.0
 
 
@@ -263,7 +263,7 @@ def test_law5_round_trips_temperatures_and_equiprobable_x(nbt, interp):
     w = Words()
     encode_law_data(d, w)
     nr = len(nbt)
-    assert w.is_int == [True] * (2 + 2 * nr) + [False] * 8 + [True] + [False] * 6
+    assert list(w.is_int) == [True] * (2 + 2 * nr) + [False] * 8 + [True] + [False] * 6
 
 
 # --- LAW=7, 9, 11 (Tables 38-40) ----------------------------------------------
@@ -315,7 +315,7 @@ def test_law22_round_trips_its_function_sets_with_loce_relative_to_jed():
     assert law.table_locators == [first, first + 4, first + 4 + 7]
     w = Words()
     encode_law_data(d, w)
-    assert w.is_int[:6] == [True] * 6 and not any(w.is_int[6:9]) and all(w.is_int[9:13])
+    assert list(w.is_int[:6]) == [True] * 6 and not any(w.is_int[6:9]) and all(w.is_int[9:13])
     assert w.is_int[12] and not any(w.is_int[13:16])     # NF int, P/T/C reals
 
 
@@ -342,7 +342,7 @@ def test_law24_round_trips_its_multiplier_tables():
         _eq(b, a)
     w = Words()
     encode_law_data(d, w)
-    assert w.is_int == [True] * 4 + [False] * 2 + [True] + [False] * 6
+    assert list(w.is_int) == [True] * 4 + [False] * 2 + [True] + [False] * 6
     _reencode_hand_laid(_record(24, [1, 2, 2, 2, 1.0, 3.0, 3, 0.1, 0.5, 0.9, 0.3, 0.7, 1.1]))
 
 
@@ -426,11 +426,11 @@ def test_law66_round_trips_with_and_without_its_xi_table():
     _eq(law.cdf, d.cdf)
     w = Words()
     encode_law_data(d, w)
-    assert w.is_int == [True, False, True, True] + [False] * 9
+    assert list(w.is_int) == [True, False, True, True] + [False] * 9
     old = _app(NBodyPhaseSpaceDistribution(npsx=3, ap=2.0))      # written before NJOY 2016
     w = Words()
     encode_law_data(old, w)
-    assert w.values == [3.0, 2.0] and w.is_int == [True, False]
+    assert list(w.values) == [3.0, 2.0] and list(w.is_int) == [True, False]
 
 
 # --- LAW=67 (Tables 49-51), no witness -----------------------------------------
