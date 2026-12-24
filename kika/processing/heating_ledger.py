@@ -298,15 +298,28 @@ def _kalbachCosine(r, a):
 # ----------------------------------------------------------------------
 
 def momentumRecoil(emitted: Sequence[tuple], boost: Boost, Q: float) -> np.ndarray:
-    """Mean lab energy (eV) of a residual the evaluation does not state, from the momentum of the rest.
+    """Mean lab energy (eV) of a residual the evaluation does not state, from the momentum of the rest (``(yield, rest energy, Moments)``)."""
+    forward, square = momentumLeft(emitted, boost)
+    mass = boost.masses - Q
+    for y, m, _ in emitted:
+        mass = mass - y * m
+    return recoilEnergy(forward, square, mass, boost)
 
-    ``emitted`` holds ``(yield, rest energy, Moments)``. In the centre of mass, with U the mean
-    sum of their momenta, ``⟨P²⟩ = U² + Σ_i ρ_i ⟨|p_i - ⟨p_i⟩|²⟩``: each leaves symmetrically from
-    what emits it, so the others share its recoil and ``ρ_i = 1 - Σ_{j≠i} m_j / (M - m_i)``, M the
+
+def recoilEnergy(forward, square, mass, boost: Boost) -> np.ndarray:
+    """Mean lab energy (eV) of what is left, of rest energy ``mass``, with the momenta of :func:`momentumLeft`."""
+    T = square / (np.sqrt(mass * mass + square) + mass)
+    return boost.toLab(T, -forward, mass)
+
+
+def momentumLeft(emitted: Sequence[tuple], boost: Boost):
+    """``(⟨p_z⟩, ⟨P²⟩)`` of what the products ``(yield, rest energy, Moments)`` of a reaction take, in the centre of mass.
+
+    With U the mean sum of their momenta, ``⟨P²⟩ = U² + Σ_i ρ_i ⟨|p_i - ⟨p_i⟩|²⟩``: each leaves symmetrically
+    from what emits it, so the others share its recoil and ``ρ_i = 1 - Σ_{j≠i} m_j / (M - m_i)``, M the
     compound's mass. Exact for one particle, the mean over both orders for two.
     """
-    spread = np.zeros(len(boost.E))
-    forward, mass = np.zeros(len(boost.E)), boost.masses - Q
+    spread, forward = np.zeros(len(boost.E)), np.zeros(len(boost.E))
     for i, (y, m, moments) in enumerate(emitted):
         T, p = moments.energy, moments.forward
         second = moments.square
@@ -318,10 +331,7 @@ def momentumRecoil(emitted: Sequence[tuple], boost: Boost, Q: float) -> np.ndarr
         own = np.where(y >= 1.0, y * p * p, (y * p) ** 2)
         spread = spread + (1.0 - others / (boost.masses - m)) * (y * (second + 2.0 * m * T) - own)
         forward = forward + y * p
-        mass = mass - y * m
-    square = np.clip(forward * forward + spread, 0.0, None)
-    T = square / (np.sqrt(mass * mass + square) + mass)
-    return boost.toLab(T, -forward, mass)
+    return forward, np.clip(forward * forward + spread, 0.0, None)
 
 
 # ----------------------------------------------------------------------

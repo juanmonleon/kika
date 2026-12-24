@@ -220,6 +220,9 @@
   written in the laboratory (law 61), with the incident energies that a code needs to read them right in
   between. They were left in the centre of mass, where a code takes them to the laboratory without the photon's
   momentum in full. Files are several times larger.
+- Photonuclear ACE: the heating no longer has the recoil of the nuclei of MT5 whose energy the evaluation does
+  not give, as in the neutron tables. The report says how much it would be. In other reactions that recoil
+  follows the rule of the neutron tables.
 
 ### Added
 

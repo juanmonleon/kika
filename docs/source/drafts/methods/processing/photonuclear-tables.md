@@ -163,17 +163,13 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
 8. **Residuals.** A residual with a distribution contributes its mean laboratory energy;
    a two-body recoil its exact energy, $T_B^*$ by {eq}`eq-photonuclear-tables-twobody`
    with $b$ and $B$ exchanged, taken to the laboratory with its partner's angle reversed. A
-   residual without one (MF 6 LAW 0, the residuals of MT 5 in most evaluations) recoils
-   against what was emitted. In the centre of mass its momentum balances theirs, so, with
-   the emissions taken as independent,
-
-   $$
-   \langle E_R\rangle = y_R\,E_c(M_R) + \frac{1}{M_R}\sum_i y_i\,m_i\,\langle E'_{i,cm}\rangle,
-   $$ (eq-photonuclear-tables-recoil)
-
-   over the products $i$ of that reaction, a photon counting $\langle E'\rangle^2/2$ for
-   $m\langle E'\rangle$, $y_R$ the residuals' total yield and $M_R$ their mean mass. A
-   residual that the evaluation does not list is the nucleus that completes the target.
+   residual without one recoils
+   against what was emitted, as in a neutron's reaction: its mean square momentum in the centre of
+   mass is that of {eq}`eq-heating-momentum`, with the products $i$ of the reaction, the photons
+   among them and $M_c = M_A$, and its mean energy goes to the laboratory by {eq}`eq-photonuclear-tables-boost`. A
+   residual that the evaluation does not list is the nucleus that completes the target. The residuals of
+   MT 5 are the exception: without a distribution (MF 6 LAW 0, as in 168 of the 222 evaluations of
+   ENDF/B-VIII.1) they add nothing to $\mathrm{THN}$, and the report gives the energy they would have.
 9. **Particles without a distribution.** The MT number names the particles a reaction
    emits, except in MT 5. Where the evaluation gives one no distribution, and its other
    products do not add up to the target, the table does not emit it. The reaction then
@@ -275,6 +271,15 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   particles' energy. The balance $E + Q - \sum_{n,\gamma} y\langle E'\rangle$ is not used
   instead: MT 5 states no $Q$, and its yields do not conserve A and Z in a quarter of the
   points measured.
+- **The nuclei of MT 5 without a distribution do not heat.** MT 5 gives the mean number of each particle and
+  not which ones leave together, and the momentum left to a nucleus depends on that. In the photodisintegration
+  of Li-6 at 5 MeV, whose open channels are known, the momentum of the mean products gives 715 keV and the
+  channels 2.5 keV. Heating by it would put in the table an energy that nobody states, so it stays out, as in
+  a neutron table ({doc}`heating`). In 38 evaluations of ENDF/B-VIII.1 that do state these recoils, the momentum
+  of the mean products gives them within 3 to 5 % (median, 10 to 50 MeV) and 29 % at 140 MeV, so it serves
+  to say how much is missing: of all the heat, 0.3 % at 15 MeV and 1.0 % at 140 MeV (medians of the 168
+  evaluations without them), and 17 % at 15 MeV in the worst, F-19. It weighs more in what stays at the collision when
+  neutrons and photons are followed: 69 % at 15 MeV and 2.7 % at 140 MeV (measured 2026-12-24).
 - **Each reaction starts at its first evaluated energy**, as in ACER. A neutron table
   starts one point below the first non-zero value; here the evaluation's threshold point is
   kept so that the reactions keep their stated ranges.
@@ -301,8 +306,10 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   `KeyError` (none in ENDF/B-VIII.1).
 - A Monte Carlo form an ACE law cannot hold (an N-body phase space, a prompt chain with
   delayed families) raises `NotImplementedError`; none in ENDF/B-VIII.1.
-- The recoil of {eq}`eq-photonuclear-tables-recoil` neglects the correlations between the
-  emitted particles' momenta. It is exact for one emitted particle.
+- What stays at the collision lacks the recoil of the nuclei of MT 5 when the evaluation gives them no distribution.
+- The recoil of the other residuals without a distribution neglects the correlations between the
+  emitted particles' momenta but for the recoil they share. It is exact for one emitted particle and,
+  with two, the mean of the two orders in which they can leave.
 - The decoder ({py:func}`kika.ace.read_ace`) refuses a table whose locators fall outside
   `XSS`, whose counts do not fit their blocks, with a particle kind not in the seven, a
   frame other than ±1 or a yield record of an unknown MFTYPE.
@@ -388,6 +395,8 @@ says:
 - which delayed families have no spectrum, and the share of the fission neutrons they are;
 - that residuals without a distribution were given their momentum-balance recoil, and in
   which MTs;
+- the energy that the nuclei of MT 5 without a distribution would have by momentum balance, which is not in the
+  heating: per collision, and as a part of the heat, where the cross section is largest, and its largest value;
 - that fission without MF 1 MT 458 keeps the delayed betas' and gammas' energy local;
 - the particles without a distribution, with their reactions, the largest share those
   reactions have of the total cross section and its energy;

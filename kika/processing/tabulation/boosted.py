@@ -441,12 +441,12 @@ class _Emission:
         return out
 
     def moments(self):
-        """``(<T>, <p mu>)`` in the centre of mass, eV: with them any mean energy in the laboratory is exact."""
+        """``(<T>, <T^2>, <p mu>)`` in the centre of mass, eV: with them any mean energy in the laboratory is exact."""
         if self.line is not None:
             mean = sum(w * law.meanCosine for w, law, *_ in self.parts) / sum(w for w, *_ in self.parts)
-            return self.line, float(self._momentum(self.line)) * mean
+            return self.line, self.line ** 2, float(self._momentum(self.line)) * mean
         s, w = _G4
-        whole = energy = along = 0.0
+        whole = energy = square = along = 0.0
         for weight, law, low, high in self.parts:
             scale = (high - low) / (law.energies[-1] - law.energies[0])
             v = np.sqrt(low + (law.energies - law.energies[0]) * scale)
@@ -457,12 +457,13 @@ class _Emission:
             mass = weight * f * h / scale
             whole += mass.sum()
             energy += mass @ T
+            square += mass @ (T * T)
             along += mass @ (self._momentum(T) * law.meanCosine(shape))
-        return energy / whole, along / whole
+        return energy / whole, square / whole, along / whole
 
     def meanEnergy(self):
         """The mean laboratory energy, eV."""
-        energy, along = self.moments()
+        energy, _, along = self.moments()
         return energy + self.less * (energy + self.mass) + self.sinh * along
 
     def _centre(self, T, mu):
@@ -596,6 +597,10 @@ class _Stated:
     def meanEnergy(self, energies):
         """The mean laboratory energy (eV) at incident energies; the first and last law hold outside their range."""
         return np.array([self.at(e).meanEnergy() for e in np.clip(energies, self.energies[0], self.energies[-1])])
+
+    def moments(self, energies):
+        """The rows ``<T>``, ``<T^2>`` and ``<p mu>`` of the centre of mass at incident energies."""
+        return np.array([self.at(e).moments() for e in np.clip(energies, self.energies[0], self.energies[-1])]).T
 
     @property
     def width(self) -> float:

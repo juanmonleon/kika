@@ -131,6 +131,39 @@ def test_a_particle_nothing_distributes_leaves_its_energy_at_the_collision():
     assert "MT[16, 17, 50" in " ".join(t.report.approximations)
 
 
+@pytest.fixture
+def heated(monkeypatch):
+    """A table with its numbers and no distributions, which take most of the time."""
+    import kika
+    from kika.ace.model_adapter import encode
+    from kika.ace.processing.photonuclear import photonuclearTable, tables
+    from kika.processing.tabulation import distribution
+
+    monkeypatch.setattr(distribution, "tabulateBoostedLaw", lambda law, context: object())
+    monkeypatch.setattr(tables, "_alike", lambda forms: forms)
+    monkeypatch.setattr(encode, "_chain", lambda *a, **k: ([], []))
+    for name in ("_angularOf", "_angularRecord", "_frameOf"):
+        monkeypatch.setattr(encode, name, lambda *a, **k: 0)
+    return lambda name: photonuclearTable(kika.read(str(_tape(name))))
+
+
+def _numbers(table):
+    """The heating numbers of the particles, each on the whole grid."""
+    out = {p.particle: np.zeros(table.energies.size) for p in table.particles}
+    for p in table.particles:
+        out[p.particle][p.heating_first_index - 1:] = p.heating
+    return out
+
+
+def test_the_nuclei_of_mt_5_without_energy_do_not_heat_and_are_reported(heated):
+    """Fe-56 gives the nuclei of MT 5, its only reaction, no distribution: only the particles heat."""
+    t = heated("g-026_Fe_056.endf")
+    assert t.mt_numbers == [5]
+    assert np.allclose(t.heating, sum(_numbers(t).values()), rtol=1e-12, atol=0)
+    said = [w for w in t.report.warnings if w.startswith("MT5: the evaluation gives its residual nuclei no energy")]
+    assert len(said) == 1 and "at 17 MeV" in said[0] and "(1 % of the heat, 5.5 % of what stays" in said[0]
+
+
 def test_fission_neutrons_include_the_delayed_ones():
     """U-235 MT 18: the neutron yield is nu_p + nu_d and the law chain has the prompt law and one per family."""
     import kika

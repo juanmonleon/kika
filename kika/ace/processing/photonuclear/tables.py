@@ -56,14 +56,13 @@ nuclei of :math:`y \langle E'_{lab}\rangle`: a code subtracts the PHN of the
 particles it transports. The energies are
 the centre-of-mass ones taken to the laboratory with the photon's own
 kinematics (:class:`kika.processing.heating._Kinematics`). A residual whose
-evaluation gives no distribution (MF6 LAW 0, the residuals of MT 5 in most of
-ENDF/B-VIII.1) recoils against what was emitted: in the centre of mass its
-momentum balances theirs, so with the emissions taken as independent
-:math:`\langle E_R\rangle = E_c(M_R) + \sum_i y_i m_i \langle E'_{i,cm}\rangle / M_R`
-(a photon counting :math:`E^2/2` for :math:`m E`), :math:`M_R` the residuals' mean
-mass. ACER adds E + Q for such a reaction instead, Q = 0 in MT 5, which keeps
+evaluation gives no distribution recoils against what was emitted, by the rule of a
+neutron's reaction (:func:`kika.processing.heating_ledger.momentumRecoil`). In MT 5,
+whose residuals have none in most of ENDF/B-VIII.1 (MF6 LAW 0), nothing says which
+particles leave together: their energy stays out, as in a neutron table, and the report
+says how much it would be. ACER adds E + Q for such a reaction instead, Q = 0 in MT 5, which keeps
 every emitted nucleon's binding energy local: 5 MeV per collision in Bi-209 at
-8 MeV, where only the recoil, keV, stays. A reaction whose MT names a particle that the
+8 MeV, where the recoil has some keV. A reaction whose MT names a particle that the
 evaluation gives no distribution for does leave E + Q, less what its other products carry:
 the table does not emit that particle, and the report says so. Fission adds its fragments: (EFR + EGP)(E) from MF1/458
 when the evaluation has it, else the E + Q its neutrons leave, which also keeps the delayed betas and gammas local, and the report says so.
@@ -438,7 +437,7 @@ class _Builder:
                                                         first_index=start + 1, cross_section=v[start:]))
 
         lost_residuals = [s["mt"] for s in sources for _ in range(s["lost"])]
-        estimated = [s["mt"] for s in sources if s["nuclei"] and not s["missing"]]
+        balanced = [s["mt"] for s in sources if s["nuclei"] and not s["missing"] and s["mt"] != LUMPED_MT]
         silent, photonless, unstatedEnergy = {}, [], np.zeros(grid.size)
         for s in sources:
             sigma, short = heat["sigma"][s["mt"]][1], heat["short"].get(s["mt"])
@@ -463,9 +462,12 @@ class _Builder:
             report.warn(f"MT{photonless}: the evaluation states no photons and its particles leave part of E + Q, up to "
                         f"{energy[at] / 1e6:.3g} MeV per collision ({grid[at] / 1e6:.4g} MeV); the heating does not "
                         f"have it")
-        if estimated:
-            report.approximated(f"MT{sorted(set(estimated))}: residual nuclei given without a distribution, or not "
-                                f"given, heat by their recoil from momentum balance, the emissions taken as independent")
+        if balanced:
+            report.approximated(f"MT{sorted(set(balanced))}: residual nuclei given without a distribution, or not "
+                                f"given, heat by the recoil that the momentum of the emitted particles leaves them")
+        for s in sources:
+            if s["nuclei"] and s["mt"] == LUMPED_MT:
+                self.reportLumped(s, heat, grid)
 
         for pid, ipt in PARTICLES:
             if entries[pid]:
@@ -516,9 +518,8 @@ class _Builder:
                 stated += heat
             if s["missing"] and mt != 18:
                 local += on * np.clip(grid + Q - stated - self.carried(s["emitted"], grid), 0.0, None)
-            elif s["nuclei"] and not s["missing"]:
-                recoil = self.momentumRecoil([(np.ones(grid.size) if y is None else np.interp(grid, *y, left=0.0, right=0.0), M)
-                                              for y, M in s["nuclei"]], s["emitted"], grid)
+            elif s["nuclei"] and mt != LUMPED_MT:
+                recoil = self.recoil(s, grid)
                 local += on * recoil
                 stated += recoil
             if mt == 18:
@@ -662,26 +663,46 @@ class _Builder:
             out.append((mult, M))
         return out
 
-    def momentumRecoil(self, nuclei, emitted, grid):
-        """⟨E_R⟩ per reaction (eV) of residuals without a distribution, from momentum balance."""
-        m = self.m
-        from kika.processing.heating import NEUTRON_REST_ENERGY, _Kinematics
+    def recoil(self, source, grid):
+        """⟨E_R⟩ per reaction (eV) of the nuclei without a distribution, from the momentum of what is emitted.
 
-        yR = np.sum([y for y, _ in nuclei], axis=0)
-        massR = np.sum([y * M for y, M in nuclei], axis=0)
-        M_R = np.divide(massR, yR, out=np.full(grid.size, self.awr * NEUTRON_REST_ENERGY), where=yR > 0)
-        balance = np.zeros(grid.size)
-        for pid, e in ((pid, part) for pid, e in emitted for part in e.get("parts", [e])):
-            y = np.interp(grid, e["yields"][0], e["yields"][1], left=0.0, right=0.0)
-            mean = self.meanOf(pid, e, grid)
-            if pid == "photon":
-                balance += y * 0.5 * mean * mean
-                continue
-            mass = nuclearRestEnergy(1 if pid == "n" else m.zaFromPid(pid))
-            ec = _Kinematics(A=self.awr, Q=0.0, awp=mass / NEUTRON_REST_ENERGY, photon=True).boost(grid)
-            balance += y * mass * np.clip(mean - ec, 0.0, None)
-        ecR = _Kinematics(A=self.awr, Q=0.0, awp=1.0, photon=True).boost(grid) * M_R / NEUTRON_REST_ENERGY
-        return yR * ecR + np.divide(balance, M_R, out=np.zeros(grid.size), where=M_R > 0) * (yR > 0)
+        MT 5 does not say what leaves together: there the nuclei are as many and as heavy as the evaluation lists them.
+        """
+        from kika.processing.heating_ledger import Moments, momentsOf, momentumLeft, momentumRecoil, recoilEnergy
+        from kika.processing.kinematics import NEUTRON_REST_ENERGY, Boost
+
+        boost, found, Q = Boost(grid, self.awr, 0.0), [], source["Q"]
+        for pid, e in ((pid, part) for pid, e in source["emitted"] for part in e.get("parts", [e])):
+            mass = 0.0 if pid == "photon" else nuclearRestEnergy(1 if pid == "n" else self.m.zaFromPid(pid))
+            law = e.get("law")
+            if law is not None:
+                moments = Moments(*e.setdefault("moments", _Kept(law.moments))(grid), True)
+            else:
+                moments = momentsOf(e["form"], boost, mass, Q)
+            found.append((np.interp(grid, *e["yields"], left=0.0, right=0.0), mass, moments))
+        if source["mt"] != LUMPED_MT:
+            return momentumRecoil(found, boost, Q)
+        nuclei = [(np.interp(grid, *y, left=0.0, right=0.0), M) for y, M in source["nuclei"]]
+        listed = np.sum([y for y, _ in nuclei], axis=0)
+        left = np.clip(boost.masses - sum(y * mass for y, mass, _ in found), 0.0, None)
+        mass = np.divide(np.sum([y * M for y, M in nuclei], axis=0), listed, out=left.copy(), where=listed > 0)
+        # a tape that counts a residual per level lists several, and one whose yields do not add up, less than one
+        number = np.minimum(np.maximum(listed, np.divide(left, mass, out=np.zeros(grid.size), where=mass > 0)), 1.0)
+        return number * recoilEnergy(*momentumLeft(found, boost), np.maximum(mass, NEUTRON_REST_ENERGY), boost)
+
+    def reportLumped(self, source, heat, grid):
+        """Say what the nuclei of MT 5 without a distribution would heat by, which is not in the table."""
+        apart, followed = heat["sigma"][source["mt"]][1] * self.recoil(source, grid), ("n", "photon")
+        total, stays = heat["total"], heat["all"] - sum(heat["particles"][pid][1] for pid in followed)
+        at, most = int(np.argmax(total)), int(np.argmax(np.divide(apart, total, out=np.zeros(grid.size), where=total > 0)))
+        if not apart[most] > 0:
+            return
+        share = [100 * apart[at] / max(apart[at] + rest[at], 1e-300) for rest in (heat["all"], stays)]
+        self.report.warn(
+            f"MT{source['mt']}: the evaluation gives its residual nuclei no energy, and the heating does not have it. By the momentum of "
+            f"what is emitted it would be {apart[at] / total[at] / 1e6:.3g} MeV per collision at {grid[at] / 1e6:.4g} MeV, where the cross "
+            f"section is largest ({share[0]:.2g} % of the heat, {share[1]:.2g} % of what stays when neutrons and photons are followed), "
+            f"and at most {apart[most] / total[most] / 1e6:.3g} MeV ({grid[most] / 1e6:.4g} MeV)")
 
     def fission(self, reaction, neutrons, Q):
         """The fragments' energy per fission (eV), a function of the grid."""
