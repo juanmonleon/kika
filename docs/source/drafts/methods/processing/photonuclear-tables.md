@@ -213,7 +213,7 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
 - **Energy and angle are written in the laboratory.** The class admits the centre of mass, and
   ACER writes it. The code then has to take the product to the laboratory, and the reader that was
   designed with the class does it without the photon's momentum (White, p. 60): the product keeps
-  its centre-of-mass energy. That is an error of more than $10^{-3}$ of the energy in 83 % of the tables
+  its centre-of-mass energy. That is an error of more than $10^{-3}$ of the energy in 83 % of 60 tables drawn at random from those
   of ENDF/B-VIII.1 (measured 2026-12-23). In the laboratory nothing is left to the reader.
 - **Each cosine table is an average over its zone.** A table of the cosines at its own energy is
   what the tabulated value of a law would be, and a code would use it for every energy of the zone.
