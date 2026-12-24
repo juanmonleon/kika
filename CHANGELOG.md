@@ -262,6 +262,8 @@
 - `DopplerOptions.max_iterations` defaults to 200 (it was 40).
 - `TabulationOptions` no longer has `angularMomentAtol`.
 - The Windows wheels are compiled with clang and run faster.
+- The `angular_tables` of a law 61 read from an ACE file are a sequence that cannot be lengthened, and
+  a file with many of them takes much less memory.
 - The error function of the Doppler kernel now comes from fdlibm, which has a clear licence. Results
   are the same up to rounding.
 

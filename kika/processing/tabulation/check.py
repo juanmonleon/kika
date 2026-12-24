@@ -16,7 +16,7 @@ import numpy as np
 from .angular import SERIES_FLOOR
 from .incident import INCIDENT_SHARE, _regions, incidentLaws
 from .kalbach import kalbachSlope
-from .tables import TabulationOptions
+from .tables import PdfTables, TabulationOptions, flatTables
 
 __all__ = ["TableCheckError", "TableChecks", "checkBoosted", "checkBoostedBetween", "checkJoint", "checkTables"]
 
@@ -121,15 +121,16 @@ def _cumulative(table, at):
 def _cumulatives(tables, at):
     """:func:`_cumulative` of many tables (rows) at the same values (columns); the short ones of a size together."""
     out = np.empty((len(tables), len(at)))
-    groups = {}
-    for k, t in enumerate(tables):
-        short = len(t.xs) <= 8 and not t.numberOfDiscrete and t.interpolation == _m().Interpolation.linlin
-        groups.setdefault(len(t.xs) if short else -1 - k, []).append(k)
-    for size, rows in groups.items():
-        if size < 0:
-            out[rows[0]] = _cumulative(tables[rows[0]], at)
-            continue
-        x, p, c = (np.array([getattr(tables[k], name) for k in rows]) for name in ("xs", "pdf", "cdf"))
+    *flat, starts = flatTables(tables)
+    sizes = np.diff(starts)
+    short = sizes <= 8
+    if not isinstance(tables, PdfTables):
+        short &= np.array([not t.numberOfDiscrete and t.interpolation == _m().Interpolation.linlin for t in tables], dtype=bool)
+    for k in np.flatnonzero(~short):
+        out[k] = _cumulative(tables[k], at)
+    for size in np.unique(sizes[short]):
+        rows = np.flatnonzero(short & (sizes == size))
+        x, p, c = (v[starts[rows][:, None] + np.arange(size)] for v in flat)
         if size == 2:
             h = x[:, 1:] - x[:, :1]
             d = np.clip(at, x[:, :1], x[:, 1:]) - x[:, :1]
@@ -575,9 +576,8 @@ def checkBoosted(emissions, made, checks: TableChecks, options: TabulationOption
                    options.rtol, name)
 
         ends = np.concatenate([x[:1], _halves(x, p)[0], x[-1:]])
-        sizes = np.array([t.xs.size for t in tables])
-        starts = np.cumsum(sizes) - sizes
-        cosine, pdf = (np.concatenate([getattr(t, name) for t in tables]) for name in ("xs", "pdf"))
+        cosine, pdf, _, starts = flatTables(tables)
+        starts, sizes = starts[:-1], np.diff(starts)
         within = np.ones(cosine.size - 1, dtype=bool)
         within[starts[1:] - 1] = False
         step = np.diff(cosine)[within]

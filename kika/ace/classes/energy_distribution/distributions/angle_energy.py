@@ -1,7 +1,7 @@
 # Law 61, 67: Angle-energy distributions
 
 from dataclasses import dataclass, field
-from typing import List, Dict, Tuple, Optional
+from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 from kika.ace.classes.energy_distribution.base import EnergyDistribution
 from kika.ace.classes.energy_distribution import tabular_math
@@ -51,7 +51,7 @@ class TabulatedAngleEnergyDistribution(EnergyDistribution):
     
     # Store the angular distribution tables
     # Each table is a dictionary with 'jj', 'n_points', 'cosines', 'pdf', and 'cdf' keys
-    angular_tables: List[Dict] = field(default_factory=list)
+    angular_tables: Sequence[Dict] = field(default_factory=list)
     
     def get_distribution(self, energy_idx: int) -> Dict:
         """

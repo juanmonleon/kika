@@ -182,10 +182,11 @@ def _law61(dist, w):
         raise ValueError(f"LAW=61: {len(dist.incident_energies)} incident energies "
                          f"but {len(dist.distributions)} tables")
     tables = {}
-    for t in dist.angular_tables:
-        if t['lc'] in tables:
-            raise ValueError(f"LAW=61: two angular tables share LC={t['lc']}")
-        tables[t['lc']] = t
+    locators = getattr(dist.angular_tables, "locators", None)
+    for k, lc in enumerate([t['lc'] for t in dist.angular_tables] if locators is None else locators):
+        if lc in tables:
+            raise ValueError(f"LAW=61: two angular tables share LC={lc}")
+        tables[lc] = k
     written = {}  # stored LC -> new position
     loc = _table_header(w, dist, 61)
     for i, d in enumerate(dist.distributions):
@@ -199,9 +200,9 @@ def _law61(dist, w):
             if lc == 0:
                 continue
             if lc not in written:
-                t = tables.get(lc)
-                if t is None:
+                if lc not in tables:
                     raise ValueError(f"LAW=61: LC={lc} of table {i + 1} names no angular table")
+                t = dist.angular_tables[tables[lc]]
                 written[lc] = w.next
                 w.int(t['jj'])
                 w.int(_same_length(61, "cosine/PDF/CDF", t['cosines'], t['pdf'], t['cdf']))

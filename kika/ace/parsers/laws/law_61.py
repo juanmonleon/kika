@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 import numpy as np
 
 from kika.ace.classes.ace import Ace
@@ -103,7 +105,34 @@ def parse_tabulated_angle_energy_distribution(ace: Ace, base_dist: EnergyDistrib
     return distribution
 
 
-def _angular_tables(xss, jed: int, all_lcs) -> list:
+class _AngularTables(Sequence):
+    """The Table 47 angular distributions, each taken from the XSS when first asked for, and kept."""
+
+    def __init__(self, xss, lcs, jjs, sizes, starts):
+        self._xss, self._where, self._made = xss, (lcs, jjs, sizes, starts), {}
+
+    def __len__(self) -> int:
+        return len(self._where[0])
+
+    def __getitem__(self, k):
+        if isinstance(k, slice):
+            return [self[i] for i in range(*k.indices(len(self)))]
+        k = range(len(self))[k]
+        if k not in self._made:
+            xss = self._xss
+            lc, jj, n, a = (int(v[k]) for v in self._where)
+            self._made[k] = {
+                'lc': lc,  # the locator the 'lc' lists of the distributions refer to
+                'jj': jj,
+                'n_points': n,
+                'cosines': xss[a:a + n],
+                'pdf': xss[a + n:a + 2 * n],
+                'cdf': xss[a + 2 * n:a + 3 * n],
+            }
+        return self._made[k]
+
+
+def _angular_tables(xss, jed: int, all_lcs) -> Sequence:
     """The Table 47 angular distributions the LCs point to, each read once.
 
     Listed in the order their LC first appears; LC = 0 (isotropic) has no table.
@@ -129,14 +158,4 @@ def _angular_tables(xss, jed: int, all_lcs) -> list:
         raise Law61ParseError(
             f"angular distribution LC={int(lcs[bad])} of N_p={int(nps[bad])} at {int(ks[bad])} "
             f"runs past the XSS array ({size})")
-    return [
-        {
-            'lc': lc,  # the locator the 'lc' lists of the distributions refer to
-            'jj': jj,
-            'n_points': n,
-            'cosines': xss[a:a + n],
-            'pdf': xss[a + n:a + 2 * n],
-            'cdf': xss[a + 2 * n:a + 3 * n],
-        }
-        for lc, jj, n, a in zip(lcs.tolist(), jjs.tolist(), nps.tolist(), (ks + 2).tolist())
-    ]
+    return _AngularTables(xss, lcs, jjs, nps, ks + 2)

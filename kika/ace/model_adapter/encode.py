@@ -63,6 +63,7 @@ none (one read from OpenMC) writes none, and the report says so.
 from __future__ import annotations
 
 import copy
+from collections.abc import Sequence
 from types import SimpleNamespace as NS
 from typing import Dict, List, Optional, Tuple
 
@@ -73,6 +74,7 @@ from kika.algebra.laws import LINLIN
 from kika.nuclear_data.model import AceProvenance, ConversionReport, Hdf5Provenance
 from kika.nuclear_data.model.endf_conversion import reactionQI
 from kika.processing.photon_production import productionOf
+from kika.processing.tabulation.tables import PdfTables
 
 from .secondaries import DELAYED_NUBAR_LABEL, FISSION_MTS, TOTAL_NUBAR_LABEL
 
@@ -459,6 +461,31 @@ def _law(functional, lawNumber: Optional[int], attributes: dict, where: str) -> 
     raise AceEncodeError(f"{where}: {type(functional).__name__} has no ACE energy law")
 
 
+class _CosineTables(Sequence):
+    """The cosine tables of a law 61 as the encoder reads them, each made when it is asked for."""
+
+    def __init__(self, sign: int):
+        self.sign, self.places = sign, []
+
+    def add(self, tables, k: int) -> int:
+        self.places.append((tables, k))
+        return self.sign * len(self.places)
+
+    @property
+    def locators(self) -> range:
+        return range(self.sign, self.sign * (len(self.places) + 1), self.sign)
+
+    def __len__(self) -> int:
+        return len(self.places)
+
+    def __getitem__(self, i: int) -> dict:
+        i = range(len(self.places))[i]
+        tables, k = self.places[i]
+        mu = tables[k]
+        return {"lc": self.sign * (i + 1), "jj": _intt(mu.interpolation), "cosines": np.asarray(mu.xs, dtype=float),
+                "pdf": np.asarray(mu.pdf, dtype=float), "cdf": np.asarray(mu.cdf, dtype=float)}
+
+
 def _law61(form, where: str, sign: int = LAW61_LC_SIGN, linesOnlyINTT: int = 0) -> NS:
     """Law 61: each E' table with its LC column, then a cosine table per E' point.
 
@@ -467,17 +494,13 @@ def _law61(form, where: str, sign: int = LAW61_LC_SIGN, linesOnlyINTT: int = 0) 
     merging equal tables would write a smaller table than NJOY's for nothing.
     """
     energies, nbt, interp, tables, raw = _eoutTables(form.energy, where, linesOnlyINTT)
-    angular = []
+    angular = _CosineTables(sign)
     for t, inner in zip(tables, form.energyAngular.function2ds):
-        lcs = []
-        for mu in inner.function1ds:
-            if _isotropicTable(mu):
-                lcs.append(0)
-                continue
-            lc = sign * (len(angular) + 1)
-            angular.append({"lc": lc, "jj": _intt(mu.interpolation), "cosines": np.asarray(mu.xs, dtype=float),
-                            "pdf": np.asarray(mu.pdf, dtype=float), "cdf": np.asarray(mu.cdf, dtype=float)})
-            lcs.append(lc)
+        inner = inner.function1ds
+        if isinstance(inner, PdfTables):                            # lin-lin, so none is the histogram of an isotropic one
+            lcs = [angular.add(inner, k) for k in range(len(inner))]
+        else:
+            lcs = [0 if _isotropicTable(mu) else angular.add(inner, k) for k, mu in enumerate(inner)]
         if len(lcs) != len(t["e_out"]):
             raise AceEncodeError(f"{where}: law 61 table has {len(t['e_out'])} E' points and "
                                  f"{len(lcs)} cosine tables")

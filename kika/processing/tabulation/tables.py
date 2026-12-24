@@ -8,6 +8,7 @@ one with its cumulative.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence as SequenceABC
 from dataclasses import dataclass
 from typing import Callable, Optional, Sequence, Tuple
 
@@ -188,11 +189,39 @@ def normalisedTable(x, p, *, histogram: bool = False, options: Optional[Tabulati
     return x, p, cdf, clipped
 
 
-def pdfTables(tables, outers, *, options=None, what="table") -> list:
+class PdfTables(SequenceABC):
+    """Many lin-lin ``Xs_pdf_cdf1d``, each made when it is asked for: kept as objects they take ten times their numbers."""
+
+    __slots__ = ("x", "p", "c", "starts", "outers")
+
+    def __init__(self, x, p, c, starts, outers):
+        self.x, self.p, self.c, self.starts, self.outers = x, p, c, starts, outers
+
+    def __len__(self) -> int:
+        return len(self.outers)
+
+    def __getitem__(self, k):
+        from kika.nuclear_data.model import Xs_pdf_cdf1d
+
+        if isinstance(k, slice):
+            return [self[i] for i in range(*k.indices(len(self)))]
+        k = range(len(self))[k]
+        a, b = self.starts[k], self.starts[k + 1]
+        return Xs_pdf_cdf1d(xs=self.x[a:b], pdf=self.p[a:b], cdf=self.c[a:b], outerDomainValue=float(self.outers[k]))
+
+
+def flatTables(tables):
+    """``(x, pdf, cdf, starts)`` of many tables, one after another; table k goes from ``starts[k]`` to ``starts[k + 1]``."""
+    if isinstance(tables, PdfTables):
+        return tables.x, tables.p, tables.c, tables.starts
+    starts = np.concatenate([[0], np.cumsum([t.xs.size for t in tables])])
+    return (*(np.concatenate([getattr(t, name) for t in tables]) for name in ("xs", "pdf", "cdf")), starts)
+
+
+def pdfTables(tables, outers, *, options=None, what="table") -> PdfTables:
     """:func:`pdfTable` of many lin-lin densities without lines, ``(x, p)`` each, at the outer coordinates ``outers``."""
     from kika.algebra import cumulative_integrals
     from kika.algebra.laws import LINLIN
-    from kika.nuclear_data.model import Xs_pdf_cdf1d
 
     options = options or TabulationOptions()
     sizes = np.array([len(x) for x, _ in tables])
@@ -208,8 +237,7 @@ def pdfTables(tables, outers, *, options=None, what="table") -> list:
         raise ValueError(f"{what}: the density integrates to zero")
     p, c = p / np.repeat(whole, sizes), c / np.repeat(whole, sizes)
     c[ends - 1] = 1.0
-    return [Xs_pdf_cdf1d(xs=x[a:b], pdf=p[a:b], cdf=c[a:b], outerDomainValue=float(outer))
-            for a, b, outer in zip((ends - sizes).tolist(), ends.tolist(), outers)]
+    return PdfTables(x, p, c, np.concatenate([[0], ends]), np.asarray(outers, dtype=float))
 
 
 def pdfTable(xs, pdf, *, histogram=False, options=None, discrete=0, outer=None, what="table"):
