@@ -97,6 +97,22 @@ def test_deuteron_photodisintegration_heats_by_the_exact_balance(heated):
     assert np.sum(~use) < 10 and np.allclose(t.heating[use], t.energies[use] + Q, rtol=1e-6)
 
 
+def test_a_stated_sum_away_from_its_parts_is_reported(heated):
+    """MT3 of Be-9 is 0.45 % below its partials at 20 MeV; that of H-2 is its only partial."""
+    told = [w for w in heated("g-004_Be_009.endf").report.warnings if "that of its parts" in w]
+    assert len(told) == 1 and told[0].startswith("MT3: ") and "up to 0.0045 of itself" in told[0] and "at 20 MeV" in told[0]
+    assert not any("that of its parts" in w for w in heated("g-001_H_002.endf").report.warnings)
+
+
+def test_elastic_scattering_is_refused(heated, monkeypatch):
+    """No evaluation at hand has it: the only reaction of H-2 stands for it."""
+    from kika.ace.processing.photonuclear import tables
+
+    monkeypatch.setattr(tables, "ELASTIC", 50)
+    with pytest.raises(NotImplementedError, match="elastic"):
+        heated("g-001_H_002.endf")
+
+
 def test_lumped_two_body_takes_the_channel_q(heated):
     """He-3 MT 5 states Q = 0; its deuteron (p + d channel) gets what -5.49 MeV leaves.
 

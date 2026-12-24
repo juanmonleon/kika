@@ -94,6 +94,9 @@ PRODUCTION_SUMS = range(201, 208)
 #: ENDF's sums (MT 1, 3 always; 4 and 103-107 when their components are there).
 SUMS_OF = {1: None, 3: None, 4: range(50, 92), 103: range(600, 650), 104: range(650, 700),
            105: range(700, 750), 106: range(750, 800), 107: range(800, 850)}
+#: A stated sum this far from its parts, relative, is reported, where it is more than the second part of its maximum.
+SUM_DISAGREEMENT, SUM_FLOOR = 1.0e-3, 1.0e-6
+ELASTIC = 2
 #: The reaction that lumps channels and states no Q of its own.
 LUMPED_MT = 5
 #: Relative error of a production read lin-lin, and the part of its maximum below which it is not kept.
@@ -273,6 +276,8 @@ class _Builder:
         s = self.suite
         chosen, skipped = [], []
         present = {int(r.ENDF_MT) for r in s.reactions}
+        if ELASTIC in present:
+            raise NotImplementedError("the elastic scattering of a photon by a nucleus (MT 2) is not written in a photonuclear table")
         for reaction in list(s.reactions):
             mt = int(reaction.ENDF_MT)
             parts = SUMS_OF.get(mt, ())
@@ -297,6 +302,23 @@ class _Builder:
                 raise ValueError(f"MT{r.ENDF_MT} has no cross section")
             tables[int(r.ENDF_MT)] = _linlin(form)
         return tables
+
+    def reportSums(self):
+        """Say which of ENDF's sums the evaluation states away from the sum of their parts, which is what is written."""
+        from kika.hdf5.processing import _evaluated
+
+        for r in sorted((*self.suite.reactions, *self.suite.sums), key=lambda r: int(r.ENDF_MT)):
+            mt, parts = int(r.ENDF_MT), SUMS_OF.get(int(r.ENDF_MT), ())
+            found = [t for k, t in self.tables.items() if parts is None or k in parts]
+            form = _evaluated(r.crossSection)
+            if mt in self.tables or not found or form is None:
+                continue
+            x, y = _linlin(form)
+            off = np.abs(sum(_at(x, *t) for t in found) - y)
+            worst = int(np.argmax(np.where(y > SUM_FLOOR * np.max(y), off / np.maximum(y, 1e-300), 0.0)))
+            if off[worst] > SUM_DISAGREEMENT * y[worst]:
+                self.report.warn(f"MT{mt}: the evaluation states a sum up to {off[worst] / y[worst]:.2g} of itself away from that of "
+                                 f"its parts (at {x[worst] / 1e6:.4g} MeV); the table has the parts")
 
     # --- products ----------------------------------------------------------
 
@@ -441,6 +463,7 @@ class _Builder:
 
         reactions = self.reactions()
         tables = self.tables = self.crossSections(reactions)
+        self.reportSums()
         self.ranges = {mt: (x[0], x[-1]) for mt, (x, _) in tables.items()}
         entries: Dict[str, list] = {pid: [] for pid, _ in PARTICLES}
         twoBody = {int(r.ENDF_MT): self.products(r, entries) for r in reactions}

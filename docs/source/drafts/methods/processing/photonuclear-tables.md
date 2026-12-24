@@ -316,7 +316,8 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
 - A two-body particle whose emitted or residual nucleus is not in AME2020 raises
   `KeyError` (none in ENDF/B-VIII.1).
 - A Monte Carlo form an ACE law cannot hold (an N-body phase space, a prompt chain with
-  delayed families) raises `NotImplementedError`; none in ENDF/B-VIII.1.
+  delayed families) raises `NotImplementedError`, and so does an evaluation with the elastic scattering of
+  the photon (MT 2); none in ENDF/B-VIII.1.
 - What stays at the collision lacks the recoil of the nuclei of MT 5 when the evaluation gives them no distribution.
 - The recoil of the other residuals without a distribution neglects the correlations between the
   emitted particles' momenta but for the recoil they share. It is exact for one emitted particle and,
@@ -405,7 +406,8 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
 The report of {py:func}`~kika.ace.processing.photonuclear.photonuclearTable` (`table.report`)
 says:
 
-- which MTs were left out as sums;
+- which MTs were left out as sums, and which of those the evaluation states more than $10^{-3}$ away from the sum of
+  their parts (in ENDF/B-VIII.1, the MT 3 of Be-9, by 0.45 % at 20 MeV);
 - for each product taken to the laboratory, the incident energies added, and between how many pairs of
   them the reading is off by more than its tolerance because the channel has just opened, with the largest
   error and its energy;
