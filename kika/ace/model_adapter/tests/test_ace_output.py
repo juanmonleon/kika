@@ -204,6 +204,26 @@ def test_an_incident_energy_a_table_states_twice_stays_twice():
     assert energies.tolist() == [1.0, 20.0, 20.0, 30.0] and not steps
 
 
+@pytest.mark.parametrize("parts, written", [
+    ((-1e-12, 0.0), ("19.9999999999", "20")),                     # a reaction that starts with a step
+    ((0.0, 1e-12), ("20", "20.0000000001")),                      # a step inside a table
+    ((-1e-12, 0.0, 1e-12), ("19.9999999999", "20", "20.0000000001")),
+    ((-5e-12, -1e-12, 0.0), ("19.9999999998", "19.9999999999", "20")),
+    ((0.0, 1e-12, 5e-12), ("20", "20.0000000001", "20.0000000002")),
+    ((-5e-12, 0.0), ("19.9999999999", "20")),                     # twelve digits hold them
+    ((0.0, 0.0), ("20", "20")),                                   # one energy stated twice
+])
+def test_energies_of_the_grid_equal_in_twelve_digits_are_written_apart(parts, written):
+    from decimal import Decimal
+
+    from kika.ace.model_adapter.encode import _apartMeV
+
+    energies, apart, moved = _apartMeV([1.0e6, *(2.0e7 * (1.0 + p) for p in parts), 3.0e7])
+    assert [Decimal(f"{e:.11E}") for e in energies] == [1, *map(Decimal, written), 30]
+    assert len(apart) == (parts not in [(-5e-12, 0.0), (0.0, 0.0)])
+    assert moved <= 1.0e-11
+
+
 def test_a_constant_number_of_neutrons_is_a_whole_one_or_is_refused():
     from kika.ace.model_adapter.encode import AceEncodeError, _constantYield
     from kika.nuclear_data import model as m

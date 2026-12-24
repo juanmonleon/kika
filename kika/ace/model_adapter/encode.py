@@ -146,6 +146,44 @@ def _distinctMeV(energies) -> Tuple[np.ndarray, List[float]]:
     return mev, steps
 
 
+def _apartMeV(energies) -> Tuple[np.ndarray, List[float], float]:
+    """A grid (eV) in MeV with no two energies equal in twelve digits, those (eV) that were, and the largest relative move.
+
+    Of the energies written as one number the nearest to it keeps it; the others
+    take the twelve-digit numbers next to it, each on its own side.
+    """
+    from decimal import Context, Decimal
+
+    twelve, energies, mev = Context(prec=12), np.asarray(energies, dtype=float), _mev(energies)
+    close = np.flatnonzero((np.diff(energies) > 0) & (np.diff(mev) < 1e-10 * mev[1:]))
+    text = {int(i): Decimal(f"{mev[i]:.11E}") for i in np.union1d(close, close + 1)}
+    together = [int(i) for i in close if text[i] == text[i + 1]]
+    if not together:
+        return mev, [], 0.0
+    groups = []
+    for i in together:
+        if groups and groups[-1][-1] == i:
+            groups[-1].append(i + 1)
+        else:
+            groups.append([i, i + 1])
+    before = dict(text)
+    for group in groups:
+        anchor = min(group, key=lambda i: abs(Decimal(float(energies[i])) - text[i] * 1_000_000))
+        i = anchor - 1
+        while i >= group[0] or i in text and text[i] >= text[i + 1] and energies[i] < energies[i + 1]:
+            text[i] = twelve.next_minus(text[i + 1])
+            i -= 1
+        for i in range(anchor + 1, group[-1] + 1):
+            text[i] = twelve.next_plus(text[i - 1])
+    for i in sorted(text):
+        if i - 1 in text and text[i] <= text[i - 1] and energies[i] > energies[i - 1]:
+            text[i] = twelve.next_plus(text[i - 1])
+    moved = [i for i in text if text[i] != before[i]]
+    for i in moved:
+        mev[i] = float(text[i])
+    return mev, [float(energies[group[0]]) for group in groups], max(float(abs(text[i] / before[i] - 1)) for i in moved)
+
+
 def _writable(energies, grid) -> np.ndarray:
     """``energies`` (eV) as twelve digits of MeV hold them, without those a neighbour on ``grid`` is written as."""
     written = [f"{e:.11E}" for e in _mev(energies)]
@@ -733,6 +771,11 @@ class _Encoder:
         nodes = self.nodes()
         esz = self.esz(nodes, self.grid(nodes))
         grid = self.unionGrid
+        esz.energies, apart, moved = _apartMeV(grid)
+        if apart:
+            self.report.approximated(f"{len(apart)} energies of the grid stand for two or more that twelve digits do not tell apart ("
+                                     + ", ".join(f"{e:.6g}" for e in apart) + " eV); the nearest keeps the number and the others are "
+                                     f"written beside it, moved by {moved:.0e} of the energy at most")
         self.totalOnGrid = esz.total_xs
         self.domain = (float(grid[0]), float(grid[-1]))
 
@@ -851,7 +894,7 @@ class _Encoder:
             absorption = sum((full(mt, f"MT{mt}") for mt in self.partials(nodes)
                               if isDisappearance(mt) and not self.emitsNeutron(nodes[mt][1])),
                              np.zeros(nes))
-        esz = NS(energies=_mev(grid), total_xs=total, absorption_xs=absorption, elastic_xs=elastic,
+        esz = NS(energies=None, total_xs=total, absorption_xs=absorption, elastic_xs=elastic,
                  heating_numbers=np.zeros(nes), has_data=True)
         kerma = full(HEATING_MT, "MT301")
         if kerma is None:
@@ -875,7 +918,7 @@ class _Encoder:
                 esz.total_xs, esz.absorption_xs, esz.elastic_xs, kerma, sigmaF = (
                     algebra.sample_on_union(grid, y, LINLIN, self.unionGrid)
                     for y in (esz.total_xs, esz.absorption_xs, esz.elastic_xs, kerma, sigmaF))
-                esz.energies, eb = _mev(self.unionGrid), betas(self.unionGrid)
+                eb = betas(self.unionGrid)
                 self.report.warn(f"{more.size} energies added to the grid ({more.size / grid.size:.2%}), so that the heating "
                                  f"number times the total gives the heating between two energies")
         esz.heating_numbers = np.divide(kerma - eb * sigmaF, esz.total_xs * EV_PER_MEV,
