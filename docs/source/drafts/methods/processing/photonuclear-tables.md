@@ -298,7 +298,8 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
 - Cosines are written to $2^{-30}$. Where a two-body product is slower than the centre of mass its
   density has an integrable infinity at the edge of the cone, and at the energy of a product at rest
   in the centre of mass that of a continuous spectrum has one at $\mu = 1$. The table follows them
-  to that resolution, and the check of the finished table leaves out the last two and a half steps.
+  to that resolution, with the exact probability in the step that ends at $\mu = 1$ (when it is more than
+  $10^{-5}$ of the table), and the check of the finished table leaves out the last two and a half steps.
   A cone narrower than $2^{-20}$ in $1 - \mu$ (the first $10^{-9}$ of the energy above a threshold) has too few
   of these steps for the tolerance inside it.
 - Within one incident energy, what a zone loses is bounded between the cosines looked at too. Between two

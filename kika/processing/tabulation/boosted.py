@@ -48,6 +48,9 @@ COSINES = np.unique(np.concatenate([np.linspace(-1.0, 1.0, 25), [0.95, 0.98, 0.9
 #: And where what holds there is looked at again: an edge or a peak of the evaluation moves between two of the others.
 FINE_PARTS = np.unique(np.concatenate([PARTS, np.linspace(0.0, 1.0, 129)]))
 FINE_COSINES = np.linspace(-1.0, 1.0, 129)
+#: The part of a cosine table above which its last step is given the probability it has: below, the difference of two
+#: cumulatives does not tell it, and it does not count.
+LAST_STEP = 1.0e-5
 #: How many times the interval of two cosines is halved, at most, to know the largest distance inside.
 HALVINGS = 12
 
@@ -968,7 +971,7 @@ def _cosines(emission, ends, options):
 
     y = density(x, owner)
     # the probability of a zone, not the one the table of the energy gives it: they differ where little is emitted
-    whole = np.diff(emission.joint(ends, np.ones(1))[:, 0])
+    short, whole = np.diff(emission.joint(ends, np.array([1.0 - GRAIN, 1.0])), axis=0).T
     rough = np.bincount(owner[:-1], (np.diff(owner) == 0) * np.diff(x) * (y[1:] + y[:-1]) / 2.0, minlength=low.size)
     whole = np.where(whole > 1.0e-12, whole, rough)
     scale = 1.0 / np.maximum(whole, 1e-300)
@@ -996,6 +999,9 @@ def _cosines(emission, ends, options):
         if not p.any():                                             # a cone narrower than a cosine can say
             tables.append((np.array([-1.0, 1.0 - GRAIN, 1.0]), np.array([0.0, 0.0, 2.0 / GRAIN])))
             continue
+        last = (whole[k] - short[k]) / whole[k]
+        if last > LAST_STEP and mu[-1] - mu[-2] < 1.5 * GRAIN:
+            p[-1] = max(2.0 * last / GRAIN - p[-2], p[-2])
         kept, p = _thinned(mu, p, options, -COSINE_FLOOR, COSINE_SHARE)
         tables.append((mu[kept], p))
     return tables

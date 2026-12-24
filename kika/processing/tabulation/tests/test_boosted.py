@@ -146,6 +146,22 @@ def test_a_table_of_zero_energies_takes_a_few_points():
     assert len(made.energy.function1ds[0].xs) < 10
 
 
+def test_the_last_step_of_a_cone_of_few_steps_has_its_probability():
+    """Products of 1e-5 eV from a nucleus of mass 180 leave in a cone some 1600 steps of the cosine wide."""
+    f = [m.XYs1d(xs=[0.0, top / 2.0, top], ys=[0.0, 2.0 / top, 0.0], outerDomainValue=E) for E, top in ((1.42e7, 1.0e-5), (1.6e7, 1.8e6))]
+    r = [m.XYs1d(xs=t.xs, ys=np.zeros(3), outerDomainValue=t.outerDomainValue) for t in f]
+    form = m.KalbachMann(f=m.XYs2d(function1ds=f, interpolationQualifier="unitBase"),
+                         r=m.XYs2d(function1ds=r, interpolationQualifier="unitBase"), productFrame=m.Frame.centerOfMass)
+    law = boosted.boostedProduct(form, A=179.4, mass=NEUTRON_REST_ENERGY, zaEmitted=1, zaTarget=73181)
+    emission, options = law.at(1.42e7), TabulationOptions()
+    _, _, ends = boosted._spectrum(emission, options)
+    joint = emission.joint(ends, np.array([1.0 - boosted.GRAIN, 1.0]), order=24)
+    short, whole = np.diff(joint, axis=0).T
+    last = np.array([p[-1] + p[-2] for _, p in boosted._cosines(emission, ends, options)]) * boosted.GRAIN / 2.0
+    assert np.max(1.0 - short / whole) > 1.0e-2
+    np.testing.assert_allclose(last, 1.0 - short / whole, atol=2.0e-4)
+
+
 def test_nothing_is_asked_where_nothing_is_made():
     """The production starts at 19.9 MeV, beyond the energies first tried: the tables hold from there on."""
     form, report = _legendre((1.25e7, 2e7, 3e7)), m.ConversionReport()
