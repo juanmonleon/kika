@@ -608,7 +608,7 @@ class _Builder:
             if twoBody is None:
                 return "lost"
             angular, masses = twoBody
-            return None, _Kept(_twoBodyProduct(mirrored(angular), _otherBody(masses), self.options).meanEnergy)
+            return None, _twoBodyProduct(mirrored(angular), _otherBody(masses), self.options).meanEnergy
         if form is None or isinstance(form, (m.Unspecified, m.Branching3d)):
             return None
         mult = _multiplicity(product, mt, *self.ranges[mt], self.report)
@@ -619,7 +619,7 @@ class _Builder:
         context = self.context(product, reaction, mt, Q, awp=awp)
         law = boostedLaw(form, context)
         if law is not None:
-            return mult, _Kept(law.meanEnergy)
+            return mult, law.meanEnergy
         tabulated = tabulateDistribution(form, context)
         if tabulated is None:
             return "lost"
@@ -636,7 +636,7 @@ class _Builder:
             return np.divide(carried, made, out=np.zeros(grid.size), where=made > 0)
         if "mean" not in e:
             if e.get("law") is not None:
-                e["mean"] = _Kept(e["law"].meanEnergy)
+                e["mean"] = e["law"].meanEnergy
             else:
                 from kika.processing.heating import _Kinematics, _meanEnergyOf
 
@@ -731,7 +731,7 @@ class _Builder:
             mass = 0.0 if pid == "photon" else nuclearRestEnergy(1 if pid == "n" else self.m.zaFromPid(pid))
             law = e.get("law")
             if law is not None:
-                moments = Moments(*e.setdefault("moments", _Kept(law.moments))(grid), True)
+                moments = Moments(*law.moments(grid), True)
             else:
                 moments = momentsOf(e["form"], boost, mass, Q)
             found.append((np.interp(grid, *e["yields"], left=0.0, right=0.0), mass, moments))

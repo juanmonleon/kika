@@ -442,9 +442,6 @@ class _Emission:
 
     def moments(self):
         """``(<T>, <T^2>, <p mu>)`` in the centre of mass, eV: with them any mean energy in the laboratory is exact."""
-        if self.line is not None:
-            mean = sum(w * law.meanCosine for w, law, *_ in self.parts) / sum(w for w, *_ in self.parts)
-            return self.line, self.line ** 2, float(self._momentum(self.line)) * mean
         s, w = _G4
         whole = energy = square = along = 0.0
         for weight, law, low, high in self.parts:
@@ -460,11 +457,6 @@ class _Emission:
             square += mass @ (T * T)
             along += mass @ (self._momentum(T) * law.meanCosine(shape))
         return energy / whole, square / whole, along / whole
-
-    def meanEnergy(self):
-        """The mean laboratory energy, eV."""
-        energy, _, along = self.moments()
-        return energy + self.less * (energy + self.mass) + self.sinh * along
 
     def _centre(self, T, mu):
         """``(momentum, energy, cosine)`` in the centre of mass of a product with energy T and cosine mu in the laboratory."""
@@ -594,13 +586,23 @@ def justOpen(low, high, middle, width) -> bool:
 class _Stated:
     """What is common to the products stated in the centre of mass: ``energies``, and ``at(energy, k)``."""
 
+    projectile = 0.0
+
     def meanEnergy(self, energies):
         """The mean laboratory energy (eV) at incident energies; the first and last law hold outside their range."""
-        return np.array([self.at(e).meanEnergy() for e in np.clip(energies, self.energies[0], self.energies[-1])])
+        from ..kinematics import Boost
+
+        energy, _, along = self.moments(energies)
+        boost = Boost(np.clip(energies, self.energies[0], self.energies[-1]), self.A, self.projectile)
+        return boost.toLab(energy, along, self.mass)
 
     def moments(self, energies):
-        """The rows ``<T>``, ``<T^2>`` and ``<p mu>`` of the centre of mass at incident energies."""
-        return np.array([self.at(e).moments() for e in np.clip(energies, self.energies[0], self.energies[-1])]).T
+        """The rows ``<T>``, ``<T^2>`` and ``<p mu>`` of the centre of mass at incident energies; it remembers them."""
+        known, energies = self.__dict__.setdefault("_known", {}), np.clip(energies, self.energies[0], self.energies[-1]).tolist()
+        for e in energies:
+            if e not in known:
+                known[e] = self.at(e).moments()
+        return np.array([known[e] for e in energies]).T
 
     @property
     def width(self) -> float:
@@ -697,6 +699,15 @@ class TwoBodyProduct(_Stated):
         line = float(self._energy(energy))
         return _Emission(energy, [(w, self.laws[n], line, line) for w, n in ((1.0 - r, i), (r, j)) if w > 0],
                          Boost(energy, self.A, 0.0), self.mass, line=line)
+
+    def moments(self, energies):
+        energies = np.clip(energies, self.energies[0], self.energies[-1])
+        i = np.clip(np.searchsorted(self.stated, energies, side="right") - 1, 0, max(self.stated.size - 2, 0))
+        j = np.minimum(i + 1, self.stated.size - 1)
+        r = np.divide(energies - self.stated[i], self.stated[j] - self.stated[i], out=np.zeros(energies.size), where=j > i)
+        r, cosine = np.clip(r, 0.0, 1.0), np.array([law.meanCosine for law in self.laws])
+        T = self._energy(energies)
+        return np.array([T, T * T, np.sqrt(T * (T + 2.0 * self.mass)) * (((1.0 - r) * cosine[i] + r * cosine[j]) / ((1.0 - r) + r))])
 
 
 def boostedProduct(form, *, A: float, mass: float, zaEmitted: int, zaTarget: int, projectile: float = 0.0):
