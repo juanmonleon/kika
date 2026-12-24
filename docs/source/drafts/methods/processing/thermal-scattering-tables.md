@@ -404,8 +404,8 @@ tables do not depend on their number.
   FUDGE extends each row of $\beta$ as a power of $\alpha$, crystals and liquids alike.
 
   The elastic and the inelastic part of a tape agree on $\lambda$: at $\lambda\alpha \approx 1$ the integral is within 1 % of $1 - e^{-\lambda\alpha}$ in 240 of
-  255 tables of ENDF/B-VIII.1 and JEFF-4.0 (one tape per material, first and last temperature). The worst are toluene and mesitylene at 20 K, 30 % and 26 % low, and
-  H in ice, 8 % low, all of JEFF-4.0, and their grids start low enough for the reading not to matter. On 1347 tables of those libraries (every material and
+  the 255 tables of ENDF/B-VIII.1 and JEFF-4.0 tested (first and last temperature of each tape). The worst are toluene and mesitylene at 20 K, 30 % and 26 % low, whose
+  $S$ is zero above 0.23 eV, and H in ice, 8 % low, all of JEFF-4.0. Their grids start low enough for the reading not to matter. On 1347 tables of those libraries (every material and
   temperature, isotopes of one element counted once) the inelastic cross-section moves by less than $10^{-4}$ where $\lambda\alpha_1 < 0.01$, which is 1180 of them. It
   moves by more than 1 % in 26, all of Ca in CaH₂ and of Zr in ZrH₁.₅ and ZrH₂ of JEFF-4.0, whose $\lambda\alpha_1$ goes from 0.08 to 9. For Ca in
   CaH₂ at 296 K ($\lambda\alpha_1 = 2.3$), THERMR's rule gives 0.570 b of inelastic scattering per barn of bound cross-section at 0.0253 eV and
