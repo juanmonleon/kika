@@ -63,7 +63,9 @@ momentum balances theirs, so with the emissions taken as independent
 (a photon counting :math:`E^2/2` for :math:`m E`), :math:`M_R` the residuals' mean
 mass. ACER adds E + Q for such a reaction instead, Q = 0 in MT 5, which keeps
 every emitted nucleon's binding energy local: 5 MeV per collision in Bi-209 at
-8 MeV, where only the recoil, keV, stays. Fission adds its fragments: (EFR + EGP)(E) from MF1/458
+8 MeV, where only the recoil, keV, stays. A reaction whose MT names a particle that the
+evaluation gives no distribution for does leave E + Q, less what its other products carry:
+the table does not emit that particle, and the report says so. Fission adds its fragments: (EFR + EGP)(E) from MF1/458
 when the evaluation has it, else the reaction's Q less the neutrons' energy,
 which also keeps the delayed betas and gammas local, and the report says so.
 PHN of a particle is :math:`\sum y \sigma \langle E'_{lab}\rangle / \sigma_t`.
@@ -95,6 +97,8 @@ SUMS_OF = {1: None, 3: None, 4: range(50, 92), 103: range(600, 650), 104: range(
            105: range(700, 750), 106: range(750, 800), 107: range(800, 850)}
 #: The reaction that lumps channels and states no Q of its own.
 LUMPED_MT = 5
+#: A stated Q this far (eV) from the mass difference is reported where the heating rests on it.
+Q_DISAGREEMENT = 1.0e5
 #: Electron mass (u) and the energy of 1 u (eV), CODATA 2018.
 ELECTRON_MASS_U = 5.48579909065e-4
 U_EV = 931.49410242e6
@@ -425,7 +429,7 @@ class _Builder:
 
         entries: Dict[str, list] = {pid: [] for pid, _ in PARTICLES}
         local = np.zeros(grid.size)
-        lost_residuals, estimated = [], []
+        lost_residuals, estimated, silent = [], [], {}
         for r in reactions:
             mt = int(r.ENDF_MT)
             Q = float(reactionQI(r, self.suite) or 0.0)
@@ -449,7 +453,7 @@ class _Builder:
                                                      sigma=sigma, Q=Q, reaction=r))
                     explicitPhoton |= product.pid == "photon"
             # residuals: their energy stays local
-            unstated = []
+            unstated, stated = [], np.zeros(grid.size)
             for product in r.outputChannel.products:
                 if product.pid in entries:
                     continue
@@ -458,6 +462,7 @@ class _Builder:
                     unstated.append(product)
                 else:
                     local += sigma * heat
+                    stated += heat
             if not explicitPhoton:
                 from kika.hdf5.processing import _cascadePhotons
 
@@ -472,9 +477,16 @@ class _Builder:
                     entries["photon"].append(dict(mt=mt, form=form, mftype=12,
                                                   yields=(np.array([lo, hi]), np.array([count, count])),
                                                   sigma=sigma, Q=Q, reaction=r))
-            if unstated:
-                emitted = [(pid, e) for pid, v in entries.items() for e in v[before[pid]:]]
-                local += sigma * self.momentumRecoil(unstated, emitted, mt, grid)
+            emitted = [(pid, e) for pid, v in entries.items() for e in v[before[pid]:]]
+            missing, residual = self.missing(r, {pid for pid, _ in emitted})
+            nuclei = self.nuclei(unstated, mt, grid)
+            if residual:
+                nuclei.append((np.ones(grid.size), nuclearRestEnergy(residual)))
+            if missing:
+                local += sigma * self.undistributed(r, missing, residual, emitted, Q, stated, grid)
+                silent.setdefault(tuple(missing), []).append((mt, sigma))
+            elif nuclei:
+                local += sigma * self.momentumRecoil(nuclei, emitted, grid)
                 estimated.append(mt)
             if mt == 18:
                 local += sigma * self.fission(r, entries["n"], grid, Q)
@@ -482,9 +494,15 @@ class _Builder:
         if lost_residuals:
             report.warn(f"{len(lost_residuals)} residual nuclei with no distribution in MT "
                         f"{sorted(set(lost_residuals))}: their recoil adds nothing to the heating")
+        for missing, group in silent.items():
+            share = np.divide(np.sum([s for _, s in group], axis=0), total, out=np.zeros(grid.size), where=total > 0)
+            at = int(np.argmax(share))
+            report.lost(f"MT{[mt for mt, _ in group]}: the evaluation gives no distribution for "
+                        f"{', '.join(missing)}, which the table does not emit; up to {100 * share[at]:.3g} % of the "
+                        f"total cross section ({grid[at] / 1e6:.4g} MeV), whose energy E + Q stays at the collision")
         if estimated:
-            report.approximated(f"MT{sorted(set(estimated))}: residuals with no distribution (MF6 LAW 0) heat by "
-                                f"their recoil from momentum balance, the emissions taken as independent")
+            report.approximated(f"MT{sorted(set(estimated))}: residual nuclei given without a distribution, or not "
+                                f"given, heat by their recoil from momentum balance, the emissions taken as independent")
 
         thn = np.array(local)
         for pid, ipt in PARTICLES:
@@ -539,13 +557,69 @@ class _Builder:
             e["mean"] = _meanEnergyOf(e["form"], grid, _Kinematics(A=self.awr, Q=e["Q"], awp=awp, photon=True))
         return e["mean"]
 
-    def momentumRecoil(self, residuals, emitted, mt, grid):
-        """⟨E_R⟩ per reaction (eV) of residuals without a distribution, from momentum balance."""
-        m = self.m
-        from kika.processing.heating import NEUTRON_REST_ENERGY, _Kinematics
+    def missing(self, reaction, given):
+        """``(pids, za)``: the particles the MT names and nothing distributes, and the nucleus the products leave out.
 
+        Empty and 0 where the products listed add up to the target.
+        """
+        m = self.m
+        from kika.hdf5.processing import _evaluated
+        from kika.processing.gas_production import _PID_ZA, _named
+
+        mt = int(reaction.ENDF_MT)
+        if mt == 18:
+            return ([] if "n" in given else ["n"]), 0
+        named = _named(reaction)
+        if named is None:
+            return [], 0
+        middle = 0.5 * sum(self.ranges[mt])
+        rest = np.array([self.Z, self.A], dtype=float)
+        counts = dict.fromkeys(_PID_ZA, 0.0)
+        for product in reaction.outputChannel.products:
+            if product.pid == "photon" or product.pid in counts and product.pid not in given:
+                continue
+            form = _evaluated(product.multiplicity) if product.multiplicity is not None else None
+            y = float(form.evaluate(middle)) if form is not None else float(m.impliedMultiplicity(mt, product.pid) or 0)
+            rest -= y * np.array(divmod(_PID_ZA.get(product.pid) or m.zaFromPid(product.pid), 1000))
+            if product.pid in counts:
+                counts[product.pid] += y
+        pids = []
+        if rest[1] > 0.5:
+            for (pid, za), count in zip(_PID_ZA.items(), named):
+                short = round(count - counts[pid])
+                if short > 0:
+                    pids.append(pid)
+                    rest -= short * np.array(divmod(za, 1000))
+        if mt == 102 and "photon" not in given:
+            pids.append("photon")
+        whole = np.round(rest)
+        if np.any(np.abs(rest - whole) > 1e-3) or not 0 <= whole[0] <= whole[1]:
+            self.report.warn(f"MT{mt}: its products do not add up to the target; what is left recoils unseen")
+            return pids, 0
+        return pids, int(1000 * whole[0] + whole[1])
+
+    def undistributed(self, reaction, missing, residual, emitted, Q, stated, grid):
+        """The energy (eV per reaction) a reaction leaves in place of the particles nothing distributes."""
+        from kika.processing.gas_production import _PID_ZA, _named
+
+        mt = int(reaction.ENDF_MT)
+        if mt == 18:
+            return np.zeros(grid.size)
+        if residual:
+            masses = nuclearRestEnergy(self.za) - nuclearRestEnergy(residual) - sum(
+                count * nuclearRestEnergy(za) for za, count in zip(_PID_ZA.values(), _named(reaction)))
+            if abs(Q - masses) > Q_DISAGREEMENT:
+                self.report.warn(f"MT{mt}: the evaluation states Q = {Q / 1e6:.4g} MeV and the masses give "
+                                 f"{masses / 1e6:.4g} MeV; the heat of the reaction rests on the first")
+        carried = stated + sum((np.interp(grid, *e["yields"], left=0.0, right=0.0) * self.meanOf(pid, e, grid)
+                                for pid, e in emitted), np.zeros(grid.size))
+        return np.clip(grid + Q - carried, 0.0, None)
+
+    def nuclei(self, residuals, mt, grid):
+        """``[(yield on grid, rest energy)]`` of products listed without a distribution."""
+        m = self.m
         lo, hi = self.ranges[mt]
-        yR, massR = np.zeros(grid.size), np.zeros(grid.size)
+        out = []
         for product in residuals:
             mult = _multiplicity(product, mt, lo, hi, self.report)
             if mult is None:
@@ -555,9 +629,16 @@ class _Builder:
                 M = nuclearRestEnergy(za)
             except KeyError:
                 M = float(self.suite.PoPs[product.pid].mass.convertedTo("amu").value) * U_EV
-            y = np.interp(grid, mult[0], mult[1], left=0.0, right=0.0)
-            yR += y
-            massR += y * M
+            out.append((np.interp(grid, mult[0], mult[1], left=0.0, right=0.0), M))
+        return out
+
+    def momentumRecoil(self, nuclei, emitted, grid):
+        """⟨E_R⟩ per reaction (eV) of residuals without a distribution, from momentum balance."""
+        m = self.m
+        from kika.processing.heating import NEUTRON_REST_ENERGY, _Kinematics
+
+        yR = np.sum([y for y, _ in nuclei], axis=0)
+        massR = np.sum([y * M for y, M in nuclei], axis=0)
         M_R = np.divide(massR, yR, out=np.full(grid.size, self.awr * NEUTRON_REST_ENERGY), where=yR > 0)
         balance = np.zeros(grid.size)
         for pid, e in emitted:

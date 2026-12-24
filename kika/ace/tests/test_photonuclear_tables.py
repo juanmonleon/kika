@@ -113,6 +113,20 @@ def test_lumped_two_body_takes_the_channel_q():
     assert mean < E[i] + (M - mp - md)
 
 
+def test_a_particle_nothing_distributes_leaves_its_energy_at_the_collision():
+    """W-180 states no photon for its capture, the only reaction at 5 MeV, no alpha for MT 22 and 107, and no
+    residual for MT 16: the first two heat by E + Q less the neutrons, the last by its recoil."""
+    import kika
+    from kika.ace.processing.photonuclear import photonuclearTable
+
+    t = photonuclearTable(kika.read(str(_tape("g-074_W_180.endf"))))
+    assert t.heating[0] == pytest.approx(t.energies[0], rel=1e-12)
+    lost = " ".join(t.report.losses)
+    assert "MT[102]: the evaluation gives no distribution for photon" in lost
+    assert "MT[22, 107]: the evaluation gives no distribution for He4" in lost
+    assert "MT[16, 17, 50" in " ".join(t.report.approximations)
+
+
 def test_fission_neutrons_include_the_delayed_ones():
     """U-235 MT 18: the neutron yield is nu_p + nu_d and the law chain has the prompt law and one per family."""
     import kika

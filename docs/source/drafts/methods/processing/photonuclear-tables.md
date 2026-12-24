@@ -134,18 +134,23 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
    $$ (eq-photonuclear-tables-recoil)
 
    over the products $i$ of that reaction, a photon counting $\langle E'\rangle^2/2$ for
-   $m\langle E'\rangle$, $y_R$ the residuals' total yield and $M_R$ their mean mass.
-9. **Fission.** $F_r = \mathrm{EFR}(E) + \mathrm{EGP}(E)$ from MF 1 MT 458 when the
+   $m\langle E'\rangle$, $y_R$ the residuals' total yield and $M_R$ their mean mass. A
+   residual that the evaluation does not list is the nucleus that completes the target.
+9. **Particles without a distribution.** The MT number names the particles a reaction
+   emits, except in MT 5. Where the evaluation gives one no distribution, and its other
+   products do not add up to the target, the table does not emit it. The reaction then
+   leaves $E + Q_r$ less the mean energies of the products it does state.
+10. **Fission.** $F_r = \mathrm{EFR}(E) + \mathrm{EGP}(E)$ from MF 1 MT 458 when the
    evaluation has it, as for neutrons ({doc}`heating`). Without it,
    $F_r = Q_r - \sum y\langle E'_n\rangle$ over the fission neutrons, which keeps the delayed
    betas' and gammas' energy local too.
-10. **Production and heating blocks.** PXS starts one grid point below the lowest energy
+11. **Production and heating blocks.** PXS starts one grid point below the lowest energy
     where any reaction produces the particle (the reaction's first energy or the first
     positive yield, whichever is higher). PHN and THN are
     {eq}`eq-photonuclear-tables-thn` on the grid. MTRP lists MF 4/MF 5 reactions first,
     then MF 6 ones, ascending. Yields are MFTYPE 6 (12 for MF 4/MF 5 neutrons and for
     de-excitation photons), lin-lin.
-11. **Encoding and writing.** The blocks are laid out in `phnout`'s order. Counts,
+12. **Encoding and writing.** The blocks are laid out in `phnout`'s order. Counts,
     locators, MT numbers, frames and interpolation codes are integer words (I20), the rest
     reals (E20.11). The header has ZAID $1000Z + A$ (an isomer $+\,300 + 100m$), the
     suffix `.01u` (0 K) unless another is asked for, temperature 0. The table is written
@@ -190,6 +195,14 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   keeps the number of neutrons and their spectra. An evaluation that gives a family no
   spectrum (Th-232 and Pu-238 of ENDF/B-VIII.1) has those neutrons left out, and the report
   says so.
+- **A particle without a distribution is left out, and reported.** Its number is known and
+  its energy is not. A spectrum made up for it would transport particles that no
+  evaluation supports, so its energy stays at the collision. Five evaluations of
+  ENDF/B-VIII.1 need this: N-14 (the proton of MT 103, 94 % of the total cross section at
+  9.17 MeV) and W-180, 182, 183 and 186 (every charged particle and the capture photon,
+  and in W-182 and W-186 the neutron of levels 50 to 71, in W-182 up to 96 % of the total
+  at 9.25 MeV). The heat rests on the $Q$ the evaluation states: N-14 states 0 for MT 103,
+  where the masses give −7.55 MeV, and the report says so.
 - **The heating is what stays.** {eq}`eq-photonuclear-tables-thn` sums the energies of the
   particles and nuclei that deposit locally. ACER builds its THN from $E + Q$ terms: with
   $Q = 0$ in MT 5 that keeps every emitted nucleon's binding energy as heat (5.1 MeV per
@@ -242,6 +255,8 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
     (`::test_deuteron_photodisintegration_heats_by_the_exact_balance`);
   - He-3's deuteron takes what the $p + d$ channel's Q leaves
     (`::test_lumped_two_body_takes_the_channel_q`);
+  - W-180, whose capture states no photon, heats by $E$ at 5 MeV, where nothing else is open
+    (`::test_a_particle_nothing_distributes_leaves_its_energy_at_the_collision`);
   - U-235's fission neutrons are $\bar\nu_p + \bar\nu_d$, with one law per delayed family
     (`::test_fission_neutrons_include_the_delayed_ones`);
   - {py:func}`kika.endf.photonuclear_ace` writes He-3's table, which reads back
@@ -284,9 +299,12 @@ says:
 - that residuals without a distribution were given their momentum-balance recoil, and in
   which MTs;
 - that fission without MF 1 MT 458 keeps the delayed betas' and gammas' energy local;
+- the particles without a distribution, with their reactions, the largest share those
+  reactions have of the total cross section and its energy;
+- a stated $Q$ that is more than 0.1 MeV from the masses, where the heating rests on it;
 - each product left out, and why (no distribution, no multiplicity, no Monte Carlo form).
 
-None of these is an error: the first four are the method; the last one should be read.
+The first four are the method. The last three should be read.
 
 ## Implementation
 

@@ -206,6 +206,9 @@
   Lu-176 of ENDF/B-VIII.1 by up to 1 % and the neutrons of N-15 of JEFF-4.0 by much more.
 - Where an angular distribution changes at one incident energy (usually 20 MeV), ACE tables now give two
   energies that differ in the twelfth digit. They gave the same energy twice.
+- Photonuclear ACE: where a reaction emits a particle whose distribution the evaluation does not give
+  (N-14, W-180, W-182, W-183 and W-186 of ENDF/B-VIII.1), its energy is now in the heating and the report
+  names it. Residual nuclei that the evaluation does not list heat by their recoil.
 
 ### Added
 

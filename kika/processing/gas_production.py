@@ -119,7 +119,7 @@ def _named(reaction) -> Optional[np.ndarray]:
     mt = reaction.ENDF_MT
     if mt is None:
         return None
-    if mt == 4 or 51 <= mt <= 91:
+    if mt == 4 or 50 <= mt <= 91:
         letters = "n"
     elif 875 <= mt <= 891:
         letters = "nn"
