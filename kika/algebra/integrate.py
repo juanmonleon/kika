@@ -36,6 +36,7 @@ exactly. A table under another law is made lin-lin to a stated tolerance first.
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Optional
 
 import numpy as np
@@ -554,6 +555,11 @@ def log_window_averages(x, y, laws, centres, width: float,
     return interval_averages(x, y, laws, lo, hi, weight)
 
 
+@lru_cache(maxsize=64)
+def _gauss(order: int):
+    return np.polynomial.legendre.leggauss(order)
+
+
 def legendre_moments(x, y, laws, max_order: int,
                      tol: float = LINEARIZATION_TOLERANCE) -> np.ndarray:
     """``[int y P_0 dx, ..., int y P_L dx]`` over the table's own domain.
@@ -596,11 +602,12 @@ def legendre_moments(x, y, laws, max_order: int,
     out = np.zeros(int(max_order) + 1)
     if x.size < 2:
         return out
-    x, y = to_linlin(x, y, laws, tol)
+    if np.any(laws != LINLIN):
+        x, y = to_linlin(x, y, laws, tol)
     wide = np.diff(x) > 0
     a, b = x[:-1][wide], x[1:][wide]
     ya, yb = y[:-1][wide], y[1:][wide]
-    nodes, weights = np.polynomial.legendre.leggauss(int(max_order) // 2 + 2)
+    nodes, weights = _gauss(int(max_order) // 2 + 2)
     half = 0.5 * (b - a)
     t = (0.5 * (a + b))[:, None] + half[:, None] * nodes
     f = ya[:, None] + (yb - ya)[:, None] * (0.5 * (nodes + 1.0))
