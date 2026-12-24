@@ -4,6 +4,81 @@
 
 ### Changed results
 
+- Heating and damage: the masses of the deuteron, triton, helion and alpha particle were off by
+  7e-6, 3.7e-4, 1e-4 and 1.3e-3. They are now those of CODATA 2018.
+- Heating and damage of a capture that states a primary photon: its recoil now takes the photon's
+  energy at each incident energy, where it took the binding energy at all of them.
+- Heating and damage of eleven isomeric targets of ENDF/B-VIII.1 (I-132m1, Al-26m1, Ag-118m1 and
+  others): the energy of the isomer, which these files state as the Q-value of the elastic
+  scattering, is no longer deposited in each elastic collision.
+- Damage energy and displacements: the two constants of the Lindhard partition are computed from
+  CODATA 2018, in place of the rounded ones NJOY uses, for masses in neutron masses. The damage energy of a recoil
+  rises by 1e-4 to 2e-3.
+- Damage energy (MT444): the threshold displacement energy applies to the damage energy of the recoil,
+  as in the NRT count of displacements, where it applied to its kinetic energy. The elastic damage
+  starts where a recoil can displace an atom of the material, at the energy that gives in place of a fixed 25 eV.
+- Damage energy and displacements: the threshold displacement energy of each element is that of
+  Konobeyev et al. (2017), in place of NJOY's default table. For an element they give none for, such
+  as oxygen, the damage energy counts every recoil and there are no NRT displacements, unless
+  `ProcessingPlan.displacement_energy` (new) states one.
+- Heating: the energies of the products are computed with relativistic kinematics, capture included,
+  and with the distribution that the evaluation's interpolation law gives between two of its incident
+  energies. Particles of File 6 joined with INT=2, which ENDF-6 does not admit there, are read by unit
+  base. At 20 MeV the heat of an elastic collision rises by up to 1 % (hydrogen's is the same) and
+  that of a capture by about 1 %. The recoils of the damage (MT444, NRT and arc-dpa) are relativistic too.
+- Heating: the elastic scattering deposits its energy in a target that moves as a free gas at the
+  temperature of the cross sections, where the target was at rest. The heating changes below a few
+  keV and near resonances (ENDF/B-VIII.1 U-238 at 293.6 K: up to 6 % at 990 eV), and that of
+  the elastic is negative where the gas gives energy to the neutron.
+- Heating: the heat of a reaction is the energy of the charged particles and the residual nucleus it
+  leaves, where it was the energy balance `E + Q` minus neutrons and photons. An evaluation whose
+  products do not add up no longer puts the difference in MT301: it is in MT901 alone, and reported by
+  reaction. MT301 can be much too low where the evaluation gives a charged particle a placeholder spectrum
+  (Ar-37 and Na-22 at thermal energies, by a factor above 10); the report says so. It also says how much
+  of MT301 comes from reactions given by their cross section alone, where MT301 can be too high.
+- Heating: the photons that an evaluation states on a sum (MT3, MT4) no longer lower the heat of
+  reactions whose products are all stated. The PENDF left out those on a sum without a cross section of its
+  own: the MT301 of ENDF/B-VIII.1 Nb-93 falls by up to a factor of 30 between 1 and 10 MeV.
+- Heating of a level whose residual breaks up into particles that the evaluation states (LR = 1, six light
+  nuclides of JENDL-5): each particle is added. The MT301 of C-13 and C-14 falls by about half at 14 MeV
+  and that of C-11 rises by 5 %.
+- Heating of eight evaluations whose QM leaves out the energy that the breakup of the residual costs (C-12 of
+  ENDF/B-VIII.1 and JEFF-4.0, O-16 and others of JENDL-5): it is taken from the masses of what is emitted, and
+  the report names each reaction. At 14 MeV MT301 falls by 21 % in C-12 and 29 % in O-16.
+- Heating and damage: MT301, MT901 and MT444 are linear between their energies to 1e-3, where they missed by up to 3 %
+  in C-12 and by more where the damage begins or the evaluation has a step. The energies this takes join the
+  grid of the ACE and HDF5 files (127 of 3567 in ENDF/B-VIII.1 C-12, 638 of 103,597 in Fe-56), whose cross
+  sections stay the same.
+- Damage of a capture (MT444, NRT and arc-dpa): each capture is one recoil, with the momenta of the neutron and of
+  its photons added as vectors, where every photon had a recoil of its own. In ENDF/B-VIII.1 the thermal
+  damage energy rises by 23 % in Au-197 and 49 % in Nb-93, and falls by 1 to 3 % in C-12, F-19 and Na-23.
+- Damage of a product that the evaluation gives in the centre of mass with an angle: the angle is used, where directions
+  were isotropic. It moves MT444 of I-127 in ENDF/B-VIII.1 (by -6 % at 14 MeV), the one evaluation that gives its
+  residuals so.
+- Heating and damage of a capture whose one photon the evaluation gives in the centre of mass (H-1 in the three
+  libraries, He-3 in ENDF/B-VIII.1): the recoil follows from the kinematics of two bodies and the photon's angular
+  distribution. It was up to 1.9 % high at 20 MeV; the total MT301 moves by 3e-5 at most.
+- Heating and damage of a capture whose photons the evaluation does not give in its own section: where they are on MT3
+  (97 evaluations, 95 of them in JENDL-5), its recoil has their spectrum; where there are none (28), it is that of a single
+  photon. The energy that no stated photon carries is in MT901 and no longer in MT301, and the report says how much:
+  the thermal MT301 of JENDL-5 Ra-226 falls from 5.8e7 to 630 eV-barn.
+- MT901 where the evaluation gives the photons of several reactions together (MT3, MT4, MT103 to MT107; 159 evaluations):
+  it is what the neutrons leave of the available energy, whatever those photons carry. It rises by up to 36 % at 14 MeV
+  (Na-23 of ENDF/B-VIII.1), and at thermal energies it halves in 17 evaluations of ENDF/B-VIII.1 that give the photons of
+  the capture twice (Se-78, Hf-176).
+- Heating where the evaluation gives the photons as a production cross section (MF13, 44 evaluations): the photons are
+  that production at every energy and temperature. MT301 of N-15 is no longer negative near 10.9 MeV.
+- Damage energy (MT444) of the ACE and HDF5 files: it comes from the same quadrature as the PENDF's, which is closer
+  to the exact integral. It moves by up to 3e-3 just above the energy where the damage of the elastic begins.
+- `HeatingResult.partialsOf(local=True)`: the damage partials no longer include photon energy, and the heat of a reaction is
+  all that its neutrons leave, with no photons of a sum added.
+- Heating of the free neutron as a target (ENDF/B-VIII.1): the stage no longer stops for lack of a Z.
+- Heating of the 94 evaluations of the three libraries that have fission and no MF1/MT458: every file
+  carries the damage (MT444) and none carries MT301 or MT901, whose fission part is not known. The PENDF
+  had neither, and the ACE and HDF5 files had an MT301 without the fission.
+- Heating of fission: MT301 is the kinetic energy of the fragments (EFR of MF1/MT458) in the PENDF, ACE and
+  HDF5 files alike, and MT901 adds the prompt photons (EGP). The HDF5 file no longer counts the delayed betas: its
+  MT301 for ENDF/B-VIII.1 U-235 falls by 3.7 %, below that of OpenMC's own tools.
 - The scattering law of a crystal is read below its first tabulated alpha with the Debye-Waller factor of the evaluation. In
   JEFF-4.0 the scattering cross section of Ca in CaH2 at 0.0253 eV falls by about 30 %, and that of Zr in ZrH1.5 by 2 % at 293.6 K and 25 % at 700 K.
 - A thermal table is read at the tabulated temperature nearest to the one asked for. Above 500 K, in evaluations with
