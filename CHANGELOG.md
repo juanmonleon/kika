@@ -21,6 +21,8 @@
 ### Added
 
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
+- EXFOR angular data carry the angular resolution an entry declares (`ANG-RSL`), what it says of its
+  flight path, and the declared energy width at each energy.
 
 ### Changed
 
@@ -38,6 +40,7 @@
 - The processing report no longer blames an evaluation for a mismatch between a total and its parts
   next to a threshold when the mismatch came from kika's own check.
 - `ProcessingPlan(thnmax=...)` refuses strings and booleans.
+- An EXFOR column of angle widths or errors no longer replaces the angles.
 
 ## 0.6.0 (2026-12-17)
 
