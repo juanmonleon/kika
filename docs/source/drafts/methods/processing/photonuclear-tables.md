@@ -113,7 +113,7 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
    $$ (eq-photonuclear-tables-lorentz)
 
    with $\beta = E/(E + M_A)$ and $\gamma = (1 - \beta^2)^{-1/2}$. The change is exact, for a
-   photon product too ($m_b = 0$). The Kalbach slope and shape are
+   photon product too ($m_b = 0$), whose change is never taken below $\gamma\beta = 10^{-9}$ (see *Limits*). The Kalbach slope and shape are
    {eq}`eq-photonuclear-tables-kalbach`, with the evaluator's slope when there is one.
 
    - *Spectrum.* $f(T) = \int f(T, \mu)\,d\mu$, integrated over the centre-of-mass
@@ -312,6 +312,10 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   The table follows the cosines inside a cone wider than $2^{-21}$ in $1 - \mu$ and the check looks inside one
   wider than $2^{-20}$. A narrower one (the first $10^{-9}$ of the energy above a threshold) has too few of these
   steps for the tolerance.
+- A photon whose nucleus moves with $\gamma\beta$ under $10^{-9}$ (an incident energy under about 1 eV per unit of mass number)
+  gets the change of frame of $10^{-9}$: a smaller one is lost in the rounding of its energy. Its spectrum is within $1.1\times10^{-7}$ of
+  that of a nucleus at rest. In ENDF/B-VIII.1 this is the first table, at $10^{-5}$ eV, of Zr-90 and of Sn-118 (measured 2026-12-25;
+  `kika/processing/tabulation/tests/test_boosted.py::test_a_photon_of_nearly_no_energy_keeps_its_spectrum`).
 - Within one incident energy, what a zone loses is bounded between the cosines looked at too. Between two
   incident energies the joint probabilities are compared on a mesh of 129 cosines, and 129 more inside a
   cone, by 130 or more energies. An edge of the evaluated spectrum moves across it from one incident energy
@@ -331,6 +335,8 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   scattering of the photon (MT 2). It raises `ValueError` when 10 000 outgoing energies do not hold the joint
   probability, and `KeyError` when a mass it needs is not in AME2020. {py:func}`~kika.endf.photonuclear_ace` gives each of
   them as `ace-failed`.
+- The tables are large (see *Validation*): the length of the heaviest, 380 million numbers in Co-59, is within what
+  the header of the format can state, but the reader needs the memory for it. No run of MCNP has read one of them.
 - What stays at the collision lacks the recoil of the nuclei of MT 5 when the evaluation gives them no distribution.
 - The recoil of the other residuals without a distribution neglects the correlations between the
   emitted particles' momenta but for the recoil they share. It is exact for one emitted particle and,
@@ -406,15 +412,21 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   - THN less the neutrons' and photons' PHN, against NJOY's THN, within $10^{-4}$ for Pb-208, Ca-40, U-238
     and Pu-239; elsewhere the differences of the heating bullets above.
 - The whole ENDF/B-VIII.1 photonuclear sublibrary (222 evaluations) through
-  {py:func}`kika.endf.photonuclear_ace`: every table is written and read back strictly, and
-  NJOY2016.78's own reader of photonuclear tables (ACER `iopt = 7`, the check its tests run)
-  reads each one and writes it back with the same NXS, JXS and XSS. This includes the six
-  evaluations (Y-89, Rh-103, Tb-159, Ho-165, Tm-169, Ta-181) whose tables NJOY stops on
-  when it writes them itself. 17 s per evaluation at the median, 69 s at most (measured
-  2026-10-20).
-- Size: on the sixteen evaluations above, kika's tables are 1.3 times NJOY's in all (0.21
-  for Be-9 to 3.7 for Pb-208): law 61 for the photon's Kalbach-Mann and the chains of
-  two-body pieces are larger than one law 44 or 33.
+  {py:func}`kika.endf.photonuclear_ace` (measured 2026-12-25): every table is written and read back strictly,
+  the six among them that NJOY2016.78 stops on when it writes them itself (Y-89, Rh-103, Tb-159, Ho-165, Tm-169,
+  Ta-181). NJOY's own reader of photonuclear tables (ACER `iopt = 7`, the check its tests run) reads 211 and
+  writes them back with the same NXS, JXS and XSS; the other 11 are longer than its array, whose
+  length is fixed when it is compiled.
+- What is left where a channel has just opened, in the same run: 14 543 pairs of incident energies in 172 evaluations, narrower
+  than the thermal spread of the photon energy and more than $2.5\times10^{-4}$ apart in the joint cumulative
+  (0.61 at most, in Y-89). In all of them the energy of the product is under 161 of those widths, or it is slower than
+  the centre of mass.
+- Size and time, in the same run: 73 GB in ASCII, 154 MB at the median, 11 tables over 1 GB and 7.7 GB the largest
+  (Co-59). One thread takes 7 minutes of an i9-11900K at the median and 1.2 hours at most, and the memory is 0.6 GB at the
+  median and 20 GB for Co-59. On the sixteen evaluations above kika's tables are 85 times NJOY's in all (36 at the
+  median, 2.8 for Th-232, 2300 for He-3). NJOY copies the incident energies of the evaluation; kika adds those that
+  the reading between them needs, 2.9 tables for each one stated in continuous spectra and 3.1 in two-body reactions, and writes
+  a two-body product as an energy spectrum with its cosines, some 6000 numbers per table.
 
 ## Diagnostics
 

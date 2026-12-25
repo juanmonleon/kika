@@ -507,6 +507,16 @@ production with no photon to write, and the angular tables moved at a step.
 - Thermal tables: each elastic mode written and read back to a fixed point, the locator
   convention, and, with `KIKA_ACE_SAB` pointing to a directory of thermal tables, each
   real table recomposed byte for byte (`kika/tsl/tests/test_ace_thermal_writer.py`).
+- The neutron sublibraries of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (1946 evaluations), processed at 293.6 K
+  and written in ACE and in OpenMC's HDF5 (measured 2026-12-25; no public test runs them):
+  - 1939 are written. The other seven are refused with their reason: the density of an angular distribution
+    integrates to zero (Hf-178n of JEFF-4.0), the photon probabilities of a level are outside 0 to 1 (S-35 and Ca-41 of
+    ENDF/B-VIII.1), or a negative background leaves a probability table with a cross-section below zero (Na-22,
+    Ar-36, Cd-106 and Nd-144 of ENDF/B-VIII.1).
+  - Each table was walked through as a transport code samples it. Every collision finds a reaction, to $10^{-11}$ of the
+    total; the energies increase; no cross-section is negative; and the totals of the two files agree to $1.2\times10^{-8}$.
+  - NJOY2016.78's own reader (ACER `iopt = 7`) writes 1736 tables back unchanged. In 202 it changes outgoing energies
+    that are above its kinematic limit, and it stops while plotting Ni-58 of JEFF-4.0.
 - No public test compares kika's tables with NJOY's of the same tape and temperature.
 - `kika/ace/comparison` has no tests.
 
