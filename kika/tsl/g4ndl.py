@@ -45,6 +45,7 @@ from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
+from kika.algebra import cumulative_integral, evaluate
 from kika.g4ndl.exceptions import G4NDLUnsupportedError
 
 from .processed import (BraggTable, IncoherentElasticTable, OutgoingTable, ProcessedTemperature,
@@ -184,7 +185,7 @@ def _trapezoid_cdf(energies: np.ndarray, pdf: np.ndarray) -> np.ndarray:
     """Geant4's ``secondary_energy_cdf``: trapezoids over every row, normalised."""
     if energies.size < 2:
         return np.ones(energies.size)
-    c = np.concatenate([[0.0], np.cumsum(0.5 * (pdf[1:] + pdf[:-1]) * np.diff(energies))])
+    c = cumulative_integral(energies, pdf, 2)
     return c / c[-1] if c[-1] > 0 else c
 
 
@@ -461,8 +462,7 @@ def union_bragg_s(edges: np.ndarray, s: np.ndarray, union: np.ndarray) -> np.nda
     below it, and Geant4 samples the first edge whose S reaches its random
     fraction of S_j (``ApplyYourself``), which an edge adding nothing never is.
     """
-    index = np.searchsorted(edges, union, side="right") - 1
-    return np.where(index >= 0, s[np.clip(index, 0, None)], 0.0)
+    return np.where(union >= edges[0], evaluate(edges, s, 1, union, "hold"), 0.0)
 
 
 def _cs_file(source: str, mf: int, mt: int,

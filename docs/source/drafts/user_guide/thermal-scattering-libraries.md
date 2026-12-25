@@ -187,8 +187,8 @@ kika.write(kika.read(tape), "openmc_out", format="hdf5",
            endf=tape, name="c_H_in_H2O", temperatures=[293.6, 600.0])
 ```
 
-`name` is OpenMC's table name, which fixes the atoms the table applies to and how many
-are mixed in it; `temperatures` must be ones the evaluation tabulates (there is no
+`name` is OpenMC's table name, which fixes the nuclides the table applies to. Any other name
+works with `nuclides=["Zr90"]`, since the evaluation does not state them. `temperatures` must be ones the evaluation tabulates (there is no
 interpolation in temperature). The same function is
 {py:func}`kika.hdf5.thermal_processing.processThermal`, which returns the processed
 suite without writing it; `workers=` sets the threads over incident energies (by default
@@ -206,8 +206,8 @@ suite = processThermal(tape, name="c_H_in_H2O", temperatures=[293.6])
 kika.write(suite, "hh2o.02t", format="ace")       # zaid= or extension= to name it otherwise
 ```
 
-By default the table is named by OpenMC's short name for the material and the suffix of
-its temperature. A suite with several temperatures needs one named, as
+By default the table is named by OpenMC's short name for the material (for a name of your
+own, its first six letters and digits) and the suffix of its temperature. A suite with several temperatures needs one named, as
 `temperatures=600.0`.
 
 ## Run NJOY THERMR

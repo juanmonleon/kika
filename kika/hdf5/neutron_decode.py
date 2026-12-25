@@ -214,6 +214,9 @@ def _decodeReaction(group, where, grids, awr, report):
                               fissionGenre="total" if mt in FISSION_MTS else None)
     provenance = m.Hdf5Provenance(node=where, attributes={
         "label": label, "center_of_mass": int(centerOfMass), "redundant": int(redundant)})
+    fissionHeating = R.attr(group, "fission_heating", None)
+    if fissionHeating is not None:
+        provenance.attributes["fission_heating"] = R.text(fissionHeating)
     return mt, redundant, (reactionId, crossSection, channel, provenance)
 
 

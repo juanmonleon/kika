@@ -116,7 +116,9 @@ def _parse_temperature_table(lines: List[str], idx: int, mt: int, what: str,
     """A TAB1 at T₀ followed by ``LT`` LIST records sharing its x grid.
 
     The LIST records carry values only — re-reading them as x/y pairs would
-    consume twice the records and silently swallow whatever follows.
+    consume twice the records and silently swallow whatever follows. In MT2 a
+    LIST of another length than the grid is kept as written: it is one
+    temperature, and the others are still defined.
     """
     header, interp, x_data, y_data, idx = parse_tab1(lines, idx)
     probe.observe_pairs(lines, idx, len(x_data))
@@ -140,7 +142,7 @@ def _parse_temperature_table(lines: List[str], idx: int, mt: int, what: str,
             )
         list_header = parse_line(lines[idx])
         n_values = int(list_header.get("C5") or 0)
-        if n_values != len(table.x):
+        if n_values != len(table.x) and mt != 2:
             raise ValueError(
                 f"MF7/MT{mt} {what}: temperature {list_header.get('C1')} K "
                 f"lists {n_values} values for a grid of {len(table.x)}"

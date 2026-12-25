@@ -21,6 +21,7 @@ import numpy as np
 import pytest
 
 from kika.endf.model_adapter import decodeReactionSuite
+from kika.endf.model_adapter.tape_only import tapeOnlyData
 from kika.endf.model_adapter.thermal_scattering import LLN_REFUSAL
 from kika.endf.read_endf import read_endf
 from kika.endf.writers.assemble import encodeTapeSections, writeEndfTape
@@ -55,6 +56,12 @@ def _form(suite, kind):
 def _mf7(suite):
     sections, report, _mat = encodeTapeSections(suite)
     return {mt: section for mf, mt, section in sections if mf == 7}, report
+
+
+def _throughGnds(suite, tmp_path):
+    import kika
+    kika.write(suite, tmp_path / "tsl.xml", format="gnds")
+    return kika.read(tmp_path / "tsl.xml")
 
 
 @pytest.fixture(params=_TAPES)
@@ -195,6 +202,33 @@ def test_the_model_fixed_point_through_a_whole_tape(tape, tmp_path):
             assert [x.pid for x in a.scatteringAtoms] == [x.pid for x in b.scatteringAtoms]
 
 
+def test_a_bragg_list_of_another_length_leaves_out_its_temperature_only(tmp_path):
+    from kika.endf.parsers.parse_mf7 import parse_mf7_mt
+    from kika.hdf5.thermal_processing import _undefinedElasticTemperatures
+
+    endf = read_endf(str(_DATA / "micro_tsl_bemetal_elastic.endf"))
+    table = endf.mf[7].mt[2].coherent.table
+    table.values[1] = table.values[1][:-1]
+    source = str(endf.mf[7].mt[2])
+    endf.mf[7].mt[2] = parse_mf7_mt(source.splitlines()[:-1], 2)
+    assert str(endf.mf[7].mt[2]) == source
+    with pytest.raises(ValueError, match="grid of"):
+        endf.mf[7].mt[2].coherent.cross_section([1.0], table.temperatures[1])
+
+    suite, report = decodeReactionSuite(endf)
+    form = next(f for r in suite.reactions for f in r.doubleDifferentialCrossSection.forms.values()
+                if isinstance(f, CoherentElastic))
+    left = [T for i, T in enumerate(table.temperatures) if i != 1]
+    assert form.temperatures.tolist() == left
+    assert np.array_equal(form.cumulativeS(left[1]), table.values[2])
+    assert any("lists" in w and "Bragg edges" in w for w in report.warnings)
+    assert _undefinedElasticTemperatures(suite) == {table.temperatures[1]: (len(table.x) - 1, len(table.x))}
+    assert any("MF7/MT2: the lists at" in line for line in tapeOnlyData(suite))
+    written, _ = _mf7(suite)
+    assert str(written[2]) == source
+    assert str(_mf7(_throughGnds(suite, tmp_path))[0][2]) == source
+
+
 def _logarithmic_tape():
     endf = read_endf(str(_DATA / "micro_tsl_sch4.endf"))
     section = endf.mf[7].mt[4]
@@ -224,6 +258,26 @@ def test_lln1_preserves_nodes_and_transforms_interpolation_on_physical_s():
                                kernel.values, rtol=2e-15)
     assert written[4].blocks[0].table.interp[0][1] == 5
     assert written[4].beta_interp[0][1] == 4
+
+
+def test_lln1_with_untransformed_laws_is_read_as_laws_of_s_and_written_back(tmp_path):
+    endf = _logarithmic_tape()
+    section = endf.mf[7].mt[4]
+    section.beta_interp = [(n, 4) for n, _ in section.beta_interp]
+    for block in section.blocks:
+        block.table.interp = [(n, 4) for n, _ in block.table.interp]
+    section.blocks[0].table.values[0][:2] = [-999.0, -1234.567]
+    source = str(section)
+    suite, report = decodeReactionSuite(endf)
+    assert any("INT=4" in w and "2 values are S = 0, 1 of them" in w for w in report.warnings)
+    _, form = _form(suite, IncoherentInelastic)
+    kernel = form.principal.selfScatteringKernel.kernel
+    assert kernel.values[0, 0, :2].tolist() == [0.0, 0.0]
+    assert any("1 values of ln(S)" in line for line in tapeOnlyData(suite))
+    assert str(kernel.grids[2].interpolation) == str(kernel.grids[1].interpolation) == "log-lin"
+    written, _ = _mf7(suite)
+    assert str(written[4]) == source
+    assert str(_mf7(_throughGnds(suite, tmp_path))[0][4]) == source
 
 
 def test_lln1_refuses_unrepresentable_interpolation_instead_of_guessing():
@@ -265,20 +319,45 @@ def test_thermal_processing_refuses_a_declared_but_missing_elastic_law(monkeypat
 
 
 
-def test_mixed_elastic_retains_evaluated_coherent_edges_and_zero_increments(monkeypatch):
+@pytest.mark.parametrize("mixed", [False, True])
+def test_the_bragg_table_is_the_evaluation_s_up_to_the_top_energy(monkeypatch, mixed):
     from types import SimpleNamespace as NS
     from kika.nuclear_data import model as m
     import kika.hdf5.thermal_processing as processing
-    edges=np.array([.1,.2,5.]);factors=np.array([1.,1.,2.])
-    coherent=NS(temperatures=[300.],braggEdges=lambda:edges,cumulativeS=lambda T:factors)
+    edges=np.array([.01,.1,.2,.3,5.,6.]);factors=np.array([0.,1.,1.,1.+1e-9,2.,3.])
+    grid=NS(interpolation=m.Interpolation.flat)
+    coherent=NS(temperatures=[300.],braggEdges=lambda:edges,cumulativeS=lambda T:factors,S_table=NS(grids=[None,grid]))
     incoherent=NS(debyeWaller=lambda T:2.,boundAtomCrossSection=NS(convertedTo=lambda u:NS(value=4.)))
-    monkeypatch.setattr(processing,"_law",lambda suite,cls:coherent if cls is m.CoherentElastic else incoherent)
-    def forbidden(*args,**kwargs):raise AssertionError("mixed elastic must retain evaluated factors")
-    monkeypatch.setattr(processing,"_acerBraggEdges",forbidden)
-    xs,distribution=processing._evaluatedElastic(NS(),300.,m.ConversionReport())
-    assert isinstance(xs,m.SumOfFunctions) and isinstance(distribution,m.MixedElasticMC)
-    assert np.array_equal(xs.functions[0].braggEdges,edges)
-    assert np.array_equal(xs.functions[0].structureFactors,factors)
+    inelastic=NS(principal=NS(numberPerMolecule=1))
+    laws={m.CoherentElastic:coherent,m.IncoherentElastic:incoherent if mixed else None,m.IncoherentInelastic:inelastic}
+    monkeypatch.setattr(processing,"_law",lambda suite,cls:laws[cls])
+    monkeypatch.setattr(processing,"inelasticEmax",lambda suite:5.)
+    xs,distribution=processing._evaluatedElastic(NS(),300.,m.ConversionReport(),nmix=2)
+    assert isinstance(distribution,m.MixedElasticMC if mixed else m.CoherentElasticMC)
+    table=xs.functions[0] if mixed else xs
+    assert np.array_equal(table.braggEdges,edges[[1,3,4]])
+    assert np.array_equal(table.structureFactors,factors[[1,3,4]]/2)
+    grid.interpolation=m.Interpolation.linlin
+    with pytest.raises(processing.HDF5FormatError,match="needs the histogram"):
+        processing._evaluatedElastic(NS(),300.,m.ConversionReport(),nmix=2)
+
+
+@pytest.mark.parametrize("declared, expected, told", [(163.627, 81.8135, False), (3.00898 / 1.53361 * 81.8135, 80.26, False),
+                                                      (81.744, 81.744, True)])
+def test_the_incoherent_elastic_is_given_for_one_atom(declared, expected, told):
+    from types import SimpleNamespace as NS
+    from kika.hdf5.thermal_processing import _evaluatedElastic
+    from kika.nuclear_data import model as m
+    _, suite, _ = _load("sch4")
+    forms = [f for r in suite.reactions for f in r.doubleDifferentialCrossSection.forms.values()]
+    principal = next(f for f in forms if isinstance(f, m.IncoherentInelastic)).principal
+    principal.numberPerMolecule = 2
+    principal.boundAtomCrossSection = m.PhysicalQuantity(81.8135, "b")
+    next(f for f in forms if isinstance(f, m.IncoherentElastic)).boundAtomCrossSection = m.PhysicalQuantity(declared, "b")
+    report = m.ConversionReport()
+    xs, _ = _evaluatedElastic(suite, 22.0, report)
+    assert xs.boundCrossSection == pytest.approx(expected, rel=1e-4)
+    assert any("that of one atom" in w for w in report.warnings) is told
 
 
 def test_lln1_distinguishes_invalid_log_ordinate_domain_from_valid_unsupported_law():

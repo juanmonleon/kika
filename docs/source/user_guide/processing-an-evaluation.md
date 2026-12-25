@@ -120,6 +120,9 @@ What the plan controls:
   slow stage. `False` leaves them out everywhere: the ACE and HDF5 files are then much
   faster to write, an ACE table's heating numbers are 0 and a heating tally reads zero;
   the write stage's `omitted` says so.
+- `displacement_energy`: the threshold displacement energy of the damage, in eV. Not given,
+  the element's from Konobeyev et al. (2017); an element without one (oxygen, for instance)
+  gets a damage energy that counts every recoil, and no NRT displacements.
 - `reconstruction`: the {py:class}`~kika.processing.resonances.ReconstructionOptions` of the 0 K
   stage.
 
@@ -137,7 +140,8 @@ stage starts and then a fraction in (0, 1].
 - `run.probability_tables`: `{T: tables}` when the URR stage ran, each with `energies`
   and the `cdf`, `total`, `elastic`, `fission`, `capture` and `heating` rows by band;
   `None` otherwise.
-- `run.heating`: `{T: {301: (E, h), 444: (E, d)}}` in eV·b when the heating stage ran.
+- `run.heating`: `{T: {301: (E, h), 444: (E, d)}}` in eV·b when the heating stage ran. A material
+  with fission and no MF1/MT458 has no 301, in any file: the heat of its fission is not stated.
 - `run.displacements`: `{T: {"nrt": (E, n), "arc-dpa": (E, n)}}`, the displacement
   cross-sections in b·displacements on MT 444's grid when the heating stage ran (arc-dpa
   only for Fe, Ni, Cu, Pd, Pt and W). No file format carries them.

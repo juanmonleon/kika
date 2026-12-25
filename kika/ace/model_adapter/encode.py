@@ -53,7 +53,7 @@ competition (ILF = 4) needs it, last; MTRP = 1000·MT + i with the MFTYPE of
 the file the photon was stated in (MF12 → 12, MF13 → 13, MF6 → 16), the
 multipliers' MTs ascending; a reaction starts one point before its first
 nonzero value; a P(E) of 1 over the law's domain; ESZ's heating number is
-HEATR's ``local = 0`` KERMA, without the delayed betas OpenMC's MT301 adds.
+MT301 per collision, without the delayed betas OpenMC's tools add to it.
 
 The light charged particles (PTYPE, NTRO, IXS: protons, deuterons, tritons,
 He-3 and alphas) are written when the suite carries them as products, one IXS
@@ -69,7 +69,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 
 from kika.algebra.laws import LINLIN
-from kika.nuclear_data.model import AceProvenance, ConversionReport
+from kika.nuclear_data.model import AceProvenance, ConversionReport, Hdf5Provenance
 from kika.nuclear_data.model.endf_conversion import reactionQI
 
 from .secondaries import DELAYED_NUBAR_LABEL, FISSION_MTS, TOTAL_NUBAR_LABEL
@@ -770,15 +770,13 @@ class _Encoder:
                   heating_numbers=heating, has_data=True)
 
     def delayedBetaKerma(self, nodes, grid, full) -> np.ndarray:
-        """EB·σ_f, the delayed betas OpenMC's MT301 counts and HEATR's does not.
+        """EB·σ_f, the delayed betas that the MT301 of a file of OpenMC's own tools counts.
 
-        ESZ's heating number is ACER's, HEATR's ``local = 0`` KERMA / σ_t, whose
-        fission part is the fragments' kinetic energy (EFR). A processed suite's
-        MT301 is OpenMC's, which adds the delayed betas (EB, ~6.5 MeV for U-235,
-        3.8 % of the fission KERMA): they are taken out again. A suite read from
-        ACE carries ACER's own number, and is left as it is.
+        ESZ's heating number has the fragments' kinetic energy (EFR) for fission, as ACER's.
+        Only a suite read from such a file needs the correction: kika marks its own MT301.
         """
-        if isinstance(self.suite.provenance, AceProvenance):
+        kerma = nodes[HEATING_MT][1].provenance
+        if not isinstance(kerma, Hdf5Provenance) or "fission_heating" in kerma.attributes:
             return np.zeros(len(grid))
         fission = nodes.get(18)
         release = None
@@ -794,8 +792,8 @@ class _Encoder:
 
         sigmaF = full(18, "MT18") if fission is not None else sum(
             (full(mt, f"MT{mt}") for mt in (19, 20, 21, 38) if mt in nodes), np.zeros(len(grid)))
-        self.report.warn("ESZ's heating number is HEATR's local = 0 KERMA: MT301 without the delayed "
-                         "betas (EB) OpenMC's fission KERMA adds")
+        self.report.warn("ESZ's heating number is MT301 without the delayed betas (EB) that the fission KERMA "
+                         "of OpenMC's tools adds")
         return np.asarray(evaluate(release.delayedBetaEnergy, grid), dtype=float) * sigmaF
 
     def partials(self, nodes):

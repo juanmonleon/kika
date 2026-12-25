@@ -22,9 +22,9 @@ def test_exclusive_fission_levels_and_sum_photons_are_selected_once():
     responses = r.partialsOf(xs, [301, 303, 304, 318, 401, 403, 442, 444, 445, 446, 447, 351],
                              fissionKerma=fission, fissionPhotonEnergy={19:43*r.grid})
     E2 = r.grid**2
-    assert np.allclose(responses[301], (2+9+55+133+451-481)*E2)
+    assert np.allclose(responses[301], (2+9+55+133+451)*E2)
     assert np.allclose(responses[303], responses[301]-2*E2)
-    assert np.allclose(responses[304], (9-481)*E2)
+    assert np.allclose(responses[304], 9*E2)
     assert np.allclose(responses[318], 451*E2)
     assert np.allclose(responses[401], (55+133)*E2)
     assert np.allclose(responses[403], 133*E2)
@@ -33,10 +33,10 @@ def test_exclusive_fission_levels_and_sum_photons_are_selected_once():
     assert np.allclose(responses[445], 4*E2)
     assert np.allclose(responses[446], 21*E2)
     assert np.allclose(responses[447], (85+203)*E2)
-    assert np.allclose(responses[351], (9-481)*E2)
+    assert np.allclose(responses[351], 9*E2)
 
 
-def test_local_partial_deposits_its_own_photons_and_omits_sum_subtraction():
+def test_a_local_partial_is_what_its_reactions_leave_and_no_photon_of_a_sum_is_added():
     r, xs = result()
     assert np.allclose(r.partialsOf(xs, [304], local=True)[304], 15*r.grid**2)
     # A request for damage alone needs no fission heating input.

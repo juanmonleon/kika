@@ -325,6 +325,9 @@ def _encodeReaction(suite, container, reaction, temps, grids, zeroK, awr, report
     group.setAttr("Q_value", float(Q) if Q is not None else 0.0)
     group.setAttr("center_of_mass", _centerOfMass(reaction))
     group.setAttr("redundant", _redundant(suite, container, reaction))
+    fissionHeating = _provenance(reaction, "fission_heating")
+    if fissionHeating:
+        group.setAttr("fission_heating", fissionHeating)
     for T in temps:
         label = heatedLabel(T)
         form = reaction.crossSection.forms.get(label)

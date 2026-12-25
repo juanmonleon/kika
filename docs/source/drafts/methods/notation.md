@@ -80,12 +80,15 @@ do).
 These letters are defined on the page that uses them and mean different things on
 different pages; read each page's own definition:
 
-- $\alpha$, $\beta$: the thermal-scattering momentum and energy transfers, the kinematic
-  terms of the heating, $\alpha = 1/A$ of the elastic frame transform, ratios of panel
+- $\alpha$, $\beta$: the thermal-scattering momentum and energy transfers, $\alpha = 1/A$ of the elastic frame transform, ratios of panel
   widths (tabulated functions), and a velocity over $c$;
 - $E_c$: a window's centre (group averaging), a channel's energy (resonance
-  reconstruction), a product component's mean energy (heating), the centre of mass's
+  reconstruction), the centre of mass's
   kinetic energy per emitted particle (photonuclear tables);
 - $C$: a constant of a law, or a covariance with indices;
-- $S$: a scattering law, a sensitivity, a statistic;
+- $S$: a scattering law, a sensitivity, a statistic, the length of a sum of momenta (heating);
+- $T$, $\langle T\rangle$: besides the temperature, a kinetic energy in the centre of mass and, with
+  the index $d$, a damage energy (heating);
+- $f$: besides a distribution, the fraction of the way between two incident energies (heating);
+- $\rho$ with one index: the share of a recoil (heating);
 - $\kappa$, $\eta$, $\lambda$, $\tau$, $\xi$: as each page defines them.

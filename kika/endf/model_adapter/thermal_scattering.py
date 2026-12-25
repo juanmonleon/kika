@@ -32,9 +32,11 @@ MF7/MT451 matched by mass, never from the tape's file name. (2) LI = 0 is not
 rewritten to 2 (FUDGE's JENDL-5 workaround); it is kept, because kika
 reproduces the tape. (3) LLN=1 is normalized to physical S only when its
 interpolation and range can be represented by a GNDS float64 grid. Laws on
-ln(S) are transformed explicitly; unsupported laws or ranges are refused.
+ln(S) are transformed explicitly; unsupported laws or ranges are refused. A
+tape that declares INT=4 or 5 over nonpositive ln(S) did not transform its laws:
+they are read as laws of S, and it is written back with LLN=1.
 A diffusive secondary (B(6i+1)=2), and alpha grids that differ between beta,
-are refused as well. Normalized LLN1 exports as LLN0, preserving the physical
+are refused as well. Any other LLN1 exports as LLN0, preserving the physical
 function rather than the original storage convention.
 
 **Unchanged means byte for byte.** The bookkeeping GNDS has no node for -- the
@@ -85,6 +87,9 @@ __all__ = ["MF7_KEY", "MF7MT451_KEY", "LLN_REFUSAL", "attachThermalScattering",
 MF7_KEY = "mf7"
 #: Where the suite keeps MF7/MT451's text.
 MF7MT451_KEY = "mf7mt451"
+
+#: What ENDF-102 7.5 proposes to store for S = 0 when LLN = 1.
+LN_ZERO = -999.0
 
 LLN_REFUSAL = (
     "MF7/MT4 LLN=1 cannot be normalized when its interpolation or range is "
@@ -151,19 +156,29 @@ def _decodeCoherent(coherent, report: ConversionReport):
             f"MF7/MT2 coherent elastic: the Bragg-edge table is not INT=1 "
             f"({table.interp}); S(E) is a staircase and is kept as the file says"
         )
-    li = list(table.li)
+    whole = [i for i, row in enumerate(table.values) if len(row) == len(table.x)]
+    short = [(i, table.temperatures[i], table.li[i - 1], list(row))
+             for i, row in enumerate(table.values) if i not in whole]
+    for _, temperature, _, row in short:
+        report.warn(f"MF7/MT2 coherent elastic: {temperature:g} K lists {len(row)} values for "
+                    f"{len(table.x)} Bragg edges, so S(E) is not defined at that temperature "
+                    f"and the model leaves it out; the ENDF route writes the list back")
+    li = [table.li[i - 1] for i in whole if i]
     temperatureLaw = _law(li[0]) if li and li[0] else _law(2)
     axes = Axes([
         Grid(2, "temperature", "K", style=GridStyle.points, interpolation=temperatureLaw,
-             values=np.asarray(table.temperatures, dtype=float)),
+             values=np.asarray([table.temperatures[i] for i in whole], dtype=float)),
         Grid(1, "energy_in", "eV", style=GridStyle.points,
              interpolation=_law(table.interp[0][1]) if table.interp else _law(1),
              values=np.asarray(table.x, dtype=float)),
         Axis(0, "S_cumulative", "eV*b"),
     ])
-    form = CoherentElastic(S_table=Gridded2d(values=np.asarray(table.values, dtype=float), axes=axes),
-                           label=EVAL_LABEL)
-    return form, {"interp": [tuple(p) for p in table.interp], "li": li, "t0": table.t0}
+    form = CoherentElastic(S_table=Gridded2d(
+        values=np.asarray([table.values[i] for i in whole], dtype=float), axes=axes), label=EVAL_LABEL)
+    book = {"interp": [tuple(p) for p in table.interp], "li": li, "t0": table.t0}
+    if short:
+        book["short"], book["decoded"] = short, (len(whole), len(table.x))
+    return form, book
 
 
 def _decodeIncoherentElastic(incoherent):
@@ -344,20 +359,26 @@ def _decodeMT4(mt4, composition, principalName: Optional[str],
     li = list(first.li)
     alphaInterp = [tuple(p) for p in first.interp]
     betaInterp = [tuple(p) for p in mt4.beta_interp]
-    if lln == 1:
+    exportLln, underflowed = 0, {}
+    if lln == 1 and _logarithmOfNonpositive(values, alphaInterp, betaInterp):
+        if (any(c not in (4, 5) for _, c in alphaInterp + betaInterp) or not np.isfinite(values).all()
+                or np.any(values > np.log(np.finfo(float).max))):
+            report.unsupportedNode("MF7/MT4 LLN=1: the interpolation laws need the logarithm of a "
+                "nonpositive stored ln(S) and cannot all be read as laws of S; "
+                "the source interpolation domain is invalid")
+            return None, None
+        exportLln = 1
+        below = values < np.log(np.finfo(float).tiny)
+        underflowed = {index: float(values[index])
+                       for index in map(tuple, np.argwhere(below & (values != LN_ZERO)).tolist())}
+        values = np.where(below, 0.0, np.exp(values))
+        report.warn(f"MF7/MT4 LLN=1 declares INT=4 or 5, which on the stored ln(S) needs the logarithm of "
+                    f"nonpositive numbers: read as the laws of S. {int(below.sum())} values are S = 0, "
+                    f"{len(underflowed)} of them because exp(ln S) is under the float64 range; "
+                    f"the ENDF route writes every ln(S) back")
+    elif lln == 1:
         # ENDF-102 7.4.1: laws apply to the stored ln(S), so lin-lin
         # becomes log-lin on S and lin-log becomes log-log on S.
-        # LLN stores ln(S), which is the ordinate to which INT applies.
-        # A logarithm of that ordinate requires strictly positive ln(S).
-        # Identify this source-domain error before the representation guard.
-        lower = 0
-        for stop, code in alphaInterp:
-            if code in (4, 5) and np.any(values[..., lower:stop] <= 0):
-                report.unsupportedNode("MF7/MT4 LLN=1: alpha interpolation "
-                    "requires a logarithm of nonpositive stored ln(S); "
-                    "the source interpolation domain is invalid")
-                return None, None
-            lower = stop - 1
         mapping = {0: 0, 1: 1, 2: 4, 3: 5}
         codes = [c for _, c in alphaInterp+betaInterp]+li
         if any(c not in mapping for c in codes):
@@ -441,7 +462,7 @@ def _decodeMT4(mt4, composition, principalName: Optional[str],
                                label=EVAL_LABEL,
                                calculatedAtThermal=(mt4.lat or 0) != 0)
     bookkeeping = {
-        "b": b, "lln": 0, "sourceLln": lln, "lasym": mt4.lasym or 0, "lat": mt4.lat or 0,
+        "b": b, "lln": exportLln, "underflowed": underflowed, "sourceLln": lln, "lasym": mt4.lasym or 0, "lat": mt4.lat or 0,
         "betaInterp": betaInterp,
         "alphaInterp": alphaInterp,
         "li": li, "t0": first.t0,
@@ -449,6 +470,28 @@ def _decodeMT4(mt4, composition, principalName: Optional[str],
         "scalars": _mt4Scalars(b, len(secondaries)),
     }
     return form, bookkeeping
+
+
+def _logarithmOfNonpositive(values, alphaInterp, betaInterp) -> bool:
+    """Whether INT = 4 or 5 is declared over a panel where the stored ordinate is not positive."""
+    for axis, regions in ((2, alphaInterp), (1, betaInterp)):
+        lower = 0
+        for stop, code in regions:
+            if code in (4, 5) and np.any(np.take(values, range(lower, stop), axis=axis) <= 0):
+                return True
+            lower = stop - 1
+    return False
+
+
+def _storedLogarithm(values, underflowed: dict):
+    """ln S as an LLN = 1 tape stores it, with the numbers of the source where S = 0 stands for one."""
+    out = np.full(values.shape, LN_ZERO)
+    positive = values > 0
+    out[positive] = np.log(values[positive])
+    for index, value in underflowed.items():
+        if all(i < n for i, n in zip(index, values.shape)) and not positive[index]:
+            out[index] = value
+    return out
 
 
 def _mt4Scalars(b: List[float], ns: int) -> list:
@@ -608,7 +651,7 @@ def _liFor(book: dict, grid, count: int) -> List[int]:
     return [_code(grid.interpolation)] * count
 
 
-def _encodeCoherent(form: CoherentElastic, book: dict):
+def _encodeCoherent(form: CoherentElastic, book: dict, report: ConversionReport):
     from kika.endf.classes.mf7.elastic import CoherentElastic as FlatCoherent
 
     temperature, energy = form.S_table.grids
@@ -621,7 +664,17 @@ def _encodeCoherent(form: CoherentElastic, book: dict):
     t0 = book.get("t0", temperatures[0])
     if t0 != temperatures[0]:
         t0 = temperatures[0]
-    return FlatCoherent(table=_temperatureTable(t0, x, form.S_table.values, temperatures, interp, li))
+    table = _temperatureTable(t0, x, form.S_table.values, temperatures, interp, li)
+    if book.get("short") and book["decoded"] == (temperatures.size, x.size):
+        for index, T, law, row in book["short"]:
+            table.temperatures.insert(index, T)
+            table.li.insert(index - 1, law)
+            table.values.insert(index, list(row))
+        table.lt += len(book["short"])
+    elif book.get("short"):
+        report.lost("MF7/MT2: the Bragg table changed in the model, so the lists of the source with "
+                    "another number of values are not written")
+    return FlatCoherent(table=table)
 
 
 def _encodeIncoherentElastic(form: IncoherentElastic, book: dict):
@@ -701,8 +754,11 @@ def _encodeMT4(form: IncoherentInelastic, book: dict, provenance, mat, report,
         betaInterp = [(betas.size, _code(beta.interpolation))]
     li = _liFor(book, temperature, temperatures.size - 1)
     t0 = temperatures[0]
+    stored = np.asarray(kernel.values, dtype=float)
+    if book.get("lln", 0) == 1:
+        stored = _storedLogarithm(stored, book.get("underflowed", {}))
     blocks = [BetaBlock(beta=float(b),
-                        table=_temperatureTable(t0, alphas, kernel.values[:, j, :],
+                        table=_temperatureTable(t0, alphas, stored[:, j, :],
                                                 temperatures, alphaInterp, li))
               for j, b in enumerate(betas)]
 
@@ -831,7 +887,7 @@ def encodeMF7Sections(suite, mat: Optional[int], report: ConversionReport):
         mt2 = MF7MT2(number=2, _za=provenance.za, _awr=provenance.awr,
                      _mat=mat if mat is not None else provenance.mat, pad=_pad(book),
                      _lthr=lthr,
-                     coherent=_encodeCoherent(coherent[0], coherent[1]) if coherent else None,
+                     coherent=_encodeCoherent(coherent[0], coherent[1], report) if coherent else None,
                      incoherent=(_encodeIncoherentElastic(incoherent[0], incoherent[1])
                                  if incoherent else None))
         sections.append((7, 2, mt2))

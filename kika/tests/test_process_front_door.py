@@ -136,3 +136,36 @@ def test_thermal_ace_tables_get_their_xsdir_lines(tmp_path, monkeypatch):
     assert refused.value.category == "ace-table-exists"
     run.write(tmp_path / "out", "ace", replace=True)
     assert len((tmp_path / "out" / "xsdir").read_text().splitlines()) == 2
+
+
+def test_a_thermal_table_takes_any_name_with_its_nuclides(tmp_path):
+    from kika.hdf5.exceptions import HDF5FormatError
+    from kika.hdf5.thermal_processing import processThermal
+    from kika.tsl.ace import read_ace_thermal_header
+
+    tape = Path(kika.__file__).parent / "endf" / "tests" / "data" / "micro_tsl_sch4.endf"
+    with pytest.raises(HDF5FormatError, match="nuclides="):
+        processThermal(tape, name="c_H_in_my_methane")
+    with pytest.raises(HDF5FormatError, match="hydrogen"):
+        processThermal(tape, name="c_H_in_my_methane", nuclides="hydrogen")
+    mine = kika.process(tape, name="c_H_in_my_methane", nuclides=["H1"], workers=1)
+    path, = mine.write(tmp_path, "ace")
+    header = read_ace_thermal_header(path)
+    assert header.zaid.startswith("hinmym.") and header.izaw[0] == 1001
+    assert any("per 1 atom" in c["choice"] for c in mine._report_parts()["choices"])
+    mine.write(tmp_path, "hdf5")
+    assert kika.read(tmp_path / "c_H_in_my_methane.h5").provenance.attributes["nuclides"] == ["H1"]
+
+
+def test_a_thermal_table_is_per_atom_of_what_its_law_holds():
+    from types import SimpleNamespace as NS
+    from kika.hdf5.thermal_processing import _atomsPerTable
+    from kika.nuclear_data import model as m
+
+    def atom(count, kernel):
+        return NS(numberPerMolecule=count, selfScatteringKernel=NS(kernel=kernel))
+
+    silicon = atom(1, None)
+    assert _atomsPerTable(NS(principal=silicon, scatteringAtoms=[silicon, atom(2, m.SCTApproximation())])) == 3
+    hydrogen = atom(2, None)
+    assert _atomsPerTable(NS(principal=hydrogen, scatteringAtoms=[hydrogen, atom(1, m.FreeGasApproximation())])) == 1
