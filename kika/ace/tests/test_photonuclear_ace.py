@@ -13,15 +13,23 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from kika._nuclear_data import nuclear_data
 from kika.ace import read_ace
 from kika.ace.classes.photonuclear import PhotonuclearAce
 from kika.ace.classes.xss import unpack_int_words
 from kika.ace.encoders.photonuclear import encode_photonuclear
 from kika.ace.writers.write_ace import write_ace, write_ace_checked
 
-CODES = Path(__file__).resolve().parents[5] / "Codes"
-TABLES = [CODES / f"NJOY2016/tests/{t}/referenceTape31" for t in (78, 56, 57, 58, 64, 66)]
-TABLES.append(CODES / "dryad/test/resources/6012.24u")
+
+def _reference(name):
+    """``Codes/<name>``, with ``Codes`` above the checkouts or beside the nuclear data."""
+    roots = [Path(__file__).resolve().parents[5]] + ([Path(nuclear_data()).parent] if nuclear_data() else [])
+    paths = [root / "Codes" / name for root in roots]
+    return next((path for path in paths if path.exists()), paths[0])
+
+
+TABLES = [_reference(f"NJOY2016/tests/{t}/referenceTape31") for t in (78, 56, 57, 58, 64, 66)]
+TABLES.append(_reference("dryad/test/resources/6012.24u"))
 
 
 def _encode(table):
