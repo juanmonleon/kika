@@ -315,7 +315,8 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
 - A photon whose nucleus moves with $\gamma\beta$ under $10^{-9}$ (an incident energy under about 1 eV per unit of mass number)
   gets the change of frame of $10^{-9}$: a smaller one is lost in the rounding of its energy. Its spectrum is within $1.1\times10^{-7}$ of
   that of a nucleus at rest. In ENDF/B-VIII.1 this is the first table, at $10^{-5}$ eV, of Zr-90 and of Sn-118 (measured 2026-12-25;
-  `kika/processing/tabulation/tests/test_boosted.py::test_a_photon_of_nearly_no_energy_keeps_its_spectrum`).
+  `kika/processing/tabulation/tests/test_boosted.py::test_a_photon_of_nearly_no_energy_keeps_its_spectrum` holds a
+  constructed one to $10^{-6}$).
 - Within one incident energy, what a zone loses is bounded between the cosines looked at too. Between two
   incident energies the joint probabilities are compared on a mesh of 129 cosines, and 129 more inside a
   cone, by 130 or more energies. An edge of the evaluated spectrum moves across it from one incident energy
@@ -412,21 +413,21 @@ From the evaluation of a photon on a nucleus of rest energy $M_A$:
   - THN less the neutrons' and photons' PHN, against NJOY's THN, within $10^{-4}$ for Pb-208, Ca-40, U-238
     and Pu-239; elsewhere the differences of the heating bullets above.
 - The whole ENDF/B-VIII.1 photonuclear sublibrary (222 evaluations) through
-  {py:func}`kika.endf.photonuclear_ace` (measured 2026-12-25): every table is written and read back strictly,
-  the six among them that NJOY2016.78 stops on when it writes them itself (Y-89, Rh-103, Tb-159, Ho-165, Tm-169,
-  Ta-181). NJOY's own reader of photonuclear tables (ACER `iopt = 7`, the check its tests run) reads 211 and
-  writes them back with the same NXS, JXS and XSS; the other 11 are longer than its array, whose
-  length is fixed when it is compiled.
+  {py:func}`kika.endf.photonuclear_ace` of the development version that follows 0.6.0, with its fixed tolerance of $10^{-3}$
+  (measured 2026-12-25): every table is written and read back strictly.
+  NJOY2016.78's own reader of photonuclear tables (ACER `iopt = 7`, the check its tests run) reads 211 and
+  writes them back with the same NXS, JXS and XSS. The other 11 were not given to it: they are longer than its array of
+  50 million numbers, whose length is fixed when it is compiled.
 - What is left where a channel has just opened, in the same run: 14 543 pairs of incident energies in 172 evaluations, narrower
-  than the thermal spread of the photon energy and more than $2.5\times10^{-4}$ apart in the joint cumulative
+  than the thermal spread of the photon energy and more than $10^{-3}$ apart in the joint cumulative
   (0.61 at most, in Y-89). In all of them the energy of the product is under 161 of those widths, or it is slower than
   the centre of mass.
-- Size and time, in the same run: 73 GB in ASCII, 154 MB at the median, 11 tables over 1 GB and 7.7 GB the largest
+- Size and time, in the same run: 73 GB in ASCII, 150 MB at the median, 11 tables over 1 GB and 7.7 GB the largest
   (Co-59). One thread takes 7 minutes of an i9-11900K at the median and 1.2 hours at most, and the memory is 0.6 GB at the
   median and 20 GB for Co-59. On the sixteen evaluations above kika's tables are 85 times NJOY's in all (36 at the
   median, 2.8 for Th-232, 2300 for He-3). NJOY copies the incident energies of the evaluation; kika adds those that
   the reading between them needs, 2.9 tables for each one stated in continuous spectra and 3.1 in two-body reactions, and writes
-  a two-body product as an energy spectrum with its cosines, some 6000 numbers per table.
+  a two-body product as an energy spectrum with its cosines, some 5000 numbers per table.
 
 ## Diagnostics
 

@@ -508,13 +508,18 @@ production with no photon to write, and the angular tables moved at a step.
   convention, and, with `KIKA_ACE_SAB` pointing to a directory of thermal tables, each
   real table recomposed byte for byte (`kika/tsl/tests/test_ace_thermal_writer.py`).
 - The neutron sublibraries of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (1946 evaluations), processed at 293.6 K
-  and written in ACE and in OpenMC's HDF5 (measured 2026-12-25; no public test runs them):
+  and written in ACE and in OpenMC's HDF5 by the development version of kika that follows 0.6.0, with its fixed tolerance of
+  $10^{-3}$ in reconstruction, broadening and tabulation (measured 2026-12-25; no public test runs them). Of them, 105 were
+  repeated with the version this page describes, 80 of these drawn at random; the random ones gave the figures below again:
   - 1939 are written. The other seven are refused with their reason: the density of an angular distribution
     integrates to zero (Hf-178n of JEFF-4.0), the photon probabilities of a level are outside 0 to 1 (S-35 and Ca-41 of
     ENDF/B-VIII.1), or a negative background leaves a probability table with a cross-section below zero (Na-22,
     Ar-36, Cd-106 and Nd-144 of ENDF/B-VIII.1).
   - Each table was walked through as a transport code samples it. Every collision finds a reaction, to $10^{-11}$ of the
-    total; the energies increase; no cross-section is negative; and the totals of the two files agree to $1.2\times10^{-8}$.
+    total; the energies increase; no cross-section is negative; and the totals of the two files agree to $1.1\times10^{-8}$.
+    The partial reactions agree to $3\times10^{-7}$ where the two files write the same reaction. In six light nuclides of
+    JENDL-5 (C-11, C-13, C-14, Ne-20, Ne-21 and Ne-22) they do not: some levels of a charged particle emit a neutron, and
+    the HDF5 file moves those events to another reaction ({doc}`hdf5`).
   - NJOY2016.78's own reader (ACER `iopt = 7`) writes 1736 tables back unchanged. In 202 it changes outgoing energies
     that are above its kinematic limit, and it stops while plotting Ni-58 of JEFF-4.0.
 - No public test compares kika's tables with NJOY's of the same tape and temperature.
