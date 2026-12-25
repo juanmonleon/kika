@@ -270,14 +270,31 @@ def test_a_yield_writes_an_energy_of_the_grid_as_the_grid_does():
     assert len({f"{e:.11E}" for e in encoder.gridMeV}) == 5
 
 
-def test_the_total_photon_production_is_the_sum_of_what_is_written():
-    """A node 1e-12 above the start of a yield is written 1e-11 above it, and the yield that a reader finds there is ten times larger."""
+def _photonTotal(grid, x, y, bounds=(), schemes=()):
+    """GPD of one photon with the yield ``(x, y)`` on a cross section of 2 b."""
     from kika.ace.model_adapter.encode import _apartMeV, _Encoder
 
-    grid = np.array([1.0e3, 1.0e4, 1.0e4 * (1.0 + 1.0e-12), 2.0e4])
     encoder = object.__new__(_Encoder)
     encoder.unionGrid, encoder.gridMeV = grid, _apartMeV(grid)[0]
-    encoder.xs = lambda node, what: NS(xs=grid, ys=np.full(4, 2.0))
-    entry = NS(mftype=16, mtmult=102, energies=encoder.mev(np.array([1.0e4, 2.0e4])), yields=np.array([0.0, 1.0]))
-    total = encoder.photonTotal({102001: entry}, {102: (None, None)}, grid)
+    encoder.xs = lambda node, what: NS(xs=grid, ys=np.full(len(grid), 2.0))
+    entry = NS(mftype=16, mtmult=102, energies=encoder.mev(np.array(x)), yields=np.array(y), interpolation_bounds=bounds, interpolation_schemes=schemes)
+    return encoder.photonTotal({102001: entry}, {102: (None, None)}, grid)
+
+
+def test_the_total_photon_production_is_the_sum_of_what_is_written():
+    """A node 1e-12 above the start of a yield is written 1e-11 above it, and the yield that a reader finds there is ten times larger."""
+    total = _photonTotal(np.array([1.0e3, 1.0e4, 1.0e4 * (1.0 + 1.0e-12), 2.0e4]), [1.0e4, 2.0e4], [0.0, 1.0])
     assert total == pytest.approx([0.0, 0.0, 2.0e-11, 2.0], rel=1.0e-3)
+
+
+def test_the_total_photon_production_reads_an_energy_with_the_digits_of_the_file():
+    """1.4e-9 (relative) above the start of a steep yield, the digits that the file drops are 3e-4 of it."""
+    start, node = 2.0e7, 2.0e7 * (1.0 + 1.234567e-9)
+    total = _photonTotal(np.array([start, node, 2.0e7 * (1.0 + 1.0e-8)]), [start, 2.0e7 * (1.0 + 1.0e-8)], [0.0, 1.0])
+    assert total[1] == pytest.approx(2.0 * (float(f"{node / 1.0e6:.11E}") - 20.0) / 2.0e-7, rel=1.0e-6)
+
+
+def test_the_total_photon_production_reads_a_yield_by_its_own_law():
+    x = np.array([1.0e3, 1.0e4, 1.0e5])
+    assert _photonTotal(x, x[[0, 2]], [1.0, 4.0], (2,), (5,)) == pytest.approx([2.0, 4.0, 8.0])
+    assert _photonTotal(x, x[[0, 2]], [1.0, 4.0], (2,), (1,)) == pytest.approx([2.0, 2.0, 8.0])

@@ -70,7 +70,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 
 from kika import algebra
-from kika.algebra.laws import LINLIN
+from kika.algebra.laws import LINLIN, interval_laws
 from kika.nuclear_data.model import AceProvenance, ConversionReport, Hdf5Provenance
 from kika.nuclear_data.model.endf_conversion import reactionQI
 from kika.processing.photon_production import productionOf
@@ -215,6 +215,17 @@ def _regions(function) -> Tuple[np.ndarray, np.ndarray, List[int], List[int]]:
     if len(pairs) == 1 and pairs[0][1] == 2:
         pairs = []
     return np.asarray(x, dtype=float), np.asarray(y, dtype=float), [b for b, _ in pairs], [c for _, c in pairs]
+
+
+def _written(energies) -> np.ndarray:
+    """Energies as the twelve digits of the file give them back."""
+    return np.char.mod("%.11E", np.asarray(energies, dtype=float)).astype(float)
+
+
+def _readYield(entry, energies) -> np.ndarray:
+    """The yields of an entry of SIGP or SIGH at ``energies`` (MeV, as ``_written`` gives them), by its own interpolation laws."""
+    laws = interval_laws(len(entry.energies), list(zip(entry.interpolation_bounds, entry.interpolation_schemes)))
+    return algebra.evaluate(_written(entry.energies), entry.yields, laws, energies, outside="zero")
 
 
 def _tab2(form) -> Tuple[list, List[int], List[int]]:
@@ -1162,11 +1173,9 @@ class _Encoder:
                     sigma = float(multiplicity.constant) * np.asarray(host.ys, dtype=float)
                 else:
                     # One table, or a GNDS regions1d (Pu-240's MF13 photons) flattened
-                    if not hasattr(multiplicity, "xs"):
-                        rx, ry, _, _ = _regions(multiplicity)
-                        multiplicity = NS(xs=rx, ys=ry)
-                    xs = np.asarray(multiplicity.xs, dtype=float)
-                    sigma = np.asarray(multiplicity.ys, dtype=float) * np.interp(xs, host.xs, host.ys)
+                    xs, y, nbt, interp = _regions(multiplicity)
+                    laws = interval_laws(len(xs), list(zip(nbt, interp)))
+                    x, sigma = xs, y * np.interp(xs, host.xs, host.ys)
                     for i, value in (attributes.get("sigmaGammaWhereSigmaIsZero") or {}).items():
                         sigma[int(i)] = value
                 start = _position(grid, xs)
@@ -1176,8 +1185,7 @@ class _Encoder:
                     # threshold, as ACER puts MF13 on it
                     start = self.suffix(grid, host, f"MT{mt}")
                     xs = grid[start:]
-                    y = np.interp(xs, multiplicity.xs, multiplicity.ys, left=0.0, right=0.0)
-                    sigma = y * np.asarray(host.ys, dtype=float)
+                    sigma = algebra.evaluate(x, y, laws, xs, outside="zero") * np.asarray(host.ys, dtype=float)
                 sigp[mtrp] = NS(mt=mtrp, mftype=13, energy_grid_index=start + 1, cross_sections=sigma)
             mc = self.photonMonteCarlo(product, attributes, mtrp)
             laws, numbers = _chain(mc, attributes, f"DLWP MTRP {mtrp}", self.domain)
@@ -1199,16 +1207,15 @@ class _Encoder:
         return NS(total_xs=gpdTotal, outgoing_energies=None), mtrps, sigp, yp
 
     def photonTotal(self, sigp, nodes, grid):
-        """The sum of the photon productions as they are written: a reader interpolates the yields between the twelve-digit energies."""
-        total = np.zeros(len(grid))
+        """The sum of the photon productions as a reader of the file finds them."""
+        total, energies = np.zeros(len(grid)), _written(self.gridMeV)
         for entry in sigp.values():
             if entry.mftype == 13:
                 i = entry.energy_grid_index - 1
                 total[i:i + len(entry.cross_sections)] += entry.cross_sections
             else:
                 host = self.xs(nodes[entry.mtmult][1], f"MT{entry.mtmult}")
-                y = np.interp(self.gridMeV, entry.energies, entry.yields, left=0.0, right=0.0)
-                total += y * np.interp(grid, host.xs, host.ys, left=0.0, right=0.0)
+                total += _readYield(entry, energies) * np.interp(grid, host.xs, host.ys, left=0.0, right=0.0)
         return total
 
     # --- light charged particles (PTYPE, NTRO, IXS) --------------------------
@@ -1233,6 +1240,7 @@ class _Encoder:
 
         s, m = self.suite, self.m
         ids, mtrh, tyrh, hpd, sigh, yh = [], [], [], {}, {}, {}
+        energies = _written(self.gridMeV)
         angular.particle_production, energy.particle_production = [], []
         for pid, (ipt, awp) in PARTICLE_TYPES.items():
             entries = []
@@ -1283,7 +1291,7 @@ class _Encoder:
                 made.append((node.crossSection.forms[self.label], multiplicity))
                 sigma = np.zeros(len(grid))
                 sigma[self.suffix(grid, xs, f"MT{mt}"):] = xs.ys
-                contribution = np.interp(grid, x, y, left=0.0, right=0.0) * sigma
+                contribution = _readYield(records[key], energies) * sigma
                 production += contribution
                 Q = reactionQI(node, self.suite) or 0.0
                 try:

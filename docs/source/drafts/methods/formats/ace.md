@@ -238,7 +238,8 @@ What is derived because the model does not carry it in ACE's form:
   report counts them and gives the largest move. The yield tables of the products and of fission
   write an energy of the grid with the number that the grid has for it, so that a yield and the
   cross-section it multiplies are read on the same side of the step. GPD, when the suite states no
-  total, is the sum of the yields so written, each times its cross-section;
+  total, and the production of HPD are sums over the yields as a reader of the file finds them
+  (its twelve-digit energies and its interpolation law), each times its cross-section;
 - one interpolation region that is lin-lin is written with NR = 0, as NJOY writes it;
   any other interpolation is written as the form states it, so the incident-energy
   interpolation of an energy law keeps the evaluation's unit-base code (INT = 22) where
