@@ -352,7 +352,8 @@ class ReactionLedger:
 
 def _emittedBy(mt, lr) -> Optional[Dict[int, int]]:
     from kika.endf.model_adapter.derive.reactions import LR_PRODUCTS
-    from kika.hdf5.processing import _LIGHT_ZA, _PID_ZA, EMITTED_BY_MT, GAS_SERIES
+    from kika.hdf5.processing import _LIGHT_ZA, _PID_ZA, GAS_SERIES
+    from kika.nuclear_data.model.endf_conversion import EMITTED_BY_MT
 
     letters = EMITTED_BY_MT.get(mt)
     if 51 <= mt <= 91:
