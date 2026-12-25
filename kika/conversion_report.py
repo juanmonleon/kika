@@ -38,7 +38,8 @@ class ConversionRecord:
 
     ``reconstruction`` is ``{"by": "kika", "report": <reconstruction report>}``, or
     ``{"by": "file", "style": <label>}`` when those the file held were written; by kika, a
-    ``style`` is the file's own set that the reconstruction replaced."""
+    ``style`` is the file's own set that the reconstruction replaced. ``output`` is what the
+    target names the nuclide by, and ``files`` what was written for it."""
 
     source: str
     target: Optional[str]
@@ -49,6 +50,9 @@ class ConversionRecord:
     error: Optional[str] = None
     material: Optional[dict] = None
     reconstruction: Optional[dict] = None
+    output: Optional[str] = None
+    files: Sequence[str] = ()
+    seconds: Optional[float] = None
 
 
 def stage(report: Optional[ConversionReport]) -> Optional[dict]:
@@ -96,14 +100,17 @@ def _status(entry) -> str:
     return PASS
 
 
-def _entry(record: ConversionRecord) -> dict:
+def fileEntry(record: ConversionRecord) -> dict:
     source = Path(record.source)
     entry = dict(
         source=dict(path=str(source), name=source.name, format=record.sourceFormat,
                     sha256=file_sha256(source) if source.is_file() else None),
-        target=dict(path=None if record.target is None else str(record.target), format=record.format),
+        target=dict(path=None if record.target is None else str(record.target), format=record.format,
+                    output=record.output, files=len(record.files),
+                    bytes=sum(Path(p).stat().st_size for p in record.files)),
         material=record.material or {},
         error=record.error,
+        seconds=record.seconds,
         reconstruction=_reconstruction(record.reconstruction),
         stages=dict(read=stage(record.read), write=stage(record.write)))
     entry["status"] = _status(entry)
@@ -118,13 +125,19 @@ class ConversionRunReport:
 
     @classmethod
     def build(cls, records: Sequence[ConversionRecord]) -> "ConversionRunReport":
+        return cls.of([fileEntry(r) for r in records])
+
+    @classmethod
+    def of(cls, files: Sequence[dict], planned: Optional[int] = None) -> "ConversionRunReport":
+        """From the entries of the files; *planned*, how many the run had when it was stopped before the end."""
         from kika._config import LIBRARY_VERSION
-        formats = sorted({r.format for r in records})
+        formats = sorted({f["target"]["format"] for f in files})
         return cls(dict(schema=SCHEMA,
                         generated_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                         software=dict(kika_version=LIBRARY_VERSION),
                         format=formats[0] if len(formats) == 1 else None,
-                        files=[_entry(r) for r in records]))
+                        planned=len(files) if planned is None else planned,
+                        files=list(files)))
 
     @property
     def files(self) -> List[dict]:
@@ -194,7 +207,15 @@ def _counts(entry) -> dict:
 
 
 def _headline(d):
+    status, head, detail = _outcome(d)
+    left = d.get("planned", 0) - len(d["files"])
+    return status, head, detail + (f" The run was stopped: {left} of {d['planned']} files not started." if left > 0 else "")
+
+
+def _outcome(d):
     files = d["files"]
+    if not files:
+        return NOTE, "Nothing converted", ""
     status = next((s for s in (FAIL, WARN, NOTE) if any(f["status"] == s for f in files)), PASS)
     if len(files) == 1:
         f = files[0]

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import os
 from pathlib import Path
 
 import numpy as np
@@ -118,6 +119,80 @@ def test_two_sources_of_one_output_are_not_both_converted(tmp_path, fmt):
     first, second = kika.convert(sources, tmp_path / "out", format=fmt, replace=True).files
     assert first["error"] is None
     assert "this run wrote" in second["error"] and str(sources[0]) in second["error"]
+
+
+def _ownFiles(root):
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in Path(root).rglob("*") if p.is_file()}
+
+
+def _copies(tmp_path, *names):
+    out = []
+    for name in names:
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_bytes(H1.read_bytes())
+        out.append(tmp_path / name)
+    return out
+
+
+@pytest.mark.parametrize("fmt", ["gnds", "g4ndl"])
+def test_the_result_does_not_depend_on_the_workers(tmp_path, fmt):
+    data = Path(kika.__file__).parent
+    sources = _copies(tmp_path, "a/h1.endf", "b/h1.endf") + [
+        tmp_path / "nothing.endf", data / "endf" / "tests" / "data" / "dec-026_Fe_056.endf"]
+    reports = [kika.convert(sources, tmp_path / f"out{n}", format=fmt, workers=n) for n in (1, 3)]
+    serial, parallel = ([(f["source"]["name"], f["status"], f["stages"], f["material"],
+                          f["target"]["files"], f["target"]["bytes"]) for f in r.files] for r in reports)
+    assert serial == parallel
+    assert _ownFiles(tmp_path / "out1") == _ownFiles(tmp_path / "out3")
+    assert [f["error"] is None for f in reports[1].files][:3] == [True, False, False]
+    assert "this run wrote" in reports[1].files[1]["error"]
+
+
+def test_a_run_tells_each_file_and_stops_between_them(tmp_path):
+    sources = _copies(tmp_path, "a.endf", "b.endf", "c.endf")
+    seen = []
+    report = kika.convert(sources, tmp_path / "out", format="gnds", should_stop=lambda: len(seen) == 2,
+                          on_result=lambda done, total, entry: seen.append((done, total, entry["source"]["name"])))
+    assert seen == [(1, 3, "a.endf"), (2, 3, "b.endf")]
+    assert len(report.files) == 2 and report.to_dict()["planned"] == 3
+    assert "1 of 3 files not started" in report.to_html() and "1 of 3 files not started" in report.to_text()
+
+
+def test_a_worker_process_that_ends_costs_its_files_and_not_the_run(tmp_path, monkeypatch):
+    from concurrent.futures import ProcessPoolExecutor
+    from kika import _convert
+    submit = ProcessPoolExecutor.submit
+    monkeypatch.setattr(ProcessPoolExecutor, "submit", lambda pool, task, job, group: (
+        submit(pool, os._exit, 1) if group == [0] else submit(pool, task, job, group)))
+    monkeypatch.setattr(_convert, "_workers", lambda workers, groups: 1 if groups == 1 else 2)
+    sources = _copies(tmp_path, *(f"{name}.endf" for name in "abcd"))
+    files = kika.convert(sources, tmp_path / "out", format="gnds").files
+    assert "a worker process ended" in files[0]["error"]
+    assert [f["source"]["name"] for f in files] == [s.name for s in sources]
+    assert all(f["error"] is None for f in files[2:])
+
+
+def test_the_entry_says_what_was_written(tmp_path):
+    entry, = kika.convert([H1], tmp_path, format="g4ndl").files
+    written = [p for p in tmp_path.rglob("1_1_Hydrogen*")]
+    assert entry["target"]["files"] == len(written) > 0
+    assert entry["target"]["bytes"] == sum(p.stat().st_size for p in written)
+    assert Path(entry["target"]["output"]).name == "1_1_Hydrogen" and entry["seconds"] > 0
+
+
+def test_the_plan_tells_from_the_headers_what_a_conversion_would_refuse(tmp_path):
+    data = Path(kika.__file__).parent / "endf" / "tests" / "data"
+    warm = _above_zero_kelvin(tmp_path)
+    gnds = tmp_path / "h1.gnds.xml"
+    kika.convert(H1, gnds)
+    text = tmp_path / "notes.txt"
+    text.write_text("nothing nuclear")
+    plan = kika.conversion_plan([H1, gnds, warm, data / "dec-026_Fe_056.endf", text], "g4ndl")
+    assert [p["output"] for p in plan] == ["1_1_Hydrogen", "1_1_Hydrogen", None, None, None]
+    assert [p["refused"] and p["refused"][:20] for p in plan] == [
+        None, None, "it is at 293.6 K, an"[:20], "not an incident-neut", "not an ENDF-6 or GND"]
+    assert [p["refused"] for p in kika.conversion_plan([H1, gnds], "endf")] == ["already ENDF-6", None]
+    assert kika.conversion_plan([H1], "gnds")[0]["output"] == "micro_h1_b81_clean.gnds.xml"
 
 
 def test_a_write_that_fails_leaves_the_isotope_as_it_was(tmp_path, monkeypatch):
