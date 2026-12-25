@@ -163,6 +163,7 @@ _TAPES: Dict[str, Sequence[str]] = {
     # (MT2 (0,1) reaches 1.3e-2), which makes it the only gate for
     # ``attach_magnitude_covariance``.
     "u238_b80": ("endfb80/n-092_U_238.endf", "n-092_U_238.endf"),
+    "fe56_b80": ("endfb80/n-026_Fe_056.endf",),
     # MF32, the resonance-parameter covariances. No Fe-56 evaluation in any
     # library carries one, so this work is gated on other nuclides entirely,
     # chosen to cover one sub-format each — see ``docs/library/mf32-notes.md`` in
@@ -658,6 +659,7 @@ pu241_tape = _tape_fixture("pu241")
 u238_tape = _tape_fixture("u238")
 fe56_jeff40_tape = _tape_fixture("fe56_jeff40")
 u238_b80_tape = _tape_fixture("u238_b80")
+fe56_b80_tape = _tape_fixture("fe56_b80")
 u235_b81_tape = _tape_fixture("u235_b81")
 u238_b81_tape = _tape_fixture("u238_b81")
 zr90_b81_tape = _tape_fixture("zr90_b81")

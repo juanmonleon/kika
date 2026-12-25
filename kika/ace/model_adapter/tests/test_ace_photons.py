@@ -268,11 +268,13 @@ def test_the_decoded_photons_rebuild_the_gpd_total(fe56):
 
 
 @pytest.fixture(scope="module")
-def endf_suite(fe56_b81_tape):
+def endf_suite(fe56, request):
+    """The evaluation the table was made from."""
     from kika.endf import read_endf
     from kika.endf.model_adapter import decodeReactionSuite
 
-    suite, _ = decodeReactionSuite(read_endf(str(fe56_b81_tape)))
+    tape = request.getfixturevalue("fe56_b81_tape" if fe56[0].endswith("_81.02c") else "fe56_b80_tape")
+    suite, _ = decodeReactionSuite(read_endf(str(tape)))
     return suite
 
 
@@ -302,7 +304,7 @@ def _aceLines(reaction, energy, label):
 
 @pytest.mark.tape
 def test_the_8468_kev_line_at_2_mev_agrees_with_the_endf_cascade(fe56, endf_suite):
-    name, table, suite, _ = fe56
+    _, table, suite, _ = fe56
     label = aceLabels(table)[0]
     E = 2e6
     ace = suite.findReactionByENDF_MT(51)
@@ -311,23 +313,20 @@ def test_the_8468_kev_line_at_2_mev_agrees_with_the_endf_cascade(fe56, endf_suit
     endfYield = _cascadeLines(endf_suite.PoPs.particles, "Fe56_e1")[846778]
     assert aceYield == pytest.approx(endfYield, rel=1e-6)
 
-    if name.endswith("_81.02c"):
-        sigmaAce = np.interp(E, ace.crossSection[label].xs, ace.crossSection[label].ys)
-        sigmaEndf = float(endf.crossSection["eval"].evaluate(E))
-        assert aceYield * sigmaAce == pytest.approx(endfYield * sigmaEndf, rel=1e-3)
+    sigmaAce = np.interp(E, ace.crossSection[label].xs, ace.crossSection[label].ys)
+    sigmaEndf = float(endf.crossSection["eval"].evaluate(E))
+    assert aceYield * sigmaAce == pytest.approx(endfYield * sigmaEndf, rel=1e-3)
 
 
 @pytest.mark.tape
-def test_every_level_line_of_the_b81_table_matches_the_endf_cascade(fe56, endf_suite):
+def test_every_level_line_of_the_table_matches_the_endf_cascade(fe56, endf_suite):
     """Every line of MT51-90 at 5 MeV, against the PoPs cascade walked by hand.
 
     The tolerance is 1e-3 absolute on a yield: ACER's expansion and the PoPs
     walk differ in how internal conversion is carried down the cascade, and the
     largest gap seen is 2.7e-4 (MT84's 846.8 keV line).
     """
-    name, table, suite, _ = fe56
-    if not name.endswith("_81.02c"):
-        pytest.skip("the .80c table is ENDF/B-VIII.0; the tape is VIII.1")
+    _, table, suite, _ = fe56
     label = aceLabels(table)[0]
     E, compared = 5e6, 0
     for mt in range(51, 91):
@@ -344,9 +343,7 @@ def test_every_level_line_of_the_b81_table_matches_the_endf_cascade(fe56, endf_s
 
 @pytest.mark.tape
 def test_the_mf6_photons_have_the_endf_multiplicities(fe56, endf_suite):
-    name, _, suite, _ = fe56
-    if not name.endswith("_81.02c"):
-        pytest.skip("the .80c table is ENDF/B-VIII.0; the tape is VIII.1")
+    _, _, suite, _ = fe56
     for mt in (5, 16, 91, 102):
         for E in (1e3, 2e6, 14e6):
             ace = sum(float(p.multiplicity.form.evaluate(E)) for p in _photons(suite.findReactionByENDF_MT(mt)))

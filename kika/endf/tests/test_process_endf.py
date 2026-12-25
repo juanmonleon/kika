@@ -933,6 +933,7 @@ def test_the_monte_carlo_outputs_omit_what_the_decoded_tape_keeps_aside(
     import kika.hdf5.processing as hp
     import kika.hdf5.writer as hdf5Writer
     from kika.endf import EndfProcessing
+    from kika.nuclear_data.model import ConversionReport
 
     # The package re-exports a function under the module's name.
     aceWriter = importlib.import_module("kika.ace.writers.write_ace")
@@ -941,7 +942,7 @@ def test_the_monte_carlo_outputs_omit_what_the_decoded_tape_keeps_aside(
     table = SimpleNamespace(header=SimpleNamespace(zaid="40090", extension=".02c"))
     monkeypatch.setattr(hp, "processSuite", lambda *args, **kwargs: processed)
     monkeypatch.setattr(process, "_neutrons_and_photons", lambda suite: suite)
-    monkeypatch.setattr(hdf5Writer, "writeSuite", lambda *args, **kwargs: None)
+    monkeypatch.setattr(hdf5Writer, "writeSuite", lambda *args, **kwargs: ConversionReport())
     monkeypatch.setattr(ace, "encodeAce", lambda *args, **kwargs: (table, None))
     monkeypatch.setattr(aceWriter, "write_ace_checked", lambda *args, **kwargs: None)
     run = EndfProcessing.__new__(EndfProcessing)
