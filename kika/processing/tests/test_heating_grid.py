@@ -77,6 +77,38 @@ def test_a_step_where_the_cross_sections_have_one_takes_no_other_energy(at, end)
     np.testing.assert_allclose(result.kerma[i - 1:i + 1], [4 * heat(0.0), 5 * heat(0.3)], rtol=5e-3)
 
 
+def _photons(lines, A):
+    """Isotropic photons of one energy each, ``{eV: number per capture}``."""
+    return [NS(pid="photon", rate=rate, multiplicity=NS(forms={}, form=ONE), distribution=NS(forms={"MonteCarlo": m.Uncorrelated(
+        energy=m.DiscretePhotonEnergy(primaryFlag=0, energy=e, atomicWeightRatio=A), productFrame=m.Frame.lab)}))
+        for e, rate in lines.items()]
+
+
+def test_the_damage_of_a_capture_below_the_threshold_takes_no_energies(monkeypatch):
+    # The photons alone displace no Be-11: what is computed there is the rounding of the convolution.
+    A, photons = 9.93, _photons({3.7e5: 1.57, 7.4e5: 1e-12}, 9.93)
+    monkeypatch.setattr(H, "_yield", lambda p, E: np.full(len(E), p.rate))
+    suite = NS(reactions=[NS(ENDF_MT=102, outputChannel=NS(Q=NS(value=5e5), products=photons))])
+    grid = np.geomspace(1e-5, 1e3, 400)
+    points, cross, result, steps = heatingOnGrid(suite, grid, {102: grid ** -0.5}, awr=A, Z=4)
+    assert not steps and len(points) < 1.5 * len(grid)
+    exact = H.heatingOf(suite, np.r_[grid[0], np.geomspace(30, 900, 50), grid[-1]], {102: np.ones(52)}, awr=A, Z=4)
+    got = np.interp(exact.grid, points, result.damage) / np.interp(exact.grid, points, cross[102])
+    assert any("eV per capture" in note for note in result.notes)
+    assert exact.damage[-2] > 50 and np.all(np.abs(got - exact.damage) <= 2 * (HEATING_TOLERANCE * exact.damage + 1e-3))
+
+
+def test_a_step_of_half_an_ev_per_capture_is_still_a_step(monkeypatch):
+    # One capture in a hundred gives, from 10 eV on, a photon that displaces an atom.
+    A, photons = 9.93, _photons({1.2e6: 0.01}, 9.93)
+    monkeypatch.setattr(H, "_yield", lambda p, E: np.where(np.asarray(E) < 10.0, 0.0, p.rate))
+    suite = NS(reactions=[NS(ENDF_MT=102, outputChannel=NS(Q=NS(value=5e5), products=photons))])
+    grid = np.geomspace(1.0, 100.0, 40)
+    points, _, result, steps = heatingOnGrid(suite, grid, {102: np.ones(40)}, awr=A, Z=4)
+    assert 0.1 < result.damage[points > 10.1][0] < 1.0
+    assert [energy for energy, _ in steps] == pytest.approx([10.0])
+
+
 def test_a_grid_that_needs_nothing_comes_back_as_it_was():
     suite = _suite(m.Isotropic2d())
     grid = np.r_[1e-5, np.geomspace(2e3, 2e4, 2000)]

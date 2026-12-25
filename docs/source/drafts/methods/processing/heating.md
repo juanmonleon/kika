@@ -459,7 +459,8 @@ $$
 \langle h(S)\rangle=2\int_0^\infty g(x)\,\frac{d}{dx}\bigl[x\,h(x)\bigr]\,dx .
 $$ (eq-heating-cascade)
 
-The convolution is done with a cosine transform over 2048 bins. The neutron's momentum $P$ is at
+The convolution is done with a cosine transform over 2048 bins, one of whose edges is the momentum
+of a recoil with $T_d=E_d$: the step of the damage does not fall inside a bin. The neutron's momentum $P$ is at
 an isotropic angle to $S$, so the squared momentum of the recoil is uniform between $(P-S)^2$ and
 $(P+S)^2$, and
 
@@ -467,8 +468,8 @@ $$
 h(S)=\frac1{4PS}\int_{(P-S)^2}^{(P+S)^2}T_d\bigl(K(q,M_R)\bigr)\,dq .
 $$ (eq-heating-kick)
 
-The average is computed at energies chosen until it is linear between them, and read on the
-table from there. The recoil is the compound nucleus, $(Z,A+1)$. The photons are those the heat uses: its
+The average is computed at energies chosen until it is linear between them, to $10^{-3}$ eV per
+capture plus $10^{-4}$ of it, and read on the table from there. The recoil is the compound nucleus, $(Z,A+1)$. The photons are those the heat uses: its
 own, those of MT 3, or a single one.
 
 ### Displacements
@@ -511,7 +512,15 @@ $$
 $$ (eq-heating-tolerance)
 
 where $R$ is computed at $E$ and $R_\text{lin}$ read linearly between the two ends. The second
-term keeps a quantity that crosses zero from asking for endless points.
+term keeps a quantity that crosses zero from asking for endless points. MT 444 is also allowed
+$\varepsilon\,\sigma_\gamma(E)$ on the right, with $\varepsilon=10^{-3}$ eV per capture (and $10^{-8}$
+eV for an element without $E_d$): it is the precision of the convolution, and where the photons of a
+capture cannot displace an atom there is nothing below it to follow. Computing and reading add up,
+so the error of MT 444 from a capture is about $10^{-3}$ of it plus $2\varepsilon$ per capture. The
+second part is the larger where a capture dominates MT 444 with less than 2 eV of damage energy, as in
+Be-10 and C-14, and the report says at which energies. The tables of the other reactions have an
+absolute precision of their own, 0.01 eV per reaction in the elastic scattering, which is
+more than $10^{-3}$ just above the energy where the hardest elastic recoil reaches $E_d$.
 
 An interval is examined if it is wider than 1 %, holds an incident energy of one of the
 evaluation's distributions or yields, or if the change of the energies per reaction across it
@@ -759,6 +768,11 @@ The checks of the physics, all in `kika/processing/tests/`:
   fixed set of photons, with the vector sum to $3\cdot10^{-4}$; adding the damage of the photons
   one by one is off by more than 2 % there
   (`::test_capture_damage_is_one_recoil_with_the_vector_sum_of_its_photons`).
+- The damage of a capture does not depend on where the threshold falls among the bins
+  (`test_heating.py::test_capture_damage_does_not_depend_on_where_the_threshold_falls_in_a_bin`); one below
+  the threshold adds no energies
+  (`test_heating_grid.py::test_the_damage_of_a_capture_below_the_threshold_takes_no_energies`), and a step of
+  half an eV per capture is still found (`::test_a_step_of_half_an_ev_per_capture_is_still_a_step`).
 - A capture without photons, or with them on MT 3, follows the rules above
   (`test_heating.py::test_a_capture_without_photons_leaves_a_recoil_and_the_rest_is_in_mt901_alone`,
   `::test_a_capture_with_its_photons_on_mt3_recoils_from_their_spectrum`). The numbers of the

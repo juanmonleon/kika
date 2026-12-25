@@ -12,7 +12,7 @@ import numpy as np
 from kika.algebra import LINLIN, evaluate
 
 from . import heating
-from .heating import FISSION_MTS, HeatingResult, _elasticCutoff, _recoilThreshold, _yieldNodes, displacementEnergy
+from .heating import CAPTURE_DAMAGE_ERROR, FISSION_MTS, HeatingResult, _damageScale, _elasticCutoff, _recoilThreshold, _yieldNodes, displacementEnergy
 
 __all__ = ["HEATING_TOLERANCE", "heatingOnGrid"]
 
@@ -44,6 +44,8 @@ def heatingOnGrid(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: i
         if grid[0] < onset < grid[-1] and np.min(np.abs(grid / onset - 1.0)) > _NARROW:
             sigma = {mt: _read(onset, grid, values) for mt, values in sigma.items()}
             grid = np.insert(grid, np.searchsorted(grid, onset), onset)
+    known = CAPTURE_DAMAGE_ERROR * _damageScale(ed or 0.0)
+    capture = sigma.get(102, np.zeros(len(grid)))
     parts: List[HeatingResult] = []
     anchors = _anchors(grid, sigma, options.get("evaluation"))
 
@@ -54,7 +56,7 @@ def heatingOnGrid(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: i
     compute(np.union1d(grid, anchors))
     given = _givenEnergies(suite, options.get("evaluation"))
     result = parts[0] if len(parts[0].grid) == len(grid) else _joined(parts, grid)
-    low, high = _doubtful(grid, sigma, result, given, tolerance)
+    low, high = _doubtful(grid, sigma, result, given, tolerance, known * capture)
     paired = np.diff(grid) <= 3.0 * _FACE * grid[1:]
     lefts, rights = grid[:-1][paired], grid[1:][paired]
     nodes, steps, moved = [grid], [], {}
@@ -69,7 +71,9 @@ def heatingOnGrid(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: i
 
         def apart(points, delivered):
             exact = value(points)
-            return np.max(np.abs(exact - delivered) / (np.abs(exact) + 1.0e-12 * points / tolerance), axis=0)
+            floor = np.repeat(1.0e-12 * points[None], len(exact), axis=0)
+            floor[0] += known * evaluate(grid, capture, LINLIN, points, outside="hold")
+            return np.max(np.abs(exact - delivered) / (np.abs(exact) + floor / tolerance), axis=0)
 
         def error(low, high, probes):
             a, b = value(low)[..., None], value(high)[..., None]
@@ -95,10 +99,20 @@ def heatingOnGrid(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: i
         faces = high - low <= 3.0 * _FACE * high
         low, high = low[~faces], high[~faces]
     final = np.unique(np.concatenate(nodes))
-    if len(final) == len(grid) and not moved:
-        return grid, sigma, result, steps
-    read = {mt: evaluate(grid, v, LINLIN, final, outside="hold") for mt, v in sigma.items()}
-    return final, read, _joined(parts, final, moved), steps
+    if len(final) > len(grid) or moved:
+        sigma = {mt: evaluate(grid, v, LINLIN, final, outside="hold") for mt, v in sigma.items()}
+        capture = evaluate(grid, capture, LINLIN, final, outside="hold")
+        grid, result = final, _joined(parts, final, moved)
+    return grid, sigma, dataclasses.replace(result, notes=result.notes + _faintCapture(result, capture, known, tolerance)), steps
+
+
+def _faintCapture(result, capture, known, tolerance) -> List[str]:
+    """What the report says where the absolute error of a capture, once computed and once read, is the larger."""
+    faint = result.grid[2.0 * known * capture > tolerance * np.abs(result.damage)]
+    if not len(faint):
+        return []
+    return [f"damage: from {faint[0]:.4g} to {faint[-1]:.4g} eV ({len(faint)} of the {len(result.grid)} energies) MT444 is so small that "
+            f"its error is {2.0 * known:g} eV per capture, more than {tolerance:g} of it"]
 
 
 def _faces(low, high, end):
@@ -182,7 +196,7 @@ def _anchors(grid, sigma, evaluation) -> np.ndarray:
     return found[(found >= grid[0]) & (found <= grid[-1])]
 
 
-def _doubtful(grid, sigma, result, given, tolerance):
+def _doubtful(grid, sigma, result, given, tolerance, known):
     """The intervals where lin-lin could miss: wider than 1 %, with an energy of the evaluation inside, or whose
     ends do not bound the error below ``tolerance``.
 
@@ -193,7 +207,9 @@ def _doubtful(grid, sigma, result, given, tolerance):
     doubt = width > 0.01 * grid[1:]
     inside = given[(given > grid[0]) & (given < grid[-1]) & ~np.isin(given, grid)]
     doubt[np.searchsorted(grid, inside) - 1] = True
-    for total, terms in zip(np.abs(_promised(result)), _terms(result, sigma)):
+    totals = np.abs(_promised(result))
+    totals[0] += known / tolerance
+    for total, terms in zip(totals, _terms(result, sigma)):
         straight, crossed = np.zeros(len(width)), np.zeros(len(width))
         for energies, cross in terms:
             change = np.diff(energies)

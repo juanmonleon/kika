@@ -83,7 +83,7 @@ from kika.algebra.evaluate import evaluate
 from kika.algebra.integrate import integral
 from kika.algebra.laws import HISTOGRAM, LINLIN
 
-from .heating_capture import MovingRecoil, PhotonSpectrum, cascadeDamage
+from .heating_capture import CAPTURE_DAMAGE_ERROR, MovingRecoil, PhotonSpectrum, cascadeDamage
 from .kinematics import Boost, NEUTRON_REST_ENERGY, kineticOf, threshold as _openingEnergy
 
 __all__ = ["HeatingResult", "heatingOf", "displacementEnergy", "lindhard", "NEUTRON_REST_ENERGY",
@@ -2501,7 +2501,7 @@ def _captureDamage(photons, grid, A, Z, ed, Q, *, lit=None, onSum=()):
         relative = _relTol(1e-4) * np.ones(1) if active is not None else np.r_[1e-4, np.full(2, DISPLACEMENT_RTOL)]
         scales = [_damageScale(ed)] if active is not None else (
             [_damageScale(ed)] + [0.8 / (2.0 * model.ed) for model in models] + [1.0] * (2 - len(models)))
-        values = cascadeDamage(grid, boost.P, spectra, recoil, nodes, absolute=0.05 * np.array(scales), relative=relative)
+        values = cascadeDamage(grid, boost.P, spectra, recoil, nodes, absolute=CAPTURE_DAMAGE_ERROR * np.array(scales), relative=relative)
         if lit is not None:
             values = np.where(lit, values, recoil(boost.P, whole))
     if models:
