@@ -268,3 +268,16 @@ def test_a_yield_writes_an_energy_of_the_grid_as_the_grid_does():
     encoder.gridMeV = _apartMeV(encoder.unionGrid)[0]
     assert np.array_equal(encoder.mev(faces[1:] + [3.0e6, 2.0e7]), [*encoder.gridMeV[2:4], 3.0, 20.0])
     assert len({f"{e:.11E}" for e in encoder.gridMeV}) == 5
+
+
+def test_the_total_photon_production_is_the_sum_of_what_is_written():
+    """A node 1e-12 above the start of a yield is written 1e-11 above it, and the yield that a reader finds there is ten times larger."""
+    from kika.ace.model_adapter.encode import _apartMeV, _Encoder
+
+    grid = np.array([1.0e3, 1.0e4, 1.0e4 * (1.0 + 1.0e-12), 2.0e4])
+    encoder = object.__new__(_Encoder)
+    encoder.unionGrid, encoder.gridMeV = grid, _apartMeV(grid)[0]
+    encoder.xs = lambda node, what: NS(xs=grid, ys=np.full(4, 2.0))
+    entry = NS(mftype=16, mtmult=102, energies=encoder.mev(np.array([1.0e4, 2.0e4])), yields=np.array([0.0, 1.0]))
+    total = encoder.photonTotal({102001: entry}, {102: (None, None)}, grid)
+    assert total == pytest.approx([0.0, 0.0, 2.0e-11, 2.0], rel=1.0e-3)

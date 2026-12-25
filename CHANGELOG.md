@@ -208,7 +208,7 @@
   energies that differ in the twelfth digit. They gave the same energy twice.
 - The main energy grid of neutron ACE tables no longer repeats an energy where a cross section has a step: the two
   sides differ in the twelfth digit, and at the step the table gives the same side as the HDF5 file. The photon
-  yields do the same.
+  yields do the same, and the total photon production is the sum of the yields as written.
 - ACE tables give the tabulated part of an N-body phase space (law 66: H-2 and Li-6 of ENDF/B-VIII.1, H-2 of
   JENDL-5). NJOY could not read those tables again without it.
 - Photonuclear ACE: where a reaction emits a particle whose distribution the evaluation does not give

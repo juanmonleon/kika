@@ -1139,7 +1139,7 @@ class _Encoder:
         if stated:
             rank = {v: i for i, v in enumerate(stated)}
             entries.sort(key=lambda e: (rank.get(e[0], len(rank)), e[0]))
-        sigp, mtrps, multipliers, yieldEnergies = {}, [], [], {}
+        sigp, mtrps, multipliers = {}, [], []
         for mtrp, mt, node, product, attributes in entries:
             mtrps.append(mtrp)
             mftype = _photonType(product) or (13 if id(node) in orphans else 16)
@@ -1149,7 +1149,6 @@ class _Encoder:
                 sigp[mtrp] = NS(mt=mtrp, mftype=mftype, mtmult=mt, interpolation_bounds=nbt,
                                 interpolation_schemes=interp, energies=self.mev(x), yields=y)
                 multipliers.append(mt)
-                yieldEnergies[mtrp] = x
             elif productionOf(product) is not None:
                 # What the evaluation states, which has nothing to do with the σ it hangs from.
                 x, y = productionOf(product)
@@ -1195,17 +1194,22 @@ class _Encoder:
                 raise AceEncodeError("the total photon production is not on the union grid")
             gpdTotal = np.asarray(total.ys, dtype=float)
         else:
-            gpdTotal = np.zeros(len(grid))
-            for mtrp, entry in sigp.items():
-                if entry.mftype == 13:
-                    i = entry.energy_grid_index - 1
-                    gpdTotal[i:i + len(entry.cross_sections)] += entry.cross_sections
-                else:
-                    host = self.xs(nodes[entry.mtmult][1], f"MT{entry.mtmult}")
-                    y = np.interp(grid, yieldEnergies[mtrp], entry.yields, left=0.0, right=0.0)
-                    gpdTotal += y * np.interp(grid, host.xs, host.ys, left=0.0, right=0.0)
+            gpdTotal = self.photonTotal(sigp, nodes, grid)
             self.report.approximated("GPD is the sum of the photon productions (the suite states no total)")
         return NS(total_xs=gpdTotal, outgoing_energies=None), mtrps, sigp, yp
+
+    def photonTotal(self, sigp, nodes, grid):
+        """The sum of the photon productions as they are written: a reader interpolates the yields between the twelve-digit energies."""
+        total = np.zeros(len(grid))
+        for entry in sigp.values():
+            if entry.mftype == 13:
+                i = entry.energy_grid_index - 1
+                total[i:i + len(entry.cross_sections)] += entry.cross_sections
+            else:
+                host = self.xs(nodes[entry.mtmult][1], f"MT{entry.mtmult}")
+                y = np.interp(self.gridMeV, entry.energies, entry.yields, left=0.0, right=0.0)
+                total += y * np.interp(grid, host.xs, host.ys, left=0.0, right=0.0)
+        return total
 
     # --- light charged particles (PTYPE, NTRO, IXS) --------------------------
 
