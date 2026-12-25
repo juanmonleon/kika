@@ -35,7 +35,7 @@ damage, gas production). Energies are in eV, cross-sections in barns, temperatur
 stored as $kT$ in eV.
 
 The layout of a neutron file, as OpenMC 0.16.0's C++ reads it: one top-level group named
-after the nuclide (`Fe56`) with a root `version` attribute of major version 3; `kTs/<T>`
+after the nuclide (`Fe56`, or `n1` for the free neutron) with a root `version` attribute of major version 3; `kTs/<T>`
 (one dataset per temperature, named `f"{round(kT/k_B)}K"`, so 293.6 K is `294K`);
 `energy/<T>`, the grid of each temperature; `reactions/reaction_<MT>`, each with a
 `<T>/xs` dataset and its `threshold_idx`, a `redundant` flag, and its `product_<i>`

@@ -1352,7 +1352,8 @@ class _Encoder:
         s = self.suite
         p = s.provenance if isinstance(s.provenance, AceProvenance) else None
         target = s.PoPs[s.target] if s.target in s.PoPs else None
-        known = target is not None and getattr(target, "Z", None) is not None
+        Z, A = (0, 1) if s.target == "n" else (getattr(target, "Z", None), getattr(target, "A", None))
+        known = Z is not None
         zaid = self.overrides.get("zaid") or getattr(p, "zaid", None)
         if zaid is None and known:
             # An isomer as LANL writes it for MCNP, A + 300 + 100 m (Am-242m1
@@ -1360,7 +1361,7 @@ class _Encoder:
             from kika.hdf5.processing import metastableIndex
 
             meta = metastableIndex(s)
-            zaid = 1000 * int(target.Z) + int(target.A) + (300 + 100 * meta if meta else 0)
+            zaid = 1000 * int(Z) + int(A) + (300 + 100 * meta if meta else 0)
         awr = self.overrides.get("awr") or getattr(p, "awr", None)
         if awr is None:
             # a suite kika processed states MF1/451's AWR, as ACER takes it
@@ -1392,8 +1393,8 @@ class _Encoder:
         h.nxs_array = [0] * 17
         # NXS(2): the ground state's ZA, also for an isomer's ZAID
         za = self.tableAttributes.get("ZA")
-        if za is None and target is not None and getattr(target, "Z", None) is not None:
-            za = 1000 * int(target.Z) + int(target.A)
+        if za is None and known:
+            za = 1000 * int(Z) + int(A)
         h.nxs_array[2] = int(za if za is not None else zaid)
         # NXS(9..16): the decoded table's, else NJOY 2016's Z and A in NXS(10)/(11)
         stated = self.tableAttributes.get("NXS")

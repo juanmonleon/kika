@@ -260,7 +260,7 @@ def encodeNeutron(suite, temperatures=None, *, awr: Optional[float] = None,
         awr = _awrFromModel(suite, target)
     if name is None:
         name = suite.target if _provenance(suite, "Z") is not None else gndsName(Z, A, metastable)
-        if metastable and name == gndsName(Z, A):
+        if name == "n" or metastable and name == gndsName(Z, A):
             # an isomer read from ENDF is the ground state's id at an excited
             # level (Am242, level 2); OpenMC names it Am242_m1
             name = gndsName(Z, A, metastable)

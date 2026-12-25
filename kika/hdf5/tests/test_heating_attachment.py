@@ -111,6 +111,21 @@ def test_the_free_neutron_is_a_target_with_no_charge():
     assert {301,444}<={r.ENDF_MT for r in out.productions}
 
 
+def test_the_files_of_the_free_neutron_carry_its_name():
+    from kika.ace.model_adapter import encodeAce
+    from kika.endf.model_adapter import decodeReactionSuite
+    from kika.endf.read_endf import read_endf
+    from kika.hdf5.names import parseGndsName
+    from kika.hdf5.neutron_encode import encodeNeutron
+
+    suite=decodeReactionSuite(read_endf(str(TAPE)))[0]
+    suite.target,suite.resonances='n',None
+    out=processSuite(suite,workers=1,omit=('urr','kerma'),awr=1.)
+    header=encodeAce(out,293.6)[0].header
+    assert (header.zaid,header.nxs_array[2],*header.nxs_array[10:12])==(1,1,0,1)
+    assert next(iter(encodeNeutron(out).children))=='n1' and parseGndsName('n1')==(0,1,0)
+
+
 @pytest.mark.parametrize('ids',[[302,302],[True],[302.0]])
 def test_invalid_request_is_rejected_before_processing(ids):
     with pytest.raises(ValueError,match='distinct integer'):

@@ -111,7 +111,7 @@ def temperatureFromName(name: str) -> float:
 
 def gndsName(Z: int, A: int, metastable: int = 0) -> str:
     """``U235``, ``Am242_m1`` — ``openmc.data.gnds_name``."""
-    base = f"{ATOMIC_NUMBER_TO_SYMBOL[int(Z)]}{int(A)}"
+    base = f"{ATOMIC_NUMBER_TO_SYMBOL[int(Z)] if Z else 'n'}{int(A)}"
     return f"{base}_m{int(metastable)}" if metastable else base
 
 
@@ -119,6 +119,8 @@ def parseGndsName(name: str) -> Tuple[int, int, int]:
     """``"Am242_m1"`` → ``(95, 242, 1)``."""
     base, _, meta = name.partition("_m")
     symbol = base.rstrip("0123456789")
+    if name == "n1":
+        return 0, 1, 0
     if symbol not in SYMBOL_TO_ATOMIC_NUMBER or symbol == base:
         raise ValueError(f"{name!r} is not a GNDS nuclide name")
     return SYMBOL_TO_ATOMIC_NUMBER[symbol], int(base[len(symbol):]), int(meta or 0)

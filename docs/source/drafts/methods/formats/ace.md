@@ -342,6 +342,7 @@ the suffix of its temperature, the one kika's NJOY runs give (`.02c` at 293.6 K,
 at 600 K; the temperature is matched within 1 K). A table from kika's processing then
 takes the place and the name of the one NJOY made, so inputs and `xsdir` files that name
 it do not change; the library is named by the file and the `xsdir` line, not by the ZAID.
+The ZAID of the free neutron as a target is 1 ($Z = 0$, $A = 1$).
 A temperature with no suffix raises, and an explicit `extension` is taken as given. The
 same rule names the tables kika's NJOY runs write when no extension is given. The header
 is the legacy one, which MCNP5, MCNP6 and Serpent read.
