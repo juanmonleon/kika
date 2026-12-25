@@ -51,6 +51,7 @@ from typing import Optional, Tuple
 
 import numpy as np
 
+from kika.algebra import LINLIN, evaluate
 from kika.nuclear_data.model import (
     AceProvenance,
     ConversionReport,
@@ -284,8 +285,7 @@ def _directSigma(ace, sigp) -> Tuple[np.ndarray, np.ndarray]:
 
 def _divide(x, sigmaGamma, sigmaForm) -> Tuple[np.ndarray, int]:
     """σ_γ / σ at σ_γ's points; a point where σ = 0 gets 0 and is counted."""
-    sigma = np.interp(x, np.asarray(sigmaForm.xs, dtype=float),
-                      np.asarray(sigmaForm.ys, dtype=float))
+    sigma = evaluate(sigmaForm.xs, sigmaForm.ys, LINLIN, x, "hold")
     zero = sigma == 0.0
     return np.where(zero, 0.0, sigmaGamma / np.where(zero, 1.0, sigma)), int(zero.sum())
 
@@ -431,8 +431,7 @@ def attachAcePhotons(ace, suite, report: Optional[ConversionReport] = None,
                 y, n = _divide(x, sigmaGamma, sigmaForm)
                 zeros += n
                 # σ_γ where σ_MT = 0 has no multiplicity to be; kept for the ACE writer.
-                hostSigma = np.interp(x, np.asarray(sigmaForm.xs, dtype=float),
-                                      np.asarray(sigmaForm.ys, dtype=float))
+                hostSigma = evaluate(sigmaForm.xs, sigmaForm.ys, LINLIN, x, "hold")
                 lostAt = np.flatnonzero((hostSigma == 0.0) & (sigmaGamma != 0.0))
                 if lostAt.size:
                     unrepresented = {int(i): float(sigmaGamma[i]) for i in lostAt}

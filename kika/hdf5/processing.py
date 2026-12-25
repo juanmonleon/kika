@@ -2265,7 +2265,7 @@ def gasDifference(stated, summed):
     x, y = (np.asarray(v, dtype=float) for v in stated)
     if summed is not None:
         xs, ys = (np.asarray(v, dtype=float) for v in summed)
-        on = np.interp(x, xs, ys, left=0.0, right=0.0)
+        on = algebra.evaluate(xs, ys, algebra.LINLIN, x, outside="zero")
         steps = np.concatenate([x[1:][np.diff(x) == 0], xs[1:][np.diff(xs) == 0]])
     else:
         on, steps = np.zeros_like(y), np.zeros(0)
@@ -2491,7 +2491,8 @@ def _moveTo(grid, label, out):
         form = reaction.crossSection.forms.get(label)
         if form is not None:
             xs = grid[np.searchsorted(grid, form.xs[0]):]
-            reaction.crossSection[label] = _m().XYs1d(xs=xs, ys=np.interp(xs, form.xs, form.ys), axes=form.axes, label=label)
+            reaction.crossSection[label] = _m().XYs1d(
+                xs=xs, ys=algebra.evaluate(form.xs, form.ys, algebra.LINLIN, xs, outside="hold"), axes=form.axes, label=label)
 
 
 def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, ed, report,

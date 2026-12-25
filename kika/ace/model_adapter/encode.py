@@ -1175,7 +1175,7 @@ class _Encoder:
                     # One table, or a GNDS regions1d (Pu-240's MF13 photons) flattened
                     xs, y, nbt, interp = _regions(multiplicity)
                     laws = interval_laws(len(xs), list(zip(nbt, interp)))
-                    x, sigma = xs, y * np.interp(xs, host.xs, host.ys)
+                    x, sigma = xs, y * algebra.evaluate(host.xs, host.ys, LINLIN, xs, outside="hold")
                     for i, value in (attributes.get("sigmaGammaWhereSigmaIsZero") or {}).items():
                         sigma[int(i)] = value
                 start = _position(grid, xs)
@@ -1215,7 +1215,7 @@ class _Encoder:
                 total[i:i + len(entry.cross_sections)] += entry.cross_sections
             else:
                 host = self.xs(nodes[entry.mtmult][1], f"MT{entry.mtmult}")
-                total += _readYield(entry, energies) * np.interp(grid, host.xs, host.ys, left=0.0, right=0.0)
+                total += _readYield(entry, energies) * algebra.evaluate(host.xs, host.ys, LINLIN, grid, outside="zero")
         return total
 
     # --- light charged particles (PTYPE, NTRO, IXS) --------------------------

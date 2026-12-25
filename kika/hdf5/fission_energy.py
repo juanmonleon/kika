@@ -25,6 +25,8 @@ from typing import List, Tuple
 
 import numpy as np
 
+from kika import algebra
+
 __all__ = ["derivedQ", "openmcTerms", "sumFunctions", "evaluate"]
 
 #: MF1/458's order (``fission_energy.py:_NAMES``) and the model's terms.
@@ -69,10 +71,10 @@ def evaluate(function, x):
     if isinstance(function, m.Polynomial1d):
         return np.polynomial.polynomial.polyval(x, function.coefficients)
     if isinstance(function, m.XYs1d):
-        return np.interp(x, function.xs, function.ys)
+        return algebra.evaluate(function.xs, function.ys, algebra.LINLIN, x, "hold")
     if isinstance(function, m.Regions1d):
         xs, ys, _ = function.toEndfRegions()
-        return np.interp(x, xs, ys)
+        return algebra.evaluate(xs, ys, algebra.LINLIN, x, "hold")
     raise TypeError(f"cannot evaluate a {type(function).__name__}")
 
 

@@ -102,6 +102,7 @@ def _nonzero(y) -> bool:
 
 def _gas(suite, crossSections) -> Dict[int, Tuple[np.ndarray, np.ndarray]]:
     """MT 203-207 on the union grid, as :func:`kika.hdf5.processing._gas` sums them."""
+    from kika.algebra import LINLIN, evaluate
     from kika.hdf5.processing import (GAS_MTS, NEVER, _gasSums, _gasYields, _Leaf, _strictly, _targetZA,
                                       _withGasNodes, heatedTolerances)
     from kika.processing.gas_production import requireProducts
@@ -113,7 +114,7 @@ def _gas(suite, crossSections) -> Dict[int, Tuple[np.ndarray, np.ndarray]]:
               if reaction.ENDF_MT in tables and reaction.ENDF_MT not in NEVER and reaction.ENDF_MT not in GAS_MTS]
     grid = tables[1][0] if 1 in tables else np.unique(np.concatenate([e for e, _ in tables.values()]))
     yields = _gasYields(leaves, _targetZA(suite))
-    values = {leaf.mt: (np.interp(grid, *tables[leaf.mt], left=0.0, right=0.0), 0) for leaf in leaves}
+    values = {leaf.mt: (evaluate(*tables[leaf.mt], LINLIN, grid), 0) for leaf in leaves}
     grid, values, _ = _withGasNodes(grid, values, yields, heatedTolerances(1.0e-3)[0])
     out = {}
     for gasMT, (y, _) in sorted(_gasSums(yields, values, grid).items()):
@@ -125,6 +126,7 @@ def _gas(suite, crossSections) -> Dict[int, Tuple[np.ndarray, np.ndarray]]:
 
 def _levelSums(crossSections) -> Dict[int, Tuple[np.ndarray, np.ndarray]]:
     """The level sums the tape leaves out, each on the union of its levels' grids."""
+    from kika.algebra import LINLIN, evaluate
     from kika.hdf5.processing import LEVEL_SUMS
 
     out = {}
@@ -133,8 +135,7 @@ def _levelSums(crossSections) -> Dict[int, Tuple[np.ndarray, np.ndarray]]:
         if mt in crossSections or not parts:
             continue
         grid = np.unique(np.concatenate([np.asarray(e, dtype=float) for e, _ in parts]))
-        total = sum(np.interp(grid, np.asarray(e, dtype=float), np.asarray(y, dtype=float), left=0.0, right=0.0)
-                    for e, y in parts)
+        total = sum(evaluate(e, y, LINLIN, grid) for e, y in parts)
         if _nonzero(total):
             start = max(0, int(np.argmax(total != 0.0)) - 1)
             out[mt] = (grid[start:], total[start:])
