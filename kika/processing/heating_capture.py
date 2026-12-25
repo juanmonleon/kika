@@ -29,6 +29,9 @@ __all__ = ["MovingRecoil", "PhotonSpectrum", "cascadeDamage"]
 #: Bins of the projection between 0 and its largest value.
 _BINS = 2048
 
+#: Absolute error of the damage energy per capture, in eV, where the evaluation gives photons.
+CAPTURE_DAMAGE_ERROR = 1.0e-3
+
 
 class PhotonSpectrum(NamedTuple):
     """Part of a capture's photons: its number at each energy of the grid, and its spectrum.
@@ -46,7 +49,8 @@ class PhotonSpectrum(NamedTuple):
 class MovingRecoil:
     """Mean damage of a body of rest energy ``mass`` that adds a kick ``S`` to a momentum ``P``, at an isotropic angle.
 
-    ``damage(T)`` gives rows of values at recoil energies ``T``; ``cuts`` are the energies where a row steps or bends.
+    ``damage(T)`` gives rows of values at recoil energies ``T``; ``cuts`` are the energies where a row steps or
+    bends, that of the first row before the others.
     """
 
     def __init__(self, damage: Callable, mass: float, highest: float, cuts: Sequence[float] = (), points: int = 8000):
@@ -55,6 +59,7 @@ class MovingRecoil:
         sides = [side for cut in cuts for side in (cut * (1 - 4e-12), cut) if 0 < side < top]
         T = np.unique(np.r_[T, sides])
         self.square = T * (T + 2.0 * mass)
+        self.edge = float(np.sqrt(cuts[0] * (cuts[0] + 2.0 * mass))) if len(cuts) else 0.0
         self.values = np.atleast_2d(damage(T))
         self.primitive = np.array([cumulative_integral(self.square, row, LINLIN) for row in self.values])
 
@@ -121,10 +126,13 @@ def _cascadeAt(spectra, recoil, i, E, P, bins=_BINS):
     most = fewer + (more > 0)
     if most == 0:
         return value
-    edges = np.linspace(0.0, most * p.max(), bins + 1)
+    step = most * p.max() / bins
+    if recoil.edge > step:
+        step = recoil.edge / np.floor(recoil.edge / step)  # the step of the damage inside a bin costs up to 4e-3
+    edges = step * np.arange(bins + 1)
     # The masses on both sides of zero, as the cosine series of an even function.
     one = dct(-np.diff(_tail(p, w / number, edges)))
-    kernel = np.diff(edges * recoil(P, edges), axis=1) / (edges[1] - edges[0])
+    kernel = np.diff(edges * recoil(P, edges), axis=1) / step
     for count, share in ((fewer, 1.0 - more), (fewer + 1, more)):
         if count and share > 0:
             value = value + share * 2.0 * kernel @ idct(one ** count)

@@ -52,6 +52,10 @@
 - Damage of a capture (MT444, NRT and arc-dpa): each capture is one recoil, with the momenta of the neutron and of
   its photons added as vectors, where every photon had a recoil of its own. In ENDF/B-VIII.1 the thermal
   damage energy rises by 23 % in Au-197 and 49 % in Nb-93, and falls by 1 to 3 % in C-12, F-19 and Na-23.
+- Damage of a capture: computed to 1e-3 eV per capture, where it was 0.05 eV, and exact at the threshold
+  displacement energy. It moves thermal MT444 by up to 2 % (I-135 of JEFF-4.0) where a capture gives a few eV. Where
+  it gives next to nothing the energies no longer follow the rounding (2326 in place of 27,963 in Be-10 of
+  JEFF-4.0), and the report says so.
 - Damage of a product that the evaluation gives in the centre of mass with an angle: the angle is used, where directions
   were isotropic. It moves MT444 of I-127 in ENDF/B-VIII.1 (by -6 % at 14 MeV), the one evaluation that gives its
   residuals so.

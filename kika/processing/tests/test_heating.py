@@ -366,6 +366,19 @@ def test_capture_damage_of_a_spectrum_is_that_of_simulated_cascades(monkeypatch)
         assert abs(value - d.mean()) < 4 * d.std() / np.sqrt(n)
 
 
+def test_capture_damage_does_not_depend_on_where_the_threshold_falls_in_a_bin(monkeypatch):
+    # Two photons of one energy that only pass E_d when they are nearly parallel.
+    A, Z = 177., 72
+    ed, mass = H.displacementEnergy(Z), (A + 1) * H.NEUTRON_REST_ENERGY
+    threshold = H._thresholdOf(ed, Z, A + 1, Z, A)
+    e = 0.51 * np.sqrt(threshold * (threshold + 2 * mass))
+    monkeypatch.setattr(H, "_yield", lambda p, E: np.full(len(E), 2.0))
+    square = 4 * e * e * (np.arange(400_000) + 0.5) / 400_000
+    exact = H.lindhard(square / (np.sqrt(mass ** 2 + square) + mass), Z, A + 1, Z, A, ed).mean()
+    got = H._captureDamage(_photonLines([e], A), np.array([1e-3]), A, Z, ed, 0.)
+    np.testing.assert_allclose(got, exact, rtol=1e-4)
+
+
 def test_capture_damage_below_the_displacement_threshold_is_not_negative(monkeypatch):
     A, Z = 9.93, 4
     photons = _photonLines([3.7e5, 7.4e5], A)
