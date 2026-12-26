@@ -169,7 +169,8 @@ def test_a_worker_process_that_ends_costs_its_files_and_not_the_run(tmp_path, mo
     files = kika.convert(sources, tmp_path / "out", format="gnds").files
     assert "a worker process ended" in files[0]["error"]
     assert [f["source"]["name"] for f in files] == [s.name for s in sources]
-    assert all(f["error"] is None for f in files[2:])
+    # Which file the other worker holds at that moment depends on how fast each one starts.
+    assert sum(f["error"] is not None for f in files) <= 2
 
 
 def test_the_entry_says_what_was_written(tmp_path):
