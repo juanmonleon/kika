@@ -150,6 +150,17 @@ def test_group_integrals_cut_panels_and_ignore_the_outside():
     assert g.sum() == pytest.approx(A.integral(x, y, 5), rel=1e-14)
 
 
+def test_a_small_group_beside_a_large_one_keeps_its_digits():
+    x, y = np.array([1.0, 2.0, 3.0, 4.0]), np.array([1e12, 1e12, 1e-9, 3e-9])
+    small = A.group_integrals(x, y, 2, [1.0, 3.0, 3.5, 4.0])[1:]
+    np.testing.assert_allclose(small, [0.75e-9, 1.25e-9], rtol=1e-14)
+
+
+def test_group_edges_on_a_step_and_repeated():
+    x, y = [0.0, 1.0, 1.0, 2.0], [1.0, 1.0, 5.0, 7.0]
+    assert A.group_integrals(x, y, 2, [0.5, 1.0, 1.0, 1.5]).tolist() == [0.5, 0.0, 2.75]
+
+
 def test_group_integrals_across_a_step():
     x, y = [0.0, 1.0, 1.0, 2.0], [1.0, 1.0, 3.0, 3.0]
     assert A.group_integrals(x, y, 2, [0.0, 1.0, 2.0]).tolist() == [1.0, 3.0]

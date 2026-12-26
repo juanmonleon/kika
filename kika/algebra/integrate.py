@@ -321,21 +321,19 @@ def group_integrals(x, y, laws, edges, weight: Optional[str] = None) -> np.ndarr
     n_groups = max(edges.size - 1, 0)
     if x.size < 2 or n_groups == 0:
         return np.zeros(n_groups)
-    cumulative = np.concatenate(([0.0], np.cumsum(
-        _integrate_panels(x[:-1], x[1:], y[:-1], y[1:], laws, weight))))
-    # The integral up to an edge: every whole panel left of it, plus the piece
-    # of the panel it falls in, from that panel's start to the edge -- the same
-    # law, valued at the edge by that law. At an edge on a node the piece is
-    # empty, and at a repeated abscissa the zero-width interval adds nothing.
+    # Every edge becomes a point of the table and each group adds its own panels:
+    # the difference of two running totals would lose the small groups.
     c = np.clip(edges, x[0], x[-1])
-    k = np.minimum(np.searchsorted(x, c, side="right") - 1, x.size - 2)
-    totals = cumulative[k]
-    inside = c > x[k]
+    at = np.searchsorted(x, c, side="right")
+    k = np.minimum(at - 1, x.size - 2)
+    cut = y[at - 1].copy()
+    inside = c > x[at - 1]
     if inside.any():
-        j, e = k[inside], c[inside]
-        totals[inside] += _integrate_panels(
-            x[j], e, y[j], _read_checked(x, y, laws, e, "point", "zero"), laws[j], weight)
-    return np.diff(totals)
+        cut[inside] = _read_checked(x, y, laws, c[inside], "point", "zero")
+    px, py = np.insert(x, at, c), np.insert(y, at, cut)
+    panels = _integrate_panels(px[:-1], px[1:], py[:-1], py[1:],
+                               np.insert(laws, np.minimum(at, laws.size), laws[k]), weight)
+    return np.add.reduceat(np.append(panels, 0.0), at + np.arange(at.size))[:-1]
 
 
 def integral(x, y, laws, lo: Optional[float] = None, hi: Optional[float] = None,

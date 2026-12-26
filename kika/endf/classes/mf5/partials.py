@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from ....algebra import cumulative_integral, evaluate, group_integrals, interval_laws
+from ....algebra import evaluate, group_integrals, integral, interval_laws
 from ...utils import (
     ENDF_FORMAT_FLOAT,
     ENDF_FORMAT_INT,
@@ -212,17 +212,10 @@ class MF5PartialTabulated(MF5Partial):
     # ------------------------------------------------------------------
     # Integrals
     # ------------------------------------------------------------------
-    def _cumulative_integral(self, k: int) -> np.ndarray:
-        """``[0, ∫_{x0}^{x1}, ∫_{x0}^{x2}, …]`` — exact on the stated law."""
-        x, y = self.table(k)
-        if x.size < 2:
-            return np.zeros(x.size, dtype=float)
-        return cumulative_integral(x, y, self._segment_codes(k))
-
     def normalisation(self, k: int) -> float:
         """``∫ chi_k(E') dE'`` over the whole table, exactly."""
-        cumulative = self._cumulative_integral(k)
-        return float(cumulative[-1]) if cumulative.size else 0.0
+        x, y = self.table(k)
+        return integral(x, y, self._segment_codes(k))
 
     def group_integrals(self, k: int, boundaries: Sequence[float]) -> np.ndarray:
         """``P_j = ∫_{g_j}^{g_j+1} chi_k dE'`` for the given boundaries.

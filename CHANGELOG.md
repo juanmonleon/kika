@@ -4,6 +4,8 @@
 
 ### Changed results
 
+- `kika.algebra.group_integrals` and the group averages built on it: each group is summed on its own. A
+  group much smaller than those below it had relative errors up to 1e-2 or more, and now has 1e-11 or less.
 - Heating and damage: the masses of the deuteron, triton, helion and alpha particle were off by
   7e-6, 3.7e-4, 1e-4 and 1.3e-3. They are now those of CODATA 2018.
 - Heating and damage of a capture that states a primary photon: its recoil now takes the photon's
