@@ -3871,8 +3871,8 @@ def heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, workers: Optional[in
         Passed to the computation: ``awr`` (target mass ratio) and ``Z`` (atomic
         number), both required; ``qm`` (MT to ground-state Q in eV, default each
         reaction's Q); ``breakups`` (MT to MF3's LR flag, how the residual breaks up,
-        default what the reactions of *evaluation* keep of their tape: a suite read
-        from GNDS keeps none); ``ed`` (threshold displacement energy in eV, default the
+        default the flags of *evaluation*'s tape; one read from GNDS has none, so
+        they are asked for); ``ed`` (threshold displacement energy in eV, default the
         element's, see :func:`displacementEnergy`; without one, or with 0, the
         damage energy has no threshold and there is no NRT count); ``qa`` (MT to a scalar Q in eV
         replacing the balance Q); ``qbar`` (MT to a model ``Function1d`` of Q in
@@ -3931,12 +3931,18 @@ def _requireFinite(result, sigma):
 
 
 def _taggedBreakups(evaluation) -> Dict[int, int]:
-    """``{MT: LR}`` of the reactions decoded from an ENDF tape."""
+    """``{MT: LR}`` of the reactions of an ENDF tape; ``ValueError`` for a suite that did not come from one."""
+    from kika.nuclear_data import model as m
+
+    reactions = [reaction for container in ("reactions", "sums", "fissionComponents")
+                 for reaction in getattr(evaluation, container, ()) if reaction.ENDF_MT is not None]
+    if isinstance(evaluation, m.ReactionSuite) and reactions and not any(
+            isinstance(reaction.provenance, m.EndfProvenance) for reaction in reactions):
+        raise ValueError("the evaluation carries no LR flags, since it was not read from an ENDF tape: give them as "
+                         "breakups=kika.endf.model_adapter.derive.reactions.reactionBreakups(evaluation)")
     flags: Dict[int, int] = {}
-    for container in ("reactions", "sums", "fissionComponents"):
-        for reaction in getattr(evaluation, container, ()):
-            if reaction.ENDF_MT is not None:
-                flags.setdefault(int(reaction.ENDF_MT), int(getattr(getattr(reaction, "provenance", None), "lr", 0) or 0))
+    for reaction in reactions:
+        flags.setdefault(int(reaction.ENDF_MT), int(getattr(getattr(reaction, "provenance", None), "lr", 0) or 0))
     return {mt: lr for mt, lr in flags.items() if lr}
 
 

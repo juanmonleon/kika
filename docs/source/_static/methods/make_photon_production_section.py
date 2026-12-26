@@ -14,8 +14,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 from kika import algebra  # noqa: E402
 from kika.endf.model_adapter import decodeReactionSuite  # noqa: E402
+from kika.endf.model_adapter.photons import photonProductions  # noqa: E402
 from kika.endf.read_endf import read_endf  # noqa: E402
-from kika.processing.photon_production import productions  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 TAPE = Path(os.environ["KIKA_NUCLEAR_DATA"]) / "endf/jeff40/n_7-N-015g.jeff"
@@ -25,7 +25,7 @@ INK = "#1a202c"
 
 def build():
     suite, _ = decodeReactionSuite(read_endf(str(TAPE)))
-    stated = [table for (mt, _), table in productions(suite, {}).items() if mt == MT]
+    stated = [table for (mt, _), table in photonProductions(suite, {}).items() if mt == MT]
     x, y = algebra.add([(*table, algebra.LINLIN) for table in stated])
     reaction = suite.findReactionByENDF_MT(MT)
     sx, sy, pairs = reaction.crossSection["eval"].toEndfRegions()

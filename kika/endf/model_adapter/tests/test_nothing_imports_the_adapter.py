@@ -260,7 +260,8 @@ PERMANENT_IMPORTERS = {
     "kika/endf/process.py",
     # The HDF5 writer's processing (`processSuite`) reads what only the ENDF
     # adapter derives: the QM and LR of MF3 (`reactionQValues`,
-    # `reactionBreakups`) and the photons of MF13 (`photonProductions`).
+    # `reactionBreakups`), the photons of MF13 (`photonProductions`) and which
+    # level an MT names (`levelSeries`).
     # Copying them would be a second definition. Imported inside the functions
     # that need them. Frozen build: as above.
     "kika/hdf5/processing.py",

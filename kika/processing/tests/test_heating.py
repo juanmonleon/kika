@@ -1450,3 +1450,16 @@ def test_the_damage_of_a_residual_follows_the_angle_that_the_evaluation_states(l
         expected = np.mean(H.lindhard(lab, 53, A, 53, A, 30.) * 2. * pdf(mu, cosine))
         assert value == pytest.approx(expected, rel=3e-4)
     assert isotropic[1] > 1.2 * got[1]
+
+
+def test_a_gnds_evaluation_asks_for_its_breakups():
+    from types import SimpleNamespace as NS
+
+    channel = m.OutputChannel(Q=m.Q(value=-7.0e6))
+    evaluation = m.ReactionSuite(projectile="n", target="C12", evaluation="x",
+                                 reactions=[m.Reaction(id=m.ReactionId(label="n + C12_e2", ENDF_MT=52), outputChannel=channel)])
+    E = np.array([1.0e7, 1.5e7])
+    call = dict(awr=11.898, Z=6, evaluation=evaluation, zaTarget=6012)
+    with pytest.raises(ValueError, match="breakups="):
+        H.heatingOf(NS(reactions=[]), E, {}, **call)
+    H.heatingOf(NS(reactions=[]), E, {}, breakups={52: 23}, **call)

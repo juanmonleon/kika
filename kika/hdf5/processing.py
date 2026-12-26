@@ -403,7 +403,7 @@ def _flattenedOnce(cache, form):
 
 def _reducedSuite(suite, entries, keys, lo, window=None, sources=None):
     """The suite broaden_suite is given for the leaves ``keys``: those leaves alone,
-    their 0 K forms cut and padded by ``_dopplerSource``, no sums.
+    their 0 K forms cut and padded by ``dopplerSource``, no sums.
 
     ``window`` (eV pair) restricts the 0 K forms further, for one energy chunk:
     the kernel never integrates beyond 26 Doppler widths (``max_radius``) and
