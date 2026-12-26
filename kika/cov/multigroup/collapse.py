@@ -8,14 +8,32 @@ import numpy as np
 import pandas as pd
 from dataclasses import dataclass, field
 from typing import List, Dict, Tuple, Union, Optional, Callable, Any
-from scipy import integrate, interpolate, special
 import warnings
 
 from ..legendre_covariance import LegendreCovariance
 from .mg_legendre_covariance import MultigroupLegendreCovariance
 from ...energy_grids import grids
-from ..._legendre_frames import TWO_BODY_NEUTRON_MTS, cos_lab_from_cos_cm, twoBodyGamma
-from ...processing.multigroup import (compute_rebin_operator, collapse_covariance, relative_to_absolute, absolute_to_relative, WeightingFunction)
+from ..._legendre_frames import TWO_BODY_NEUTRON_MTS
+from ...algebra import LINLIN
+from ...processing.groups import ReactionRate, Weight
+from ...processing.groups.angular import Cosines, TwoBody, legendre_groups
+from ...processing.multigroup import collapse_covariance, relative_to_absolute, absolute_to_relative
+
+#: kT of the Maxwellian weight and theta of the fission weight, in eV.
+_THERMAL, _FISSION = 0.0253, 1.29e6
+
+
+def _weight(name: str) -> Tuple[Weight, str]:
+    """The flux of a ``weighting_function`` name, and how the result calls it."""
+    from ...nuclear_data.forward import BOLTZMANN_EV_PER_K
+
+    known = {"constant": (Weight.constant, "constant"), "lethargy": (Weight.slowing_down, "lethargy"),
+             "maxwellian": (lambda: Weight.maxwellian(_THERMAL / BOLTZMANN_EV_PER_K), "maxwellian"),
+             "fission": (lambda: Weight.fission(_FISSION), "fission spectrum")}
+    if name not in known:
+        raise ValueError(f"Unknown weighting function: {name}")
+    make, label = known[name]
+    return make(), label
 
 
 def _pendf_grid(section: Any) -> Tuple[np.ndarray, np.ndarray]:
@@ -76,13 +94,17 @@ class LegendreSource:
     frame : str
         ``"CM"``, ``"LAB"`` or ``"unknown"`` — the frame of ``coefficients``.
     awr : Optional[float]
-        Atomic weight ratio, used only for the CM->lab transformation.
+        Atomic weight ratio.
+    to_lab : Optional[TwoBody]
+        The kinematics with which the means are taken to the laboratory. The
+        coefficients then have to hold every order of the evaluation.
     """
 
     native_energies: np.ndarray
     coefficients: Dict[int, np.ndarray]
     frame: str = "unknown"
     awr: Optional[float] = None
+    to_lab: Optional[TwoBody] = None
 
     @property
     def max_order(self) -> int:
@@ -105,13 +127,9 @@ def legendre_source_from_endf(mf4_mt_data,
     is asked once, at the section's own breakpoints, and the answer becomes
     numbers.
 
-    The CM->lab transformation is applied *here* rather than downstream because
-    it couples every order: a source built for the lab frame has to be
-    extracted at full order first, which is what ``extract_order = 64`` below
-    is for. ``cm_to_lab`` is ``(awr, q)``, the target's mass ratio and the
-    reaction's QI in eV, and the kinematics are two-body: ``γ`` is evaluated at
-    each native energy by :func:`kika._legendre_frames.twoBodyGamma`, constant
-    ``1/AWR`` for elastic and energy-dependent for a discrete level.
+    ``cm_to_lab`` is ``(awr, q)``, the target's mass ratio and the reaction's QI
+    in eV, for a source whose means are wanted in the laboratory. The change of
+    frame couples every order, so all of them are extracted.
     """
     # The section's own breakpoints, since integrating a_l(E) between them is
     # what the means are for. For LTT=3 the two representations meet, so both
@@ -140,20 +158,12 @@ def legendre_source_from_endf(mf4_mt_data,
         extract_kwargs['trim'] = False
     coeffs_native = mf4_mt_data.extract_legendre_coefficients(native_E, extract_order, **extract_kwargs)
 
-    # Apply CM→lab frame transformation if requested
-    if cm_to_lab is not None:
-        # Ensure l=0 is included for the distribution reconstruction
-        if 0 not in coeffs_native:
-            coeffs_native[0] = np.ones(len(native_E))
-        awr, q = cm_to_lab
-        gamma = np.array([twoBodyGamma(E, awr, q) for E in native_E])
-        coeffs_native = cm_to_lab_legendre(coeffs_native, gamma)
-
     return LegendreSource(
         native_energies=native_E,
         coefficients=coeffs_native,
         frame=mf4_mt_data.frame if hasattr(mf4_mt_data, 'frame') else "unknown",
         awr=getattr(mf4_mt_data, '_awr', None),
+        to_lab=None if cm_to_lab is None else TwoBody(1.0, cm_to_lab[0], 1.0, cm_to_lab[1]),
     )
 
 
@@ -317,52 +327,6 @@ def validate_frame_consistency(mf4_frame: str, mf34_frame: str) -> None:
         )
 
 
-def compute_overlap_weights(base_energy_grid: np.ndarray,
-                          mg_energy_grid: np.ndarray,
-                          phi_func: Callable = WeightingFunction.constant,
-                          phi_antiderivative: Callable = WeightingFunction.constant_antiderivative) -> np.ndarray:
-    """
-    Compute base→group overlap weights w_{i,g}.
-
-    w_{i,g} = [Phi(min(E_{i+1}, G_{g+1})) - Phi(max(E_i, G_g))]_+
-
-    Parameters
-    ----------
-    base_energy_grid : np.ndarray
-        Base energy grid edges [E_0, E_1, ..., E_N]
-    mg_energy_grid : np.ndarray
-        Multigroup energy grid edges [G_0, G_1, ..., G_n]
-    phi_func : Callable, optional
-        Weighting function phi(E)
-    phi_antiderivative : Callable, optional
-        Antiderivative of weighting function Phi(E)
-
-    Returns
-    -------
-    np.ndarray
-        Overlap weights matrix of shape (N_base_cells, N_mg_groups)
-    """
-    # Vectorized overlap computation using broadcasting
-    E_lo = base_energy_grid[:-1, None]   # (N_base, 1)
-    E_hi = base_energy_grid[1:, None]    # (N_base, 1)
-    G_lo = mg_energy_grid[None, :-1]     # (1, N_mg)
-    G_hi = mg_energy_grid[None, 1:]      # (1, N_mg)
-
-    lower = np.maximum(E_lo, G_lo)       # (N_base, N_mg)
-    upper = np.minimum(E_hi, G_hi)       # (N_base, N_mg)
-    has_overlap = upper > lower
-
-    # Evaluate antiderivative on the overlap bounds (only where needed)
-    weights = np.zeros_like(lower)
-    if np.any(has_overlap):
-        weights[has_overlap] = np.maximum(
-            phi_antiderivative(upper[has_overlap]) - phi_antiderivative(lower[has_overlap]),
-            0.0
-        )
-
-    return weights
-
-
 def _build_overlap_from_flux(union_grid: np.ndarray, mg_grid: np.ndarray,
                              flux_integrals: np.ndarray) -> np.ndarray:
     """Build overlap-weight matrix from per-cell flux integrals.
@@ -400,305 +364,66 @@ def _build_overlap_from_flux(union_grid: np.ndarray, mg_grid: np.ndarray,
     return weights
 
 
-def cm_to_lab_legendre(coeffs_cm: Dict[int, np.ndarray], alpha,
-                       n_quad: int = 64) -> Dict[int, np.ndarray]:
-    """Transform Legendre coefficients from CM to lab frame.
-
-    For each energy point, reconstruct the CM-frame angular distribution from
-    its Legendre expansion, then project onto lab-frame Legendre polynomials
-    using Gauss-Legendre quadrature (matching NJOY's 64-point approach).
-
-    Parameters
-    ----------
-    coeffs_cm : Dict[int, np.ndarray]
-        {l_order: array_of_values_at_native_energies} in CM frame.
-        Must include l=0 if present; missing orders are treated as zero.
-    alpha : float or np.ndarray
-        ``γ = V_cm / v'_cm``: one value for every energy, or one per energy
-        (the same length as the coefficient arrays). ``1/AWR`` for elastic
-        neutron scattering; for a discrete level it depends on the energy,
-        :func:`kika._legendre_frames.twoBodyGamma`. Where it is not finite
-        (at or below threshold) the coefficients are left as they are.
-    n_quad : int
-        Number of Gauss-Legendre quadrature points (default 64).
-
-    Returns
-    -------
-    Dict[int, np.ndarray]
-        Same structure but coefficients in the lab frame.
-    """
-    from numpy.polynomial.legendre import leggauss
-    from scipy.special import eval_legendre
-
-    mu_q, w_q = leggauss(n_quad)  # quadrature on [-1, 1]
-
-    max_l = max(coeffs_cm.keys())
-    N_energies = len(next(iter(coeffs_cm.values())))
-    gamma = np.broadcast_to(np.asarray(alpha, dtype=float), (N_energies,))
-
-    # Precompute Legendre polynomials at quadrature points (CM cosines)
-    P_cm = np.array([eval_legendre(k, mu_q) for k in range(max_l + 1)])      # (L+1, n_quad)
-
-    # Build coefficient matrix: shape (max_l+1, N_energies)
-    coeff_matrix = np.zeros((max_l + 1, N_energies))
-    for k, a_k in coeffs_cm.items():
-        coeff_matrix[k] = a_k
-
-    # Weight factors (2k+1)/2 for the expansion
-    weight_factors = np.array([(2 * k + 1) / 2.0 for k in range(max_l + 1)])  # (L+1,)
-
-    # f_cm[q, e] = sum_k weight_factors[k] * coeff_matrix[k, e] * P_cm[k, q]
-    weighted_coeffs = weight_factors[:, None] * coeff_matrix  # (L+1, N_energies)
-    f_cm = P_cm.T @ weighted_coeffs  # (n_quad, N_energies)
-
-    # Project onto lab-frame Legendre polynomials, one lab-cosine table per
-    # distinct gamma (one for elastic, one per energy for a discrete level):
-    # a_l^lab[e] = sum_q w_q[q] * f_cm[q, e] * P_l(mu_lab(mu_q, gamma_e))
-    coeffs_lab = {l: np.array(coeffs_cm[l], dtype=float, copy=True) for l in coeffs_cm}
-    finite = np.isfinite(gamma)
-    values, inverse = np.unique(gamma[finite], return_inverse=True)
-    energy_index = np.flatnonzero(finite)
-    for u, g in enumerate(values):
-        cols = energy_index[inverse == u]
-        mu_lab_q = cos_lab_from_cos_cm(mu_q, g)
-        weighted = f_cm[:, cols] * w_q[:, None]                  # (n_quad, n_cols)
-        for l in coeffs_cm:
-            coeffs_lab[l][cols] = eval_legendre(l, mu_lab_q) @ weighted
-
-    return coeffs_lab
+def _group_fractions(union_grid: np.ndarray, bins: np.ndarray, overlap: np.ndarray) -> np.ndarray:
+    """The fraction of the weight of every group (row) that lies in each bin (column)."""
+    total = overlap.sum(axis=0)
+    fraction = np.divide(overlap, total, out=np.zeros_like(overlap), where=total > 0)
+    return np.array([fraction[(union_grid[:-1] >= lo) & (union_grid[1:] <= hi)].sum(axis=0)
+                     for lo, hi in zip(bins[:-1], bins[1:])]).T
 
 
-def compute_base_cell_means(base_energy_grid: np.ndarray,
-                          source: LegendreSource,
-                          legendre_orders: List[int],
-                          phi_func: Callable = WeightingFunction.constant,
-                          phi_antiderivative: Callable = WeightingFunction.constant_antiderivative,
-                          pendf_energies: Optional[np.ndarray] = None,
-                          return_flux_integrals: bool = False) -> Union[Dict[int, np.ndarray], Tuple[Dict[int, np.ndarray], np.ndarray]]:
-    """
-    Compute base-cell means A_{l,i} for each Legendre order.
-
-    A_{l,i} = integral(phi(E) * a_l(E) dE) / integral(phi(E) dE) over [E_i, E_{i+1}]
-
-    Integrates on the source's own energy breakpoints. For lethargy weighting,
-    applies analytic integration over linear segments. Ensures l>0 coefficients are zero
-    outside the source's energy range.
-
-    ⚑ **This function is format-free**, and that is deliberate rather than
-    incidental: it used to take an ``MF4MT`` and call
-    ``extract_legendre_coefficients`` on it, so a piece of quadrature depended on
-    ENDF's class hierarchy for a set of numbers. It now takes a
-    :class:`LegendreSource`, which an ENDF section and a GNDS
-    ``AngularTwoBody`` can both produce. The CM->lab transformation moved with
-    the extraction, into :func:`legendre_source_from_endf`, because it has to be
-    applied before the orders are truncated.
+def reaction_rate(grid: np.ndarray, weight: Weight, section: Optional[Tuple] = None) -> ReactionRate:
+    """``sigma phi`` over the cells of a grid, sigma taken as zero where it is negative.
 
     Parameters
     ----------
-    base_energy_grid : np.ndarray
-        Base energy grid edges
+    grid : np.ndarray
+        Edges of the cells, increasing.
+    weight : Weight
+        ``phi``.
+    section : tuple, optional
+        ``(energies, sigma)``. Without it the rate is ``phi`` alone.
+    """
+    grid = np.asarray(grid, dtype=float)
+    x, y = (grid[[0, -1]], np.ones(2)) if section is None else section
+    return ReactionRate(x, np.maximum(y, 0.0), grid, weight)
+
+
+def compute_base_cell_means(rate: ReactionRate, source: LegendreSource,
+                            legendre_orders: List[int]) -> Tuple[Dict[int, np.ndarray], np.ndarray]:
+    """The mean of each coefficient in every cell, ``int sigma phi a_l dE / int sigma phi dE``.
+
+    Parameters
+    ----------
+    rate : ReactionRate
+        ``sigma phi`` over the cells, from :func:`reaction_rate`.
     source : LegendreSource
-        a_l on its own mesh, already sampled and already in the output frame
+        ``a_l`` on its own mesh, linear in between. Outside of it ``a_0`` is 1 and the others 0.
     legendre_orders : List[int]
-        List of Legendre orders to compute
-    phi_func : Callable, optional
-        Weighting function phi(E)
-    phi_antiderivative : Callable, optional
-        Antiderivative of weighting function
-    pendf_energies : np.ndarray, optional
-        PENDF energy grid to merge into segment meshes for sigma-weighted
-        integration accuracy. When provided, ensures the numerator integral
-        samples sigma(E)*a_l(E)*phi(E) at the same resolution as the
-        denominator antiderivative.
-    return_flux_integrals : bool, optional
-        If True, also return the per-cell flux integrals (denominators) computed
-        during the first Legendre order iteration. Default is False.
+        The orders to average.
 
     Returns
     -------
-    Dict[int, np.ndarray] or (Dict[int, np.ndarray], np.ndarray)
-        Dictionary mapping Legendre orders to base-cell means arrays.
-        If return_flux_integrals=True, returns a tuple of (base_means, flux_integrals).
+    means : Dict[int, np.ndarray]
+        ``{l: means}``, in the laboratory if the source has the kinematics for it. Zero in a
+        cell where ``sigma phi`` is zero.
+    flux : np.ndarray
+        ``int sigma phi dE`` of every cell.
     """
-    N_base = len(base_energy_grid) - 1
-    base_means: Dict[int, np.ndarray] = {}
-    flux_integrals: Optional[np.ndarray] = np.zeros(N_base) if return_flux_integrals else None
-    _first_order = True  # Track whether we need to store flux integrals
-
-    if not legendre_orders:
-        if return_flux_integrals:
-            return base_means, np.zeros(N_base)
-        return base_means
-
-    max_order = max(legendre_orders)
-
-    native_E = source.native_energies
-    coeffs_native = source.upTo(max_order)
-
-    # Helper to evaluate a_l(E) piecewise linearly between native points
-    def eval_coeff(l: int, energies: np.ndarray) -> np.ndarray:
-        values = coeffs_native.get(l)
-        if values is None:
-            return np.zeros_like(energies)
-        # Outside range: l==0 hold boundary value, l>0 zero.
-        # Use relative tolerance to avoid floating-point boundary mismatches
-        # (e.g. SCALE grid 1e-5 eV vs ENDF native 1e-5 eV differing by 1 ULP)
-        # that create phantom zero-width segments with catastrophic integration errors.
-        E0 = native_E[0]
-        E1 = native_E[-1]
-        rtol = 1e-12
-        E0_relaxed = E0 * (1 - rtol) if E0 > 0 else E0 - 1e-30
-        E1_relaxed = E1 * (1 + rtol)
-        vals = np.zeros_like(energies)
-        inside = (energies >= E0_relaxed) & (energies <= E1_relaxed)
-        # Clamp to [E0, E1] before interp to avoid numpy.interp extrapolation
-        clamped = np.clip(energies[inside], E0, E1)
-        vals[inside] = np.interp(clamped, native_E, values)
-        # Low side extrapolation
-        low_mask = energies < E0_relaxed
-        if np.any(low_mask):
-            vals[low_mask] = values[0] if l == 0 else 0.0
-        # High side extrapolation
-        high_mask = energies > E1_relaxed
-        if np.any(high_mask):
-            vals[high_mask] = values[-1] if l == 0 else 0.0
-        return vals
-
-    is_constant_weight = phi_func == WeightingFunction.constant
-    is_lethargy_weight = phi_func == WeightingFunction.lethargy
-
-    # Precompute logs of native energy for lethargy analytic segment integration
-    if is_lethargy_weight:
-        log_native_E = np.log(native_E)
-
-    # --- Precompute segment meshes for all cells (reused across Legendre orders) ---
-    cell_segments: List[np.ndarray] = []
-    cell_valid = np.ones(N_base, dtype=bool)  # Track cells with valid denominator
-    cell_denoms = np.zeros(N_base)
-    cell_flux_vals = np.zeros(N_base)
-
-    for i in range(N_base):
-        E_lo = base_energy_grid[i]
-        E_hi = base_energy_grid[i + 1]
-        if E_hi <= E_lo:
-            cell_segments.append(np.empty(0))
-            cell_valid[i] = False
-            continue
-
-        denom = phi_antiderivative(E_hi) - phi_antiderivative(E_lo)
-        if abs(denom) < 1e-30:
-            cell_segments.append(np.empty(0))
-            cell_valid[i] = False
-            continue
-
-        cell_denoms[i] = denom
-
-        # Use searchsorted (O(log N)) instead of np.where (O(N))
-        idx_lo = np.searchsorted(native_E, E_lo, side='right')
-        idx_hi = np.searchsorted(native_E, E_hi, side='left')
-        segment_E = np.concatenate(([E_lo], native_E[idx_lo:idx_hi], [E_hi]))
-
-        # Include PENDF grid points for sigma-weighted accuracy
-        if pendf_energies is not None:
-            p_lo = np.searchsorted(pendf_energies, E_lo, side='right')
-            p_hi = np.searchsorted(pendf_energies, E_hi, side='left')
-            pendf_inside = pendf_energies[p_lo:p_hi]
-            if len(pendf_inside) > 0:
-                segment_E = np.concatenate([segment_E, pendf_inside])
-
-        # Ensure strictly increasing
-        segment_E = np.unique(segment_E)
-        cell_segments.append(segment_E)
-
-    # Precompute concatenated segment array and split indices for batch interp
-    valid_indices = np.where(cell_valid)[0]
-    if len(valid_indices) > 0:
-        all_segment_E = np.concatenate([cell_segments[i] for i in valid_indices])
-        cell_lengths = np.array([len(cell_segments[i]) for i in valid_indices])
-        split_indices = np.cumsum(cell_lengths[:-1])
-    else:
-        all_segment_E = np.empty(0)
-        cell_lengths = np.empty(0, dtype=int)
-        split_indices = np.empty(0, dtype=int)
-
-    # For general weighting, batch-compute phi values and flux integrals once
-    _is_general_weight = not is_constant_weight and not is_lethargy_weight
-    if _is_general_weight and len(all_segment_E) > 0:
-        all_phi_vals = phi_func(all_segment_E)
-        phi_per_cell = np.split(all_phi_vals, split_indices)
-        # Precompute per-cell flux integrals (independent of Legendre order)
-        _general_cell_flux = np.zeros(N_base)
-        for vi, i in enumerate(valid_indices):
-            _general_cell_flux[i] = integrate.trapezoid(phi_per_cell[vi], cell_segments[i])
-    else:
-        phi_per_cell = []
-        _general_cell_flux = np.zeros(N_base)
-
-    for l in legendre_orders:
-        means = np.zeros(N_base)
-        a_l_native = coeffs_native.get(l)
-        if a_l_native is None:
-            base_means[l] = means
-            continue
-
-        # Batch eval_coeff: single np.interp call for all cells
-        if len(all_segment_E) > 0:
-            all_a_vals = eval_coeff(l, all_segment_E)
-            a_vals_per_cell = np.split(all_a_vals, split_indices)
-        else:
-            a_vals_per_cell = []
-
-        for vi, i in enumerate(valid_indices):
-            segment_E = cell_segments[i]
-            a_vals = a_vals_per_cell[vi]
-
-            if is_constant_weight:
-                # phi=1 -> integral a(E) dE exact via trapezoid on linear segments
-                E_lo = base_energy_grid[i]
-                E_hi = base_energy_grid[i + 1]
-                _cell_flux = E_hi - E_lo
-                numer = integrate.trapezoid(a_vals, segment_E)
-                means[i] = numer / _cell_flux
-            elif is_lethargy_weight:
-                # Analytic integral over each linear segment for a(E)/E
-                # Vectorized over all segments in this cell
-                E_lo = base_energy_grid[i]
-                E_hi = base_energy_grid[i + 1]
-                _cell_flux = np.log(E_hi) - np.log(E_lo)
-                e0 = segment_E[:-1]
-                e1 = segment_E[1:]
-                a0 = a_vals[:-1]
-                a1 = a_vals[1:]
-                valid = e1 > e0
-                if np.any(valid):
-                    ln_ratio = np.log(e1[valid]) - np.log(e0[valid])
-                    delta_e = e1[valid] - e0[valid]
-                    m = (a1[valid] - a0[valid]) / delta_e
-                    # General formula: a0*ln(e1/e0) + m*[(e1-e0) - e0*ln(e1/e0)]
-                    # When a0==a1, m=0 so second term vanishes automatically
-                    seg_numer = np.sum(a0[valid] * ln_ratio + m * (delta_e - e0[valid] * ln_ratio))
-                else:
-                    seg_numer = 0.0
-                means[i] = seg_numer / _cell_flux
-            else:
-                # General weighting: use precomputed phi values
-                phi_seg = phi_per_cell[vi]
-                _cell_flux = _general_cell_flux[i]
-                if abs(_cell_flux) < 1e-30:
-                    continue
-                numer = integrate.trapezoid(phi_seg * a_vals, segment_E)
-                means[i] = numer / _cell_flux
-
-            # Store flux integrals on first Legendre order iteration
-            if _first_order and flux_integrals is not None:
-                flux_integrals[i] = _cell_flux
-
-        base_means[l] = means
-        _first_order = False
-
-    if return_flux_integrals:
-        return base_means, flux_integrals
-    return base_means
+    orders = np.asarray(legendre_orders, dtype=int)
+    every = source.upTo(source.max_order if source.to_lab is not None else int(orders.max()))
+    nodes = np.zeros((len(source.native_energies), max(every, default=0) + 1))
+    for l, values in every.items():
+        nodes[:, l] = values
+    nodes[:, 0] = 1.0
+    stated = Cosines([(LINLIN, source.native_energies, list(nodes))], "lab" if source.to_lab is None else "centerOfMass")
+    got = legendre_groups(rate, stated, orders, source.to_lab)
+    some = got.divisor > 0
+    means = {l: np.divide(got.integral[:, k], got.divisor, out=np.zeros(some.size), where=some)
+             for k, l in enumerate(legendre_orders)}
+    if 0 in means:
+        means[0] = some.astype(float)
+    return means, got.divisor
 
 
 def compute_mg_means(base_means: Dict[int, np.ndarray],
@@ -1094,32 +819,12 @@ def MF34_to_MG(endf_object,
     if not np.all(np.diff(mg_energy_edges) > 0):
         raise ValueError("Energy grid must be strictly increasing")
 
-    # Process weighting function
-    if isinstance(weighting_function, str):
-        if weighting_function == "constant":
-            phi_func = WeightingFunction.constant
-            phi_antiderivative = WeightingFunction.constant_antiderivative
-            weight_desc = "constant"
-        elif weighting_function == "lethargy":
-            phi_func = WeightingFunction.lethargy
-            phi_antiderivative = WeightingFunction.lethargy_antiderivative
-            weight_desc = "lethargy"
-        elif weighting_function == "maxwellian":
-            phi_func = WeightingFunction.maxwellian
-            phi_antiderivative = WeightingFunction.maxwellian_antiderivative
-            weight_desc = "maxwellian"
-        elif weighting_function == "fission":
-            phi_func = WeightingFunction.fission_spectrum
-            phi_antiderivative = WeightingFunction.fission_spectrum_antiderivative
-            weight_desc = "fission spectrum"
-        else:
-            raise ValueError(f"Unknown weighting function: {weighting_function}")
-    else:
+    if not isinstance(weighting_function, str):
         raise NotImplementedError(
-            "a callable weighting function is not supported: the collapse also "
-            "needs its antiderivative, and there is no argument to pass it in; "
-            "use 'constant', 'lethargy', 'maxwellian' or 'fission'"
+            "a callable weighting function is not supported: the error of the averages "
+            "is known only for 'constant', 'lethargy', 'maxwellian' and 'fission'"
         )
+    phi, weight_desc = _weight(weighting_function)
 
     # Sigma-weighting is always applied, so a sigma(E) is mandatory. This used
     # to call endf_object.reconstruct_xs() — no try/except, no test — which
@@ -1136,8 +841,6 @@ def MF34_to_MG(endf_object,
             "This used to happen implicitly, via an in-Python reconstructor "
             "whose own docstring called it not working correctly."
         )
-    _base_phi_func = phi_func
-    _base_phi_antiderivative = phi_antiderivative
     # MTs that had no sigma(E) in the PENDF and fell back to phi alone; the
     # label says so instead of calling every matrix sigma-weighted.
     _flux_only_mts: List[int] = []
@@ -1155,6 +858,16 @@ def MF34_to_MG(endf_object,
     _union_means_cache: Dict[Tuple, Tuple[Dict[int, np.ndarray], np.ndarray]] = {}
     # Cache for sampled+transformed Legendre sources (avoids re-extracting per l_order)
     _coeffs_cache: Dict[Tuple, LegendreSource] = {}
+    # The rates of the last reaction only: each holds its cross section panel by panel.
+    _rates: Dict[Tuple[int, bytes], ReactionRate] = {}
+
+    def _rate(grid):
+        key = _mt_for_sigma, grid.tobytes()
+        if key not in _rates:
+            for old in [k for k in _rates if k[0] != _mt_for_sigma]:
+                del _rates[old]
+            _rates[key] = reaction_rate(grid, phi, _section)
+        return _rates[key]
 
     # Process each matrix in the MF34 covariance data
     for i in range(mf34_covmat.num_matrices):
@@ -1201,49 +914,13 @@ def MF34_to_MG(endf_object,
         # Build effective weighting functions: sigma(E)*phi(E) for this matrix
         _mt_for_sigma = reaction_row
         if _mt_for_sigma in endf_object.pendf:
-            _pendf_mt = endf_object.pendf[_mt_for_sigma]
-
-            def _make_sigma_phi(pendf_mt, base_phi):
-                def sigma_phi(energy):
-                    E = np.atleast_1d(np.asarray(energy, dtype=float))
-                    sigma = np.maximum(
-                        np.asarray(pendf_mt.get_cross_section(E, out_of_range="hold")),
-                        0.0,
-                    )
-                    return sigma * base_phi(E)
-                return sigma_phi
-
-            def _make_sigma_phi_antideriv(pendf_mt, base_phi):
-                """Numerical antiderivative of sigma(E)*phi(E) via cumulative trapezoid."""
-                E_grid, sigma_raw = _pendf_grid(pendf_mt)
-                sigma_grid = np.maximum(sigma_raw, 0.0)
-                phi_grid = base_phi(E_grid)
-                integrand = sigma_grid * phi_grid
-
-                cumul = np.zeros(len(E_grid))
-                cumul[1:] = np.cumsum(
-                    0.5 * (integrand[:-1] + integrand[1:]) * np.diff(E_grid)
-                )
-
-                def sigma_phi_antideriv(energy):
-                    # A scalar in, a scalar out: the cell loop stores
-                    # ``F(E_hi) - F(E_lo)`` in a float array, and NumPy 2.x
-                    # refuses a one-element array there where 1.x let it pass.
-                    out = np.interp(np.asarray(energy, dtype=float), E_grid, cumul)
-                    return float(out) if np.ndim(out) == 0 else out
-                return sigma_phi_antideriv
-
-            phi_func = _make_sigma_phi(_pendf_mt, _base_phi_func)
-            phi_antiderivative = _make_sigma_phi_antideriv(_pendf_mt, _base_phi_func)
-            _pendf_energies = _pendf_grid(_pendf_mt)[0]
+            _section = _pendf_grid(endf_object.pendf[_mt_for_sigma])
         else:
             warnings.warn(
                 f"No PENDF data for MT{_mt_for_sigma}, "
                 f"falling back to flux-only weighting for this matrix"
             )
-            phi_func = _base_phi_func
-            phi_antiderivative = _base_phi_antiderivative
-            _pendf_energies = None
+            _section = None
             if _mt_for_sigma not in _flux_only_mts:
                 _flux_only_mts.append(_mt_for_sigma)
 
@@ -1272,28 +949,24 @@ def MF34_to_MG(endf_object,
         cache_key_row = (id(mf4_mt_data_row), l_row, output_frame)
         if cache_key_row not in _mg_means_cache:
             _mg_means_cache[cache_key_row] = compute_base_cell_means(
-                mg_energy_edges,
+                _rate(mg_energy_edges),
                 resolve_legendre_source(mf4_mt_data_row, mg_energy_edges,
                                         max(legendre_orders_row), _alpha_row,
                                         _coeffs_cache),
-                legendre_orders_row,
-                phi_func, phi_antiderivative,
-                pendf_energies=_pendf_energies
-            )
+                legendre_orders_row
+            )[0]
         mg_base_means_row = _mg_means_cache[cache_key_row]
 
         if legendre_orders_col:
             cache_key_col = (id(mf4_mt_data_col), l_col, output_frame)
             if cache_key_col not in _mg_means_cache:
                 _mg_means_cache[cache_key_col] = compute_base_cell_means(
-                    mg_energy_edges,
+                    _rate(mg_energy_edges),
                     resolve_legendre_source(mf4_mt_data_col, mg_energy_edges,
                                             max(legendre_orders_col), _alpha_col,
                                             _coeffs_cache),
-                    legendre_orders_col,
-                    phi_func, phi_antiderivative,
-                    pendf_energies=_pendf_energies
-                )
+                    legendre_orders_col
+                )[0]
             mg_base_means_col = _mg_means_cache[cache_key_col]
         else:
             mg_base_means_col = mg_base_means_row
@@ -1330,13 +1003,11 @@ def MF34_to_MG(endf_object,
                 union_base_means_row, union_flux = _union_means_cache[_ucache_key_row]
             else:
                 union_base_means_row, union_flux = compute_base_cell_means(
-                    union_grid,
+                    _rate(union_grid),
                     resolve_legendre_source(mf4_mt_data_row, union_grid,
                                             max(legendre_orders_row), _alpha_row,
                                             _coeffs_cache),
-                    legendre_orders_row,
-                    phi_func, phi_antiderivative,
-                    pendf_energies=_pendf_energies, return_flux_integrals=True
+                    legendre_orders_row
                 )
                 _union_means_cache[_ucache_key_row] = (union_base_means_row, union_flux)
             if legendre_orders_col:
@@ -1346,13 +1017,11 @@ def MF34_to_MG(endf_object,
                     union_base_means_col, _ = _union_means_cache[_ucache_key_col]
                 else:
                     union_base_means_col, _col_flux = compute_base_cell_means(
-                        union_grid,
+                        _rate(union_grid),
                         resolve_legendre_source(mf4_mt_data_col, union_grid,
                                                 max(legendre_orders_col), _alpha_col,
                                                 _coeffs_cache),
-                        legendre_orders_col,
-                        phi_func, phi_antiderivative,
-                        pendf_energies=_pendf_energies, return_flux_integrals=True
+                        legendre_orders_col
                     )
                     _union_means_cache[_ucache_key_col] = (union_base_means_col, _col_flux)
             else:
@@ -1401,9 +1070,9 @@ def MF34_to_MG(endf_object,
             mg_means_col_vals_to_store = col_vals_symmetric
         else:
             # For absolute input: map to MG grid then derive relative using physics-grid means
-            rebin_operator = compute_rebin_operator(
-                mf34_energy_grid, mg_energy_edges, phi_func, phi_antiderivative
-            )
+            union_grid = build_union_grid(mf34_energy_grid, mg_energy_edges)
+            overlap = _build_overlap_from_flux(union_grid, mg_energy_edges, _rate(union_grid).groups)
+            rebin_operator = _group_fractions(union_grid, mf34_energy_grid, overlap)
             absolute_fine = collapse_covariance(base_matrix, rebin_operator)
             relative_fine = absolute_to_relative(
                 absolute_fine, mg_means_row_vals, mg_means_col_vals

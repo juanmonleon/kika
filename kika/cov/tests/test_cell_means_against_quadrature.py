@@ -1,62 +1,69 @@
-"""The cell means of the MF34 collapse against an independent integral.
-
-``compute_base_cell_means`` integrates a piecewise-linear a_l under the flux
-alone: phi = 1 by the trapezoid (exact for a linear a_l), phi = 1/E segment by
-segment in closed form, and the Maxwellian and fission fluxes by the trapezoid
-on the integration mesh. Each is compared here with scipy's adaptive
-quadrature of the same integrals.
-"""
+"""The cell means of the MF34 collapse against adaptive quadrature of the same integrals."""
 import numpy as np
 import pytest
 from scipy import integrate
 
-from kika.cov.multigroup.collapse import LegendreSource, compute_base_cell_means
-from kika.processing.multigroup import WeightingFunction as W
+from kika._legendre_frames import transferMatrix, twoBodyGamma
+from kika.cov.multigroup.collapse import LegendreSource, _weight, compute_base_cell_means, reaction_rate
+from kika.processing.groups.angular import TwoBody
 
-#: a_1 tabulated on seven energies, linear in E between them.
 _E = np.array([1e-5, 1.0, 1e3, 1e5, 1e6, 5e6, 2e7])
 _A1 = np.array([0.0, 0.01, 0.05, 0.2, 0.5, 0.7, 0.9])
 _GRID = np.array([1e-5, 0.1, 10.0, 1e4, 3e5, 2e6, 2e7])
-_SOURCE = LegendreSource(native_energies=_E,
-                         coefficients={0: np.ones_like(_E), 1: _A1}, frame="LAB")
+_SIGMA = (np.array([1e-5, 0.05, 3.0, 2e4, 2.1e4, 2.2e4, 4e6, 2e7]), np.array([9.0, 3.0, 5.0, 4.0, 60.0, 2.0, 3.0, 1.0]))
+_FLUX = {"constant": lambda e: 1.0, "lethargy": lambda e: 1.0 / e, "maxwellian": lambda e: e * np.exp(-e / 0.0253),
+         "fission": lambda e: np.sqrt(e) * np.exp(-e / 1.29e6)}
 
 
-def _quad_means(phi):
-    def a1(e):
-        return np.interp(e, _E, _A1)
+def integrals(function, grid, breaks):
     out = []
-    for lo, hi in zip(_GRID[:-1], _GRID[1:]):
-        pts = [p for p in _E if lo < p < hi] or None
-        kw = dict(points=pts, limit=500, epsrel=1e-12, epsabs=0.0)
-        num = integrate.quad(lambda e: phi(e) * a1(e), lo, hi, **kw)[0]
-        den = integrate.quad(phi, lo, hi, **kw)[0]
-        out.append(num / den if den > 0 else np.nan)
+    for lo, hi in zip(grid[:-1], grid[1:]):
+        x = np.unique(np.r_[lo, hi, breaks[(breaks > lo) & (breaks < hi)], np.geomspace(lo, hi, 12)[1:-1]])
+        out.append(sum(integrate.quad(function, a, b, epsrel=1e-13, epsabs=0.0)[0] for a, b in zip(x[:-1], x[1:])))
     return np.array(out)
 
 
-@pytest.mark.parametrize("name", ["constant", "lethargy"])
-def test_constant_and_lethargy_weights_are_exact_on_a_linear_coefficient(name):
-    phi = getattr(W, name)
-    means = compute_base_cell_means(_GRID, _SOURCE, [0, 1], phi,
-                                    getattr(W, f"{name}_antiderivative"))
-    assert np.allclose(means[0], 1.0, rtol=0, atol=1e-14)
-    assert np.allclose(means[1], _quad_means(phi), rtol=1e-12, atol=0)
+@pytest.mark.parametrize("name", _FLUX)
+@pytest.mark.parametrize("section", [None, _SIGMA], ids=["flux alone", "sigma"])
+def test_the_means_are_the_integrals(name, section):
+    phi = _FLUX[name]
+    grid = _GRID[:3] if name == "maxwellian" else _GRID
+
+    def rate(e):
+        return phi(e) * (1.0 if section is None else np.interp(e, *section))
+
+    breaks = np.union1d(_E, _SIGMA[0])
+    flux = integrals(rate, grid, breaks)
+    wanted = integrals(lambda e: rate(e) * np.interp(e, _E, _A1), grid, breaks) / flux
+    source = LegendreSource(_E, {0: np.ones_like(_E), 1: _A1}, frame="LAB")
+    means, got = compute_base_cell_means(reaction_rate(grid, _weight(name)[0], section), source, [0, 1])
+    assert np.array_equal(means[0], np.ones(grid.size - 1))
+    assert np.allclose(got, flux, rtol=1e-9, atol=0)
+    assert np.allclose(means[1], wanted, rtol=1e-9, atol=0)
 
 
-@pytest.mark.parametrize("name", ["maxwellian", "fission_spectrum"])
-def test_maxwellian_and_fission_weights_converge_with_the_mesh(name):
-    """The trapezoid is as good as the mesh: coarse, it misses; on a 10 000-point
-    mesh (what a sigma table supplies) it agrees with the quadrature to 1e-5."""
-    phi = getattr(W, name)
-    anti = getattr(W, f"{name}_antiderivative")
-    ref = _quad_means(phi)
-    # Groups where the Maxwellian at kT = 0.0253 eV has underflowed carry no
-    # weight and are left at zero; only the groups with flux are compared.
-    live = np.isfinite(ref) & (ref > 0)
-    if name == "maxwellian":
-        live[2:] = False
-    coarse = compute_base_cell_means(_GRID, _SOURCE, [1], phi, anti)[1]
-    assert np.max(np.abs(coarse[live] / ref[live] - 1)) > 1e-2
-    dense = compute_base_cell_means(_GRID, _SOURCE, [1], phi, anti,
-                                    pendf_energies=np.geomspace(1e-5, 2e7, 10_000))[1]
-    assert np.max(np.abs(dense[live] / ref[live] - 1)) < 1e-5
+@pytest.mark.parametrize("q", [0.0, -846.8e3])
+def test_the_change_of_frame_is_done_at_every_energy(q):
+    awr, orders = 55.45, 6
+    threshold = -q * (awr + 1) / awr
+    grid = np.array([1.05 * threshold + 1e5, 1.5e6, 2e6, 2e7])
+    a = np.array([[1.0, 0.1, 0.02, 0.0, 0.0, 0.0], [1.0, 0.5, 0.3, 0.1, 0.05, 0.01], [1.0, 0.8, 0.6, 0.4, 0.3, 0.2]])
+    e = np.array([grid[0], 3e6, 2e7])
+
+    def laboratory(energy, l):
+        now = np.array([np.interp(energy, e, column) for column in a.T])
+        return (transferMatrix(twoBodyGamma(energy, awr, q), orders, orders, "CM->LAB") @ now)[l]
+
+    source = LegendreSource(e, dict(enumerate(a.T)), frame="CM", to_lab=TwoBody(1.0, awr, 1.0, q))
+    means, _ = compute_base_cell_means(reaction_rate(grid, _weight("constant")[0]), source, [1, 3])
+    for l in (1, 3):
+        wanted = integrals(lambda x: laboratory(x, l), grid, e) / np.diff(grid)
+        assert np.allclose(means[l], wanted, rtol=0, atol=1e-9)
+
+
+def test_nothing_is_averaged_where_there_is_no_cross_section():
+    section = (np.array([1e5, 1e6]), np.array([2.0, 2.0]))
+    source = LegendreSource(_E, {0: np.ones_like(_E), 1: _A1}, frame="LAB")
+    means, flux = compute_base_cell_means(reaction_rate(_GRID, _weight("constant")[0], section), source, [0, 1])
+    assert np.array_equal(flux > 0, [False, False, False, True, True, False])
+    assert np.array_equal(means[0], flux > 0) and np.all(means[1][flux == 0] == 0)

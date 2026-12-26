@@ -7,7 +7,9 @@
 - `kika.energy_grids`: boundaries that were in error between 3.9 and 8.3 keV in SHEM-295, SHEM-361 (four) and
   SHEM-315 (eight) are corrected; the width of those groups changes by up to 40 %. Sixteen structures, XMAS-172
   and ECCO-1968 among them, had their boundaries rounded to five digits and now have all of them.
-- The `"maxwellian"` weight of `collapse_mf34` and `WeightingFunction` is now the flux, `E exp(-E/kT)`, and no
+- `MF34_to_MG`: the group means of the Legendre coefficients are integrated with an error below 1e-9, and taken to
+  the LAB frame at each energy. In six evaluations and 175 groups the means move by up to 1e-3.
+- The `"maxwellian"` weight of `MF34_to_MG` and `WeightingFunction` is now the flux, `E exp(-E/kT)`, and no
   longer the density. The average of a 1/v cross section below 0.1 eV drops by 1 to 12 %.
 - `kika.algebra.group_integrals` and the group averages built on it: each group is summed on its own. A
   group much smaller than those below it had relative errors up to 1e-2 or more, and now has 1e-11 or less.

@@ -106,20 +106,19 @@ the file does not carry at an energy is zero. From the canonical model
 `AngularTwoBody` are read at its own incident energy, repeated energies kept, with no
 interpolation between energies.
 
-**2. The frame.** With `output_frame="lab"` and a CM distribution, the coefficients are
-taken to the LAB frame before averaging. At every source energy, $f$ is rebuilt from all
-the orders the file carries (up to 64) and projected onto the LAB polynomials by a
-64-point Gauss-Legendre rule in $\mu_C$:
+**2. The frame.** With `output_frame="lab"` and a CM distribution, the means of step 3 are
+those of the LAB coefficients
 
 $$
-a^{\mathrm{LAB}}_\ell = \sum_{q=1}^{64} w_q\, f(\mu_q)\, P_\ell\big(\mu_L(\mu_q)\big),
+a^{\mathrm{LAB}}_\ell(E) = \int_{-1}^{1} f(\mu_C, E)\, P_\ell\big(\mu_L(\mu_C, E)\big)\,d\mu_C,
 \qquad
 \mu_L = \frac{\mu_C + \gamma}{\sqrt{1 + 2\gamma\mu_C + \gamma^2}},
 $$ (eq-multigroup-collapse-cm-lab)
 
-with $(\mu_q, w_q)$ the Gauss nodes and weights. This is
-$\int f_L(\mu_L) P_\ell(\mu_L)\,d\mu_L$ after the change of variable
-$f_L\,d\mu_L = f_C\,d\mu_C$. The speed ratio $\gamma$ is that of two-body kinematics for a
+which is $\int f_L(\mu_L) P_\ell(\mu_L)\,d\mu_L$ after the change of variable
+$f_L\,d\mu_L = f_C\,d\mu_C$, with $f$ built from all the orders the file carries (up to 64).
+The conversion is done at each energy of the integral, between the source energies too: $f$ is
+what the file interpolates, and $\gamma$ changes with the energy. The speed ratio $\gamma$ is that of two-body kinematics for a
 neutron of energy $E$ on a target of mass ratio $A$ (the AWR) with reaction Q-value $Q$:
 
 $$
@@ -127,8 +126,9 @@ $$
 $$ (eq-multigroup-collapse-gamma)
 
 which is $1/A$ at every energy for elastic scattering (MT 2, $Q = 0$) and depends on $E$
-for a discrete inelastic level (MT 51-90, with $Q$ the level's QI read from MF 3). At or
-below the threshold, where the root is not real, the coefficients are left as they are.
+for a discrete inelastic level (MT 51-90, with $Q$ the level's QI read from MF 3). Just above
+its threshold $\gamma > 1$ and every neutron goes forward, which
+{eq}`eq-multigroup-collapse-cm-lab` gives with no special case.
 
 **3. Cell means.** On a grid of cells $[E_i, E_{i+1}]$ (the group structure, or the union
 grid of step 5), the weighted mean of $a_\ell$ over each cell is
@@ -139,22 +139,14 @@ A_{\ell,i} = \frac{\int_{E_i}^{E_{i+1}} \sigma(E)\,\phi(E)\,a_\ell(E)\,dE}{w_i},
 w_i = \int_{E_i}^{E_{i+1}} \sigma(E)\,\phi(E)\,dE .
 $$ (eq-multigroup-collapse-cell-mean)
 
-Inside each cell the integration mesh is the two cell edges, the source energies inside
-the cell and the energies of the $\sigma(E)$ table inside the cell. $a_\ell$ is
-interpolated linearly in $E$ between source energies; outside the source's range $a_0$ is
-held at its end value and every $a_{\ell \ge 1}$ is zero. $\sigma(E)$ is evaluated under
-its own interpolation laws, held at its end values outside its table and floored at
-zero. Both integrals are trapezoidal on that mesh. When the reaction has no $\sigma(E)$ in
-`pendf`, the weight is $\phi$ alone, with a warning; then $\phi = 1$ gives the exact
-integral of the linear $a_\ell$, and $\phi = 1/E$ is integrated analytically on every
-linear segment,
-
-$$
-\int_{e_0}^{e_1} \frac{a_0 + m (E - e_0)}{E}\,dE
-= a_0 \ln\frac{e_1}{e_0} + m\Big[(e_1 - e_0) - e_0 \ln\frac{e_1}{e_0}\Big],
-$$ (eq-multigroup-collapse-lethargy)
-
-with $m$ the slope of $a_\ell$ on the segment and $w_i = \ln(E_{i+1}/E_i)$.
+$a_\ell$ is linear in $E$ between source energies; outside the source's range $a_0$ is 1 and every
+$a_{\ell \ge 1}$ is zero. $\sigma(E)$ is linear between the energies of its table, zero outside it
+and floored at zero. Both integrals come from `kika.processing.groups`
+(`ReactionRate` and `legendre_groups`), the function behind every group average in kika: between
+two consecutive energies of the tables the integrand is a polynomial times $\phi$, integrated by a Gauss
+rule of eight points whose error is estimated and refined to $10^{-9}$ of the integral of the
+cell. When the reaction has no $\sigma(E)$ in `pendf`, the weight is $\phi$ alone, with a warning. A cell
+in which $\sigma\phi$ integrates to zero has zero means.
 
 **4. The weighting flux.** $\phi$ is one of:
 
@@ -200,8 +192,8 @@ stored with the result are always the latter.
 
 **9.** A sub-subsection stated wholly in LB=0 records (absolute covariance) is collapsed
 with the operator of {eq}`eq-multigroup-collapse-rebin`, from the MF 34 bins to the
-groups, with $\phi$ replaced by $\sigma\phi$ (its integral taken as the cumulative
-trapezoid of $\sigma\phi$ on the $\sigma(E)$ table, interpolated linearly). The relative
+groups, with $\phi$ replaced by $\sigma\phi$, whose integrals are the $w_i$ of step 3 on the union
+grid. The relative
 matrix is then $C^{\mathrm{MG}}_{gg'} / (\bar a_{\ell,g} \bar a_{\ell',g'})$ with the
 group means of step 8; an element whose mean is at most $10^{-15}$ in magnitude is NaN
 until step 10, which treats it as zero.
@@ -260,13 +252,11 @@ absolute covariance in b².
   two reactions, $\sigma$ of MT is used for both the row and the column.
 - **$a_\ell$ is linear in $E$ between the source's energies** whatever MF 4's own energy
   law, and a repeated incident energy (a step) is collapsed into one point on the ENDF path.
-  The averaging has no way to represent the jump.
-- **Outside the source's range, $a_{\ell\ge1} = 0$ and $a_0$ is held**, the ENDF
+- **Outside the source's range, $a_{\ell\ge1} = 0$ and $a_0 = 1$**, the ENDF
   convention for an order the file does not state.
 - **The two normalisations differ only in how the group means are integrated.** Both are
   $\sigma\phi$-weighted means of $a_\ell$ over the group; `"mf34_cell"` sums them from the
-  union cells, `"mg_cell"` integrates them on the group structure. They agree to the
-  trapezoidal error of the two meshes, except in the edge case listed under *Limits*.
+  union cells, `"mg_cell"` integrates them on the group structure. They agree to the error of the integrals.
 - **Each block is conditioned on its own.** A block is the unit MF 34 states, and the
   result keeps the blocks separate; a positive semi-definite projection of the assembled
   matrix (`MultigroupLegendreCovariance.covariance_matrix`) is left to the caller (see {doc}`conditioning-and-psd` and
@@ -308,8 +298,8 @@ Refused by `MF34_to_MG`:
 - with `output_frame="lab"`, a reaction stated in CM that is neither elastic (MT 2) nor a
   discrete inelastic level (MT 51-90), and a level whose QI cannot be read because the tape
   has no MF 3 section for it (`ValueError`);
-- a `weighting_function` given as a callable (`NotImplementedError`): the collapse needs
-  its antiderivative and has no way to receive one;
+- a `weighting_function` given as a callable (`NotImplementedError`): the error of the averages is
+  known only for the four fluxes of step 4;
 - a `pendf` entry that exposes neither `energies`/`values` nor `energies`/`cross_sections`
   nor the ENDF MF 3 arrays (`TypeError`);
 - an MF 34 block whose frame (LCT=1 or 2) differs from the MF 4 frame (`ValueError`). LCT=0
@@ -334,11 +324,6 @@ Limits of the method and of the code:
 - **A group outside the MF 34 grid has zero covariance**, and a group that only partly
   overlaps it carries the covariance of the overlapping part only: its relative variance
   is that of the stated part diluted by the group's whole weight.
-- With $\sigma$ in the weight the integrals of step 3 are trapezoidal on a mesh that
-  includes every energy of the $\sigma(E)$ table, so their accuracy is that of the table.
-  Without $\sigma$, a Maxwellian or fission $\phi$ is integrated by the trapezoid on the
-  source energies alone, which on a coarse MF 4 mesh misses the group mean by more than
-  1 % (see *Validation*).
 - A relative element is undefined where a group mean $\bar a_{\ell,g}$ is near zero; it is
   set to zero (relative blocks) or NaN before conditioning (absolute input), and a small but non-zero group
   mean can give a large relative variance.
@@ -388,27 +373,19 @@ All tests below were run on 2026-10-11 and passed.
   frame (`::test_the_frame_survives_the_trip`), the repeated energy the ENDF path drops
   (`::test_the_model_keeps_the_repeated_energy_the_endf_mesh_drops`), and a tabulated
   child refused (`::test_a_tabulated_child_is_refused_rather_than_projected`).
-- **The CM-to-LAB transform.** {eq}`eq-multigroup-collapse-cm-lab` agrees with an
-  independent transfer matrix to $10^{-13}$ absolute for $A$ = 1.9, 11.9, 55.45 and 236
-  (`kika/sampling/tests/test_mf34_frame_conversion.py::test_the_transfer_matrix_agrees_with_the_collapse_transform`).
-  The test uses 256 quadrature points; the collapse uses 64. The collapse's conversion
-  agrees with the frame module's transfer matrix to $10^{-10}$ for $\gamma = 1/55.45$ and
-  0.3, one $\gamma$ per energy gives the conversion at each energy, and below threshold the
-  coefficients are unchanged
-  (`kika/cov/tests/test_collapse_edges_and_frames.py::test_the_lab_coefficients_match_the_frame_module`,
-  `::test_one_gamma_per_energy_is_one_conversion_per_energy`); elastic and a level get their
+- **The CM-to-LAB transform.** The LAB means agree to $10^{-9}$ absolute with adaptive quadrature
+  over the energy of the coefficients that the frame module's transfer matrix gives at each one, for
+  elastic scattering and a level of 846.8 keV on $A$ = 55.45
+  (`kika/cov/tests/test_cell_means_against_quadrature.py::test_the_change_of_frame_is_done_at_every_energy`,
+  run 2026-12-26); elastic and a level get their
   own kinematics, and a reaction that is not two-body is refused
-  (`::test_elastic_and_a_level_get_their_own_kinematics`,
+  (`kika/cov/tests/test_collapse_edges_and_frames.py::test_elastic_and_a_level_get_their_own_kinematics`,
   `::test_a_reaction_that_is_not_two_body_is_refused`).
-- **The weights against an independent integral.** The cell means of
-  {eq}`eq-multigroup-collapse-cell-mean` under the flux alone are compared with adaptive
-  quadrature of the same integrals, for a linear $a_1$ tabulated on seven energies
-  (`kika/cov/tests/test_cell_means_against_quadrature.py`, run 2026-10-20). Under $\phi = 1$ and
-  $\phi = 1/E$ they agree to $10^{-12}$ relative
-  (`::test_constant_and_lethargy_weights_are_exact_on_a_linear_coefficient`). Under the
-  Maxwellian and fission fluxes the trapezoid misses by more than 1 % on the seven
-  energies alone and agrees to $10^{-5}$ when the mesh holds 10 000 log-spaced energies,
-  as a $\sigma(E)$ table supplies (`::test_maxwellian_and_fission_weights_converge_with_the_mesh`).
+- **The means against an independent integral.** The means and the $w_i$ of
+  {eq}`eq-multigroup-collapse-cell-mean` agree to $10^{-9}$ relative with adaptive quadrature of the
+  same integrals, for a linear $a_1$ on seven energies, under the four fluxes, alone and with a
+  $\sigma(E)$ that has a peak
+  (`kika/cov/tests/test_cell_means_against_quadrature.py::test_the_means_are_the_integrals`, run 2026-12-26).
 
 - **Against NJOY ERRORR** (no test in this repository; measured 2026-10-20). NJOY 2016.78
   ERRORR (`mfcov=34`, `legord=1`, $\phi = 1/E$, 21 groups from $10^{-5}$ eV to 20 MeV)
@@ -449,12 +426,12 @@ covariance. `summary()` lists the blocks.
 - `kika.cov.multigroup.collapse`: `MF34_to_MG` (validation, weights, the loop over
   blocks); `LegendreSource`, `legendre_source_from_endf`, `legendre_source_from_model`
   and `resolve_legendre_source` (the coefficients, memoised per collapse);
-  `cm_to_lab_legendre`, with the two-body $\gamma$ of `kika._legendre_frames.twoBodyGamma`;
-  `compute_base_cell_means`; `build_union_grid`,
+  `reaction_rate` and `compute_base_cell_means`, which call `kika.processing.groups`; `build_union_grid`,
   `expand_matrix_to_union_grid` and `compute_mg_means`; `collapse_relative_covariance`
-  and `collapse_absolute_covariance`; `compute_overlap_weights`, which builds the
-  overlap integrals of $\phi$ for a base and a group grid; `enforce_matrix_quality`
+  and `collapse_absolute_covariance`; `enforce_matrix_quality`
   (symmetrisation and the projection of a self block).
+- `kika.processing.groups`: `ReactionRate`, `Weight` and `legendre_groups` (the integrals, their error
+  and the change of frame).
 - `kika.processing.multigroup`: `WeightingFunction` (the fluxes and their
   antiderivatives), `compute_rebin_operator`, `collapse_covariance`,
   `relative_to_absolute`, `absolute_to_relative`; format-free, also used by

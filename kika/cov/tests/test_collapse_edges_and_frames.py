@@ -8,10 +8,10 @@ with elastic kinematics for every reaction.
 import numpy as np
 import pytest
 
-from kika._legendre_frames import transferMatrix, twoBodyGamma
-from kika.cov.multigroup.collapse import (_build_overlap_from_flux, _two_body_kinematics,
-                                          build_union_grid, cm_to_lab_legendre,
-                                          expand_matrix_to_union_grid)
+from kika._legendre_frames import twoBodyGamma
+from kika.cov.multigroup.collapse import (_build_overlap_from_flux, _group_fractions, _two_body_kinematics,
+                                          build_union_grid, expand_matrix_to_union_grid)
+from kika.processing.multigroup import compute_rebin_operator
 
 
 def test_cells_outside_the_groups_carry_no_weight():
@@ -25,37 +25,18 @@ def test_cells_outside_the_groups_carry_no_weight():
     assert w[0].sum() == 0.0 and w[-1].sum() == 0.0
 
 
+def test_an_absolute_block_is_collapsed_by_the_share_of_each_bin():
+    bins, groups = np.array([5.0, 20.0, 60.0, 200.0]), np.array([1.0, 10.0, 50.0, 100.0, 300.0])
+    union = build_union_grid(bins, groups)
+    overlap = _build_overlap_from_flux(union, groups, np.diff(union))
+    assert np.allclose(_group_fractions(union, bins, overlap), compute_rebin_operator(bins, groups), atol=1e-15)
+
+
 def test_the_covariance_stops_where_mf34_does():
     mf34 = np.array([10.0, 100.0])
     union = build_union_grid(mf34, np.array([1.0, 10.0, 100.0, 1000.0]))
     expanded = expand_matrix_to_union_grid(np.array([[0.04]]), mf34, union)
     assert np.array_equal(expanded, np.diag([0.0, 0.04, 0.0]))
-
-
-def _cm_coefficients(n):
-    a = {l: np.array([0.5 ** l]) for l in range(n)}
-    a[0] = np.array([1.0])
-    return a
-
-
-@pytest.mark.parametrize("gamma", [1.0 / 55.45, 0.3])
-def test_the_lab_coefficients_match_the_frame_module(gamma):
-    a = _cm_coefficients(6)
-    lab = cm_to_lab_legendre(a, gamma)
-    vec = np.array([a[l][0] for l in range(6)])
-    expected = transferMatrix(gamma, 6, 6, "CM->LAB") @ vec
-    assert np.allclose([lab[l][0] for l in range(6)], expected, atol=1e-10)
-
-
-def test_one_gamma_per_energy_is_one_conversion_per_energy():
-    gammas = np.array([0.02, 0.3, np.inf])
-    a = {l: np.array([0.5 ** l] * 3) for l in range(4)}
-    lab = cm_to_lab_legendre(a, gammas)
-    for e, g in enumerate(gammas[:2]):
-        single = cm_to_lab_legendre({l: v[e:e + 1] for l, v in a.items()}, g)
-        assert np.allclose([lab[l][e] for l in a], [single[l][0] for l in a])
-    # At or below threshold (gamma infinite) the coefficients are left alone.
-    assert [lab[l][2] for l in a] == [a[l][2] for l in a]
 
 
 class _Sec:
