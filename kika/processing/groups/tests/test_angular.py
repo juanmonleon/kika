@@ -104,6 +104,19 @@ def test_a_series_that_gives_way_to_tables():
     assert parts[1].state.tolist() == [GroupState.NO_DATA, GroupState.PARTIAL_DATA, GroupState.OK]
 
 
+def test_a_weight_for_every_order():
+    x = np.array([1.0, 2.2, 5.0])
+    for order, phi in ((0, [1.0, 1.0, 1.0]), (1, [1.0, 0.2, 0.7]), (2, [1.0, 3.0, 0.1])):
+        rate = ReactionRate([1.0, 5.0], [2.0, 6.0], EDGES, Weight.table(x, phi))
+        got = legendre_groups(rate, Cosines([(2, ENERGIES, SERIES)], "lab"), [order])
+        a = [s[order] if order < s.size else 0.0 for s in SERIES]
+        flux = lambda e: (1 + e) * np.interp(e, x, phi)
+        for g, (lo, hi) in enumerate(zip(EDGES, EDGES[1:])):
+            both = [integrate.quad(f, lo, hi, points=[2.2, 2.5], epsabs=1e-13)[0]
+                    for f in (lambda e: flux(e) * np.interp(e, ENERGIES, a), flux)]
+            assert got.average[g, 0] == pytest.approx(both[0] / both[1], rel=1e-9, abs=1e-14)
+
+
 def test_the_laboratory_stays():
     got = legendre_groups(rate(), Cosines([(2, ENERGIES, SERIES)], "lab"), [1], to_lab=TwoBody(1, 6.0, 1))
     same = legendre_groups(rate(), Cosines([(2, ENERGIES, SERIES)], "lab"), [1])
