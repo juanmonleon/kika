@@ -118,20 +118,22 @@ def _probe(derivatives, energies, names, steps, sigma, workers):
     Every column belongs to one direction besides ``"all"``.
     """
     kinds = [k for k, n in enumerate(names) if n != "all"]
-    own = steps[kinds] != 0
-    owner, combined = own.argmax(axis=0), abs(steps[kinds]).sum(axis=0)
+    moved = np.flatnonzero(steps.any(axis=0))
+    every, some = len(moved) == steps.shape[1], steps[:, moved]
+    owner, combined = (some[kinds] != 0).argmax(axis=0), abs(some[kinds]).sum(axis=0)
     floor = 5 / PROBE_TOLERANCE * 40 * np.finfo(float).eps * sigma
     predicted = np.zeros((len(derivatives._order), len(energies), len(names)))
     moduli = np.zeros_like(predicted)
-    share, reach = np.zeros(len(combined)), np.zeros(len(combined))
+    share, reach = np.zeros(steps.shape[1]), np.zeros(steps.shape[1])
     for chosen, _, block in derivatives._blocks(energies, workers):
-        predicted[:, chosen] = block @ steps.T
+        block = block if every else block[..., moved]
+        predicted[:, chosen] = block @ some.T
         block = abs(block)
-        moduli[:, chosen] = block @ abs(steps.T)
-        reach = np.maximum(reach, (block / sigma[chosen][:, None]).max(axis=(0, 1)))
+        moduli[:, chosen] = block @ abs(some.T)
+        reach[moved] = np.maximum(reach[moved], (block / sigma[chosen][:, None]).max(axis=(0, 1)))
         sums = moduli[:, chosen][..., kinds]
         inverse = np.divide(1., sums, out=np.zeros_like(sums), where=sums > floor[chosen][:, None])
-        share = np.maximum(share, (block * inverse[..., owner]).max(axis=(0, 1)) * combined)
+        share[moved] = np.maximum(share[moved], (block * inverse[..., owner]).max(axis=(0, 1)) * combined)
     probes = {}
     for k, name in enumerate(names):
         change = _change(derivatives, steps[k], energies, _FORWARD if name == "zero" else _CENTRAL)
