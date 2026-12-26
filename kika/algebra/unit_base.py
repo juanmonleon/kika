@@ -43,7 +43,9 @@ class _Members:
         self.whole = np.r_[whole, 0.0]
         self.whole[self.start[1:] - 1] = 0.0
         size = np.add.reduceat(np.abs(self.whole), self.start[:-1])
-        self.noise = 8 * np.finfo(float).eps * size * np.maximum(np.maximum(abs(self.lo), abs(self.hi)) / self.width, 1.0)
+        # Rounding moves every abscissa, which counts most under a narrow peak.
+        top = np.maximum.reduceat(np.maximum(np.abs(self.y), np.abs(self.last)), self.start[:-1])
+        self.noise = 8 * np.finfo(float).eps * np.maximum(size, top * np.maximum(abs(self.lo), abs(self.hi)))
         self.curved = bool(np.any(self.laws > LINLIN))
 
     def nodes(self, k):

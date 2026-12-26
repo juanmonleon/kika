@@ -67,8 +67,9 @@ class Measure:
         Smooth functions of an array of abscissae.
     cuts : array_like
         Points where a function is not smooth, or that a later call needs as a
-        bound: every mesh given to :meth:`integrals` has to be among them. A
-        feature much narrower than a panel is seen only if a cut marks it.
+        bound: every mesh given to :meth:`integrals` has to be among them. They
+        are the caller's word: a step or a narrow feature that no cut marks may go
+        unnoticed, and the integral is then wrong.
     lo, hi : float
         The range, narrowed to the one the tables share. Needed when there is no table.
 
@@ -99,7 +100,8 @@ class Measure:
 
     def _build(self, a, b):
         order = self._rule[0].size
-        control = np.polynomial.legendre.leggauss(order - 2)
+        # Of the other parity: two even rules give a step near the middle the same value.
+        control = np.polynomial.legendre.leggauss(order - 3)
         rows = [np.searchsorted(x, a, side="right") - 1 for x, _, _ in self._tables]
         done, most = [], MAX_GROWTH[0] * a.size + MAX_GROWTH[1]
         for _ in range(MAX_HALVINGS + 1):

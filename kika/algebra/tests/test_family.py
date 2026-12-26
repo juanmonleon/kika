@@ -82,7 +82,7 @@ def test_bounded_functions_that_cancel_are_judged_by_the_measure(rough):
         assert abs(got[i, 0] - quadrature(lambda e: np.sin(9 * e), MESH[i], MESH[i + 1], [])) <= 1e-10 * sizes[i]
 
 
-def test_a_missing_cut_is_an_error(rough):
+def test_what_does_not_reach_the_tolerance_is_an_error(rough):
     with pytest.raises(RefinementError):
         smooth_integrals(rough[0], [1.0, 3.0], lambda k, a, q: 1.0 * (a[:, None] + q > 2.1234567)[:, :, None], 1, MESH,
                          tol=1e-18)

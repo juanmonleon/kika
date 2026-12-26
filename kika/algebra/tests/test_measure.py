@@ -73,7 +73,19 @@ def test_no_common_range():
     assert measure.integrals([0.0, 5.0])[0].tolist() == [0.0]
 
 
-def test_a_step_without_a_cut_is_an_error():
+def test_a_step_between_two_even_rules_is_seen():
+    def integral(at, cuts=()):
+        return Measure([([0.0, 1.0], [1.0, 1.0], 2)], [lambda e: 1.0 + (e > at)], cuts=cuts).integrals([0.0, 1.0])[0][0]
+
+    for at in (0.47, 0.5123, 0.53):
+        assert integral(at, [at]) == pytest.approx(2 - at, rel=1e-14)
+        try:
+            assert integral(at) == pytest.approx(2 - at, rel=1e-4)
+        except RefinementError:
+            pass
+
+
+def test_a_function_that_is_nowhere_near_smooth_is_an_error():
     with pytest.raises(RefinementError):
         Measure([([0.0, 1.0], [1.0, 1.0], 2)], [lambda e: np.sin(1 / (e - 0.3) ** 2) * 1e3])
 
@@ -179,6 +191,24 @@ def test_unit_base_on_a_cell_of_a_few_roundings():
     whole = np.array([1.5e6, 1.5 * 3.1e6])
     t = 1 - 0.75e-6 * 8
     assert got.sum() == pytest.approx(np.ptp(mesh) * ((1 - t) * whole[0] + t * whole[1]), rel=1e-12)
+
+
+def test_a_narrow_peak_that_leaves_a_band_just_after_a_cell_starts():
+    e, cell = [1.1e7, 1.2e7], [11052000.0, 11052100.0]
+    peaks = [(np.array([0.0, end - 1000.0, end]), np.array([0.0, 1e-3, 0.0]), 1) for end in (8556000.0, 9558000.0)]
+    measure = Measure([(np.array(e), np.ones(2), 2)], cuts=cell)
+    got, errors = unit_base_band_integrals(measure, e, peaks, [0], [8187300.0, 8607100.0], cell)
+
+    def below(x):
+        t = (x - 1.1e7) / 1e6
+        v = np.clip(8607100.0 / (8556000.0 + 1002000.0 * t), 0, 1)
+        return sum(w * np.maximum(v * end - (end - 1000.0), 0.0) * 1e-3 for w, end in ((1 - t, 8556000.0), (t, 9558000.0)))
+
+    x, w = np.polynomial.legendre.leggauss(2000)
+    expected = 50.0 * w @ below(11052050.0 + 50.0 * x)
+    assert expected > 0
+    np.testing.assert_allclose(got[0], [0.0, expected, 100.0 - expected], atol=2e-5)
+    assert np.all(errors[0] < 1e-9 * 100.0)
 
 
 def test_scaled_by_tables_as_if_they_were_part_of_it():
