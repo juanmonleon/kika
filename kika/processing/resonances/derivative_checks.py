@@ -20,6 +20,7 @@ PROBE_TOLERANCE = 5e-7
 IDENTITY_TOLERANCE = 1e-9
 CONDITION_LIMIT = 4.5e4
 _STEP = 3e-4
+_HIDDEN, _HIDDEN_ROUNDS, _LEVEL = .1, 3, 1e-5
 _BLOCK_BYTES = 32 * 1024**2
 _PROBE_WIDTHS = (-2., -.4, .5, 3.)
 _CENTRAL = ((1, 8 / 12), (-1, -8 / 12), (2, -1 / 12), (-2, 1 / 12))
@@ -41,19 +42,28 @@ class DerivativeCheck:
     probes : dict
         Difference between the derivatives and the change of the reconstruction, over the sum
         of the moduli of the terms: with every listed number moved at once (``"all"``), one kind
-        at a time (``"ER"``, ``"GN"``...) and the widths listed as zero (``"zero"``).
+        at a time (``"ER"``, ``"GN"``...), the widths listed as zero (``"zero"``), and the numbers
+        that weigh little in the probe of their kind, moved apart (``"hidden"``).
     identity : float or None
         R-matrix: the derivative of the total from its own formula against the sum over the reactions.
     condition : float or None
         R-matrix: largest condition number of the channel matrix without the nearest level.
     unprobed : tuple of str
         Kinds whose effect on every reaction is lost in the rounding of the reconstruction.
+    unseen : int
+        Parameters whose derivative could be off by 1 % without any probe showing it.
+    unseen_effect : float
+        Largest change of any reaction, over the total cross section, when one of those
+        parameters moves by its own value (a resonance energy, by the width of its level), to
+        first order. Widths listed as zero do not enter.
     """
     energies: int
     probes: dict = field(default_factory=dict)
     identity: float | None = None
     condition: float | None = None
     unprobed: tuple = ()
+    unseen: int = 0
+    unseen_effect: float = 0.
 
 
 def check_values(order, energies, values, region, context):
@@ -68,22 +78,26 @@ def check_values(order, energies, values, region, context):
 def check_region(derivatives, workers=1):
     """Run every check that needs the whole region, and raise if one fails."""
     energies = probe_energies(derivatives)
+    sigma = evaluate_region(energies, derivatives._region, derivatives._context, native=True)[1]
     names, steps = _directions(derivatives.parameters)
-    predicted = np.zeros((len(derivatives._order), len(energies), len(names)))
-    moduli = np.zeros_like(predicted)
-    for chosen, _, block in derivatives._blocks(energies, workers):
-        predicted[:, chosen] = block @ steps.T
-        moduli[:, chosen] = abs(block) @ abs(steps.T)
-    rounding = 40 * np.finfo(float).eps * evaluate_region(energies, derivatives._region, derivatives._context, native=True)[1]
-    probes, unprobed = {}, []
-    for k, name in enumerate(names):
-        change = _change(derivatives, steps[k], energies, _FORWARD if name == "zero" else _CENTRAL)
-        size = np.maximum(moduli[..., k], abs(change))
-        seen = size > 5 / PROBE_TOLERANCE * rounding
-        if not seen.any():
-            unprobed.append(name)
-            continue
-        probes[name] = float(np.max(abs(predicted[..., k] - change)[seen] / size[seen]))
+    probes, share, reach = _probe(derivatives, energies, names, steps, sigma, workers)
+    unprobed = tuple(n for n in names if n not in probes)
+    values, limit = np.array([p.value for p in derivatives.parameters]), _linear_steps(derivatives)
+    level = limit * np.minimum(1, _LEVEL / np.maximum(reach * limit, 1e-300))
+    kinds = [k for k, n in enumerate(names) if n != "all"]
+    for _ in range(_HIDDEN_ROUNDS):
+        hidden = share < _HIDDEN
+        turn = {names[k]: _representable(np.where(hidden, level, 0.) * np.sign(steps[k]), values) for k in kinds}
+        turn = {name: s for name, s in turn.items() if s.any()}
+        if not turn:
+            break
+        found, more, _ = _probe(derivatives, energies, list(turn), np.array(list(turn.values())), sigma, workers)
+        if found:
+            probes["hidden"] = max(probes.get("hidden", 0.), *found.values())
+        share = np.maximum(share, more)
+    unseen = np.any(steps[kinds] != 0, axis=0) & (share * .01 <= PROBE_TOLERANCE)
+    widths = _level_widths(derivatives.parameters)
+    whole = np.array([widths.get((p.group, p.resonance), 0.) if p.name == "ER" else abs(p.value) for p in derivatives.parameters])
     identity, condition = _flux_identity(derivatives, energies, workers) if derivatives._r_matrix else (None, None)
     problems = [f"the change of the reconstruction differs by {v:.1e} (moving {k})" for k, v in probes.items()
                 if not v <= PROBE_TOLERANCE]
@@ -94,7 +108,60 @@ def check_region(derivatives, workers=1):
     if problems:
         raise DerivativeCheckError(f"derivatives of the resonance range {derivatives.low:g} to {derivatives.high:g} eV: "
                                    + "; ".join(problems))
-    return DerivativeCheck(len(energies), probes, identity, condition, tuple(unprobed))
+    return DerivativeCheck(len(energies), probes, identity, condition, unprobed,
+                           int(unseen.sum()), float(np.max((reach * whole)[unseen], initial=0.)))
+
+
+def _probe(derivatives, energies, names, steps, sigma, workers):
+    """Largest difference of each direction, and for each column its largest share of its direction and its effect per unit step.
+
+    Every column belongs to one direction besides ``"all"``.
+    """
+    kinds = [k for k, n in enumerate(names) if n != "all"]
+    own = steps[kinds] != 0
+    owner, combined = own.argmax(axis=0), abs(steps[kinds]).sum(axis=0)
+    floor = 5 / PROBE_TOLERANCE * 40 * np.finfo(float).eps * sigma
+    predicted = np.zeros((len(derivatives._order), len(energies), len(names)))
+    moduli = np.zeros_like(predicted)
+    share, reach = np.zeros(len(combined)), np.zeros(len(combined))
+    for chosen, _, block in derivatives._blocks(energies, workers):
+        predicted[:, chosen] = block @ steps.T
+        block = abs(block)
+        moduli[:, chosen] = block @ abs(steps.T)
+        reach = np.maximum(reach, (block / sigma[chosen][:, None]).max(axis=(0, 1)))
+        sums = moduli[:, chosen][..., kinds]
+        inverse = np.divide(1., sums, out=np.zeros_like(sums), where=sums > floor[chosen][:, None])
+        share = np.maximum(share, (block * inverse[..., owner]).max(axis=(0, 1)) * combined)
+    probes = {}
+    for k, name in enumerate(names):
+        change = _change(derivatives, steps[k], energies, _FORWARD if name == "zero" else _CENTRAL)
+        size = np.maximum(moduli[..., k], abs(change))
+        seen = size > floor
+        if seen.any():
+            probes[name] = float(np.max(abs(predicted[..., k] - change)[seen] / size[seen]))
+    return probes, share, reach
+
+
+def _linear_steps(derivatives):
+    """The largest step of each listed number: a part of the width, or of the distance for a level far outside the region."""
+    widths = _level_widths(derivatives.parameters)
+    centres = {(p.group, p.resonance): p.value for p in derivatives.parameters if p.name == "ER"}
+    out = np.zeros(len(derivatives.parameters))
+    for i, p in enumerate(derivatives.parameters):
+        width, centre = widths.get((p.group, p.resonance), 0.), centres.get((p.group, p.resonance), derivatives.low)
+        distance = max(derivatives.low - centre, centre - derivatives.high, 0.)
+        far = distance > 30 * width
+        if p.name == "ER":
+            out[i] = 1e-3 * min(distance, abs(centre)) if far else _STEP * min(width, abs(centre))
+        else:
+            out[i] = (10 if far else 1) * _STEP * (abs(p.value) or width)
+    return out
+
+
+def _representable(steps, values):
+    """Steps rounded so that value +- step and value +- 2 step are floating-point numbers."""
+    unit = np.spacing(4 * np.maximum(abs(values), abs(steps)))
+    return np.sign(steps) * np.maximum(unit, np.round(abs(steps) / unit) * unit)
 
 
 def check_unresolved(derivatives):
@@ -180,9 +247,7 @@ def _directions(parameters):
 
     def draw(chosen):
         step = _STEP * scale * rng.choice((-1., 1.), len(value)) * rng.uniform(.5, 1., len(value))
-        # Rounded so that value +- step and value +- 2 step are floating-point numbers.
-        unit = np.spacing(4 * abs(value))
-        return np.where(chosen & (scale > 0), np.sign(step) * np.maximum(unit, np.round(abs(step) / unit) * unit), 0.)
+        return _representable(np.where(chosen & (scale > 0), step, 0.), value)
 
     out = {"all": draw(np.ones(len(value), bool)), **{str(k): draw(kinds == k) for k in np.unique(kinds)}}
     out["zero"] = np.where((value == 0) & (kinds != "ER"), _STEP * width * rng.uniform(.5, 1., len(value)), 0.)

@@ -199,6 +199,26 @@ def test_a_reaction_without_derivatives_stops_the_run(materials, monkeypatch):
         derivatives.check
 
 
+def test_an_error_in_a_column_that_weighs_little_stops_the_run(materials, monkeypatch):
+    derivatives = prepare_resolved_derivatives(*materials("micro_cl35_mf32"))
+    right, energies = derivatives._blocks, derivative_checks.probe_energies(derivatives)
+    sigma = derivative_checks.evaluate_region(energies, derivatives._region, derivatives._context, native=True)[1]
+    names, steps = derivative_checks._directions(derivatives.parameters)
+    share = derivative_checks._probe(derivatives, energies, names, steps, sigma, 1)[1]
+    column = next(i for i, p in enumerate(derivatives.parameters) if p.name == "ER" and share[i] < 5e-5)
+    assert derivatives.check.unseen == 12 and derivatives.check.unseen_effect < 1e-6
+    derivatives._check = None
+
+    def wrong(energies, workers):
+        for chosen, values, block in right(energies, workers):
+            block = block.copy()
+            block[..., column] *= 1.01
+            yield chosen, values, block
+    monkeypatch.setattr(derivatives, "_blocks", wrong)
+    with pytest.raises(DerivativeCheckError, match=r"moving hidden\)$"):
+        derivatives.check
+
+
 @pytest.mark.parametrize("name", RESOLVED)
 def test_the_energies_between_the_probes_pass_them_too(materials, name, monkeypatch):
     derivatives = prepare_resolved_derivatives(*materials(name))
