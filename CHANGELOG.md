@@ -250,9 +250,9 @@
 
 ### Added
 
-- `kika.endf.group_averages.GroupAverages` and `kika.processing.groups`: averages over any group structure of the cross
-  sections, neutrons per fission, spectra of every emitted particle and Legendre coefficients of an evaluation, with a flux
-  chosen from a catalogue or given as a table. Each integral has an error below 1e-9 and is checked as it is made.
+- `run.group_averages(structure, weight, temperature)` on a processed evaluation: averages over any group structure of its cross
+  sections, neutrons per fission, spectra of every emitted particle and Legendre coefficients, with a flux
+  chosen from a catalogue or given as a table (`kika.processing.groups.Weight`). Each integral has an error below 1e-9 and is checked as it is made.
 - `write_ace` and `write_hdf5` report what the tables approximate, move or leave out (`details["notes"]` of their stage and
   the processing report).
 - The angle and energy tables of the emitted particles are read again once finished and compared with

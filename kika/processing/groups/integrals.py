@@ -48,6 +48,13 @@ def checked_structure(edges) -> np.ndarray:
     return edges
 
 
+def checked_weight(weight) -> Weight:
+    """*weight*, or a ``TypeError`` if it is not a :class:`Weight`."""
+    if not isinstance(weight, Weight):
+        raise TypeError(f"the flux has to be a Weight, not a {type(weight).__name__}: Weight.table takes any other shape")
+    return weight
+
+
 @dataclass(frozen=True)
 class GroupIntegrals:
     """Integrals of one quantity over the groups of a structure.
@@ -228,9 +235,7 @@ class ReactionRate:
 
     def __init__(self, energies, values, edges, weight: Weight, laws=2):
         self.edges = checked_structure(edges)
-        if not isinstance(weight, Weight):
-            raise TypeError(f"the flux has to be a Weight, not a {type(weight).__name__}: Weight.table takes any other shape")
-        self._weight = weight
+        self._weight = checked_weight(weight)
         self._section = (np.asarray(energies, dtype=float), np.asarray(values, dtype=float), laws)
         self._kept = {}
         self._domain = lo, hi = _domain([self._section], self.edges)

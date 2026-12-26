@@ -148,6 +148,28 @@ stage starts and then a fraction in (0, 1].
 - `run.temperatures`, `run.thnmax`, `run.stages`, `run.to_dict()` (plain types and
   arrays; the result is also picklable).
 
+## Average over energy groups
+
+```python
+from kika.processing.groups import Weight
+
+groups = run.group_averages("VITAMINJ175", Weight.slowing_down(), 293.6)
+groups.cross_section(102).average          # b, one value per group
+groups.nu().average                        # neutrons per fission, weighted by the fission rate (a fissionable target)
+groups.spectrum(16, "n").average           # MT 16: one row per incident group, one column per outgoing band
+groups.legendre(2, 5, frame="lab").average # elastic scattering, orders 0 to 5
+```
+
+- The structure is a name of `kika.energy_grids.grids` or a list of bounds in **eV**, increasing.
+- The flux is a {py:class}`~kika.processing.groups.Weight`: `constant()`, `slowing_down()` ($1/E$), `maxwellian(T)`, `fission(theta)`,
+  `watt(a, b)`, `fusion_peak(energy, width)`, several of them joined at given energies, or `table(energies, values)`. The averages are at infinite dilution.
+- The temperature can be left out when the run has only one. 0 is the reconstruction.
+- `run.heating` averages too, as MT 301 and MT 444, when the heating stage ran.
+
+Another structure or flux costs its integrals only, since the run is not repeated. A group that the
+data do not cover, or where the reaction is closed, has `NaN` as its average, and `state` says why. The first and last columns of a
+spectrum are what falls below and above the bands. Every result is checked as it is made, and a failed check raises `ArithmeticError`.
+
 ## Write the files
 
 ```python

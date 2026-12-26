@@ -10,7 +10,7 @@ Legendre coefficients of its emission cosine), and the averages with which two p
 temperature: MF 1, 3, 4, 5, 6, 12, 13, 14 and 15, for incident neutrons, photons or charged particles; and any table with
 interpolation laws 1 to 5.
 
-**Entry points:** {py:class}`kika.endf.group_averages.GroupAverages`, {py:class}`kika.processing.groups.Weight`,
+**Entry points:** {py:meth}`kika.endf.EndfProcessing.group_averages`, {py:class}`kika.endf.group_averages.GroupAverages`, {py:class}`kika.processing.groups.Weight`,
 {py:func}`kika.processing.groups.cross_section_groups`;
 {py:func}`kika.processing.group_averaging.resonance_group_average` and
 {py:func}`kika.processing.group_averaging.resonance_window_average` for comparing curves.
@@ -297,7 +297,8 @@ above $c$ (closer to the threshold it is the closed form that loses digits).
 
 - `kika/processing/groups/`: `weights.py` (the flux), `integrals.py` (the reaction rate, cross-sections, factors, states and checks), `spectra.py` (steps 3 and 4), `angular.py` (steps 6 and 7).
 - `kika/endf/group_laws.py`: the distributions of the model as the tables, lines and formulas of those modules (step 5).
-- `kika/endf/group_averages.py`: `GroupAverages` (step 8).
+- `kika/endf/group_averages.py`: `GroupAverages` (step 8). `EndfProcessing.group_averages` (`kika/endf/process.py`) makes one from a processed evaluation:
+  the cross-sections of one of its temperatures, and the distributions as the evaluation states them.
 - `kika/algebra/`: every integral. `kika/energy_grids/`: standard structures.
 - `kika/processing/group_averaging.py`: the averages for comparing curves, with the closed-form integrals of {doc}`../algebra/tabulated-functions`.
 

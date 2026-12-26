@@ -9,6 +9,7 @@ application that walks a user through what NJOY does to a neutron tape:
     run.stages                                          # done / skipped / rejected, each
     run.cross_sections(600)                             # {MT: (E, sigma)} at 600 K
     run.probability_tables[600]["elastic"]              # URR bands
+    run.group_averages("VITAMINJ175", Weight.slowing_down(), 600).cross_section(102).average
     run.report_document().save("Au197.html")
 
 Stages, in order, with the names ``progress(stage, fraction)`` receives:
@@ -144,6 +145,7 @@ PROCESSING_REJECTION_CATEGORIES = {
     "pendf-temperature-not-processed":
         "A temperature asked for in the PENDF was not broadened in this run.",
     "pendf-failed": "The PENDF could not be written, or did not read back as it was written.",
+    "groups-failed": "The distributions of the evaluation could not be read, and the group averages need them.",
     "gnds-failed": "The GNDS file could not be written, or did not read back as it was written.",
 }
 
@@ -680,6 +682,59 @@ class EndfProcessing:
         if not self._displacements:
             return None
         return {T: dict(v) for T, v in self._displacements.items()}
+
+    def group_averages(self, structure, weight, temperature=None):
+        """The averages of the evaluation over a group structure, at one temperature.
+
+        Another structure or weight costs its integrals alone: the reconstruction and
+        the broadening of this run are used as they are.
+
+        Parameters
+        ----------
+        structure : str or array_like
+            A structure of :mod:`kika.energy_grids.grids` by its name
+            (``"VITAMINJ175"``), or its bounds in eV, increasing.
+        weight : ~kika.processing.groups.Weight
+            The flux.
+        temperature : float, optional
+            Temperature in K, as in :meth:`cross_sections`; 0 is the reconstruction.
+            It can be left out when the run has one broadened temperature, or none.
+
+        Returns
+        -------
+        ~kika.endf.group_averages.GroupAverages
+            Asked for a quantity, it integrates it: ``cross_section(mt)``, ``nu()``,
+            ``spectrum(mt, particle)``, ``legendre(mt, orders)``. MT301 and MT444 are among
+            the cross sections when the heating stage ran.
+
+        Raises
+        ------
+        KeyError
+            If *temperature* was not broadened in this run.
+        ValueError
+            If the structure is unknown or does not increase, or the run has several
+            temperatures and none is given.
+        TypeError
+            If *weight* is not a :class:`~kika.processing.groups.Weight`.
+        ProcessingOutputError
+            If the distributions of the evaluation cannot be read (``groups-failed``).
+        """
+        from kika.endf.group_averages import GroupAverages
+        from kika.energy_grids import grids
+        if isinstance(structure, str):
+            bounds = getattr(grids, structure, None)
+            if not isinstance(bounds, list):
+                raise ValueError(f"{structure!r} is not a group structure of kika.energy_grids.grids")
+            structure = np.array(bounds) * 1.0e6
+        if temperature is None:
+            if len(self.temperatures) > 1:
+                raise ValueError(f"the run has several temperatures, {list(self.temperatures)} K: say which one")
+            temperature = next(iter(self.temperatures), 0.0)
+        sections = dict(self.cross_sections(temperature))
+        for T, tables in self._heating.items():
+            if abs(T - float(temperature)) <= 1e-9 * T:
+                sections.update(tables)
+        return GroupAverages(self._shared_suite(category="groups-failed")[0], sections, structure, weight)
 
     def write_pendf(self, path, *, progress: Progress | None = None, temperatures=None,
                     mat=None, workers=None):

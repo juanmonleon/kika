@@ -14,6 +14,7 @@ from ..nuclear_data import model as m
 from ..nuclear_data.model.endf_conversion import reactionQI
 from ..nuclear_data.model.functions.integration import tabulateFunction1d
 from ..processing.groups import GroupIntegrals, ReactionRate, Weight, checked_structure, factor_groups
+from ..processing.groups.integrals import checked_weight
 from ..processing.groups.angular import LegendreIntegrals, TwoBody, legendre_groups
 from ..processing.groups.spectra import Emission, SpectrumIntegrals, spectrum_groups
 from ..processing.tabulation import TabulationOptions
@@ -53,7 +54,7 @@ class GroupAverages:
     def __init__(self, evaluation, cross_sections: Mapping[int, Tuple], edges, weight: Weight):
         self.evaluation = evaluation
         self.edges = checked_structure(edges)
-        self.weight = weight
+        self.weight = checked_weight(weight)
         self._sections = cross_sections
         self.checks: Dict[str, Tuple[float, str]] = {}
         self._rates: Dict[int, ReactionRate] = {}
