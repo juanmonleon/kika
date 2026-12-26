@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .channel_functions import neutral_channel_functions
+from .derivative_checks import check_averages, check_unresolved
 from .unresolved import prepare_unresolved, with_competition_opened
 
 __all__ = ["AverageParameter", "UnresolvedDerivatives", "prepare_unresolved_derivatives"]
@@ -86,19 +87,32 @@ class UnresolvedDerivatives:
     """Relative derivatives of the infinitely dilute cross sections of an unresolved region.
 
     Built by :func:`prepare_unresolved_derivatives`; ``parameters`` gives the order of the columns.
+    The derivatives are checked against the averages themselves (:attr:`check`) before the first
+    are given; a check that fails raises :class:`DerivativeCheckError`.
     """
     reactions = (1, 2, 18, 102)
 
     def __init__(self, region):
-        self._region = region
+        self._region, self._check = region, None
         self.low, self.high = region.low, region.high
         self.parameters = tuple(
             AverageParameter(int(g.l), float(g.spin), name) for g in region.groups for name, mean in
             zip(_NAMES, (g.spacing, *g.averages)) if mean.constant or mean.curves and any(any(y) for _, y, _ in mean.curves))
 
+    @property
+    def check(self):
+        """What the checks of the region found, a :class:`DerivativeCheck`."""
+        if self._check is None:
+            self._check = check_unresolved(self)
+        return self._check
+
     def evaluate(self, energies):
         """``{mt: array[energy, parameter]}``: barn per unit relative change of each parameter at that energy."""
-        return self._evaluate(energies)[1]
+        if self._check is None:
+            self._check = check_unresolved(self)
+        values, out = self._evaluate(energies)
+        check_averages(values, energies, self._region)
+        return out
 
     def _evaluate(self, energies):
         e = np.asarray(energies, dtype=float)

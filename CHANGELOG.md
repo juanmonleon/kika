@@ -266,7 +266,8 @@
   can be drawn in log space.
 - `prepare_resolved_derivatives` and `prepare_unresolved_derivatives` (`kika.processing.resonances`): the derivatives of the
   0 K cross sections with respect to every resonance parameter an evaluation lists, scattering radii included, and those
-  of the dilute averages of the unresolved range with respect to its average parameters.
+  of the dilute averages of the unresolved range with respect to its average parameters. Each run checks them against the
+  reconstruction itself and stops if they disagree; `check` says what it found.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 - `kika.algebra.legendre_values`, `legendre_rows`, `legendre_cumulative`, `legendre_zeros` and `legendre_lobes`,
   for Legendre series.

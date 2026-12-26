@@ -11,6 +11,7 @@ import numpy as np
 
 from ._rm_acceleration import MAX_CHANNELS, _native
 from .channel_functions import neutral_channel_functions, neutral_shift_difference
+from .derivative_checks import check_region, check_values
 from .prepare import UnsupportedResonanceError, prepare_resonances
 from .r_matrix import RMLChannel, _ChannelFunctions
 from .radii import RadiusFunction
@@ -408,9 +409,14 @@ class ResolvedDerivatives:
     columns and ``reactions`` the MT numbers. The table of a heavy nuclide does not fit in
     memory, so besides :meth:`evaluate` it can be reduced as it is computed, over the
     energies (:meth:`weighted`) or over the parameters (:meth:`projected`).
+
+    The first of these calls checks the derivatives of the whole region against the
+    reconstruction (:attr:`check`), and every call its cross sections. A check that fails
+    raises :class:`DerivativeCheckError`.
     """
 
-    def __init__(self, region, context, sectors, parameters):
+    def __init__(self, region, context, sectors, parameters, source, whole=None):
+        self._source, self._whole, self._check = source, whole or self, None
         self._region, self._context, self._sectors = region, context, sectors
         self.low, self.high = region.low, region.high
         self.parameters = tuple(parameters)
@@ -432,7 +438,21 @@ class ResolvedDerivatives:
         parameters = tuple(parameters)
         if len(set(parameters)) != len(parameters) or not set(parameters) <= set(self.parameters):
             raise ValueError("the parameters must be distinct members of this object's parameters")
-        return ResolvedDerivatives(self._region, self._context, self._sectors, parameters)
+        return ResolvedDerivatives(self._region, self._context, self._sectors, parameters, self._source, self._whole)
+
+    @property
+    def check(self):
+        """What the checks of the whole region found, a :class:`DerivativeCheck`."""
+        if self._whole._check is None:
+            self._whole._check = check_region(self._whole)
+        return self._whole._check
+
+    def _checked_blocks(self, energies, workers):
+        for chosen, values, block in self._blocks(energies, workers):
+            if self._whole._check is None:
+                self._whole._check = check_region(self._whole, workers)
+            check_values(self._order, np.asarray(energies, dtype=float)[chosen], values, self._region, self._context)
+            yield chosen, values, block
 
     def _blocks(self, energies, workers):
         """Yield ``(slice, values[r, i], derivatives[r, i, parameter])`` in the internal order of the reactions."""
@@ -464,13 +484,17 @@ class ResolvedDerivatives:
             functions.plan([c for sector in self._sectors for c in sector.channels])
         for sector, columns, radius in zip(self._sectors, self._columns, self._radii):
             args = (functions, columns, radius, out, values, *([total] if self._r_matrix else []))
-            if native and _native is not None and sector.native:
-                if sector.accumulate_native(*args, workers):
-                    raise FloatingPointError("the channel matrix of a sector is singular")
-            else:
-                sector.accumulate(*args)
+            self._accumulate(sector, *args, workers, native=native)
         if not np.isfinite(out.sum()):
             raise FloatingPointError("a derivative is outside the floating-point range")
+
+    @staticmethod
+    def _accumulate(sector, *args, native=True):
+        if native and _native is not None and sector.native:
+            if sector.accumulate_native(*args):
+                raise FloatingPointError("the channel matrix of a sector is singular")
+        else:
+            sector.accumulate(*args[:-1])
 
     def _by_reaction(self, arrays):
         by_order = dict(zip(self._order, arrays))
@@ -479,14 +503,14 @@ class ResolvedDerivatives:
     def evaluate(self, energies, *, workers=1):
         """``{mt: array[energy, parameter]}``, in barn per eV (per fm for a radius)."""
         out = np.zeros((len(self._order), len(energies), len(self.parameters)))
-        for chosen, _, block in self._blocks(energies, workers):
+        for chosen, _, block in self._checked_blocks(energies, workers):
             out[:, chosen] = block
         return self._by_reaction(out)
 
     def weighted(self, energies, weights, *, workers=1):
         """``{mt: array[functional, parameter]}``: ``weights[functional, energy]``, dense or sparse, times the derivatives."""
         out = np.zeros((len(self._order), weights.shape[0], len(self.parameters)))
-        for chosen, _, block in self._blocks(energies, workers):
+        for chosen, _, block in self._checked_blocks(energies, workers):
             part = weights[:, chosen]
             for r in range(len(out)):
                 out[r] += part @ block[r]
@@ -495,7 +519,7 @@ class ResolvedDerivatives:
     def projected(self, energies, matrix, *, workers=1):
         """``{mt: array[energy, k]}``: the derivatives times ``matrix[parameter, k]``."""
         out = np.zeros((len(self._order), len(energies), matrix.shape[1]))
-        for chosen, _, block in self._blocks(energies, workers):
+        for chosen, _, block in self._checked_blocks(energies, workers):
             out[:, chosen] = block @ matrix
         return self._by_reaction(out)
 
@@ -541,7 +565,7 @@ def prepare_resolved_derivatives(resonances, context, *, region=0):
     parameters = [p for sector in sectors for row in sector.parameters for p in row if p is not None]
     radii = {} if prepared.approximation == "RMatrixNeutral" else {g.l: g.phase_radius.constant for g in prepared.groups}
     parameters += [ResonanceParameter(None, None, f"AP{l}", radius) for l, radius in sorted(radii.items()) if radius]
-    return ResolvedDerivatives(prepared, context, sectors, parameters)
+    return ResolvedDerivatives(prepared, context, sectors, parameters, (resonances, context, region))
 
 
 def _reject(model, prepared):

@@ -12,9 +12,9 @@ import pytest
 from kika.endf import read_endf
 from kika.endf.model_adapter import decodeReactionSuite
 from kika.endf.reconstruction import context_from_endf
-from kika.processing.resonances import (UnsupportedResonanceError, prepare_resolved_derivatives, prepare_resonances,
+from kika.processing.resonances import (DerivativeCheckError, UnsupportedResonanceError, prepare_resolved_derivatives, prepare_resonances,
                                         prepare_unresolved_derivatives)
-from kika.processing.resonances import _rm_acceleration, parameter_derivatives
+from kika.processing.resonances import _rm_acceleration, derivative_checks, parameter_derivatives, unresolved_derivatives
 from kika.processing.resonances.fluctuations import width_products
 from kika.processing.resonances.unresolved_derivatives import width_product_derivatives
 
@@ -128,6 +128,87 @@ def test_the_reduced_forms_are_the_products_with_the_whole_table(materials, monk
     np.testing.assert_allclose(every_other[2], table[2][::2], rtol=1e-12, atol=1e-12 * abs(table[2]).max())
 
 
+@pytest.mark.parametrize("name", RESOLVED)
+def test_each_run_reports_the_checks_of_its_region(materials, name):
+    derivatives = prepare_resolved_derivatives(*materials(name))
+    check = derivatives.check
+    assert {"all", "ER"} <= set(check.probes)
+    assert max(check.probes.values()) < 1e-7
+    assert (check.identity is not None) == (name in ("micro_th232_mf32", "micro_mn55_mf2", "micro_cl35_mf32"))
+    assert derivatives.select(derivatives.parameters[:1]).check is check
+
+
+def broken(derivatives, attribute, change):
+    for sector in derivatives._sectors:
+        setattr(sector, attribute, change(getattr(sector, attribute)))
+    return derivatives
+
+
+@pytest.mark.parametrize("attribute, change, message", [
+    ("width_slope", lambda v: 1.001 * v, "moving GN"),
+    ("energy_slope", lambda v: 0 * v, "moving ER"),
+    ("capture_sign", lambda v: -v, "moving GG"),
+    ("radius_moves_widths", lambda v: False, "moving AP"),
+    ("a", lambda v: 1.0001 * v, "differ from the reconstruction"),
+])
+def test_an_error_in_the_derivatives_stops_the_run(materials, attribute, change, message):
+    derivatives = broken(prepare_resolved_derivatives(*materials("micro_th232_mf32")), attribute, change)
+    derivatives._check = None if message.startswith("moving") else "passed"
+    with pytest.raises(DerivativeCheckError, match=message):
+        derivatives.evaluate([0.5 * derivatives.high])
+
+
+def test_an_error_in_the_sums_stops_the_run(materials, monkeypatch):
+    derivatives = prepare_resolved_derivatives(*materials("micro_th232_mf32"))
+    kind = type(derivatives._sectors[0])
+    monkeypatch.setattr(kind, "native", False)
+    right = kind.accumulate
+
+    def wrong(self, functions, columns, radius_column, out, values, total):
+        right(self, functions, columns, radius_column, out, values, total)
+        out[0][:, columns[:, 1]] *= 1.0001
+    monkeypatch.setattr(kind, "accumulate", wrong)
+    with pytest.raises(DerivativeCheckError, match="sum over the reactions"):
+        derivatives.check
+
+
+def test_two_exchanged_columns_and_a_wrong_zero_width_stop_the_run(materials):
+    derivatives = prepare_resolved_derivatives(*materials("micro_na23_mf32"))
+    columns = max(derivatives._columns, key=len)
+    columns[[0, 1], 1] = columns[[1, 0], 1]
+    with pytest.raises(DerivativeCheckError, match="moving GN"):
+        derivatives.check
+    derivatives = prepare_resolved_derivatives(*materials("micro_na23_mf32"))
+    for columns in derivatives._columns:
+        columns[:, 3] = columns[:, 3][::-1]
+    with pytest.raises(DerivativeCheckError, match="moving zero"):
+        derivatives.check
+
+
+def test_a_reaction_without_derivatives_stops_the_run(materials, monkeypatch):
+    derivatives = prepare_resolved_derivatives(*materials("micro_na23_mf32"))
+    kind = type(derivatives._sectors[0])
+    monkeypatch.setattr(kind, "native", False)
+    right = kind.accumulate
+
+    def wrong(self, energies, columns, radius_column, out, values):
+        right(self, energies, columns, radius_column, out, values)
+        out[1] = 0.
+    monkeypatch.setattr(kind, "accumulate", wrong)
+    with pytest.raises(DerivativeCheckError, match=r"1\.0e\+00 \(moving"):
+        derivatives.check
+
+
+@pytest.mark.parametrize("name", RESOLVED)
+def test_the_energies_between_the_probes_pass_them_too(materials, name, monkeypatch):
+    derivatives = prepare_resolved_derivatives(*materials(name))
+    low = max(derivatives.low, 1e-3)
+    levels = np.array([p.value for p in derivatives.parameters if p.name == "ER" and low < p.value < derivatives.high])
+    dense = np.geomspace(low, 0.9999 * derivatives.high, 1500)
+    monkeypatch.setattr(derivative_checks, "probe_energies", lambda _: np.unique(np.r_[dense, levels[:300]]))
+    assert max(derivatives.check.probes.values()) < 5e-7
+
+
 def test_the_scattering_radius_moves_the_hard_sphere_and_the_widths_of_l_above_zero(materials):
     resonances, context = materials("micro_th232_mf32")
     derivatives = prepare_resolved_derivatives(resonances, context)
@@ -209,6 +290,7 @@ def test_an_unresolved_derivative_is_the_change_of_the_dilute_averages(materials
     region = derivatives._region
     energies = np.geomspace(derivatives.low, derivatives.high, 5)
     got = derivatives.evaluate(energies)
+    assert max(derivatives.check.probes.values()) < 1e-7
 
     def scaled(average, factor):
         return replace(average, constant=None if average.constant is None else average.constant * factor,
@@ -231,3 +313,15 @@ def test_an_unresolved_derivative_is_the_change_of_the_dilute_averages(materials
         size = max(np.max(abs(v)) for v in expected.values())
         for mt in got:
             np.testing.assert_allclose(got[mt][:, column], expected[mt], rtol=0, atol=1e-7 * size, err_msg=f"{p} MT{mt}")
+
+
+def test_an_error_in_the_unresolved_derivatives_stops_the_run(materials, monkeypatch):
+    derivatives = prepare_unresolved_derivatives(*materials("data_checks/micro_u241_b81_mf2"))
+    right = unresolved_derivatives.width_product_derivatives
+
+    def wrong(means, degrees):
+        products, moved = right(means, degrees)
+        return products, moved * 1.00001
+    monkeypatch.setattr(unresolved_derivatives, "width_product_derivatives", wrong)
+    with pytest.raises(DerivativeCheckError, match="unresolved range"):
+        derivatives.evaluate([derivatives.low])
