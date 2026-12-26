@@ -67,19 +67,43 @@ class TwoBody:
     Parameters
     ----------
     projectile, target, product : float
-        Their masses; the residual has what is left.
+        Their masses; the residual has what is left. A photon as projectile has mass 0.
     q : float
         The energy released, minus that of the level.
+    unit : float
+        The rest energy of the unit of mass, in eV. Only a photon as projectile needs it.
+
+    Raises
+    ------
+    ValueError
+        If the projectile has neither mass nor *unit*.
     """
 
     projectile: float
     target: float
     product: float
     q: float = 0.0
+    unit: float = np.nan
+
+    def __post_init__(self):
+        if self.projectile == 0 and not self.unit > 0:
+            raise ValueError("a projectile without mass needs the rest energy of the unit of mass")
+
+    def _at_rest(self, factor):
+        """The photon energy at which *factor* times the square of the speed of the centre of mass is that of the product."""
+        rest = self.target * self.unit
+        return -2.0 * rest * self.q / (rest + np.sqrt(rest * rest + 2.0 * rest * self.q * (1.0 + factor)))
+
+    @property
+    def constant(self) -> bool:
+        """Whether the ratio of the speeds is the same at every energy."""
+        return self.projectile > 0 and self.threshold == 0
 
     @property
     def threshold(self) -> float:
         """The incident energy, in eV, at which the products are left at rest in the centre of mass."""
+        if self.projectile == 0:
+            return self._at_rest(0.0)
         return -self.q * (self.projectile + self.target) / self.target
 
     @property
@@ -89,14 +113,21 @@ class TwoBody:
 
     def slowness(self, energies) -> np.ndarray:
         """The speed of the product in the centre of mass over that of the centre of mass."""
+        e, start = np.asarray(energies, dtype=float), self.threshold
         with np.errstate(divide="ignore", invalid="ignore"):
-            rest = np.maximum(1.0 - self.threshold / np.asarray(energies, dtype=float), 0.0)
-        return np.sqrt(rest / self._ratio)
+            if self.projectile == 0:
+                # The momentum of the photon moves the centre of mass: v = E / (M c).
+                left = (e - start) * (2.0 * self.target * self.unit - start - e)
+                return np.sqrt(np.maximum(left, 0.0) * (self.target - self.product) / self.product) / e
+            return np.sqrt(np.maximum(1.0 - start / e, 0.0) / self._ratio)
 
     @property
     def equal(self) -> float:
         """The incident energy, in eV, at which both speeds are the same (``nan`` if there is none)."""
-        at = self.threshold / (1.0 - self._ratio) if self._ratio != 1 else 0.0
+        if self.projectile == 0:
+            at = self._at_rest(self.product / (self.target - self.product))
+        else:
+            at = self.threshold / (1.0 - self._ratio) if self._ratio != 1 else 0.0
         return at if at > 0 else np.nan
 
 
@@ -124,16 +155,20 @@ def legendre_groups(rate: ReactionRate, cosines: Cosines, orders: Sequence[int],
     ------
     ArithmeticError
         If order zero does not add up to the reaction rate.
+    ValueError
+        If a product without mass is to be taken to the laboratory.
     """
     orders = np.asarray(orders, dtype=int)
     every = np.unique(np.r_[0, orders])
     convert = to_lab is not None and cosines.frame != "lab"
+    if convert and not to_lab.product > 0:
+        raise ValueError("the change of frame of a product without mass is not supported")
     integral, error = np.zeros((2, rate.edges.size - 1, every.size))
     covered = np.zeros(rate.edges.size - 1)
     for law, e, nodes in cosines.regions:
         e = np.asarray(e, dtype=float)
         covered += rate.between((), e[0], e[-1])
-        if convert and to_lab.threshold:
+        if convert and not to_lab.constant:
             values, errors = _converted(rate, law, e, nodes, every, to_lab)
         else:
             constant = float(to_lab.slowness(1.0)) if convert else None
@@ -222,4 +257,4 @@ def _lab_cosine(mu, slowness):
     s = np.asarray(slowness, dtype=float)
     with np.errstate(divide="ignore", invalid="ignore"):
         out = (1.0 + s * mu) / np.sqrt((1.0 - s) ** 2 + 2.0 * s * (1.0 + mu))
-    return np.clip(np.where(np.isfinite(out), out, 0.0), -1.0, 1.0)
+    return np.clip(np.where(np.isfinite(out), out, np.where(np.isinf(s), mu, 0.0)), -1.0, 1.0)

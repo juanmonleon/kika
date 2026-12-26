@@ -6,6 +6,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
+from .._constants import NEUTRON_MASS_MEV
 from ..algebra import LINLIN, sample_on_union, to_linlin
 from ..hdf5 import processing as _stated
 from ..hdf5.restated import listByEnergy
@@ -274,7 +275,7 @@ class GroupAverages:
         mass = 0.0 if pid == "photon" else 1.0 if pid == "n" else _stated._statedMassRatio(
             product, _stated._mf6Record(reaction, product), self.evaluation.PoPs) or LIGHT_PARTICLE_AWP[pid]
         q = 0.0 if mt == 2 else reactionQI(reaction, self.evaluation) or 0.0
-        return TwoBody(self._projectile, self._awr, mass, q)
+        return TwoBody(self._projectile, self._awr, mass, q, NEUTRON_MASS_MEV * 1.0e6)
 
     def _spectrum(self, reaction, found, bounds):
         mt = reaction.ENDF_MT

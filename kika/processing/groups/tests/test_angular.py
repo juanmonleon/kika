@@ -80,6 +80,46 @@ def test_in_the_laboratory(reaction):
     assert got.frame == "lab"
 
 
+def test_a_photon_as_projectile():
+    q, unit, target = -1.6654e6, 939.56542052e6, 8.93478
+    reaction = TwoBody(0.0, target, 1.0, q, unit)
+    mu = np.linspace(-1, 1, 9)
+    whole, light = target * unit, unit
+    heavy = whole - q - light
+
+    def lab_cosine(e):
+        """From the momenta, with relativistic kinematics."""
+        s = whole ** 2 + 2 * e * whole
+        inside = s - (heavy + light) ** 2
+        p = np.sqrt(inside * (s - (heavy - light) ** 2) / (4 * s))
+        gamma, beta = (e + whole) / np.sqrt(s), e / (e + whole)
+        along = gamma * (p * mu + beta * np.sqrt(p * p + light ** 2))
+        return along / np.sqrt(along ** 2 + p * p * (1 - mu ** 2))
+
+    for e in (1.7e6, 2.5e6, 1e7, 2e7):
+        s = reaction.slowness(e)
+        np.testing.assert_allclose((1 + s * mu) / np.sqrt(1 + 2 * s * mu + s * s), lab_cosine(e), atol=2e-3)
+    assert reaction.slowness(reaction.threshold) == 0 and reaction.slowness(reaction.equal) == pytest.approx(1.0, rel=1e-9)
+    assert reaction.threshold == pytest.approx(-q * (1 - q / (2 * target * unit)), rel=1e-6)
+
+    edges = [1.0e6, 2.0e6, 2.0e7]
+    flat = Cosines([(2, [1.0e6, 2.0e7], [np.array([1.0])] * 2)], "centerOfMass")
+    got = legendre_groups(ReactionRate([reaction.threshold, 2e7], [0.0, 1.0], edges, Weight.constant()), flat, [1], to_lab=reaction)
+    x, w = np.polynomial.legendre.leggauss(400)
+    for g, (lo, hi) in enumerate(((reaction.threshold, 2e6), (2e6, 2e7))):
+        e = lo + (hi - lo) * (0.5 * (x + 1)) ** 2
+        s, sigma = reaction.slowness(e), e - reaction.threshold
+        with np.errstate(divide="ignore"):
+            mean = np.where(s > 1, 2 / (3 * s), 1 - s * s / 3)
+        over = w * 0.5 * (x + 1) * sigma
+        assert got.average[g, 0] == pytest.approx(over @ mean / over.sum(), rel=1e-6)
+
+
+def test_a_photon_as_product_stays_in_its_frame():
+    with pytest.raises(ValueError, match="without mass"):
+        legendre_groups(rate(), Cosines([(2, ENERGIES, SERIES)], "centerOfMass"), [1], to_lab=TwoBody(1, 6.0, 0.0, 2.0))
+
+
 def test_where_both_speeds_are_equal():
     reaction = TwoBody(1, 2.0, 1, -1.0)
     assert reaction.threshold == 1.5 and reaction.equal == pytest.approx(2.0)
