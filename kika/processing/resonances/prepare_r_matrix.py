@@ -1,8 +1,8 @@
 """Immutable normalization of neutron-incidence KRM3/KRM4 channels."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 import numpy as np
-from .breit_wigner import Level
+from .breit_wigner import Level, LevelSource
 from .r_matrix import RMLChannel, RMLGroup
 from .radii import prepare_radius, RadiusFunction
 
@@ -104,7 +104,7 @@ def prepare_rml(region, resonances, context, notes):
     prepared = []; coverage = {}
     def allowed(l, s, j):
         return abs(l-s) <= j <= l+s and float(j-abs(l-s)).is_integer()
-    for sg in f.spinGroups:
+    for group_index, sg in enumerate(f.spinGroups):
         if sg.spins:
             raise UnsupportedResonanceError('RML requires one J per spin group, not a legacy per-row AJ table')
         if sg.spin is None or not math.isfinite(sg.spin) or sg.spin < 0 or not float(2*sg.spin).is_integer():
@@ -269,7 +269,8 @@ def prepare_rml(region, resonances, context, notes):
             raise UnsupportedResonanceError('RML requires elastic entrance and the capture channels of its formalism')
         if len(sg.energies) != len(sg.widths):raise ValueError('RML table lengths disagree')
         reduced = []; radiation = []; levels = []
-        for er, row in zip(sg.energies, sg.widths):
+        columns = tuple(indexes.index(k) if k in indexes else -1 for k in range(len(sg.channels)))
+        for row_index, (er, row) in enumerate(zip(sg.energies, sg.widths)):
             if len(row) != len(sg.channels) or not all(math.isfinite(v) for v in [er,*row]):
                 raise ValueError('nonfinite/malformed RML row')
             # A table may hold integers (Sr-88 of ENDF/B-VIII.1: E_lambda =
@@ -320,7 +321,8 @@ def prepare_rml(region, resonances, context, notes):
             reduced.append(tuple(amplitudes)); radiation.append(gg)
             levels.append(Level(er,sg.spin,sum(v for v,c in zip(physical,channels) if c.mt==2),gg,
                                 sum(v for v,c in zip(physical,channels) if c.mt==18),
-                                sum(v for v,c in zip(physical,channels) if c.mt not in (2,18))))
+                                sum(v for v,c in zip(physical,channels) if c.mt not in (2,18)),
+                                source=LevelSource(group_index, row_index, columns)))
         first = channels[entrances[0]]
         prepared.append(RMLGroup(first.l, first.radius, first.phase_radius, tuple(levels), context=context,
             spin=sg.spin, channels=tuple(channels), reduced=tuple(reduced), radiation=tuple(radiation), entrances=tuple(entrances),parity=parity))
@@ -351,7 +353,9 @@ def prepare_rml(region, resonances, context, notes):
         for group,mapping in zip(groups,maps):
             for row in group.reduced:
                 extended=np.zeros(len(columns));extended[mapping]=row;rows.append(tuple(extended))
-            levels.extend(group.levels);radiation.extend(group.radiation)
+            levels.extend(replace(lv,source=replace(lv.source,columns=tuple(
+                mapping[k] if k>=0 else -1 for k in lv.source.columns))) for lv in group.levels)
+            radiation.extend(group.radiation)
         first=groups[0]
         merged.append(RMLGroup(first.l,first.channel_radius,first.phase_radius,tuple(levels),context=context,
             spin=sector[0],parity=sector[1],channels=tuple(columns),reduced=tuple(rows),radiation=tuple(radiation),

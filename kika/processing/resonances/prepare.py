@@ -3,7 +3,7 @@ from dataclasses import dataclass, replace
 import math
 import numpy as np
 
-from .breit_wigner import Group, Level, evaluate_bw
+from .breit_wigner import Group, Level, LevelSource, evaluate_bw
 from .context import NeutronContext
 from .reich_moore import evaluate_rm
 from .radii import prepare_radius
@@ -246,7 +246,7 @@ def prepare_resonances(resonances, context, *, conversion_report=None, allow_emp
             raise UnsupportedResonanceError("formalism radii must be normalized to fm")
         groups = []
         seen = set()
-        for group in bw.resonanceParameters.spinGroups:
+        for group_index, group in enumerate(bw.resonanceParameters.spinGroups):
             if not isinstance(group.L, (int, np.integer)) or not 0 <= group.L <= 64:
                 raise UnsupportedResonanceError("BW supports integer L=0..64")
             if group.L in seen:
@@ -320,7 +320,7 @@ def prepare_resonances(resonances, context, *, conversion_report=None, allow_emp
             # LRX=0 with GT != GN+GG+GF: (count, largest relative difference).
             inconsistent = [0, 0.0]
             negative_gn = negative_gx = uncoupled_j = 0
-            for res in group.resonances:
+            for row, res in enumerate(group.resonances):
                 data = (res.energy, res.spin, res.totalWidth, res.neutronWidth,
                         res.captureWidth, res.fissionWidth)
                 if not all(math.isfinite(v) for v in data):
@@ -384,7 +384,8 @@ def prepare_resonances(resonances, context, *, conversion_report=None, allow_emp
                     if pxr <= 0:
                         raise UnsupportedResonanceError("competitive reference penetrability underflows")
                 levels.append(Level(res.energy, spin, res.neutronWidth,
-                                    res.captureWidth, res.fissionWidth, gx))
+                                    res.captureWidth, res.fissionWidth, gx,
+                                    source=LevelSource(group_index, row)))
             if inconsistent[0]:
                 notes.append(f"L={group.L}: {inconsistent[0]} resonance(s) state GT != GN+GG+GF with no "
                              f"competitive reaction (LRX=0), largest relative difference "

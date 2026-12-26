@@ -6,6 +6,7 @@ from .context import NeutronContext
 from .radii import prepare_radius, RadiusFunction
 from .channel_functions import neutral_channel_functions
 from .reich_moore import RMLevel,RMGroup
+from .breit_wigner import LevelSource
 
 
 def prepare_rm(region,resonances,context,notes):
@@ -43,7 +44,7 @@ def prepare_rm(region,resonances,context,notes):
                 if target.spin!=context.target_spin:raise ValueError('declared RM pair target spin disagrees with context')
     prepared=[];covered={};radii_by_l={}
     def allowed(l,s,j):return abs(l-s)<=j<=l+s and float(j-abs(l-s)).is_integer()
-    for sg in f.spinGroups:
+    for group_index,sg in enumerate(f.spinGroups):
         if sg.additionalPhaseShift is not None or sg.phaseShiftMode:raise UnsupportedResonanceError('RM additional phase is not implemented')
         if len(sg.widths)!=len(sg.energies) or (sg.spins and len(sg.spins)!=len(sg.energies)):raise ValueError('RM table lengths disagree')
         kinds=[]
@@ -96,6 +97,7 @@ def prepare_rm(region,resonances,context,notes):
         if old is not None and old!=(phase,radius,ctx):raise UnsupportedResonanceError('inconsistent neutron radii/AWRI within one L')
         radii_by_l[l]=(phase,radius,ctx)
         buckets={};negative_gn=0
+        columns=tuple(0 if k==ni else fi.index(k)+1 if k in fi else -1 for k in range(len(kinds)))
         for i,(energy,widths) in enumerate(zip(sg.energies,sg.widths)):
             if len(widths)!=len(kinds) or not all(math.isfinite(v) for v in [energy,*widths]):raise ValueError('nonfinite or malformed RM row')
             signed=sg.spins[i] if sg.spins else sg.spin
@@ -129,7 +131,8 @@ def prepare_rm(region,resonances,context,notes):
             af=tuple(widths[k] if f.reducedWidthAmplitudes else math.copysign(math.sqrt(abs(widths[k])/2),widths[k]) for k in fi)
             capture=2*widths[gi]**2 if f.reducedWidthAmplitudes else widths[gi]
             gn=2*pr*an**2 if not f.reducedWidthAmplitudes else (2*float(neutral_channel_functions(l,np.sqrt(ctx.k_squared_per_ev*abs(energy))*radius.evaluate(abs(energy)))[0])*an**2 if energy else 0.)
-            level=RMLevel(energy,j,gn,capture,2*sum(a*a for a in af),fission_amplitudes=af,neutron_amplitude=an)
+            level=RMLevel(energy,j,gn,capture,2*sum(a*a for a in af),fission_amplitudes=af,neutron_amplitude=an,
+                source=LevelSource(group_index,i,columns))
             buckets.setdefault((j,s),[]).append(level)
         if negative_gn:notes.append(f'RM L={l}: {negative_gn} level(s) with GN < 0; the sign goes to the amplitude')
         # An empty block still declares L coverage and its hard-sphere radius.

@@ -4,12 +4,21 @@ Capture/fission are partial-width products, with no extra Gamma/2 factor.
 Elastic MLBW sums complex amplitudes within J before taking their modulus.
 There is no clipping, background, adaptive grid, or width normalization here.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import numpy as np
 
 from .channel_functions import neutral_channel_functions, neutral_shift_difference
 from .radii import RadiusFunction
 from .context import NeutronContext
+
+
+@dataclass(frozen=True)
+class LevelSource:
+    """The row of the model's parameter table a level comes from. ``columns`` gives, for
+    each channel of the model's spin group, its amplitude column (-1: eliminated)."""
+    group: int
+    row: int
+    columns: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -20,6 +29,7 @@ class Level:
     capture: float
     fission: float
     competitive: float = 0.0
+    source: LevelSource | None = field(default=None, compare=False, repr=False, kw_only=True)
 
 
 @dataclass(frozen=True)
