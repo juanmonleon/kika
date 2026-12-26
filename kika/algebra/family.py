@@ -75,11 +75,17 @@ def interpolation_integrals(measure: Measure, e, laws, mesh, tol: float = 1e-11)
         a, b = e[i[log]], e[i[log] + 1]
         for side, out in ((a, high), (b, low)):
             out[log] = measure.integrate(
-                lambda k, begin, past: np.abs(np.log1p(((begin - side[k])[:, None] + past) / side[k, None])
-                                              / np.log(b[k] / a[k])[:, None]),
+                lambda k, begin, past: np.abs(_log_ratio(begin, past, side[k])) / np.log(b[k] / a[k])[:, None],
                 start[log], bounds[log + 1], tol)[0]
     cell = np.searchsorted(mesh, start, side="right") - 1
     return csr_matrix((np.r_[low, high], (np.r_[cell, cell], np.r_[i, i + 1])), shape=shape)
+
+
+def _log_ratio(begin, past, side):
+    """``ln((begin + past) / side)``, to rounding both next to *side* and decades from it."""
+    off = ((begin - side)[:, None] + past) / side[:, None]
+    near = np.abs(off) < 0.5
+    return np.where(near, np.log1p(np.where(near, off, 0.0)), np.log((begin[:, None] + past) / side[:, None]))
 
 
 def smooth_integrals(measure: Measure, cuts, function: Callable, count: int, mesh, tol: float = 2e-10,

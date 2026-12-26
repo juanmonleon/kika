@@ -44,6 +44,16 @@ def test_interpolation_weights_give_the_integral_of_what_is_read_between_the_nod
     np.testing.assert_allclose(got, expected, rtol=1e-11, atol=1e-13)
 
 
+def test_law_3_over_nine_decades_keeps_its_tolerance_in_narrow_cells():
+    a, b = 1.0e-5, 1.0e4
+    mesh = np.r_[a * (1 + 1e-6), np.geomspace(1.00002e-5, 1.0e-4, 400)]
+    got = interpolation_integrals(Measure([([a, b], [1.0, 1.0], 2)], cuts=mesh), [a, b], 3, mesh).toarray()
+    width = np.diff(mesh)[:, None]
+    past = (mesh[:-1] - a)[:, None] + width * (GAUSS[0] + 1) / 2
+    high = (np.log1p(past / a) / np.log(b / a) * GAUSS[1] * width / 2).sum(axis=1)
+    np.testing.assert_allclose(got, np.column_stack([width[:, 0] - high, high]), rtol=1e-11)
+
+
 def test_interpolation_weights_add_to_the_measure(rough):
     measure, _ = rough
     mesh = np.r_[1.3, 1.45, 2.6]
