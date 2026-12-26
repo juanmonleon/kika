@@ -210,8 +210,11 @@ class _Work:
         law = emission.law
         if isinstance(law, Line):
             return self._line(emission.factors, law)
-        whole = self.rate.times(emission.factors).integrals(self.rate.edges)[0]
+        whole, size = self.rate.times(emission.factors).integrals(self.rate.edges)
         self.divisor += whole
+        self.busy = np.r_[0, np.cumsum(size > 0)]
+        if not self.busy[-1]:
+            return None
         return {Tables: self._tables, Formula: self._formula, PhaseSpace: self._phase_space}[type(law)](
             emission.factors, law)
 
@@ -284,7 +287,9 @@ class _Work:
 
     def _by_unit_base(self, measure, e, masses, tables):
         wide = np.array([t is not None for t in tables])
-        pairs = np.flatnonzero(wide[:-1] & wide[1:])
+        first = np.clip(np.searchsorted(self.rate.edges, e[:-1], side="right") - 1, 0, self.cells)
+        last = np.clip(np.searchsorted(self.rate.edges, e[1:]), 0, self.cells)
+        pairs = np.flatnonzero(wide[:-1] & wide[1:] & (self.busy[last] > self.busy[first]))
         for i in np.flatnonzero(~(wide[:-1] & wide[1:]) & (np.diff(e) > 0)):
             self._reading(interpolation_integrals(measure, e[i:i + 2], LINLIN, self.rate.edges), masses[i:i + 2])
         if pairs.size:
