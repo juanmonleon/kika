@@ -176,6 +176,14 @@ def test_a_negative_part_is_dropped_and_counted():
     np.testing.assert_allclose(got.average.sum(axis=1), 1.0, rtol=1e-13)
 
 
+def test_a_yield_that_is_negative_in_a_group():
+    e, minus = [1.0, 2.0, 5.0], [-1e-9, -1e-9, 1.0]
+    got = spectrum_groups(rate(), [Emission(((e, minus, 2),), Tables([(2, [A, B, C])]))], BOUNDS)
+    plain = spectrum_groups(rate(), [Emission((), Tables([(2, [A, B, C])]))], BOUNDS)
+    assert got.divisor[0] < 0
+    np.testing.assert_allclose(got.average[0], plain.average[0], rtol=1e-12)
+
+
 def test_joined_bands_add_up():
     fine = spectrum_groups(rate(), [Emission((YIELD,), Tables([(22, [A, B, C])]))], [0.5, 0.7, 1.0, 1.4, 2.0])
     coarse = spectrum_groups(rate(), [Emission((YIELD,), Tables([(22, [A, B, C])]))], BOUNDS)

@@ -190,14 +190,14 @@ class _Work:
         self.cells, self.bands = rate.edges.size - 1, bounds.size + 1
         self.integral, self.error = np.zeros((2, self.cells, self.bands))
         self.divisor, self.covered, self.size = np.zeros((3, self.cells))
-        self.clipped = 0
+        self.clipped, self.positive = 0, rate.positive
         self._yields = {}
 
     def result(self):
-        edges, made = self.rate.edges, self.covered if self.rate.positive else self.size
+        edges, made = self.rate.edges, self.covered if self.positive else self.size
         checks = verified("sum of the bands against the production", np.abs(self.integral.sum(axis=1) - self.covered),
                           CLOSURE * made, edges)
-        if self.rate.positive:
+        if self.positive:
             out = np.maximum(-self.integral, self.integral - self.covered[:, None])
             checks |= verified("probabilities between 0 and 1", out, 2 * PROMISE * made[:, None], edges)
         out = self.rate.result(self.integral, np.abs(self.integral), self.error, self.divisor, self.covered,
@@ -208,6 +208,7 @@ class _Work:
 
     def add(self, emission):
         law = emission.law
+        self.positive &= all(callable(f) or np.min(f[1]) >= 0 for f in emission.factors)
         if isinstance(law, Line):
             return self._line(emission.factors, law)
         whole, size = self.rate.times(emission.factors).integrals(self.rate.edges)
