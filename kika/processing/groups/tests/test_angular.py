@@ -1,0 +1,110 @@
+"""Legendre coefficients per group, in both frames, against quadrature that shares no code with them."""
+import numpy as np
+import pytest
+from scipy import integrate
+from scipy.special import eval_legendre
+
+from kika.processing.groups import GroupState, ReactionRate, Weight
+from kika.processing.groups.angular import Cosines, CosineTable, TwoBody, legendre_groups
+
+EDGES = [1.0, 2.0, 3.5, 5.0]
+ORDERS = [0, 1, 2, 5]
+SERIES = [np.array([1.0, 0.3]), np.array([1.0, 0.5, 0.2, 0.05]), np.array([1.0, 0.1, 0.3])]
+TABLES = [CosineTable([-1.0, 0.2, 1.0], [0.3, 0.4, 0.9]), CosineTable([-1.0, 0.0, 0.7, 1.0], [0.6, 0.2, 0.5, 2.0], [2, 4, 2]),
+          CosineTable([-0.9, 0.9], [0.5, 0.5])]
+ENERGIES = np.array([1.0, 2.5, 5.0])
+
+
+def rate():
+    return ReactionRate([1.0, 5.0], [2.0, 6.0], EDGES, Weight.slowing_down())
+
+
+def density(node, mu):
+    if isinstance(node, CosineTable):
+        y = np.interp(mu, node.mu, node.f)
+        if np.ndim(node.laws) and 0 < mu < 0.7:
+            y = 0.2 * (0.5 / 0.2) ** (mu / 0.7)
+        return y
+    return sum((l + 0.5) * a * eval_legendre(l, mu) for l, a in enumerate(node))
+
+
+def size(node):
+    return integrate.quad(lambda m: density(node, m), -1, 1, points=[-0.9, 0.0, 0.2, 0.7, 0.9], epsabs=1e-13)[0]
+
+
+def reference(nodes, law, cosine=lambda mu, e: mu, points=()):
+    """The two integrals nested, both adaptive."""
+    whole = [size(n) for n in nodes]
+
+    def coefficient(e, l):
+        i = 0 if e < 2.5 else 1
+        a, b = ENERGIES[i:i + 2]
+        t = {1: 0.0, 2: (e - a) / (b - a), 3: np.log(e / a) / np.log(b / a)}[law]
+        f = lambda m: (1 - t) * density(nodes[i], m) / whole[i] + t * density(nodes[i + 1], m) / whole[i + 1]
+        cuts = [-1, -0.9, 0.0, 0.2, 0.7, 0.9, 1]
+        return sum(integrate.quad(lambda m: f(m) * eval_legendre(l, cosine(m, e)), p, q, epsabs=1e-10, epsrel=1e-10)[0]
+                   for p, q in zip(cuts, cuts[1:]))
+
+    out = np.zeros((3, len(ORDERS)))
+    for g, (a, b) in enumerate(zip(EDGES, EDGES[1:])):
+        cuts = sorted({a, b, *[p for p in (2.5, *points) if a < p < b]})
+        x, w = np.polynomial.legendre.leggauss(12)
+        for p, q in zip(cuts, cuts[1:]):
+            for e, u in zip(0.5 * (p + q) + 0.5 * (q - p) * x, 0.5 * (q - p) * w):
+                out[g] += [u * (1 + e) / e * coefficient(e, l) for l in ORDERS]
+    return out
+
+
+@pytest.mark.parametrize("nodes", [SERIES, TABLES], ids=["series", "tables"])
+@pytest.mark.parametrize("law", [1, 2, 3])
+def test_in_the_frame_of_the_file(nodes, law):
+    got = legendre_groups(rate(), Cosines([(law, ENERGIES, nodes)], "centerOfMass"), ORDERS)
+    np.testing.assert_allclose(got.integral, reference(nodes, law), rtol=1e-9, atol=1e-9)
+    np.testing.assert_allclose(got.average[:, 0], 1.0, rtol=1e-13)
+    assert got.frame == "centerOfMass"
+
+
+def lab(reaction):
+    def cosine(mu, e):
+        ratio = reaction.projectile * reaction.product / (reaction.target * (reaction.projectile + reaction.target - reaction.product))
+        gamma = np.sqrt(ratio * e / (e - reaction.threshold))
+        return (mu + gamma) / np.sqrt(1 + 2 * gamma * mu + gamma ** 2)
+    return cosine
+
+
+@pytest.mark.parametrize("reaction", [TwoBody(1, 11.9, 1), TwoBody(1, 0.99917, 1), TwoBody(1, 6.0, 1, -0.5), TwoBody(1, 3.0, 2, 1.0)],
+                         ids=["elastic", "hydrogen", "level", "exothermic"])
+def test_in_the_laboratory(reaction):
+    got = legendre_groups(rate(), Cosines([(2, ENERGIES, SERIES)], "centerOfMass"), ORDERS, to_lab=reaction)
+    np.testing.assert_allclose(got.integral, reference(SERIES, 2, lab(reaction)), rtol=2e-8, atol=2e-8)
+    assert got.frame == "lab"
+
+
+def test_where_both_speeds_are_equal():
+    reaction = TwoBody(1, 2.0, 1, -1.0)
+    assert reaction.threshold == 1.5 and reaction.equal == pytest.approx(2.0)
+    flat = [np.array([1.0])] * 3
+    got = legendre_groups(ReactionRate([1.5, 5.0], [0.0, 3.5], EDGES, Weight.constant()), Cosines([(2, [1.5, 2.5, 5.0], flat)],
+                          "centerOfMass"), [1], to_lab=reaction)
+
+    def mean(e):
+        g = np.sqrt(0.25 * e / (e - 1.5))
+        return 2 * g / 3 if g < 1 else 1 - 1 / (3 * g * g)
+
+    for g, (a, b) in enumerate(((1.5, 2.0), (2.0, 3.5), (3.5, 5.0))):
+        assert got.integral[g, 0] == pytest.approx(integrate.quad(lambda e: (e - 1.5) * mean(e), a, b, epsrel=1e-12)[0], rel=1e-9)
+
+
+def test_a_series_that_gives_way_to_tables():
+    joined = Cosines([(2, ENERGIES[:2], SERIES[:2]), (2, ENERGIES[1:], TABLES[1:])], "centerOfMass")
+    both = legendre_groups(rate(), joined, ORDERS)
+    parts = [legendre_groups(rate(), Cosines([region], "centerOfMass"), ORDERS) for region in joined.regions]
+    np.testing.assert_allclose(both.integral, sum(p.integral for p in parts), rtol=1e-13)
+    assert both.state.tolist() == [0, 0, 0]
+    assert parts[1].state.tolist() == [GroupState.NO_DATA, GroupState.PARTIAL_DATA, GroupState.OK]
+
+
+def test_the_laboratory_stays():
+    got = legendre_groups(rate(), Cosines([(2, ENERGIES, SERIES)], "lab"), [1], to_lab=TwoBody(1, 6.0, 1))
+    same = legendre_groups(rate(), Cosines([(2, ENERGIES, SERIES)], "lab"), [1])
+    np.testing.assert_array_equal(got.integral, same.integral)

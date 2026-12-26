@@ -205,6 +205,8 @@ class ReactionRate:
         cuts = np.unique(np.asarray(cuts, dtype=float))
         key = tuple(id(f) for f in factors), cuts.tobytes()
         if key not in self._kept:
+            for old in [k for k in self._kept if k[0]][:-3]:
+                del self._kept[old]
             shapes, functions, marks = self._weight.factors(self.edges[0], self.edges[-1])
             tables = [f for f in factors if not callable(f)]
             self._kept[key] = Measure([self._section, *tables, *shapes], [*functions, *(f for f in factors if callable(f))],
