@@ -1280,6 +1280,23 @@ def test_two_protons_leave_one_residual(monkeypatch):
     assert any("all 2 particles" in n for n in notes)
 
 
+def test_a_recoil_starts_at_the_first_energy_that_emits():
+    # ENDF/B-VIII.1 C-12 MT91 from GNDS: the law starts at 7.8864 MeV, the yield at 7.88667, the next node is 20 MeV.
+    A, Z, E0 = 59.35, 28, 14e6
+    proton, neutron = _twoParticles(A, E0)
+    mp = H.PARTICLE_MASS_RATIO["p"]
+    start, end = (float(H._incidentNodes(proton)[i]) for i in (0, -1))
+    opens = start + 1e-3 * (end - start)
+    grid = np.array([0.999 * start, opens, 0.5 * (start + end), end])
+
+    def recoil(y):
+        return H._independentRecoilDamage([(proton, mp, y), (neutron, 1.0, y)], grid, A, Z, Z - 1, A - mp, 40.0)
+
+    always, late = recoil(np.ones(4)), recoil(np.array([0.0, 1.0, 1.0, 1.0]))
+    assert late[0] == 0.0
+    np.testing.assert_allclose(late[1:], always[1:], rtol=2e-3)
+
+
 def _neutrons(form, y):
     from types import SimpleNamespace as NS
     return [(NS(pid="n", multiplicity=NS(forms={}, form=NS(evaluate=lambda grid: np.full(len(grid), y)))), form)]

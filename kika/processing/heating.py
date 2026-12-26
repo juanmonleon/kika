@@ -3481,7 +3481,9 @@ def _independentRecoilDamage(particles, grid, A, Z, zr, ar, ed, Q=0.0):
     incident energies and read lin-lin between them.
     """
     lo, hi = float(np.min(grid)), float(np.max(grid))
-    nodes = np.unique(np.concatenate([_incidentNodes(form) for form, _, _ in particles] + [[lo, hi]]))
+    # The first and last energies that emit: a law can start below the threshold its masses give, where the yield is 0.
+    emitting = [grid[np.flatnonzero(y > 0)[[0, -1]]] for _, _, y in particles if np.any(y > 0)]
+    nodes = np.unique(np.concatenate([_incidentNodes(form) for form, _, _ in particles] + emitting + [[lo, hi]]))
     nodes = nodes[(nodes >= lo) & (nodes <= hi)]
     # A yield read between the grid's points around a threshold is a fraction.
     yields = [evaluate(grid, y, LINLIN, nodes, outside="hold") for _, _, y in particles]

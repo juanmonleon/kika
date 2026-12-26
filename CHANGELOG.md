@@ -45,6 +45,8 @@
 - Heating of eight evaluations whose QM leaves out the energy that the breakup of the residual costs (C-12 of
   ENDF/B-VIII.1 and JEFF-4.0, O-16 and others of JENDL-5): it is taken from the masses of what is emitted, and
   the report names each reaction. At 14 MeV MT301 falls by 21 % in C-12 and 29 % in O-16.
+- Heating and damage of C-12 read from the GNDS file of ENDF/B-VIII.1 now agree with those read from its
+  ENDF-6 file.
 - Heating and damage: MT301, MT901 and MT444 are linear between their energies to 1e-3, where they missed by up to 3 %
   in C-12 and by more where the damage begins or the evaluation has a step. The energies this takes join the
   grid of the ACE and HDF5 files (127 of 3567 in ENDF/B-VIII.1 C-12, 638 of 103,597 in Fe-56), whose cross
