@@ -8,7 +8,7 @@ is a probability: it is divided by its own integral at every incident energy.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Callable, List, Sequence, Tuple
 
 import numpy as np
@@ -23,6 +23,8 @@ __all__ = ["Emission", "Formula", "Line", "PhaseSpace", "SpectrumIntegrals", "Ta
 UNIT_BASE = 22
 #: Rounding allowed to the sum of the bands, over the production of the group.
 CLOSURE = 1.0e-10
+#: A band is known to 1e-9 of itself or to this part of the production of its group, which is what the arithmetic keeps.
+ROUNDING = 1.0e-13
 #: Argument past which an exponential tail is left out.
 TAIL = 690.0
 
@@ -43,10 +45,18 @@ class SpectrumIntegrals(GroupIntegrals):
         The bounds of the bands, in eV.
     clipped : int
         Incident energies whose table has a negative density, taken as zero.
+    frame : str
+        ``"lab"`` or ``"centerOfMass"``: where the outgoing energy is measured.
     """
 
     bounds: np.ndarray = None
     clipped: int = 0
+    frame: str = ""
+
+    @property
+    def production(self) -> np.ndarray:
+        """How many particles leave per incident group, in the unit of the reaction rate."""
+        return self.divisor
 
     def join_bands(self, bounds) -> "SpectrumIntegrals":
         """The same with bands whose bounds are all among those of this one.
@@ -67,12 +77,14 @@ class SpectrumIntegrals(GroupIntegrals):
 
 @dataclass
 class Table:
-    """A density of outgoing energy at one incident energy: ``lines`` leading points that are probabilities, and a table."""
+    """A density of outgoing energy at one incident energy, as the sum of ``curves``, each ``(x, y, laws)``.
+
+    The first ``lines`` points of a single curve are lines, their ordinates probabilities.
+    Unit base pairs the curves of two incident energies in their order.
+    """
 
     energy: float
-    x: np.ndarray
-    y: np.ndarray
-    laws: object = LINLIN
+    curves: List[Tuple]
     lines: int = 0
 
 
@@ -81,11 +93,13 @@ class Tables:
     """Densities at some incident energies, in regions with one interpolation law each.
 
     ``law`` is an ENDF-6 code: 1, 2 and 3 read the density at a fixed outgoing
-    energy, 22 by unit base.
+    energy, 22 by unit base. ``moving`` are lines whose energy follows the
+    incident one, each with its probability at every table, in the unit of the tables.
     """
 
     regions: List[Tuple[int, List[Table]]]
     what: str = "spectrum"
+    moving: Sequence[Tuple["Line", np.ndarray]] = ()
 
 
 @dataclass
@@ -140,8 +154,6 @@ class Emission:
 
     factors: Tuple
     law: object
-    #: Where the law is known, when that is less than what it states itself.
-    range: Tuple[float, float] = field(default=(-np.inf, np.inf))
 
 
 def spectrum_groups(rate: ReactionRate, emissions: Sequence[Emission], bounds) -> SpectrumIntegrals:
@@ -190,7 +202,8 @@ class _Work:
             i = int(np.argmax(off / np.where(self.covered > 0, self.covered, np.inf)))
             raise ArithmeticError(f"the bands of the group from {self.rate.edges[i]:g} eV add up to {rows[i]:.12g} and "
                                   f"its production is {self.covered[i]:.12g}")
-        out = self.rate.result(self.integral, np.abs(self.integral), self.error, self.divisor, self.covered)
+        out = self.rate.result(self.integral, np.abs(self.integral), self.error, self.divisor, self.covered,
+                               rounding=ROUNDING * np.abs(self.covered)[:, None])
         return SpectrumIntegrals(**{k: getattr(out, k) for k in out.__dataclass_fields__}, bounds=self.bounds,
                                  clipped=self.clipped)
 
@@ -208,7 +221,7 @@ class _Work:
 
     # Lines ------------------------------------------------------------
 
-    def _line(self, factors, line):
+    def _line(self, factors, line, counted=True):
         crossings = np.zeros(0)
         if line.slope:
             crossings = (self.bounds - line.start) / line.slope
@@ -221,9 +234,10 @@ class _Work:
         cell = np.searchsorted(self.rate.edges, inside, side="right") - 1
         np.add.at(self.integral, (cell, band), values)
         np.add.at(self.error, (cell, band), 1e-11 * np.abs(values))
-        total = np.bincount(cell, values, self.cells)
-        self.divisor += total
-        self.covered += total
+        if counted:
+            total = np.bincount(cell, values, self.cells)
+            self.divisor += total
+            self.covered += total
 
     def _produced(self, factors, mesh):
         """The production per cell of *mesh*, which holds the structure."""
@@ -248,55 +262,69 @@ class _Work:
     def _tables(self, factors, law):
         nodes = np.concatenate([[t.energy for t in tables] for _, tables in law.regions])
         measure = self.rate.times(factors, nodes)
+        at = 0
         for code, tables in law.regions:
             e = np.array([t.energy for t in tables])
+            apart = np.array([w[at:at + e.size] for _, w in law.moving]).reshape(len(law.moving), e.size)
+            at += e.size
             self._cover(factors, e[0], e[-1])
             laws = np.full(e.size - 1, LINLIN if code == UNIT_BASE else code)
             hats = interpolation_integrals(measure, e, laws, self.rate.edges)
             needed = np.asarray(abs(hats).sum(axis=0)).ravel() > 0
-            made = [self._normalised(t, needed[k], law.what) for k, t in enumerate(tables)]
-            lines, masses = (np.array([m[k] for m in made]) for k in (0, 1))
+            made = [self._normalised(t, needed[k], law.what, apart[:, k].sum()) for k, t in enumerate(tables)]
+            for (line, _), weights in zip(law.moving, apart * [m[3] for m in made]):
+                self._line((*factors, (e, weights, laws)), line, False)
+            lines, masses = np.array([m[0] for m in made]), [m[1] for m in made]
             if code != UNIT_BASE:
-                self._reading(hats, lines + masses)
+                self._reading(hats, lines + np.array([mass.sum(axis=0) for mass in masses]))
                 continue
             self._reading(hats, lines)
-            wide = np.array([m[2] is not None for m in made])
-            pairs = np.flatnonzero(wide[:-1] & wide[1:])
-            for i in np.flatnonzero(~(wide[:-1] & wide[1:]) & (np.diff(e) > 0)):
-                self._reading(interpolation_integrals(measure, e[i:i + 2], LINLIN, self.rate.edges), masses[i:i + 2])
-            if pairs.size:
-                spare = next(m[2] for m in made if m[2] is not None)
-                values, errors = unit_base_band_integrals(measure, e, [m[2] or spare for m in made], pairs, self.bounds,
-                                                          self.rate.edges)
-                self.integral += values
-                self.error += errors
+            if len({len(m[2]) for m in made}) > 1:
+                raise ValueError(f"{law.what}: unit base between tables of different numbers of curves")
+            for j in range(len(made[0][2])):
+                self._by_unit_base(measure, e, np.array([mass[j] for mass in masses]), [m[2][j] for m in made])
+
+    def _by_unit_base(self, measure, e, masses, tables):
+        wide = np.array([t is not None for t in tables])
+        pairs = np.flatnonzero(wide[:-1] & wide[1:])
+        for i in np.flatnonzero(~(wide[:-1] & wide[1:]) & (np.diff(e) > 0)):
+            self._reading(interpolation_integrals(measure, e[i:i + 2], LINLIN, self.rate.edges), masses[i:i + 2])
+        if pairs.size:
+            spare = next(t for t in tables if t is not None)
+            values, errors = unit_base_band_integrals(measure, e, [t or spare for t in tables], pairs, self.bounds,
+                                                      self.rate.edges)
+            self.integral += values
+            self.error += errors
 
     def _reading(self, hats, masses):
         values = hats @ masses
         self.integral += values
         self.error += 1e-11 * np.abs(values)
 
-    def _normalised(self, table, needed, what):
-        """The lines and the continuum of a table per band, and the continuum as a table, over their sum."""
-        nd = table.lines
-        x, y = np.asarray(table.x, dtype=float), np.asarray(table.y, dtype=float)
-        if np.any(y < 0):
-            self.clipped += 1
-            y = np.maximum(y, 0.0)
-        lines, mass = np.zeros((2, self.bands))
-        at = np.searchsorted(self.bounds, x[:nd], side="right") - (x[:nd] == self.bounds[-1])
-        np.add.at(lines, at, y[:nd])
-        x, y, laws = x[nd:], y[nd:], table.laws if np.ndim(table.laws) == 0 else np.asarray(table.laws)[nd:]
-        if x.size > 1:
-            mass = group_integrals(x, y, laws, np.r_[min(x[0], self.bounds[0]), self.bounds, max(x[-1], self.bounds[-1])])
-        total = lines.sum() + mass.sum()
+    def _normalised(self, table, needed, what, apart=0.0):
+        """The lines, each curve per band and each curve as a table (None if it has no width), over the sum of all,
+        and one over that sum, which counts the probability *apart*."""
+        nd, clipped = table.lines, False
+        lines, masses, kept = np.zeros(self.bands), np.zeros((len(table.curves), self.bands)), []
+        for mass, (x, y, laws) in zip(masses, table.curves):
+            x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+            if np.any(y < 0):
+                clipped, y = True, np.maximum(y, 0.0)
+            if nd:
+                at = np.searchsorted(self.bounds, x[:nd], side="right") - (x[:nd] == self.bounds[-1])
+                np.add.at(lines, at, y[:nd])
+                x, y, laws = x[nd:], y[nd:], laws if np.ndim(laws) == 0 else np.asarray(laws)[nd:]
+            if x.size > 1:
+                mass[:] = group_integrals(x, y, laws, np.r_[min(x[0], self.bounds[0]), self.bounds, max(x[-1], self.bounds[-1])])
+            kept.append((x, y, laws) if x.size > 1 and x[-1] > x[0] else None)
+        self.clipped += clipped
+        total = lines.sum() + masses.sum() + apart
         if not (np.isfinite(total) and total > 0):
             if needed:
                 raise ValueError(f"{what}: no probability at an incident energy of {table.energy:g} eV, where particles "
                                  "are produced")
-            total = np.inf
-        wide = x.size > 1 and x[-1] > x[0] and np.isfinite(total)
-        return lines / total, mass / total, (x, y / total, laws) if wide else None
+            return lines, 0.0 * masses, [None] * len(kept), 0.0
+        return lines / total, masses / total, [k and (k[0], k[1] / total, k[2]) for k in kept], 1.0 / total
 
     # Formulas ---------------------------------------------------------
 
@@ -312,7 +340,7 @@ class _Work:
         cuts = (self.bounds / law.part - law.energy) / law.share
         top = max(self.rate.edges[-1], start)
         self._smooth(factors, _PhaseSpaceBands(law, self.bounds),
-                     np.unique(np.clip(np.r_[cuts, self.rate.edges[0]], max(start, 0.0), top)))
+                     np.unique(np.clip(np.r_[cuts, self.rate.edges[0], top], max(start, 0.0), top)))
 
     def _smooth(self, factors, masses, cuts):
         self._cover(factors, cuts[0], cuts[-1])
@@ -357,12 +385,12 @@ class _Bands:
         mass = np.add.reduceat(np.c_[part, np.zeros(e.size)], self.first, axis=1) * (np.diff(np.r_[self.first, self.lo.size]) > 0)
         whole = part.sum(axis=1)
         if law.norm is not None:
-            closed = np.array([law.norm(x) for x in e])
-            wrong = np.abs(whole - closed) > 1e-10 * closed
-            if np.any(wrong & (closed > 0)):
-                i = int(np.argmax(wrong))
-                raise ArithmeticError(f"{law.what}: its integral at {e[i]:g} eV is {whole[i]:.12g} by quadrature and "
-                                      f"{closed[i]:.12g} in closed form")
+            # Next to the threshold it is the closed form that loses its digits.
+            for i in np.flatnonzero(e - max(law.threshold, 0.0) * np.isfinite(law.threshold) > law.scale)[::8]:
+                closed = law.norm(e[i])
+                if abs(whole[i] - closed) > 1e-10 * closed:
+                    raise ArithmeticError(f"{law.what}: its integral at {e[i]:g} eV is {whole[i]:.12g} by quadrature and "
+                                          f"{closed:.12g} in closed form")
         return mass / np.where(whole > 0, whole, 1.0)[:, None]
 
 

@@ -10,9 +10,9 @@ EDGES = [1.0, 2.0, 3.5, 5.0]
 BOUNDS = [0.5, 1.0, 2.0]
 SIGMA = (np.array([1.0, 5.0]), np.array([2.0, 6.0]))
 YIELD = (np.array([1.0, 3.0, 5.0]), np.array([1.0, 3.0, 2.0]), 2)
-A = Table(1.0, [0.2, 0.8, 1.5], [1.0, 3.0, 0.5])
-B = Table(3.0, [0.1, 2.2], [1.0, 2.0])
-C = Table(5.0, [0.4, 1.2, 3.0], [2.0, 2.0, 1.0])
+A = Table(1.0, [([0.2, 0.8, 1.5], [1.0, 3.0, 0.5], 2)])
+B = Table(3.0, [([0.1, 2.2], [1.0, 2.0], 2)])
+C = Table(5.0, [([0.4, 1.2, 3.0], [2.0, 2.0, 1.0], 2)])
 
 
 def rate(weight=None):
@@ -24,8 +24,8 @@ def produced(e, factor=YIELD):
 
 
 def density(table, x):
-    whole = np.trapezoid(table.y, table.x)
-    return np.interp(x, table.x, table.y, left=0, right=0) / whole
+    (at, y, _), = table.curves
+    return np.interp(x, at, y, left=0, right=0) / np.trapezoid(y, at)
 
 
 def reference(between, points=()):
@@ -41,7 +41,8 @@ def reference(between, points=()):
 
 
 def part(table, lo, hi):
-    x = np.unique(np.clip(np.r_[table.x, lo, hi], max(lo, table.x[0]), max(min(hi, table.x[-1]), max(lo, table.x[0]))))
+    at = table.curves[0][0]
+    x = np.unique(np.clip(np.r_[at, lo, hi], max(lo, at[0]), max(min(hi, at[-1]), max(lo, at[0]))))
     return np.trapezoid(density(table, x), x) if x.size > 1 else 0.0
 
 
@@ -69,9 +70,10 @@ def test_tables_at_a_fixed_outgoing_energy(law):
 def test_tables_by_unit_base():
     def between(e, lo, hi):
         t, (a, b) = share(e, 2), pair(e)
-        ends = [(1 - t) * a.x[k] + t * b.x[k] for k in (0, -1)]
+        x, z = a.curves[0][0], b.curves[0][0]
+        ends = [(1 - t) * x[k] + t * z[k] for k in (0, -1)]
         v = np.clip((np.array([lo, hi]) - ends[0]) / (ends[1] - ends[0]), 0, 1)
-        return sum(w * part(s, *(s.x[0] + v * (s.x[-1] - s.x[0]))) for w, s in ((1 - t, a), (t, b)))
+        return sum(w * part(s, *(s.curves[0][0][0] + v * np.ptp(s.curves[0][0]))) for w, s in ((1 - t, a), (t, b)))
 
     got = spectrum_groups(rate(), [Emission((YIELD,), Tables([(22, [A, B, C])]))], BOUNDS)
     crossings = np.linspace(1, 5, 41)
@@ -80,9 +82,9 @@ def test_tables_by_unit_base():
 
 
 def test_lines_before_a_continuum():
-    mixed = Table(1.0, [0.9, 0.2, 0.8], [0.25, 1.0, 1.5], lines=1)
+    mixed = Table(1.0, [([0.9, 0.2, 0.8], [0.25, 1.0, 1.5], 2)], lines=1)
     whole = 0.25 + 0.6 * 1.25
-    same = Table(5.0, mixed.x, mixed.y, lines=1)
+    same = Table(5.0, mixed.curves, lines=1)
     got = spectrum_groups(rate(), [Emission((), Tables([(2, [mixed, same])]))], BOUNDS)
     low = 0.3 * (1.0 + 1.25) / 2
     np.testing.assert_allclose(got.average, np.tile([low / whole, 1 - low / whole, 0, 0], (3, 1)), rtol=1e-13, atol=1e-15)
@@ -146,13 +148,13 @@ def test_a_law_narrower_than_the_rate_is_partial():
 
 
 def test_no_probability_where_there_is_production_stops():
-    empty = Table(3.0, [0.1, 2.0], [0.0, 0.0])
+    empty = Table(3.0, [([0.1, 2.0], [0.0, 0.0], 2)])
     with pytest.raises(ValueError, match="no probability at an incident energy of 3 eV"):
         spectrum_groups(rate(), [Emission((), Tables([(2, [A, empty, C])], "neutron of MT16"))], BOUNDS)
 
 
 def test_a_negative_part_is_dropped_and_counted():
-    odd = Table(3.0, [0.1, 0.5, 2.0], [1.0, 1.0, -1.0])
+    odd = Table(3.0, [([0.1, 0.5, 2.0], [1.0, 1.0, -1.0], 2)])
     got = spectrum_groups(rate(), [Emission((), Tables([(2, [A, odd, C])]))], BOUNDS)
     assert got.clipped == 1
     np.testing.assert_allclose(got.average.sum(axis=1), 1.0, rtol=1e-13)

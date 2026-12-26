@@ -167,3 +167,15 @@ def test_equal_members_give_their_own_bands(law):
     got, _ = unit_base_band_integrals(measure, [0.0, 1.0], [(x, y, law)] * 2, [0], [2.0], [0.0, 1.0])
     first = integral(x[:2], y[:2], law)
     np.testing.assert_allclose(got[0], [2 * first, 2 * (integral(x, y, law) - first)], rtol=1e-13)
+
+
+def test_unit_base_on_a_cell_of_a_few_roundings():
+    x = np.linspace(0.0, 1.0, 7)
+    tables = [(1e6 * x, 1.0 + x, 2), (3.1e6 * x, 2.0 - x, 2)]
+    e, mesh = np.array([3e6, 4e6]), 4e6 * np.array([1 - 2e-6, 1 - 1e-6])
+    bounds = np.r_[1e3, np.geomspace(1.02e6, 3.0999e6, 40)]
+    measure = Measure([(e, [1.0, 1.0], 2)], cuts=mesh)
+    got, _ = unit_base_band_integrals(measure, e, tables, [0], bounds, mesh)
+    whole = np.array([1.5e6, 1.5 * 3.1e6])
+    t = 1 - 0.75e-6 * 8
+    assert got.sum() == pytest.approx(np.ptp(mesh) * ((1 - t) * whole[0] + t * whole[1]), rel=1e-12)

@@ -13,7 +13,7 @@ from kika import algebra
 from .exceptions import HDF5FormatError
 from .names import MONTE_CARLO_LABEL
 
-__all__ = ["oneList"]
+__all__ = ["listByEnergy", "oneList"]
 
 _NUCLEONS = {"n": 1, "H1": 1, "H2": 2, "H3": 3, "He3": 3, "He4": 4}
 #: Where the energies of a list are added, in parts of an interval between two yields' energies.
@@ -103,23 +103,17 @@ def _laboratory(form, low, high, awp, awr, Q, options, report, what):
                           f"{low:g} eV")
 
 
-def oneList(evaluated, channel, mt, awr, target, Q, options, report, tabulated) -> None:
-    """Leave in ``channel`` one list of the light products of a reaction that states two or more.
+def listByEnergy(evaluated, mt, awr, target, Q, tabulated):
+    """``(lists, chosen, said)``: the lists of light products, ``[(low, high, which one)]`` and why; or ``None`` if there is one.
 
     ``evaluated`` are the products as the evaluation gives them, ``target`` the target's
-    nucleons, and ``tabulated(product)`` gives one with its Monte Carlo form. Nothing happens
+    nucleons, and ``tabulated(product)`` gives one with its Monte Carlo form. There is one
     unless each list has by itself every nucleon there is, or none, at every energy.
     """
-    from copy import copy
-
-    from kika.nuclear_data import model as m
-    from kika.processing.heating_ledger import LISTED_TWICE
-    from kika.processing.tabulation.distribution import LIGHT_PARTICLE_AWP
-
     lists = _lists(evaluated)
     pieces = lists and _pieces(lists, target + 1)
     if not pieces:
-        return
+        return None
     if Q is None:
         raise HDF5FormatError(f"MT{mt}: products listed twice in a reaction without a Q value")
     chosen, said = [], []
@@ -133,6 +127,21 @@ def oneList(evaluated, channel, mt, awr, target, Q, options, report, tabulated) 
             chosen[-1] = (chosen[-1][0], high, best)
         else:
             chosen.append((low, high, best))
+    return lists, chosen, said
+
+
+def oneList(evaluated, channel, mt, awr, target, Q, options, report, tabulated) -> None:
+    """Leave in ``channel`` one list of the light products of a reaction that states two or more (:func:`listByEnergy`)."""
+    from copy import copy
+
+    from kika.nuclear_data import model as m
+    from kika.processing.heating_ledger import LISTED_TWICE
+    from kika.processing.tabulation.distribution import LIGHT_PARTICLE_AWP
+
+    found = listByEnergy(evaluated, mt, awr, target, Q, tabulated)
+    if found is None:
+        return
+    lists, chosen, said = found
     products, whole = channel.products.products, []
     for slot, pid in enumerate(p.pid for p in lists[0]):
         what = f"MT{mt} {pid}"

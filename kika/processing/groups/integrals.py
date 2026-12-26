@@ -213,6 +213,11 @@ class ReactionRate:
                                       np.concatenate([self.edges, marks, cuts]), self.edges[0], self.edges[-1]), factors
         return self._kept[key][0]
 
+    @property
+    def groups(self) -> np.ndarray:
+        """The reaction rate of every group."""
+        return self.times().integrals(self.edges)[0]
+
     def between(self, factors, lo, hi) -> np.ndarray:
         """The integral of :meth:`times` per group, over what lies between two energies."""
         measure = self.times(factors)
@@ -224,9 +229,9 @@ class ReactionRate:
             out[some] = measure.integrate(lambda i, a, q: np.ones(q.shape), bounds[some], bounds[some + 1], 1.0)[0]
         return out
 
-    def result(self, integral, size, error, divisor, covered, zero=GroupState.ZERO_RATE) -> GroupIntegrals:
+    def result(self, integral, size, error, divisor, covered, zero=GroupState.ZERO_RATE, rounding=0.0) -> GroupIntegrals:
         """Integrals against the rate, with the state of each group."""
-        out = _result(self.edges, integral, size, error, divisor, covered, zero)
+        out = _result(self.edges, integral, size, error, divisor, covered, zero, rounding)
         out.state[~self.known & (out.state == GroupState.OK)] = GroupState.PARTIAL_DATA
         return out
 
@@ -252,7 +257,7 @@ def factor_groups(rate: ReactionRate, factor) -> GroupIntegrals:
     return rate.result(integral, size, 1e-11 * size, rate.times().integrals(rate.edges)[0], rate.between((), lo, hi))
 
 
-def _result(edges, integral, size, error, divisor, covered, zero) -> GroupIntegrals:
-    if np.any(error > PROMISE * size):
+def _result(edges, integral, size, error, divisor, covered, zero, rounding=0.0) -> GroupIntegrals:
+    if np.any(error > PROMISE * size + rounding):
         raise ArithmeticError("the error of a group integral is above 1e-9 of the integral of the absolute value")
     return GroupIntegrals(edges, integral, size, error, divisor, covered, _states(divisor, covered, zero))

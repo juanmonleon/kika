@@ -39,6 +39,8 @@ class _Members:
         whole = _integrate_panels(self.x[:-1], self.x[1:], self.y[:-1], self.y[1:], self.laws[:-1], None)
         self.whole = np.r_[whole, 0.0]
         self.whole[self.start[1:] - 1] = 0.0
+        size = np.add.reduceat(np.abs(self.whole), self.start[:-1])
+        self.noise = 8 * np.finfo(float).eps * size * np.maximum(np.maximum(abs(self.lo), abs(self.hi)) / self.width, 1.0)
         self.curved = bool(np.any(self.laws > LINLIN))
 
     def nodes(self, k):
@@ -141,7 +143,8 @@ def unit_base_band_integrals(measure: Measure, e, tables: Sequence[Tuple], pairs
         first_cell, n_cells = cell.min(), cell.max() - cell.min() + 1
         into = (cell - first_cell) * n_bands + band
         for total, part in zip((out, missed),
-                               measure.integrate(share.only(some), lo, hi, tol, into, n_cells * n_bands)):
+                               measure.integrate(share.only(some), lo, hi, tol, into, n_cells * n_bands,
+                                                 members.noise[i:i + 2].max())):
             total[first_cell:first_cell + n_cells] += part.reshape(n_cells, n_bands)
     return out, missed
 

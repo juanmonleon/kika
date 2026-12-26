@@ -288,7 +288,7 @@ class Measure:
         return tuple(np.concatenate(v) for v in (owner, start, past, w))
 
     def integrate(self, function: Callable, lo, hi, tol: float, into=None,
-                  size: int = 0) -> Tuple[np.ndarray, np.ndarray]:
+                  size: int = 0, noise: float = 0.0) -> Tuple[np.ndarray, np.ndarray]:
         """``int function d(measure)`` over intervals on which *function* is smooth, added into totals.
 
         The error of an interval is what the last two of the eight Legendre terms
@@ -308,6 +308,9 @@ class Measure:
             The total each interval adds to. ``None`` gives each its own.
         size : int
             The number of totals, when *into* is given.
+        noise : float
+            The rounding error of *function*. Where halving does not converge, an
+            interval whose error is no more than that times its measure is taken.
 
         Returns
         -------
@@ -323,24 +326,26 @@ class Measure:
         which = np.arange(lo.size)
         into, size = (which, lo.size) if into is None else (np.asarray(into, dtype=int), int(size))
         out, scale, missed = np.zeros(size), np.zeros(size), np.zeros(size)
-        most = MAX_GROWTH[0] * lo.size + MAX_GROWTH[1]
+        most, floor = MAX_GROWTH[0] * lo.size + MAX_GROWTH[1], 0.0
         for _ in range(MAX_HALVINGS + 1):
             if not which.size:
                 return out, missed
             if which.size > most:
-                break
+                if floor == noise:
+                    break
+                floor = noise
             owner, start, past, w = self.points(lo, hi)
             f = function(which[owner], start, past)
             mass = np.abs(w).sum(axis=1)
-            value, large, error = (np.bincount(owner, v, lo.size) for v in (
+            value, large, error, mass_of = (np.bincount(owner, v, lo.size) for v in (
                 np.einsum("ij,ij->i", f, w), np.einsum("ij,ij->i", np.abs(f), np.abs(w)),
-                np.abs(f @ _TAIL.T).sum(axis=1) * mass))
+                np.abs(f @ _TAIL.T).sum(axis=1) * mass, mass))
             at = into[which]
             allowed = tol * (scale + np.bincount(at, large, size))
             over = missed + np.bincount(at, error, size) > allowed
             share = allowed / (2 * np.maximum(np.bincount(at, minlength=size), 1))
             mid = 0.5 * (lo + hi)
-            bad = over[at] & (error > share[at]) & (lo < mid) & (mid < hi)
+            bad = over[at] & (error > share[at]) & (error > floor * mass_of) & (lo < mid) & (mid < hi)
             out += np.bincount(at[~bad], value[~bad], size)
             scale += np.bincount(at[~bad], large[~bad], size)
             missed += np.bincount(at[~bad], error[~bad], size)
