@@ -189,12 +189,12 @@ class _Work:
         self.rate, self.bounds = rate, bounds
         self.cells, self.bands = rate.edges.size - 1, bounds.size + 1
         self.integral, self.error = np.zeros((2, self.cells, self.bands))
-        self.divisor, self.covered = np.zeros((2, self.cells))
+        self.divisor, self.covered, self.size = np.zeros((3, self.cells))
         self.clipped = 0
         self._yields = {}
 
     def result(self):
-        edges, made = self.rate.edges, np.abs(self.covered)
+        edges, made = self.rate.edges, self.covered if self.rate.positive else self.size
         checks = verified("sum of the bands against the production", np.abs(self.integral.sum(axis=1) - self.covered),
                           CLOSURE * made, edges)
         if self.rate.positive:
@@ -212,6 +212,7 @@ class _Work:
             return self._line(emission.factors, law)
         whole, size = self.rate.times(emission.factors).integrals(self.rate.edges)
         self.divisor += whole
+        self.size += size
         self.busy = np.r_[0, np.cumsum(size > 0)]
         if not self.busy[-1]:
             return None
@@ -238,6 +239,7 @@ class _Work:
         np.add.at(self.error, (cell, band), 1e-11 * np.abs(values))
         if counted:
             total = np.bincount(cell, values, self.cells)
+            self.size += np.bincount(cell, np.abs(values), self.cells)
             self.divisor += total
             self.covered += total
 

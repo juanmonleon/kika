@@ -121,3 +121,11 @@ def test_the_laboratory_stays():
     got = legendre_groups(rate(), Cosines([(2, ENERGIES, SERIES)], "lab"), [1], to_lab=TwoBody(1, 6.0, 1))
     same = legendre_groups(rate(), Cosines([(2, ENERGIES, SERIES)], "lab"), [1])
     np.testing.assert_array_equal(got.integral, same.integral)
+
+
+def test_a_cross_section_that_changes_sign_inside_a_group():
+    e = np.array([1.0, 2.0, 3.0, 4.0])
+    rate = ReactionRate(e, [0.0, 1.0, -1.0 - 1e-6, 0.0], [1.0, 4.0], Weight.constant())
+    out = legendre_groups(rate, Cosines([(2, e[[0, 3]], [[1.0, 0.5], [1.0, 0.5]])], "lab"), [0, 1])
+    assert out.size[0] == pytest.approx([1.5, 1.5], rel=1e-2)
+    assert out.average[0] == pytest.approx([1.0, 0.5])
