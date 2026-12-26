@@ -205,7 +205,7 @@ Known limits:
 - **Cascades.** `kika/nuclear_data/model/tests/test_cascade_lines.py`: every path through a line, the converted ones included, and
   the energy of the level recovered when nothing is converted. `kika/endf/model_adapter/tests/test_isomeric_target.py`: the levels of an isomeric target, the
   scheme that goes with each energy, and the way back to the same file.
-  `kika/processing/tests/test_photon_production.py`: the energy a cascade leaves.
+  `kika/processing/tests/test_transport_photons.py`: the energy a cascade leaves.
 - **MF 13.** `kika/hdf5/tests/test_mf13_production.py`, on N-14:
   `::test_the_ace_has_the_production_and_its_energies` ($\sigma_\gamma$ at every energy of the evaluation),
   `::test_the_openmc_file_has_them_on_one_redundant_reaction` (MT 202) and
@@ -214,7 +214,7 @@ Known limits:
 - **Between the nodes and outside the tables.** `kika/hdf5/tests/test_photon_total_grid.py`: the total within its
   tolerance inside the intervals, constant yields that leave the grid alone, and zeros beyond a
   yield's table.
-- **Refusals and report.** `kika/processing/tests/test_photon_production.py`.
+- **Refusals and report.** `kika/processing/tests/test_transport_photons.py`.
 - **Against the evaluation.** The photons per reaction and the energies of the lines of 57 evaluations (ENDF/B-VIII.1, JEFF-4.0
   and JENDL-5, and Am-241 and Am-243 of ENDF/B-VII.1) were compared with those of a separate reader of the tape, written without kika. Outside MF 13 they agree to
   $10^{-6}$, except one level of U-238 of JEFF-4.0 ($4.7\cdot10^{-6}$), whose energy MF 3 and MF 12 give with different digits
