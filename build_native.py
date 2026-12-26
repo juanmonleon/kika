@@ -62,7 +62,7 @@ def _run(compiler=None,force=False):
     distribution=Distribution({'ext_modules':[Extension(
         'kika.processing.resonances._rm_native',
         ['kika/processing/resonances/_rm_native.c'],depends=['kika/processing/resonances/_rm_kernel.h',
-         'kika/processing/resonances/_urr_kernel.h']), Extension(
+         'kika/processing/resonances/_urr_kernel.h','kika/processing/resonances/_derivative_kernel.h']), Extension(
         'kika.processing.resonances._coulomb_native',
         ['kika/processing/resonances/_coulomb_native.c']), Extension(
         'kika.processing.doppler._doppler_native',

@@ -8,6 +8,8 @@
 #include <Python.h>
 #include <float.h>
 #include <math.h>
+#include <stdlib.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 
@@ -830,6 +832,141 @@ static PyObject *special_probe(PyObject *self,PyObject *args) {
     return Py_BuildValue("ddddd",kexp(-fabs(x)),sine,cosine,wr,wi);
 }
 
+#define DER_NAME(x) der_##x
+#define DER_TARGET
+#include "_derivative_kernel.h"
+#undef DER_NAME
+#undef DER_TARGET
+#ifdef RM_HAS_AVX2
+#define DER_NAME(x) der_##x##_avx2
+#define DER_TARGET __attribute__((target("avx2")))
+#include "_derivative_kernel.h"
+#undef DER_NAME
+#undef DER_TARGET
+#endif
+
+#define DER_MAX_ARRAYS 32
+static void der_release(Py_buffer *b,Py_ssize_t count) {
+    for (Py_ssize_t i=0;i<count;i++) if (b[i].obj!=NULL) PyBuffer_Release(&b[i]);
+}
+
+/* The arrays of ``tuple``, each of sizes[i] doubles, the last ``written`` of them written to. */
+static int der_arrays(PyObject *tuple,Py_buffer *b,const Py_ssize_t *sizes,Py_ssize_t count,Py_ssize_t written) {
+    if (!PyTuple_Check(tuple) || PyTuple_GET_SIZE(tuple)!=count) {
+        PyErr_SetString(PyExc_ValueError,"native derivatives: wrong number of arrays");return 0;
+    }
+    for (Py_ssize_t i=0;i<count;i++)
+        if (!buffer(PyTuple_GET_ITEM(tuple,i),&b[i],sizes[i],"d",i>=count-written)) return 0;
+    return 1;
+}
+
+/* Column lists from a row-major table of levels by kinds, where a negative entry has no column. */
+static der_columns *der_lists(const double *table,Py_ssize_t n,Py_ssize_t kinds,Py_ssize_t columns) {
+    char *block=PyMem_Malloc((size_t)kinds*sizeof(der_columns)+(size_t)(2*n*kinds+1)*sizeof(Py_ssize_t));
+    if (block==NULL) {PyErr_NoMemory();return NULL;}
+    der_columns *to=(der_columns *)block;Py_ssize_t *next=(Py_ssize_t *)(block+(size_t)kinds*sizeof(der_columns));
+    for (Py_ssize_t k=0;k<kinds;k++) {
+        to[k].count=0;to[k].level=next;to[k].column=next+n;next+=2*n;
+        for (Py_ssize_t l=0;l<n;l++) {
+            const double column=table[l*kinds+k];
+            if (!(column>=0)) continue;
+            if (!(column<(double)columns)) {
+                PyMem_Free(block);PyErr_SetString(PyExc_ValueError,"native derivatives: column out of range");return NULL;
+            }
+            to[k].level[to[k].count]=l;to[k].column[to[k].count++]=(Py_ssize_t)column;
+        }
+    }
+    return to;
+}
+
+/* Rows a worker could not do, or -1 without memory for the flags. */
+static Py_ssize_t der_run(Py_ssize_t ne,int threads,rm_range_fn fn,void *job,unsigned char **status) {
+    *status=PyMem_Calloc((size_t)(ne>0?ne:1),1);
+    if (*status==NULL) {PyErr_NoMemory();return -1;}
+    Py_ssize_t failed=0;
+    Py_BEGIN_ALLOW_THREADS
+    rm_parallel(ne,threads,fn,job);
+    Py_END_ALLOW_THREADS
+    for (Py_ssize_t i=0;i<ne;i++) failed+=(*status)[i];
+    PyMem_Free(*status);
+    return failed;
+}
+
+static int der_dimensions(Py_ssize_t ne,Py_ssize_t n,Py_ssize_t reactions,Py_ssize_t columns,Py_ssize_t radius) {
+    if (ne<0 || n<1 || reactions<2 || reactions>RM_MAX_CHANNELS+2 || columns<1 || radius>=columns ||
+        columns>PY_SSIZE_T_MAX/(8*reactions*(ne+1)) || n>PY_SSIZE_T_MAX/(1024*(ne+1))) {
+        PyErr_SetString(PyExc_ValueError,"invalid native derivative dimensions");return 0;
+    }
+    return 1;
+}
+
+static PyObject *derivatives_r_matrix(PyObject *self,PyObject *args) {
+    der_r_matrix j;Py_buffer b[DER_MAX_ARRAYS]={0};PyObject *entrances,*reactions,*arrays;int threads,moves;
+    memset(&j,0,sizeof j);
+    if (!PyArg_ParseTuple(args,"nnnnnnO!O!piO",&j.ne,&j.n,&j.c,&j.reactions,&j.columns,&j.radius,&PyTuple_Type,&entrances,
+        &PyTuple_Type,&reactions,&moves,&threads,&arrays)) return NULL;
+    j.entrance_count=PyTuple_GET_SIZE(entrances);
+    if (!dimensions(j.ne,j.n,j.c) || !der_dimensions(j.ne,j.n,j.reactions,j.columns,j.radius)) return NULL;
+    if (j.entrance_count<1 || j.entrance_count>j.c || PyTuple_GET_SIZE(reactions)!=j.c) {
+        PyErr_SetString(PyExc_ValueError,"invalid native derivative channels");return NULL;
+    }
+    for (Py_ssize_t i=0;i<j.c;i++) {
+        j.reaction[i]=PyLong_AsSsize_t(PyTuple_GET_ITEM(reactions,i));
+        j.entrance[i]=i<j.entrance_count?PyLong_AsSsize_t(PyTuple_GET_ITEM(entrances,i)):0;
+        if (PyErr_Occurred()) return NULL;
+        if (j.reaction[i]<0 || j.reaction[i]>=j.reactions || j.reaction[i]==1 || j.entrance[i]<0 || j.entrance[i]>=j.c) {
+            PyErr_SetString(PyExc_ValueError,"invalid native derivative channels");return NULL;
+        }
+    }
+    const Py_ssize_t e=j.ne,n=j.n,c=j.c;
+    const Py_ssize_t sizes[]={e,e,e*c,e*c,e*c,e*c,e,moves?e*n:0,n,n,n,n*c,n*c,n*c,n*(2+c),
+                              j.reactions*e*j.columns,j.reactions*e,e};
+    const Py_ssize_t count=sizeof sizes/sizeof *sizes;
+    PyObject *result=NULL;der_columns *to=NULL;double *out[RM_MAX_CHANNELS+2];
+    if (!der_arrays(arrays,b,sizes,count,3) || !(to=der_lists(b[14].buf,n,2+c,j.columns))) goto done;
+    const double **from[]={&j.energy,&j.factor,&j.boundary,&j.p,&j.sine,&j.cosine,&j.phase_slope,&j.shift,
+                           &j.er,&j.half,&j.capture_sign,&j.a,&j.energy_slope,&j.width_slope};
+    for (Py_ssize_t i=0;i<14;i++) *from[i]=b[i].buf;
+    if (!moves) j.shift=NULL;
+    for (Py_ssize_t r=0;r<j.reactions;r++) out[r]=(double *)b[15].buf+r*e*j.columns;
+    j.to=to;j.out=out;j.values=b[16].buf;j.total=b[17].buf;
+    rm_range_fn fn=der_r_matrix_run;
+#ifdef RM_HAS_AVX2
+    if (use_avx2) fn=der_r_matrix_run_avx2;
+#endif
+    Py_ssize_t failed=der_run(e,threads,fn,&j,&j.status);
+    if (failed>=0) result=PyLong_FromSsize_t(failed);
+done:
+    PyMem_Free(to);der_release(b,count);return result;
+}
+
+static PyObject *derivatives_breit_wigner(PyObject *self,PyObject *args) {
+    der_breit_wigner j;Py_buffer b[DER_MAX_ARRAYS]={0};PyObject *arrays;int threads;
+    memset(&j,0,sizeof j);
+    if (!PyArg_ParseTuple(args,"nnnnnddiO",&j.ne,&j.n,&j.l,&j.columns,&j.radius,&j.per_energy,&j.per_radius,&threads,&arrays))
+        return NULL;
+    if (!der_dimensions(j.ne,j.n,3,j.columns,j.radius)) return NULL;
+    const Py_ssize_t e=j.ne,n=j.n;j.stride=n;
+    const Py_ssize_t sizes[]={e,e,e,e,e,e,e,e,e,e,j.l>2?e*n:0,n,n,n,n,n,n,n,n,n,n,n,n*4,3*e*j.columns,3*e};
+    const Py_ssize_t count=sizeof sizes/sizeof *sizes;
+    PyObject *result=NULL;der_columns *to=NULL;double *out[3];
+    if (!der_arrays(arrays,b,sizes,count,2) || !(to=der_lists(b[22].buf,n,4,j.columns))) goto done;
+    const double **from[]={&j.energy,&j.factor,&j.p,&j.open,&j.z,&j.sin2,&j.sin_double,&j.cos_double,&j.phase_slope,&j.s_slope,
+                           &j.shift,&j.er,&j.neutron,&j.capture,&j.fission,&j.competitive,&j.inverse_p,&j.squared,&j.pi_ref,
+                           &j.slope,&j.shift_ref,&j.px_slope};
+    for (Py_ssize_t i=0;i<22;i++) *from[i]=b[i].buf;
+    for (Py_ssize_t r=0;r<3;r++) out[r]=(double *)b[23].buf+r*e*j.columns;
+    j.to=to;j.out=out;j.values=b[24].buf;
+    rm_range_fn fn=der_breit_wigner_run;
+#ifdef RM_HAS_AVX2
+    if (use_avx2) fn=der_breit_wigner_run_avx2;
+#endif
+    Py_ssize_t failed=der_run(e,threads,fn,&j,&j.status);
+    if (failed>=0) result=PyLong_FromSsize_t(failed);
+done:
+    PyMem_Free(to);der_release(b,count);return result;
+}
+
 static PyMethodDef methods[]={
     {"special",special_probe,METH_VARARGS,"Private kexp(-|x|), sin x, cos x, W4(x, y) diagnostic."},
     {"channel_solve",channel_solve,METH_VARARGS,"Solve small channel systems by pivoted elimination; false requires NumPy fallback."},
@@ -837,6 +974,8 @@ static PyMethodDef methods[]={
     {"breit_wigner",breit_wigner,METH_VARARGS,"Accumulate all constant-radius BW levels in source order."},
     {"matrices",matrices,METH_VARARGS,"Fill all-level collision sums and reference-fallback flags."},
     {"absorption",absorption,METH_VARARGS,"Fill positive radiative probabilities using compensated level sums."},
+    {"derivatives_r_matrix",derivatives_r_matrix,METH_VARARGS,"Add one R-matrix sector's cross sections and parameter derivatives; returns the rows it could not do."},
+    {"derivatives_breit_wigner",derivatives_breit_wigner,METH_VARARGS,"Add one multilevel Breit-Wigner sector's cross sections and parameter derivatives; returns the rows it could not do."},
     {"urr_eigenvalues",urr_eigenvalues,METH_VARARGS,"Eigenvalues of symmetric tridiagonal matrices given by rows; false without convergence."},
     {"urr_ring",urr_ring,METH_VARARGS,"Doppler-broadened sums of a periodic ring of levels, from per-level psi/chi coefficients, at sorted samples."},
     {"urr_interference",urr_interference,METH_VARARGS,"Each ring level's sum over the others of gn_s (w+1)/(w-1), w = u_s v_r."},
@@ -853,7 +992,7 @@ PyMODINIT_FUNC PyInit__rm_native(void) {
 #endif
     PyObject *m=PyModule_Create(&module);
     if (m==NULL) return NULL;
-    if (PyModule_AddIntConstant(m,"API_VERSION",1)<0) {Py_DECREF(m);return NULL;}
+    if (PyModule_AddIntConstant(m,"API_VERSION",2)<0) {Py_DECREF(m);return NULL;}
     PyObject *callback=PyCapsule_New((void *)urr_integrand,"double (double, void *)",NULL);
     if (callback==NULL || PyModule_AddObject(m,"URR_INTEGRAND",callback)<0) {
         Py_XDECREF(callback);Py_DECREF(m);return NULL;

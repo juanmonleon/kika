@@ -1,0 +1,231 @@
+"""The derivatives of the cross sections with respect to the listed resonance parameters.
+
+They are held to differences of the reconstruction itself with one listed number moved, which
+share no formula with them.
+"""
+from copy import deepcopy
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from kika.endf import read_endf
+from kika.endf.model_adapter import decodeReactionSuite
+from kika.endf.reconstruction import context_from_endf
+from kika.processing.resonances import (UnsupportedResonanceError, prepare_resolved_derivatives, prepare_resonances,
+                                        prepare_unresolved_derivatives)
+from kika.processing.resonances import _rm_acceleration, parameter_derivatives
+from kika.processing.resonances.fluctuations import width_products
+from kika.processing.resonances.unresolved_derivatives import width_product_derivatives
+
+DATA = Path(__file__).parents[2] / "endf" / "tests" / "data"
+RESOLVED = ("micro_na23_mf32", "micro_th232_mf32", "micro_mn55_mf2", "micro_cl35_mf32", "micro_cm244_mf32")
+EIGHTH_ORDER = ((1, 4 / 5), (2, -1 / 5), (3, 4 / 105), (4, -1 / 280))
+
+
+@pytest.fixture(scope="module")
+def materials():
+    cache = {}
+
+    def load(name):
+        if name not in cache:
+            tape = read_endf(str(DATA / f"{name}.endf"), mf_numbers=[1, 2, 3])
+            decoded = decodeReactionSuite(tape)
+            suite = decoded[0] if isinstance(decoded, tuple) else decoded
+            cache[name] = suite.resonances, context_from_endf(tape, suite)[0]
+        return cache[name]
+    return load
+
+
+def moved(resonances, parameter, step):
+    """A copy of the resonances with one listed number changed by ``step``."""
+    copy = deepcopy(resonances)
+    formalism = copy.resolved[0].formalism
+    if hasattr(formalism, "resonanceParameters"):
+        row = formalism.resonanceParameters.spinGroups[parameter.group].resonances[parameter.resonance]
+        name = dict(ER="energy", GN="neutronWidth", GG="captureWidth", GF="fissionWidth")[parameter.name]
+        setattr(row, name, getattr(row, name) + step)
+        if parameter.name != "ER" and row.totalWidth is not None:
+            row.totalWidth += step
+        return copy
+    group = formalism.spinGroups[parameter.group]
+    if parameter.name == "ER":
+        energies = list(group.energies)
+        energies[parameter.resonance] += step
+        group.energies = type(group.energies)(energies) if isinstance(group.energies, (list, tuple)) else np.array(energies)
+        return copy
+    row = list(group.widths[parameter.resonance])
+    column = [k for k, value in enumerate(row) if value == parameter.value][0]
+    if parameter.name.startswith("GAM"):
+        column = int(parameter.name[3:]) - 1
+    row[column] += step
+    if isinstance(group.widths, np.ndarray):
+        group.widths = group.widths.copy()
+        group.widths[parameter.resonance, column] += step
+    else:
+        group.widths[parameter.resonance] = type(group.widths[parameter.resonance])(row)
+    return copy
+
+
+@pytest.mark.parametrize("name", RESOLVED)
+def test_a_derivative_is_the_change_of_the_reconstruction_when_a_listed_number_moves(materials, name):
+    resonances, context = materials(name)
+    derivatives = prepare_resolved_derivatives(resonances, context)
+    listed = [p for p in derivatives.parameters if p.group is not None]
+    rows = sorted({(p.group, p.resonance) for p in listed if derivatives.low < p.value < derivatives.high and p.name == "ER"})
+    chosen = {rows[i] for i in (0, len(rows) // 2, len(rows) - 1)}
+    wanted = [p for p in listed if (p.group, p.resonance) in chosen and p.value]
+    widths = {row: sum(abs(p.value) for p in wanted if (p.group, p.resonance) == row and p.name != "ER") for row in chosen}
+    centres = {(p.group, p.resonance): p.value for p in wanted if p.name == "ER"}
+    computed = derivatives.select(wanted)
+    for column, p in enumerate(wanted):
+        width = widths[p.group, p.resonance]
+        energies = np.clip(centres[p.group, p.resonance] + width * np.array([-3., -.4, .6, 5.]), derivatives.low, derivatives.high)
+        step = 2e-3 * (width if p.name == "ER" else abs(p.value))
+        got, expected = computed.evaluate(energies), 0.
+        for k, weight in EIGHTH_ORDER:
+            up, down = (prepare_resonances(moved(resonances, p, sign * k * step), context).evaluate(energies) for sign in (1, -1))
+            expected = {mt: (expected[mt] if expected else 0.) + weight * (up[mt] - down[mt]) / step for mt in got if mt in up}
+        size = max(np.max(abs(v)) for v in expected.values())
+        for mt, value in expected.items():
+            np.testing.assert_allclose(got[mt][:, column], value, rtol=0, atol=1e-6 * size, err_msg=f"{p} MT{mt}")
+
+
+@pytest.mark.parametrize("name", RESOLVED)
+def test_the_compiled_sums_are_those_of_the_formulas(materials, name):
+    if _rm_acceleration._native is None:
+        pytest.skip("optional extension unavailable")
+    resonances, context = materials(name)
+    derivatives = prepare_resolved_derivatives(resonances, context)
+    energies = np.geomspace(max(derivatives.low, 1e-2), 0.999 * derivatives.high, 40)
+    shape = len(derivatives.reactions) - 1, len(energies), len(derivatives.parameters)
+    results = []
+    for native in (True, False):
+        values, out = np.empty(shape[:2]), np.empty(shape)
+        derivatives._fill(energies, values, out, 3 if native else 1, native=native)
+        results.append((values, out))
+    (values, out), (expected_values, expected) = results
+    np.testing.assert_allclose(values, expected_values, rtol=0, atol=1e-13 * expected_values.max())
+    assert np.all(abs(out - expected) <= 1e-9 * abs(expected).max(axis=0) + 1e-300)
+    sigma = prepare_resonances(resonances, context).evaluate(energies)
+    np.testing.assert_allclose(values.sum(axis=0), sigma[1], rtol=1e-10)
+
+
+def test_the_reduced_forms_are_the_products_with_the_whole_table(materials, monkeypatch):
+    resonances, context = materials("micro_na23_mf32")
+    derivatives = prepare_resolved_derivatives(resonances, context)
+    energies = np.linspace(derivatives.low + 1, derivatives.high, 23)
+    table = derivatives.evaluate(energies)
+    monkeypatch.setattr(parameter_derivatives, "_BLOCK_BYTES", 1)
+    rng = np.random.default_rng(3)
+    weights, matrix = rng.random((2, 23)), rng.random((len(derivatives.parameters), 3))
+    weighted, projected = derivatives.weighted(energies, weights), derivatives.projected(energies, matrix)
+    for mt in table:
+        np.testing.assert_allclose(weighted[mt], weights @ table[mt], rtol=1e-12, atol=1e-12 * abs(table[mt]).max())
+        np.testing.assert_allclose(projected[mt], table[mt] @ matrix, rtol=1e-12, atol=1e-12 * abs(table[mt]).max())
+    np.testing.assert_allclose(table[1], sum(table[mt] for mt in table if mt != 1), rtol=1e-12, atol=1e-300)
+
+
+def test_the_scattering_radius_moves_the_hard_sphere_and_the_widths_of_l_above_zero(materials):
+    resonances, context = materials("micro_th232_mf32")
+    derivatives = prepare_resolved_derivatives(resonances, context)
+    radii = [p for p in derivatives.parameters if p.group is None]
+    assert [p.name for p in radii] == ["AP0", "AP1"]
+    energies = np.array([25., 200., 3000.])
+    got = derivatives.select(radii).evaluate(energies)
+    prepared = prepare_resonances(resonances, context).regions[0]
+    from dataclasses import replace
+    from kika.processing.resonances.prepare import PreparedResonances
+    from kika.processing.resonances.radii import RadiusFunction
+    for column, l in enumerate((0, 1)):
+        step, expected = 1e-3, 0.
+        for k, weight in EIGHTH_ORDER:
+            sides = []
+            for sign in (1, -1):
+                groups = []
+                for g in prepared.groups:
+                    if g.l == l:
+                        old, new = g.phase_radius.constant, g.phase_radius.constant + sign * k * step
+                        k2 = (g.context or context).k_squared_per_ev
+                        levels = tuple(replace(lv, neutron_amplitude=lv.neutron_amplitude * np.sqrt(_penetrability(
+                            l, np.sqrt(k2 * abs(lv.energy)) * old) / _penetrability(l, np.sqrt(k2 * abs(lv.energy)) * new)))
+                            for lv in g.levels)
+                        g = replace(g, channel_radius=RadiusFunction(constant=new), phase_radius=RadiusFunction(constant=new),
+                                    levels=levels)
+                    groups.append(g)
+                sides.append(_evaluate(replace(prepared, groups=tuple(groups)), energies, context))
+            expected = {mt: (expected[mt] if expected else 0.) + weight * (sides[0][mt] - sides[1][mt]) / step for mt in sides[0]}
+        for mt in (1, 2, 102):
+            np.testing.assert_allclose(got[mt][:, column], expected[mt], rtol=1e-6, atol=1e-9)
+
+
+def _penetrability(l, rho):
+    from kika.processing.resonances.channel_functions import neutral_channel_functions
+    return neutral_channel_functions(l, np.atleast_1d(rho))[0][0]
+
+
+def _evaluate(region, energies, context):
+    from kika.processing.resonances.prepare import evaluate_region
+    return evaluate_region(energies, region, context)
+
+
+def test_a_particle_width_of_zero_has_no_column(materials):
+    resonances, context = materials("micro_cl35_mf32")
+    derivatives = prepare_resolved_derivatives(resonances, context)
+    assert all(p.value for p in derivatives.parameters if p.name.startswith("GAM") and p.name != "GAM1")
+
+
+def test_what_has_no_derivative_is_refused_by_name(materials):
+    resonances, context = materials("micro_cl35_mf32")
+    changed = deepcopy(resonances)
+    changed.resolved[0].formalism.reducedWidthAmplitudes = True
+    with pytest.raises(UnsupportedResonanceError, match="reduced amplitudes"):
+        prepare_resolved_derivatives(changed, context)
+    derivatives = prepare_resolved_derivatives(resonances, context)
+    with pytest.raises(ValueError, match="lie in the region"):
+        derivatives.evaluate(np.array([2 * derivatives.high]))
+
+
+def test_the_average_width_products_and_their_derivatives_keep_their_sums():
+    means = np.array([[.3, .04, .2, .1], [2e-6, .04, 0., 3.], [0., 1., 1., 0.]])
+    degrees = (1., 0., 2., 1.)
+    products, moved_products = width_product_derivatives(means, degrees)
+    for row, value in zip(means, products):
+        np.testing.assert_allclose(value, width_products(row, degrees), rtol=1e-11)
+    np.testing.assert_allclose(moved_products.sum(axis=2), products, rtol=1e-12, atol=1e-18)
+    balance = np.zeros((3, 4))
+    balance[:, 0] = means[:, 0]
+    np.testing.assert_allclose(moved_products.sum(axis=1), balance, rtol=0, atol=1e-13)
+
+
+@pytest.mark.parametrize("name", ["micro_th232_mf32", "data_checks/micro_u241_b81_mf2"])
+def test_an_unresolved_derivative_is_the_change_of_the_dilute_averages(materials, name):
+    from dataclasses import replace
+    from kika.processing.resonances.unresolved import _physics
+    resonances, context = materials(name)
+    derivatives = prepare_unresolved_derivatives(resonances, context)
+    region = derivatives._region
+    energies = np.geomspace(derivatives.low, derivatives.high, 5)
+    got = derivatives.evaluate(energies)
+
+    def scaled(average, factor):
+        return replace(average, constant=None if average.constant is None else average.constant * factor,
+                       curves=tuple((x, tuple(v * factor for v in y), law) for x, y, law in average.curves))
+    for column, p in enumerate(derivatives.parameters):
+        index = ("D", "GN0", "GG", "GF", "GX").index(p.name)
+        expected = 0.
+        for k, weight in EIGHTH_ORDER:
+            sides = []
+            for sign in (1, -1):
+                factor = 1 + sign * k * 1e-2
+                groups = []
+                for g in region.groups:
+                    if (g.l, g.spin) == (p.l, p.j):
+                        g = (replace(g, spacing=scaled(g.spacing, factor)) if index == 0 else replace(g, averages=tuple(
+                            scaled(a, factor) if i == index - 1 else a for i, a in enumerate(g.averages))))
+                    groups.append(g)
+                sides.append(_physics(energies, groups))
+            expected = {mt: (expected[mt] if expected else 0.) + weight * (sides[0][mt] - sides[1][mt]) / 1e-2 for mt in got}
+        size = max(np.max(abs(v)) for v in expected.values())
+        for mt in got:
+            np.testing.assert_allclose(got[mt][:, column], expected[mt], rtol=0, atol=1e-7 * size, err_msg=f"{p} MT{mt}")
