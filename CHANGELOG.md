@@ -264,6 +264,9 @@
 - A conditioning plan can also run the corrections of a diagnosis: `zero_regions`, `zero_rows`,
   `bounded_log` and `restore_sum_rule`. With `bounded_log`, a relative covariance of -1 or below
   can be drawn in log space.
+- `prepare_resolved_derivatives` and `prepare_unresolved_derivatives` (`kika.processing.resonances`): the derivatives of the
+  0 K cross sections with respect to every resonance parameter an evaluation lists, scattering radii included, and those
+  of the dilute averages of the unresolved range with respect to its average parameters.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 - `kika.algebra.legendre_values`, `legendre_rows`, `legendre_cumulative`, `legendre_zeros` and `legendre_lobes`,
   for Legendre series.
