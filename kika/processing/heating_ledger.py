@@ -19,8 +19,12 @@ from .heating import (_GL4, _KEPT, _LIGHT_PARTICLES, _UNIT_YIELD, _analyticSpect
                       _isFlat, _levelParticle, _massRatio, _readHeld, _tabulateHeavy)
 from .kinematics import Boost, NEUTRON_REST_ENERGY
 
-__all__ = ["Boost", "Moments", "ReactionLedger", "labEnergy", "ledgerOf", "meanLabEnergy", "momentsOf",
+__all__ = ["LISTED_TWICE", "Boost", "Moments", "ReactionLedger", "labEnergy", "ledgerOf", "meanLabEnergy", "momentsOf",
            "momentumRecoil"]
+
+#: Provenance attribute, on the first product of a reaction that is listed twice: the whole list chosen, with
+#: the particles that are not written.
+LISTED_TWICE = "listedTwice"
 
 #: Points in the incident fraction where a unit-base moment that does not scale is computed.
 _CHEBYSHEV = 0.5 * (1.0 - np.cos(np.pi * (np.arange(12) + 0.5) / 12))
@@ -362,8 +366,9 @@ class ReactionLedger:
 
 
 def _emittedBy(mt, lr) -> Optional[Dict[int, int]]:
-    from kika.endf.model_adapter.derive.reactions import LR_PRODUCTS
-    from kika.hdf5.processing import _LIGHT_ZA, _PID_ZA, EMITTED_BY_MT, GAS_SERIES
+    from kika.nuclear_data.model.endf_conversion import LR_PRODUCTS
+
+    from .gas_production import _LIGHT_ZA, _PID_ZA, EMITTED_BY_MT, GAS_SERIES
 
     letters = EMITTED_BY_MT.get(mt)
     if 51 <= mt <= 91:
@@ -400,8 +405,6 @@ def _conversion(pops, reaction, source) -> float:
 
 def statedProducts(reaction, source) -> list:
     """The products ``source`` states; where it lists them twice, the list that the tables carry."""
-    from kika.hdf5.restated import LISTED_TWICE
-
     written = [] if reaction.outputChannel is None else list(reaction.outputChannel.products)
     for product in written:
         chosen = (getattr(getattr(product, "provenance", None), "attributes", None) or {}).get(LISTED_TWICE)

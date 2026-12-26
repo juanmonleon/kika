@@ -332,7 +332,7 @@ def inelasticEmax(tsl) -> float:
 
 def _undefinedElasticTemperatures(suite) -> dict:
     """``{T: (values, edges)}`` of the coherent elastic lists that do not match the Bragg grid of their tape."""
-    from kika.endf.model_adapter.thermal_scattering import MF7_KEY
+    from kika.nuclear_data.model.endf_conversion import MF7_KEY
 
     found = {}
     for reaction in suite.reactions:

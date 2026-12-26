@@ -18,10 +18,11 @@ def breakupQ(mt: int, lr: int, QM: float, QI: float, zaTarget: int, yields: Dict
     ``yields`` are those of the light particles its products state (``LR=1``), by ZA, and
     ``photons`` the energy (eV) of those of a level, which the part that does not break up takes.
     """
-    from kika.endf.checks.data.context import AMU_EV
-    from kika.endf.checks.data.reactions import emitted, mass_u, q_from_masses, residual_za
-    from kika.endf.model_adapter.derive.reactions import LR_PRODUCTS
-    from kika.hdf5.processing import _PID_ZA
+    from kika._constants import AMU_EV
+    from kika.nuclear_data.model.endf_conversion import LR_PRODUCTS
+    from kika.nuclear_data.reaction_products import emitted, mass_u, q_from_masses, residual_za
+
+    from .gas_production import _PID_ZA
 
     first = emitted(mt) if 51 <= mt <= 91 or 600 <= mt <= 849 else None
     step = q_from_masses(zaTarget, 1, mt) if first and lr not in _WHOLE else None

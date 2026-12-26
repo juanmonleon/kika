@@ -279,8 +279,8 @@ and as numbers in `suite.gasReplaced`.
 
 ## Implementation
 
-- `kika.processing.gas_production`: `EMITTED_BY_MT` and `GAS_SERIES`, the particles of each
-  MT; `UNBOUND`, the nuclei that break up; `gasMultiplicities`, the count of one reaction
+- `kika.nuclear_data.reaction_products.EMITTED_BY_MT`: the particles of each MT.
+- `kika.processing.gas_production`: `GAS_SERIES`, the level series of each particle; `UNBOUND`, the nuclei that break up; `gasMultiplicities`, the count of one reaction
   (also {py:func}`kika.hdf5.processing.gasMultiplicities`); `gasState`, the same with
   how its balance closed; `requireProducts`, the refusal of an LR = 1 without products.
 - `kika.hdf5.processing`: `_withGasNodes`, the points a multiplicity adds to the grid

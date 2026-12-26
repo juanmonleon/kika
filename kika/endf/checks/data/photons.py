@@ -29,10 +29,11 @@ from typing import Dict, List, Optional
 import numpy as np
 from scipy.integrate import trapezoid
 
+from kika.nuclear_data.reaction_products import is_level_mt, level_family
+
 from ..findings import DEFECT, NOTE, WARN
 from .context import Out, Table, Tape, fmt_e
 from .distributions import (_Nodes, _integral, _legendre, _mu_table, _norm, _probability_sum)
-from .reactions import is_level_mt, level_family
 from .tables import check_table
 
 #: A photon energy above its level by more than this (eV, or relative) is not rounding.

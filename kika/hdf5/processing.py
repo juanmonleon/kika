@@ -44,10 +44,11 @@ import numpy as np
 
 from kika import algebra
 from kika.nuclear_data.model.endf_conversion import reactionQI
-from kika.processing.gas_production import (_LIGHT_ZA, _PID_ZA, EMITTED_BY_MT, GAS_SERIES,  # noqa: F401
-                                            gasMultiplicities, gasState, requireProducts)
+from kika.processing.gas_production import gasMultiplicities, gasState, requireProducts
+from kika.processing.heated_tables import (HEATED_FLOOR, _pieces, _shortSteps, _strictly, _thin, _thinningCheck,
+                                           dopplerOptions, dopplerSource, heatedTolerances, pointwise)
 from kika.processing.photon_production import (SIGMA_GAMMA, noteDelayedPhotons, notePhotons, productionOf,
-                                               productions, requirePhotons)
+                                               requirePhotons)
 
 from .exceptions import HDF5FormatError
 from .names import (EVAL_LABEL, FISSION_MTS, K_BOLTZMANN, MONTE_CARLO_LABEL, PHOTON_LINES, RECON_LABEL,
@@ -117,47 +118,10 @@ def metastableIndex(suite) -> int:
 
 
 def _flatten(form) -> Tuple[np.ndarray, np.ndarray]:
-    m = _m()
-    if isinstance(form, m.XYs1d):
-        return form.xs, form.ys
-    if isinstance(form, m.Regions1d):
-        x, y, _ = form.toEndfRegions()
-        return np.asarray(x, float), np.asarray(y, float)
-    raise HDF5FormatError(f"a pointwise cross section is needed, got {type(form).__name__}")
-
-
-def _rightFaces(x: np.ndarray):
-    """Each step's right face: up 1e-12 as ACER moves it, never onto the next node."""
-    for i in np.flatnonzero(np.diff(x) <= 0):
-        nudged = max(x[i] * (1.0 + 1.0e-12), np.nextafter(x[i], np.inf))
-        following = x[i + 2] if i + 2 < len(x) else np.inf
-        if nudged < following:
-            yield i + 1, nudged, False
-            continue
-        # Short of the next node: halfway to it, or dropped when it is one ULP up.
-        half = x[i] + 0.5 * (following - x[i])
-        yield i + 1, (half if x[i] < half < following else None), True
-
-
-def _strictly(x: np.ndarray, y: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-    """A repeated abscissa (a step) moved up, since OpenMC's grid must be strictly increasing."""
-    x0 = np.asarray(x, dtype=float)
-    x, y = x0.copy(), np.asarray(y, dtype=float)
-    keep = np.ones(len(x), bool)
-    for i, face, _ in _rightFaces(x0):
-        if face is None:
-            keep[i] = False
-        else:
-            x[i] = face
-    x, y = x[keep], y[keep]
-    order = np.argsort(x, kind="stable")
-    return x[order], y[order]
-
-
-def _shortSteps(x: np.ndarray) -> List[float]:
-    """The steps whose right face ``_strictly`` moves short of 1e-12 or drops."""
-    x = np.asarray(x, dtype=float)
-    return [float(x[i - 1]) for i, _, short in _rightFaces(x) if short]
+    try:
+        return pointwise(form)
+    except TypeError as error:
+        raise HDF5FormatError(str(error)) from None
 
 
 def _onGrid(form, grid) -> np.ndarray:
@@ -321,42 +285,6 @@ def _linearised(suite, report):
                             f"{LINEARISATION_TOLERANCE:g} (RECONR does the same to its tolerance)")
 
 
-def _pieces(x, y):
-    """A lin-lin table as one XYs1d, or a regions1d cut at each step (a repeated abscissa)."""
-    m = _m()
-    from kika.algebra import LINLIN, split_at_discontinuities
-
-    pieces = split_at_discontinuities(np.asarray(x, float), np.asarray(y, float),
-                                      np.full(max(len(x) - 1, 0), LINLIN))
-    forms = [m.XYs1d(xs=px, ys=py) for px, py, _ in pieces]
-    if len(forms) == 1:
-        forms[0].label, forms[0].axes = RECON_LABEL, m.crossSectionAxes()
-        return forms[0]
-    return m.Regions1d(function1ds=forms, axes=m.crossSectionAxes(), label=RECON_LABEL)
-
-
-def _dopplerSource(form, lo, top, flat=None):
-    """``form`` on exactly ``[lo, top]``, zero-padded below its start, cut at steps.
-
-    ``broaden_suite`` asks every leaf to cover one common domain; only the
-    region below the broadening ceiling matters, so each leaf is cut at the
-    shortest leaf's end (above the ceiling) and, if it starts late, padded with
-    zeros from ``lo`` -- what it is there. ``flat`` is ``_flatten(form)``, when known.
-    """
-    flat = _flatten(form) if flat is None else flat
-    x, y = flat
-    keep = x <= top
-    x, y = x[keep], y[keep]
-    if x[-1] < top:
-        x, y = np.append(x, top), np.append(y, algebra.evaluate(*flat, algebra.LINLIN, top, outside="hold"))
-    if x[0] > lo:
-        if y[0] != 0.0:
-            x, y = np.concatenate([[lo, x[0]], x]), np.concatenate([[0.0, 0.0], y])
-        else:
-            x, y = np.concatenate([[lo], x]), np.concatenate([[0.0], y])
-    return _pieces(x, y)
-
-
 HEATED_CONTAINERS = ("reactions", "fissionComponents")
 """Where the leaves that are broadened live; the cross section an orphan product carries stays at 0 K."""
 
@@ -494,11 +422,11 @@ def _reducedSuite(suite, entries, keys, lo, window=None, sources=None):
         clone.crossSection = copy.copy(reaction.crossSection)
         zero = reaction.crossSection[RECON_LABEL]
         if window is None:
-            form = _dopplerSource(zero, lo, top, _flattenedOnce(cache, zero))
+            form = dopplerSource(*_flattenedOnce(cache, zero), lo, top)
         else:
             key = ("source", id(zero), lo, top)
             if key not in cache:
-                x, y = _flatten(_dopplerSource(zero, lo, top, _flattenedOnce(cache, zero)))
+                x, y = _flatten(dopplerSource(*_flattenedOnce(cache, zero), lo, top))
                 cache[key] = (x, y, algebra.prepare_evaluator(x, y, algebra.LINLIN))
             form = _window(*cache[key], *window)
         clone.crossSection.forms = {RECON_LABEL: form}
@@ -533,31 +461,8 @@ def _reducedSuite(suite, entries, keys, lo, window=None, sources=None):
     return reduced
 
 
-def heatedTolerances(thinning):
-    """``(broadening, thinning)`` relative tolerances of a heated table whose stated
-    tolerance is ``thinning`` (1e-3, BROADR's errthn): what the 0 K source leaves,
-    shared so that the stages do not add up beyond it
-    (:mod:`kika.processing.tolerances`). Without thinning (``None``) the
-    broadening takes the whole of what the source leaves of 1e-3."""
-    from kika.processing.tolerances import heatedShares
-
-    if thinning is None:
-        return sum(heatedShares(1.0e-3)), None
-    return heatedShares(float(thinning))
-
-
-#: b: the absolute floor of a heated table, sums included, and of its thinning: far below any reaction transport uses.
-HEATED_FLOOR = 1.0e-12
 #: Relative tolerance of the total photon production read lin-lin between the nodes of a grid.
 PHOTON_TOTAL_TOLERANCE = 1.0e-3
-
-
-def dopplerOptions(thinning):
-    """The Doppler table's options for a heated table stated to ``thinning``."""
-    from kika.processing.doppler import DopplerOptions
-
-    return DopplerOptions(rtol=heatedTolerances(thinning)[0], atol=HEATED_FLOOR, max_points=400_000_000,
-                          max_work_bytes=4_000_000_000)
 
 
 def _broadenReduced(reduced, lo, hi, temperature, options, domain=None):
@@ -904,9 +809,11 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
                     f"it is written as 0 above")
     stated = {}
     if "photon" in particles:
+        from kika.endf.model_adapter.photons import photonProductions
+
         spans = [_flatten(leaf.reaction.crossSection[RECON_LABEL])[0] for leaf in leaves]
         lo, hi = min(x[0] for x in spans), max(x[-1] for x in spans)
-        stated = {key: _strictly(*_closed(x, y, lo, hi)) for key, (x, y) in productions(work, photonFlags).items()}
+        stated = {key: _strictly(*_closed(x, y, lo, hi)) for key, (x, y) in photonProductions(work, photonFlags).items()}
     for temperature in temperatures:
         kT = aceKT(temperature)
         T = temperatureName(kT)
@@ -1220,21 +1127,6 @@ def _sumAttributes(mt, urr=False):
     U-238, Pu-240). The frame of a redundant reaction is never sampled.
     """
     return {"redundant": 1, "center_of_mass": 1 if mt == 3 or (mt == 4 and not urr) else 0}
-
-
-def _thin(grid, values, rtol):
-    """The grid and every leaf on it, thinned jointly (``kika.algebra.thin_common_grid``)
-    to ``rtol``, five times tighter below 0.4999 eV (:mod:`kika.processing.tolerances`)."""
-    from kika.algebra import thin_common_grid
-    from kika.processing.tolerances import thermalFactor
-
-    mts = list(values)
-    rows = np.vstack([values[mt][0] for mt in mts])
-    floors = np.full(len(mts), HEATED_FLOOR)
-    keep = sorted({values[mt][1] for mt in mts})
-    kept = thin_common_grid(grid, rows, rtol=float(rtol) / thermalFactor(grid), atol=floors, keep=keep)
-    thinned = {mt: (values[mt][0][kept], int(np.searchsorted(kept, values[mt][1]))) for mt in mts}
-    return grid[kept], thinned
 
 
 def _demote(out, mt):
@@ -2360,44 +2252,6 @@ def _leafReactions(work) -> list:
     return leaves
 
 
-#: b: below it the after-thinning check measures the error against 1e-8 b, not the value.
-THINNING_CHECK_FLOOR = 1.0e-8
-
-
-def _thinningCheck(sources, tables, hi, thinning, temperature, clip=False):
-    """``{MT: worst ratio}`` of each delivered table ``tables[MT] = (E, sigma)`` against its broadened
-    form ``sources[MT]``, at every node of the form from the table's first energy to ``hi``: the
-    difference over ``thinning`` (tightened below 0.4999 eV) times max(|broadened|, 1e-8 b), plus the
-    thinning's own absolute floor, ``HEATED_FLOOR``. Raises
-    above 1, so a thinned table that drifted is never delivered; ``clip`` compares with the form
-    clipped at 0, as the tables are."""
-    from kika.processing.doppler import DopplerConvergenceError
-    from kika.processing.tolerances import thermalFactor
-    worst = {}
-    for mt, form in sources.items():
-        if mt not in tables:
-            continue
-        x, y = _strictly(*_flatten(form))  # a step survives only at the source's own temperature
-        hx, hy = (np.asarray(a, dtype=float) for a in tables[mt])
-        selected = (x >= hx[0]) & (x <= min(hi, hx[-1]))
-        if not selected.any():
-            continue
-        e, reference = x[selected], y[selected]
-        if clip:
-            reference = np.maximum(reference, 0.0)
-        delivered = algebra.evaluate(hx, hy, algebra.LINLIN, e, outside="hold")
-        tolerance = (thinning / thermalFactor(e) * np.maximum(np.abs(reference), THINNING_CHECK_FLOOR)
-                     + HEATED_FLOOR)
-        ratio = np.abs(delivered - reference) / tolerance
-        worst[str(mt)] = float(ratio.max())
-        if worst[str(mt)] > 1:
-            i = int(np.argmax(ratio))
-            raise DopplerConvergenceError("thinning-check", f"MT{mt} at {temperature:g} K is {ratio[i]:.3g} "
-                                          f"times its tolerance at {e[i]:.6g} eV after thinning",
-                                          energy=float(e[i]))
-    return worst
-
-
 def _ceiling(work, thnmax):
     """The broadening's ceiling in eV: *thnmax*, or infinity (the whole range) for ``None``."""
     if thnmax is None:
@@ -2509,8 +2363,9 @@ def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, e
     from .fission_energy import evaluate
 
     # QM from the model when there is no MF3 header (a GNDS evaluation).
-    from kika.endf.model_adapter.derive.reactions import reactionQValues
+    from kika.endf.model_adapter.derive.reactions import reactionBreakups, reactionQValues
     qm = {mt: q for mt, (_, q) in reactionQValues(work).items() if q is not None}
+    breakups = reactionBreakups(work)
 
     release = fissionRelease(out)
     responses = {mt: m.CrossSection() for mt in dict.fromkeys((301, 901, 444, *heatingPartials))}
@@ -2532,8 +2387,8 @@ def _attachHeating(out, work, temperatures, styleKT, grids, wanted, awr, Z, A, e
                 values[len(grid) - len(form):] = form.ys
                 sigma[reaction.ENDF_MT] = values
         grid, sigma, result, steps = heatingOnGrid(
-            out, grid, sigma, awr=awr, Z=Z, qm=qm, ed=ed, evaluation=work, zaTarget=1000 * Z + A, qa=qa, qbar=qbar,
-            kinematic=443 in heatingPartials, workers=workers, elastic=elasticAtRest(work), temperature=temperature,
+            out, grid, sigma, awr=awr, Z=Z, qm=qm, breakups=breakups, ed=ed, evaluation=work, zaTarget=1000 * Z + A, qa=qa,
+            qbar=qbar, kinematic=443 in heatingPartials, workers=workers, elastic=elasticAtRest(work), temperature=temperature,
             thnmax=thnmax, kept=kept)
         if len(grid) > len(grids[T]):
             _moveTo(grid, label, out)

@@ -258,12 +258,11 @@ PERMANENT_IMPORTERS = {
     # `.residuals`, `kika.hdf5.processing` and `kika.hdf5.writer` were added
     # there with this entry.
     "kika/endf/process.py",
-    # The HDF5 writer's processing (`processSuite`) reads two facts only the
-    # ENDF adapter knows: the key under which it kept photons verbatim
-    # (`PHOTONS_VERBATIM_KEY`) and which level an MT names (`levelSeries`).
-    # Both are format bookkeeping the model has no field for, and copying them
-    # would be a second definition. Imported inside the functions that need
-    # them. Frozen build: as above.
+    # The HDF5 writer's processing (`processSuite`) reads what only the ENDF
+    # adapter derives: the QM and LR of MF3 (`reactionQValues`,
+    # `reactionBreakups`) and the photons of MF13 (`photonProductions`).
+    # Copying them would be a second definition. Imported inside the functions
+    # that need them. Frozen build: as above.
     "kika/hdf5/processing.py",
     # The G4NDL inelastic writer (2026-10-13): an MF6 photon whose lines
     # the ENDF decoder split into products goes back to one product with its

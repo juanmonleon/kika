@@ -1887,7 +1887,7 @@ def _heating(run, plan, report):
     from kika.processing.heating_grid import heatingOnGrid
     from kika.processing.resonances import UnsupportedResonanceError
     from kika.processing.resonances.suite import _entries
-    from kika.endf.model_adapter.derive.reactions import reactionQValues
+    from kika.endf.model_adapter.derive.reactions import reactionBreakups, reactionQValues
     t0 = time.perf_counter()
     report("heating", None)
     temps = [0.0] + list(run.temperatures)
@@ -1906,14 +1906,15 @@ def _heating(run, plan, report):
         # with Q in its place the balance of every level was off by its
         # excitation (Fe-56 by GNDS: KERMA x21 above MT51's threshold).
         qm = {mt: q for mt, (_, q) in reactionQValues(work).items() if q is not None}
+        breakups = reactionBreakups(work)
         tables, notes, negative = {}, [], {}
         details["added_points"], details["steps_inside"] = {}, {}
         for i, T in enumerate(temps):
             grid, sigma = _heating_grid(run, T)
             before = len(grid)
             grid, sigma, result, steps = heatingOnGrid(
-                out, grid, sigma, awr=awr, Z=Z, qm=qm, evaluation=work, zaTarget=1000 * Z + A, workers=plan.workers,
-                displacements=True, ed=plan.displacement_energy, elastic=hp.elasticAtRest(work), temperature=T,
+                out, grid, sigma, awr=awr, Z=Z, qm=qm, breakups=breakups, evaluation=work, zaTarget=1000 * Z + A,
+                workers=plan.workers, displacements=True, ed=plan.displacement_energy, elastic=hp.elasticAtRest(work), temperature=T,
                 thnmax=plan.thnmax, kept=kept)
             details["added_points"][f"{T:g}"], details["steps_inside"][f"{T:g}"] = len(grid) - before, steps
             kerma = result.kerma if result.fissionKerma is None else result.kerma + result.fissionKerma

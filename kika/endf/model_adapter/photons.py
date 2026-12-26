@@ -97,18 +97,15 @@ from kika.nuclear_data.model import (
     multiplicityAxes,
     toEndfTab2,
 )
+from kika.nuclear_data.model.endf_conversion import PHOTONS_VERBATIM_KEY
 
-__all__ = ["attachPhotons", "encodePhotonSections", "statedProductions", "PHOTONS_VERBATIM_KEY", "CASCADES_VERBATIM_KEY",
+__all__ = ["attachPhotons", "encodePhotonSections", "photonProductions", "statedProductions", "CASCADES_VERBATIM_KEY",
            "PHOTON_FILES"]
 
 #: The photon production files, in tape order.
 PHOTON_FILES = (12, 13, 14, 15)
 
-#: Where the sections the model does not carry yet are kept, on the suite's
-#: provenance: ``{"MF/MT": [lines]}``.
-PHOTONS_VERBATIM_KEY = "photonsVerbatim"
-
-#: The same for the MF12 LO=2 sections whose cascade is in the model, on another
+#: Where the suite keeps the text of the MF12 LO=2 sections whose cascade is in the model, on another
 #: level than the one their MT leaves.
 CASCADES_VERBATIM_KEY = "cascadesVerbatim"
 
@@ -779,6 +776,33 @@ def statedProductions(suite, node) -> dict:
     section = _encodeProduction(suite, node, fields, 13, int(node.ENDF_MT), None, ConversionReport())
     return {record["label"]: _linlin(_function1d(table.interp, table.x, table.y))
             for record, table in zip(fields["photons"], section.photons)}
+
+
+def photonProductions(suite, flags) -> dict:
+    """``{(MT, product label): (E, σ_γ)}`` of the photons an evaluation gives as MF13, lin-lin.
+
+    From an ENDF tape it is the section itself. From GNDS, whose ``flags`` (reaction and
+    product labels) say which photons were MF13's, it is the multiplicity times the cross
+    section it was divided by, at the energies of the multiplicity.
+    """
+    from kika import algebra
+    from kika.processing.photon_production import _linear, _photonsOf
+
+    out = {}
+    for container in ("reactions", "fissionComponents", "sums", "orphanProducts"):
+        for node in getattr(suite, container):
+            for label, stated in statedProductions(suite, node).items():
+                out[int(node.ENDF_MT), label] = stated
+            divided = [label for reaction, label in flags if reaction == node.label and flags[reaction, label] == "MF13"]
+            photons = [product for label, product in _photonsOf(node).items()
+                       if label in divided and product.multiplicity is not None] if divided else []
+            sigma = _sigmaOf(suite, node) if photons else None
+            for product in photons:
+                if sigma is not None and (int(node.ENDF_MT), product.label) not in out:
+                    x, y = _linear(product.multiplicity.form)
+                    out[int(node.ENDF_MT), product.label] = (
+                        x, y * algebra.sample_on_union(*_linear(sigma), algebra.LINLIN, x))
+    return out
 
 
 def _encodeMF14(node, fields, mt, mat, host):

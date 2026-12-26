@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 
 from kika.endf.model_adapter import decodeReactionSuite
-from kika.endf.model_adapter.photons import PHOTONS_VERBATIM_KEY
 from kika.endf.read_endf import read_endf
 from kika.nuclear_data.model import ConversionReport, Frame, cascadeEnergyLeft, cascadeLines
+from kika.nuclear_data.model.endf_conversion import PHOTONS_VERBATIM_KEY
 from kika.processing.photon_production import noteDelayedPhotons, notePhotons, requirePhotons
 
 TAPES = Path(__file__).parents[2] / "endf/tests/data"

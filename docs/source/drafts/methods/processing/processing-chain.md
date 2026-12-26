@@ -531,6 +531,7 @@ section, as text, HTML or a dictionary.
 - `kika.processing.doppler`: the broadening; `kika.hdf5.processing`: the parallel
   broadening of every reaction, the default $E_\text{max}$, the URR tables of a suite and
   the processing for the HDF5 and the heating stage.
+- `kika.processing.heated_tables`: each table cut for the broadening, thinned and checked after it.
 - `kika.processing.tolerances`: the thermal rule, adapted from RECONR and BROADR (listed
   in the licence page), and the shares of the heated budget.
 - `kika.algebra.thin`: the thinning, which follows BROADR's `thinb`, read in its source,

@@ -25,9 +25,10 @@ from typing import Dict, Optional, Tuple
 
 import numpy as np
 
+from kika.nuclear_data.reaction_products import mass_u
+
 from ..findings import DEFECT, NOTE, WARN
 from .context import AMU_EV, Out, Table, Tape, fmt_e
-from .reactions import mass_u
 from .tables import check_table
 
 #: Branching ratios summing to 1, beyond their stated uncertainty.

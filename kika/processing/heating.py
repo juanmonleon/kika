@@ -3870,7 +3870,9 @@ def heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, workers: Optional[in
     **options
         Passed to the computation: ``awr`` (target mass ratio) and ``Z`` (atomic
         number), both required; ``qm`` (MT to ground-state Q in eV, default each
-        reaction's Q); ``ed`` (threshold displacement energy in eV, default the
+        reaction's Q); ``breakups`` (MT to MF3's LR flag, how the residual breaks up,
+        default what the reactions of *evaluation* keep of their tape: a suite read
+        from GNDS keeps none); ``ed`` (threshold displacement energy in eV, default the
         element's, see :func:`displacementEnergy`; without one, or with 0, the
         damage energy has no threshold and there is no NRT count); ``qa`` (MT to a scalar Q in eV
         replacing the balance Q); ``qbar`` (MT to a model ``Function1d`` of Q in
@@ -3928,8 +3930,18 @@ def _requireFinite(result, sigma):
                           f"{grid[bad][-1]:.6g} eV" + (f" (MT{', MT'.join(map(str, guilty))})" if guilty else ""))
 
 
+def _taggedBreakups(evaluation) -> Dict[int, int]:
+    """``{MT: LR}`` of the reactions decoded from an ENDF tape."""
+    flags: Dict[int, int] = {}
+    for container in ("reactions", "sums", "fissionComponents"):
+        for reaction in getattr(evaluation, container, ()):
+            if reaction.ENDF_MT is not None:
+                flags.setdefault(int(reaction.ENDF_MT), int(getattr(getattr(reaction, "provenance", None), "lr", 0) or 0))
+    return {mt: lr for mt, lr in flags.items() if lr}
+
+
 def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
-              qm: Optional[Dict[int, float]] = None, ed: Optional[float] = None,
+              qm: Optional[Dict[int, float]] = None, breakups: Optional[Dict[int, int]] = None, ed: Optional[float] = None,
               qa: Optional[Dict[int, float]] = None, qbar: Optional[Dict[int, object]] = None,
               evaluation=None, zaTarget: Optional[int] = None,
               report=None, kinematic: bool = False, displacements: bool = False,
@@ -3972,6 +3984,7 @@ def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
     if not (np.isfinite(ed) and ed >= 0):
         raise ValueError("ed is a threshold displacement energy in eV, 0 or above")
     qm = qm or {}
+    breakups = _taggedBreakups(evaluation) if breakups is None else breakups
     qa, qbar = dict(qa or {}), dict(qbar or {})
     if set(qa) & set(qbar):
         raise ValueError("a reaction cannot have both scalar qa and tabulated qbar")
@@ -4002,7 +4015,7 @@ def _heatingOf(suite, grid, sigma: Dict[int, np.ndarray], *, awr: float, Z: int,
     jointTokens = (_JOINT.set(jointModels), _JOINT_STORE.set({} if displacements else None)) if jointModels else None
     produced = _PRODUCED.set(_producedPhotons(suite, evaluation, grid, sigma))
     try:
-        return _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarget,
+        return _heatingBody(suite, grid, sigma, A, Z, ed, qm, breakups, qa, qbar, evaluation, zaTarget,
                             report, kinematic, displacements, auxiliaryFissions, given,
                             (elastic, temperature, thnmax) if elastic is not None and temperature else None, temperature)
     finally:
@@ -4307,11 +4320,10 @@ def _negativeHeat(heats, sigma, grid) -> List[str]:
             f"(down to {min(low.values()) / 1e6:.3g} MeV per reaction); it is kept"]
 
 
-def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarget, report, kinematic,
+def _heatingBody(suite, grid, sigma, A, Z, ed, qm, breakups, qa, qbar, evaluation, zaTarget, report, kinematic,
                  displacements, auxiliaryFissions, edGiven, gas=None, temperature=0.0):
     """The body of :func:`_heatingOf` (its arguments checked and prepared there)."""
     from kika.nuclear_data import model as m
-    from kika.endf.model_adapter.derive.reactions import reactionBreakups
 
     from .heating_cosines import CosineCheck
     from .heating_grid import HEATING_TOLERANCE
@@ -4339,7 +4351,6 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
     dark: Dict[int, np.ndarray] = {}
     captured = None
     cosines, gasHeat = CosineCheck(grid, _KEPT.get()), 0.0
-    breakups = reactionBreakups(evaluation) if evaluation is not None else {}
     #: (mt, sigma, live, damage function, shared key) of every damage term.
     passes: List[tuple] = []
     notes: List[str] = ["heating by kika (energy of the products left behind, on the Monte Carlo tables)",
@@ -4571,7 +4582,7 @@ def _heatingBody(suite, grid, sigma, A, Z, ed, qm, qa, qbar, evaluation, zaTarge
         _shareLumps(lumps, membersOf, crossOf, heats, free, defect, photonEnergy)
         uncovered = _uncovered(lumps, membersOf, crossOf, defect, photonEnergy)
     else:
-        from kika.hdf5.fission_energy import evaluate
+        from .fission_energy import evaluate
 
         fragments, prompt = evaluate(release.promptProductKE, grid), evaluate(release.promptGammaEnergy, grid)
         stated = _statedFissionPhotons(suite, grid, sigma, sigmaF, A)

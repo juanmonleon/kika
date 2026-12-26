@@ -379,7 +379,7 @@ A report of kind `data` gives its method section (how each level is drawn) and i
 | TAB1 checks | `kika.endf.checks.data.tables` |
 | MF 1 | `kika.endf.checks.data.general` |
 | MF 2 | `kika.endf.checks.data.resonances` |
-| MF 3, reactions and masses | `kika.endf.checks.data.xs`, `kika.endf.checks.data.reactions` |
+| MF 3, reactions and masses | `kika.endf.checks.data.xs`, `kika.nuclear_data.reaction_products` |
 | MF 4-6 and the Legendre density test | `kika.endf.checks.data.distributions`, `kika.endf.checks.data.legendre` |
 | MF 12-15 | `kika.endf.checks.data.photons` |
 | MF 7 | `kika.endf.checks.data.thermal` |

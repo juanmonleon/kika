@@ -142,8 +142,8 @@ def heated_productions(suite, temperature: float, cross_sections: Mapping, *, th
         As :func:`kika.processing.doppler.broaden_curve`, and
         ``DopplerConvergenceError`` when a thinned table drifts from its broadened form.
     """
+    from kika._constants import RECON_LABEL
     from kika.algebra import to_linlin
-    from kika.hdf5.processing import RECON_LABEL
 
     from .doppler.suite import _mass
     from .tolerances import DOPPLER_SHARE, SOURCE_SHARE, THERMAL_FACTOR, thermalFactor
@@ -272,7 +272,8 @@ def constant_over(table, energies) -> bool:
 def times_yield(sigma, table, tolerance: float):
     """The product over the whole range of the cross section, lin-lin; a yield is zero outside its own table."""
     from kika.algebra import LINLIN, multiply
-    from kika.hdf5.processing import HEATED_FLOOR
+
+    from .heated_tables import HEATED_FLOOR
 
     x, y, laws = table
     lo, hi = float(sigma[0][0]), float(sigma[0][-1])
@@ -285,26 +286,26 @@ def times_yield(sigma, table, tolerance: float):
 
 def _broadened(x, y, context, source, temperature, ceiling, thinning, name):
     """One lin-lin table broadened up to *ceiling*, as given above it, and thinned and checked as a reaction's."""
-    from kika.hdf5 import processing as hp
-
     from .doppler import SupportPolicy, broaden_curve, prepare_curve
+    from .heated_tables import (_strictly, _thin, _thinningCheck, dopplerOptions, dopplerSource, heatedTolerances,
+                                pointwise)
     from .tolerances import DOPPLER_SHARE
 
     hi = min(ceiling, float(x[-1]))
     if hi <= x[0] or not np.any(y):
-        return hp._strictly(x, y)
-    curve = prepare_curve(hp._dopplerSource(None, min(LOWEST_ENERGY, float(x[0])), float(x[-1]), (x, y)),
+        return _strictly(x, y)
+    curve = prepare_curve(dopplerSource(x, y, min(LOWEST_ENERGY, float(x[0])), float(x[-1])),
                           context=context, source_temperature=source,
                           support=SupportPolicy("two_point", "constant"), negative_policy="preserve_signed")
-    form = broaden_curve(curve, temperature=temperature, options=hp.dopplerOptions(thinning),
+    form = broaden_curve(curve, temperature=temperature, options=dopplerOptions(thinning),
                          output_domain=(float(x[0]), hi)).form
-    e, sigma = hp._strictly(*hp._flatten(form))
+    e, sigma = _strictly(*pointwise(form))
     if hi < x[-1]:
-        above, cold = hp._strictly(x, y)
+        above, cold = _strictly(x, y)
         e, sigma = np.r_[e, above[above > hi]], np.r_[sigma, cold[above > hi]]
     if thinning is None:
         return e, sigma
     # The product took a share of its own.
-    e, rows = hp._thin(e, {0: (sigma, 0)}, hp.heatedTolerances(thinning)[1] - DOPPLER_SHARE * thinning)
-    hp._thinningCheck({name: form}, {name: (e, rows[0][0])}, hi, thinning, temperature)
+    e, rows = _thin(e, {0: (sigma, 0)}, heatedTolerances(thinning)[1] - DOPPLER_SHARE * thinning)
+    _thinningCheck({name: form}, {name: (e, rows[0][0])}, hi, thinning, temperature)
     return e, rows[0][0]

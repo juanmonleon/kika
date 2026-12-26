@@ -923,7 +923,7 @@ By default the heating is computed only for the ACE and HDF5 files being written
   the elastic on a gas, the partition, the damage of each kind of reaction and the displacement
   models.
 - `kika.processing.heating_capture`: the damage of a cascade.
-- `kika.hdf5.fission_energy`: the energies of MF 1/MT 458 at each incident energy, translated from
+- `kika.processing.fission_energy`: the energies of MF 1/MT 458 at each incident energy, translated from
   OpenMC (see `NOTICE`).
 - `kika.processing.heating_grid`: the added energies (`heatingOnGrid`, what the files use).
 - `kika.processing.heating_cosines`: the check of the mean cosines.

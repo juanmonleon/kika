@@ -244,11 +244,11 @@ and the entry of GPD in that of the ACE table):
 
 ## Implementation
 
-- `kika.endf.model_adapter.photons`: MF 12 to 15 to and from the model; the levels of each cascade.
+- `kika.endf.model_adapter.photons`: MF 12 to 15 to and from the model; the levels of each cascade; the
+  productions of MF 13.
 - `kika.nuclear_data.model.decay`: {eq}`eq-photon-production-cascade` and
   {eq}`eq-photon-production-line`, and the energy a cascade leaves.
-- `kika.processing.photon_production`: what is refused, the productions of MF 13 and the entries of the
-  report.
+- `kika.processing.photon_production`: what is refused and the entries of the report.
 - `kika.hdf5.processing`: the photons on their reactions, the zeros outside a table and the nodes of the grid.
 - `kika.hdf5.neutron_encode`: MT 202. `kika.ace.model_adapter.encode`: MFTYPE 12, 13 and 16.
 - `kika.algebra`: sums of products and shares of a sum.

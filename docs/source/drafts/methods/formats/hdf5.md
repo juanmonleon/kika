@@ -384,7 +384,7 @@ kika's files larger, and the first three are for a precision NJOY's tables do no
 - Translated or copied from OpenMC 0.16.0: the name tables of `kika.hdf5.names` and
   `kika.hdf5.thermal_names`, the thermal ACE reader `kika.hdf5.ace_thermal`
   (`ThermalScattering.from_ace`), the fission energy release steps of
-  `kika.hdf5.fission_energy`, the Kalbach-Mann slope of `kika.processing.tabulation.kalbach`
+  `kika.hdf5.fission_energy` and `kika.processing.fission_energy`, the Kalbach-Mann slope of `kika.processing.tabulation.kalbach`
   (`kalbach_slope`) and the bremsstrahlung and density-effect data of
   `kika/hdf5/data/electron_data.npz`. Adapted from it: the bremsstrahlung of
   `kika.hdf5.photon_encode` (`IncidentPhoton._add_bremsstrahlung`), and the order of work and the reading of the

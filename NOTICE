@@ -212,9 +212,9 @@ Source: https://github.com/openmc-dev/openmc (version 0.16.0)
   evaluation, adapted.
 - kika/processing/thermal.py: the point at zero outgoing energy and the order of
   the cosines of openmc/data/thermal.py (ThermalScattering.from_ace), adapted.
-- kika/hdf5/fission_energy.py: the fission energy release processing of
-  openmc/data/fission_energy.py (from_endf) and openmc/data/function.py
-  (sum_functions), translated.
+- kika/hdf5/fission_energy.py and kika/processing/fission_energy.py: the
+  fission energy release processing of openmc/data/fission_energy.py
+  (from_endf) and openmc/data/function.py (sum_functions), translated.
 - kika/hdf5/data/electron_data.npz: openmc/data/BREMX.DAT (the bremsstrahlung
   cross sections of S. M. Seltzer, National Bureau of Standards, 1984) and
   openmc/data/density_effect.h5, copied except for the mean excitation

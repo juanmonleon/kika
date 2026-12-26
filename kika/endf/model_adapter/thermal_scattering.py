@@ -76,15 +76,14 @@ from kika.nuclear_data.model import (
 from kika._constants import ATOMIC_NUMBER_TO_SYMBOL
 from kika.nuclear_data.model import Evaluated, Nuclide
 from kika.nuclear_data.model.axes import Grid
+from kika.nuclear_data.model.endf_conversion import MF7_KEY
 from kika.nuclear_data.model.enums import (ENDF_INT_TO_INTERPOLATION,
                                            INTERPOLATION_TO_ENDF_INT, GridStyle)
 from kika.nuclear_data.model.reaction_id import ReactionId
 
-__all__ = ["MF7_KEY", "MF7MT451_KEY", "LLN_REFUSAL", "attachThermalScattering",
+__all__ = ["MF7MT451_KEY", "LLN_REFUSAL", "attachThermalScattering",
            "encodeMF7Sections"]
 
-#: Where each TSL reaction keeps its ENDF bookkeeping, on its provenance.
-MF7_KEY = "mf7"
 #: Where the suite keeps MF7/MT451's text.
 MF7MT451_KEY = "mf7mt451"
 

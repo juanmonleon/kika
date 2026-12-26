@@ -19,14 +19,13 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from kika._constants import AMU_EV, NEUTRON_MASS_AMU
+
 from ..findings import DEFECT, NOTE, WARN, Finding, Location
 
 __all__ = ["Tape", "Out", "Table", "NEUTRON_MASS_EV", "AMU_EV", "fmt_e", "fmt_b"]
 
-#: CODATA 2018, as AME2020 states them.
-AMU_EV = 931.49410242e6
-NEUTRON_MASS_U = 1.00866491595
-NEUTRON_MASS_EV = NEUTRON_MASS_U * AMU_EV
+NEUTRON_MASS_EV = NEUTRON_MASS_AMU * AMU_EV
 ELECTRON_MASS_U = 5.48579909065e-4
 
 #: MF1/451 NSUB -> the projectile, as (name, ZA, mass in neutron masses).

@@ -18,7 +18,7 @@ from typing import Dict, List, Optional, Tuple
 
 __all__ = ["ENDF_CONVERSION_INSTITUTION", "EndfConversionFlags", "EndfTapeData", "parseFlags",
            "LR_PRODUCTS", "OMIT_FLAG", "QI_FLAGGED_MTS", "isOmitted", "isomerLevel", "levelSeries",
-           "reactionHref", "reactionQI", "MF32MT151_KEY"]
+           "reactionHref", "reactionQI", "MF32MT151_KEY", "MF7_KEY", "PHOTONS_VERBATIM_KEY"]
 
 #: The ``institution`` label FUDGE files the node under.
 ENDF_CONVERSION_INSTITUTION = "LLNL"
@@ -26,6 +26,13 @@ ENDF_CONVERSION_INSTITUTION = "LLNL"
 #: Where the decoder of the suite keeps an MF32 section's text, on the
 #: provenance every parameter covariance of that section shares.
 MF32MT151_KEY = "mf32mt151"
+
+#: Where the decoder keeps the photon sections the model does not carry, on the
+#: suite's provenance: ``{"MF/MT": [lines]}``.
+PHOTONS_VERBATIM_KEY = "photonsVerbatim"
+
+#: Where each reaction of a thermal scattering suite keeps its ENDF bookkeeping, on its provenance.
+MF7_KEY = "mf7"
 
 #: FUDGE's flag on a crossSectionSum with no MF3 section (``toENDF6/sums.py``).
 OMIT_FLAG = "omit"

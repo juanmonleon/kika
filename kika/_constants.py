@@ -53,6 +53,10 @@ BOLTZMANN_CONSTANT = 8.617333262145e-11  # MeV/K
 NEUTRON_MASS_MEV = 939.56542052        # neutron rest mass, MeV/c^2
 NEUTRON_MASS_AMU = 1.00866491595       # neutron rest mass, atomic mass units
 SPEED_OF_LIGHT_M_NS = 0.299792458      # c, m/ns
+AMU_EV = 931.49410242e6                # energy of one atomic mass unit, eV
+
+#: The style label of the 0 K pointwise cross sections of a processed suite.
+RECON_LABEL = "recon"
 
 # Gaussian FWHM -> standard deviation: FWHM = 2*sqrt(2*ln 2) * sigma.
 # Needed wherever an experimental width is quoted as a FWHM (time resolutions

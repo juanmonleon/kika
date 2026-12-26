@@ -37,9 +37,10 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from kika.nuclear_data.reaction_products import emitted, is_level_mt, level_family, q_from_masses, threshold
+
 from ..findings import DEFECT, NOTE, WARN
 from .context import Out, Table, Tape, fmt_b, fmt_e
-from .reactions import (emitted, is_level_mt, level_family, q_from_masses, threshold)
 from .tables import check_table
 
 #: Non-zero cross section below the kinematic threshold, relative to E_th.

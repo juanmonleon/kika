@@ -10,11 +10,12 @@ import re
 from collections import defaultdict
 from typing import Dict, Iterator, List, Tuple
 
+from kika.nuclear_data.model.endf_conversion import PHOTONS_VERBATIM_KEY
 from kika.nuclear_data.model.provenance import EndfProvenance
 
 from .derive import provenanceNodes
 from .fission_energy import MF1MT460_KEY
-from .photons import CASCADES_VERBATIM_KEY, PHOTONS_VERBATIM_KEY
+from .photons import CASCADES_VERBATIM_KEY
 from .productions import (ACTIVATION_MF8_KEY, ACTIVATION_MF8_OPAQUE_KEY,
                           ACTIVATION_VERBATIM_KEY, _readMf8)
 from .resonances import MF2_TAPE_KEY

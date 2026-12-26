@@ -13,11 +13,7 @@ from kika import algebra
 from .exceptions import HDF5FormatError
 from .names import MONTE_CARLO_LABEL
 
-__all__ = ["oneList", "LISTED_TWICE"]
-
-#: Provenance attribute, on the first product of a reaction that is listed twice: the whole list chosen, with
-#: the particles that are not written, for the heating.
-LISTED_TWICE = "listedTwice"
+__all__ = ["oneList"]
 
 _NUCLEONS = {"n": 1, "H1": 1, "H2": 2, "H3": 3, "He3": 3, "He4": 4}
 #: Where the energies of a list are added, in parts of an interval between two yields' energies.
@@ -117,6 +113,7 @@ def oneList(evaluated, channel, mt, awr, target, Q, options, report, tabulated) 
     from copy import copy
 
     from kika.nuclear_data import model as m
+    from kika.processing.heating_ledger import LISTED_TWICE
     from kika.processing.tabulation.distribution import LIGHT_PARTICLE_AWP
 
     lists = _lists(evaluated)

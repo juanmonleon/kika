@@ -35,7 +35,7 @@ from kika.endf.checks import CheckReport, LibraryReport, check_evaluation, check
 from kika.endf.checks.data import check_data
 from kika.endf.checks.data.descriptions import DATA_CHECKS
 from kika.endf.checks.data.legendre import negative_area
-from kika.endf.checks.data.reactions import emitted, q_from_masses, residual_za, threshold
+from kika.nuclear_data.reaction_products import emitted, q_from_masses, residual_za, threshold
 from kika.endf.checks.data.resonances import _allowed, _reachable
 from kika.endf.checks.findings import DEFECT, LEVELS, NOTE, WARN
 

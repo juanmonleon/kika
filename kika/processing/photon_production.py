@@ -1,7 +1,7 @@
 """Photon production of the reactions, as the transport tables need it."""
 from __future__ import annotations
 
-__all__ = ["requirePhotons", "noteDelayedPhotons", "notePhotons", "productions", "productionOf", "SIGMA_GAMMA"]
+__all__ = ["requirePhotons", "noteDelayedPhotons", "notePhotons", "productionOf", "SIGMA_GAMMA"]
 
 #: Provenance attribute of a processed photon of MF13: its production ``(E, σ_γ)`` in eV and barns, lin-lin.
 SIGMA_GAMMA = "sigmaGamma"
@@ -21,7 +21,7 @@ def requirePhotons(suite) -> None:
     hold it, and when a level's transition has a photon emission probability (GP of MF12
     LO=2) outside 0 to 1.
     """
-    from kika.endf.model_adapter.photons import PHOTONS_VERBATIM_KEY
+    from kika.nuclear_data.model.endf_conversion import PHOTONS_VERBATIM_KEY
 
     header = getattr(getattr(suite, "provenance", None), "headerFields", None) or {}
     kept = header.get(PHOTONS_VERBATIM_KEY) or {}
@@ -54,33 +54,6 @@ def requirePhotons(suite) -> None:
 def productionOf(product):
     """``(E, σ_γ)`` of a photon of a processed suite that MF13 states, or ``None``."""
     return (getattr(getattr(product, "provenance", None), "attributes", None) or {}).get(SIGMA_GAMMA)
-
-
-def productions(suite, flags) -> dict:
-    """``{(MT, product label): (E, σ_γ)}`` of the photons an evaluation gives as MF13, lin-lin.
-
-    From an ENDF tape it is the section itself. From GNDS, whose ``flags`` (reaction and
-    product labels) say which photons were MF13's, it is the multiplicity times the cross
-    section it was divided by, at the energies of the multiplicity.
-    """
-    from kika import algebra
-    from kika.endf.model_adapter.photons import _sigmaOf, statedProductions
-
-    out = {}
-    for container in ("reactions", "fissionComponents", "sums", "orphanProducts"):
-        for node in getattr(suite, container):
-            for label, stated in statedProductions(suite, node).items():
-                out[int(node.ENDF_MT), label] = stated
-            divided = [label for reaction, label in flags if reaction == node.label and flags[reaction, label] == "MF13"]
-            photons = [product for label, product in _photonsOf(node).items()
-                       if label in divided and product.multiplicity is not None] if divided else []
-            sigma = _sigmaOf(suite, node) if photons else None
-            for product in photons:
-                if sigma is not None and (int(node.ENDF_MT), product.label) not in out:
-                    x, y = _linear(product.multiplicity.form)
-                    out[int(node.ENDF_MT), product.label] = (
-                        x, y * algebra.sample_on_union(*_linear(sigma), algebra.LINLIN, x))
-    return out
 
 
 def _linear(form):
@@ -182,7 +155,7 @@ def _noteCascades(pops, report):
 
 def noteDelayedPhotons(data, mt, report) -> None:
     """Say what the fission photon yields leave out, when MF1/458 (``data``) gives its energy."""
-    from kika.hdf5.fission_energy import evaluate
+    from .fission_energy import evaluate
 
     thermal = 0.0253
     for release in getattr(data, "fissionEnergyReleases", None) or ():

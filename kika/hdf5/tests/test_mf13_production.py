@@ -14,11 +14,10 @@ import kika.algebra as A
 from kika.ace.model_adapter.encode import encodeAce
 from kika.endf import read_endf
 from kika.endf.model_adapter import decodeReactionSuite
-from kika.endf.model_adapter.photons import statedProductions
+from kika.endf.model_adapter.photons import photonProductions, statedProductions
 from kika.hdf5.neutron_decode import decodeNeutron
 from kika.hdf5.neutron_encode import encodeNeutron
 from kika.hdf5.processing import _closed, _photonFlags, processSuite
-from kika.processing.photon_production import productions
 
 TAPE = Path(__file__).resolve().parents[2] / "endf/tests/data/micro_n14_photons.endf"
 T = "294K"
@@ -138,14 +137,14 @@ def test_a_changed_cross_section_scales_the_production(suite):
 def test_from_gnds_it_is_the_multiplicity_times_the_cross_section(suite, tmp_path):
     from kika.nuclear_data.model import EndfProvenance
 
-    direct = productions(suite, {})
+    direct = photonProductions(suite, {})
     flags = _photonFlags(suite)
     bare = copy.deepcopy(suite)
     for container in (bare.reactions, bare.sums, bare.orphanProducts):
         for node in container:
             if isinstance(node.provenance, EndfProvenance):
                 node.provenance.headerFields.pop("mf13", None)
-    divided = productions(bare, flags)
+    divided = photonProductions(bare, flags)
     assert sorted(divided) == sorted(direct)
     for key, (x, y) in direct.items():
         got = np.interp(x, *divided[key])

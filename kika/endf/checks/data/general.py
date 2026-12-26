@@ -28,9 +28,10 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from kika.nuclear_data.reaction_products import mass_u
+
 from ..findings import DEFECT, NOTE, WARN
-from .context import NEUTRON_MASS_U, Out, Table, Tape, fmt_e
-from .reactions import mass_u
+from .context import NEUTRON_MASS_AMU, Out, Table, Tape, fmt_e
 from .tables import check_table
 
 #: AWR against AME2020, relative: a note above the first, a warning above the
@@ -210,7 +211,7 @@ def _awr(tape: Tape, out: Out) -> None:
     m = mass_u(za)
     if m is None:
         return
-    expected = m / NEUTRON_MASS_U
+    expected = m / NEUTRON_MASS_AMU
     rel = abs(awr - expected) / expected
     if rel > AWR_NOTE:
         out.add("awr_mass", WARN if rel > AWR_WARN else NOTE,

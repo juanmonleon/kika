@@ -37,10 +37,11 @@ from typing import List, Optional, Tuple
 import numpy as np
 from scipy.integrate import trapezoid
 
+from kika.nuclear_data.reaction_products import emitted, is_level_mt
+
 from ..findings import DEFECT, NOTE, WARN, Finding
 from .context import Out, Table, Tape, fmt_e
 from .legendre import negative_area
-from .reactions import emitted, is_level_mt
 from .tables import check_table
 
 #: Normalisation of a density, |integral - 1|: a note above the first, a

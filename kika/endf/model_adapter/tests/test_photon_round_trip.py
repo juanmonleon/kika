@@ -29,7 +29,7 @@ import pytest
 
 from kika.endf import read_endf
 from kika.endf.model_adapter.decode import decodeReactionSuite
-from kika.endf.model_adapter.photons import PHOTONS_VERBATIM_KEY, encodePhotonSections
+from kika.endf.model_adapter.photons import encodePhotonSections
 from kika.endf.writers.assemble import writeEndfTape
 from kika.endf.tests.test_photon_files import section_lines, textual_divergence
 from kika.nuclear_data.model import (
@@ -41,6 +41,7 @@ from kika.nuclear_data.model import (
     Uncorrelated,
     XYs2d,
 )
+from kika.nuclear_data.model.endf_conversion import PHOTONS_VERBATIM_KEY
 
 DATA = Path(__file__).resolve().parents[2] / "tests" / "data"
 FIXTURES = {key: DATA / f"micro_{key}_photons.endf"

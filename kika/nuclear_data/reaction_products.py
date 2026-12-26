@@ -11,23 +11,21 @@ reaction because the electrons balance when charge is conserved.
 """
 from __future__ import annotations
 
-import math
-from functools import lru_cache
-from pathlib import Path
 from typing import Dict, Optional, Tuple
 
-from .context import AMU_EV, NEUTRON_MASS_U
+from kika._constants import AMU_EV, ATOMIC_MASS, NEUTRON_MASS_AMU
 
-__all__ = ["emitted", "residual_za", "mass_u", "q_from_masses", "threshold", "LIGHT",
+__all__ = ["EMITTED_BY_MT", "emitted", "residual_za", "mass_u", "q_from_masses", "threshold", "LIGHT",
            "SUMMATION_MT", "is_level_mt", "level_family"]
 
 #: Light particles by name: (ZA, symbol in the summaries).
 LIGHT = {"n": 1, "p": 1001, "d": 1002, "t": 1003, "h": 2003, "a": 2004}
 
-# The products of each MT, as a string of particle letters (n, p, d, t, h=He-3,
-# a=alpha), ENDF-102 Appendix B.
-_MT = {
-    4: "n", 11: "nnd", 16: "nn", 17: "nnn", 22: "na", 23: "naaa", 24: "nna", 25: "nnna",
+#: The particles each ENDF-6 MT emits by its definition (ENDF-102 Appendix B;
+#: n, p, d, t, h = He-3, a = alpha). MT102 emits none: its residual is the whole
+#: compound nucleus. MT4 and the level series are in ``_MT``.
+EMITTED_BY_MT = {
+    11: "nnd", 16: "nn", 17: "nnn", 22: "na", 23: "naaa", 24: "nna", 25: "nnna",
     28: "np", 29: "naa", 30: "nnaa", 32: "nd", 33: "nt", 34: "nh", 35: "ndaa", 36: "ntaa",
     37: "nnnn", 41: "nnp", 42: "nnnp", 44: "npp", 45: "npa",
     102: "", 103: "p", 104: "d", 105: "t", 106: "h", 107: "a", 108: "aa", 109: "aaa",
@@ -41,6 +39,7 @@ _MT = {
     188: "nth", 189: "nta", 190: "nnpp", 191: "ph", 192: "dh", 193: "ha", 194: "nnnnpp",
     195: "nnnnaa", 196: "nnnnpa", 197: "ppp", 198: "nppp", 199: "nnnppa", 200: "nnnnnpp",
 }
+_MT = {4: "n", **EMITTED_BY_MT}
 for _m in range(50, 92):
     _MT[_m] = "n"
 for _lo, _p in ((600, "p"), (650, "d"), (700, "t"), (750, "h"), (800, "a")):
@@ -110,22 +109,13 @@ def residual_za(target_za: int, projectile_za: int, mt: int) -> Optional[int]:
     return 1000 * z + a
 
 
-@lru_cache(maxsize=1)
-def _ame() -> Dict[int, float]:
-    import numpy as np
-
-    path = Path(__file__).resolve().parents[3] / "ace" / "processing" / "photonuclear" / "data" / "ame2020_masses.npz"
-    d = np.load(path)
-    return dict(zip(d["za"].tolist(), d["mass_u"].tolist()))
-
-
 def mass_u(za: int) -> Optional[float]:
     """The atomic mass of the ground state of *za* in u, AME2020; ``None`` if it is not there."""
     if za == 0:
         return 0.0
     if za == 1:
-        return NEUTRON_MASS_U
-    return _ame().get(int(za))
+        return NEUTRON_MASS_AMU
+    return ATOMIC_MASS.get(int(za))
 
 
 def q_from_masses(target_za: int, projectile_za: int, mt: int, *, elis: float = 0.0) -> Optional[float]:
@@ -160,7 +150,7 @@ def threshold(q: float, awr: float, awi: float) -> float:
     """
     if q >= 0:
         return 0.0
-    mn = NEUTRON_MASS_U * AMU_EV
+    mn = NEUTRON_MASS_AMU * AMU_EV
     mt_, mp = awr * mn, awi * mn
     s0 = mt_ + mp
     return ((s0 - q) ** 2 - s0 ** 2) / (2.0 * mt_)

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Tuple
 
-from kika._constants import ATOMIC_NUMBER_TO_SYMBOL, SYMBOL_TO_ATOMIC_NUMBER
+from kika._constants import ATOMIC_NUMBER_TO_SYMBOL, RECON_LABEL, SYMBOL_TO_ATOMIC_NUMBER
 
 __all__ = ["K_BOLTZMANN", "EV_PER_MEV", "HDF5_VERSION", "temperatureName",
            "temperatureFromName", "gndsName", "parseGndsName", "reactionLabel",
@@ -155,9 +155,6 @@ def isInelasticScatter(mt: int) -> bool:
 #: The evaluated style. A file read from HDF5 refers to an evaluation it does
 #: not contain, as an ACE file does, so this style is declared and empty.
 EVAL_LABEL = "eval"
-#: ``crossSectionReconstructed``: the 0 K pointwise cross sections (the
-#: ``0K`` grid and the elastic's ``0K/xs``).
-RECON_LABEL = "recon"
 #: ``MonteCarlo_cdf``: the tabulated distributions and yields a transport code
 #: samples -- temperature-independent, so one style for all of them.
 MONTE_CARLO_LABEL = "MonteCarlo"

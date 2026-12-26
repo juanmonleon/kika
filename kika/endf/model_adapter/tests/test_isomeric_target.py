@@ -105,7 +105,8 @@ def test_a_cascade_belongs_to_the_level_of_its_energy():
 
 
 def test_a_cascade_no_section_states_is_kept_aside():
-    from kika.endf.model_adapter.photons import CASCADES_VERBATIM_KEY, PHOTONS_VERBATIM_KEY
+    from kika.endf.model_adapter.photons import CASCADES_VERBATIM_KEY
+    from kika.nuclear_data.model.endf_conversion import PHOTONS_VERBATIM_KEY
 
     endf = read_endf(str(I132M))
     endf.mf[12].mt[54].es_ns = 163000.0
