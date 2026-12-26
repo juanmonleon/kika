@@ -33,7 +33,8 @@ are in Part II.
 - {doc}`photoatomic-tables`: photo-atomic ACE tables.
 - {doc}`photonuclear-tables`: photonuclear ACE tables.
 - {doc}`njoy`: running NJOY with a fixed, checked chain.
-- {doc}`group-averaging`: flux-weighted group and window averages.
+- {doc}`group-averaging`: averages of cross-sections, spectra and Legendre coefficients over
+  energy groups, and the averages that compare two curves.
 - {doc}`differential-cross-sections`: $d\sigma/d\Omega$, frame transforms and
   time-of-flight resolution.
 

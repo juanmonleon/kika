@@ -141,7 +141,8 @@ forms, the refinement criterion, the fold) is documented on its own methods page
 ## Implementation
 
 `kika/algebra/`: `laws.py`, `evaluate.py`, `grid.py`, `integrate.py`, `refine.py`,
-`arithmetic.py`, `fold.py`, `compare.py`, `thin.py`, `prepared.py`. The package exports the public
+`arithmetic.py`, `fold.py`, `compare.py`, `thin.py`, `prepared.py`, `measure.py`, `family.py`,
+`unit_base.py`. The package exports the public
 functions of all of them ({py:func}`kika.algebra.evaluate`, {py:func}`kika.algebra.integral`,
 {py:func}`kika.algebra.to_linlin`, and the rest).
 
