@@ -55,7 +55,8 @@ through Chebyshev points), ``legendre`` (values, integral, zeros and lobes of a 
 (differences of two tables, of a table against its own window or group
 averages, and the mixed relative and absolute error ratio), ``thin`` (dropping points of tables on one grid to a stated
 error), ``gaussian_update`` (the posterior of a Gaussian prior given linear
-data).
+data), ``measure`` (integrals of any smooth function against a product of tables),
+``unit_base`` (integrals over bands of a family of tables read by unit base).
 """
 from .laws import (HISTOGRAM, LINLIN, LINLOG, LOGLIN, LOGLOG, LAWS, METHODS,
                    interval_laws, laws_on_refinement, method_laws,
@@ -78,6 +79,8 @@ from .thin import thin_common_grid
 from .compare import (difference, interpolate_to_grid, mixed_error_ratio, read_pair,
                       steps_difference, window_difference)
 from .gaussian_update import LinearUpdate, linear_update
+from .measure import Measure
+from .unit_base import unit_base_band_integrals
 
 __all__ = [
     "HISTOGRAM", "LINLIN", "LINLOG", "LOGLIN", "LOGLOG", "LAWS", "METHODS",
@@ -95,5 +98,5 @@ __all__ = [
     "add", "add_products", "multiply", "on_common_grid", "quotient_nodes", "shares", "prepare_evaluator",
     "difference", "interpolate_to_grid", "mixed_error_ratio", "read_pair", "steps_difference", "window_difference",
     "thin_common_grid",
-    "LinearUpdate", "linear_update",
+    "LinearUpdate", "linear_update", "Measure", "unit_base_band_integrals",
 ]
