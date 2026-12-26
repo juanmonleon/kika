@@ -1,0 +1,197 @@
+"""The integrals of one reaction per group, and what each group could be given."""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from enum import IntEnum
+from typing import Sequence, Tuple
+
+import numpy as np
+
+from ...algebra import Measure
+from .weights import Weight
+
+__all__ = ["GroupIntegrals", "GroupState", "checked_structure", "cross_section_groups", "factor_groups"]
+
+#: A group misses data when more than this part of its weight has none.
+COVERAGE = 1.0e-9
+#: Largest estimated error of an integral, over the integral of the absolute value.
+PROMISE = 1.0e-9
+
+
+class GroupState(IntEnum):
+    """What a group has: an average (:attr:`OK`) or the reason why there is none."""
+
+    OK = 0
+    #: The data end inside the group.
+    PARTIAL_DATA = 1
+    #: The data reach no part of the group.
+    NO_DATA = 2
+    #: The weight is zero in the whole group.
+    NO_WEIGHT = 3
+    #: The reaction rate that divides is zero in the whole group.
+    ZERO_RATE = 4
+
+
+def checked_structure(edges) -> np.ndarray:
+    """A group structure as an array: finite energies in eV, increasing, the first not negative.
+
+    Raises
+    ------
+    ValueError
+        If it is anything else. A decreasing structure is not turned around.
+    """
+    edges = np.array(edges, dtype=float)
+    if edges.ndim != 1 or edges.size < 2 or not np.all(np.isfinite(edges)) or edges[0] < 0 or np.any(np.diff(edges) <= 0):
+        raise ValueError("a group structure is an increasing list of two or more energies in eV, none negative")
+    return edges
+
+
+@dataclass(frozen=True)
+class GroupIntegrals:
+    """Integrals of one quantity over the groups of a structure.
+
+    Attributes
+    ----------
+    edges : numpy.ndarray
+        The structure, in eV.
+    integral : numpy.ndarray
+        ``int weight * quantity dE``, the groups along the first axis.
+    size, error : numpy.ndarray
+        The integral of the absolute value and the estimated error of the
+        integral, of the same shape.
+    divisor : numpy.ndarray
+        What an average divides by, one per group: the integral of the weight for
+        a cross section, and of weight times reaction rate for a factor of it.
+    covered : numpy.ndarray
+        The part of *divisor* where there are data.
+    state : numpy.ndarray
+        A :class:`GroupState` per group.
+    """
+
+    edges: np.ndarray
+    integral: np.ndarray
+    size: np.ndarray
+    error: np.ndarray
+    divisor: np.ndarray
+    covered: np.ndarray
+    state: np.ndarray
+
+    @property
+    def average(self) -> np.ndarray:
+        """``integral / divisor``; ``nan`` in a group whose state is not :attr:`GroupState.OK`."""
+        shape = (-1,) + (1,) * (self.integral.ndim - 1)
+        good = self.state == GroupState.OK
+        divisor = np.where(good, self.divisor, np.nan).reshape(shape)
+        return self.integral / divisor
+
+    def collapse(self, edges) -> "GroupIntegrals":
+        """The same on a structure whose energies are all among the edges of this one.
+
+        Raises
+        ------
+        ValueError
+            If an energy is not.
+        """
+        edges = checked_structure(edges)
+        at = np.searchsorted(self.edges, edges)
+        if at[-1] >= self.edges.size or np.any(self.edges[at] != edges):
+            raise ValueError("a structure can only be collapsed to energies that it holds")
+
+        def total(values):
+            return np.add.reduceat(values[:at[-1]], at[:-1], axis=0)
+
+        parts = {name: total(getattr(self, name)) for name in ("integral", "size", "error", "divisor", "covered")}
+        zero = GroupState.ZERO_RATE if np.any(self.state == GroupState.ZERO_RATE) else GroupState.NO_WEIGHT
+        return replace(self, edges=edges, state=_states(parts["divisor"], parts["covered"], zero), **parts)
+
+
+def _states(divisor, covered, zero):
+    state = np.full(divisor.size, GroupState.OK, dtype=np.int8)
+    state[np.abs(divisor - covered) > COVERAGE * np.abs(divisor)] = GroupState.PARTIAL_DATA
+    state[(covered == 0) & (divisor != 0)] = GroupState.NO_DATA
+    state[divisor == 0] = zero
+    return state
+
+
+def _domain(tables: Sequence[Tuple], edges) -> Tuple[float, float]:
+    """Where a product of tables is known: a table that starts at zero is zero below its start."""
+    lo, hi = edges[0], edges[-1]
+    for x, y, _ in tables:
+        if y[0] != 0:
+            lo = max(lo, x[0])
+        hi = min(hi, x[-1])
+    return lo, hi
+
+
+def _measure(weight: Weight, tables, edges, cuts=()) -> Measure:
+    shapes, functions, marks = weight.factors(edges[0], edges[-1])
+    return Measure([*tables, *shapes], functions, np.concatenate([edges, marks, cuts]), edges[0], edges[-1])
+
+
+def _part(measure: Measure, edges, lo, hi) -> np.ndarray:
+    """The integral of a measure per group, over what lies between *lo* and *hi* (both among its cuts)."""
+    if not lo < hi:
+        return np.zeros(edges.size - 1)
+    return measure.integrals(np.clip(edges, lo, hi))[0]
+
+
+def cross_section_groups(energies, values, edges, weight: Weight, laws=2) -> GroupIntegrals:
+    """The integrals of a cross section, whose average divides by the weight of the whole group.
+
+    Parameters
+    ----------
+    energies, values : array_like
+        The table, in eV. Below a first point of value zero the cross section is
+        zero; below any other, and above the last point, it has no data.
+    edges : array_like
+        The structure, in eV.
+    weight : Weight
+        The flux.
+    laws
+        One ENDF-6 interpolation code (1 to 5) for all, or one per interval.
+
+    Returns
+    -------
+    GroupIntegrals
+        In the unit of *values* times that of the weight times eV.
+    """
+    edges = checked_structure(edges)
+    table = (np.asarray(energies, dtype=float), np.asarray(values, dtype=float), laws)
+    lo, hi = _domain([table], edges)
+    flux = _measure(weight, [], edges, [lo, hi])
+    divisor = _part(flux, edges, edges[0], edges[-1])
+    integral, size = _measure(weight, [table], edges).integrals(edges)
+    return _result(edges, integral, size, 1e-11 * size, divisor, _part(flux, edges, lo, hi), GroupState.NO_WEIGHT)
+
+
+def factor_groups(energies, values, factor, edges, weight: Weight, laws=2) -> GroupIntegrals:
+    """The integrals of a factor of a cross section, whose average divides by the reaction rate.
+
+    Parameters
+    ----------
+    energies, values, laws
+        The cross section, as in :func:`cross_section_groups`.
+    factor : tuple
+        The factor's ``(energies, values, laws)``: a multiplicity, a yield.
+    edges, weight
+        As in :func:`cross_section_groups`.
+
+    Returns
+    -------
+    GroupIntegrals
+        ``divisor`` is the reaction rate, so an average conserves the production.
+    """
+    edges = checked_structure(edges)
+    sigma = (np.asarray(energies, dtype=float), np.asarray(values, dtype=float), laws)
+    factor = tuple(np.asarray(v, dtype=float) for v in factor[:2]) + (factor[2],)
+    lo, hi = _domain([factor], edges)
+    rate = _measure(weight, [sigma], edges, [lo, hi])
+    divisor, covered = _part(rate, edges, edges[0], edges[-1]), _part(rate, edges, lo, hi)
+    integral, size = _measure(weight, [sigma, factor], edges).integrals(edges)
+    return _result(edges, integral, size, 1e-11 * size, divisor, covered, GroupState.ZERO_RATE)
+
+
+def _result(edges, integral, size, error, divisor, covered, zero) -> GroupIntegrals:
+    if np.any(error > PROMISE * size):
+        raise ArithmeticError("the error of a group integral is above 1e-9 of the integral of the absolute value")
+    return GroupIntegrals(edges, integral, size, error, divisor, covered, _states(divisor, covered, zero))
