@@ -124,6 +124,8 @@ def test_the_reduced_forms_are_the_products_with_the_whole_table(materials, monk
         np.testing.assert_allclose(weighted[mt], weights @ table[mt], rtol=1e-12, atol=1e-12 * abs(table[mt]).max())
         np.testing.assert_allclose(projected[mt], table[mt] @ matrix, rtol=1e-12, atol=1e-12 * abs(table[mt]).max())
     np.testing.assert_allclose(table[1], sum(table[mt] for mt in table if mt != 1), rtol=1e-12, atol=1e-300)
+    every_other = derivatives.evaluate(energies[::2])
+    np.testing.assert_allclose(every_other[2], table[2][::2], rtol=1e-12, atol=1e-12 * abs(table[2]).max())
 
 
 def test_the_scattering_radius_moves_the_hard_sphere_and_the_widths_of_l_above_zero(materials):

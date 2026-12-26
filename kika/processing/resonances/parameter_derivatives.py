@@ -436,7 +436,7 @@ class ResolvedDerivatives:
 
     def _blocks(self, energies, workers):
         """Yield ``(slice, values[r, i], derivatives[r, i, parameter])`` in the internal order of the reactions."""
-        energies = np.asarray(energies, dtype=float)
+        energies = np.ascontiguousarray(energies, dtype=float)
         if energies.ndim != 1 or np.any(~np.isfinite(energies)):
             raise ValueError("energies must be a one-dimensional array of finite values in eV")
         if np.any(energies < self.low) or np.any(energies > self.high) or np.any(energies <= 0):
