@@ -31,7 +31,7 @@ def interpolation_integrals(measure: Measure, e, laws, mesh, tol: float = 1e-11)
     Parameters
     ----------
     measure : Measure
-        Its cuts have to hold *e* and *mesh*.
+        Zero outside its range.
     e : array_like
         The nodes, non-decreasing. A repeated node is a step.
     laws : array_like of int
@@ -61,13 +61,15 @@ def interpolation_integrals(measure: Measure, e, laws, mesh, tol: float = 1e-11)
     bounds = _inside(measure, np.r_[mesh, e], max(mesh[0], e[0]), min(mesh[-1], e[-1]))
     if bounds.size < 2:
         return csr_matrix(shape)
-    piece, x, w = measure.cell_points(bounds)
-    start = bounds[piece]
+    piece, begin, past, w = measure.points(bounds[:-1], bounds[1:])
+    start = bounds[:-1]
     i = np.searchsorted(e, start, side="right") - 1
     law, step = laws[i], e[i + 1] - e[i]
-    t = (x - e[i][:, None]) / step[:, None]
-    whole, high = w.sum(axis=1), np.where(law == HISTOGRAM, 0.0, np.einsum("ij,ij->i", w, t))
-    low = np.where(law == HISTOGRAM, whole, np.einsum("ij,ij->i", w, 1.0 - t))
+    at, size = i[piece], step[piece, None]
+    up, down = ((begin - e[at])[:, None] + past) / size, ((e[at + 1] - begin)[:, None] - past) / size
+    whole, high, low = (np.bincount(piece, v, start.size) for v in (
+        w.sum(axis=1), np.einsum("ij,ij->i", w, up), np.einsum("ij,ij->i", w, down)))
+    high, low = np.where(law == HISTOGRAM, 0.0, high), np.where(law == HISTOGRAM, whole, low)
     log = np.flatnonzero(law == LINLOG)
     if log.size:
         a, b = e[i[log]], e[i[log] + 1]
@@ -75,7 +77,7 @@ def interpolation_integrals(measure: Measure, e, laws, mesh, tol: float = 1e-11)
             out[log] = measure.integrate(
                 lambda k, begin, past: np.abs(np.log1p(((begin - side[k])[:, None] + past) / side[k, None])
                                               / np.log(b[k] / a[k])[:, None]),
-                start[log], bounds[piece[log] + 1], tol)[0]
+                start[log], bounds[log + 1], tol)[0]
     cell = np.searchsorted(mesh, start, side="right") - 1
     return csr_matrix((np.r_[low, high], (np.r_[cell, cell], np.r_[i, i + 1])), shape=shape)
 

@@ -22,7 +22,7 @@ def rough():
         e = lo + (hi - lo) * (GAUSS[0] + 1) / 2
         return float((np.interp(e, x, y) / e * function(e) * GAUSS[1] * (hi - lo) / 2).sum())
 
-    return Measure([(x, y, 2)], [lambda e: 1 / e], cuts=np.r_[NODES, MESH]), quadrature
+    return Measure([(x, y, 2)], [lambda e: 1 / e], cuts=MESH), quadrature
 
 
 @pytest.mark.parametrize("laws", [1, 2, 3, [2, 1, 2, 3, 1]])
@@ -46,7 +46,7 @@ def test_interpolation_weights_give_the_integral_of_what_is_read_between_the_nod
 
 def test_interpolation_weights_add_to_the_measure(rough):
     measure, _ = rough
-    mesh = np.r_[1.2, 1.45, 2.6]
+    mesh = np.r_[1.3, 1.45, 2.6]
     hats = interpolation_integrals(measure, NODES, 3, mesh)
     np.testing.assert_allclose(np.asarray(hats.sum(axis=1)).ravel(), measure.integrals(mesh)[0], rtol=1e-12)
     assert hats.min() >= 0

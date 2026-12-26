@@ -4,7 +4,7 @@ import pytest
 from scipy import integrate, special
 
 from kika.nuclear_data.forward import BOLTZMANN_EV_PER_K
-from kika.processing.groups import GroupState, Weight, checked_structure, cross_section_groups, factor_groups
+from kika.processing.groups import GroupState, ReactionRate, Weight, checked_structure, cross_section_groups, factor_groups
 
 EDGES = [1e-5, 0.5, 1e3, 1e6, 2e7]
 SIGMA = (np.array([1e-5, 2e7]), np.array([1.0, 5.0]))
@@ -92,7 +92,7 @@ def test_an_end_one_bit_short_of_the_structure_is_whole():
 
 def test_a_multiplicity_conserves_the_production():
     e, sigma = [1.0, 2.0, 5.0], [0.0, 3.0, 1.0]
-    got = factor_groups(e, sigma, ([2.0, 5.0], [2.0, 4.0], 2), [0.5, 1.0, 2.0, 5.0], Weight.constant())
+    got = factor_groups(ReactionRate(e, sigma, [0.5, 1.0, 2.0, 5.0], Weight.constant()), ([2.0, 5.0], [2.0, 4.0], 2))
     assert got.state.tolist() == [GroupState.ZERO_RATE, GroupState.NO_DATA, GroupState.OK]
     assert got.integral[2] == pytest.approx(integrate.quad(lambda x: (3 - (x - 2) * 2 / 3) * (2 + (x - 2) * 2 / 3), 2, 5)[0], rel=1e-13)
     assert got.divisor[2] == pytest.approx(6.0, rel=1e-14)

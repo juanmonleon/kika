@@ -10,7 +10,7 @@ import numpy as np
 from ...algebra import Measure
 from .weights import Weight
 
-__all__ = ["GroupIntegrals", "GroupState", "checked_structure", "cross_section_groups", "factor_groups"]
+__all__ = ["GroupIntegrals", "GroupState", "ReactionRate", "checked_structure", "cross_section_groups", "factor_groups"]
 
 #: A group misses data when more than this part of its weight has none.
 COVERAGE = 1.0e-9
@@ -164,31 +164,90 @@ def cross_section_groups(energies, values, edges, weight: Weight, laws=2) -> Gro
     return _result(edges, integral, size, 1e-11 * size, divisor, _part(flux, edges, lo, hi), GroupState.NO_WEIGHT)
 
 
-def factor_groups(energies, values, factor, edges, weight: Weight, laws=2) -> GroupIntegrals:
-    """The integrals of a factor of a cross section, whose average divides by the reaction rate.
+class ReactionRate:
+    """A weight times a cross section over a structure, and the integrals of anything else against it.
 
     Parameters
     ----------
     energies, values, laws
         The cross section, as in :func:`cross_section_groups`.
+    edges : array_like
+        The structure, in eV.
+    weight : Weight
+        The flux.
+
+    Attributes
+    ----------
+    edges : numpy.ndarray
+        The structure.
+    known : numpy.ndarray
+        Whether the cross section has data in the whole of each group.
+    """
+
+    def __init__(self, energies, values, edges, weight: Weight, laws=2):
+        self.edges = checked_structure(edges)
+        self._weight = weight
+        self._section = (np.asarray(energies, dtype=float), np.asarray(values, dtype=float), laws)
+        self._kept = {}
+        lo, hi = _domain([self._section], self.edges)
+        self.known = (self.edges[:-1] >= lo) & (self.edges[1:] <= hi)
+
+    def times(self, factors=(), cuts=()) -> Measure:
+        """The measure ``weight * cross section * factors``.
+
+        Parameters
+        ----------
+        factors : sequence
+            Tables ``(energies, values, laws)`` or functions of an array of energies.
+        cuts : array_like
+            Energies that an integral against it will need as bounds, besides the structure.
+        """
+        cuts = np.unique(np.asarray(cuts, dtype=float))
+        key = tuple(id(f) for f in factors), cuts.tobytes()
+        if key not in self._kept:
+            shapes, functions, marks = self._weight.factors(self.edges[0], self.edges[-1])
+            tables = [f for f in factors if not callable(f)]
+            self._kept[key] = Measure([self._section, *tables, *shapes], [*functions, *(f for f in factors if callable(f))],
+                                      np.concatenate([self.edges, marks, cuts]), self.edges[0], self.edges[-1]), factors
+        return self._kept[key][0]
+
+    def between(self, factors, lo, hi) -> np.ndarray:
+        """The integral of :meth:`times` per group, over what lies between two energies."""
+        measure = self.times(factors)
+        lo, hi = max(lo, measure.range[0]), min(hi, measure.range[1])
+        out = np.zeros(self.edges.size - 1)
+        if lo < hi:
+            bounds = np.clip(self.edges, lo, hi)
+            some = np.flatnonzero(np.diff(bounds) > 0)
+            out[some] = measure.integrate(lambda i, a, q: np.ones(q.shape), bounds[some], bounds[some + 1], 1.0)[0]
+        return out
+
+    def result(self, integral, size, error, divisor, covered, zero=GroupState.ZERO_RATE) -> GroupIntegrals:
+        """Integrals against the rate, with the state of each group."""
+        out = _result(self.edges, integral, size, error, divisor, covered, zero)
+        out.state[~self.known & (out.state == GroupState.OK)] = GroupState.PARTIAL_DATA
+        return out
+
+
+def factor_groups(rate: ReactionRate, factor) -> GroupIntegrals:
+    """The integrals of a factor of a cross section, whose average divides by the reaction rate.
+
+    Parameters
+    ----------
+    rate : ReactionRate
+        The cross section and the weight.
     factor : tuple
         The factor's ``(energies, values, laws)``: a multiplicity, a yield.
-    edges, weight
-        As in :func:`cross_section_groups`.
 
     Returns
     -------
     GroupIntegrals
         ``divisor`` is the reaction rate, so an average conserves the production.
     """
-    edges = checked_structure(edges)
-    sigma = (np.asarray(energies, dtype=float), np.asarray(values, dtype=float), laws)
     factor = tuple(np.asarray(v, dtype=float) for v in factor[:2]) + (factor[2],)
-    lo, hi = _domain([factor], edges)
-    rate = _measure(weight, [sigma], edges, [lo, hi])
-    divisor, covered = _part(rate, edges, edges[0], edges[-1]), _part(rate, edges, lo, hi)
-    integral, size = _measure(weight, [sigma, factor], edges).integrals(edges)
-    return _result(edges, integral, size, 1e-11 * size, divisor, covered, GroupState.ZERO_RATE)
+    lo, hi = _domain([factor], rate.edges)
+    integral, size = rate.times([factor]).integrals(rate.edges)
+    return rate.result(integral, size, 1e-11 * size, rate.times().integrals(rate.edges)[0], rate.between((), lo, hi))
 
 
 def _result(edges, integral, size, error, divisor, covered, zero) -> GroupIntegrals:
