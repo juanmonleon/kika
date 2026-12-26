@@ -48,7 +48,12 @@ def resonance_group_average(
     group_boundaries: np.ndarray,
     weighting: Weighting = "lethargy",
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """Compute flux-weighted group averages of a pointwise cross section.
+    """Flux-weighted group averages of a pointwise cross section, to compare two curves.
+
+    A group that the table covers only in part is averaged over that part. For group
+    constants, which divide by the flux of the whole group, use
+    :meth:`kika.endf.EndfProcessing.group_averages` or
+    :func:`kika.processing.groups.cross_section_groups`.
 
     Parameters
     ----------
