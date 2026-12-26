@@ -6,7 +6,7 @@ from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from ..algebra import HISTOGRAM, LINLIN, integral, integration_weights, sample_on_union, union
+from ..algebra import HISTOGRAM, LINLIN, evaluate, integral, integration_weights, sample_on_union, union
 from ..nuclear_data import model as m
 from ..nuclear_data import spectrum_laws
 from ..nuclear_data.model.functions.integration import tabulateFunction1d
@@ -80,7 +80,7 @@ def energy_laws(form, emitted: Emitted) -> List[Tuple[Tuple, object]]:
         grid = union([x for x, _, _ in parts])
         whole = sum(sample_on_union(*p, grid) for p in parts)
         # The table of ones gives every factor the energies of all of them.
-        over = () if np.all(whole == 1.0) else ((grid, np.ones(grid.size), LINLIN), lambda e: 1.0 / np.interp(e, grid, whole))
+        over = () if np.all(whole == 1.0) else ((grid, np.ones(grid.size), LINLIN), lambda e: 1.0 / evaluate(grid, whole, LINLIN, e, outside="hold"))
         return [((part, *over), _law(w.functional, emitted)) for part, w in zip(parts, energy.weighted)]
     return [((), _law(energy, emitted))]
 
