@@ -4,6 +4,8 @@
 
 ### Changed results
 
+- The `"maxwellian"` weight of `collapse_mf34` and `WeightingFunction` is now the flux, `E exp(-E/kT)`, and no
+  longer the density. The average of a 1/v cross section below 0.1 eV drops by 1 to 12 %.
 - `kika.algebra.group_integrals` and the group averages built on it: each group is summed on its own. A
   group much smaller than those below it had relative errors up to 1e-2 or more, and now has 1e-11 or less.
 - Heating and damage: the masses of the deuteron, triton, helion and alpha particle were off by

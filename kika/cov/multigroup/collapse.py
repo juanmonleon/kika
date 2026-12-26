@@ -1005,7 +1005,7 @@ def MF34_to_MG(endf_object,
 
         - "constant": phi(E) = 1 (default)
         - "lethargy": phi(E) = 1/E
-        - "maxwellian": Maxwellian spectrum
+        - "maxwellian": Maxwellian flux, E exp(-E/kT) at 0.0253 eV
         - "fission": Fission spectrum
 
         A callable is refused (``NotImplementedError``): the collapse needs the

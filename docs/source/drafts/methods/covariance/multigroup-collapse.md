@@ -162,7 +162,7 @@ with $m$ the slope of $a_\ell$ on the segment and $w_i = \ln(E_{i+1}/E_i)$.
 |---|---|
 | `"constant"` (default) | $1$ |
 | `"lethargy"` | $1/E$ |
-| `"maxwellian"` | $\sqrt{E}\,e^{-E/kT}$, $kT = 0.0253$ eV |
+| `"maxwellian"` | $E\,e^{-E/kT}$ (the flux of a Maxwellian population), $kT = 0.0253$ eV |
 | `"fission"` | $\sqrt{E}\,e^{-E/\theta}$, $\theta = 1.29\cdot10^{6}$ eV |
 
 ### MF 34: a relative block

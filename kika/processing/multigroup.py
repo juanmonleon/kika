@@ -67,7 +67,7 @@ class WeightingFunction:
 
     @staticmethod
     def maxwellian(energy: Union[float, np.ndarray], temperature: float = 2.53e-2) -> Union[float, np.ndarray]:
-        """Maxwellian spectrum phi(E) = sqrt(E) * exp(-E/kT), not normalised.
+        """Maxwellian flux phi(E) = E * exp(-E/kT), not normalised.
 
         Parameters
         ----------
@@ -79,14 +79,13 @@ class WeightingFunction:
         Returns
         -------
         float or numpy.ndarray
-            phi(E) in eV^0.5; ``nan`` for a negative energy.
+            phi(E) in eV.
         """
-        kT = temperature  # in eV, default = 0.0253 eV (room temperature)
-        return np.sqrt(energy) * np.exp(-energy / kT)
+        return energy * np.exp(-energy / temperature)
 
     @staticmethod
     def maxwellian_antiderivative(energy: Union[float, np.ndarray], temperature: float = 2.53e-2) -> Union[float, np.ndarray]:
-        """Antiderivative of Maxwellian: ∫ sqrt(E) e^{-E/kT} dE = (kT)^{3/2} Γ(3/2) * gammainc(3/2, E/kT).
+        """Antiderivative of the Maxwellian flux: ∫ E e^{-E/kT} dE = (kT)^2 * gammainc(2, E/kT).
 
         Parameters
         ----------
@@ -98,12 +97,10 @@ class WeightingFunction:
         Returns
         -------
         float or numpy.ndarray
-            The integral of :meth:`maxwellian` from 0 to *energy*, in eV^1.5
-            (zero at 0, ``(kT)^1.5 Γ(3/2)`` as the energy grows).
+            The integral of :meth:`maxwellian` from 0 to *energy*, in eV^2
+            (zero at 0, ``(kT)^2`` as the energy grows).
         """
-        kT = temperature
-        x = np.asarray(energy) / kT
-        return (kT ** 1.5) * special.gamma(1.5) * special.gammainc(1.5, x)
+        return temperature ** 2 * special.gammainc(2.0, np.asarray(energy) / temperature)
 
     @staticmethod
     def fission_spectrum(energy: Union[float, np.ndarray]) -> Union[float, np.ndarray]:
