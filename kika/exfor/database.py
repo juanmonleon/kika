@@ -281,6 +281,11 @@ class X4ProDataset:
         (``fwhm_fraction`` of the energy) or ``"per_flight_path"``
         (``fwhm_ns_per_m``). The key ``convention`` records whether the entry said
         full width, half width or nothing.
+    angular_resolution : dict or None
+        The angular resolution the authors declare (ANG-RSL), read as the full
+        angle of the detector in degrees (``full_angle_deg``), or None when there
+        is none. The keys ``convention`` and ``assumed_full_angle`` record whether
+        the entry said so.
     """
 
     dataset_id: str
@@ -323,6 +328,7 @@ class X4ProDataset:
     # normalised to a FWHM. None when the dataset declares none — which is the
     # majority: see _read_declared_resolution.
     energy_resolution: Optional[Dict[str, Any]] = None
+    angular_resolution: Optional[Dict[str, Any]] = None
 
 
 def _zaid_to_target_pattern(zaid: int) -> str:
@@ -414,6 +420,88 @@ def _is_resolution_header(header: Any) -> bool:
     return str(header or "").upper().startswith(_RESOLUTION_HEADINGS)
 
 
+def _is_angle_width_header(header: Any) -> bool:
+    """Whether an angle-family column holds a width or an error instead of angles (``ANG-RSL*``, ``COS-ERR*``...)."""
+    return re.match(r"[+-]?(ANG|COS)-(RSL|ERR)", str(header or "").upper()) is not None
+
+
+_FLIGHT_PATH_MENTION = re.compile(
+    r"flight[\s-]*paths?(?!\s+direction)|path[\s-]*length|flight[\s-]*distance", re.IGNORECASE)
+_QUOTE_REACH = 160
+
+
+def _flight_path_statements(texts: Iterable[str]) -> List[str]:
+    """
+    The sentences of an entry's free text that speak of a flight path, as written
+    (cut around the mention when the text runs on without a stop).
+
+    They are quoted and not parsed: a sentence can give a range, one path per
+    energy, or the sample-to-detector path of a monoenergetic measurement,
+    which says nothing about the incident-energy resolution.
+    """
+    found: List[str] = []
+    for text in texts:
+        for sentence in re.split(r"(?<=[.;])\s+(?=[^a-z\d])", re.sub(r"\s+", " ", text or "").strip()):
+            mention = _FLIGHT_PATH_MENTION.search(sentence)
+            if not mention:
+                continue
+            start, end = mention.start() - _QUOTE_REACH, mention.end() + _QUOTE_REACH
+            quote = sentence[max(start, 0):end].strip(" .;")
+            quote = f"{'…' if start > 0 else ''}{quote}{'…' if end < len(sentence) else ''}"
+            if quote not in found:
+                found.append(quote)
+    return found
+
+
+def _read_angular_resolution(var: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Read one ANG-RSL* column as the full angle of the detector, or None.
+
+    EXFOR leaves a bare ANG-RSL as unspecified as a bare EN-RSL. It is read as a full
+    angle and flagged ``assumed_full_angle``; a half width (``-HW``) is doubled.
+
+    Returns ``heading``, ``convention``, ``assumed_full_angle``, ``declared`` (the value
+    as compiled, with its unit) and ``full_angle_deg``: the one full angle, or the median of a
+    column that changes from point to point, whose ends are ``full_angle_range_deg``. A
+    width given as a percentage has no single full angle: both are None.
+    """
+    header = str(var.get("header", "") or "").upper()
+    convention = {
+        "ANG-RSL": "unspecified", "ANG-RSL-FW": "full_width", "ANG-RSL-HW": "half_width",
+    }.get(header)
+    if convention is None:
+        return None
+
+    units = str(var.get("units", "") or "").upper()
+    basic = str(var.get("basicUnits", "") or "").upper()
+    if basic not in ("ADEG", "PER-CENT"):
+        return None
+
+    def column(common: str, points: str) -> List[float]:
+        raw = [var.get(common)] if var.get("ifComm") else var.get(points) or []
+        return sorted(float(v) for v in raw if v is not None and float(v) > 0)
+
+    values = column("com1", "dat1") or (column("com0", "dat0") if units == basic else [])
+    if not values:
+        return None
+
+    unit = "%" if basic == "PER-CENT" else "deg"
+    ends = sorted({values[0], values[-1]})
+    record: Dict[str, Any] = {
+        "heading": header,
+        "convention": convention,
+        "assumed_full_angle": convention == "unspecified",
+        "declared": f"{' to '.join(f'{v:g}' for v in ends)} {unit}",
+        "full_angle_deg": None,
+        "full_angle_range_deg": None,
+    }
+    if basic == "ADEG":
+        scale = 2.0 if convention == "half_width" else 1.0
+        record["full_angle_deg"] = values[len(values) // 2] * scale
+        if len(ends) > 1:
+            record["full_angle_range_deg"] = [values[0] * scale, values[-1] * scale]
+    return record
+
+
 def _read_declared_resolution(var: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Read one EN-RSL* column into a normalised record, or None.
 
@@ -433,7 +521,8 @@ def _read_declared_resolution(var: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         ``"full_width"`` (EN-RSL-FW), ``"half_width"`` (EN-RSL-HW) or
         ``"unspecified"`` (bare EN-RSL).
     ``kind``
-        ``"absolute"`` (``fwhm_ev``/``fwhm_ev_values``), ``"relative"``
+        ``"absolute"`` (``fwhm_ev``/``fwhm_ev_values``, and
+        ``fwhm_ev_by_energy`` once paired with the energies), ``"relative"``
         (``fwhm_fraction``, of the incident energy) or ``"per_flight_path"``
         (``fwhm_ns_per_m``, a reciprocal velocity).
     ``assumed_fwhm``
@@ -522,6 +611,26 @@ def _read_declared_resolution(var: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
 
     return record
+
+
+def _fwhm_by_energy(
+    width: Dict[str, Any], energy: Dict[str, Any], convention: str
+) -> Optional[List[List[float]]]:
+    """``[energy_ev, fwhm]`` pairs of a width column that has its own value on each row (median per energy)."""
+    def column(var: Dict[str, Any], converted: str, compiled: str) -> Any:
+        in_base_units = str(var.get("units", "")).upper() == str(var.get("basicUnits", "")).upper()
+        return var.get(converted) or (var.get(compiled) if in_base_units else None)
+
+    widths = column(width, "dat1", "dat0")
+    energies = column(energy, "dat1", "dat0") or [column(energy, "com1", "com0")] * len(widths or [])
+    if not widths or len(energies) != len(widths):
+        return None
+    scale = 2.0 if convention == "half_width" else 1.0
+    rows: Dict[float, List[float]] = {}
+    for e, w in zip(energies, widths):
+        if e and w and float(e) > 0 and float(w) > 0:
+            rows.setdefault(float(e), []).append(float(w) * scale)
+    return [[e, sorted(rows[e])[len(rows[e]) // 2]] for e in sorted(rows)] or None
 
 
 def _declared_fwhm_over_energy(
@@ -648,7 +757,12 @@ def _parse_x4data_json(jx5z: Dict[str, Any]) -> Dict[str, Any]:
         # The author's own declared incident-energy resolution (EN-RSL*), or
         # None. See _read_declared_resolution.
         "energy_resolution": None,
+        # The declared angular resolution (ANG-RSL*), or None. See _read_angular_resolution.
+        "angular_resolution": None,
     }
+
+    energy_var: Dict[str, Any] = {}
+    resolution_var: Dict[str, Any] = {}
 
     for var in x4data:
         fam = var.get("fam", "")
@@ -667,11 +781,17 @@ def _parse_x4data_json(jx5z: Dict[str, Any]) -> Dict[str, Any]:
             # with resolution widths — plus energy_unit with the resolution's.
             result["energies"] = dat0
             result["energy_unit"] = units
+            energy_var = var
         elif fam == "EN" and _is_resolution_header(var.get("header", "")):
             # Declared incident-energy resolution. See _read_declared_resolution.
             declared = _read_declared_resolution(var)
             if declared is not None:
                 result["energy_resolution"] = declared
+                resolution_var = var
+        elif fam in ("ANG", "COS") and _is_angle_width_header(var.get("header")):
+            # Same family as the angles: read as angles, it would replace them.
+            if result["angular_resolution"] is None:
+                result["angular_resolution"] = _read_angular_resolution(var)
         elif fam == "ANG":
             # Angle in degrees
             result["angles"] = dat0
@@ -714,6 +834,14 @@ def _parse_x4data_json(jx5z: Dict[str, Any]) -> Dict[str, Any]:
                 # downstream code (PER-CENT override branch) is unchanged.
                 result["uncertainties"] = dat0
                 result["uncertainty_unit"] = units
+
+    declared = result["energy_resolution"]
+    field = {"absolute": "fwhm_ev", "relative": "fwhm_fraction"}.get((declared or {}).get("kind"))
+    if field and declared.get(field) is None and energy_var.get("basicUnits") == "EV":
+        pairs = _fwhm_by_energy(resolution_var, energy_var, declared["convention"])
+        if pairs:
+            unit = 100.0 if field == "fwhm_fraction" else 1.0
+            declared[f"{field}_by_energy"] = [[e, w / unit] for e, w in pairs]
 
     return result
 
@@ -1754,6 +1882,7 @@ class X4ProDatabase:
             # the beam's declared resolution, so there is no c5 equivalent to
             # prefer here the way there is for values and uncertainties.
             energy_resolution=x4_parsed.get("energy_resolution"),
+            angular_resolution=x4_parsed.get("angular_resolution"),
         )
 
     def query_angular_distributions(
@@ -1892,6 +2021,18 @@ class X4ProDatabase:
 
         # Fallback to generic ExforExperiment for other quantities
         return self._convert_to_experiment_generic(dataset)
+
+    def _flight_path_text(self, dataset_id: str) -> List[str]:
+        """What the entry's common subentry and the dataset's own say of a flight path."""
+        try:
+            rows = self._get_connection().execute(
+                "SELECT FreeText FROM KEYWORD WHERE Entry = ? AND SubAccNum IN (1, ?) "
+                "AND KeyWord NOT IN ('HISTORY', 'TITLE', 'REFERENCE', 'ERR-ANALYS') ORDER BY SubAccNum, iKeyword",
+                (dataset_id[:5], int(dataset_id[5:8])),
+            ).fetchall()
+        except (sqlite3.Error, ValueError):
+            return []
+        return _flight_path_statements(row[0] for row in rows)
 
     def _convert_to_angular_distribution(
         self, dataset: X4ProDataset
@@ -2050,6 +2191,12 @@ class X4ProDatabase:
             if ratio is not None:
                 declared["fwhm_over_energy"] = ratio
             energy_resolution_input["declared"] = declared
+            curated = energy_resolution_input.get("curated_resolution")
+            table = declared.get("fwhm_ev_by_energy")
+            if curated and table:
+                # The curation settles the convention; its `fwhm_mev` is a mean over the energies.
+                reread = curated["convention"] == "half_width" and declared["convention"] == "unspecified"
+                curated["fwhm_ev_by_energy"] = [[e, w * (2.0 if reread else 1.0)] for e, w in table]
             energy_resolution_input["source"] = {
                 "full_width": "exfor_rsl_fw",
                 "half_width": "exfor_rsl_hw",
@@ -2060,6 +2207,11 @@ class X4ProDatabase:
             "type": "TOF",
             "energy_resolution_input": energy_resolution_input,
         }
+        if dataset.angular_resolution is not None:
+            method["angular_resolution"] = dict(dataset.angular_resolution)
+        flight_path_text = self._flight_path_text(dataset.dataset_id)
+        if flight_path_text:
+            method["flight_path_text"] = flight_path_text
 
         ad = ExforAngularDistribution(
             entry=entry,

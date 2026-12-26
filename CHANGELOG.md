@@ -265,6 +265,8 @@
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 - `kika.algebra.legendre_values`, `legendre_rows`, `legendre_cumulative`, `legendre_zeros` and `legendre_lobes`,
   for Legendre series.
+- EXFOR angular data carry the angular resolution an entry declares (`ANG-RSL`), what it says of its
+  flight path, and the declared energy width at each energy.
 
 ### Changed
 
@@ -298,6 +300,7 @@
 - `ProcessingPlan(thnmax=...)` refuses strings and booleans.
 - Writing an ACE table refuses a reaction whose constant number of neutrons is not whole. When the number came
   from GNDS it was cut to the whole part.
+- An EXFOR column of angle widths or errors no longer replaces the angles.
 
 ## 0.6.0 (2026-12-17)
 
