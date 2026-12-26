@@ -11,6 +11,7 @@ resolve to the same per-point sigma, and each must equal what its own DATA-ERR g
 from __future__ import annotations
 
 import os
+import sqlite3
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +27,12 @@ MICRO_MANIFEST = Path(__file__).parent / "data" / "uncertainty_manifest_micro.ya
 def micro_manifest(monkeypatch):
     monkeypatch.setenv("KIKA_UNCERTAINTY_MANIFEST_PATH", str(MICRO_MANIFEST))   # the cache is keyed by path
     yield
+
+
+def _empty_database() -> X4ProDatabase:
+    database = X4ProDatabase.__new__(X4ProDatabase)
+    database._conn = sqlite3.connect(":memory:")
+    return database
 
 
 def _dataset(order: str) -> X4ProDataset:
@@ -62,7 +69,7 @@ def _per_point(ad):
 
 def test_points_carry_their_table_row():
     ds, _, _ = _dataset("angle_major")
-    ad = X4ProDatabase.__new__(X4ProDatabase)._convert_to_angular_distribution(ds)
+    ad = _empty_database()._convert_to_angular_distribution(ds)
     seen = set()
     for blk in ad._data_blocks:
         for pt in blk["data"]:
@@ -77,7 +84,7 @@ def test_sigma_follows_the_point_not_the_table(micro_manifest):
     res = {}
     for order in ("angle_major", "energy_major"):
         ds, xs, rel = _dataset(order)
-        ad = X4ProDatabase.__new__(X4ProDatabase)._convert_to_angular_distribution(ds)
+        ad = _empty_database()._convert_to_angular_distribution(ds)
         apply_manifest_to_exfor(ad, uncertainty_components=ad._raw_uncertainty_components)
         res[order] = _per_point(ad)
     assert res["angle_major"].keys() == res["energy_major"].keys()
