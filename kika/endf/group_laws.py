@@ -6,14 +6,14 @@ from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from ...algebra import HISTOGRAM, LINLIN, integral, integration_weights, sample_on_union, union
-from ...nuclear_data import model as m
-from ...nuclear_data import spectrum_laws
-from ...nuclear_data.model.functions.integration import tabulateFunction1d
-from ..tabulation.photon_lines import PhotonLines
-from ..tabulation.two_body import lessRecoil
-from .angular import CosineTable, Cosines, TwoBody
-from .spectra import TAIL, UNIT_BASE, Formula, Line, PhaseSpace, Table, Tables
+from ..algebra import HISTOGRAM, LINLIN, integral, integration_weights, sample_on_union, union
+from ..nuclear_data import model as m
+from ..nuclear_data import spectrum_laws
+from ..nuclear_data.model.functions.integration import tabulateFunction1d
+from ..processing.groups.angular import CosineTable, Cosines, TwoBody
+from ..processing.groups.spectra import TAIL, UNIT_BASE, Formula, Line, PhaseSpace, Table, Tables
+from ..processing.tabulation.photon_lines import PhotonLines
+from ..processing.tabulation.two_body import lessRecoil
 
 __all__ = ["Emitted", "cosines", "energy_laws"]
 
@@ -225,7 +225,7 @@ def _law(energy, emitted):
         start = lessRecoil(energy.value, r.target) if emitted.binding else float(energy.value)
         return Line(start, r.target / (r.target + r.projectile))
     if isinstance(energy, m.NBodyPhaseSpace):
-        from ..._constants import NEUTRON_MASS_AMU
+        from .._constants import NEUTRON_MASS_AMU
 
         whole = float(energy.mass.convertedTo("amu").value) / NEUTRON_MASS_AMU
         return PhaseSpace(int(energy.numberOfProducts), r.target / (r.target + r.projectile), r.q,

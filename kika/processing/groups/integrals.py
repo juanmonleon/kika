@@ -7,7 +7,7 @@ from typing import Sequence, Tuple
 
 import numpy as np
 
-from ...algebra import Measure
+from ...algebra import LINLIN, Measure, ScaledMeasure
 from .weights import Weight
 
 __all__ = ["GroupIntegrals", "GroupState", "ReactionRate", "checked_structure", "cross_section_groups", "factor_groups"]
@@ -192,25 +192,25 @@ class ReactionRate:
         lo, hi = _domain([self._section], self.edges)
         self.known = (self.edges[:-1] >= lo) & (self.edges[1:] <= hi)
 
-    def times(self, factors=(), cuts=()) -> Measure:
+    def times(self, factors=()) -> Measure:
         """The measure ``weight * cross section * factors``.
 
         Parameters
         ----------
         factors : sequence
             Tables ``(energies, values, laws)`` or functions of an array of energies.
-        cuts : array_like
-            Energies that an integral against it will need as bounds, besides the structure.
         """
-        cuts = np.unique(np.asarray(cuts, dtype=float))
-        key = tuple(id(f) for f in factors), cuts.tobytes()
+        key = tuple(id(f) for f in factors)
         if key not in self._kept:
-            for old in [k for k in self._kept if k[0]][:-3]:
+            for old in [k for k in self._kept if k][:-3]:
                 del self._kept[old]
+            if 0 < len(factors) < 3 and not any(callable(f) or np.any(np.asarray(f[2]) > LINLIN) for f in factors):
+                self._kept[key] = ScaledMeasure(self.times(), factors), factors
+                return self._kept[key][0]
             shapes, functions, marks = self._weight.factors(self.edges[0], self.edges[-1])
             tables = [f for f in factors if not callable(f)]
             self._kept[key] = Measure([self._section, *tables, *shapes], [*functions, *(f for f in factors if callable(f))],
-                                      np.concatenate([self.edges, marks, cuts]), self.edges[0], self.edges[-1]), factors
+                                      np.concatenate([self.edges, marks]), self.edges[0], self.edges[-1]), factors
         return self._kept[key][0]
 
     @property

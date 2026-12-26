@@ -7,7 +7,7 @@ from kika._constants import NEUTRON_MASS_AMU
 from kika.nuclear_data import model as m
 from kika.processing.groups import ReactionRate, Weight
 from kika.processing.groups.angular import TwoBody, legendre_groups
-from kika.processing.groups.laws import Emitted, cosines, energy_laws
+from kika.endf.group_laws import Emitted, cosines, energy_laws
 from kika.processing.groups.spectra import Emission, spectrum_groups
 from kika.processing.tabulation.photon_lines import PhotonLines
 

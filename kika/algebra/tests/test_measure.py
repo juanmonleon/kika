@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from kika.algebra import RefinementError, integral
-from kika.algebra.measure import Measure
+from kika.algebra.measure import Measure, ScaledMeasure
 from kika.algebra.unit_base import unit_base_band_integrals
 
 GAUSS = np.polynomial.legendre.leggauss(24)
@@ -179,3 +179,28 @@ def test_unit_base_on_a_cell_of_a_few_roundings():
     whole = np.array([1.5e6, 1.5 * 3.1e6])
     t = 1 - 0.75e-6 * 8
     assert got.sum() == pytest.approx(np.ptp(mesh) * ((1 - t) * whole[0] + t * whole[1]), rel=1e-12)
+
+
+def test_scaled_by_tables_as_if_they_were_part_of_it():
+    rng = np.random.default_rng(5)
+    x = np.sort(np.r_[1.0, 9.0, rng.uniform(1.0, 9.0, 300)])
+    sigma = (x, rng.uniform(0.1, 5.0, x.size), 2)
+    first = ([0.5, 2.0, 2.0, 5.5, 8.5], [1.0, 3.0, 2.0, 0.0, 4.0], [2, 2, 1, 2])
+    second = ([1.5, 4.0, 12.0], [0.2, 1.0, 0.7], 2)
+    mesh = np.array([1.0, 2.3, 4.1, 4.2, 9.0])
+    weight = [lambda e: 1 / e]
+    plain = Measure([sigma, first, second], weight, cuts=mesh)
+    scaled = ScaledMeasure(Measure([sigma], weight), [first, second])
+    assert scaled.range == plain.range
+    np.testing.assert_allclose(scaled.integrals(mesh)[0], plain.integrals(mesh)[0], rtol=1e-12)
+    lo, hi = np.array([1.6, 2.0, 3.0]), np.array([1.61, 8.4, 3.0001])
+
+    def power(i, start, past):
+        return (start[:, None] + past) ** 5
+
+    np.testing.assert_allclose(scaled.integrate(power, lo, hi, 1e-11)[0], plain.integrate(power, lo, hi, 1e-11)[0], rtol=1e-11)
+
+
+def test_a_measure_is_not_scaled_by_a_curved_table():
+    with pytest.raises(ValueError, match="laws 1 and 2"):
+        ScaledMeasure(Measure([([1.0, 2.0], [1.0, 1.0], 2)]), [([1.0, 2.0], [1.0, 3.0], 5)])

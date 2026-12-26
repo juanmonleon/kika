@@ -14,10 +14,10 @@ from ..nuclear_data.model.endf_conversion import reactionQI
 from ..nuclear_data.model.functions.integration import tabulateFunction1d
 from ..processing.groups import GroupIntegrals, ReactionRate, Weight, checked_structure, cross_section_groups, factor_groups
 from ..processing.groups.angular import LegendreIntegrals, TwoBody, legendre_groups
-from ..processing.groups.laws import Emitted, cosines, energy_laws
 from ..processing.groups.spectra import Emission, SpectrumIntegrals, spectrum_groups
 from ..processing.tabulation import TabulationOptions
 from ..processing.tabulation.distribution import LIGHT_PARTICLE_AWP, isLevelMT
+from .group_laws import Emitted, cosines, energy_laws
 from .model_adapter.photon_lines import mergedLineSpectra, mf6Products
 
 __all__ = ["GroupAverages"]

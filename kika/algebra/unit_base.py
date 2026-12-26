@@ -21,6 +21,9 @@ from .measure import Measure
 
 __all__ = ["unit_base_band_integrals"]
 
+#: Rows of points worked at a time, so that their arrays stay in the cache.
+_BLOCK = 1024
+
 
 class _Members:
     """The tables end to end, with what a partial integral of one interval needs."""
@@ -139,14 +142,27 @@ def unit_base_band_integrals(measure: Measure, e, tables: Sequence[Tuple], pairs
         if not some.any():
             continue
         band, lo, hi = band[some], lo[some], hi[some]
+        begin = _begin(measure, cells, lo, hi)
         cell = np.searchsorted(mesh, lo, side="right") - 1
         first_cell, n_cells = cell.min(), cell.max() - cell.min() + 1
         into = (cell - first_cell) * n_bands + band
         for total, part in zip((out, missed),
                                measure.integrate(share.only(some), lo, hi, tol, into, n_cells * n_bands,
-                                                 members.noise[i:i + 2].max())):
+                                                 members.noise[i:i + 2].max(), begin)):
             total[first_cell:first_cell + n_cells] += part.reshape(n_cells, n_bands)
     return out, missed
+
+
+def _begin(measure, cells, lo, hi):
+    """The points of every ``[lo, hi]``, which the bands that take a whole cell share."""
+    at = np.searchsorted(cells, lo, side="right") - 1
+    whole = (cells[at] == lo) & (cells[np.minimum(at + 1, cells.size - 1)] == hi)
+    used, which = np.unique(at[whole], return_inverse=True)
+    shared, rest = np.flatnonzero(whole), np.flatnonzero(~whole)
+    past, weights = measure.gathered(cells[used], cells[used + 1])
+    owner, start, own, w = measure.points(lo[rest], hi[rest])
+    return (np.r_[shared, rest[owner]], np.r_[lo[shared], start], np.concatenate([past[which], own]),
+            np.concatenate([weights[which], w]))
 
 
 class _Share:
@@ -191,6 +207,13 @@ class _Share:
         return np.where(starts, np.minimum(v1, 1.0), 0.0), np.where(ends, np.maximum(v2, 0.0), 1.0), np.maximum(size, 0.0)
 
     def __call__(self, piece, start, past):
+        out = np.empty_like(past)
+        for k in range(0, piece.size, _BLOCK):
+            block = slice(k, k + _BLOCK)
+            out[block] = self._integrals(piece[block], start[block], past[block])
+        return out
+
+    def _integrals(self, piece, start, past):
         m = self.m
         t = ((start - self.e0)[:, None] + past) / self.step
         s = ((self.e0 + self.step - start)[:, None] - past) / self.step
@@ -201,7 +224,13 @@ class _Share:
             h1, h2 = m.height[first], m.height[last]
             d1 = np.clip(m.lo[k] + v1 * m.width[k] - m.x[first], 0.0, h1)
             left = np.where(v2 < 1.0, np.clip(m.x[last] + h2 - m.lo[k] - v2 * m.width[k], 0.0, h2), 0.0)
-            within = m.between(first, d1, size * m.width[k], left)
-            apart = m.between(first, d1, h1 - d1, 0.0 * d1) + whole + m.between(last, 0.0 * d1, h2 - left, left)
-            out = out + part * np.where(first == last, within, apart)
+            here = (first == last)[:, 0]
+            share = np.empty_like(d1)
+            i, d, r = first[here], d1[here], left[here]
+            share[here] = m.between(i, d, size[here] * m.width[k], r)
+            here = ~here
+            i, j, d, r = first[here], last[here], d1[here], left[here]
+            zero = np.zeros_like(d)
+            share[here] = m.between(i, d, h1[here] - d, zero) + whole[here] + m.between(j, zero, h2[here] - r, r)
+            out = out + part * share
         return out

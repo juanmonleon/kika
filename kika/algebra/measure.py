@@ -17,7 +17,7 @@ from .evaluate import panel_value
 from .laws import HISTOGRAM, LINLIN, validate
 from .refine import RefinementError
 
-__all__ = ["Measure"]
+__all__ = ["Measure", "ScaledMeasure"]
 
 #: The two rules of a panel may differ by this part of the integral of the absolute value.
 PANEL_AGREEMENT = 1.0e-11
@@ -287,8 +287,16 @@ class Measure:
             return np.zeros(0, dtype=int), np.zeros(0), np.zeros((0, _POINTS)), np.zeros((0, _POINTS))
         return tuple(np.concatenate(v) for v in (owner, start, past, w))
 
+    def gathered(self, lo, hi) -> Tuple[np.ndarray, np.ndarray]:
+        """:meth:`points` with one part per interval: ``(past, weights)``, of shape ``(len(lo), 8)``."""
+        lo, hi = np.asarray(lo, dtype=float), np.asarray(hi, dtype=float)
+        owner, start, past, w = self.points(lo, hi)
+        each = _moments((start - lo[owner])[:, None] + past, w, lo[owner], hi[owner])
+        total = np.column_stack([np.bincount(owner, each[:, k], lo.size) for k in range(_POINTS)])
+        return _past(lo, hi), total @ _FROM_MOMENTS
+
     def integrate(self, function: Callable, lo, hi, tol: float, into=None,
-                  size: int = 0, noise: float = 0.0) -> Tuple[np.ndarray, np.ndarray]:
+                  size: int = 0, noise: float = 0.0, begin=None) -> Tuple[np.ndarray, np.ndarray]:
         """``int function d(measure)`` over intervals on which *function* is smooth, added into totals.
 
         The error of an interval is what the last two of the eight Legendre terms
@@ -311,6 +319,8 @@ class Measure:
         noise : float
             The rounding error of *function*. Where halving does not converge, an
             interval whose error is no more than that times its measure is taken.
+        begin : tuple, optional
+            What :meth:`points` gives for these intervals, when the caller already has it.
 
         Returns
         -------
@@ -334,7 +344,8 @@ class Measure:
                 if floor == noise:
                     break
                 floor = noise
-            owner, start, past, w = self.points(lo, hi)
+            owner, start, past, w = self.points(lo, hi) if begin is None else begin
+            begin = None
             f = function(which[owner], start, past)
             mass = np.abs(w).sum(axis=1)
             value, large, error, mass_of = (np.bincount(owner, v, lo.size) for v in (
@@ -351,3 +362,69 @@ class Measure:
             missed += np.bincount(at[~bad], error[~bad], size)
             lo, hi, which = np.r_[lo[bad], mid[bad]], np.r_[mid[bad], hi[bad]], np.r_[which[bad], which[bad]]
         raise RefinementError(f"the function is not smooth near x = {lo[0]:.8g}", "points")
+
+
+class ScaledMeasure(Measure):
+    """A measure times one or two tables of few nodes, read from the points of the first.
+
+    The points of :meth:`points` then integrate exactly polynomials up to degree 7 less
+    one per table, on intervals that may still end anywhere.
+
+    Parameters
+    ----------
+    base : Measure
+        The measure.
+    tables : sequence of tuple
+        Each ``(x, y, laws)``, with laws 1 and 2 only. The product is zero outside any of them.
+
+    Raises
+    ------
+    ValueError
+        If there are more tables, or another law.
+    """
+
+    def __init__(self, base: Measure, tables: Sequence[Tuple]):
+        self._base, self._tables = base, [validate(*t) for t in tables]
+        if len(self._tables) > 2 or any(np.any(laws > LINLIN) for _, _, laws in self._tables):
+            raise ValueError("a measure is scaled by at most two tables of laws 1 and 2")
+        lo, hi = base.range
+        for x, _, _ in self._tables:
+            lo, hi = np.maximum(lo, x[0]), np.minimum(hi, x[-1])
+        self._range = (float(lo), float(hi)) if lo < hi else (np.nan, np.nan)
+        self._nodes = np.unique(np.concatenate([x for x, _, _ in self._tables]))
+
+    @property
+    def range(self) -> Tuple[float, float]:
+        return self._range
+
+    def integrals(self, mesh) -> Tuple[np.ndarray, np.ndarray]:
+        """As :meth:`Measure.integrals`, with bounds anywhere; the size is that of the points."""
+        mesh = np.asarray(mesh, dtype=float)
+        out, size = np.zeros((2, mesh.size - 1))
+        if np.isfinite(self._range[0]):
+            bounds = np.clip(mesh, *self._range)
+            some = np.flatnonzero(np.diff(bounds) > 0)
+            owner, _, _, w = self.points(bounds[some], bounds[some + 1])
+            out[some], size[some] = (np.bincount(owner, v.sum(axis=1), some.size) for v in (w, np.abs(w)))
+        return out, size
+
+    def cell_points(self, mesh):
+        raise NotImplementedError("a scaled measure gives its points by interval: points")
+
+    def points(self, lo, hi):
+        lo, hi = np.asarray(lo, dtype=float), np.asarray(hi, dtype=float)
+        if lo.size and not (np.all(lo < hi) and lo.min() >= self._range[0] and hi.max() <= self._range[1]):
+            raise ValueError("the intervals have to be inside the range of the measure, with lo < hi")
+        first, last = np.searchsorted(self._nodes, lo, side="right"), np.searchsorted(self._nodes, hi, side="left")
+        parts = last - first + 1
+        of = np.repeat(np.arange(lo.size), parts)
+        rank = np.arange(of.size) - np.repeat(np.cumsum(parts) - parts, parts)
+        node = first[of] + rank
+        a = np.where(rank == 0, lo[of], self._nodes[node - 1])
+        b = np.where(rank == parts[of] - 1, hi[of], self._nodes[np.minimum(node, self._nodes.size - 1)])
+        owner, start, past, w = self._base.points(a, b)
+        for x, y, laws in self._tables:
+            i = np.searchsorted(x, a, side="right") - 1
+            slope = np.where(laws[i] == HISTOGRAM, 0.0, (y[i + 1] - y[i]) / (x[i + 1] - x[i]))
+            w = w * (y[i[owner]][:, None] + slope[owner, None] * ((start - x[i[owner]])[:, None] + past))
+        return of[owner], start, past, w

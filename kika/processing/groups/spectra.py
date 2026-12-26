@@ -260,8 +260,7 @@ class _Work:
     # Tables -----------------------------------------------------------
 
     def _tables(self, factors, law):
-        nodes = np.concatenate([[t.energy for t in tables] for _, tables in law.regions])
-        measure = self.rate.times(factors, nodes)
+        measure = self.rate.times(factors)
         at = 0
         for code, tables in law.regions:
             e = np.array([t.energy for t in tables])
