@@ -268,7 +268,7 @@ def test_algebra_imports_nothing_from_kika():
 #: a residual, no physics, and shared by spectrum adjustment and any other
 #: generalized least-squares fit, so it widened the package from tabulated
 #: functions to mathematics.
-MATHEMATICS_ONLY = {"__init__", "arithmetic", "chebyshev", "compare", "evaluate", "fold", "grid",
+MATHEMATICS_ONLY = {"__init__", "arithmetic", "chebyshev", "compare", "evaluate", "family", "fold", "grid",
                     "integrate", "gaussian_update", "laws", "legendre", "measure", "prepared",
                     "refine", "thin", "unit_base"}
 
