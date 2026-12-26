@@ -228,6 +228,8 @@ class ReactionRate:
 
     def __init__(self, energies, values, edges, weight: Weight, laws=2):
         self.edges = checked_structure(edges)
+        if not isinstance(weight, Weight):
+            raise TypeError(f"the flux has to be a Weight, not a {type(weight).__name__}: Weight.table takes any other shape")
         self._weight = weight
         self._section = (np.asarray(energies, dtype=float), np.asarray(values, dtype=float), laws)
         self._kept = {}

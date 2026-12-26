@@ -15,7 +15,7 @@ stated on bins (`CrossSectionCovariance`, the MF 31 and MF 33 samplers' union gr
 `kika.processing.multigroup.collapse_covariance`,
 `kika.cov.CrossSectionCovariance.project_to_grid`.
 
-**Status:** experimental — since 0.4.0.
+**Status:** experimental — since 0.4.0 (the means of step 3 with an error estimate, and the LAB frame at every energy: not yet in a release, after 0.6.0).
 ```
 
 ## Background
@@ -141,11 +141,9 @@ $$ (eq-multigroup-collapse-cell-mean)
 
 $a_\ell$ is linear in $E$ between source energies; outside the source's range $a_0$ is 1 and every
 $a_{\ell \ge 1}$ is zero. $\sigma(E)$ is linear between the energies of its table, zero outside it
-and floored at zero. Both integrals come from `kika.processing.groups`
-(`ReactionRate` and `legendre_groups`), the function behind every group average in kika: between
-two consecutive energies of the tables the integrand is a polynomial times $\phi$, integrated by a Gauss
-rule of eight points whose error is estimated and refined to $10^{-9}$ of the integral of the
-cell. When the reaction has no $\sigma(E)$ in `pendf`, the weight is $\phi$ alone, with a warning. A cell
+and floored at zero. Both integrals come from the group averages of kika
+({doc}`../processing/group-averaging`, steps 6 and 7; `ReactionRate` and `legendre_groups` of `kika.processing.groups`).
+Their estimated error is checked to be below $10^{-9}$ of $w_i$, and an `ArithmeticError` stops the calculation otherwise. When the reaction has no $\sigma(E)$ in `pendf`, the weight is $\phi$ alone, with a warning. A cell
 in which $\sigma\phi$ integrates to zero has zero means.
 
 **4. The weighting flux.** $\phi$ is one of:
@@ -156,6 +154,9 @@ in which $\sigma\phi$ integrates to zero has zero means.
 | `"lethargy"` | $1/E$ |
 | `"maxwellian"` | $E\,e^{-E/kT}$ (the flux of a Maxwellian population), $kT = 0.0253$ eV |
 | `"fission"` | $\sqrt{E}\,e^{-E/\theta}$, $\theta = 1.29\cdot10^{6}$ eV |
+
+The last two are zero where the exponential falls below $e^{-690}$ (17 eV and 890 MeV), so a Maxwellian gives groups above
+17 eV no weight and zero means.
 
 ### MF 34: a relative block
 
@@ -256,7 +257,8 @@ absolute covariance in b².
   convention for an order the file does not state.
 - **The two normalisations differ only in how the group means are integrated.** Both are
   $\sigma\phi$-weighted means of $a_\ell$ over the group; `"mf34_cell"` sums them from the
-  union cells, `"mg_cell"` integrates them on the group structure. They agree to the error of the integrals.
+  union cells, `"mg_cell"` integrates them on the group structure. They agree to the error of the integrals, except in a group with
+  $0 < W_g \le 10^{-15}$, where the first gives zero and the second the mean.
 - **Each block is conditioned on its own.** A block is the unit MF 34 states, and the
   result keeps the blocks separate; a positive semi-definite projection of the assembled
   matrix (`MultigroupLegendreCovariance.covariance_matrix`) is left to the caller (see {doc}`conditioning-and-psd` and
@@ -305,6 +307,9 @@ Refused by `MF34_to_MG`:
 - an MF 34 block whose frame (LCT=1 or 2) differs from the MF 4 frame (`ValueError`). LCT=0
   is always accepted.
 
+From the integrals of step 3: a flux $1/E$ or fission on a group structure that starts at 0 (`ValueError`), and an estimated error above
+the one allowed (`ArithmeticError`).
+
 Refused by `legendre_source_from_model`: an isotropic distribution (`NotImplementedError`,
 it has no energy mesh); a tabulated child under `on_tabulated="raise"`, the default
 (`NotImplementedError`), since projecting a table onto Legendre orders is the MF 4
@@ -330,7 +335,7 @@ Limits of the method and of the code:
 
 ## Validation
 
-All tests below were run on 2026-10-11 and passed.
+All tests below were run on 2026-10-11 and passed, except where another date is given.
 
 - **The rebin operator and the congruence.** For a fixed 4-bin covariance collapsed onto
   8 bins with $\phi = 1$, the operator rows sum to 1 to $10^{-12}$, the result is symmetric

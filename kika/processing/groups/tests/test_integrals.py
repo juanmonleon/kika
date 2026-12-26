@@ -63,6 +63,11 @@ def test_a_join_is_continuous():
     assert got.divisor[1] / got.divisor[0] == pytest.approx(np.log(8.2e4) / np.log(100), rel=1e-12)
 
 
+def test_a_flux_that_is_not_a_weight():
+    with pytest.raises(TypeError, match="Weight.table"):
+        cross_section_groups(*SIGMA, EDGES, lambda e: 1 / e)
+
+
 def test_a_table_and_a_table_per_lethargy():
     x, y = [1e-5, 1.0, 2e7], [2.0, 1.0, 3.0]
     plain = cross_section_groups(*SIGMA, EDGES, Weight.table(x, y))

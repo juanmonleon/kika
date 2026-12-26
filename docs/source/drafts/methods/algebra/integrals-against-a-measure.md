@@ -13,7 +13,7 @@ smooth between stated points.
 `kika.algebra.interpolation_integrals`, `kika.algebra.smooth_integrals`,
 `kika.algebra.unit_base_band_integrals`.
 
-**Status:** experimental — since 0.4.0.
+**Status:** experimental — not yet in a release (after 0.6.0).
 ```
 
 ## Background
@@ -33,15 +33,16 @@ $$
 I_c = \int_{X_c}^{X_{c+1}} g(x)\,dm(x)
 $$ (eq-integrals-measure-cell)
 
-for every cell $c$ of a mesh $X_0 < X_1 < \dots$, with an estimate of its error from above.
+for every cell $c$ of a mesh $X_0 < X_1 < \dots$, with an estimate of its error.
 The measure is zero outside that range.
 
 ## Method
 
 **1. Panels.** The range is cut at every point of every table, at the bounds of the mesh and at the
 points where a function is said not to be smooth. On each panel the product is integrated by two
-Gauss-Legendre rules, of $n$ and $n-2$ points, with $n = 8 + \lfloor (t + 8)/2 \rfloor$ for $t$
-tables: the larger one is exact for a product of lin-lin tables times a polynomial of degree 7. Where
+Gauss-Legendre rules, of $n$ and $n-3$ points, with $n = 8 + \lfloor (t + 8)/2 \rfloor$ for $t$
+tables: the larger one is exact for a product of lin-lin tables times a polynomial of degree 7. One rule has a point in the
+middle of the panel and the other has none, so a step near the middle does not give both the same value. Where
 the two differ by more than $10^{-11}$ of the integral of the absolute value, the panel is halved
 (in $\ln x$ when it spans more than a factor of 2) and both halves are tested again.
 
@@ -64,8 +65,9 @@ A function $g$ is then evaluated a few times however many panels the interval ho
 
 **3. The error of $g$.** The eight values of $g$ in a part are expanded in Legendre polynomials. The
 last two terms, times the integral of $|dm|$, are taken as the error. While the errors of a total
-exceed its tolerance ($2\cdot10^{-10}$ of the integral of $|g|$, by default), the intervals that
-exceed their share are halved.
+exceed its tolerance, the intervals that
+exceed their share of it (the tolerance over twice the number of intervals of the total) are halved. The tolerance is relative to the integral of $|g|$: $2\cdot10^{-10}$ by default in steps 5 and
+6, and stated by the caller in `Measure.integrate`.
 
 **4. Values read between nodes** (`interpolation_integrals`). When $g$ is given at nodes $e_i$ and
 read between them by law 1, 2 or 3, it is linear in the values at the nodes, and
@@ -98,11 +100,10 @@ integrals are integrated against the measure as in step 3.
 
 ## Conventions and choices
 
-- **The caller says where a function is not smooth, and a step left out is an error.** Halving
-  corners a step that no cut marks but never meets $10^{-11}$ across it, so the panel runs out of
-  halvings and the call fails. A corner in the slope converges, at the cost of some tens of
-  halvings. A peak that lies wholly between the points of a rule is not seen: a function
-  with a feature much narrower than a panel needs a cut there.
+- **The caller says where a function is not smooth.** The cuts are a condition for a right answer, and a missing one is not always noticed. Where the
+  rules disagree about a step, halving corners it but never meets the tolerance across it, and the call fails. A step or a peak that lies
+  between the points of both rules, or in the gap between the end of an interval and its first point, gives a wrong integral with a small error estimate. A corner in the slope
+  converges, at the cost of some tens of halvings.
 - **Each cell is added on its own.** A difference of two running sums carries the rounding of the
   whole sum, which is the largest term of a cell that is small next to its neighbours.
 - **Distances are measured from the nearest point of a table.** A band that a table only
@@ -117,28 +118,31 @@ Refused (`ValueError`): an invalid table; an infinite range; a mesh bound inside
 not among the cuts (`Measure.integrals`); values between nodes under laws 4 or 5, which are not linear in the values at the
 nodes; a `ScaledMeasure` of more than two tables or of a table with a log law.
 
-`RefinementError`: a panel or an interval that does not converge in 60 halvings, or whose pieces
-multiply without end. It gives the abscissa.
+`RefinementError`: a panel or an interval that does not converge in 60 halvings, or a calculation that needs more than 4096 pieces
+plus 64 for each one it started with. It gives the abscissa.
 
 A tolerance below the rounding error of $g$ is never met. `integrate` takes that rounding error as
 an argument, and accepts an interval whose error is below it when halving stops converging. The unit-base
-bands use it with eight units of rounding of the integral of the table.
+bands use it with eight units of rounding ($2.2\cdot10^{-16}$ each) of the integral of the table or, if larger, of its largest value times its largest $|x|$, for the
+rounding of an abscissa moves a narrow peak past a bound.
 
 ## Validation
 
-Against adaptive quadrature that shares no code with it, in `kika/algebra/tests/`: the integrals of a product of two
+Against composite Gauss-Legendre quadrature that shares no code with it, in `kika/algebra/tests/`: the integrals of a product of two
 tables and a function per cell, and between any bounds
 (`test_measure.py::test_integrals_per_cell`, `::test_integrate_between_any_bounds`); the first eight
 moments of the points, to $10^{-12}$ (`::test_cell_points_carry_the_first_eight_moments`); bands by unit base, to $10^{-9}$ of
 each band (`::test_band_integrals_against_quadrature`), next to a threshold and in a band the table only just enters
 (`::test_a_threshold_table_of_almost_no_width`, `::test_a_band_the_spectrum_only_just_enters`); the
-weights of values read between nodes and the smooth families (`test_family.py`). A cut left out is
-an error (`test_measure.py::test_a_step_without_a_cut_is_an_error`, `test_family.py::test_a_missing_cut_is_an_error`).
+weights of values read between nodes and the smooth families (`test_family.py`). A narrow peak that leaves a band just after an interval starts converges
+(`::test_a_narrow_peak_that_leaves_a_band_just_after_a_cell_starts`), and a function that cannot reach the tolerance is
+an error (`test_measure.py::test_a_function_that_is_nowhere_near_smooth_is_an_error`,
+`test_family.py::test_what_does_not_reach_the_tolerance_is_an_error`).
 
 ## Diagnostics
 
-Every integral comes with its error estimate. `Measure.integrals` returns in its place the integral of the
-absolute value, against which the $10^{-11}$ of step 1 is measured.
+`Measure.integrate`, `smooth_integrals` and `unit_base_band_integrals` return an error estimate with every integral. `Measure.integrals` returns in its place the integral of the
+absolute value, against which the $10^{-11}$ of step 1 is measured. `interpolation_integrals` returns the matrix alone.
 
 ## Implementation
 
