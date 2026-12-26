@@ -338,22 +338,23 @@ class _Work:
         cuts = law.nodes
         if np.isfinite(law.threshold):
             cuts = np.r_[cuts, law.threshold, law.threshold + self.bounds]
-        self._smooth(factors, _Bands(law, self.bounds), np.unique(np.clip(cuts, lo, law.nodes[-1])))
+        self._smooth(factors, _Bands(law, self.bounds), np.unique(np.clip(cuts, lo, law.nodes[-1])), law.threshold)
 
     def _phase_space(self, factors, law):
         start = -law.energy / law.share
         cuts = (self.bounds / law.part - law.energy) / law.share
         top = max(self.rate.edges[-1], start)
         self._smooth(factors, _PhaseSpaceBands(law, self.bounds),
-                     np.unique(np.clip(np.r_[cuts, self.rate.edges[0], top], max(start, 0.0), top)))
+                     np.unique(np.clip(np.r_[cuts, self.rate.edges[0], top], max(start, 0.0), top)), start)
 
-    def _smooth(self, factors, masses, cuts):
+    def _smooth(self, factors, masses, cuts, threshold):
         self._cover(factors, cuts[0], cuts[-1])
         measure = self.rate.times(factors)
 
         def function(k, start, past):
-            e = start[:, None] + past
-            return masses(e.ravel()).reshape(e.shape + (self.bands,))
+            # A sum with E first would round away the digits of E - threshold.
+            e, above = start[:, None] + past, (start - threshold)[:, None] + past
+            return masses(e.ravel(), above.ravel()).reshape(e.shape + (self.bands,))
 
         values, errors = smooth_integrals(measure, cuts, function, self.bands, self.rate.edges)
         self.integral += values
@@ -374,15 +375,15 @@ class _Bands:
         self.first = np.searchsorted(np.searchsorted(bounds, middle, side="right"), np.arange(bounds.size + 1))
         self.block = max(int(2e6 / (self.lo.size * _X.size)), 1)
 
-    def __call__(self, e):
-        return np.concatenate([self._some(e[i:i + self.block]) for i in range(0, e.size, self.block)])
+    def __call__(self, e, above):
+        return np.concatenate([self._some(e[i:i + self.block], above[i:i + self.block]) for i in range(0, e.size, self.block)])
 
-    def _some(self, e):
+    def _some(self, e, above):
         law = self.law
         given = [np.asarray(p)[:, None, None] for p in law.parameters(e)]
         lo, hi = self.lo[None], self.hi[None]
         if np.isfinite(law.threshold):
-            end = np.sqrt(np.maximum(e - law.threshold, 0.0))[:, None]
+            end = np.sqrt(np.maximum(above, 0.0))[:, None]
             lo, hi = np.minimum(lo, end), np.minimum(hi, end)
         half = 0.5 * (hi - lo)
         root = lo[..., None] + half[..., None] * (_X + 1.0)
@@ -405,11 +406,11 @@ class _PhaseSpaceBands:
     def __init__(self, law, bounds):
         self.law, self.bounds = law, np.r_[0.0, bounds, np.inf]
 
-    def __call__(self, e):
+    def __call__(self, e, above):
         from scipy.special import betainc, betaincc
 
         law = self.law
-        largest = law.part * np.maximum(law.share * e + law.energy, 0.0)
+        largest = law.part * law.share * np.maximum(above, 0.0)
         with np.errstate(divide="ignore", invalid="ignore"):
             x = np.clip(np.nan_to_num(self.bounds / largest[:, None], nan=0.0, posinf=1.0), 0.0, 1.0)
         a, b = 1.5, 1.5 * law.bodies - 3.0

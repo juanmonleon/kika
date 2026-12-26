@@ -140,6 +140,22 @@ def test_phase_space(bodies):
     assert got.state[0] == GroupState.NO_DATA
 
 
+def test_bands_of_a_few_ev_above_a_threshold_in_the_mev():
+    start, bounds = 3.01e6, [1e-5, 1.0, 1e4]
+    law = PhaseSpace(3, 2 / 3, -2 / 3 * start, 0.5)
+    got = spectrum_groups(ReactionRate([1.0, start, 3.5e6], [0.0, 0.0, 1.0], [3.0e6, 3.1e6, 3.5e6], Weight.constant()),
+                          [Emission((), law)], bounds)
+
+    def below(bound, lo, hi):
+        """By quadrature in the energy above the threshold, a third of which is the largest energy."""
+        cuts = np.unique(np.clip(np.r_[lo, 3 * bound * 4.0 ** np.arange(20), hi], lo, hi))
+        return sum(integrate.quad(lambda e: e / 4.9e5 * special.betainc(1.5, 1.5, min(3 * bound / e, 1.0)), a, b,
+                                  epsabs=0, epsrel=1e-12)[0] for a, b in zip(cuts, cuts[1:]))
+
+    for g, group in enumerate(((0.0, 9e4), (9e4, 4.9e5))):
+        np.testing.assert_allclose(np.cumsum(got.integral[g])[:3], [below(b, *group) for b in bounds], rtol=1e-8)
+
+
 def test_a_law_narrower_than_the_rate_is_partial():
     late = Tables([(2, [B, C])])
     got = spectrum_groups(rate(), [Emission((), late)], BOUNDS)

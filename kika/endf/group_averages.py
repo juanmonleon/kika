@@ -61,7 +61,7 @@ class GroupAverages:
         target = evaluation.PoPs[evaluation.target]
         awr = getattr(evaluation.provenance, "awr", None)
         self._awr = float(awr) if awr else _massRatio(evaluation.PoPs, evaluation.target)
-        self._za = 1000 * int(target.Z) + int(target.A)
+        self._za = 1 if evaluation.target == "n" else 1000 * int(target.Z) + int(target.A)
         self._projectile = _massRatio(evaluation.PoPs, evaluation.projectile)
         orphans = [r for r in evaluation.orphanProducts if r.ENDF_MT is not None]
         self._reactions = {r.ENDF_MT: r for r in [*orphans, *evaluation.fissionComponents, *evaluation.reactions]
