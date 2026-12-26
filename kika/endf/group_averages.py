@@ -12,7 +12,7 @@ from ..hdf5.restated import listByEnergy
 from ..nuclear_data import model as m
 from ..nuclear_data.model.endf_conversion import reactionQI
 from ..nuclear_data.model.functions.integration import tabulateFunction1d
-from ..processing.groups import GroupIntegrals, ReactionRate, Weight, checked_structure, cross_section_groups, factor_groups
+from ..processing.groups import GroupIntegrals, ReactionRate, Weight, checked_structure, factor_groups
 from ..processing.groups.angular import LegendreIntegrals, TwoBody, legendre_groups
 from ..processing.groups.spectra import Emission, SpectrumIntegrals, spectrum_groups
 from ..processing.tabulation import TabulationOptions
@@ -28,7 +28,7 @@ _NU = {"total": 452, "delayed": 455, "prompt": 456}
 class GroupAverages:
     """The averages over a group structure of what one evaluation states, at one temperature.
 
-    Every quantity is integrated when it is asked for and kept.
+    Every quantity is integrated and checked when it is asked for, and none is kept.
 
     Parameters
     ----------
@@ -41,6 +41,12 @@ class GroupAverages:
         The group structure, in eV, increasing.
     weight : Weight
         The flux.
+
+    Attributes
+    ----------
+    checks : dict
+        The largest discrepancy found by every check so far, over what it allows, and the
+        quantity that had it. A check above 1 is an ``ArithmeticError`` that names both.
     """
 
     def __init__(self, evaluation, cross_sections: Mapping[int, Tuple], edges, weight: Weight):
@@ -48,8 +54,9 @@ class GroupAverages:
         self.edges = checked_structure(edges)
         self.weight = weight
         self._sections = cross_sections
+        self.checks: Dict[str, Tuple[float, str]] = {}
         self._rates: Dict[int, ReactionRate] = {}
-        self._made: Dict[tuple, GroupIntegrals] = {}
+        self._lists: Dict[int, object] = {}
         self._flags = _stated._photonFlags(evaluation)
         target = evaluation.PoPs[evaluation.target]
         awr = getattr(evaluation.provenance, "awr", None)
@@ -74,9 +81,7 @@ class GroupAverages:
         KeyError
             If there is none with that MT.
         """
-        if ("section", mt) not in self._made:
-            self._made["section", mt] = cross_section_groups(*self._table(mt), self.edges, self.weight)
-        return self._made["section", mt]
+        return self._checked(f"MT{mt}", lambda: self._rate(mt).cross_section())
 
     def nu(self, kind: str = "total") -> GroupIntegrals:
         """The neutrons per fission, averaged over the fission rate.
@@ -90,18 +95,16 @@ class GroupAverages:
         KeyError
             If the evaluation does not state it.
         """
-        if ("nu", kind) not in self._made:
-            wanted = _NU[kind]
-            form = next((s.multiplicity.form for s in self.evaluation.sums.multiplicitySums if s.ENDF_MT == wanted), None)
-            if form is None and kind != "delayed":
-                total = any(s.ENDF_MT == _NU["total"] for s in self.evaluation.sums.multiplicitySums)
-                if kind == "total" or total:
-                    form = next((p.multiplicity.form for p in self._reaction(18).outputChannel.products
-                                 if p.pid == "n" and p.multiplicity is not None), None)
-            if form is None:
-                raise KeyError(f"the evaluation states no {kind} number of neutrons per fission")
-            self._made["nu", kind] = factor_groups(self._rate(18), _factor(form, self.edges))
-        return self._made["nu", kind]
+        wanted = _NU[kind]
+        form = next((s.multiplicity.form for s in self.evaluation.sums.multiplicitySums if s.ENDF_MT == wanted), None)
+        if form is None and kind != "delayed":
+            total = any(s.ENDF_MT == _NU["total"] for s in self.evaluation.sums.multiplicitySums)
+            if kind == "total" or total:
+                form = next((p.multiplicity.form for p in self._reaction(18).outputChannel.products
+                             if p.pid == "n" and p.multiplicity is not None), None)
+        if form is None:
+            raise KeyError(f"the evaluation states no {kind} number of neutrons per fission")
+        return self._checked(f"{kind} nu", lambda: factor_groups(self._rate(18), _factor(form, self.edges)))
 
     def particles(self, mt: int) -> tuple:
         """The particles of a reaction that have a distribution, as ``"n"``, ``"photon"``, ``"H1"``..."""
@@ -141,15 +144,12 @@ class GroupAverages:
             If the energy follows from the cosine (two bodies), or a law is not supported.
         """
         bounds = self.edges if bounds is None else checked_structure(bounds)
-        key = ("spectrum", mt, particle, family, bounds.tobytes())
-        if key not in self._made:
-            reaction = self._reaction(mt)
-            found = self._products(reaction) if family is None else self._delayed(reaction, family)
-            found = [(p, y) for p, y in found if p.pid == particle]
-            if not found:
-                raise KeyError(f"MT{mt} has no {particle} with a distribution")
-            self._made[key] = self._spectrum(reaction, found, bounds)
-        return self._made[key]
+        reaction = self._reaction(mt)
+        found = self._products(reaction) if family is None else self._delayed(reaction, family)
+        found = [(p, y) for p, y in found if p.pid == particle]
+        if not found:
+            raise KeyError(f"MT{mt} has no {particle} with a distribution")
+        return self._checked(f"MT{mt} {particle} spectrum", lambda: self._spectrum(reaction, found, bounds))
 
     def legendre(self, mt: int, orders: Union[int, Sequence[int]], particle: str = "n",
                  frame: Optional[str] = None) -> LegendreIntegrals:
@@ -175,24 +175,31 @@ class GroupAverages:
             be taken to that frame.
         """
         orders = np.arange(orders + 1) if np.ndim(orders) == 0 else np.asarray(orders, dtype=int)
-        key = ("legendre", mt, particle, frame, orders.tobytes())
-        if key not in self._made:
-            reaction, what = self._reaction(mt), f"MT{mt} {particle}"
-            found = [p for p, _ in self._products(reaction) if p.pid == particle]
-            if not found:
-                raise KeyError(f"{what}: no product with a distribution")
-            if len(found) > 1:
-                raise ValueError(f"{what}: {len(found)} products, each with its own angular distribution")
-            form = self._form(reaction, found[0])
-            stated = cosines(form, what)
-            to_lab = None
-            if frame is not None and m.Frame(frame).value != stated.frame:
-                if m.Frame(frame) != m.Frame.lab or not isinstance(form, m.AngularTwoBody):
-                    raise ValueError(f"{what}: its cosine is stated in the {stated.frame} frame, and only a reaction with two "
-                                     "products can be taken from the centre of mass to the laboratory")
-                to_lab = self._two_body(reaction, found[0])
-            self._made[key] = legendre_groups(self._rate(mt), stated, orders, to_lab)
-        return self._made[key]
+        reaction, what = self._reaction(mt), f"MT{mt} {particle}"
+        found = [p for p, _ in self._products(reaction) if p.pid == particle]
+        if not found:
+            raise KeyError(f"{what}: no product with a distribution")
+        if len(found) > 1:
+            raise ValueError(f"{what}: {len(found)} products, each with its own angular distribution")
+        form = self._form(reaction, found[0])
+        stated = cosines(form, what)
+        to_lab = None
+        if frame is not None and m.Frame(frame).value != stated.frame:
+            if m.Frame(frame) != m.Frame.lab or not isinstance(form, m.AngularTwoBody):
+                raise ValueError(f"{what}: its cosine is stated in the {stated.frame} frame, and only a reaction with two "
+                                 "products can be taken from the centre of mass to the laboratory")
+            to_lab = self._two_body(reaction, found[0])
+        return self._checked(f"{what} Legendre", lambda: legendre_groups(self._rate(mt), stated, orders, to_lab))
+
+    def _checked(self, what, integrate):
+        try:
+            out = integrate()
+        except ArithmeticError as error:
+            error.args = (f"{what}: {error.args[0]}", *error.args[1:])
+            raise
+        for name, ratio in out.checks.items():
+            self.checks[name] = max(self.checks.get(name, (0.0, what)), (ratio, what))
+        return out
 
     # What the evaluation states ---------------------------------------
 
@@ -212,6 +219,9 @@ class GroupAverages:
 
     def _rate(self, mt):
         if mt not in self._rates:
+            # Each holds its cross section panel by panel, 10 MB for 100 000 points.
+            for old in list(self._rates)[:-2]:
+                del self._rates[old]
             self._rates[mt] = ReactionRate(*self._table(mt), self.edges, self.weight)
         return self._rates[mt]
 
@@ -292,19 +302,19 @@ class GroupAverages:
 
     def _where_listed(self, reaction, product):
         """Factors that keep a product where the evaluation lists it once, when it repeats the products of a reaction."""
-        key = "lists", reaction.ENDF_MT
-        if key not in self._made:
+        key = reaction.ENDF_MT
+        if key not in self._lists:
             Q = reactionQI(reaction, self.evaluation)
 
             def tabulated(p):
                 return _stated._tabulatedProduct(p, reaction, reaction.ENDF_MT, self._awr, self._za, TabulationOptions(),
                                                  m.ConversionReport(), flags=self._flags, qi=Q, pops=self.evaluation.PoPs)
 
-            self._made[key] = listByEnergy(list(reaction.outputChannel.products), reaction.ENDF_MT, self._awr, self._za % 1000,
+            self._lists[key] = listByEnergy(list(reaction.outputChannel.products), reaction.ENDF_MT, self._awr, self._za % 1000,
                                            Q, tabulated)
-        if self._made[key] is None:
+        if self._lists[key] is None:
             return [()]
-        lists, chosen, _ = self._made[key]
+        lists, chosen, _ = self._lists[key]
         own = next((k for k, one in enumerate(lists) if any(p is product for p in one)), None)
         if own is None:
             return [()]

@@ -11,7 +11,7 @@ from kika.hdf5 import processing as hp
 from kika.hdf5.names import MONTE_CARLO_LABEL, PHOTON_LINES
 from kika.nuclear_data import model as m
 from kika.nuclear_data.model.endf_conversion import reactionQI
-from kika.processing.groups import Weight
+from kika.processing.groups import ReactionRate, Weight
 from kika.processing.tabulation import TabulationOptions
 
 DATA = Path(__file__).parent / "data"
@@ -118,6 +118,21 @@ def test_products_of_mf13_are_a_production():
             x, production, _ = g._production(r, y)
             expected += np.trapezoid(production, x)
         assert got.production[0] == pytest.approx(expected, rel=1e-3)
+
+
+def test_a_failed_check_names_the_quantity(monkeypatch):
+    g = averages(suite("be9_mf6"), [1.8e6, 5e6, 2e7])
+    g.spectrum(16)
+    assert g.checks and all(ratio <= 1 for ratio, _ in g.checks.values())
+    section = ReactionRate.cross_section
+
+    def broken(rate):
+        rate._section = (rate._section[0], 0.5 * rate._section[1], 2)
+        return section(rate)
+
+    monkeypatch.setattr(ReactionRate, "cross_section", broken)
+    with pytest.raises(ArithmeticError, match="MT16: average between bounds: the group from"):
+        g.cross_section(16)
 
 
 def test_what_there_is_not_is_named():

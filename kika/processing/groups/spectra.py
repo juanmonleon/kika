@@ -15,14 +15,12 @@ import numpy as np
 
 from ...algebra import (HISTOGRAM, LINLIN, LINLOG, group_integrals, interpolation_integrals, smooth_integrals,
                         unit_base_band_integrals)
-from .integrals import GroupIntegrals, GroupState, ReactionRate, checked_structure
+from .integrals import CLOSURE, PROMISE, GroupIntegrals, GroupState, ReactionRate, checked_structure, verified
 
 __all__ = ["Emission", "Formula", "Line", "PhaseSpace", "SpectrumIntegrals", "Table", "Tables", "spectrum_groups"]
 
 #: Unit base in the outgoing energy, as ENDF-6 codes it.
 UNIT_BASE = 22
-#: Rounding allowed to the sum of the bands, over the production of the group.
-CLOSURE = 1.0e-10
 #: A band is known to 1e-9 of itself or to this part of the production of its group, which is what the arithmetic keeps.
 ROUNDING = 1.0e-13
 #: Argument past which an exponential tail is left out.
@@ -196,14 +194,15 @@ class _Work:
         self._yields = {}
 
     def result(self):
-        rows = self.integral.sum(axis=1)
-        off = np.abs(rows - self.covered)
-        if np.any(off > CLOSURE * np.abs(self.covered)):
-            i = int(np.argmax(off / np.where(self.covered > 0, self.covered, np.inf)))
-            raise ArithmeticError(f"the bands of the group from {self.rate.edges[i]:g} eV add up to {rows[i]:.12g} and "
-                                  f"its production is {self.covered[i]:.12g}")
+        edges, made = self.rate.edges, np.abs(self.covered)
+        checks = verified("sum of the bands against the production", np.abs(self.integral.sum(axis=1) - self.covered),
+                          CLOSURE * made, edges)
+        if self.rate.positive:
+            out = np.maximum(-self.integral, self.integral - self.covered[:, None])
+            checks |= verified("probabilities between 0 and 1", out, 2 * PROMISE * made[:, None], edges)
         out = self.rate.result(self.integral, np.abs(self.integral), self.error, self.divisor, self.covered,
-                               rounding=ROUNDING * np.abs(self.covered)[:, None])
+                               rounding=ROUNDING * made[:, None])
+        out.checks.update(checks)
         return SpectrumIntegrals(**{k: getattr(out, k) for k in out.__dataclass_fields__}, bounds=self.bounds,
                                  clipped=self.clipped)
 

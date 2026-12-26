@@ -15,12 +15,10 @@ import numpy as np
 from numpy.polynomial.legendre import leggauss, legvander
 
 from ...algebra import HISTOGRAM, LINLIN, evaluate, interpolation_integrals, smooth_integrals
-from .integrals import GroupIntegrals, ReactionRate
+from .integrals import CLOSURE, PROMISE, GroupIntegrals, ReactionRate, verified
 
 __all__ = ["CosineTable", "Cosines", "LegendreIntegrals", "TwoBody", "legendre_groups"]
 
-#: Rounding allowed to order zero, over the reaction rate of the group.
-CLOSURE = 1.0e-10
 #: Cosines near -1, where the change of frame of equal masses is not smooth.
 _GRADED = np.r_[-1.0, -1.0 + 2.0 * 0.25 ** np.arange(17.0)[::-1]]
 
@@ -143,14 +141,15 @@ def legendre_groups(rate: ReactionRate, cosines: Cosines, orders: Sequence[int],
             errors = 1e-11 * np.abs(values)
         integral += values
         error += errors
-    off = np.abs(integral[:, 0] - covered)
-    if np.any(off > CLOSURE * covered):
-        i = int(np.argmax(off))
-        raise ArithmeticError(f"order zero of the group from {rate.edges[i]:g} eV adds up to {integral[i, 0]:.12g} and its "
-                              f"reaction rate is {covered[i]:.12g}")
+    checks = verified("order zero against the reaction rate", np.abs(integral[:, 0] - covered), CLOSURE * np.abs(covered),
+                      rate.edges)
+    if rate.positive:
+        checks |= verified("coefficients between -1 and 1", np.maximum(np.abs(integral) - covered[:, None], 0.0),
+                           2 * PROMISE * covered[:, None], rate.edges)
     keep = np.searchsorted(every, orders)
     out = rate.result(integral[:, keep], np.repeat(covered[:, None], orders.size, axis=1), error[:, keep],
                       rate.times().integrals(rate.edges)[0], covered)
+    out.checks.update(checks)
     return LegendreIntegrals(**{k: getattr(out, k) for k in out.__dataclass_fields__}, orders=orders,
                              frame="lab" if convert else cosines.frame)
 
