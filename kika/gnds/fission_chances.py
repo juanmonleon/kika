@@ -47,20 +47,39 @@ def _hrefHolders(root):
 
 
 def _rewrite(suite, replacements: List[Tuple[str, str]], record=None, roots=None) -> None:
-    """Each ``(old, new)`` replaces *old* where it is the whole href or followed by ``/``."""
+    """Each ``(old, new)`` replaces *old* where it is the whole href or followed by ``/``.
+
+    FUDGE's conversion flags follow with the suite (no *roots*); *record* is for :func:`undo`.
+    """
+    from kika.nuclear_data.model.endf_conversion import EndfConversionFlags
+
     patterns = [(re.compile(re.escape(old) + r"(?=/|$)"), new) for old, new in replacements]
+
+    def moved(href: str) -> str:
+        for pattern, replacement in patterns:
+            href = pattern.sub(replacement, href)
+        return href
+
+    flags = EndfConversionFlags.of(suite) if roots is None else None
+    if flags is not None:
+        if record is not None:
+            record.append((flags, "conversions", flags.conversions))
+        flags.conversions = [(moved(href), text) for href, text in flags.conversions]
     if roots is None:
         roots = [suite.resonances, suite.reactions, suite.sums, suite.fissionComponents,
                  suite.orphanProducts, suite.productions, suite.incompleteReactions,
                  getattr(suite, "covarianceSuite", None)]
     for holder in _hrefHolders(roots):
-        new = holder.href
-        for pattern, replacement in patterns:
-            new = pattern.sub(replacement, new)
+        new = moved(holder.href)
         if new != holder.href:
             if record is not None:
-                record.append((holder, holder.href))
+                record.append((holder, "href", holder.href))
             holder.href = new
+
+
+def undo(record) -> None:
+    for holder, name, value in reversed(record):
+        setattr(holder, name, value)
 
 
 @dataclasses.dataclass
@@ -109,8 +128,7 @@ def lower(suite) -> Optional[Lowered]:
 def restore(lowered: Optional[Lowered], suite) -> None:
     if lowered is None:
         return
-    for holder, href in reversed(lowered.hrefs):
-        holder.href = href
+    undo(lowered.hrefs)
     suite.reactions.reactions = lowered.reactions
     suite.sums.reactions = lowered.sums
     suite.fissionComponents.reactions = lowered.components
@@ -167,6 +185,9 @@ def raise_(suite) -> None:
     replacements.append((f"/reactions/reaction[@label='{total.label}']/crossSection",
                          f"/sums/crossSectionSums/crossSectionSum[@label='{total.label}']"
                          f"/crossSection"))
+    replacements.append((f"/reactions/reaction[@label='{total.label}']/outputChannel/Q",
+                         f"/sums/crossSectionSums/crossSectionSum[@label='{total.label}']"
+                         f"/outputChannel/Q"))
     _rewrite(suite, replacements)
     for link in _hrefHolders([suite.resonances]):
         if link.href == f"/reactionSuite/reactions/reaction[@label='{total.label}']":

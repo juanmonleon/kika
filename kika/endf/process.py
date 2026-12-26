@@ -1968,9 +1968,17 @@ def _working_suite(rec, suite=None):
     stated on a sum), productions (MF10) and GNDS's incomplete reactions carry
     no 0 K form; any other reaction must be one the reconstruction covered."""
     from kika.hdf5 import processing as hp
+    work = copy.deepcopy(rec.suite) if suite is None else suite
+    label = _add_zero_kelvin_forms(rec, work)
+    notes = hp._m().ConversionReport()
+    hp._linearised(work, notes)
+    return work, label
+
+
+def _add_zero_kelvin_forms(rec, work):
+    """Add the reconstruction's forms and style to ``work`` as the engine gives them; returns their label."""
     from kika.nuclear_data.model import CrossSectionReconstructed
     from kika.processing.resonances.suite import _entries
-    work = copy.deepcopy(rec.suite) if suite is None else suite
     label = rec.result.label
     for key, reaction in _entries(work).items():
         if key not in rec.result.forms:
@@ -1980,9 +1988,7 @@ def _working_suite(rec, suite=None):
         reaction.crossSection[label] = copy.deepcopy(rec.result.forms[key])
     work.styles.add(CrossSectionReconstructed(label, derivedFrom=rec.result.source_style,
                                               date=_today()))
-    notes = hp._m().ConversionReport()
-    hp._linearised(work, notes)
-    return work, label
+    return label
 
 
 def _broaden(rec, plan, report):
@@ -2663,10 +2669,20 @@ def process_gnds(path, plan: ProcessingPlan | None = None, progress: Progress | 
     RuntimeError
         As in :func:`process_endf`.
     """
+    plan, report = _start(plan, progress)
+    rec, set_aside, aside = _reconstruct_gnds(path, options=plan.reconstruction, report=report,
+                                              workers=plan.workers)
+    details = dict(source_format="gnds")
+    if set_aside:
+        details["source_reconstruction"] = f"{', '.join(set_aside)} in the file, ignored"
+    return _finish(rec, plan, report, "gnds", details, aside)
+
+
+def _reconstruct_gnds(path, *, options=None, report=lambda *_: None, workers=None):
+    """``(EndfReconstruction, the processed styles ignored, the containers set aside)`` of a GNDS file."""
     import kika
     from kika.processing.resonances import ENGINE_VERSION, ReconstructionOptions, native_available, reconstruct_suite
     from .reconstruction import DEFAULT_MAX_POINTS, EndfReconstruction
-    plan, report = _start(plan, progress)
     path = Path(path)
     timings = {}
     t0 = time.perf_counter()
@@ -2697,10 +2713,9 @@ def process_gnds(path, plan: ProcessingPlan | None = None, progress: Progress | 
 
     t0 = time.perf_counter()
     report("reconstruct", None)
-    options = ReconstructionOptions(max_points=DEFAULT_MAX_POINTS) if plan.reconstruction is None \
-        else plan.reconstruction
+    options = ReconstructionOptions(max_points=DEFAULT_MAX_POINTS) if options is None else options
     try:
-        result = reconstruct_suite(suite, context, options=options, workers=plan.workers,
+        result = reconstruct_suite(suite, context, options=options, workers=workers,
                                    progress=lambda f: report("reconstruct", f))
     except ValueError as error:
         if "NeutronContext" not in str(error):
@@ -2712,11 +2727,8 @@ def process_gnds(path, plan: ProcessingPlan | None = None, progress: Progress | 
     timings["reconstruct"] = time.perf_counter() - t0
     rec = EndfReconstruction(path, suite, result, context, source, timings, ENGINE_VERSION,
                              evaluation=evaluation, native_kernel=native_available(),
-                             workers=plan.workers)
-    details = dict(source_format="gnds")
-    if set_aside:
-        details["source_reconstruction"] = f"{', '.join(set_aside)} in the file, ignored"
-    return _finish(rec, plan, report, "gnds", details, aside)
+                             workers=workers)
+    return rec, set_aside, aside
 
 
 def _set_aside_processed(suite):

@@ -18,7 +18,8 @@ from typing import Dict, List, Optional, Tuple
 
 __all__ = ["ENDF_CONVERSION_INSTITUTION", "EndfConversionFlags", "EndfTapeData", "parseFlags",
            "LR_PRODUCTS", "OMIT_FLAG", "QI_FLAGGED_MTS", "isOmitted", "isomerLevel", "levelSeries",
-           "reactionHref", "reactionQI", "MF32MT151_KEY", "MF7_KEY", "PHOTONS_VERBATIM_KEY"]
+           "reactionHref", "reactionQI", "MF32MT151_KEY", "MF7_KEY", "PHOTONS_VERBATIM_KEY",
+           "matFromRule", "matFromTable"]
 
 #: The ``institution`` label FUDGE files the node under.
 ENDF_CONVERSION_INSTITUTION = "LLNL"
@@ -188,3 +189,49 @@ class EndfTapeData:
             if isinstance(entry, EndfTapeData):
                 return entry
         return None
+
+
+#: The neutron's MAT: 100 Z + 25 with Z = 0, ENDF-6's rule for a lightest isotope, and
+#: the one ENDF/B-VIII.1's n-000_n_001 carries. The table has no entry for it.
+NEUTRON_MAT = 25
+
+
+def matFromTable(suite) -> Optional[int]:
+    """The ENDF MAT of the target from ENDF-6's assignment table, or ``None``.
+
+    The ground state's MAT, or the isomer table's when the target is an excited
+    level (an ``_e<n>`` id, or a metastable alias of one).
+    """
+    from kika._constants import ZAID_TO_ENDF_MAT, ZAID_TO_ENDF_MAT_ISOMER
+    from kika.nuclear_data.model.pops import zaFromPid
+
+    target = str(getattr(suite, "target", "") or "")
+    if target == "n":
+        return NEUTRON_MAT
+    particle = suite.PoPs.get(target) if getattr(suite, "PoPs", None) is not None else None
+    target = str(getattr(particle, "id", None) or target)
+    try:
+        za = zaFromPid(target)
+    except ValueError:
+        return None
+    suffix = target.split("_e", 1)[1] if "_e" in target else ""
+    if suffix.isdigit() and int(suffix) > 0:
+        return ZAID_TO_ENDF_MAT_ISOMER.get(za) or ZAID_TO_ENDF_MAT.get(za)
+    return ZAID_TO_ENDF_MAT.get(za)
+
+
+def matFromRule(suite) -> Optional[int]:
+    """ENDF-6's numbering from the element's other isotopes: 3 per mass unit, below Z = 99."""
+    from kika._constants import ZAID_TO_ENDF_MAT
+    from kika.nuclear_data.model.pops import zaFromPid
+
+    target = str(getattr(suite, "target", "") or "")
+    try:
+        z, a = divmod(zaFromPid(target), 1000)
+    except ValueError:
+        return None
+    if z >= 99 or not a or "_" in target:
+        return None
+    mats = {mat + 3 * (a - za % 1000) for za, mat in ZAID_TO_ENDF_MAT.items()
+            if za // 1000 == z and za % 1000}
+    return mats.pop() if len(mats) == 1 else None

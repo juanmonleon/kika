@@ -45,6 +45,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from kika.g4ndl._linear import histogramSteps
 from kika.g4ndl.inelastic_records import (
     PhotonAngularBody, PhotonAngularLine, PhotonCascadeBody, PhotonEnergyBody, PhotonLegendre,
     PhotonLine, PhotonMultiplicityBody, PhotonPartial, PhotonPartialsBody, PhotonSpectrum,
@@ -88,9 +89,11 @@ def _table(tab: Tab1, c1=0.0, c2=0.0, l1=0, l2=0):
                        x=[float(v) for v in tab.x], y=[float(v) for v in tab.y])
 
 
-def _tab1(table) -> Tab1:
-    return Tab1(_interpolation(table.interp), np.asarray(table.x, dtype=float),
-                np.asarray(table.y, dtype=float))
+def _tab1(table, steps: bool = False) -> Tab1:
+    x, y, pairs = table.x, table.y, list(table.interp or [])
+    if steps and any(int(c) == 1 for _, c in pairs):
+        x, y, pairs = histogramSteps(x, y, pairs)
+    return Tab1(_interpolation(pairs), np.asarray(x, dtype=float), np.asarray(y, dtype=float))
 
 
 # ---------------------------------------------------------------------------
@@ -224,16 +227,22 @@ class _Unmodelled(Exception):
 # ENDF → G4NDL
 # ---------------------------------------------------------------------------
 
-def endfToPhotons(sections: Dict[int, object], book: dict, targetMass: Optional[float] = None):
-    """``{MF: section}`` → ``(mean, angular, energies)`` G4NDL bodies."""
+def endfToPhotons(sections: Dict[int, object], book: dict, targetMass: Optional[float] = None,
+                  steps: bool = False):
+    """``{MF: section}`` → ``(mean, angular, energies)`` G4NDL bodies.
+
+    ``steps`` writes a histogram as steps: wanted for an ENDF tape's tables, not
+    for a G4NDL file's own code 1, which goes back as declared.
+    """
     production = sections.get(12) or sections.get(13)
     mass = float(targetMass if targetMass is not None else production._awr)
     if 13 in sections:
         mf13 = sections[13]
         n = book.get("nDiscrete", len(mf13.photons))
         mean = PhotonPartialsBody(
-            int(n), mass, _tab1(mf13.total) if mf13.total is not None and n != 1 else None,
-            tuple(PhotonPartial(float(p.eg), float(p.es), int(p.lp), int(p.lf), _tab1(p))
+            int(n), mass, _tab1(mf13.total, steps) if mf13.total is not None and n != 1 else None,
+            tuple(PhotonPartial(float(p.eg), float(p.es), int(p.lp), int(p.lf),
+                                _tab1(p, steps))
                   for p in mf13.photons))
     elif sections[12].lo == 2:
         from kika.g4ndl.inelastic_records import PhotonTransition
@@ -249,7 +258,7 @@ def endfToPhotons(sections: Dict[int, object], book: dict, targetMass: Optional[
         mf12 = sections[12]
         n = book.get("nDiscrete", len(mf12.photons))
         mean = PhotonMultiplicityBody(int(book.get("repFlag", 1)), mass, int(n),
-                                      tuple(PhotonLine(int(p.lf), float(p.eg), _tab1(p))
+                                      tuple(PhotonLine(int(p.lf), float(p.eg), _tab1(p, steps))
                                             for p in mf12.photons))
     angular = None
     mf14 = sections.get(14)
@@ -289,9 +298,9 @@ def endfToPhotons(sections: Dict[int, object], book: dict, targetMass: Optional[
         energies = PhotonEnergyBody(False)
     else:
         energies = PhotonEnergyBody(True, tuple(
-            PhotonSpectrum(int(spectrum.weight.l2), _tab1(spectrum.weight),
+            PhotonSpectrum(int(spectrum.weight.l2), _tab1(spectrum.weight, steps),
                            _interpolation(spectrum.tab2_interp),
-                           tuple(PhotonSpectrumAt(float(d.c2), _tab1(d))
+                           tuple(PhotonSpectrumAt(float(d.c2), _tab1(d, steps))
                                  for d in spectrum.distributions))
             for spectrum in mf15.spectra))
     return mean, angular, energies
@@ -443,4 +452,5 @@ def photonBodiesFromModel(suite, reaction, entry: dict, mat: int, report,
     sections = {mf: section for mf, mt, section in encoded if mt == int(reaction.ENDF_MT)}
     if not sections or not (12 in sections or 13 in sections):
         return None
-    return endfToPhotons(sections, (entry or {}).get("g4ndl") or {}, targetMass)
+    return endfToPhotons(sections, (entry or {}).get("g4ndl") or {}, targetMass,
+                         steps=fields is None)

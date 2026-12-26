@@ -910,7 +910,9 @@ def test_the_forms_survive_endf_to_gnds_and_back(micro_mf6_tape, tmp_path):
     fromXml = kika.read(out)
 
     (xmlForms, xmlRecoils), (tapeForms, tapeRecoils) = formsOf(fromXml), formsOf(fromTape)
-    assert xmlForms == tapeForms
+    # An ``Unspecified`` more is a particle the tape leaves to the MT, named in the file.
+    unstated = xmlForms - tapeForms
+    assert not tapeForms - xmlForms and set(unstated) <= {"Unspecified"}
     # The writer adds a two-body residual's recoil, as FUDGE does (U-235's MT800
     # has no Th232 in the tape); every recoil the tape states is still there.
     assert tapeRecoils <= xmlRecoils
@@ -994,3 +996,17 @@ def test_an_outgoing_table_gnds_split_into_regions_is_written_back(mn55_b81_tape
                 if line[70:72] == " 6"}
 
     assert mf6(tape) == mf6(mn55_b81_tape)
+
+
+@pytest.mark.parametrize("law, lep", [("flat", 1), ("lin-lin", 2)])
+def test_an_energy_angular_form_alone_gives_its_lep(law, lep):
+    """ENDF/B-VIII.1 Mo-92 MT16, read from GNDS: histograms in the outgoing energy."""
+    from kika.endf.model_adapter.derive.energy_angle import _law
+    from kika.nuclear_data.model import EnergyAngular, Interpolation, Legendre, XYs2d, XYs3d
+
+    def node(energy):
+        return XYs2d(outerDomainValue=energy, interpolation=Interpolation(law), function1ds=[
+            Legendre(coefficients=[1.0, 0.1], outerDomainValue=e) for e in (0.0, 1.0)])
+
+    number, fields = _law(EnergyAngular(xys3d=XYs3d(function2ds=[node(1.0), node(2.0)])), None)
+    assert (number, fields["lep"], fields["na"]) == (1, lep, [1, 1])

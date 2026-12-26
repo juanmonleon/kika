@@ -129,6 +129,7 @@ class _SuiteReader:
         #: node. Emitted as one aggregated entry each at the end of the read.
         self.tallies: Dict[str, int] = {}
         self.tallyScopes: Dict[str, tuple] = {}
+        self.tallyRoutine: set = set()
 
     # -- reporting ---------------------------------------------------------
 
@@ -138,19 +139,22 @@ class _SuiteReader:
     def unsupported(self, tag: str, path: str, reason: str) -> None:
         self.report.unsupportedNode(f"{path}/{tag}: {reason}")
 
-    def tally(self, key: str, unaffectedScopes=()) -> None:
+    def tally(self, key: str, unaffectedScopes=(), routine: bool = False) -> None:
         """Count one occurrence of a loss. ``unaffectedScopes`` names what it
         cannot touch (``"cross-sections"`` for a back-link or a particle
         alias), so a consumer that needs only that scope is not refused."""
         self.tallies[key] = self.tallies.get(key, 0) + 1
         if unaffectedScopes:
             self.tallyScopes[key] = tuple(unaffectedScopes)
+        if routine:
+            self.tallyRoutine.add(key)
 
     def flushTallies(self) -> None:
         """Turn the counters into one report line each, in a stable order."""
         for key in sorted(self.tallies):
             self.report.lost(f"{self.tallies[key]} x {key}",
-                             unaffectedScopes=self.tallyScopes.get(key, ()))
+                             unaffectedScopes=self.tallyScopes.get(key, ()),
+                             routine=key in self.tallyRoutine)
 
     def form(self, element: ET.Element, path: str, owner: str):
         """A functional child → its model object, or ``None`` plus a report line."""
@@ -200,17 +204,19 @@ class _SuiteReader:
         sums = root.find("sums")
         if sums is not None:
             suite.sums = self.readSums(sums, f"{path}/sums")
+        applicationData = root.find("applicationData")
+        if applicationData is not None:
+            from .endf_conversion import readConversionFlags
+            applicationData = readConversionFlags(applicationData, suite, self.report)
         from . import fission_chances, fission_production, gas_production
         fission_chances.raise_(suite)
         gas_production.raise_(suite)
         fission_production.raise_(suite)
 
-        applicationData = root.find("applicationData")
         if applicationData is not None:
-            from .endf_conversion import applyResonanceFlags, readConversionFlags
+            from .endf_conversion import applyResonanceFlags
             from .resonance_extensions import read
             from . import processed
-            applicationData = readConversionFlags(applicationData, suite, self.report)
             applyResonanceFlags(suite)
             applicationData = processed.read(applicationData, suite, self.report,
                                              lambda node: readForm(node, readAxes(node)))
@@ -535,6 +541,7 @@ class _SuiteReader:
             f"covariance, which the covarianceSuite states in the other "
             f"direction through rowData/href",
             unaffectedScopes=("cross-sections",),
+            routine=True,
         )
 
     # -- outputChannel -----------------------------------------------------

@@ -1204,6 +1204,15 @@ def _signedJ(l, j, channelSpin, targetSpin) -> float:
                      f"stated by the sign of AJ")
 
 
+def tapeAJ(l, j, channelSpin, targetSpin, unsigned: bool) -> float:
+    """:func:`_signedJ`, or plain *j* on an *unsigned* tape where only one channel spin gives it."""
+    aj = _signedJ(l, j, channelSpin, targetSpin)
+    if aj < 0 and unsigned and not (_entranceSpinAllowed(l, abs(targetSpin - 0.5), -aj)
+                                    and _entranceSpinAllowed(l, targetSpin + 0.5, -aj)):
+        return -aj
+    return aj
+
+
 def reichMooreLBlocks(formalism, rangeRadius: float, targetSpin: float,
                       atomicWeightRatio: Optional[float], explicitAPL: bool = False,
                       tape: Optional[dict] = None) -> List[dict]:
@@ -1278,11 +1287,8 @@ def reichMooreLBlocks(formalism, rangeRadius: float, targetSpin: float,
         if (block["apl"], block["awri"]) != (apl, awri):
             raise ValueError(f"the spin groups of L={l} disagree on the radius or AWRI; "
                              f"LRF=3 states one per l")
-        aj = _signedJ(l, float(group.spin), float(entrance.channelSpin), targetSpin)
-        if aj < 0 and (tape or {}).get("ajUnsigned") and not (
-                _entranceSpinAllowed(l, abs(targetSpin - 0.5), -aj)
-                and _entranceSpinAllowed(l, targetSpin + 0.5, -aj)):
-            aj = -aj
+        aj = tapeAJ(l, float(group.spin), float(entrance.channelSpin), targetSpin,
+                    bool((tape or {}).get("ajUnsigned")))
         neutron, capture = kinds.index("neutron"), kinds.index("capture")
         fission = [k for k, kind in enumerate(kinds) if kind == "fission"]
         for energy, widths in zip(group.energies, group.widths):

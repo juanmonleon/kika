@@ -171,6 +171,34 @@ def _restorePoints(suite, points, report) -> None:
             piece.ys = np.insert(piece.ys, at, y)
 
 
+def _sameNode(a, b) -> bool:
+    """Whether two nodes of an outer axis are the same one stated twice."""
+    import dataclasses
+
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, np.ndarray):
+        return np.array_equal(a, b)
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(map(_sameNode, a, b))
+    if dataclasses.is_dataclass(a):
+        return all(_sameNode(getattr(a, f.name), getattr(b, f.name))
+                   for f in dataclasses.fields(a) if f.name not in ("index", "axes"))
+    return bool(a == b)
+
+
+def _asWritten(items: list) -> list:
+    """*items* without the incident energy stated twice alike, which the GNDS writer
+    states once: the names by position are the written file's."""
+    out = []
+    for item in items:
+        outer = getattr(item, "outerDomainValue", None)
+        if (outer is None or not out or outer != getattr(out[-1], "outerDomainValue", None)
+                or not _sameNode(item, out[-1])):
+            out.append(item)
+    return out
+
+
 def functionTables(suite, nodes=None):
     """``(path, table)`` for each outermost ``XYs1d`` or ``Regions1d`` of *suite*, the
     :func:`tables` the ``repeats`` entry covers excepted. *nodes*: ``provenanceNodes(suite)``,
@@ -209,7 +237,7 @@ def functionTables(suite, nodes=None):
                 yield from walk(value, f"{path}[{key}]")
         elif isinstance(obj, (list, tuple)) or (hasattr(obj, "__iter__") and hasattr(obj, "__len__")):
             try:
-                items = list(obj)
+                items = _asWritten(list(obj))
             except Exception:
                 return
             for name, value in named(items):

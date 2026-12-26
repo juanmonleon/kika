@@ -49,10 +49,13 @@ def decodeSums(section, report, xsSections, mf=33, separatePrompt=True):
                 continue
             if len(nc.ci) != len(nc.xmti):
                 raise ValueError(f"MF{mf}/MT{section.number}: unequal NC coefficients and targets")
+            wrong = [t for t in nc.xmti if float(t) != int(t)]
+            if wrong:
+                report.lost(f"MF{mf}/MT{section.number}: the NC sum over {nc.e1:g}-{nc.e2:g} eV names "
+                            f"MT {wrong[0]:g}, which is no MT; that sum is not read")
+                continue
             terms = []
             for coefficient, target in zip(nc.ci, nc.xmti):
-                if float(target) != int(target):
-                    raise ValueError(f"MF{mf}/MT{section.number}: nonintegral NC target {target}")
                 mt = int(target)
                 terms.append(Summand(
                     href=f"/covarianceSuite/covarianceSections/covarianceSection[@label='MF{mf}-MT{mt}']",
@@ -202,21 +205,22 @@ def bindReactionLinks(covariances, reactions):
 def bindSumLinks(covariances, report):
     """GNDS sum terms point at covariance forms, including mixed and derived forms."""
     from kika.nuclear_data.model import CovarianceMatrix, Mixed, Sum
-    byMT={s.rowData.ENDF_MT:s for s in covariances.covarianceSections
-          if s.rowData is not None and s.rowData.ENDF_MF==33 and s.columnData is None}
+    selfs={(s.rowData.ENDF_MF,s.rowData.ENDF_MT):s for s in covariances.covarianceSections
+           if s.rowData is not None and s.rowData.ENDF_MF in (31,33) and s.columnData is None}
     tags={CovarianceMatrix:"covarianceMatrix",Mixed:"mixed",Sum:"sum"}
     for section in covariances.covarianceSections:
-        if section.rowData is None or section.rowData.ENDF_MF != 33:
+        if section.rowData is None or section.rowData.ENDF_MF not in (31,33):
             continue
+        mf=section.rowData.ENDF_MF
         forms=section.form.components if isinstance(section.form,Mixed) else [section.form]
         for form in forms:
             if not isinstance(form,Sum):
                 continue
             for term in form.summands:
                 mt=int(term.ENDF_MFMT.split(",")[1])
-                target=byMT.get(mt)
+                target=selfs.get((mf,mt))
                 if target is None:
-                    report.warn(f"{section.label}: NC target MF33/MT{mt} has no self covariance form; reference retained unresolved")
+                    report.warn(f"{section.label}: NC target MF{mf}/MT{mt} has no self covariance form; reference retained unresolved")
                     continue
                 target.form.label=target.form.label or "eval"
                 tag=tags[type(target.form)]

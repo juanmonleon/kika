@@ -376,6 +376,8 @@ def _writeLinkedPair(suite, path, format, report, writeReactionSuite,
 def _writeLoweredPair(suite, path, format, report, writeReactionSuite,
                       writeCovarianceSuite, serialise, sha1, ExternalFile,
                       externalPaths=None):
+    from kika.gnds import covariance_frames
+
     covariancePath = None
     flags, radii = [], []
     if suite.covarianceSuite is not None:
@@ -400,18 +402,17 @@ def _writeLoweredPair(suite, path, format, report, writeReactionSuite,
             if entry.label != "reactions"
         ] + [ExternalFile(label="reactions", path=f"../{path.name}")]
         layout, flags, radii = _fudgeParameterLayout(suite, report)
+        original = suite.covarianceSuite.parameterCovariances
         if layout is not None:
-            original = suite.covarianceSuite.parameterCovariances
             suite.covarianceSuite.parameterCovariances = layout
-            try:
-                tree, report = writeCovarianceSuite(suite.covarianceSuite, format, report)
-            finally:
-                suite.covarianceSuite.parameterCovariances = original
-        else:
+        frameFlags, unstate = covariance_frames.state(suite)
+        flags = [*(flags or ()), *frameFlags]
+        try:
             tree, report = writeCovarianceSuite(suite.covarianceSuite, format, report)
-        covariancePath.parent.mkdir(parents=True, exist_ok=True)
+        finally:
+            suite.covarianceSuite.parameterCovariances = original
+            unstate()
         payload = serialise(tree)
-        covariancePath.write_bytes(payload)
 
         # The externalFile is rewritten to match what was *actually written*,
         # digest included. Carrying the digest the suite was read with would
@@ -433,13 +434,18 @@ def _writeLoweredPair(suite, path, format, report, writeReactionSuite,
             added()
         if stated is not None:
             stated()
+    text = serialise(tree)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(serialise(tree))
+    if covariancePath is not None:
+        covariancePath.parent.mkdir(parents=True, exist_ok=True)
+        covariancePath.write_bytes(payload)
+    path.write_bytes(text)
 
     if covariancePath is not None:
         report.warn(
             f"the covariances were written as a separate document, "
             f"{covariancePath.name}, which §25.1.1 requires; the evaluation's "
-            f"externalFile entry and its SHA-1 were rewritten to match it"
+            f"externalFile entry and its SHA-1 were rewritten to match it",
+            routine=True,
         )
     return report

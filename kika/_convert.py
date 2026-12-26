@@ -1,0 +1,462 @@
+"""``kika.convert``: read a file, write it in another format, and report both stages."""
+from __future__ import annotations
+
+import os
+import re
+import time
+from pathlib import Path
+from typing import Callable, List, Optional
+
+from kika.conversion_report import FORMAT_NAMES, ConversionRecord, ConversionRunReport, fileEntry
+
+__all__ = ["convert", "conversion_plan"]
+
+_EXTENSION = {"gnds": ".gnds.xml", "endf": ".endf", "ace": ".ace", "hdf5": ".h5"}
+
+#: Formats that hold no covariances: they are not read, and the report says so.
+_NO_COVARIANCES = ("g4ndl", "hdf5", "ace")
+
+_SOURCE_SUFFIXES = (".gnds.xml", ".xml", ".endf", ".endf6", ".jeff", ".dat", ".txt", ".tendl", ".ace", ".h5")
+
+
+def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str] = None,
+            redoReconstruction: bool = False, replace: bool = False, workers: Optional[int] = None,
+            on_result: Optional[Callable[[int, int, dict], None]] = None,
+            should_stop: Optional[Callable[[], bool]] = None, **options) -> ConversionRunReport:
+    """Read *source*, write it to *target* as *format*, and report what each stage lost or changed.
+
+    G4NDL holds cross sections at 0 K. A neutron evaluation in ENDF-6 or GNDS is
+    reconstructed first, as :func:`kika.endf.process_endf` does it, and the report
+    carries that reconstruction's checks; 0 K cross sections already in a GNDS
+    file (a ``recon`` style) are written as they are, unless *redoReconstruction*.
+    An evaluation stated above 0 K is refused, and negative values are written as 0.
+    G4NDL, OpenMC HDF5 and ACE hold no covariances, and the report says so when the
+    source has them.
+
+    Parameters
+    ----------
+    source
+        A file, or a list of files. For a list, *target* is a directory: each file
+        is written there under its own name with the format's extension (G4NDL
+        writes every isotope into the library directory *target*), and a file
+        that cannot be read or written is a row of the report, with the reason.
+        A single file that cannot be converted raises.
+    target
+        The file written; a directory for a list, for G4NDL, and for HDF5 with
+        ``temperatures``.
+    format
+        As in :func:`kika.write`.
+    sourceFormat
+        As ``format`` in :func:`kika.read`; detected from the content by default.
+    redoReconstruction
+        G4NDL only. Replace the 0 K cross sections a GNDS file already holds with
+        kika's own reconstruction of its resonance parameters.
+    replace
+        Write over what is already at *target* (for G4NDL, the files of the same
+        isotope). Without it that file is not converted, and the reason says so. The
+        files being converted are never written over, nor what this same call wrote.
+    workers
+        How many files of a list are converted at once, each in its own process of about
+        1 GB; by default ``KIKA_WORKERS``, else 1. The result does not depend on it. On
+        Windows and macOS the calling script needs ``if __name__ == "__main__":``.
+    on_result
+        ``on_result(done, total, entry)`` as each file of a list ends, with its entry
+        of the report. With several workers, in the order they end.
+    should_stop
+        Asked before each file of a list: once true, no other file starts, and the
+        report says how many were left.
+    options
+        Passed to :func:`kika.write`.
+
+    Returns
+    -------
+    ConversionRunReport
+        One entry per file, with the reading and the writing reports kept apart.
+    """
+    fmt = format.lower()
+    if redoReconstruction and fmt != "g4ndl":
+        raise ValueError("redoReconstruction is for format='g4ndl'")
+    if isinstance(source, (str, Path)):
+        return ConversionRunReport.build([_one(Path(source), Path(target), fmt, sourceFormat, options, raises=True,
+                                               redo=redoReconstruction, outputs=_Outputs([source], replace))])
+    sources = [Path(s) for s in source]
+    job = _Job(sources, Path(target), fmt, sourceFormat, options, redoReconstruction, replace)
+    entries, total = {}, len(sources)
+
+    def add(done):
+        for index, entry in done:
+            entries[index] = entry
+            if on_result is not None:
+                on_result(len(entries), total, entry)
+
+    stop = should_stop or (lambda: False)
+    groups, rest = _groups(job)
+    count = _workers(workers, len(groups))
+    if count > 1:
+        _inProcesses(job, groups, count, add, stop)
+    else:
+        rest = range(total)
+    outputs = _Outputs(sources, replace)
+    outputs.written.update((outputs.key(e["target"]["output"]), e["source"]["path"])
+                           for e in entries.values() if e["target"]["output"])
+    for index in rest:
+        if stop():
+            break
+        add([(index, job.convert(index, outputs))])
+    return ConversionRunReport.of([entries[i] for i in sorted(entries)], planned=total)
+
+
+class _Job:
+    """The files of a run and how they are converted; it is sent to the worker processes."""
+
+    def __init__(self, sources, directory: Path, fmt: str, sourceFormat, options, redo: bool, replace: bool):
+        self.sources, self.directory, self.fmt, self.sourceFormat = sources, directory, fmt, sourceFormat
+        self.options, self.redo, self.replace = options, redo, replace
+
+    def convert(self, index: int, outputs: "_Outputs") -> dict:
+        source = self.sources[index]
+        target = self.directory if _intoDirectory(self.fmt, self.options) else self.directory / _name(source, self.fmt)
+        return fileEntry(_one(source, target, self.fmt, self.sourceFormat, self.options, raises=False,
+                              redo=self.redo, outputs=outputs))
+
+    def lost(self, index: int) -> dict:
+        return fileEntry(ConversionRecord(
+            source=str(self.sources[index]), target=None, format=self.fmt, sourceFormat=self.sourceFormat,
+            error="not converted: a worker process ended while converting it or a file beside it (often for lack of "
+                  "memory), so what it left in the target may be incomplete. Convert it again with fewer workers"))
+
+
+def _groups(job: _Job):
+    """``(groups, rest)`` of file indices: those of one output together, so that the first one
+    writes it whatever the workers; *rest*, the files whose output their header does not tell."""
+    groups, rest = {}, []
+    for index, source in enumerate(job.sources):
+        key = (_headerNuclide(source) if _intoDirectory(job.fmt, job.options)
+               else os.path.normcase(_name(source, job.fmt)))
+        rest.append(index) if key is None else groups.setdefault(key, []).append(index)
+    return list(groups.values()), rest
+
+
+def _workers(workers: Optional[int], groups: int) -> int:
+    import multiprocessing
+
+    from kika.processing.workers import can_spawn, resolve
+    count = min(resolve(workers, 1), max(groups, 1))
+    if count > 1 and getattr(multiprocessing.current_process(), "_inheriting", False):
+        raise RuntimeError("a conversion was started while a worker process was importing the main script. Put the "
+                           "code that calls kika.convert under 'if __name__ == \"__main__\":', or pass workers=1.")
+    return count if can_spawn() else 1
+
+
+def _inProcesses(job: _Job, groups, count: int, add, stop) -> None:
+    from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+    from concurrent.futures.process import BrokenProcessPool
+    waiting = list(reversed(groups))
+    while waiting and not stop():
+        running = {}
+        with ProcessPoolExecutor(count, initializer=_oneThread) as pool:
+            try:
+                while running or waiting:
+                    while waiting and len(running) < count and not stop():
+                        running[pool.submit(_convertGroup, job, waiting[-1])] = waiting[-1]
+                        waiting.pop()
+                    if not running:
+                        return
+                    for future in wait(running, timeout=0.5, return_when=FIRST_COMPLETED).done:
+                        add(future.result())
+                        del running[future]
+            except BrokenProcessPool:  # one of these files ended its process, which ends the pool
+                add([(index, job.lost(index)) for group in running.values() for index in group])
+
+
+def _oneThread() -> None:
+    from kika.processing.workers import ENV
+    os.environ[ENV] = "1"
+
+
+def _convertGroup(job: _Job, indices: List[int]):
+    outputs = _Outputs(job.sources, job.replace)
+    return [(index, job.convert(index, outputs)) for index in indices]
+
+
+_HEADER_BYTES = 1 << 16
+
+
+def _gndsHeader(path) -> str:
+    """A GNDS file up to the end of its ``styles``."""
+    text = b""
+    with open(path, "rb") as handle:
+        while b"</styles>" not in text[-2 * _HEADER_BYTES:]:
+            block = handle.read(_HEADER_BYTES)
+            if not block:
+                break
+            text += block
+    return text.split(b"</styles>")[0].decode("utf-8", errors="replace")
+
+
+def _header(path) -> dict:
+    """What the first lines of an ENDF-6 or GNDS file say of it, without parsing it."""
+    from kika._identify import identify
+    from kika.library_index import _endf_header, _head, target_name
+    fmt = identify(path)
+    if fmt == "gnds":
+        text = _gndsHeader(path)
+        suite = re.search(r"<reactionSuite\b[^>]*>", text)
+        attributes = dict(re.findall(r'(\w+)="([^"]*)"', suite.group(0))) if suite else {}
+        kelvin = [float(v) for block in re.findall(r"<evaluated\b.*?</evaluated>", text, re.S)
+                  for v in re.findall(r'<temperature\b[^>]*value="([^"]+)"[^>]*unit="K"', block)]
+        return dict(format=fmt, nuclide=attributes.get("target"), projectile=attributes.get("projectile"),
+                    thermalLaw=attributes.get("interaction") == "thermalNeutronScatteringLaw", pendf=False,
+                    temperature=max(kelvin, default=0.0), zeroKelvin=bool(re.search(r'\blabel="recon"', text)))
+    if fmt != "endf":
+        return dict(format=fmt)
+    from kika._process import endf_header
+    found = _endf_header(_head(Path(path)))
+    if found is None:
+        return dict(format=fmt)
+    za, _, _, liso, nsub, temperature = found
+    return dict(format=fmt, nuclide=target_name(za // 1000, za % 1000 or None, liso),
+                projectile="n" if nsub in (10, 12) else None, thermalLaw=nsub == 12, zeroKelvin=False,
+                pendf=nsub == 10 and endf_header(path, materials=False)["lrp"] == 2, temperature=temperature or 0.0)
+
+
+def _headerNuclide(path):
+    """The nuclide of a neutron evaluation, or ``None`` when its header does not tell it."""
+    try:
+        header = _header(path)
+        return None if header.get("thermalLaw") else _isotope(header.get("nuclide"))
+    except (OSError, ValueError):
+        return None
+
+
+def _isotope(name: Optional[str]):
+    from kika.g4ndl.names import parse_target
+    return None if name is None else parse_target(name.replace("_", ""))
+
+
+def conversion_plan(sources, format: str) -> List[dict]:
+    """What :func:`convert` would do with each file, from its header: nothing is converted.
+
+    One entry per file, in order: its ``format``; ``refused``, why kika does not convert
+    it to *format* (``None`` when it does); ``output``, what the target directory names it
+    by (two files with the same one cannot both go); and ``zeroKelvin``, whether a GNDS
+    file already holds the 0 K cross sections G4NDL needs. A file that passes here can
+    still fail when it is read whole.
+    """
+    fmt = format.lower()
+    if fmt not in ("endf", "gnds", "g4ndl"):
+        raise ValueError(f"conversion_plan is for ENDF-6, GNDS and G4NDL, not {format!r}")
+    return [_plan(Path(source), fmt) for source in sources]
+
+
+def _plan(source: Path, fmt: str) -> dict:
+    from kika.g4ndl.names import file_name
+    entry = dict(source=str(source), format=None, refused=None, output=None, zeroKelvin=False)
+    try:
+        header = _header(source)
+    except OSError as exc:
+        return entry | dict(refused=f"could not be read: {exc}")
+    except ValueError:
+        header = dict(format=None)
+    entry.update(format=header["format"], zeroKelvin=bool(header.get("zeroKelvin")))
+    if "nuclide" not in header:
+        return entry | dict(refused="not an ENDF-6 or GNDS evaluation")
+    if header["format"] == fmt:
+        return entry | dict(refused=f"already {FORMAT_NAMES[fmt]}")
+    if fmt != "g4ndl":
+        return entry | dict(output=_name(source, fmt))
+    if header["thermalLaw"]:
+        reason = "a thermal scattering law, which G4NDL holds processed at its temperatures"
+    elif header["nuclide"] in ("n", "Z01"):
+        reason = "the target is the free neutron, which G4NDL does not hold"
+    elif header["projectile"] != "n":
+        reason = "not an incident-neutron evaluation"
+    elif header["pendf"]:
+        reason = "a PENDF: its resonances are already in the cross sections, so it cannot be reconstructed at 0 K"
+    elif header["temperature"] > 0 and not header["zeroKelvin"]:
+        reason = f"it is at {header['temperature']:g} K, and G4NDL holds cross sections at 0 K"
+    else:
+        try:
+            return entry | dict(output=file_name(_isotope(header["nuclide"])))
+        except ValueError as exc:
+            reason = str(exc)
+    return entry | dict(refused=reason)
+
+
+class _Outputs:
+    """What a run may write over: never a source nor what it wrote itself, and the rest with ``replace``."""
+
+    def __init__(self, sources, replace: bool):
+        self.sources = {self.key(s) for s in sources}
+        self.replace = replace
+        self.written = {}
+
+    @staticmethod
+    def key(path) -> str:
+        return os.path.normcase(os.path.abspath(path))
+
+    def check(self, path: Path, exists: bool) -> None:
+        key = self.key(path)
+        if key in self.written:
+            raise FileExistsError(f"{path} is what this run wrote from {self.written[key]}")
+        if key in self.sources:
+            raise FileExistsError(f"{path} is one of the files being converted")
+        if exists and not self.replace:
+            raise FileExistsError(f"{path.parent} already holds {path.name}; replace=True writes over it")
+
+    def wrote(self, path: Path, source: Path) -> None:
+        self.written[self.key(path)] = source
+
+
+def _perNuclide(suite, target: Path, fmt: str):
+    """``(what names the nuclide's files in the directory target, whether they exist)``."""
+    if fmt == "g4ndl":
+        from kika.g4ndl.encode import isotopeFiles, targetKey
+        from kika.g4ndl.names import file_name
+        return target / file_name(targetKey(suite)), bool(isotopeFiles(suite, target))
+    path = target / f"{suite.target}.h5"
+    return path, path.exists()
+
+
+def _intoDirectory(fmt, options) -> bool:
+    return fmt == "g4ndl" or (fmt == "hdf5" and options.get("temperatures") is not None)
+
+
+def _name(source: Path, fmt: str) -> str:
+    name = source.name
+    while True:  # NNDC names its GNDS files n-026_Fe_056.endf.gnds.xml
+        suffix = next((s for s in _SOURCE_SUFFIXES if name.lower().endswith(s) and len(name) > len(s)), None)
+        if suffix is None:
+            return name + _EXTENSION.get(fmt, "")
+        name = name[:-len(suffix)]
+
+
+def _readWithoutCovariances(source: Path, sourceFormat):
+    """``(suite, where the source's covariances are)``. Reading them can add sums MF3 does not state."""
+    import kika
+    from kika._read import COVARIANCE_MF, _dropRedirectsWeActedOn
+    suite = kika.read(source, format=sourceFormat, covariances=False)
+    report = getattr(suite, "report", None)
+    if report is None:
+        return suite, []
+    files = [f"MF{mf}" for mf in COVARIANCE_MF
+             if any(m.startswith(f"MF{mf} is present and parsed;") for m in report.unsupported)]
+    files += [entry.path for entry in getattr(suite, "externalFiles", None) or ()
+              if "covariance" in entry.label.lower()]
+    _dropRedirectsWeActedOn(report, COVARIANCE_MF)
+    unread = tuple(f"MF{mf}/" for mf in COVARIANCE_MF)
+    report.losses[:] = [m for m in report.losses if not m.startswith(unread)]
+    return suite, files
+
+
+def _zeroKelvin(suite, source: Path, redo: bool) -> Optional[dict]:
+    """Give *suite* its 0 K cross sections; what did it, for the report, or ``None`` when G4NDL needs nothing.
+
+    The file is read again for it: what its covariances or distributions lost does not stop it."""
+    from kika.nuclear_data.model import Evaluated, ReactionSuite
+    sourceFormat = getattr(getattr(suite, "provenance", None), "sourceFormat", None)
+    if (not isinstance(suite, ReactionSuite) or sourceFormat not in ("endf", "gnds")
+            or suite.projectile != "n" or suite.interaction == "thermalNeutronScatteringLaw"):
+        return None
+    held = "recon" in suite.styles.labels
+    if held and not redo:
+        return dict(by="file", style="recon")
+    for style in suite.styles:
+        temperature = getattr(style, "temperature", None) if isinstance(style, Evaluated) else None
+        if temperature is not None and temperature.convertedTo("K").value > 0:
+            raise ValueError(f"the evaluation is at {temperature.convertedTo('K').value:g} K, and G4NDL "
+                             f"holds cross sections at 0 K")
+    from kika.endf.process import _add_zero_kelvin_forms, _reconstruct_gnds, _set_aside_processed
+    from kika.endf.reconstruction import reconstruct_endf
+    reconstruction = reconstruct_endf(source) if sourceFormat == "endf" else _reconstruct_gnds(source)[0]
+    _set_aside_processed(suite)
+    _add_zero_kelvin_forms(reconstruction, suite)
+    return dict(by="kika", style="recon" if held else None, report=reconstruction.report_document().to_dict())
+
+
+def _one(source: Path, target: Path, fmt: str, sourceFormat, options, **how) -> ConversionRecord:
+    started = time.perf_counter()
+    record = _convertFile(source, target, fmt, sourceFormat, options, **how)
+    record.seconds = time.perf_counter() - started
+    return record
+
+
+def _written(suite, output: Path, fmt: str, inDirectory: bool) -> List[Path]:
+    if fmt == "g4ndl":
+        from kika.g4ndl.encode import isotopeFiles
+        return isotopeFiles(suite, output.parent)
+    covariances = output.parent / "Covariances" / f"{output.name.replace('.xml', '')}-covar.xml"
+    return [p for p in (output, covariances if fmt == "gnds" and suite.covarianceSuite is not None else None)
+            if p is not None and p.is_file()]
+
+
+def _convertFile(source: Path, target: Path, fmt: str, sourceFormat, options, *, raises: bool,
+                 redo: bool, outputs: _Outputs) -> ConversionRecord:
+    import kika
+    from kika.nuclear_data.model import ReactionSuite
+    record = ConversionRecord(source=str(source), target=str(target), format=fmt, sourceFormat=sourceFormat)
+    covariances = []
+    output, inDirectory = target, _intoDirectory(fmt, options)
+    if not inDirectory:
+        try:
+            outputs.check(output, output.exists())
+        except FileExistsError as exc:
+            if raises:
+                raise
+            record.error, record.target = f"not converted: {exc}", None
+            return record
+    try:
+        if fmt in _NO_COVARIANCES:
+            suite, covariances = _readWithoutCovariances(source, sourceFormat)
+        else:
+            suite = kika.read(source, format=sourceFormat, covarianceChecks=False)
+    except Exception as exc:
+        if raises:
+            raise
+        record.error = f"could not be read: {type(exc).__name__}: {exc}"
+        record.target = None
+        return record
+    record.read = getattr(suite, "report", None)
+    if fmt == "g4ndl" and record.read is not None:
+        # A G4NDL section states LR itself, so what a GNDS file has no node for is not lost here.
+        record.read.routine.extend(m for m in record.read.losses if ": LR=" in m and "kika's own block" in m)
+    provenance = getattr(suite, "provenance", None)
+    record.sourceFormat = sourceFormat or getattr(provenance, "sourceFormat", None)
+    record.material = {key: value for key, value in dict(
+        target=getattr(suite, "target", None), projectile=getattr(suite, "projectile", None),
+        evaluation=getattr(suite, "evaluation", None), mat=getattr(provenance, "mat", None)).items()
+        if value is not None}
+    if inDirectory and isinstance(suite, ReactionSuite):
+        try:
+            if fmt == "g4ndl" and suite.interaction == "thermalNeutronScatteringLaw":
+                raise ValueError("a thermal scattering law is processed at its temperatures for G4NDL: "
+                                 "kika.tsl.write_g4ndl_thermal")
+            output, exists = _perNuclide(suite, target, fmt)
+            outputs.check(output, exists)
+        except Exception as exc:
+            if raises:
+                raise
+            record.error, record.target = f"not converted: {exc}", None
+            return record
+    if fmt == "g4ndl":
+        try:
+            record.reconstruction = _zeroKelvin(suite, source, redo)
+        except Exception as exc:
+            if raises:
+                raise
+            record.error = f"not reconstructed at 0 K: {type(exc).__name__}: {exc}"
+            record.target = None
+            return record
+    try:
+        record.write = kika.write(suite, target, format=fmt, **options)
+        outputs.wrote(output, source)
+        record.output, record.files = str(output), [str(p) for p in _written(suite, output, fmt, inDirectory)]
+        if covariances:
+            record.write.warn(f"the source has covariances ({', '.join(covariances)}); "
+                              f"{FORMAT_NAMES[fmt]} files do not hold any, so they are not included")
+    except Exception as exc:
+        if raises:
+            raise
+        record.error = f"not written: {type(exc).__name__}: {exc}"
+        record.target = None
+    return record

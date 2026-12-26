@@ -476,6 +476,7 @@ class LegendreCovariance:
         """
         from kika.endf.classes.mf34.mf34 import MF34MT, Subsection, SubSubsection
         from kika.endf.writers.mf34_writer import _make_lb5_record, _make_lb6_record
+        from kika._legendre_frames import CM, LAB, normaliseFrame
 
         indices = [
             i for i in range(self.num_matrices)
@@ -512,7 +513,7 @@ class LegendreCovariance:
         for i in indices:
             by_mt1.setdefault(int(self.reaction_cols[i]), []).append(i)
 
-        frame_to_lct = {"same-as-MF4": 0, "LAB": 1, "CM": 2}
+        frame_to_lct = {None: 0, LAB: 1, CM: 2}
 
         for mt1 in sorted(by_mt1.keys()):
             mt1_indices = by_mt1[mt1]
@@ -520,8 +521,8 @@ class LegendreCovariance:
 
             ls = [self.l_rows[i] for i in mt1_indices]
             l1s = [self.l_cols[i] for i in mt1_indices]
-            nl = max(ls) if ls else 1
-            nl1 = max(l1s) if l1s else 1
+            nl = max(ls) + (0 in ls) if ls else 1
+            nl1 = max(l1s) + (0 in l1s) if l1s else 1
 
             if is_self:
                 mt1_indices = [
@@ -541,7 +542,7 @@ class LegendreCovariance:
                 grid = [float(e) for e in self.energy_grids[i]]
 
                 f = frame if frame is not None else self.frame[i]
-                lct = frame_to_lct.get(f, 0)
+                lct = frame_to_lct[normaliseFrame(f)]
 
                 if l == l1:
                     matrix = 0.5 * (matrix + matrix.T)

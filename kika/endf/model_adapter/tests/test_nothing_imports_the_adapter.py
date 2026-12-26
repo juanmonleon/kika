@@ -277,6 +277,9 @@ PERMANENT_IMPORTERS = {
     # product through `mergedLineSpectra`, as in the inelastic writer above.
     # Same import site and frozen build.
     "kika/g4ndl/capture.py",
+    # The target mass the G4NDL writers share (2026-12-16): PoPs' atomic mass through
+    # `_massAmu`, imported inside the function. Same frozen build.
+    "kika/g4ndl/_linear.py",
     # The photonuclear ACE tables (2026-10-20): a product's angular and
     # correlated records are the ACE encoder's (`_angularRecord`,
     # `_correlatedRecord`, `_frameOf`), not a second copy of them. Imported

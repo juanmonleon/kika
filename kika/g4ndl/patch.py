@@ -244,7 +244,7 @@ def patch_elastic(base_library, suite, output_library, *, compressed: Optional[b
     ~kika.g4ndl.G4NDLUnsupportedError
         If the suite has no MT2, no target mass is available (the elastic write
         always needs one), or the writer refuses its data: a histogram
-        interpolation, or a cross-section axis or angular energy axis that
+        in μ or in incident energy, or a cross-section axis or angular energy axis that
         declares a unit other than eV or b. An axis that declares no unit is
         written as given.
     """
@@ -470,7 +470,7 @@ def patch_isotope(base_library, suite, output_library, *,
         If the writer refuses the suite: no target mass where one is needed
         (always for the elastic; for the other processes only in a section that
         needs an AWR), or data G4NDL cannot hold (such as a histogram
-        interpolation, or a cross-section axis that declares a unit other than
+        in μ, or a cross-section axis that declares a unit other than
         eV or b).
     """
     from kika.g4ndl.encode import suiteProcesses, writeSuite

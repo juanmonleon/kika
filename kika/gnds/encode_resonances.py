@@ -281,7 +281,8 @@ def _withoutEmptyFission(formalism, groups, report):
         pruned.append(group)
     report.warn(
         f"RMatrix: {sorted(empty)} carry no non-zero width in any resonance and "
-        f"are not written, as FUDGE does not write them"
+        f"are not written, as FUDGE does not write them",
+        routine=True,
     )
     return [r for r in formalism.resonanceReactions if r.label not in empty], pruned
 
@@ -397,7 +398,7 @@ def _rmGroupsForGNDS(formalism, report):
         l=neutron.L;buckets={}
         for i,aj in enumerate(source.spins):
             j=abs(aj);cs=abs(spin-.5) if aj<0 else spin+.5
-            if not abs(l-cs)<=j<=l+cs and aj>=0:cs=abs(spin-.5)
+            if not abs(l-cs)<=j<=l+cs:cs=abs(spin-.5) if aj>=0 else spin+.5
             buckets.setdefault((j,cs),[]).append(i)
         # FUDGE's columns: capture, then the entrance channel, then fission.
         order=sorted(range(len(source.channels)),key=lambda k:{'capture':0,'neutron':1}.get(roles.get(source.channels[k].resonanceReaction),2))

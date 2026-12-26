@@ -170,6 +170,18 @@ def _thin(x, y, rtol: float = 1e-12):
     return np.asarray(x)[keep], np.asarray(y)[keep]
 
 
+def statesSpectra(families) -> bool:
+    """Whether any family has a spectrum; with none (MF1/455 alone) there is no MF5/MT455."""
+    from kika.nuclear_data.model import EVAL_LABEL
+
+    for family in families:
+        distribution = getattr(getattr(family, "product", None), "distribution", None)
+        form = distribution.get(EVAL_LABEL) if distribution is not None else None
+        if getattr(form, "energy", None) is not None:
+            return True
+    return False
+
+
 def familyFields(suite, families, context, report) -> Optional[dict]:
     """MF5/MT455's block: one subsection per precursor family (§18.4).
 
@@ -180,6 +192,8 @@ def familyFields(suite, families, context, report) -> Optional[dict]:
     """
     from kika.nuclear_data.model import EVAL_LABEL, XYs1d
 
+    if not statesSpectra(families):
+        return None
     total = suite.sums.multiplicitySums.byENDF_MT(455)
     if total is None or total.multiplicity is None:
         report.lost("MF5/MT455: no total delayed nu-bar (MT455 multiplicitySum) to "

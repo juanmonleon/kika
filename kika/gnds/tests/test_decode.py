@@ -21,6 +21,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
+from kika.gnds.decay import writeAliases
 from kika.gnds.decode import readReactionSuite
 from kika.gnds.xpath import Document
 from kika.nuclear_data import model as m
@@ -159,11 +160,13 @@ def test_a_nuclide_carries_its_Z_and_A_from_the_nodes_that_group_it(fe56):
     assert fe56Nuclide.spin.value == 0.0   # from <nucleus>, not from <nuclide>
 
 
-def test_what_the_minimal_pops_drops_is_counted_not_listed(fe56):
-    """One aggregated entry per kind. A report with 171 lines declares nothing."""
-    _, report = fe56
-    aliases = [loss for loss in report.losses if "PoPs <alias>" in loss]
-    assert len(aliases) == 1 and aliases[0].startswith("4 x ")
+def test_plain_aliases_are_kept_and_written_back(fe56):
+    suite, report = fe56
+    assert {a.id: a.pid for a in suite.PoPs.aliases.values()} == {"a": "he4", "d": "h2", "t": "h3", "h": "he3"}
+    assert not [loss for loss in report.losses if "alias" in loss]
+    container = ET.Element("PoPs")
+    writeAliases(container, suite.PoPs.aliases)
+    assert [(e.tag, dict(e.attrib)) for e in container.find("aliases")][0] == ("alias", {"id": "a", "pid": "he4"})
 
 
 # ---------------------------------------------------------------------------

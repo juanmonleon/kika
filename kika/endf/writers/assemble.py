@@ -808,7 +808,8 @@ def writeEndfTape(suite, path, mat: Optional[int] = None,
         report.lost(
             "the tape identification record was written with kika's own label: "
             "this suite kept no first line from a source tape. Pass tapeId= to "
-            "set it."
+            "set it.",
+            routine=True,
         )
     return report
 
@@ -931,7 +932,8 @@ def writeEndfTapes(suites, path, mats: Optional[Sequence[Optional[int]]] = None,
             reports[0].lost(
                 "the tape identification record was written with kika's own "
                 "label: the first suite kept no first line from a source tape. "
-                "Pass tapeId= to set it."
+                "Pass tapeId= to set it.",
+                routine=True,
             )
     first = record if record is not None else _tapeIdRecord(
         tapeId if tapeId is not None else DEFAULT_TAPE_ID)

@@ -245,13 +245,17 @@ def test_a_suite_without_chances_removes_the_stale_ones(tmp_path):
     assert any("Fission/SC" in m for m in report.warnings)
 
 
-def test_a_histogram_in_the_model_is_refused():
+def test_a_histogram_in_the_model_is_written_as_steps(tmp_path):
     suite = G4.read("Th230")
     form = suite.findReactionByENDF_MT(18).outputChannel.products[0].multiplicity.form
     from kika.nuclear_data.model.enums import Interpolation as ModelInterpolation
     form.interpolation = ModelInterpolation.flat
-    with pytest.raises(G4NDLUnsupportedError, match="code 1"):
-        encodeFission(suite)
+    x, y = np.array(form.xs), np.array(form.ys)
+    writeFission(suite, tmp_path)
+    back = g4ndl.open(tmp_path).read("Th230").findReactionByENDF_MT(18)
+    written = back.outputChannel.products[0].multiplicity.form
+    assert {int(c) for _, c in written.toEndfRegions()[2]} == {2}
+    assert np.allclose(written.evaluate(0.5 * (x[1:] + x[:-1])), y[:-1], rtol=1e-12)
 
 
 def test_the_front_door_reads_and_writes_the_fission(tmp_path):

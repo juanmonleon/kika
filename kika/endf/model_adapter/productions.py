@@ -76,7 +76,7 @@ from kika.nuclear_data.model.cross_section_forms import Reference, crossSectionF
 from kika.nuclear_data.model.functions.simple import Constant1d
 from kika.nuclear_data.model.pops import MetaStable, zaFromPid
 
-from .encode import usableInterpolationRegions
+from .encode import mf3Table, usableInterpolationRegions
 from .photons import _function1d, _tab1Of
 from .residuals import _unspecified
 
@@ -422,6 +422,7 @@ def _fissionState(reaction) -> Optional[_State]:
     form = reaction.crossSection.get(EVAL_LABEL) if hasattr(reaction.crossSection, "get") else None
     if reaction.ENDF_MT != 18 or form is None or isinstance(form, Reference):
         return None
+    form = mf3Table(reaction)
     provenance = getattr(reaction, "provenance", None)
     fields = (getattr(provenance, "headerFields", None) or {}).get("mf10") or {}
     q = getattr(reaction.outputChannel.Q, "value", None)
@@ -465,7 +466,9 @@ def _renameIsomers(suite, index: _Mf8Section, reaction, zap: int, levels) -> Non
         if pid == old:
             continue
         _nameAsLevel(suite, product, pid, reaction)
-        stillUsed = any(p.pid == old for r in suite.reactions for p in r.outputChannel.products)
+        target = suite.PoPs.get(suite.target)
+        stillUsed = old == getattr(target, "id", None) or any(
+            p.pid == old for r in suite.reactions for p in r.outputChannel.products)
         particle = suite.PoPs.particles.pop(old, None) if not stillUsed else None
         if particle is not None and pid not in suite.PoPs.particles:
             particle.id, particle.nuclearLevel = pid, int(state.lfs)

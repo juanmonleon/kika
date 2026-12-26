@@ -299,8 +299,8 @@ def _crossSectionRecord(reaction, provenance, header, where, report) -> CrossSec
     if form is None:
         raise G4NDLUnsupportedError(
             f"{where} has no '{RECONSTRUCTED_LABEL}' cross section: G4NDL is pointwise "
-            f"sigma at 0 K, lin-lin. For an ENDF tape, add it with "
-            f"kika.endf.model_adapter.pendf.readReconstructed (NJOY RECONR, 0 K)")
+            f"sigma at 0 K, lin-lin. Add it with "
+            f"kika.processing.resonances.reconstruct_suite and attach_reconstruction")
     x, y, pairs = form.toEndfRegions()
     if {int(c) for _, c in pairs} != {2}:
         raise G4NDLUnsupportedError(

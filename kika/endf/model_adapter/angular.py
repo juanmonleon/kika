@@ -252,6 +252,34 @@ def _tabulatedRecord(function: Function1d):
     return [float(v) for v in mu], [float(v) for v in p], [(int(a), int(b)) for a, b in pairs]
 
 
+def _joinedRegions(regions) -> Function2d:
+    """Consecutive regions as one TAB2's form; neighbours with one law are one range."""
+    functions, pairs = toEndfTab2(Regions2d(function2ds=list(regions)))
+    merged = [pair for k, pair in enumerate(pairs)
+              if k + 1 == len(pairs) or pairs[k + 1][1] != pair[1]]
+    return fromEndfTab2(functions, merged)
+
+
+def _mixedParts(angular, mt: int) -> Tuple[Function2d, Function2d]:
+    """LTT=3's Legendre and tabulated halves, each from one region or several.
+
+    A repeated incident energy inside a half splits it in GNDS (NNDC's Cr-50 and
+    Cr-53), not on the tape.
+    """
+    if isinstance(angular, Regions2d):
+        if len(angular) == 2:
+            return angular[0], angular[1]
+        kinds = [{isinstance(f, Legendre) for f in getattr(region, "function1ds", ())}
+                 for region in angular.function2ds]
+        split = sum(kind == {True} for kind in kinds)
+        if kinds == [{True}] * split + [{False}] * (len(kinds) - split) and 0 < split < len(kinds):
+            return (_joinedRegions(angular.function2ds[:split]),
+                    _joinedRegions(angular.function2ds[split:]))
+    raise ValueError(
+        f"MT{mt}: LTT=3 is two TAB2 records, so its model form is a regions2d of Legendre "
+        f"regions then tabulated ones; got {type(angular).__name__} with {len(angular)}")
+
+
 def _applyHeader(obj, provenance: EndfProvenance) -> None:
     header = provenance.headerFields
     obj._za = float(provenance.za) if provenance.za is not None else None
@@ -329,13 +357,7 @@ def encodeMF4MT(distribution, provenance: EndfProvenance, mt: int,
         from kika.endf.classes.mf4.mixed import MF4MTMixed
 
         angular = distribution.angular
-        if not isinstance(angular, Regions2d) or len(angular) != 2:
-            raise ValueError(
-                f"MT{mt}: LTT=3 is two TAB2 records, so its model form is a "
-                f"regions2d with exactly two children; got "
-                f"{type(angular).__name__} with {len(angular)}"
-            )
-        legendrePart, tabulatedPart = angular[0], angular[1]
+        legendrePart, tabulatedPart = _mixedParts(angular, mt)
 
         obj = MF4MTMixed(number=mt)
         _applyHeader(obj, provenance)

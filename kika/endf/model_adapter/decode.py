@@ -362,6 +362,25 @@ def _isomerInResonancePoPs(suite) -> None:
             pops.add(particle)
 
 
+def _levelPair(suite, mt: int, known) -> list:
+    """The ejectile and residual a level MT names, when no file gave the reaction products."""
+    from kika.nuclear_data.model.endf_conversion import isomerLevel, levelSeries
+    from kika.nuclear_data.model.pops import Nuclide, zaFromPid
+
+    series = levelSeries(int(mt), isomerLevel(suite))
+    if series is None or series[1] == 2:
+        return []
+    _, ejectile, level = series
+    residual = suite.PoPs.get(suite.target).ZA + zaFromPid(suite.projectile) - ejectile
+    pair = [(pidFromZA(ejectile), ejectile, 0), (pidFromZA(residual, level), residual, level)]
+    stated = {zaFromPid(pid) for pid in known}
+    pair = [entry for entry in pair if entry[1] not in stated]
+    for pid, za, lfs in pair:
+        if suite.PoPs.particles.get(pid) is None:
+            suite.PoPs.add(Nuclide(id=pid, Z=za // 1000, A=za % 1000, nuclearLevel=lfs))
+    return [pid for pid, _, _ in pair]
+
+
 def _summationMTs(present) -> set:
     """Which of *present* are §21.1 ``crossSectionSums`` rather than reactions.
 
@@ -566,6 +585,7 @@ def _pairParticlesFromMF2(suite) -> None:
             if channelReaction.reactionMT == 2 and target not in products:
                 # kika's elastic lists the neutron alone; the residual is the target.
                 products.append(target)
+            products += _levelPair(suite, channelReaction.reactionMT, products)
             pair = []
             for particle in (kinematics.particleA, kinematics.particleB):
                 match = [pid for pid in products if nuclearCharge(pid) == particle.charge]

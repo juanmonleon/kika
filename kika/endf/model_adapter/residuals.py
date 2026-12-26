@@ -120,10 +120,18 @@ def _decayChannel(residualZA: int, lr: int, q: float, report, mt: int, domain):
         return channel
 
     light = LR_PRODUCTS.get(lr)
+    if lr == 1:
+        report.lost(
+            f"MT{mt}: LR=1, a breakup whose products are MF6's; they stay as products of the "
+            f"reaction and not of its residual. GNDS has no node for LR and QM, which a GNDS "
+            f"file keeps in kika's own block",
+            unaffectedScopes=("cross-sections",),
+        )
+        return None
     if light is None:
         report.lost(
             f"MT{mt}: LR={lr} is not a breakup ENDF-102's table describes, so the "
-            f"residual's decay is not modelled and LR stays in the provenance only",
+            f"residual's decay is not modelled. A GNDS file keeps LR in kika's own block",
             # LR names the residual's decay, never the reaction's cross section
             # (B-10 MT604, LR=40, was refused by reconstruction for it).
             unaffectedScopes=("cross-sections",),
@@ -163,12 +171,21 @@ def _zas(suite) -> Optional[Tuple[int, int]]:
     return (targetZA, projectileZA) if targetZA else None
 
 
-def residualOf(suite, reaction, report, *, force: bool = False):
-    """The decaying residual product of a discrete-level *reaction*, built if needed.
+def _continuumSeries(mt: int):
+    """As :func:`levelSeries`, for a continuum MT: its residual is named by the ground state."""
+    from .derive.reactions import _CONTINUUM_SERIES
 
-    ``None`` for a reaction that is not to a discrete level, or whose level has
-    nothing to say (QM = QI and LR = 0) unless *force* -- which is what an MF12
-    LO=2 cascade is: a level whose decay the file does state.
+    levels = _CONTINUUM_SERIES.get(mt)
+    series = levelSeries(levels[1]) if levels else None
+    return series and (series[0], series[1], 0)
+
+
+def residualOf(suite, reaction, report, *, force: bool = False):
+    """The decaying residual product of a level or continuum *reaction*, built if needed.
+
+    ``None`` for any other reaction, for a level that has nothing to say (QM = QI
+    and LR = 0) unless *force* -- which is what an MF12 LO=2 cascade is: a level
+    whose decay the file does state --, and for a continuum with no breakup (LR = 0).
     """
     from kika.nuclear_data.model import Nuclide, Product, pidFromZA
 
@@ -176,6 +193,8 @@ def residualOf(suite, reaction, report, *, force: bool = False):
     mt = reaction.ENDF_MT
     series = levelSeries(int(mt), isomerLevel(suite)) if mt is not None else None
     provenance = getattr(reaction, "provenance", None)
+    if series is None and getattr(provenance, "lr", None):
+        series = _continuumSeries(int(mt))
     if zas is None or series is None or provenance is None:
         return None
     targetZA, projectileZA = zas
@@ -245,10 +264,15 @@ def _photonsIntoDecay(suite, reaction, residual) -> None:
     reaction.outputChannel.products.products[:] = [
         p for p in reaction.outputChannel.products if p.pid != "photon"]
     residual.outputChannel.products.products.extend(photons)
+    moved = {}
     for photon in photons:
-        _repointFlag(suite, reaction, photon.label,
-                     _productHref(reaction, residual.label)
-                     + f"/outputChannel/products/product[@label='{photon.label}']")
+        href = (_productHref(reaction, residual.label)
+                + f"/outputChannel/products/product[@label='{photon.label}']")
+        moved[_productHref(reaction, photon.label) + "/multiplicity"] = href + "/multiplicity"
+        _repointFlag(suite, reaction, photon.label, href)
+    for total in suite.sums.multiplicitySums:
+        for summand in total.summands:
+            summand.href = moved.get(summand.href, summand.href)
     # `decode._channelGenre`'s rule, now that the photons' LAW=1 is not the reaction's.
     fields = (getattr(reaction.provenance, "headerFields", None) or {}).get("mf6") or {}
     laws = {record["law"] for record in fields.get("products", ()) if record["zap"] != 0}

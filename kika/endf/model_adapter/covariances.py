@@ -692,6 +692,7 @@ def _faithfulMF34(sections, mt: int, report, mat):
     frame and NI = the components, each written by :func:`_niRecord`."""
     from kika.endf.classes.mf34.mf34 import (MF34MT, Subsection, SubSubsection,
                                              SubSubsectionRecord)
+    from kika.gnds.covariance_frames import lctOf
 
     provenance = sections[0].provenance
     rows, cols, blocks = [], [], []
@@ -702,11 +703,12 @@ def _faithfulMF34(sections, mt: int, report, mat):
         cols.append(l1)
         components = (covariance.form.components if isinstance(covariance.form, Mixed)
                       else [covariance.form])
-        frame = getattr(components[0], "productFrame", None)
-        lct = {"lab": 1, "centerOfMass": 2}.get(str(getattr(frame, "value", frame)), 1)
+        lct = lctOf(getattr(components[0], "productFrame", None))
         records = []
         for component in components:
             one = _niRecord(component, mt, report)
+            if one is None:
+                continue
             record = SubSubsectionRecord()
             for name in ("ls", "lb", "nt", "ne", "lt", "np", "energies", "matrix",
                          "e_table_k", "f_table_k", "row_energies", "col_energies",
@@ -776,14 +778,37 @@ def encodeMF34MT(source, mt: int, mat: Optional[int] = None,
     report.approximated(
         f"MF34/MT{mt}: written through kika/cov, so NI>1 sub-subsections are "
         f"collapsed to one LB=5/LB=6 record on the stored grid. The numbers are "
-        f"preserved; the file's original per-record split is not."
+        f"preserved; the file's original per-record split is not.",
+        routine=True,
     )
     return section, report
 
 
+def _warnCovariancesOfUnstatedReactions(mf33, reactionSuite, retained, report) -> None:
+    """MTs a covariance block is about, as section or as MT1 of this material, with no cross section."""
+    stated = {int(r.ENDF_MT) for container in (reactionSuite.reactions, reactionSuite.sums,
+                                               reactionSuite.fissionComponents,
+                                               reactionSuite.incompleteReactions)
+              for r in container if r.ENDF_MT is not None}
+    own = None
+    named = set()
+    for mt, section in getattr(mf33, "mt", {}).items():
+        if mt in retained:
+            continue
+        own = int(getattr(section, "_mat", 0) or 0)
+        named.add(int(mt))
+        named.update(int(sub.mt1) for sub in (getattr(section, "subsections", None) or ())
+                     if int(getattr(sub, "mat1", 0) or 0) in (0, own))
+    for mt in sorted(named - stated - set(retained)):
+        if not any(loss.startswith(f"MF33/MT{mt}:") for loss in report.losses):
+            report.warn(f"MF33/MT{mt}: the evaluation gives no cross section for MT{mt}, so the "
+                        f"covariances with it are about a reaction it does not state; the GNDS "
+                        f"file names that reaction, and holds no reaction by that name")
+
+
 def _faithful(sections) -> bool:
     """Whether to write each component as its own record, not collapsed."""
-    return any(not isinstance(s.form, CovarianceMatrix)
+    return any(not isinstance(s.form, CovarianceMatrix) or not s.form.isRelative
                or getattr(s.provenance, "sourceFormat", None) == "derived"
                for s in sections)
 
@@ -811,9 +836,16 @@ def _niRecord(form, mt: int, report):
     rows = [float(v) for v in form.rowGrid]
     cols = [float(v) for v in form.columnGrid] if form.columnGrid is not None else rows
     storage = getattr(form, "arrayStorage", None)
+    square = matrix.shape[0] == matrix.shape[1] and rows == cols
+    diagonal = square and not (matrix - np.diag(np.diagonal(matrix))).any()
+    if not form.isRelative:
+        if not diagonal:
+            report.lost(f"MT{mt}: an absolute covariance with off-diagonal terms has no LB in "
+                        f"ENDF-6 (LB=0 is diagonal, LB=5 and 6 are relative); it is not written")
+            return None
+        storage = "diagonal"
     if storage is None:
-        offDiagonal = matrix - np.diag(np.diagonal(matrix)) if matrix.shape[0] == matrix.shape[1] else matrix
-        storage = ("diagonal" if rows == cols and not offDiagonal.any()
+        storage = ("diagonal" if diagonal
                    else "symmetric" if rows == cols and np.array_equal(matrix, matrix.T)
                    else "full")
     if storage == "diagonal":
@@ -886,7 +918,9 @@ def _faithfulSection(sections, mf: int, mt: int, za, awr, mat, report):
             if isinstance(component, Sum):
                 sub.nc_records.append(_ncRecord(component))
             else:
-                sub.ni_records.append(_niRecord(component, mt, report))
+                record = _niRecord(component, mt, report)
+                if record is not None:
+                    sub.ni_records.append(record)
         sub.nc, sub.ni = len(sub.nc_records), len(sub.ni_records)
         section._subsections.append(sub)
     section._nl = len(section._subsections)
@@ -923,13 +957,10 @@ def encodeMF33MT(source, mt: int, mat: Optional[int] = None,
         form = section.form
         colMT = _endfMT(section.columnData) if section.columnData is not None else mt
         if section.columnData is not None and section.columnData.otherEvaluation is not None:
-            external.append(_crossMaterialSubsection(section, mt, report))
+            block = _crossMaterialSubsection(section, mt, report)
+            if block is not None:
+                external.append(block)
             continue
-        if not form.isRelative:
-            report.approximated(
-                f"MF33/MT{mt}-MT{colMT}: the block is absolute and is written as "
-                f"LB=5/LB=6, which ENDF-6 reads as relative"
-            )
         one = create_mf33_from_covariance(
             cov_matrix=np.asarray(form.matrix, dtype=float),
             energy_grid_ev=np.asarray(form.rowGrid, dtype=float),
@@ -960,7 +991,10 @@ def _crossMaterialSubsection(section, mt: int, report):
 
     sub = Subsection(xmf1=0.0, xlfs1=0.0, mat1=_otherMaterial(section.columnData),
                      mt1=_endfMT(section.columnData))
-    sub.ni_records.append(_niRecord(section.form, mt, report))
+    record = _niRecord(section.form, mt, report)
+    if record is None:
+        return None
+    sub.ni_records.append(record)
     sub.nc, sub.ni = 0, 1
     return sub
 
@@ -998,11 +1032,6 @@ def encodeMF31MT(source, mt: int, mat: Optional[int] = None,
     for section in sections:
         form = section.form
         colMT = _endfMT(section.columnData) if section.columnData is not None else mt
-        if not form.isRelative:
-            report.approximated(
-                f"MF31/MT{mt}-MT{colMT}: the block is absolute and is written "
-                f"as LB=5/LB=6, which ENDF-6 reads as relative"
-            )
         one = create_mf33_from_covariance(
             cov_matrix=np.asarray(form.matrix, dtype=float),
             energy_grid_ev=np.asarray(form.rowGrid, dtype=float),
@@ -1311,7 +1340,10 @@ def encodeMF40MT(source, mt: int, mat: Optional[int] = None,
                                             lfs=header["lfs"], nl=0, subsections=[])
         colMT = _endfMT(section.columnData) if section.columnData is not None else mt
         sub = Subsection(xmf1=header["xmf1"], xlfs1=header["xlfs1"], mat1=0, mt1=colMT)
-        sub.ni_records.append(_niRecord(section.form, mt, report))
+        record = _niRecord(section.form, mt, report)
+        if record is None:
+            continue
+        sub.ni_records.append(record)
         sub.nc, sub.ni = 0, 1
         state.subsections.append(sub)
         state.nl = len(state.subsections)
@@ -1414,6 +1446,8 @@ def decodeCovarianceSuite(endf, report: Optional[ConversionReport] = None,
             from .mf33_structure import attachCovarianceSums, attachLumps
             retained = attachLumps(endf, reactionSuite, report)
             attachCovarianceSums(endf, reactionSuite, report)
+        if reactionSuite is not None:
+            _warnCovariancesOfUnstatedReactions(mf33, reactionSuite, retained, report)
         for mt in sorted(getattr(mf33, "mt", {})):
             if mt in retained:
                 continue  # represented by the companion lump's summands, not a member matrix
@@ -1445,8 +1479,12 @@ def decodeCovarianceSuite(endf, report: Optional[ConversionReport] = None,
         for mt, section in getattr(mf40, "mt", {}).items():
             for s in section.states:
                 izapOf.setdefault((int(mt), int(s.lfs)), set()).add(int(s.izap))
-        mf10 = endf.mf.get(10)
+        mf10, mf9 = endf.mf.get(10), endf.mf.get(9)
         for mt in sorted(getattr(mf40, "mt", {})):
+            if not any(mt in getattr(mf, "mt", {}) for mf in (mf10, mf9) if mf is not None):
+                report.warn(f"MF40/MT{mt}: the evaluation has no MF9 or MF10 section for MT{mt}, so "
+                            f"this covariance is about a production it does not give; GNDS cannot "
+                            f"link it, and a tape written back from GNDS does not hold it")
             sections, report = decodeMF40MT(mf40.mt[mt], report, izapOf=izapOf,
                                             mf10mt=getattr(mf10, "mt", {}).get(mt) if mf10 is not None else None)
             suite.covarianceSections.extend(sections)

@@ -77,12 +77,13 @@ def _deriveFission(production, context: DerivationContext):
     """MF10/MT18's ``IZAP=-1`` state: QM is the production's Q, the head as the decoder keeps it."""
     from kika.nuclear_data.model import EVAL_LABEL, EndfProvenance
 
+    from ..encode import mf3Table
     from ..photons import _tab1Of
     from ..productions import _mergedRegions
 
-    sigma = production.crossSection.get(EVAL_LABEL)
-    if sigma is None:
+    if production.crossSection.get(EVAL_LABEL) is None:
         return None
+    sigma = mf3Table(production)
     target = getattr(context.suite, "target", None)
     particle = context.suite.PoPs.get(target) if context.suite.PoPs is not None and target else None
     lis = int(getattr(particle, "nuclearLevel", 0) or 0)

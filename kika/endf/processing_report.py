@@ -1181,6 +1181,40 @@ text-transform:uppercase;letter-spacing:.04em}
 """
 
 
+def _finding_html(check, anchor, meaning=None):
+    """The cases behind one check, the first eight in view."""
+    items = check["items"]
+    out = [f'<div class="group" id="{anchor}"><div class="ghead">{_badge(check["status"])}<span class="ttl">'
+           f'{_e(check["title"])}</span><span class="muted">{len(items)} case(s)</span></div>']
+    if meaning:
+        out.append(f'<p class="muted">{_e(meaning)}</p>')
+    shown = items[:8]
+    out.append('<ul class="items">' + "".join(f"<li>{_e(x)}</li>" for x in shown) + "</ul>")
+    if len(items) > len(shown):
+        out.append(f'<details><summary>Show the other {len(items) - len(shown)}</summary>'
+                   '<ul class="items">' + "".join(f"<li>{_e(x)}</li>" for x in items[8:])
+                   + "</ul></details>")
+    out.append("</div>")
+    return out
+
+
+def _zero_kelvin_details_html(rd):
+    """The folded tables of the 0 K reconstruction: its reactions, and the engine's energy intervals."""
+    head, keep, rest = _reaction_split(rd)
+    numeric = {i for i, h in enumerate(head) if h in ("MT", "Points", "Starts at", "Table error", "PENDF error",
+                                                      "Integral error")}
+    body = (f'<p class="muted">{_e(_TOLERANCE_NOTE.format(tol=_tolerance_text(rd)))}</p>'
+            + (_html_table(head, keep, numeric=numeric) if keep else "")
+            + (f"<details><summary>{'The other ' if keep else 'All '}{len(rest)} reactions, each within a "
+               f"quarter of the tolerance</summary>{_html_table(head, rest, numeric=numeric, tall=True)}</details>"
+               if rest else ""))
+    return [f"<details><summary>Reactions at 0 K ({len(rd['reactions'])})</summary>{body}</details>",
+            "<details><summary>Resonance engine: how the energy range was divided and refined</summary>"
+            + _html_table(_SEGMENT_HEAD, _segment_rows(rd, False), numeric=(2, 3, 4, 5), nowrap=(0,))
+            + ("".join(['<ul class="notes">'] + [f"<li><code>{_e(n)}</code></li>" for n in _technical_notes(rd)]
+                       + ["</ul>"]) if _technical_notes(rd) else "") + "</details>"]
+
+
 def _render_html(d, fragment=False):
     s, rd = d["summary"], d["reconstruction"]
     status = FAIL if s["incomplete"] else s["status"]
@@ -1232,18 +1266,8 @@ def _render_html(d, fragment=False):
         out.append('<h2 id="kp-findings">Findings</h2>')
         out.append('<p class="lead">The cases behind each note, warning or failure, and what they mean.</p>')
         for c in flagged:
-            out.append(f'<div class="group" id="kp-find-{c["id"]}"><div class="ghead">{_badge(c["status"])}<span class="ttl">'
-                       f'{_e(c["title"])}</span><span class="muted">{len(c["items"])} case(s)</span></div>')
-            meaning = (_CHECK.get(c["id"]) or _RECON_CHECK[c["id"]]).levels.get(c["status"])
-            if meaning:
-                out.append(f'<p class="muted">{_e(meaning)}</p>')
-            shown = c["items"][:8]
-            out.append('<ul class="items">' + "".join(f"<li>{_e(x)}</li>" for x in shown) + "</ul>")
-            if len(c["items"]) > len(shown):
-                out.append(f'<details><summary>Show the other {len(c["items"]) - len(shown)}</summary>'
-                           '<ul class="items">' + "".join(f"<li>{_e(x)}</li>" for x in c["items"][8:])
-                           + "</ul></details>")
-            out.append("</div>")
+            out += _finding_html(c, f"kp-find-{c['id']}",
+                                 (_CHECK.get(c["id"]) or _RECON_CHECK[c["id"]]).levels.get(c["status"]))
 
     out.append('<h2 id="kp-files">Files written</h2>')
     if d["outputs"]:
@@ -1273,19 +1297,7 @@ def _render_html(d, fragment=False):
         out.append(f"<details><summary>{_e(title)}</summary>"
                    + _html_table(head, rows, numeric=numeric, nowrap=(0,)) + "</details>")
     if rd is not None:
-        head, keep, rest = _reaction_split(rd)
-        numeric = {i for i, h in enumerate(head) if h in ("MT", "Points", "Starts at", "Table error", "PENDF error",
-                                                          "Integral error")}
-        body = (f'<p class="muted">{_e(_TOLERANCE_NOTE.format(tol=_tolerance_text(rd)))}</p>'
-                + (_html_table(head, keep, numeric=numeric) if keep else "")
-                + (f"<details><summary>{'The other ' if keep else 'All '}{len(rest)} reactions, each within a "
-                   f"quarter of the tolerance</summary>{_html_table(head, rest, numeric=numeric, tall=True)}</details>"
-                   if rest else ""))
-        out.append(f"<details><summary>Reactions at 0 K ({len(rd['reactions'])})</summary>{body}</details>")
-        out.append("<details><summary>Resonance engine: how the energy range was divided and refined</summary>"
-                   + _html_table(_SEGMENT_HEAD, _segment_rows(rd, False), numeric=(2, 3, 4, 5), nowrap=(0,))
-                   + ("".join(['<ul class="notes">'] + [f"<li><code>{_e(n)}</code></li>" for n in _technical_notes(rd)]
-                              + ["</ul>"]) if _technical_notes(rd) else "") + "</details>")
+        out += _zero_kelvin_details_html(rd)
         _, other = _conversion_scope(rd)
         if other:
             out.append(f"<details><summary>{len(other)} message(s) about parts of the file the 0 K reconstruction "

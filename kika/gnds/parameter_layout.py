@@ -116,6 +116,54 @@ def _rearrangeRows(matrix, i1, i2, nrows):
     matrix[:, i1 + nrows:i2 + nrows] = cols
 
 
+#: The largest relative rounding accepted: JEFF-4.0's Re-185 repeats a width to two figures.
+_ROUNDING = 2.0e-2
+
+
+def _isRounding(short: float, full: float) -> bool:
+    """Whether *short* is *full* to the figures *short* is written with."""
+    if short == full:
+        return True
+    if not short or not full:
+        return False
+    mantissa, exponent = f"{abs(short):.9e}".split("e")
+    unit = 10.0 ** (int(exponent) - len(mantissa.rstrip("0").split(".")[1]))
+    return abs(short - full) <= min(1.001 * unit, _ROUNDING * abs(full))
+
+
+def _asFile2(mf2, mf32, report):
+    """*mf32* with each resonance File 2 states to more figures named as File 2 does.
+
+    A resonance is ``(energy, width, width)``; each of File 2's is matched once.
+    """
+    known = set(mf2)
+    if set(mf32) <= known:
+        return mf32
+    energies = np.array([resonance[0] for resonance in mf2])
+    free = known - set(mf32)
+    out, worst = [], 0.0
+    for resonance in mf32:
+        if resonance in known:
+            out.append(resonance)
+            continue
+        near = np.flatnonzero(np.abs(energies - resonance[0]) <= _ROUNDING * abs(resonance[0]))
+        matches = []
+        for k in near:
+            if mf2[k] in free and all(_isRounding(b, a) for a, b in zip(mf2[k], resonance)):
+                matches.append((max(abs(a - b) / abs(a) if a != b else 0.0
+                                    for a, b in zip(mf2[k], resonance)), mf2[k]))
+        if not matches:
+            raise ValueError(f"MF32's resonance parameters are not File 2's (the one at "
+                             f"{resonance[0]:g} eV is not)")
+        off, match = min(matches)
+        free.discard(match)
+        worst = max(worst, off)
+        out.append(match)
+    report.approximated(f"MF32 repeats File 2's resonance parameters rounded (by up to "
+                        f"{worst:.1e}); GNDS links File 2's, so those are the ones kept")
+    return out
+
+
 def _consistent(mf2, mf32, matrix, mpar, lcompZero):
     """``check_MF32_consistency``: MF32's resonances onto the table rows, zeros for those it omits."""
     if not set(mf32).issubset(mf2):
@@ -194,7 +242,7 @@ def _toModel(matrix, tables, rowHref, dap, channelRadii=()):
     return ParameterCovariance(label=LABEL, rowData=DataLink(href=rowHref), form=form)
 
 
-def _breitWigner(lines, lrf, tables):
+def _breitWigner(lines, lrf, tables, report):
     (label, href, rows), = tables
     mf2 = [(row[0], row[4], row[5]) for row in rows]
     flags = []
@@ -267,11 +315,11 @@ def _breitWigner(lines, lrf, tables):
     unsorted = mf32 != sorted(mf32, key=lambda res: res[0])
     if unsorted or lcomp == 0:
         flags.append("sortByL")
-    matrix = _consistent(mf2, mf32, grown, width, lcomp == 0)
+    matrix = _consistent(mf2, _asFile2(mf2, mf32, report), grown, width, lcomp == 0)
     return matrix, flags, dap
 
 
-def _reichMoore(lines, tables):
+def _reichMoore(lines, tables, report):
     """LRF=3, whose GNDS tables are FUDGE's (L, J, channel spin) groups, capture before elastic."""
     mf2 = [(row[0], row[2], row[1]) for _, _, rows in tables for row in rows]
     flags = ["LRF3"]
@@ -317,7 +365,7 @@ def _reichMoore(lines, tables):
     unsorted = mf32 != sorted(mf32, key=lambda res: res[0])
     if unsorted or lcomp == 0:
         flags.append("sortByL")
-    matrix = _consistent(mf2, mf32, matrix, mpar, lcomp == 0)
+    matrix = _consistent(mf2, _asFile2(mf2, mf32, report), matrix, mpar, lcomp == 0)
     for i in range(len(mf2)):
         _swapRows(matrix, mpar * i + 1, mpar * i + 2, 1)
     return matrix, flags, dap
@@ -534,9 +582,9 @@ def fudgeParameterCovariances(suite, tables, report) -> Tuple[Optional[list], Li
                 raise ValueError("several resolved ranges, or no resonance table to link")
             rowHref, groups = tables
             if lrf in (1, 2):
-                matrix, rangeFlags, dap = _breitWigner(lines, lrf, groups)
+                matrix, rangeFlags, dap = _breitWigner(lines, lrf, groups, report)
             elif lrf == 3:
-                matrix, rangeFlags, dap = _reichMoore(lines, groups)
+                matrix, rangeFlags, dap = _reichMoore(lines, groups, report)
             elif lrf == 7:
                 matrix, rangeFlags, dap = _rMatrixLimited(lines, groups)
             else:

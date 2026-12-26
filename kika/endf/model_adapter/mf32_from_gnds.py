@@ -125,7 +125,8 @@ def _breitWigner(records, resonances, region, matrix, lcomp, sortByL, ndigit, aw
     radius = resolvedRangeRadius(resonances, region)
     if radius is None:
         raise ValueError("the Breit-Wigner range states no constant radius for AP")
-    records.head(spi, radiusToEndf(radius), 0, lcomp, nls, int(dap is not None))
+    records.head(spi, stated.get("ap", radiusToEndf(radius)), stated.get("lad", 0), lcomp, nls,
+                 int(dap is not None))
     if dap is not None:
         records.head(0, dap, 0, 0, 0, 0)
     width = len(matrix) // len(table)
@@ -182,8 +183,8 @@ def _breitWigner(records, resonances, region, matrix, lcomp, sortByL, ndigit, aw
 
 
 def _reichMoore(records, resonances, region, groups, matrix, lcomp, sortByL, ndigit, awt, spi,
-                ignoreChannelSpin, dap, stated):
-    from .resonances import resolvedRangeRadius
+                unsignedAJ, dap, stated):
+    from .resonances import resolvedRangeRadius, tapeAJ
     from kika.gnds.encode_resonances import _rmRole
     from kika.nuclear_data.model.resonances import radiusToEndf
 
@@ -196,9 +197,7 @@ def _reichMoore(records, resonances, region, groups, matrix, lcomp, sortByL, ndi
         fission = [k for k, c in enumerate(group.channels)
                    if roles.get(c.resonanceReaction) == "fission"]
         entrance = group.channels[position["neutron"]]
-        J = float(group.spin)
-        if not ignoreChannelSpin and J != 0 and entrance.channelSpin < spi:
-            J *= -1
+        J = tapeAJ(entrance.L, float(group.spin), float(entrance.channelSpin), spi, unsignedAJ)
         for energy, widths in zip(group.energies, group.widths):
             table["Ls"].append(entrance.L)
             table["energies"].append(energy)
@@ -212,11 +211,12 @@ def _reichMoore(records, resonances, region, groups, matrix, lcomp, sortByL, ndi
     radius = resolvedRangeRadius(resonances, region)
     if radius is None:
         raise ValueError("the Reich-Moore range states no constant radius for AP")
-    lad = int(lcomp == 2 and bool(getattr(formalism, "supportsAngularReconstruction", False)))
+    lad = stated.get("lad", int(
+        lcomp == 2 and bool(getattr(formalism, "supportsAngularReconstruction", False))))
     # FUDGE's code keeps NLS for LCOMP=1 here; the tapes (Mn-55) write it only for LCOMP=0.
     nls = 0 if lcomp in (1, 2) or not sortByL else len(set(ls))
     nls = stated.get("nls", nls) if lcomp in (1, 2) else nls
-    records.head(spi, radiusToEndf(radius), lad, lcomp, nls, int(dap is not None))
+    records.head(spi, stated.get("ap", radiusToEndf(radius)), lad, lcomp, nls, int(dap is not None))
     if dap is not None:
         records.head(0, 0, 0, 0, len(dap), 1)
         records.dataList(dap)
@@ -409,9 +409,12 @@ def _unresolved(records, suite, averages, conversions, awr, neutron, spi, stated
     byL = {}
     for (L, J), (lpos, jpos, group) in layout.items():
         byL.setdefault((lpos, L), []).append((jpos, J, group))
-    records.head(region.domainMin, region.domainMax, 2, 1, 0,
+    records.head(stated.get("el", region.domainMin), stated.get("eh", region.domainMax), 2, 1, 0,
                  stated.get("naps", _unresolvedNaps(suite)))
-    records.head(spi, _urrRadius(suite.resonances, region.tabulatedWidths), 0, 0, len(byL), 0)
+    ap = stated.get("ap")
+    if ap is None:
+        ap = _urrRadius(suite.resonances, region.tabulatedWidths)
+    records.head(spi, ap, 0, 0, len(byL), 0)
     rows, values, mpars = [], [], set()
     for (lpos, L), groups in byL.items():
         own = groups[0][2].atomicWeightRatio
@@ -509,7 +512,7 @@ def encodeMF32FromGnds(suite, mat: Optional[int], report: ConversionReport):
             lfw = _urrFission(resonances.unresolved.tabulatedWidths)
         header = _Records()
         header.head(za, stated.get("awr", awr), 0, 0, 1, 0)
-        header.head(za, 1.0, 0, lfw, int(bool(resolvedOnes)) + int(bool(averages or kept)), 0)
+        header.head(za, 1.0, 0, stated.get("lfw", lfw), int(bool(resolvedOnes)) + int(bool(averages or kept)), 0)
     except (ValueError, KeyError, IndexError, AttributeError) as why:
         report.lost(f"MF32 from the GNDS parameter covariance is not written: {why}")
         return None, report
@@ -519,7 +522,7 @@ def encodeMF32FromGnds(suite, mat: Optional[int], report: ConversionReport):
     section = parse_mf32_mt151(lines, 151)
     section._mat = mat
     report.approximated("MF32/MT151 is written from the GNDS parameter covariance as FUDGE's "
-                        "toENDF6 writes it")
+                        "toENDF6 writes it", routine=True)
     return section, report
 
 
@@ -589,7 +592,7 @@ def _resolved(records, suite, covariance, conversions, awr, neutron, spi, mat, s
     lcomp = int(flags["LCOMP"]) if "LCOMP" in flags else 1
     ndigit = int(flags["NDIGIT"]) if "NDIGIT" in flags else 2
     sortByL = "sortByL" in flags
-    awt = formalismAtomicWeightRatio(region.formalism, neutron) or awr
+    awt = stated.get("awri") or formalismAtomicWeightRatio(region.formalism, neutron) or awr
     formalism = region.formalism
     if isinstance(formalism, BreitWigner):
         from kika.nuclear_data.model.resonances import BreitWignerApproximation
@@ -617,10 +620,12 @@ def _resolved(records, suite, covariance, conversions, awr, neutron, spi, mat, s
         from kika.gnds.encode_resonances import _rmGroupsForGNDS, _withoutEmptyFission
         models = _rmGroupsForGNDS(formalism, ConversionReport())
         _, models = _withoutEmptyFission(formalism, models, ConversionReport())
-        ignore = "ignoreChannelSpin" in (conversions.flagsFor(rMatrixHref(suite, 0))
-                                         if conversions else {})
+        from .resonances import MF2_TAPE_KEY
+        kept = (getattr(resonances.provenance, "headerFields", None) or {}).get(MF2_TAPE_KEY) or {}
+        unsigned = ("ignoreChannelSpin" in rmFlags
+                    or bool(((kept.get("ranges") or {}).get(0) or {}).get("ajUnsigned")))
         _reichMoore(records, resonances, region, models, matrix, lcomp, sortByL, ndigit,
-                    awt, spi, ignore, dap, stated)
+                    awt, spi, unsigned, dap, stated)
     else:
         if dap is not None:
             raise ValueError("a scattering-radius uncertainty on an LRF=7 range")

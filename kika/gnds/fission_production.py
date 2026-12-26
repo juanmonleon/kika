@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from .fission_chances import _rewrite
+from .fission_chances import _rewrite, undo
 
 FISSION_MT = 18
 
@@ -42,8 +42,7 @@ def restore(lowered: Optional[tuple], suite) -> None:
     if lowered is None:
         return
     (productions, incomplete), moved, hrefs = lowered
-    for holder, href in reversed(hrefs):
-        holder.href = href
+    undo(hrefs)
     for reaction in moved:
         reaction.outputChannel.genre = "production"
     suite.productions.reactions = productions
