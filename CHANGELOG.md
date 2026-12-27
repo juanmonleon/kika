@@ -276,6 +276,8 @@
 
 ### Changed
 
+- `check_covariances`: a resonance of MF32 that MF2 does not have (`parameters_not_in_mf2`) is now a defect, and
+  one MF32 lists more times than MF2 is reported (`resonances_repeated`, new).
 - Cross sections and nu-bar are drawn in log space only: `space="linear"` is refused for MF31 and
   MF33 in every sampler, since it could write negative cross sections. MF34 keeps both. The joint
   MF33-MF34 sampler still draws linearly and stops if a cross-section factor is not positive.

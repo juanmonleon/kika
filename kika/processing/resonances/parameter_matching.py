@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-__all__ = ["ListedResonance", "UnmatchedResonanceError", "match_resonances"]
+__all__ = ["ListedResonance", "UnmatchedResonanceError", "listed_resonances", "match_resonances"]
 
 #: An ENDF-6 number holds six or seven figures: two copies of an energy agree to this.
 ENERGY_RTOL = 1e-5
@@ -23,13 +23,28 @@ class ListedResonance:
 
 
 class UnmatchedResonanceError(ValueError):
-    """Resonances with a covariance that the evaluation does not have; ``rows`` holds their indices."""
+    """Resonances with a covariance that the evaluation does not have.
 
-    def __init__(self, resonances, rows):
+    ``rows`` holds their indices and ``found`` the level of each resonance, -1 for those.
+    """
+
+    def __init__(self, resonances, found):
+        rows = np.flatnonzero(np.asarray(found) < 0)
+        self.found = found
         self.rows = tuple(int(i) for i in rows)
         first = resonances[self.rows[0]]
         super().__init__(f"{len(self.rows)} of {len(resonances)} resonances with a covariance are not in the "
                          f"evaluation (first: {first.energy:.6g} eV, state {first.state:g})")
+
+
+def listed_resonances(form):
+    """The resonances of a parameter covariance matrix, one per link of its rows."""
+    out = []
+    for link in form.parameters:
+        values = form.parameterValues[link.matrixStartIndex:link.matrixStartIndex + link.nParameters]
+        widths = dict(zip(link.parameterNames, map(float, values)))
+        out.append(ListedResonance(link.state, widths.pop("ER"), widths))
+    return out
 
 
 def _apart(a, b):
@@ -78,5 +93,5 @@ def match_resonances(resonances, levels):
             if cost[a, b] < none:
                 found[shared[a]] = columns[b]
     if (found < 0).any():
-        raise UnmatchedResonanceError(resonances, np.flatnonzero(found < 0))
+        raise UnmatchedResonanceError(resonances, found)
     return found

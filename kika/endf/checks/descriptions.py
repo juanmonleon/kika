@@ -458,15 +458,21 @@ def _build() -> Dict[str, CheckDescription]:
             "kika (ENDF-6 32.3 says to treat it as null), so what the evaluator meant is lost."),
         "parameters_not_in_mf2": D(
             "Resonances not in MF2", (32,),
-            {WARN: "always"},
-            "Resonance energies in MF32 that MF2 does not list: the covariance is about "
-            "parameters the cross section is not built from."),
+            {DEFECT: "always"},
+            "Resonance energies in MF32 that MF2 does not list to a relative 1e-5: the covariance "
+            "is about parameters the cross section is not built from."),
+        "resonances_repeated": D(
+            "Resonances repeated in MF32", (32,),
+            {DEFECT: "always"},
+            "MF32 lists more resonances with one energy and spin than MF2 has there, so one of "
+            "them pairs with no resonance of File 2."),
         "spins_not_in_mf2": D(
             "Resonance spin not in MF2", (32,),
             {DEFECT: "always"},
-            "A resonance of MF32 (LRF=1/2/3) whose energy MF2 has, but with a spin J that MF2 "
-            "does not give at that energy. ENDF-6 32.3 identifies a resonance by its energy and "
-            "J, so its covariance pairs with no resonance of File 2. |J| is compared."),
+            "A resonance of MF32 whose energy MF2 has, but with a spin J (in R-Matrix Limited, a "
+            "spin group) that MF2 does not give at that energy. ENDF-6 32.3 identifies a resonance "
+            "by its energy and J, so its covariance pairs with no resonance of File 2. |J| is "
+            "compared."),
         "unresolved_states_differ_from_mf2": D(
             "Unresolved (L, J) states differ from MF2", (32,),
             {DEFECT: "MF32 gives a state that MF2 does not have",

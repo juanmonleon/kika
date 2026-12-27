@@ -61,7 +61,6 @@ def check_mf32(ctx, mf_obj, out: List[CovarianceFinding]) -> None:
                     _against_mf2(rng, i_iso, k, mf2_ranges, loc, out)
                     twin = _match(rng, mf2_ranges[i_iso] if i_iso < len(mf2_ranges) else [])
                     if twin is not None:
-                        _spins_in_mf2(rng, twin, loc, out)
                         _unresolved_states_in_mf2(rng, twin, loc, out)
 
         # Decode range by range, so a range the decoder cannot read is located.
@@ -93,9 +92,8 @@ def check_mf32(ctx, mf_obj, out: List[CovarianceFinding]) -> None:
                     bloc = CovarianceLocation(mat=mat, mf=32, mt=mt, range_index=k,
                                               block=j if len(covs) > 1 else None)
                     _check_form(cov.form, ndigit, rng, bloc, out)
-                    if mf2_ranges is not None:
-                        _energies_in_mf2(cov.form, rng, mf2_ranges, bloc, out)
-                        _widths_in_mf2(cov.form, rng, mf2_ranges, bloc, out)
+                if mf2_ranges is not None and i_iso < len(mf2_ranges):
+                    _resonances_in_mf2([cov.form for cov in covs], rng, _match(rng, mf2_ranges[i_iso]), loc, out)
 
 
 # ---------------------------------------------------------------------------
@@ -223,61 +221,6 @@ def _against_mf2(rng, i_iso, k, mf2_ranges, loc, out) -> None:
             {"mf32": [int(rng.lru), int(rng.lrf)], "mf2": [int(twin.lru), int(twin.lrf)]}))
 
 
-def _raw_rows(rng) -> List[Tuple[float, float]]:
-    """(ER, AJ) of every resonance an LRU=1 LCOMP=0/1/2 range of MF32 lists, as written."""
-    body = rng.body
-    kind = type(body).__name__
-    blocks = []
-    if kind == "LCOMP0Body":
-        blocks = [(rec, 18) for rec in body.l_blocks]
-    elif kind == "LCOMP1Body":
-        blocks = [(rec, 6) for rec in body.short_range]
-    elif kind == "LCOMP2Body" and body.parameters is not None:
-        blocks = [(body.parameters, 12)]
-    rows = []
-    for rec, width in blocks:
-        values = rec.values
-        for i in range(int(rec.n2)):
-            if width * i + 1 < len(values):
-                rows.append((float(values[width * i]), float(values[width * i + 1])))
-    return rows
-
-
-def _spins_in_mf2(rng, twin, loc, out) -> None:
-    """A resonance whose energy MF2 has, but not with the spin J MF32 gives it.
-
-    A processor that pairs MF32 with File 2 by (ER, J), as §32.3 asks, finds no
-    partner. Only |J| is compared: its sign is a channel-spin convention of LRF=3.
-    """
-    if int(rng.lru) != 1 or int(twin.lru) != 1 or int(rng.lrf) not in (1, 2, 3):
-        return
-    rows = _mf2_rows(twin)
-    if not rows:
-        return
-    ref = np.array(sorted({er for er, _ in rows}))
-    spins: Dict[float, set] = {}
-    for er, row in rows:
-        spins.setdefault(er, set()).add(abs(row["AJ"]))
-    bad = []
-    pairs = _raw_rows(rng)
-    for er, aj in pairs:
-        j = int(np.argmin(np.abs(ref - er)))
-        at = float(ref[j])
-        if abs(at - er) > _E_RTOL * max(abs(er), 1.0):
-            continue  # parameters_not_in_mf2 reports it
-        if all(abs(abs(aj) - s) > 1e-3 for s in spins[at]):
-            bad.append({"er": er, "j": aj, "mf2_j": sorted(spins[at])})
-    if bad:
-        first = bad[0]
-        out.append(CovarianceFinding(
-            "spins_not_in_mf2", DEFECT,
-            f"{len(bad)} of {len(pairs)} resonances have an energy MF2 has but a spin it does "
-            f"not give there (first {first['er']:.6g} eV with J={first['j']:g}; MF2 has J="
-            f"{', '.join(f'{s:g}' for s in first['mf2_j'])}): their covariance belongs to no "
-            "resonance of File 2", loc,
-            {"n": len(bad), "of": len(pairs), "resonances": bad[:_ITEMS]}))
-
-
 def _unresolved_states_in_mf2(rng, twin, loc, out) -> None:
     """The (L, J) states of an unresolved range of MF32 against those of MF2's."""
     from ..classes.mf32.mf32mt151 import UnresolvedBody
@@ -312,51 +255,6 @@ def _unresolved_states_in_mf2(rng, twin, loc, out) -> None:
              "mf32": [list(s) for s in got], "mf2": [list(s) for s in ref]}))
 
 
-def _mf2_energies(twin) -> Optional[np.ndarray]:
-    p = twin.parameters
-    if p is None:
-        return None
-    if hasattr(p, "spin_groups"):
-        return np.array([r.er for g in p.spin_groups for r in g.resonances], dtype=float)
-    if hasattr(p, "l_values") and int(twin.lru) == 1:
-        return np.array([r.energy for b in p.l_values for r in b.resonances], dtype=float)
-    return None
-
-
-def _energies_in_mf2(form, rng, mf2_ranges, loc, out) -> None:
-    if int(rng.lru) != 1:
-        return
-    names = _names(form)
-    values = np.asarray(form.parameterValues, dtype=float)
-    er = values[[i for i, n in enumerate(names) if n == "ER"]]
-    if er.size == 0:
-        return
-    twin = None
-    for ranges in mf2_ranges:
-        twin = _match(rng, ranges) or twin
-    if twin is None or int(twin.lru) != int(rng.lru) or int(twin.lrf) != int(rng.lrf):
-        return
-    ref = _mf2_energies(twin)
-    if ref is None or ref.size == 0:
-        return
-    ref = np.sort(ref)
-    pos = np.clip(np.searchsorted(ref, er), 1, ref.size - 1) if ref.size > 1 else np.zeros(er.size, int)
-    near = np.minimum(np.abs(ref[pos] - er), np.abs(ref[pos - 1] - er)) if ref.size > 1 \
-        else np.abs(ref[0] - er)
-    scale = np.maximum(np.abs(er), 1.0)
-    missing = near > _E_RTOL * scale
-    if missing.any():
-        rel = near[missing] / scale[missing]
-        out.append(CovarianceFinding(
-            "parameters_not_in_mf2", WARN,
-            f"{int(missing.sum())} of {er.size} resonance energies of the covariance are not in "
-            f"MF2 (first {er[missing][0]:.6g} eV, nearest in MF2 off by {rel[0]:.2g}; up to "
-            f"{rel.max():.2g}): the matrix is about parameter values File 2 does not use", loc,
-            {"n": int(missing.sum()), "of": int(er.size),
-             "energies": [float(x) for x in er[missing][:_ITEMS]],
-             "max_relative_offset": float(rel.max())}))
-
-
 #: Relative tolerance when comparing a width of MF32 with MF2's: both are
 #: 11-column ENDF floats, so a copy agrees to the sixth figure.
 _W_RTOL = 1e-5
@@ -367,147 +265,126 @@ _W_RTOL = 1e-5
 _W_SIGMA_FRACTION = 0.1
 
 
-def _mf2_rows(twin) -> Optional[List[Tuple[float, Dict[str, float]]]]:
-    """[(ER, {slot name: value})] of an LRF=1/2/3 range of MF2, or None."""
+def _mf2_levels(twin):
+    """The resonances of an LRU=1 range of MF2, their widths under the names MF32's rows use, or None."""
+    from ...processing.resonances.parameter_matching import ListedResonance
     from ..model_adapter.parameter_covariances import _SLOTS
 
-    slots = _SLOTS.get(int(twin.lrf))
     p = twin.parameters
-    if slots is None or p is None or not hasattr(p, "l_values"):
+    if hasattr(p, "spin_groups"):
+        return [ListedResonance(g, float(r.er), {f"GAM{c + 1}": float(w) for c, w in enumerate(r.widths)})
+                for g, group in enumerate(p.spin_groups) for r in group.resonances]
+    if int(twin.lrf) not in _SLOTS or not hasattr(p, "l_values"):
         return None
-    rows = []
-    for b in p.l_values:
-        for r in b.resonances:
-            vals = (r.energy, r.spin, r.c3, r.c4, r.c5, r.c6)
-            rows.append((float(r.energy), dict(zip(slots, map(float, vals)))))
-    return rows
+    names = _SLOTS[int(twin.lrf)][2:]
+    return [ListedResonance(float(r.spin), float(r.energy),
+                            dict(zip(names, map(float, (r.c3, r.c4, r.c5, r.c6)))))
+            for block in p.l_values for r in block.resonances]
 
 
-def _rml_rows(twin) -> Optional[List[List[Tuple[float, Dict[str, float]]]]]:
-    """Per spin group, [(ER, {"ER", "GAM1" ... "GAM<NCH>"})] of an LRF=7 range of MF2."""
-    p = twin.parameters
-    if p is None or not hasattr(p, "spin_groups"):
-        return None
-    return [[(float(r.er), {"ER": float(r.er),
-                            **{f"GAM{c + 1}": float(w) for c, w in enumerate(r.widths)}})
-             for r in g.resonances] for g in p.spin_groups]
+def _resonances_in_mf2(forms, rng, twin, loc, out) -> None:
+    """The resonances of the covariance against File 2's, paired as the processing pairs them."""
+    from ...processing.resonances.parameter_matching import (UnmatchedResonanceError, listed_resonances,
+                                                             match_resonances)
 
-
-def _mf2_lookup(twin):
-    """``(label, ER) -> [MF2 rows]`` at that energy, or None when MF2 gives no rows.
-
-    LRF=1/2/3: every resonance of the range at that energy (several J may share
-    one). LRF=7: the resonances of the same spin group first, the label naming
-    it (``spinGroup<g>/...``, the order of §32.2.3.3 and of File 2), and any
-    spin group when that one has none at the energy.
-    """
-    def near(er, at):
-        return abs(at - er) <= _E_RTOL * max(abs(er), 1.0)
-
-    if int(twin.lrf) == 7:
-        groups = _rml_rows(twin)
-        if not groups:
-            return None
-        flat = [row for g in groups for row in g]
-
-        def lookup(label, er):
-            g = label.split("/", 1)[0]
-            k = int(g[len("spinGroup"):]) if g.startswith("spinGroup") else -1
-            own = [row for at, row in (groups[k] if 0 <= k < len(groups) else []) if near(er, at)]
-            return own or [row for at, row in flat if near(er, at)]
-        return lookup
-
-    rows = _mf2_rows(twin)
-    if not rows:
-        return None
-    by_energy: Dict[float, List[Dict[str, float]]] = {}
-    for er, row in rows:
-        by_energy.setdefault(er, []).append(row)
-    ref = np.array(sorted(by_energy))
-
-    def lookup(label, er):
-        j = int(np.argmin(np.abs(ref - er)))
-        return by_energy[float(ref[j])] if near(er, ref[j]) else []
-    return lookup
-
-
-def _widths_in_mf2(form, rng, mf2_ranges, loc, out) -> None:
-    """The widths MF32 states for a resonance against the ones MF2 has for it.
-
-    LCOMP=0/1/2 repeat the File 2 parameters next to their covariances; FUDGE's
-    converter compares (ER, GN, GG) and refuses a file where they differ. A
-    resonance whose energy matches but whose widths do not is a covariance of a
-    parameter set that is not the one the cross sections are built from. Several
-    MF2 resonances may share an energy (different J), so the closest of them is
-    the one compared. LRF=7 compares its widths channel by channel (GAM1 ...
-    GAM<NCH>), within the spin group the covariance names.
-    """
-    if int(rng.lru) != 1 or int(rng.lrf) not in (1, 2, 3, 7):
+    if twin is None or int(rng.lru) != 1 or int(twin.lru) != 1 or int(twin.lrf) != int(rng.lrf):
         return
+    levels = _mf2_levels(twin)
+    if not levels or not forms:
+        return
+    resonances = [r for form in forms for r in listed_resonances(form)]
+    try:
+        found = match_resonances(resonances, levels)
+    except UnmatchedResonanceError as error:
+        _unmatched(resonances, levels, error, loc, out)
+        found = error.found
     if int(rng.lrf) == 3 and type(rng.body).__name__ == "LCOMP0Body":
         return  # LCOMP=0 reads GN/GG/GF from the LRF=1/2 slots (§32.2.1)
-    twin = None
-    for ranges in mf2_ranges:
-        twin = _match(rng, ranges) or twin
-    if twin is None or int(twin.lru) != 1 or int(twin.lrf) != int(rng.lrf):
-        return
-    lookup = _mf2_lookup(twin)
-    if lookup is None:
-        return
-    names, labels = _names(form), _labels(form)
-    values = np.asarray(form.parameterValues, dtype=float)
-    # One resonance of the covariance = consecutive rows with the same label.
-    groups: Dict[str, List[int]] = {}
-    for i, lab in enumerate(labels[:values.size]):
-        groups.setdefault(lab, []).append(i)
-    n_res = n_bad = n_matter = 0
-    worst = (0.0, "", 0.0)
-    worst_sigmas = 0.0
-    examples = []
-    diag = np.diag(np.asarray(form.matrix, dtype=float))
-    for idx in groups.values():
-        mine = {names[i]: float(values[i]) for i in idx}
-        sigma = {names[i]: float(np.sqrt(max(diag[i], 0.0))) for i in idx if i < diag.size}
-        er = mine.get("ER")
-        widths = [n for n in mine if n not in ("ER", "AJ", "?")]
-        if er is None or not widths:
-            continue
-        cands = lookup(labels[idx[0]], er)
-        if not cands:
-            continue  # parameters_not_in_mf2 reports it
-        n_res += 1
-        best = None
-        for cand in cands:
-            dev = max(abs(mine[n] - cand[n]) / max(abs(cand[n]), abs(mine[n]), 1e-30)
-                      for n in widths if n in cand)
-            if best is None or dev < best[0]:
-                best = (dev, cand)
-        if best is None or best[0] <= _W_RTOL:
+    sigmas = [dict(zip(link.parameterNames, np.sqrt(np.maximum(
+        np.diag(form.matrix)[link.matrixStartIndex:link.matrixStartIndex + link.nParameters], 0.0))))
+        for form in forms for link in form.parameters]
+    _widths_against(resonances, sigmas, [levels[k] if k >= 0 else None for k in found], loc, out)
+
+
+def _unmatched(resonances, levels, error, loc, out) -> None:
+    """Why each resonance of the covariance has no level of its own in File 2."""
+    from ...processing.resonances.parameter_matching import ENERGY_RTOL
+
+    energies = np.array([lv.energy for lv in levels])
+    states = np.array([abs(lv.state) for lv in levels])
+    absent, spins, repeated = [], [], []
+    for r in (resonances[i] for i in error.rows):
+        near = np.abs(energies - r.energy) <= ENERGY_RTOL * abs(r.energy)
+        if not near.any():
+            absent.append((r.energy, float(np.min(np.abs(energies - r.energy))) / max(abs(r.energy), 1e-30)))
+        elif not np.any(np.abs(states[near] - abs(r.state)) < 1e-3):
+            spins.append({"er": r.energy, "j": r.state, "mf2_j": sorted(set(states[near].tolist()))})
+        else:
+            repeated.append({"er": r.energy, "j": r.state})
+    total = len(resonances)
+    if absent:
+        worst = max(off for _, off in absent)
+        out.append(CovarianceFinding(
+            "parameters_not_in_mf2", DEFECT,
+            f"{len(absent)} of {total} resonance energies of the covariance are not in "
+            f"MF2 (first {absent[0][0]:.6g} eV, nearest in MF2 off by {absent[0][1]:.2g}; up to "
+            f"{worst:.2g}): the matrix is about parameters File 2 does not have", loc,
+            {"n": len(absent), "of": total, "energies": [er for er, _ in absent[:_ITEMS]],
+             "max_relative_offset": worst}))
+    if spins:
+        first = spins[0]
+        what = "spin group" if "GAM1" in resonances[0].widths else "J"
+        out.append(CovarianceFinding(
+            "spins_not_in_mf2", DEFECT,
+            f"{len(spins)} of {total} resonances have an energy MF2 has but a spin it does "
+            f"not give there (first {first['er']:.6g} eV with {what}={first['j']:g}; MF2 has {what}="
+            f"{', '.join(f'{s:g}' for s in first['mf2_j'])}): their covariance belongs to no "
+            "resonance of File 2", loc,
+            {"n": len(spins), "of": total, "resonances": spins[:_ITEMS]}))
+    if repeated:
+        out.append(CovarianceFinding(
+            "resonances_repeated", DEFECT,
+            f"{len(repeated)} of {total} resonances of the covariance share their energy and spin with "
+            f"others, and MF2 has fewer there (first {repeated[0]['er']:.6g} eV with J={repeated[0]['j']:g})",
+            loc, {"n": len(repeated), "of": total, "resonances": repeated[:_ITEMS]}))
+
+
+def _widths_against(resonances, sigmas, partners, loc, out) -> None:
+    """The widths MF32 repeats, against those of the File 2 resonance each is paired with.
+
+    FUDGE's converter compares (ER, GN, GG) and refuses a file where they differ.
+    """
+    pairs = [(r, sigma, lv) for r, sigma, lv in zip(resonances, sigmas, partners) if lv is not None]
+    n_bad = n_matter = 0
+    worst, worst_sigmas, examples = (0.0, "", 0.0), 0.0, []
+    for mine, sigma, theirs in pairs:
+        off = {n: abs(w - theirs.widths[n]) / max(abs(w), abs(theirs.widths[n]), 1e-30)
+               for n, w in mine.widths.items() if n in theirs.widths}
+        if not off or max(off.values()) <= _W_RTOL:
             continue
         n_bad += 1
-        dev, cand = best
-        name = max((n for n in widths if n in cand),
-                   key=lambda n: abs(mine[n] - cand[n]) / max(abs(cand[n]), abs(mine[n]), 1e-30))
+        name = max(off, key=off.get)
         # How many of its own sigmas apart; a width with no stated sigma counts in full.
-        sig = max((abs(mine[n] - cand[n]) / sigma[n] if sigma.get(n, 0) > 0 else np.inf)
-                  for n in widths if n in cand and abs(mine[n] - cand[n]) > 0)
+        sig = max(abs(mine.widths[n] - theirs.widths[n]) / sigma[n] if sigma.get(n, 0) > 0 else np.inf
+                  for n in off if off[n] > 0)
         worst_sigmas = max(worst_sigmas, sig)
         n_matter += sig >= _W_SIGMA_FRACTION
-        if dev > worst[0]:
-            worst = (dev, name, er)
+        if off[name] > worst[0]:
+            worst = (off[name], name, mine.energy)
         if len(examples) < _ITEMS:
-            examples.append({"er": er, "parameter": name, "mf32": mine[name], "mf2": cand[name]})
+            examples.append({"er": mine.energy, "parameter": name, "mf32": mine.widths[name],
+                             "mf2": theirs.widths[name]})
     if n_bad:
         matters = n_matter > 0
         out.append(CovarianceFinding(
             "widths_differ_from_mf2", WARN if matters else NOTE,
-            f"{n_bad} of {n_res} resonances have widths that differ from MF2's (worst {worst[1]} "
+            f"{n_bad} of {len(pairs)} resonances have widths that differ from MF2's (worst {worst[1]} "
             f"at {worst[2]:.6g} eV, off by {worst[0]:.2g} of its value; "
             + (f"{n_matter} by {_W_SIGMA_FRACTION:g} sigma or more): the covariance is of a "
                "parameter set the cross sections are not built from" if matters else
                f"all within {_W_SIGMA_FRACTION:g} of their sigma): a copy with fewer digits, "
                "which changes nothing the covariance says"), loc,
-            {"n": n_bad, "of": n_res, "max_relative_difference": worst[0],
+            {"n": n_bad, "of": len(pairs), "max_relative_difference": worst[0],
              "n_beyond_sigma_fraction": n_matter,
              "max_in_sigmas": None if not np.isfinite(worst_sigmas) else worst_sigmas,
              "examples": examples}))

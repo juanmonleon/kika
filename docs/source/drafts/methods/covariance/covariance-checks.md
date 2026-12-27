@@ -399,15 +399,16 @@ the rounding allowance is step 2 with $q = 10^{-\mathrm{NDIGIT}}$; otherwise it 
   relative $10^{-5}$ (`range_limits_differ_from_mf2`, note) and the same formalism
   (`formalism_mismatch`, defect; only LRU is compared in the unresolved range, which has
   one covariance format whatever MF 2's LRF, ENDF-6 §32.2.4);
-- every resonance energy of the covariance must be in MF 2 to a relative $10^{-5}$
-  (`parameters_not_in_mf2`, warning), and its widths must equal MF 2's to $10^{-5}$
-  (`widths_differ_from_mf2`): a warning when some width differs by at least 0.1 of its
-  own $\sigma$, a note otherwise (a copy with fewer digits). LRF=7 compares channel by
-  channel within the spin group;
-- ENDF-6 §32.3 identifies a resonance by its energy and $J$: a resonance of LRF=1, 2 or 3
-  whose energy MF 2 has, but not with that $\lvert J\rvert$, pairs with no resonance of
-  File 2 (`spins_not_in_mf2`, defect). $J$ is read from the records as written, since the
-  decoder drops it;
+- ENDF-6 §32.3 identifies a resonance by its energy and $J$. Every resonance of the
+  covariance must have one of its own in MF 2, with the same energy to a relative $10^{-5}$
+  and the same $\lvert J\rvert$ (in LRF=7, the same spin group); the widths decide between
+  several. The processing pairs them with the same function, so a covariance that passes here
+  can be placed there. Three defects tell why one has no partner: its energy is not in MF 2
+  (`parameters_not_in_mf2`), the energy is but not the spin (`spins_not_in_mf2`), or the
+  covariance lists more resonances there than MF 2 (`resonances_repeated`);
+- the widths of each pair must agree to $10^{-5}$ (`widths_differ_from_mf2`): a warning when
+  some width differs by at least 0.1 of its own $\sigma$, a note otherwise (a copy with fewer
+  digits). LRF=7 compares channel by channel;
 - the unresolved range repeats MF 2's $(L, J)$ states: a state MF 2 does not have is a
   defect, a state of MF 2 with no covariance a warning
   (`unresolved_states_differ_from_mf2`, with both sets in the evidence);

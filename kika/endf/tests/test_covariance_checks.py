@@ -855,6 +855,18 @@ def test_mf32_widths_and_spin_against_mf2():
     assert report.by_check("spin_uncertainty") == ()
 
 
+@pytest.mark.parametrize("mf2, check", [
+    ([(10.0, 1.0, 0.5), (20.1, 2.0, 0.5)], "parameters_not_in_mf2"),
+    ([(10.0, 1.0, 0.5)], "resonances_repeated"),
+])
+def test_an_mf32_resonance_without_its_own_mf2_resonance_is_a_defect(mf2, check):
+    second = 20.0 if check == "parameters_not_in_mf2" else 10.0
+    endf = _tape(_mf32_lcomp0([(10.0, 1.0, 0.5, 0.0), (second, 2.0, 0.5, 0.0)]), mf_number=32,
+                 files=[_mf2_mlbw(mf2)])
+    f = _only(check_covariances(endf, mf=(32,)), check)
+    assert f.level == DEFECT and (f.evidence["n"], f.evidence["of"]) == (1, 2)
+
+
 # a_0 stands for the integrated cross section (ENDF-6 §34.1, §34.3): its variance
 # is MF33's, its own (0, 0) block is null by convention, and the blocks (0, L1)
 # carry the magnitude-shape correlation. This is the layout of the Fe-56
