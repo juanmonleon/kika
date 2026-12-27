@@ -14,6 +14,8 @@ next chapter. The pages are in the order a covariance goes through them.
 - {doc}`conditioning-and-psd`: the pre-flight and the repairs before a draw.
 - {doc}`multigroup-collapse`: collapsing MF 34 and relative covariances onto group
   structures.
+- {doc}`resonance-parameter-covariance`: the covariance that the uncertainties of the resonance
+  parameters give to the cross-sections.
 
 ```{toctree}
 :hidden:
@@ -21,4 +23,5 @@ next chapter. The pages are in the order a covariance goes through them.
 covariance-checks
 conditioning-and-psd
 multigroup-collapse
+resonance-parameter-covariance
 ```

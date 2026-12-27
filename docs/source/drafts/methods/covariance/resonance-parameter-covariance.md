@@ -1,0 +1,403 @@
+# Propagating the covariance of resonance parameters to cross-sections
+
+```{admonition} At a glance
+:class: note
+**Computes:** the covariance that the uncertainties of the resonance parameters (MF 32) give
+to the cross-sections of a run, for group averages or at chosen energies, at 0 K or at a
+temperature of the run, with an index that says how far each value is from first order.
+
+**Applies to:** incident-neutron evaluations, from ENDF-6 (Evaluated Nuclear Data File) or GNDS
+(Generalized Nuclear Database Structure), with resolved parameters in the single-level or
+multi-level Breit-Wigner (LRF=1, 2), Reich-Moore (LRF=3) or R-Matrix Limited (LRF=7) formalism, and
+with average parameters in the unresolved range. The cross-sections are infinitely dilute. The
+covariance of MF 33 is not added.
+
+**Entry points:** {py:meth}`kika.endf.EndfProcessing.resonance_covariance`, then
+{py:meth}`~kika.endf.resonance_covariance.ResonanceCovariance.groups` and
+{py:meth}`~kika.endf.resonance_covariance.ResonanceCovariance.at`; the derivatives alone,
+{py:func}`kika.processing.resonances.prepare_resolved_derivatives` and
+{py:func}`kika.processing.resonances.prepare_unresolved_derivatives`. Signatures in
+{doc}`/api_reference/processing` and {doc}`/api_reference/processing-resonances`.
+
+**Status:** experimental — not yet in a release (after 0.6.0).
+```
+
+## Background
+
+In its resonance range an ENDF evaluation gives parameters, and
+the cross-section is what a formula makes of them ({doc}`../processing/resonance-reconstruction`).
+The uncertainty is given in the same way. MF 32 holds the covariance of the listed parameters:
+the resonance energies $E_\lambda$, the partial widths and, in some files, the scattering radius
+(ENDF-6 Ch. 32). Turning it into the covariance of a cross-section needs the derivative of the
+cross-section with respect to each of those numbers.
+
+The result is one part of the covariance of the cross-section. In the resolved range the whole
+is the sum of this part and MF 33 (ENDF-6 §32.3). MF 33 has a non-zero covariance of the capture
+in 242 of the 682 resolved ranges with an MF 32 in ENDF/B-VIII.1, JEFF-4.0 and JENDL-5
+(measured 2026-12-27). In the unresolved range MF 33 stands alone if it covers the reaction.
+
+## What it computes
+
+Let $p_i$ be the parameters MF 2 lists and $M_{ij}$ their covariance in MF 32. For two
+reactions $x$, $y$ and two energies or groups $a$, $b$,
+
+$$
+C^{xy}_{ab} = \sum_{ij} S^x_{ai}\, M_{ij}\, S^y_{bj},
+\qquad
+S^x_{ai} = \frac{\partial \bar\sigma_{x,a}}{\partial p_i},
+$$ (eq-resonance-parameter-covariance-sandwich)
+
+where $\bar\sigma_{x,a}$ is the cross-section (b) at the energy $a$, or its average over the
+group $a$ under a flux $\phi$, broadened to the temperature $T$. The result is in b². The
+relative standard deviation divides by the cross-section of the run (resonances and background) at the
+same temperature, with the same flux.
+
+Each value comes with a state:
+
+| State | Meaning |
+|---|---|
+| `GIVEN` | there is a value |
+| `NOT_GIVEN` | there should be one, and it is not known; never a zero |
+| `FILE_33` | the covariance is all in MF 33 (unresolved range) |
+| `OUTSIDE` | no resonance-parameter covariance covers this energy |
+
+The value where the state is not `GIVEN` is NaN. A group that the range of MF 32 cuts has the
+covariance that the part inside gives to the average over the whole group. Where a group crosses two
+ranges, one that is `NOT_GIVEN` makes the group `NOT_GIVEN`, and otherwise one that is `GIVEN` prevails.
+
+The reactions are MT 1, 2, 18 and 102, with the other channels of an R-Matrix Limited file in the
+resolved range.
+
+{numref}`fig-resonance-parameter-covariance` shows the result around two resonances of Na-23, and where it
+stops being the spread of the cross-section.
+
+```{figure} ../../../_static/methods/resonance_covariance.*
+:name: fig-resonance-parameter-covariance
+
+Relative standard deviation of the capture of Na-23 (ENDF/B-VIII.1) around two resonances: to first
+order at 0 K and 293.6 K, and as the spread at 0 K over 400 sets of parameters drawn from the same
+covariance. Left: the uncertainty of the energy (4.0 eV) is 1 % of the width of the resonance, and
+both agree. Right: it is 19 widths (11 eV against 0.61 eV). To first order the deviation is too
+large next to the resonance, by up to two orders of magnitude, and too small further than 5
+widths away. The index is above 1 throughout.
+```
+
+## Method
+
+### Derivatives with respect to the listed parameters
+
+The derivatives of the resolved cross-sections are closed formulas. A derivative with respect
+to one listed number holds all the other listed numbers fixed. The notation is that of
+{doc}`../processing/resonance-reconstruction`: $k$ is the wave number, $a_c$ the channel radius,
+$P_\ell$, $S_\ell$ and $\varphi_\ell$ the penetrability, the shift factor and the hard-sphere phase
+(ENDF-6 Ch. 2 and App. D). For a neutral channel, with $\rho = k a_c$ (and with $k$ times the phase
+radius for $\varphi_\ell$),
+
+$$
+\rho \frac{dP_\ell}{d\rho} = P_\ell\,(1 - 2 S_\ell),
+\qquad
+\rho \frac{dS_\ell}{d\rho} = (2\ell+1)(S_\ell+\ell) - (S_\ell+\ell)^2 - \rho^2 + P_\ell^2,
+\qquad
+\rho \frac{d\varphi_\ell}{d\rho} = P_\ell .
+$$ (eq-resonance-parameter-covariance-channel)
+
+These follow from the Riccati-Bessel equation and its Wronskian. For a charged channel the slope of
+the penetrability is a central difference of order 8 in $\ln E$ with a step of 0.02.
+
+**Breit-Wigner.** The parameters are $E_\lambda$, $\Gamma_n$, $\Gamma_\gamma$ and $\Gamma_f$. The
+listed neutron width is the value at the resonance energy, so $E_\lambda$ also moves the width
+$\Gamma_{\lambda n}(E)$ and the shifted energy $E'_\lambda$ of
+{eq}`eq-resonance-reconstruction-widths`. With $P_\lambda$, $S_\lambda$ and
+$\dot S_\lambda = (\rho\, dS_\ell/d\rho)_\lambda$ at $|E_\lambda|$,
+
+$$
+\frac{\partial \Gamma_{\lambda n}(E)}{\partial E_\lambda} =
+-\Gamma_{\lambda n}(E)\, \frac{1 - 2S_\lambda}{2 E_\lambda},
+\qquad
+\frac{\partial E'_\lambda}{\partial E_\lambda} = 1 + \Gamma_{\lambda n}\,
+\frac{\dot S_\lambda - (S_\lambda - S_\ell)(1 - 2S_\lambda)}{4 E_\lambda P_\lambda},
+$$ (eq-resonance-parameter-covariance-reference)
+
+and the chain rule on {eq}`eq-resonance-reconstruction-bw-reactions`,
+{eq}`eq-resonance-reconstruction-slbw` and {eq}`eq-resonance-reconstruction-mlbw` gives the rest. The
+total width is the sum of the partial ones, so it follows them. A competitive width, which MF 32
+does not describe, keeps its listed value.
+
+**R-matrix.** In the notation of {eq}`eq-resonance-reconstruction-rml-solve`, with
+$Y = (\mathbb 1 - L R)^{-1}$ and $W = R Y$,
+
+$$
+dW = Y^{\mathsf T}\, dR\; Y,
+\qquad
+dR_{cc'} = \sum_\lambda d\left(\frac{\gamma_{\lambda c}\gamma_{\lambda c'}}{\tilde d_\lambda}\right),
+\qquad
+\tilde d_\lambda = E_\lambda - E - \tfrac{i}{2}\Gamma_{\lambda\gamma} ,
+$$ (eq-resonance-parameter-covariance-rmatrix)
+
+$$
+\frac{\partial \gamma_{\lambda c}}{\partial \Gamma_{\lambda c}} = \frac{\gamma_{\lambda c}}{2\Gamma_{\lambda c}},
+\qquad
+\frac{\partial \gamma_{\lambda c}}{\partial E_\lambda} =
+-\frac{\gamma_{\lambda c}}{2}\, \frac{d \ln P_c(|E_\lambda|)}{d E_\lambda} .
+$$ (eq-resonance-parameter-covariance-amplitude)
+
+One inversion per energy and spin group serves all the parameters. On top of a narrow level that
+level dominates the sum $R$ and the inversion loses digits, so the level with the largest term is
+taken out of the sum and returned through a rank-one correction. The capture is the sum over levels
+of the absorbed flux, {eq}`eq-resonance-reconstruction-rml-capture`, which is positive, and not one
+minus the other reactions.
+
+**Scattering radius.** There is one column per orbital angular momentum $\ell$ (`AP0`, `AP1`...),
+except in R-Matrix Limited, which has none. The radius moves the phase. It also moves the
+penetrabilities and the shifts if the channel radius is the listed one, and not if it comes from
+the mass (NAPS=0).
+
+**Widths of zero.** In the R-matrix formalisms a particle width listed as zero has no column: the
+cross-section goes as its square root, and there is no derivative.
+
+### Average parameters
+
+In the unresolved range the parameters are the level spacing $D$ and the average widths
+$\bar\Gamma_y$ of each $(\ell, J)$. MF 32 gives one relative covariance for the whole range, so one
+relative change of a parameter applies at every energy, and the derivatives are with respect to
+logarithms. The dilute averages are those of {eq}`eq-unresolved-resonances-sigma`. Every term of a
+$(\ell, J)$ goes as $1/D$. In the widths, with $w(t)$ the integrand of
+{eq}`eq-unresolved-resonances-laplace` for $Q_{nc}$,
+
+$$
+\frac{\partial \ln Q_{nc}}{\partial \ln \bar\Gamma_y} = [y{=}n] + [y{=}c] -
+\frac{\int_0^\infty w(t)\, h_y(t)\, dt}{\int_0^\infty w(t)\, dt},
+$$ (eq-resonance-parameter-covariance-average)
+
+$$
+h_y(t) = \Big(\frac{\nu_y}{2} + [y{=}n] + [y{=}c]\Big) \frac{\theta_y t}{1 + \theta_y t}
+\;\; (\nu_y > 0),
+\qquad
+h_y(t) = \bar\Gamma_y t \;\; (\nu_y = 0) .
+$$ (eq-resonance-parameter-covariance-average-share)
+
+Both integrals are summed by the trapezium rule with a step of 0.2 in $\ln t$.
+
+### Resonances of MF 32 and of MF 2
+
+MF 32 repeats the energies and widths of the resonances it describes. kika pairs each one with a
+resonance of MF 2: the energies agree within a relative $10^{-5}$ (ENDF-6 §32.3) and the $|J|$ (or
+the spin group) is the same. If several satisfy this, the widths decide, over the whole set at once,
+and no resonance of MF 2 is taken twice.
+
+### Temperature
+
+Free-gas broadening is linear in the cross-section, so it commutes with the derivative. In
+place of broadening one function per parameter, kika moves the broadening to the weight of
+the group:
+
+$$
+\int_g \phi(E)\, \sigma_T(E)\, dE = \int K_g(E)\, \sigma_0(E)\, dE ,
+$$ (eq-resonance-parameter-covariance-weight)
+
+$$
+K_g(v^2) = \frac{v\beta}{\sqrt\pi} \int_g \frac{\phi(u^2)}{u}
+\Big[e^{-\beta^2 (v-u)^2} - e^{-\beta^2 (v+u)^2}\Big]\, du,
+\qquad \beta^2 = \frac{A}{k_B T},
+$$ (eq-resonance-parameter-covariance-kernel)
+
+with $v = \sqrt E$, $u$ the same for the energies of the group, $A$ the target's mass ratio
+and $\sigma_0$, $\sigma_T$ the cross-section at 0 K and at $T$. One weight per group serves
+every parameter, reaction and formalism. The kernel is cut at 6 thermal speeds ($1/\beta$). A
+value at one energy uses the kernel at that energy as the weight.
+
+### Integration and first order
+
+The integral of {eq}`eq-resonance-parameter-covariance-weight` runs over the panels of the
+0 K table of the run. That table is fine enough for the cross-section to be linear within the
+tolerance, but a derivative changes sign on a resonance and a straight line has an
+error of one sign, which survives when the positive and negative parts cancel over a group. In
+each panel kika takes the parabola through the two ends and the midpoint, which costs one more
+evaluation per panel.
+
+The index of a value is the root mean square, weighted with each parameter's share of the
+variance without correlations, of a measure of how non-linear that parameter is:
+
+- a width, a radius or an average parameter: its relative standard deviation;
+- a resonance energy, in a group: its standard deviation over the distance to the nearest
+  limit of the group, at most 1. Moving a resonance within a group hardly changes the
+  average, and what matters is whether it crosses a limit;
+- at an energy $E$: for all the parameters of a resonance, the larger of its largest relative
+  width uncertainty and the standard deviation of its energy over its width, broadened as
+  $\sqrt{\Gamma^2 + 16 \ln 2\, (k_B T/A)\, E}$, with $\Gamma$ the sum of the moduli of its listed
+  widths.
+
+`reliable` is true where the index is at most 0.3.
+
+## Conventions and choices
+
+**First order.** MF 32 gives a mean and a covariance and no distribution, and ENDF-6 does not say how
+to take them to the cross-section. kika takes the first-order term, as NJOY2016's ERRORR
+(MacFarlane et al. 2017) does. Around a narrow resonance it can be far from the spread of the
+cross-section ({numref}`fig-resonance-parameter-covariance`). In ENDF/B-VIII.1, JEFF-4.0 and JENDL-5
+the uncertainty of the energy exceeds the total width in 49 % of the resonances with a covariance (measured
+2026-12-27). The covariance is always given, and the index says where it is not that spread.
+
+**Closed formulas for the derivatives.** ERRORR (version 2016.78) differentiates the
+Breit-Wigner and Reich-Moore cross-sections numerically, with a step in the resonance energy of
+$10^{-4} E_\lambda$. For a narrow resonance at a high energy that step is wider than the
+resonance. Its R-Matrix Limited path uses SAMMY's analytic derivatives (Larson 2008).
+
+**Broadened derivatives.** ERRORR takes the derivatives at 0 K for a group covariance at any
+temperature. That matters in a narrow group with a resonance near a limit, where broadening carries
+part of the resonance across. In Na-23 (ENDF/B-VIII.1) at 293.6 K, with 100 groups per decade, the
+relative standard deviation of the broadened capture is 1.0 to 6.0 times that of the capture at 0 K.
+The median ratio is 1.0 (622 groups, measured 2026-12-27).
+
+**The range of MF 32.** Outside it, MF 33 is the covariance of the whole cross-section (ENDF-6
+§32.3), so only the part of a group inside the range counts. ERRORR does the same at the upper limit
+of the range.
+
+**One radius or several.** A single stated uncertainty, when every $\ell$ has the same radius, is
+one number: all the columns move together. With one uncertainty per $\ell$ the file gives
+no correlations between them, and kika takes them as independent. A note says by how much a
+standard deviation would change at most if they moved together. ERRORR moves all of them together.
+
+**The unresolved range.** If MF 33 covers a reaction there, kika gives nothing from MF 32
+(state `FILE_33`), as ENDF-6 §32.3 says; ERRORR adds the two. If MF 33 has no covariance for it,
+or a covariance of zero, what counts is where the cross-section comes from:
+
+- the average parameters give it (LSSF=0): their covariance is used, with a note;
+- MF 3 gives it (LSSF=1): it does not depend on the parameters, so the state is `NOT_GIVEN`. If
+  the average parameters have no uncertainty for that reaction, a covariance of zero in MF 33 is what the
+  evaluation says, and the state is `FILE_33`.
+
+**Matrices of the evaluation.** The matrix is used as it is. If it is not a covariance (a negative
+variance, a correlation beyond one, a matrix that is not positive semi-definite), the
+region has `recommended` false and the reason. If a correlation points to a parameter
+that does not exist, or a resonance of MF 32 is not in MF 2, it is not known what the matrix is
+about, and nothing is given in that range.
+
+**Correlations stored with few digits.** The compact format (LCOMP=2) rounds each correlation to
+2 to 6 digits and drops the smallest. A note gives two figures for a region: the share of a
+variance that independent rounding errors would hide, which is an assumption, and the largest
+share possible if all the errors had the same sign.
+
+**The cost of asking.** There are no settings of accuracy. The derivatives are computed for the
+groups or energies of each call and are not kept, since a table of all of them would not fit in
+memory for a heavy nuclide.
+
+## Limits and failure modes
+
+- **The covariance of MF 33 is not added.** `CovarianceRegion.file33` says, for each reaction, what
+  MF 33 has in the range: `nonzero`, `short-range` (only the variances of LB=8 and 9), `zero`,
+  `none` or `unread` (a section that cannot be read). With any of the first two, or the last, the
+  value is not the uncertainty of the cross-section. In the unresolved range a variance that is only
+  short-range counts as zero, and a section that cannot be read leaves without a covariance every
+  reaction that MF 33 does not give.
+- **Infinite dilution only.** There is no covariance of self-shielded cross-sections.
+- **An index below 0.3 is not a guarantee.** It looks at each parameter by itself and at the size of
+  its uncertainty. It does not see a cancellation between large terms.
+- **A width of zero with a variance** has no derivative in the R-matrix formalisms. Its variance is
+  left out, and a note gives the change of the cross-section when the width moves by one standard
+  deviation.
+- **Not given, with the reason:** tabulated radii, a covariance of the radius of its own (NRO=1 in
+  MF 32), listed reduced amplitudes, background R-matrices, tabulated phases, Brune parameters,
+  relativistic kinematics, R-matrices with no eliminated capture width, a competitive reaction that
+  is not in the background, the uncertainty of the radii of R-Matrix Limited, and the long-range
+  blocks of LCOMP=1. In {py:func}`~kika.processing.resonances.prepare_resolved_derivatives` those
+  that concern MF 2 raise `UnsupportedResonanceError`.
+- **MT 1 and MT 2 not given:** a Reich-Moore file with a default radius uncertainty and a zero for
+  some $\ell$, since the zero may be a value or a number left undefined, and a file with a single
+  uncertainty for radii that differ by $\ell$, since it does not say whether they move together.
+- **Negative variances.** A matrix that is not a covariance is used as it is and can give one. The
+  standard deviation is then NaN although the state is `GIVEN`, and the request records how many
+  there are.
+- **At an energy outside the range of MF 32** the state is `OUTSIDE` at any temperature, although
+  broadening carries there a part of what is inside.
+- **Errors.** `ProcessingOutputError` with the category `covariance-failed` if MF 2 or MF 32 cannot
+  be read whole (several isotopes and fewer ranges than declared included), if a GNDS evaluation
+  cannot be written as MF 32, or if a check listed under *Diagnostics* fails. The rest of the run
+  stands. A request that fails leaves the stage `rejected`, also if a later one succeeds. An
+  evaluation without MF 32 gives an object with no regions, and the stage is `skipped`.
+
+## Validation
+
+**Derivatives.** On five test evaluations (multi-level Breit-Wigner, Reich-Moore and R-Matrix
+Limited), the derivatives with respect to the parameters of three resonances are compared with the
+change of the reconstructed cross-section when the listed number moves (a central difference of the
+whole reconstruction). They agree within $10^{-6}$ of the largest derivative of the parameter
+(`kika/processing/tests/test_resonance_derivatives.py::test_a_derivative_is_the_change_of_the_reconstruction_when_a_listed_number_moves`).
+No test evaluation is single-level (LRF=1): there the checks of *Diagnostics* are the evidence.
+Those of the unresolved range agree with the change of the dilute averages within $10^{-7}$
+(`kika/processing/tests/test_resonance_derivatives.py::test_an_unresolved_derivative_is_the_change_of_the_dilute_averages`).
+
+**Groups and temperature.** The derivatives of group averages at a temperature are compared with the
+change of the averages of tables that were reconstructed and broadened again with a parameter moved:
+$2\cdot10^{-5}$
+(`kika/processing/tests/test_resonance_parameter_covariance.py::test_the_group_derivatives_are_the_change_of_the_averages_of_the_broadened_tables`).
+The weights alone give the group integrals of a broadened table within $10^{-8}$
+(`kika/processing/doppler/tests/test_group_weight.py::test_it_gives_the_group_integrals_of_the_table_the_doppler_module_broadens`).
+
+**The covariance.** The product by blocks equals the one with the whole matrix within $10^{-12}$
+(`kika/processing/tests/test_resonance_parameter_covariance.py::test_the_covariance_is_that_of_the_whole_matrix`).
+A GNDS evaluation gives the variances of its ENDF-6 tape within $10^{-8}$
+(`kika/endf/tests/test_resonance_covariance.py::test_a_gnds_evaluation_gives_what_its_tape_gives`).
+
+**First order against drawn parameters.** Around the two resonances of
+{numref}`fig-resonance-parameter-covariance`, at 0 K, a test compares the first order with the
+spread of 300 drawn sets
+(`kika/processing/tests/test_resonance_parameter_covariance.py::test_first_order_is_the_spread_of_drawn_parameters_only_where_the_index_is_small`).
+Within half a width of the first, with an index below 0.03, they agree within 15 %. At the second,
+with an index above 10, first order is more than 50 times the spread at half a width and less than a
+tenth of it at 20 widths. With 400 sets, the script of the figure
+(`docs/source/_static/methods/make_resonance_covariance.py`) gives ratios of 0.98 to 1.1 and of
+0.0036 to 200 (measured 2026-12-27). The statistical uncertainty of a standard deviation from 400
+sets is about 4 %.
+
+## Diagnostics
+
+The checks run on the evaluation being processed, and a failure gives no result. The first and the
+last of the table run in every request (the last one for groups, and for energies at a temperature
+above 0 K). The others run once per range, with the first request.
+
+| Check | Limit |
+|---|---|
+| The cross-sections of the derivative formulas against the reconstruction, at every energy, as a share of the total | $10^{-10}$ |
+| The derivatives against the change of the reconstruction with the listed numbers moved, all at once and one kind at a time, at up to four energies around each level | $5\cdot10^{-7}$ |
+| R-matrix: the derivative of the total from its own formula against the sum over the reactions | $10^{-9}$ |
+| R-matrix: condition number of the channel matrix without the level that dominates | $4.5\cdot10^{4}$ |
+| The parabola of a panel against a direct evaluation, in one panel of every 64 and in 256 at least, as a share of the standard deviation | $10^{-3}$ |
+
+In the unresolved range the first two checks are made on the dilute averages, the second at 32 energies.
+
+A parameter that weighs little next to the others moved with it could be wrong without the
+second check showing it. Those are moved apart, up to three times, and
+{py:class}`~kika.processing.resonances.DerivativeCheck` counts those that remain (`unseen`) with
+the largest effect they have on a cross-section (`unseen_effect`).
+
+The run records a `covariance` stage: the ranges with their states, reasons and notes, and each
+request with the number of values given, not given and with an index above 0.3. The report
+of the run shows it.
+
+## Implementation
+
+- `kika.processing.resonances.parameter_derivatives`: the resolved derivatives; their sums over
+  levels are also compiled in C.
+- `kika.processing.resonances.unresolved_derivatives`: the unresolved ones.
+- `kika.processing.resonances.derivative_checks`: the checks of the derivatives.
+- `kika.processing.resonances.parameter_matching`: the pairing of the resonances.
+- `kika.processing.resonances.parameter_covariance`: the covariance on the columns of the
+  derivatives, the group and energy integrals, the index and the rounding of the correlations.
+- `kika.processing.doppler.group_weight`: the weight of a group at a temperature.
+- `kika.endf.resonance_covariance`: the ranges, the states and the results of a run.
+
+These modules are kika's own. A GNDS evaluation goes through its MF 2, 32 and 33 first. The
+writer of that MF 32, `kika.endf.model_adapter.mf32_from_gnds`, is a translation of `toENDF6` and
+`writeLCOMP2` of FUDGE's `brownies/legacy/toENDF6/covariances/modelParameters.py`; its unresolved
+part is kika's own (see `NOTICE`).
+
+## References
+
+- D. A. Brown (ed.), *ENDF-6 Formats Manual*, Brookhaven National Laboratory (2023),
+  doi:10.2172/2007538: Ch. 2, Ch. 32 (§32.3, how MF 32 and MF 33 combine), App. D.
+- N. M. Larson, *Updated Users' Guide for SAMMY: Multilevel R-Matrix Fits to Neutron Data Using
+  Bayes' Equations*, ORNL/TM-9179/R8, Oak Ridge National Laboratory (2008).
+- R. E. MacFarlane, D. W. Muir, R. M. Boicourt, A. C. Kahler and J. L. Conlin, *The NJOY
+  Nuclear Data Processing System, Version 2016*, Los Alamos National Laboratory (2017),
+  doi:10.2172/1338791: ERRORR.

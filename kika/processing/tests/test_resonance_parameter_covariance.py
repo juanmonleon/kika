@@ -208,3 +208,30 @@ def test_the_derivatives_at_an_energy_are_those_of_a_group_around_it(materials):
             narrow = group_derivatives(derivatives, linked, grid, [e - .5, e + .5], Weight.constant(), temperature=temperature, **common)
             for mt in (2, 102):
                 np.testing.assert_allclose(found[mt][k], narrow.averages[mt][0], atol=1e-5 * abs(found[mt][k]).max())
+
+
+def test_first_order_is_the_spread_of_drawn_parameters_only_where_the_index_is_small(materials):
+    resonances, context, derivatives, listed = materials("micro_na23_mf32")
+    linked = link_covariance(derivatives, listed)
+    (columns, matrix), = linked.blocks
+    listed_values = np.array([p.value for p in derivatives.parameters])
+    steps = np.zeros((300, len(listed_values)))
+    steps[:, columns] = np.random.default_rng(1).multivariate_normal(np.zeros(len(columns)), matrix, 300)
+    is_width = np.array([p.name != "ER" for p in derivatives.parameters])
+    steps = np.where(is_width & ((listed_values + steps) * listed_values < 0), -steps - 2 * listed_values, steps)
+
+    def ratios(energy, offsets):
+        level = min(derivatives.levels.values(), key=lambda v: abs(v.energy - energy))
+        points = level.energy + sum(map(abs, level.widths.values())) * np.array(offsets)
+        sets = []
+        for step in steps:
+            moves = {p: s for p, s in zip(derivatives.parameters, step) if s}
+            region = next(r for r in prepare_resonances(_moved(resonances, 0, moves), context).regions if r.low == derivatives.low)
+            sets.append(evaluate_region(points, region, context)[102])
+        table = derivatives.evaluate(points)[102]
+        return np.sqrt(linked.variance(table)) / np.std(sets, axis=0), linked.index_at(table, points)
+
+    ratio, index = ratios(2810., [-.5, 0., .5])
+    assert index.max() < .03 and abs(ratio - 1).max() < .15
+    ratio, index = ratios(7617., [-20., -.5, .5, 20.])
+    assert index.min() > 10 and ratio[[0, 3]].max() < .1 and ratio[1:3].min() > 50
