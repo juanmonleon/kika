@@ -995,149 +995,6 @@ class CrossSectionCovariance:
     # Projection
     # ------------------------------------------------------------------
 
-    def project_to_grid(
-        self,
-        target_bin_edges_ev: np.ndarray,
-        *,
-        xs_source: Optional[Any] = None,
-        target_mt: Optional[int] = None,
-        target_isotope: Optional[int] = None,
-    ) -> np.ndarray:
-        """Project a self-self covariance entry onto a target bin-edge grid.
-
-        Selects the blocks with ``(isotope, reaction)`` equal to
-        ``(target_isotope, target_mt)`` on both axes and projects each onto the
-        target grid with a piecewise-constant overlap operator ``R`` (the entry
-        ``R[g, h]`` is the fraction of target bin ``g`` covered by native bin
-        ``h``): ``C' = R C Rᵀ``. The projected blocks are summed. A target bin
-        only partly covered by the native grid gets weights that sum to less
-        than 1.
-
-        A relative block is first made absolute with the cross section at the
-        arithmetic centre of each native group: ``C_abs = diag(σ) C diag(σ)``,
-        that is ``C_abs[i, j] = C[i, j] σ_i σ_j``. A block flagged absolute is
-        projected as it is. A block with no flag counts as relative.
-
-        Parameters
-        ----------
-        target_bin_edges_ev : np.ndarray
-            Target bin edges in eV (length ``N+1``, strictly increasing). The
-            native grids of the blocks are not converted, so they must also be
-            in eV.
-        xs_source : MF3MT or ~kika.nuclear_data.CrossSection, optional
-            Pointwise σ(E) that converts the relative blocks to absolute. It is
-            evaluated by its ``get_cross_section`` method if it has one, else by
-            interpolation of its ``energies`` and ``values``. Without it, a relative
-            block is skipped with a warning (the result is then under-counted).
-        target_mt : int, optional
-            MT to look up. Defaults to the first ``reaction_rows`` value.
-        target_isotope : int, optional
-            Isotope (ZA) to look up. Defaults to the first ``isotope_rows``
-            value.
-
-        Returns
-        -------
-        np.ndarray
-            Covariance on the target grid, shape ``(N, N)``, symmetrised as
-            ``(C + Cᵀ) / 2``. Absolute, in the square of the unit of
-            *xs_source* (b² for a cross section in barn) when the blocks were
-            relative; as stored when they were absolute. Zeros, with a warning,
-            if no block matches or the object has no matrices.
-
-        Raises
-        ------
-        ValueError
-            If *target_bin_edges_ev* has fewer than 2 entries.
-
-        Notes
-        -----
-        PSD enforcement is the caller's responsibility. Use
-        ``kika.cov.decomposition.cholesky_decomposition`` downstream when
-        a positive-definite factor is needed.
-        """
-        from kika.processing.multigroup import (
-            collapse_covariance,
-            compute_rebin_operator,
-            relative_to_absolute,
-        )
-        import warnings
-
-        edges = np.asarray(target_bin_edges_ev, dtype=float)
-        n_target = edges.size - 1
-        if n_target < 1:
-            raise ValueError("target_bin_edges_ev must have at least 2 entries")
-
-        if not self.matrices:
-            warnings.warn("CrossSectionCovariance has no matrices to project")
-            return np.zeros((n_target, n_target), dtype=float)
-
-        if target_mt is None:
-            target_mt = int(self.reaction_rows[0])
-        if target_isotope is None:
-            target_isotope = int(self.isotope_rows[0])
-
-        cov_total = np.zeros((n_target, n_target), dtype=float)
-        matched = 0
-        n_skipped_relative = 0
-
-        for i in range(len(self.matrices)):
-            iso_row = int(self.isotope_rows[i])
-            iso_col = int(self.isotope_cols[i])
-            mt_row = int(self.reaction_rows[i])
-            mt_col = int(self.reaction_cols[i])
-            if (
-                iso_row != target_isotope or iso_col != target_isotope
-                or mt_row != target_mt or mt_col != target_mt
-            ):
-                continue
-            matched += 1
-
-            if i >= len(self.energy_grids) or not self.energy_grids[i]:
-                warnings.warn(
-                    f"Matrix {i} for MT={target_mt} has no energy grid; skipping"
-                )
-                continue
-            native_grid = np.asarray(self.energy_grids[i], dtype=float)
-            native_mat = np.asarray(self.matrices[i], dtype=float)
-            # An unstated class is relative, as everywhere else in kika.cov.
-            is_rel = bool(self.is_relative[i]) if i < len(self.is_relative) else True
-
-            if is_rel:
-                if xs_source is None:
-                    n_skipped_relative += 1
-                    continue
-                native_centers = 0.5 * (native_grid[:-1] + native_grid[1:])
-                if hasattr(xs_source, "get_cross_section"):
-                    xs_at_centers = np.asarray(
-                        xs_source.get_cross_section(native_centers), dtype=float,
-                    )
-                else:
-                    xs_at_centers = np.asarray(
-                        np.interp(native_centers, xs_source.energies, xs_source.values),
-                        dtype=float,
-                    )
-                native_mat = relative_to_absolute(
-                    native_mat, xs_at_centers, xs_at_centers,
-                )
-
-            rebin_op = compute_rebin_operator(native_grid, edges)
-            cov_total = cov_total + collapse_covariance(native_mat, rebin_op)
-
-        if matched == 0:
-            warnings.warn(
-                f"No self-self covariance entry found for "
-                f"isotope={target_isotope}, MT={target_mt}; returning zeros"
-            )
-        if n_skipped_relative > 0:
-            warnings.warn(
-                f"Skipped {n_skipped_relative} relative covariance entries "
-                f"because xs_source was not provided — covariance is under-counted."
-            )
-
-        # Symmetrize defensively
-        cov_total = 0.5 * (cov_total + cov_total.T)
-        return cov_total
-
     # ------------------------------------------------------------------
     # Properties
     # ------------------------------------------------------------------
@@ -2013,9 +1870,10 @@ class CrossSectionCovariance:
                     f"section is stored for it, so it has no relative uncertainty."
                 )
             xs = np.asarray(self.cross_sections[(zaid, mt)], dtype=float)
+            missing = np.isnan(uncertainties)
             with np.errstate(divide='ignore', invalid='ignore'):
                 uncertainties = uncertainties / np.abs(xs)
-                uncertainties = np.nan_to_num(uncertainties, nan=0.0, posinf=0.0, neginf=0.0)
+            uncertainties[~np.isfinite(uncertainties) & ~missing] = 0.0
 
         if energy_mev is not None:
             if self.energy_grid is None:
@@ -2708,7 +2566,7 @@ class CrossSectionCovariance:
 
                     with np.errstate(divide='ignore', invalid='ignore'):
                         sigma_percent = np.sqrt(np.abs(diag_variance)) / np.abs(nominal_xs) * 100.0
-                        sigma_percent = np.nan_to_num(sigma_percent, nan=0.0, posinf=0.0, neginf=0.0)
+                        sigma_percent[~np.isfinite(sigma_percent) & ~np.isnan(diag_variance)] = 0.0
                 else:
                     # Absolute variance but no cross sections -- fall back to sqrt * 100
                     sigma_percent = np.sqrt(np.abs(diag_variance)) * 100.0
@@ -2953,7 +2811,7 @@ class CrossSectionCovariance:
 
                 with np.errstate(divide='ignore', invalid='ignore'):
                     sigma_percent = np.sqrt(np.abs(diag_variance)) / np.abs(nominal_xs) * 100.0
-                    sigma_percent = np.nan_to_num(sigma_percent, nan=0.0, posinf=0.0, neginf=0.0)
+                    sigma_percent[~np.isfinite(sigma_percent) & ~np.isnan(diag_variance)] = 0.0
             else:
                 sigma_percent = np.sqrt(np.abs(diag_variance)) * 100.0
 

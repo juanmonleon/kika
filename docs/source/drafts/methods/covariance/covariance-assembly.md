@@ -1,0 +1,245 @@
+# Assembling the covariances given on energy intervals
+
+```{admonition} At a glance
+:class: note
+**Computes:** the covariance matrix of the averages of cross-sections, of neutrons per fission and of the production of
+nuclides, on the energies of the evaluation or on any group structure.
+
+**Applies to:** MF 31, MF 33 and MF 40 of ENDF-6, and the same sections of a GNDS (Generalized Nuclear Database Structure) file, with the cross-sections at the temperature
+asked for.
+
+**Entry points:** {py:func}`kika.endf.interval_covariance.interval_covariance`, {py:class}`kika.processing.covariances.IntervalCovariance`,
+`MF33MT.to_xs_covmat` for the relative matrix of one section.
+TODO(next): the name of the method of a processing run that gives it.
+
+**Status:** experimental — not yet in a release (after 0.6.0).
+```
+
+## Background
+
+An ENDF (Evaluated Nuclear Data File) evaluation gives the covariance of a cross-section $\sigma(E)$ as numbers on intervals of incident energy
+(File 33, ENDF-6 Ch. 33), and in the same way that of the neutrons per fission $\bar\nu(E)$ (File 31) and of the
+production of a nuclide in one of its states (File 40). GNDS holds the same
+matrices with other names (GNDS Ch. 25). A number between two intervals may be
+
+- **relative**: the covariance of $\sigma_a(E)$ and $\sigma_b(E')$ is the number times $\sigma_a(E)\,\sigma_b(E')$, at every $E$ and $E'$ of the two
+  intervals;
+- **absolute**: the number, in b², is the covariance itself;
+- **short-range** (LB=8): an absolute variance of the *average* over an interval that is inverse to the width of what is averaged. It describes
+  fluctuations too narrow to be resolved, and it does not correlate one interval with another.
+
+Several matrices may be given for one pair of reactions. They add. Instead of a matrix, the file may say that between two energies a reaction is a
+**sum** of others, $\sigma_a = \sum_b c_b\,\sigma_b$, and its covariance follows from theirs (an NC sub-subsection with
+LTY=0, ENDF-6 §33.2.2.1). A set of reactions may also share one covariance, that of their
+sum (a *lumped* reaction, MT 851 to 870), and then has none of its own.
+
+A resonance evaluation often has a File 32, the covariance of the resonance parameters. What that file gives is to be added to what
+this page describes, and is not part of it.
+
+## What it computes
+
+For groups bounded by $E_0 < E_1 < \dots < E_G$ (eV) and a flux $\phi(E)$, the covariance of the averages
+
+$$
+\bar\sigma_{a,g} = \frac{1}{\Phi_g}\int_g \phi\,\sigma_a\,dE, \qquad \Phi_g = \int_g \phi\,dE,
+$$ (eq-covariance-assembly-average)
+
+as an absolute matrix (b², or neutrons² for $\bar\nu$), the same divided by the product of the averages, and for every group
+whether the evaluation gives it: *given*, given for *a part* of the group, or *not given*. Only a group that is given has a number. The others are `nan`, never
+zero. The groups may be the intervals of the evaluation, with a constant flux (`intervals`), and then the numbers of the file come back, or any structure with any flux (`groups`).
+
+## Method
+
+**1. What is stated.** Every matrix is read with its two lists of energies, as relative or absolute, and kept apart from the others. The laws LB=0, 1, 2, 5
+and 6 give a matrix $F$ (ENDF-6 §33.2.2.2): diagonal for 0 (absolute) and 1, the product of two vectors for 2, written
+in full for 5 (or its upper triangle) and 6 (with a list of energies for each reaction). LB=8 gives one variance $V_i$ per interval. The model read from a GNDS file
+gives the same matrices, and the rest of the calculation does not know where they come from.
+
+**2. The deviation of a quantity.** Let $\delta\sigma_a(E)$ be the deviation of $\sigma_a$ from its value. Where the file states a sum, it is replaced by the
+deviations of its terms, and those by the deviations of theirs, until only reactions that have their own matrices are left:
+
+$$
+\delta\sigma_a(E) = \sum_b c_{ab}(E)\,\delta\sigma_b(E),
+$$ (eq-covariance-assembly-sum)
+
+with $c_{ab}$ constant between the ends of the sums. A reaction reached by two ways has one coefficient, the sum of both. Outside every
+sum, $\delta\sigma_a$ is its own. Inside a sum, a matrix that the file gives there for the reaction with itself is the covariance of one more deviation, and
+is added.
+
+**3. Cells.** The edges of the groups, the energies of every matrix that involves a reaction $b$ and the ends of the sums are merged into one list.
+In each of the cells between them, the matrices and the coefficients are constant. For each cell $k$ of $b$ the integrals
+
+$$
+u_{b,k} = \int_k \phi\,\sigma_b\,dE \quad\text{(relative)}, \qquad v_{b,k} = \int_k \phi\,dE \quad\text{(absolute)},
+$$ (eq-covariance-assembly-cell)
+
+are those of kika's group averages ({doc}`../processing/group-averaging`), with $\sigma_b$ between its points by its own law. Step 8 checks them.
+
+**4. The matrix.** $C_{gg'}$ is the covariance between $\bar\sigma_{a,g}$ and the average $\bar\sigma_{a',g'}$ of a second quantity $a'$, which may be $a$ itself. The average is linear in the
+deviation, so $C$ is a finite sum. A matrix $F$ between $b$ (intervals $i$) and $b'$ (intervals $j$) adds
+
+$$
+C_{gg'} \mathrel{+}= \sum_{ij} G_{gi}\,F_{ij}\,G'_{g'j},
+\qquad
+G_{gi} = \frac{1}{\Phi_g}\sum_{k \in g \cap i} c_{ab,k}\,u_{b,k},
+$$ (eq-covariance-assembly-matrix)
+
+with $v$ in the place of $u$ for an absolute matrix, and $G'$ the same as $G$ for $a'$, $b'$ and $j$. The relative weight of an interval inside a group is therefore its share of the
+**reaction rate**, and not of the width of the group.
+
+**5. Short-range variances.** A variance of the average inverse to the width is that of a deviation with no correlation between two energies, of density
+$V_i\,\Delta_i$, where $\Delta_i$ is the width of the interval. Let $i(k)$ be the interval that holds the cell $k$. For the average {eq}`eq-covariance-assembly-average` it gives
+
+$$
+C_{gg} \mathrel{+}= \frac{1}{\Phi_g^2} \sum_b \sum_{k \in g} c_{ab,k}\,c_{a'b,k}\,V_{i(k)}\,\Delta_{i(k)} \int_k \phi^2\,dE,
+$$ (eq-covariance-assembly-short)
+
+and nothing between two groups. With a constant flux and a group equal to the interval it is $V_i$, and with half the interval,
+$2V_i$.
+
+**6. Neutrons per fission.** $\bar\nu$ is averaged over the fission rate, $\bar\nu_g = \int_g \phi\,\sigma_f\,\bar\nu\,dE / R_g$ with $R_g = \int_g \phi\,\sigma_f\,dE$,
+so its average also moves when $\sigma_f$ does:
+
+$$
+\delta\bar\nu_g = \frac{1}{R_g}\int_g \phi\,\sigma_f\,\delta\bar\nu\,dE + \frac{1}{R_g}\int_g \phi\,(\bar\nu - \bar\nu_g)\,\delta\sigma_f\,dE.
+$$ (eq-covariance-assembly-nubar)
+
+Both terms go through steps 3 to 5, with $R_g$ in the place of $\Phi_g$, and with $\phi\,\sigma_f$ and $\phi\,(\bar\nu - \bar\nu_g)$ in the place of $\phi$. The result can be asked for whole, or each term alone. The second also gives a covariance between $\bar\nu_g$ and the cross-sections.
+On the energies of the evaluation the flux alone is the weight, and the second term does not exist.
+
+**7. What is given.** The energies where $\sigma_a$ is not zero and the file states no covariance are collected, for a sum also those of its terms. A group
+that they do not touch is given; one that they fill has nothing; one that they touch is given for a part, with the share of
+$\int_g \phi\,|\sigma_a|\,dE$ that is covered. A covariance between two reactions is not given when the file states none and none follows from its sums.
+Two sums that name each other over the same energies, two that overlap and one that kika does not read leave their energies without a covariance.
+
+**8. Checks.** In every request, the integrals over the cells of a group, those of $\phi^2$ included, are compared with the integral over the whole group,
+and up to 64 × 64 entries of the matrix are computed again as a plain double sum over cells, with $F$ and $V$ read at each one. An entry is
+promised to $10^{-8}$ of the sum of its contributions without signs, and the two comparisons allow a tenth and a thousandth of that.
+A comparison that fails is an `ArithmeticError`, and no matrix is given.
+
+Figure 1 shows the result on a real evaluation.
+
+```{figure} ../../../_static/methods/interval_covariance.*
+:name: fig-covariance-assembly
+
+Capture of Ni-58 (ENDF/B-VIII.1, 0 K, flux $1/E$) and the part of its uncertainty that File 33 gives. Look at the group from 9.1 to 15 keV: the resonances near 13.5 keV carry most of its
+reaction rate, so the group has 7.8 %. If every interval counted by its width in lethargy, it would have 14 %.
+```
+
+The group from 9.1 to 15 keV touches three intervals of the file, with 24 % (up to 11.5 keV), 12 % (up to 13.5 keV) and 5.5 % (above). The resonances are in the last two, and the
+average has 7.8 %, between their values. Below 9 keV each group has one number of the file all over it, and both ways of counting agree.
+
+### Worked example
+
+A cross-section with an LB=8 variance of 0.04 b² between 0 and 1 eV and between 1 and 2 eV. The average over 0 to 2 eV with a constant flux has
+$(0.04 \cdot 1 \cdot 1 + 0.04 \cdot 1 \cdot 1)/2^2 = 0.02$ b²: twice the width, half the variance. Over 0 to 0.5 eV it has $0.04 \cdot 1 \cdot 0.5 / 0.5^2 = 0.08$ b²
+(`kika/processing/covariances/tests/test_intervals.py::test_short_range_variance_over_two_intervals_and_over_half_of_one`).
+
+## Conventions and choices
+
+- **The matrix of the evaluation is the default result, and groups are given when asked for.** A group structure and a flux are choices of a calculation.
+  The intervals are those of the evaluator, and a matrix on them loses nothing.
+- **An interval counts by its reaction rate.** A relative number multiplies the cross-section at each energy, so inside a group the interval that holds
+  a resonance decides. ERRORR, the covariance module of the nuclear data processing code NJOY (MacFarlane et al. 2017), reaches the same through the multigroup cross-section on the union of the group structure and
+  the intervals of the file. The choice does nothing where the relative numbers are the same over the group.
+- **A sum applies only between its energies**, and a reaction may have several, or a sum on some energies and a matrix on the others. ENDF-6 §33.2.2.1 describes the sum as valid over the whole
+  range of the file, but gives it its two energies, and evaluations use them. The coefficients are those of the file, also when the cross-sections of the evaluation do not add up to what the sum says. The report then tells by how much.
+- **A matrix of its own inside a sum is added.** ENDF-6 §33.3.3 asks for zeros there. In a file that has other numbers, the sum gives the covariance of the terms, and the numbers
+  can only be an uncertainty that the terms do not have. Dropping them would lose part of what the file states.
+- **A covariance stated twice is counted once.** A file may give numbers between a reaction and another one at energies where the first is a sum, with no covariance of its own there. The sum already
+  fixes that covariance, so those numbers are left out and the report says so. Li-7 of ENDF/B-VIII.1 and JEFF-4.0 is the only case in the 385 sums of File 33 of
+  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (measured 2026-12-27). Between 0.1 and 0.5 MeV its elastic cross-section is the total but for a capture of $2.5\times10^{-5}$ b or less, and so is its standard
+  deviation (2.0 % from 111 to 183 keV). With both it would be 3.7 %, and the largest correlation 1.19.
+- **LB=8 is uncorrelated from one energy to another.** That is what a variance inverse to the width means, and it fixes how it goes through any flux: by
+  $\int \phi^2$, {eq}`eq-covariance-assembly-short`. A formula with the widths alone, as in the manual of the format, is the case of a constant flux.
+  ERRORR uses it inside each interval of the union of the group structure and the intervals of the file, and then weighs with the flux.
+- **The variance of LB=8 is absolute, whatever its size.** Just above a threshold the cross-section goes to zero and the variance does not, so the relative standard deviation can be
+  far above 100 %. It is what the file says.
+- **The cross-sections are kika's**, reconstructed and Doppler-broadened to the temperature asked for. A relative covariance on the intervals of the file does not depend on them
+  unless it comes from a sum, or some of its matrices are absolute (LB=0 and LB=8).
+- **A cross-section is zero below its first energy**, also when its first value is not zero: a threshold given as a step stays a step. That of a lumped reaction is the sum of its members.
+- **Neutrons per fission are averaged over the fission rate if the evaluation has MT 18**, the total, the delayed and the prompt ones alike. Without it the flux is the weight.
+- **What is not given is not zero.** ENDF-6 §33.3.2 says that the absence of a covariance does not mean a perfectly known cross-section. A zero would be used as one.
+  On the energies of the evaluation, a term of a sum without a covariance is left out if it is at most $10^{-8}$ of the sum of the terms without signs, and the report counts
+  those intervals. It happens just above thresholds, where a reaction of a negligible size would leave the elastic cross-section without an uncertainty.
+- **A group is all or nothing.** The covariance of an average over a group needs the covariance over all of it. Neither zero for the rest nor the average over the covered part is
+  the covariance of that average. The share covered is reported.
+- **The matrix is delivered as the file gives it.** A matrix that is not positive semi-definite, or that has a covariance larger than its variances allow, is not corrected. The first is
+  reported with its extreme eigenvalues when the lowest is below $-5\times10^{-7}$ of the highest (the rounding of a file with six figures), the second also marks the reaction as not recommended. {doc}`conditioning-and-psd` describes the repairs that a
+  calculation may choose.
+- **Two reactions with no covariance between them are uncorrelated inside a sum**, and the report says how many pairs of terms are in that case. Asked for on its own, the covariance of such a pair is not given.
+
+## Limits and failure modes
+
+Not given, with the reason in the report:
+
+- a covariance stated as a ratio to a standard (NC with LTY=1, 2 or 3), or a sum that names something that is not a reaction, between the energies of that statement;
+- a pair with a matrix that is not read, at all its energies: the laws LB=3, 4, 7 and 9, an LB=8 that is relative, not diagonal or between two reactions, a sum between two reactions that is not that of the first one,
+  a section with a record that cannot be read, and a File 40 subsection that is not one product;
+- a reaction that the evaluation does not have, and that is not the sum of others it has: there is no average to give;
+- a group that reaches beyond the energies of the cross-section, even if the file gives a covariance there, and a group where it gives none;
+- covariances with another material.
+
+Refused:
+
+- a quantity of which the evaluation states no covariance (`KeyError`). A reaction that shares the covariance of a lumped one (MT 851 to 870) is in that case: only the lumped reaction has it;
+- a group structure that does not increase, has a negative or infinite edge or has fewer than two; a flux $1/E$, Watt or fission over one that starts at 0; and a tabulated flux that does not cover it (`ValueError`);
+- a flux that is not a `Weight` (`TypeError`);
+- the relative matrix of a sum from `MF33MT.to_xs_covmat` without the cross-sections (`MF33NeedsCrossSections`);
+- a comparison of step 8 that fails (`ArithmeticError`).
+
+Limits:
+
+- The covariance of the resonance parameters (File 32) is not in these values, and a note says so when the evaluation has one.
+- The average is linear in the deviation, and so is the average of $\bar\nu$ to first order: {eq}`eq-covariance-assembly-nubar` leaves out the product of the two deviations.
+- The flux is fixed. The covariance is that of averages at infinite dilution, and says nothing of the uncertainty of the flux itself.
+
+## Validation
+
+- **Hand-solved cases.** Independent and fully correlated intervals inside a group, absolute plus relative matrices, a pair with different energies for each reaction and either way round, LB=8 under a constant
+  flux and one proportional to $E$, sums over part of the energies, sums of sums, and $\bar\nu$ over the fission rate, to $10^{-12}$ or better
+  (`kika/processing/covariances/tests/test_intervals.py`).
+- **A resonance inside an interval and across the edge of a group**, against integrals in 40-digit arithmetic, for constant and $1/E$ fluxes: relative difference below $10^{-9}$
+  (`test_intervals.py::test_a_resonance_inside_an_interval_and_across_a_group`).
+- **The numbers of the file come back** on the energies of the evaluation, to $10^{-12}$, for cross-sections, neutrons per fission and productions
+  (`kika/endf/tests/test_interval_covariance.py::test_on_the_energies_of_the_evaluation_the_numbers_of_the_file_come_back`).
+- **ENDF and GNDS state the same** (`::test_the_tape_and_its_model_state_the_same`, `::test_gnds_states_the_same_as_the_tape`).
+- **A calculation with an error in it is refused** (`test_intervals.py::test_a_wrong_aggregation_is_refused`, `::test_a_wrong_short_range_variance_is_refused`,
+  `::test_a_table_not_the_one_averaged_is_refused`).
+- **Against ERRORR** of NJOY 2016.78 (measured 2026-12-27): the relative covariances of File 33 on the 33 groups of ECCO-33 with a $1/E$ flux at 293.6 K, from the same tape without its File 32 and the same
+  cross-sections (kika's, thinned to $10^{-3}$; ERRORR takes no tolerance as input), for ENDF/B-VIII.1, JEFF-4.0 and JENDL-5. The metric is the largest difference over the entries of a pair of reactions, divided by
+  the sum of the contributions to the entry without signs. Of 49 309 pairs in 898 tapes, 84 % differ by less than $10^{-3}$. The other 7689 were calculated again at their worst entry by an independent program that
+  reads the records of the tape and integrates the same cross-sections exactly. kika's value is the nearer one in all of them, at $4\times10^{-4}$ or less, and below $10^{-6}$ in 99 % of the LB=8 ones and in every sum.
+  ERRORR gives less than half of the value in 5909, and in 4999 of those a cross-section starts inside the group. Not compared: 21 tapes (ERRORR stops in 12, and in 9 writes no matrix that kika can read), 1909
+  pairs that ERRORR does not write, File 31 and File 40.
+
+## Diagnostics
+
+- `state` and `coverage` of a reaction: whether each group is given, and the share of it that is.
+- `notes` of a reaction, in words: what is not read; groups that are not given, and whether it is the quantity or its covariance that the evaluation lacks there; groups given for a part; terms left out of a sum, and
+  terms that the evaluation does not have; a covariance stated twice; a sum that the cross-sections do not meet within 1 %, or that is not zero
+  where the reaction is; pairs of terms taken as uncorrelated; negative eigenvalues; a covariance larger than the variances allow. The last one, and a sum
+  that is not met, are worth a look at the evaluation. Those of the whole object add the members of lumped reactions, the covariances with other materials and the presence of a File 32.
+- `recommended`: false for a reaction with a correlation above 1.01 in absolute value.
+- `checks`: the largest discrepancy that each comparison of step 8 found, over what it allows. Never above 1.
+
+## Implementation
+
+- `kika.processing.covariances.intervals`: steps 2 to 8, with no knowledge of a file format. `Stated` holds what the file says and resolves the sums. `AverageCovariance` does the rest.
+- `kika.processing.covariances.contribution`: the energies of the evaluation, the state, the notes and the relative matrix.
+- `kika.endf.interval_statements`: step 1, from the records of a tape or from the canonical model.
+- `kika.endf.interval_covariance`: the cross-sections, the heated productions and the neutrons per fission of a processing run.
+- `kika.endf.derived_blocks`: the relative matrix of a reaction stated as a sum, for `to_xs_covmat` and the sampler of File 33.
+- `kika.algebra.measure` and `kika.processing.groups`: the integrals.
+
+No part is taken from another program.
+
+## References
+
+- D. A. Brown (ed.), *ENDF-6 Formats Manual*, Brookhaven National Laboratory (2023),
+  doi:10.2172/2007538: Ch. 31, Ch. 33 and Ch. 40.
+- C. Mattoon, G. Gert, A. Holcomb, D. Brown, D. Wiarda, C. Chapman, W. Haeck and
+  M. Staley, *GNDS-2.1 Specifications*, OECD Nuclear Energy Agency (2025): Ch. 25.
+- R. E. MacFarlane, D. W. Muir, R. M. Boicourt, A. C. Kahler and J. L. Conlin, *The NJOY
+  Nuclear Data Processing System, Version 2016*, Los Alamos National Laboratory (2017),
+  doi:10.2172/1338791: ERRORR.

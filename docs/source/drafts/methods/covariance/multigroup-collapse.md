@@ -4,16 +4,16 @@
 :class: note
 **Computes:** the covariance matrix of group-averaged quantities on a chosen group
 structure, from a covariance stated on the evaluator's own energy bins: the Legendre
-coefficients of MF 34 (relative and absolute, weighted by $\sigma(E)\,\phi(E)$), and
-cross-section covariances (MF 33, MF 31) projected onto another grid.
+coefficients of MF 34 (relative and absolute, weighted by $\sigma(E)\,\phi(E)$), and any
+covariance matrix on bins projected onto another grid. The averages of cross-sections, of
+neutrons per fission and of productions have their own page, {doc}`covariance-assembly`.
 
 **Applies to:** MF 34 with its MF 4 and a pointwise $\sigma(E)$; any covariance matrix
-stated on bins (`CrossSectionCovariance`, the MF 31 and MF 33 samplers' union grids).
+stated on bins (the union grids of the MF 31 and MF 33 samplers).
 
 **Entry points:** `kika.cov.multigroup.collapse.MF34_to_MG` (alias
 `collapse_to_multigroup`), `kika.processing.multigroup.compute_rebin_operator` with
-`kika.processing.multigroup.collapse_covariance`,
-`kika.cov.CrossSectionCovariance.project_to_grid`.
+`kika.processing.multigroup.collapse_covariance`.
 
 **Status:** experimental — since 0.4.0 (the means of step 3 with an error estimate, and the LAB frame at every energy: not yet in a release, after 0.6.0).
 ```
@@ -226,17 +226,11 @@ $10^{-15}$ gets a row of zeros, and so does a target bin outside the source grid
 covariance is then $M C M^\top$. When the target grid refines the source grid (every
 target bin inside one source bin), $M$ has one 1 per row, and $M C M^\top$ copies the
 source covariance onto the finer bins; this is how the MF 31 and MF 33 samplers bring
-the records of a section onto one union grid (`kika.sampling.mf33_sampling`).
+the matrices of several reactions onto one union grid (`kika.sampling.mf33_sampling`).
 
 **12. Relative and absolute.** `relative_to_absolute` is
 $C = \operatorname{diag}(x)\,R\,\operatorname{diag}(x')$; `absolute_to_relative` is its
 inverse, with NaN in every row or column whose mean is at most $10^{-15}$ in magnitude.
-
-**13. A cross-section covariance on another grid.** `CrossSectionCovariance.project_to_grid`
-takes every self-covariance block of one reaction (MT row = MT column), turns a relative
-block absolute with $\sigma$ evaluated at the **midpoint** of each source bin, collapses it
-with $\phi = 1$ by step 11, sums the blocks and symmetrises the sum. The result is an
-absolute covariance in b².
 
 ## Conventions and choices
 
@@ -284,9 +278,6 @@ absolute covariance in b².
   scattering and for a discrete inelastic level, the reactions whose MF 4 is a two-body
   angular distribution; for any other reaction a CM distribution has no single LAB
   counterpart at a given angle, and `output_frame="lab"` refuses it.
-- **A bin-centre $\sigma$ in `project_to_grid`.** The relative-to-absolute step uses
-  $\sigma$ at the midpoint of each source bin, not its bin average; on a bin that spans a
-  resonance the two differ.
 
 ## Limits and failure modes
 
@@ -364,8 +355,7 @@ All tests below were run on 2026-10-11 and passed, except where another date is 
 - **The $\sigma$ table's shape does not move the result.** $\sigma$ given as an ENDF MF 3
   section and as a `CrossSection` gives bit-identical matrices
   (`kika/tests/test_duck_typed_consumers.py::test_mf34_to_mg_gives_the_same_answer_for_both_pendf_shapes`);
-  an unknown shape is refused (`::test_a_pendf_section_of_an_unknown_shape_is_refused`);
-  the same holds for `project_to_grid` (`::test_project_to_grid_agrees_for_both_types`).
+  an unknown shape is refused (`::test_a_pendf_section_of_an_unknown_shape_is_refused`).
 - **Cell means at every order.** Constant coefficients come back as their values to
   $10^{-9}$ under lethargy weighting, whether the orders are asked for at once or one by
   one through a shared cache
@@ -440,8 +430,7 @@ covariance. `summary()` lists the blocks.
 - `kika.processing.multigroup`: `WeightingFunction` (the fluxes and their
   antiderivatives), `compute_rebin_operator`, `collapse_covariance`,
   `relative_to_absolute`, `absolute_to_relative`; format-free, also used by
-  `kika.sampling.mf31_sampling`, `kika.sampling.mf33_sampling` and
-  `kika.cov.CrossSectionCovariance.project_to_grid`.
+  `kika.sampling.mf33_sampling`, and through it by `kika.sampling.mf31_sampling`.
 - `kika.cov.decomposition`: the clip and Higham projections and the automatic rule.
 - `kika.cov.multigroup.mg_legendre_covariance`: the result class and its assembly of the
   full matrix from the blocks.

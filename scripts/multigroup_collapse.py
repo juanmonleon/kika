@@ -665,7 +665,7 @@ def build_l0_row_aggregator(
     ``build_aggregation_matrix``. Use it to collapse the v3 (a_0, a_l) cross
     block: ``cov_c0_al_grouped = A_0 @ cov_c0_al_fine @ A.T`` with shape
     ``(n_groups, n_groups * max_order)``. Width-weighting matches MF33's own
-    piecewise-constant projection onto the fine bins (xs_cov.project_to_grid),
+    piecewise-constant projection onto the fine bins,
     so this is the linear extension of that projection onto the coarse grid.
     """
     n_groups = len(groups)
@@ -1780,8 +1780,7 @@ def collapse_mf33_covariance_to_grid(
     """Collapse a single-block MF33 covariance onto target (multigroup) bin edges.
 
     MF33 is a single square self-block (one reaction, no Legendre triangle), so
-    this reuses the width-weighted piecewise-constant overlap operator that
-    ``kika.cov.cross_section_covariance.project_to_grid`` uses
+    this reuses the width-weighted piecewise-constant overlap operator
     (``kika.processing.multigroup.compute_rebin_operator`` +
     ``collapse_covariance``) — the same MF34 multigroup boundaries can be passed
     as ``target_grid_ev`` so the MF33 and MF34 outputs share one grid.

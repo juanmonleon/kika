@@ -15,6 +15,7 @@ __all__ = [
     "form_states_sum",
     "CovarianceSumNotResolved",
     "table_bin_average",
+    "tabulated",
     "bin_average_xs",
     "project_piecewise_constant",
     "short_range_variance",
@@ -29,41 +30,32 @@ class MixedKindsNeedCrossSections(ValueError):
 
 
 def bin_average_xs(energies, values, edges, laws=2) -> np.ndarray:
-    """Lethargy-flux (1/E) group average of a table over each bin, exactly.
+    """The average of a table over each bin, exactly, with the table zero outside its own range.
 
-    The group cross section MF33 is a covariance of: ``int σ/E dE / int dE/E``
-    over the whole bin, with σ zero outside its own table. A bin whose lower
-    edge is not positive has no 1/E weight and gets the flat average; a bin of
-    zero width gets zero. *laws* is one ENDF code or one per interval.
+    The weight is constant in energy: with it, a covariance stated on these bins keeps the
+    numbers of the file when it passes from absolute to relative and back. A bin of zero
+    width gets zero. *laws* is one ENDF code or one per interval.
     """
     from kika.algebra import group_averages
 
     e = np.asarray(energies, dtype=float)
     v = np.asarray(values, dtype=float)
     g = np.asarray(edges, dtype=float)
-    out = np.zeros(max(g.size - 1, 0))
     if e.size < 2 or g.size < 2:
-        return out
-    positive = g[:-1] > 0
-    k = int(np.argmax(positive)) if positive.any() else g.size - 1
-    if k > 0:
-        out[:k] = group_averages(e, v, laws, g[:k + 1])
-    if positive.any():
-        out[k:] = group_averages(e, v, laws, g[k:], "1/x")
-    return np.nan_to_num(out, nan=0.0)
+        return np.zeros(max(g.size - 1, 0))
+    return np.nan_to_num(group_averages(e, v, laws, g), nan=0.0)
 
 
-def table_bin_average(xs_source, energy_grid) -> np.ndarray:
-    """:func:`bin_average_xs` of an ``MF3MT``, a ``CrossSection``, an ``(E, σ)`` pair or an ``energies``/``values`` table.
+def tabulated(xs_source) -> tuple:
+    """``(energies, values, laws)`` of an ``MF3MT``, a ``CrossSection``, an ``(E, σ)`` pair or an ``energies``/``values`` table.
 
-    The source's own interpolation laws are used when it states them; a bare
-    table or pair is read lin-lin.
+    The laws are the source's own when it states them; a bare table or pair is read lin-lin.
     """
     from kika.algebra import interval_laws
 
     if isinstance(xs_source, tuple):
         energies, values = xs_source
-        return bin_average_xs(energies, values, energy_grid, 2)
+        return np.asarray(energies, dtype=float), np.asarray(values, dtype=float), 2
     energies = np.asarray(xs_source.energies, dtype=float)
     values = getattr(xs_source, 'values', None)
     if values is None:
@@ -74,6 +66,12 @@ def table_bin_average(xs_source, energy_grid) -> np.ndarray:
         laws = xs_source.interval_laws()
     else:
         laws = 2
+    return energies, np.asarray(values, dtype=float), laws
+
+
+def table_bin_average(xs_source, energy_grid) -> np.ndarray:
+    """:func:`bin_average_xs` of anything :func:`tabulated` reads."""
+    energies, values, laws = tabulated(xs_source)
     return bin_average_xs(energies, values, energy_grid, laws)
 
 
@@ -171,7 +169,7 @@ def sum_block_components(
 
     Relative and absolute components are summed separately. A block that holds
     only one kind comes back in that kind. A block that holds both comes back
-    relative, with the absolute part divided by σ̄_i·σ̄_j, the 1/E bin averages
+    relative, with the absolute part divided by σ̄_i·σ̄_j, the bin averages
     of ``xs_row`` / ``xs_col`` (anything :func:`table_bin_average` reads); without
     them it raises :class:`MixedKindsNeedCrossSections`. Short-range terms go
     on the diagonal through :func:`short_range_variance`.

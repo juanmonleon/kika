@@ -32,6 +32,7 @@ from kika.sampling.carrier_blocks import (
     cross_section_carrier_index,
 )
 from kika.sampling.core import require_log_space
+from kika.sampling.mf33_sampling import hold_not_given
 from kika.sampling.multigroup_draw import (
     apply_legacy_autofix,
     draw_relative_factors,
@@ -409,6 +410,7 @@ def _process_one_isotope(
     cov, nubar_sections, union_grid, mts_present = build_mf31_covariance(
         endf_obj, mt_list=mts_req, energy_unit="eV", logger=log,
     )
+    cov, not_perturbed = hold_not_given(cov, logger=log)
     log.info(
         f"  [INFO] [NUBAR] zaid={zaid}: MF31 cov assembled — "
         f"MTs={mts_present}, native bins={len(union_grid) - 1}, "
@@ -499,6 +501,7 @@ def _process_one_isotope(
             "sum_rule_residual": residual,
             "n_native_bins": len(union_grid) - 1,
             "n_samples": int(factors.shape[0]),
+            "not_perturbed": not_perturbed,
             "dry_run": True,
         }
 
@@ -581,6 +584,7 @@ def _process_one_isotope(
         "n_samples": int(factors.shape[0]),
         "n_endf_ok": n_endf_ok,
         "n_ace_ok": n_ace_ok,
+        "not_perturbed": not_perturbed,
         "fix_info": fix_info,
     }
 

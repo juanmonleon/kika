@@ -511,7 +511,6 @@ def test_nc_lty0_out_of_place_and_with_overlapping_ranges():
                    _nc0([(1.0, 2)], 20.0, 100.0))
     report = check_covariances(_tape(_section({1: [_lb5(SELF2, G2)]}, mt=1), mt2, mt3))
     assert _only(report, "nc_ranges_overlap").location.nc == 1
-    assert _only(report, "nc_only_first_resolved").level == NOTE
 
 
 def test_a_constituent_derived_in_the_same_range_and_a_cycle_in_another():

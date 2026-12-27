@@ -366,8 +366,8 @@ def _build() -> Dict[str, CheckDescription]:
             {DEFECT: "always"},
             "An NC (LTY=0) derivation names an MT without a section, without a variance, "
             "itself, or a component of a lumped reaction; or a lumped MT outside 851-870; "
-            "or an LTY=1 standard that is missing. The derived covariance kika assembles is "
-            "smaller than the one the file declares."),
+            "or an LTY=1 standard that is missing. kika does not give the derived covariance "
+            "where the reaction named has a cross section."),
         "nc_misplaced": D(
             "NC sub-subsection in a cross block", (31, 33),
             {DEFECT: "always"},
@@ -382,14 +382,8 @@ def _build() -> Dict[str, CheckDescription]:
             "Derivation from a derived reaction", (31, 33),
             {DEFECT: "a constituent is itself derived over an overlapping range",
              NOTE: "the chain passes through another range"},
-            "An MT is derived from one that is itself derived. kika's resolver ignores the "
-            "energy ranges of the derivations, so a chain can resolve differently from "
-            "what the file describes."),
-        "nc_only_first_resolved": D(
-            "Only the first derivation resolved", (31, 33),
-            {NOTE: "always"},
-            "Several different LTY=0 rules for one MT; the legacy resolve_nc_lty0 "
-            "resolver uses only the first. The numerical checks use all declared ranges."),
+            "An MT is derived from one that is itself derived. kika replaces the inner sum by "
+            "its own terms, between the energies of each one."),
         "nc_invalid_values": D(
             "Invalid NC derivation values", (31, 33),
             {DEFECT: "invalid range, nonfinite values or inconsistent coefficient/target lists"},

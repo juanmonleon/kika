@@ -102,4 +102,14 @@ class PanelSamples:
         basis = chebyshev_basis(np.clip(((u-left)-(right-u))/(right-left), -1., 1.), NODES)/u[:, None]
         values[:, inside] = np.einsum("pkn,pn->kp", self.values[panel], basis)
         errors[:, inside] = np.einsum("pkn,pn->kp", self.errors[panel], np.abs(basis))+self.declared[panel].T
+        # The kernel keeps the sign of a source; a polynomial through values that are not negative may not.
+        below = np.any((values[:, inside] < 0) & (np.min(self.values[panel], axis=2).T >= 0), axis=0)
+        if np.any(below):
+            wrong = np.flatnonzero(inside)[below]
+            exact, eta = self._kernel(q[wrong])
+            missed = np.max(np.abs(values[:, wrong]-exact)-errors[:, wrong]-eta, axis=0)
+            if np.any(missed > 0):
+                raise DopplerConvergenceError("panel-verification-failed", "a polynomial misses the kernel by more "
+                                              "than it declares", energy=float(q[wrong][np.argmax(missed)]))
+            values[:, wrong], errors[:, wrong] = exact, eta
         return values, errors

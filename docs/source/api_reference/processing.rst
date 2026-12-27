@@ -97,6 +97,20 @@ Covariance of the resonance parameters
 .. automodule:: kika.endf.resonance_covariance
    :members: CovarianceState, CovarianceRegion, ResonanceCovariance, ResonanceContribution
 
+Covariances given on energy intervals
+-------------------------------------
+
+.. automodule:: kika.endf.interval_covariance
+   :members: interval_covariance
+
+.. automodule:: kika.processing.covariances
+   :members: IntervalCovariance, IntervalContribution, IntervalState
+   :exclude-members: Stated
+   :imported-members:
+
+.. autoclass:: kika.processing.covariances.Stated
+   :no-members:
+
 Reconstruction and PENDF through NJOY
 -------------------------------------
 

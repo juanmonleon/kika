@@ -231,8 +231,8 @@ MF 34, which `LegendreCovariance.from_covfil` reads.
   deviations of the file and flagged absolute, because the format calls those deviations
   relative only for NTYPE 2. Any other NTYPE leaves the flag unset.
 - **BOXER and COVERX text blocks carry no relative/absolute flag.** The files do not state
-  it, and kika leaves `is_relative` empty. Every consumer in `kika.cov`, including
-  `CrossSectionCovariance.project_to_grid`, reads an unstated class as relative, the form
+  it, and kika leaves `is_relative` empty. Every consumer in `kika.cov` reads an unstated
+  class as relative, the form
   in which multigroup covariance libraries are normally distributed. A BOXER file is in
   the unit of the covariances COVR read, which COVR's own `irelco` declares.
 - **COVFIL MF 33 blocks are relative.** ERRORR's `irelco` option (card 2) chooses absolute
@@ -457,9 +457,7 @@ vectors.
   MAT too wide for its field are refused (`::test_covfil_refuses_two_materials`,
   `::test_a_mat_too_wide_for_its_field_is_refused`); `to_covfil` keeps the temperature it
   read (`::test_to_covfil_keeps_the_temperature_it_read`); a BOXER correlation without
-  deviations is refused (`::test_a_boxer_correlation_without_deviations_is_refused`);
-  `project_to_grid` reads an unstated class as relative
-  (`::test_project_to_grid_reads_an_unstated_class_as_relative`).
+  deviations is refused (`::test_a_boxer_correlation_without_deviations_is_refused`).
 - **Identification**: files written by the three writers are recognised as `covfil`,
   `coverx` (binary and text) and `boxer`; a groupr tape and ERRORR MF 35 output are refused
   by name (`kika/tests/test_identify.py::test_each_kind_is_recognised_as_itself`,

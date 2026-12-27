@@ -60,7 +60,10 @@ own energy grid, draws relative factors (always in log space) and multiplies the
 pointwise MF 3 by them, bin by bin. With `output_formats=("pendf", "ace")` (the default)
 it then runs NJOY on the original ENDF tape and the perturbed PENDF, skipping RECONR, to
 produce ACE files and xsdir lines. An empty `mt_list` means every MT that MF 33 states.
-`energy_ranges` restricts the perturbation to energy windows.
+`energy_ranges` restricts the perturbation to energy windows. Where MF 33 states a reaction
+as a sum of others and one of them has no covariance, the reaction keeps its value, and
+`not_perturbed` in the run summary lists those energies and the part of the integral of
+$\sigma(E)$ they hold.
 
 ### `perturb_ENDF_files`: angular distributions in MF 4
 

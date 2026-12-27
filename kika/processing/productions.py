@@ -121,7 +121,7 @@ def heated_productions(suite, temperature: float, cross_sections: Mapping, *, th
     suite : ReactionSuite
         The evaluation, its reactions with their ``recon`` forms.
     temperature : float
-        Kelvin.
+        Kelvin; at 0 nothing is broadened.
     cross_sections : mapping of int to tuple of numpy.ndarray
         ``{MT: (E, sigma)}`` of the reactions at *temperature*, eV and b.
     thnmax : float, optional
@@ -172,7 +172,8 @@ def heated_productions(suite, temperature: float, cross_sections: Mapping, *, th
                 out.append((np.asarray(hot[0], float), stated[1][0] * np.asarray(hot[1], float)))
                 continue
             table = times_yield(sigma, stated, DOPPLER_SHARE * tolerance / THERMAL_FACTOR)
-        out.append(_broadened(*table, context, 0.0, float(temperature), ceiling, thinning, production.label))
+        out.append(_broadened(*table, context, 0.0, float(temperature), ceiling, thinning, production.label)
+                   if temperature else tuple(table))
     return out
 
 
@@ -244,14 +245,14 @@ def production_yield(suite, production):
     its cross section is stated (MF10), or a string that says why it has neither."""
     from kika.nuclear_data.model.cross_section_forms import Reference
 
-    products = [p for p in production.outputChannel.products if p.pid != "photon"]
-    if len(products) != 1:
-        return "no single product"
     form = next(iter(production.crossSection.forms.values()), None)
     if form is None:
         return "no cross section"
     if not isinstance(form, Reference):
         return None
+    products = [p for p in production.outputChannel.products if p.pid != "photon"]
+    if len(products) != 1:
+        return "no single product"
     if products[0].multiplicity is None:
         return "no yield"
     multiplicity = products[0].multiplicity.form

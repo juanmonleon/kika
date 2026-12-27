@@ -105,6 +105,40 @@ def test_several_reactions_share_the_cells_and_each_must_pass():
     assert np.all(np.abs(values - both(q)[0]) <= declared + both(q)[1])
 
 
+def test_a_table_of_a_positive_source_is_not_negative_below_its_edge():
+    x = np.r_[1e-5, 256.0, np.linspace(256.5, 400, 300)]
+    curve = prepare_curve(((x, np.clip(x - 256.0, 0, None) * 4e-8),), context=DopplerContext(114.0),
+                          source_temperature=0.0, support=SupportPolicy("two_point", "constant"))
+    result = broaden_curve(curve, temperature=TEMPERATURE, options=replace(OPTIONS, atol=1.7e-14))
+    assert result.report["regions"][0]["polynomial_panels"] > 0
+    assert np.min(result.form.ys) >= 0
+    assert result.verify_table() <= 1
+
+
+def test_a_negative_value_beyond_the_declared_error_is_refused():
+    samples = _samples(lambda q: (np.exp(-3e4*(np.sqrt(q)-2.0)**2)[None], np.zeros((1, len(q)))), 4.0, 16.0)
+    q = np.linspace(2, 4, 40000) ** 2
+    samples.prepare(q)
+    assert np.min(samples(q)[0]) >= 0
+    samples.declared[:] = 0
+    with pytest.raises(DopplerConvergenceError, match="more than it declares"):
+        samples(q)
+
+
+def test_a_curve_that_is_negative_keeps_its_polynomials():
+    calls = []
+
+    def evaluate(q):
+        calls.append(len(q))
+        return (np.sqrt(q) - 3.0)[None], np.zeros((1, len(q)))
+    samples = _samples(evaluate, 4.0, 16.0)
+    q = np.linspace(2, 4, 40000) ** 2
+    samples.prepare(q)
+    calls.clear()
+    values, _ = samples(q)
+    assert not calls and np.min(values) < -0.9
+
+
 @pytest.mark.parametrize("options, evaluate", [
     (replace(OPTIONS, max_work_bytes=1000), None),
     (OPTIONS, DopplerConvergenceError("accuracy", "refused")),

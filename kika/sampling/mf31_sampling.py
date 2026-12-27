@@ -616,7 +616,7 @@ def sum_rule_residual(
     just absent data. Those bins come back as NaN and are counted separately.
 
     Returns ``None`` when the family is incomplete (nothing is derived, so
-    nothing is repaired). Otherwise a dict with the 1/E-weighted relative
+    nothing is repaired). Otherwise a dict with the relative
     residual per MF31 bin, its maximum, and the pointwise maximum.
     """
     if not set(_NUBAR_MTS).issubset(set(int(mt) for mt in sections)):

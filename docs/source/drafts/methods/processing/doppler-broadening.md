@@ -328,9 +328,13 @@ $$
 $$ (eq-doppler-panel-error)
 
 which takes the place of $\eta$ in {eq}`eq-doppler-budget`. Every panel is charged its whole share
-of the allocation, however small its measured difference. The starting nodes, the two ends of every
-region, and every energy in a cell without a panel come from the kernel. With several reactions on
-one mesh, a panel must be accepted for all of them.
+of the allocation, however small its measured difference. A negative value of a panel whose 12
+points are all zero or positive is replaced by that of the kernel, and the broadening fails if the
+two differ by more than {eq}`eq-doppler-panel-error` allows. Such values appear below a threshold
+and above a step to zero, where the curve falls by many decades within a cell and the error of the
+polynomial, far below $\mathrm{atol}$, is larger than the curve. The starting nodes, the two ends
+of every region, and every energy in a cell without a panel come from the kernel. With several
+reactions on one mesh, a panel must be accepted for all of them.
 
 ### Tables and sums
 
@@ -584,7 +588,9 @@ exports, late failures without partial results, and ordered prepared edges.
 `test_panels.py` checks the local polynomials on a source with lines from far below to far above
 the thermal width: the declared uncertainty {eq}`eq-doppler-panel-error` covers the difference
 from the kernel at 30 000 random energies, a discontinuous function gets no panel over its jump, and
-a table built from panels passes `verify_table()`, which evaluates the kernel afresh.
+a table built from panels passes `verify_table()`, which evaluates the kernel afresh. The table of
+a source that is zero below an edge has no negative value, a negative value beyond the declared
+uncertainty is refused, and a source that is negative keeps its panels.
 `kika/algebra/tests/test_chebyshev.py` checks the basis.
 
 The sharpest curves broadening can give, lines of zero width broadened, are tried at random places

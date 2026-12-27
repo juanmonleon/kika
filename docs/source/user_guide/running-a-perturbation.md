@@ -125,7 +125,7 @@ get zero relative covariance), in `run.notes` and the log:
 
 ```text
 1 absolute covariance section(s) made relative, divided by the central value averaged
-over each bin (1/E weighted): MF33 MT4 x MT4
+over each bin: MF33 MT4 x MT4
 ```
 
 On a tape whose resonance region is stated as parameters and `resonanceRegion="evaluated"`,

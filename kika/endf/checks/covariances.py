@@ -1374,8 +1374,8 @@ def _nc_references(sections, sec, sub, loc, out) -> None:
                     out.append(CovarianceFinding(
                         "unresolved_reference", DEFECT,
                         f"NC LTY=0 derives this covariance from MT{mti}, which {why}; kika "
-                        "leaves that term out, so the derived covariance comes out smaller "
-                        "than the file states", nloc, {"xmti": mti}))
+                        "does not give the derived covariance where that reaction has a "
+                        "cross section", nloc, {"xmti": mti}))
                     continue
                 chained = [n for n in _lty0_records(target, mti)
                            if valid_lty0(n) and _overlap(nc.e1, nc.e2, n.e1, n.e2)]
@@ -1392,9 +1392,8 @@ def _nc_references(sections, sec, sub, loc, out) -> None:
                     out.append(CovarianceFinding(
                         "nc_chained", NOTE,
                         f"MT{mti} is derived (LTY=0), in another energy range, from a chain "
-                        f"that leads back to MT{mt}. The format allows it; kika's resolver "
-                        "ignores E1-E2 and cuts the cycle, so what it assembles for this MT "
-                        "may differ from what the file states", nloc, {"xmti": mti}))
+                        f"that leads back to MT{mt}. The format allows it, because no energy "
+                        "belongs to both sums", nloc, {"xmti": mti}))
         elif nc.lty == 1:
             own = int(loc.mat or 0)
             mats, mts = int(nc.mats or 0), int(nc.mts or 0)
@@ -1425,14 +1424,6 @@ def _nc_references(sections, sec, sub, loc, out) -> None:
                 f"{b.e1:.6g}-{b.e2:.6g} eV); ENDF-6 §33.3.1 requires disjoint ranges",
                 CovarianceLocation(mat=loc.mat, mf=loc.mf, mt=mt, mat1=loc.mat1, mt1=loc.mt1,
                                    nc=k + 1)))
-    rules = {tuple(zip(np.round(nc.ci, 9), [int(round(x)) for x in nc.xmti])) for _, nc in lty0}
-    if len(rules) > 1:
-        out.append(CovarianceFinding(
-            "nc_only_first_resolved", NOTE,
-            f"{len(lty0)} NC LTY=0 sub-subsections with different sums of reactions; the legacy "
-            "resolve_nc_lty0 resolver uses only the first over the whole range. The numerical "
-            "NC checks use all declared ranges", loc,
-            {"rules": [[[float(c), m] for c, m in r] for r in sorted(rules)]}))
 
 
 def _completeness34(ctx, sections, usable, out) -> None:

@@ -162,8 +162,7 @@ MF 34):
   material, or has no subsection for it; two LTY=0 ranges that overlap
   (`nc_ranges_overlap`); a constituent itself derived over an overlapping range
   (`nc_chained`, defect, against ENDF-6 §33.3.1), or a chain that leads back to the MT
-  through another range (`nc_chained`, note); several LTY=0 records with different sums,
-  of which kika resolves only the first (`nc_only_first_resolved`, note); and any
+  through another range (`nc_chained`, note); and any
   LTY=1-3 ratio to a standard of another file, which kika does not resolve
   (`ratio_to_standard`, note);
 - lumped reactions (ENDF-6 §33.2.3): an MTL outside 851-870, or a component whose lump
@@ -309,14 +308,13 @@ more than 6000 rows is not decomposed (`psd_not_evaluated`, a note).
 The size of a variance is judged against the central values, and only through bounds
 that hold:
 
-- **MF 33.** The central value of bin $i$ is the $1/E$-weighted average
+- **MF 33.** The central value of bin $i$ is the average
 
   $$
-  \bar\sigma_i = \frac{\int_{E_i}^{E_{i+1}} \sigma(E)\, \frac{dE}{E}}{\int_{E_i}^{E_{i+1}} \frac{dE}{E}},
+  \bar\sigma_i = \frac{1}{E_{i+1} - E_i} \int_{E_i}^{E_{i+1}} \sigma(E)\, dE,
   $$ (eq-covariance-checks-xs-average)
 
-  integrated in closed form under the table's own interpolation laws (a flat average for
-  a bin whose lower edge is not positive). $\sigma(E)$ comes from the cross-sections
+  integrated in closed form under the table's own interpolation laws. $\sigma(E)$ comes from the cross-sections
   given (a PENDF), at every energy; without them, from MF 3 above the highest upper
   limit EH of the resolved and unresolved ranges of MF 2, where MF 3 is the
   cross-section and not a background. Without MF 2 it is not evaluated. A summation MT

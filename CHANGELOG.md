@@ -4,6 +4,19 @@
 
 ### Changed results
 
+- The covariance of a reaction that MF31 or MF33 states as a sum of others: each sum applies between its own energies,
+  where the first one was taken at all of them (Li-7 of ENDF/B-VIII.1, MT1 at 8.75 MeV: 77 % to 0.65 %), and a small
+  cross section no longer sets it to zero. Where a reaction of the sum has a cross section and no covariance, the matrix
+  is `nan`; `perturb_PENDF_files` and `perturb_nubar_files` do not perturb those energies and list them in their summary.
+- Li-7 of ENDF/B-VIII.1 and JEFF-4.0 states the covariance of MT2 with MT1 again between the energies where MT2 is a sum.
+  It is no longer added to that of the sum: the uncertainty of MT2 goes from 3.7 to 2.0 % above 0.1 MeV.
+- MF33 blocks that need cross sections take kika's own (`kika.processing.pointwise_cross_sections`) in
+  `load_mf33_covariance`, `resolve_derived_covariance` and the uncertainty bands of a plot. They took NJOY's or the
+  bare MF3, without its resonances.
+- MF31 and MF33 matrices that need the average cross section of an interval, which are those stated as a sum of
+  other reactions and those that add absolute and relative parts: the average has a constant weight, where it was 1/E.
+  It moves intervals that are wide next to the structure of the cross section (Si-28 of JEFF-4.0, MT1 near thermal: 2.1 %
+  to 1.0 %). `elastic_prior` and the covariance checks take the same average.
 - `kika.energy_grids`: boundaries that were in error between 3.9 and 8.3 keV in SHEM-295, SHEM-361 (four) and
   SHEM-315 (eight) are corrected; the width of those groups changes by up to 40 %. Sixteen structures, XMAS-172
   and ECCO-1968 among them, had their boundaries rounded to five digits and now have all of them.
@@ -326,6 +339,12 @@
 - Writing an ACE table refuses a reaction whose constant number of neutrons is not whole. When the number came
   from GNDS it was cut to the whole part.
 - An EXFOR column of angle widths or errors no longer replaces the angles.
+
+### Removed
+
+- `CrossSectionCovariance.project_to_grid`, which took the cross section at the middle of each interval;
+  `MF33MT.resolve_nc_lty0`, which is now part of `to_xs_covmat`; and `njoy_executable` of
+  `resolve_derived_covariance` (set `endf.pendf` to choose the cross sections).
 
 ## 0.6.0 (2026-12-17)
 

@@ -2301,8 +2301,8 @@ def _relativiseAbsoluteSections(covariances, request, endfObj, sourcePath, *,
         log.warning(note, subject="absolute sections", sections=list(unresolved))
     if converted:
         note = (f"{len(converted)} absolute covariance section(s) made relative, "
-                f"divided by the central value averaged over each bin (1/E "
-                f"weighted): {', '.join(converted)}")
+                f"divided by the central value averaged over each "
+                f"bin: {', '.join(converted)}")
         notes.append(note)
         log.event("request", note, subject="absolute sections",
                   sections=list(converted))

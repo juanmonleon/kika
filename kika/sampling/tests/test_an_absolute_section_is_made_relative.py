@@ -3,7 +3,7 @@
 The appliers multiply, so ``perturbFromModel`` draws relative covariances. A
 section the file states in absolute units (LB=0/8/9: barns², or ν̄²) is
 restated as ``C_abs[i, j] / (σ̄_i σ̄_j)``, with σ̄ the central value averaged
-over each bin of the grid the block is assembled on, 1/E weighted.
+over each bin of the grid the block is assembled on.
 
 No committed micro-tape states an absolute MF31/MF33 section, so these tests
 state one: the decoded section is made absolute with the matrix

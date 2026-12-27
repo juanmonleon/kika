@@ -2,7 +2,7 @@
 Classes for MT sections within MF33 (Cross-Section Covariances) in ENDF files.
 """
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 from itertools import chain as _chain
@@ -16,8 +16,8 @@ from ....cov.group_arithmetic import (
     short_range_variance,
     sum_block_components,
     table_bin_average,
+    tabulated,
 )
-from ....cov.sum_rule import combine_sum_and_explicit, sum_rule_covariance, sum_rule_cross_covariance
 
 # Initialize logger for this module
 logger = get_endf_logger(__name__)
@@ -81,24 +81,14 @@ def cross_section_or_sum(xs_sections: Optional[Dict[int, object]], mt: int
     if mt in xs_sections:
         return xs_sections[mt]
     from types import SimpleNamespace
+    from ....algebra import add
     from ...writers.redundant import resolve_sum_components
     parts = resolve_sum_components(mt, xs_sections)
     if not parts:
         return None
-    tables = []
-    for part in parts:
-        sec = xs_sections[part]
-        values = getattr(sec, 'values', None)
-        if values is None:
-            values = getattr(sec, 'cross_sections')
-        tables.append((np.asarray(sec.energies, dtype=float),
-                       np.asarray(values, dtype=float)))
-    grid = np.unique(np.concatenate([e for e, _ in tables]))
-    total = np.zeros(grid.size)
-    for e, v in tables:
-        total += np.interp(grid, e, v, left=0.0, right=0.0)
     logger.info(f"MT{mt}: σ(E) not given, summed from MT{list(parts)}")
-    return SimpleNamespace(energies=grid, values=total)
+    energies, values = add([tabulated(xs_sections[part]) for part in parts])
+    return SimpleNamespace(energies=energies, values=values)
 
 
 
@@ -340,7 +330,7 @@ class MF33MT(MT):
 
     @staticmethod
     def _bin_average_xs(xs_source: object, energy_grid: List[float]) -> np.ndarray:
-        """1/E-weighted average of a tabulated σ(E) over each bin: :func:`~kika.cov.group_arithmetic.table_bin_average`."""
+        """The average of a tabulated σ(E) over each bin: :func:`~kika.cov.group_arithmetic.table_bin_average`."""
         return table_bin_average(xs_source, energy_grid)
 
     @staticmethod
@@ -480,259 +470,12 @@ class MF33MT(MT):
                 f"through `decodeCovarianceSuite(endf)`, which does it on its own."
             ) from None
 
-    def _get_cross_mt_matrix(
-        self,
-        mt_i: int,
-        mt_j: int,
-        sibling_sections: Dict[int, 'MF33MT'],
-        mf3_sections: Optional[Dict[int, object]] = None,
-    ) -> Optional[Tuple[np.ndarray, List[float], bool]]:
-        """Return the full cross-MT covariance Cov(MT_i, MT_j) if stored.
-
-        Searches subsections of MT_i for mt1=MT_j, then MT_j for mt1=MT_i.
-        Returns (matrix, energy_grid, is_relative) or None if not found.
-        """
-        for src_mt, tgt_mt in [(mt_i, mt_j), (mt_j, mt_i)]:
-            section = sibling_sections.get(src_mt)
-            if section is None:
-                continue
-            subsection = section.get_subsection(tgt_mt)
-            if subsection is None or not subsection.ni_records:
-                continue
-            result = section._process_ni_records_to_matrix(
-                subsection.ni_records,
-                mt_label=f"MT{src_mt}→MT{tgt_mt}",
-                xs_row=_xs_section(mf3_sections, src_mt, subsection.ni_records),
-                xs_col=_xs_section(mf3_sections, tgt_mt, subsection.ni_records),
-            )
-            if result is not None:
-                return result
-        return None
-
-    def _self_covariance_matrix(
-        self,
-        sibling_sections: Optional[Dict[int, 'MF33MT']] = None,
-        _resolving: Optional[Set[int]] = None,
-        mf3_sections: Optional[Dict[int, object]] = None,
-    ) -> Optional[Tuple[np.ndarray, List[float], bool]]:
-        """Return only the self-self covariance bundle of this MF33MT.
-
-        Equivalent to calling :meth:`to_xs_covmat` and extracting the
-        ``(reaction_rows[i] == self.number, reaction_cols[i] == self.number)``
-        block, but without materializing every other subsection (cross-MT
-        entries, MAT1≠0, etc.). The dominant cost in
-        :meth:`resolve_nc_lty0` step 1 is doing this 54x for Fe-56 MT2;
-        this helper avoids the per-contributor cross-MT decode work.
-
-        Mirrors the per-subsection NC+NI logic in :meth:`to_xs_covmat`
-        (lines processing one subsection: NC LTY=0 resolution, NI
-        bundling, NC+NI combination on a union grid) restricted to the
-        single subsection where ``mt1 == self.number``.
-
-        Returns ``(matrix, energy_grid, is_relative)`` or ``None`` if no
-        self-self subsection exists or all components fail to decode.
-        """
-        self_sub: Optional[Subsection] = None
-        for sub in self._subsections:
-            if int(sub.mt1) == self.number:
-                self_sub = sub
-                break
-        if self_sub is None:
+    def _self_covariance_matrix(self) -> Optional[Tuple[np.ndarray, List[float], bool]]:
+        """``(matrix, energies, is_relative)`` of the explicit records of this reaction with itself, or None."""
+        own = next((sub for sub in self._subsections if int(sub.mt1) == self.number), None)
+        if own is None or not own.ni_records:
             return None
-
-        nc_matrix: Optional[np.ndarray] = None
-        nc_grid: Optional[List[float]] = None
-        nc_is_rel: Optional[bool] = None
-        if self_sub.nc_records and sibling_sections is not None:
-            for nc in self_sub.nc_records:
-                if nc.lty != 0:
-                    continue
-                resolving = (_resolving or set()) | {self.number}
-                nc_result = self.resolve_nc_lty0(
-                    sibling_sections, 'eV', resolving,
-                    mf3_sections=mf3_sections,
-                )
-                if nc_result is not None and nc_result.matrices:
-                    pick = 0
-                    for i in range(len(nc_result.matrices)):
-                        if (nc_result.reaction_rows[i] == self.number
-                                and nc_result.reaction_cols[i] == self.number):
-                            pick = i
-                            break
-                    nc_matrix = np.asarray(
-                        nc_result.matrices[pick], dtype=float
-                    )
-                    nc_grid = (list(nc_result.energy_grids[pick])
-                               if nc_result.energy_grids else None)
-                    nc_is_rel = (nc_result.is_relative[pick]
-                                 if (nc_result.is_relative
-                                     and pick < len(nc_result.is_relative))
-                                 else True)
-                break  # one LTY=0 per subsection
-
-        ni_bundle: Optional[Tuple[np.ndarray, List[float], bool]] = None
-        if self_sub.ni_records:
-            xs_self = _xs_section(mf3_sections, self.number, self_sub.ni_records)
-            ni_bundle = self._process_ni_records_to_matrix(
-                self_sub.ni_records,
-                mt_label=f"MT{self.number}→MT{self.number}",
-                xs_row=xs_self, xs_col=xs_self,
-            )
-
-        return combine_sum_and_explicit(
-            (nc_matrix, nc_grid, nc_is_rel) if nc_matrix is not None else None,
-            ni_bundle, label=f"MT{self.number}→MT{self.number}", logger=logger,
-        )
-
-    def _cross_sum(self, nc, mt1: int, sibling_sections, mf3_sections):
-        """``Cov(self, MT1)`` of a cross subsection stated as NC LTY=0: Σ_i c_i Cov(MT_i, MT1)."""
-        terms = [(float(c), int(round(x))) for c, x in zip(nc.ci, nc.xmti)]
-
-        def block(a, b):
-            if a == b:
-                section = sibling_sections.get(a)
-                return None if section is None else section._self_covariance_matrix(
-                    sibling_sections=sibling_sections, _resolving={self.number},
-                    mf3_sections=mf3_sections)
-            for src, tgt, flip in ((a, b, False), (b, a, True)):
-                section = sibling_sections.get(src)
-                sub = None if section is None else section.get_subsection(tgt)
-                if sub is None or not sub.ni_records:
-                    continue
-                bundle = section._process_ni_records_to_matrix(
-                    sub.ni_records, mt_label=f"MT{src}→MT{tgt}",
-                    xs_row=_xs_section(mf3_sections, src, sub.ni_records),
-                    xs_col=_xs_section(mf3_sections, tgt, sub.ni_records))
-                if bundle is not None:
-                    matrix, grid, is_rel = bundle
-                    return (np.asarray(matrix).T if flip else matrix), grid, is_rel
-            return None
-
-        return sum_rule_cross_covariance(self.number, terms, mt1, block,
-                                         xs=mf3_sections, logger=logger)
-
-    def resolve_nc_lty0(
-        self,
-        sibling_sections: Dict[int, 'MF33MT'],
-        energy_unit: str = 'eV',
-        _resolving: Optional[Set[int]] = None,
-        mf3_sections: Optional[Dict[int, object]] = None,
-    ) -> Optional['CrossSectionCovariance']:
-        """Resolve NC LTY=0 (derived redundant) covariance via the bilinear sum rule.
-
-        If the derived reaction is defined as
-
-            σ_d(E) = Σ_i c_i · σ_i(E)    (ENDF MF33.3 item 3 sum rule)
-
-        its full covariance matrix propagates via the bilinear contraction
-
-            Cov_abs(σ_d, σ_d)[g, g'] = Σ_i Σ_j c_i c_j Cov_abs(σ_i, σ_j)[g, g']
-
-        This implementation returns the full NxN covariance matrix (including
-        off-diagonal terms) on the union of the contributing MTs' coarse MF33
-        grids, matching the algebra NJOY ERRORR uses in its ``akxy``
-        contraction — but on the data's native grid, not a multigroup one.
-
-        Cross-MT covariance matrices (when stored in MF33 as subsections with
-        MT1 ≠ MT) are picked up by :meth:`_get_cross_mt_matrix` and applied to
-        the i ≠ j terms. Missing cross-MT entries are treated as zero.
-
-        For relative→absolute conversion the bin-averaged cross section over
-        each coarse bin is computed with 1/E weighting (see
-        :meth:`_bin_average_xs`). In the resolved-resonance region, callers
-        should pass resonance-reconstructed cross sections (from
-        ``kika.processing.njoy_reconstruct``) rather than the raw MF3
-        background, otherwise the rel↔abs conversion is dominated by the
-        smooth component and underestimates variance.
-
-        Parameters
-        ----------
-        sibling_sections : dict
-            Map of MT → MF33MT for every MT in this MF33 file.
-        energy_unit : str
-            Energy unit of the output grid ('eV' or 'MeV').
-        _resolving : set of int, optional
-            MT numbers currently being resolved (recursion guard, internal).
-        mf3_sections : dict, optional
-            Map of MT → MF3MT or CrossSection (pointwise σ). Required for a
-            correct rel↔abs conversion; if omitted, the method falls back to
-            direct summation of relative covariances with a logged warning.
-
-        Returns
-        -------
-        CrossSectionCovariance or None
-            Self-covariance of the derived MT on the coarse union grid, or
-            ``None`` if resolution fails.
-        """
-        from ....cov.cross_section_covariance import CrossSectionCovariance
-
-        nc_rec = None
-        for subsection in self._subsections:
-            if int(subsection.mt1) != self.number:
-                continue
-            for nc in subsection.nc_records:
-                if nc.lty == 0:
-                    nc_rec = nc
-                    break
-            if nc_rec is not None:
-                break
-
-        if nc_rec is None:
-            return None
-
-        mti_list = [int(round(x)) for x in nc_rec.xmti]
-        ci_list = list(nc_rec.ci)
-        nci = len(mti_list)
-        if nci == 0 or len(ci_list) < nci:
-            logger.warning(f"MT{self.number}: NC LTY=0 has no contributing reactions")
-            return None
-
-        def self_block(mt_i, resolving):
-            section_i = sibling_sections.get(mt_i)
-            if section_i is None:
-                logger.debug(f"MT{self.number}: MT{mt_i} not in MF33, treating as zero")
-                return None
-            return section_i._self_covariance_matrix(
-                sibling_sections=sibling_sections, _resolving=resolving,
-                mf3_sections=mf3_sections,
-            )
-
-        def cross_blocks(mti_set):
-            index = {}
-            for src_mt in mti_set:
-                sec = sibling_sections.get(src_mt)
-                if sec is None:
-                    continue
-                for sub in sec._subsections:
-                    tgt_mt = int(sub.mt1)
-                    if tgt_mt == src_mt or tgt_mt not in mti_set or not sub.ni_records:
-                        continue
-                    bundle = sec._process_ni_records_to_matrix(
-                        sub.ni_records,
-                        mt_label=f"MT{src_mt}→MT{tgt_mt}",
-                        xs_row=_xs_section(mf3_sections, src_mt, sub.ni_records),
-                        xs_col=_xs_section(mf3_sections, tgt_mt, sub.ni_records),
-                    )
-                    if bundle is not None:
-                        index[(src_mt, tgt_mt)] = bundle
-            return index
-
-        resolved = sum_rule_covariance(
-            self.number, list(zip(ci_list[:nci], mti_list)), self_block, cross_blocks,
-            xs=mf3_sections, resolving=_resolving, logger=logger,
-        )
-        if resolved is None:
-            return None
-        final, union_grid, is_relative_out = resolved
-        isotope = int(round(self._za))
-        result = CrossSectionCovariance(energy_unit=energy_unit)
-        result.add_matrix(
-            isotope, self.number, isotope, self.number,
-            final,
-            energy_grid=list(union_grid),
-            is_relative=is_relative_out,
-        )
-        return result
+        return self._process_ni_records_to_matrix(own.ni_records, mt_label=f"MT{self.number}→MT{self.number}")
 
     # ------------------------------------------------------------------
     # Conversion to CrossSectionCovariance
@@ -742,16 +485,15 @@ class MF33MT(MT):
         self,
         energy_unit: str = 'eV',
         sibling_sections: Optional[Dict[int, 'MF33MT']] = None,
-        _resolving: Optional[Set[int]] = None,
         mf3_sections: Optional[Dict[int, object]] = None,
     ) -> 'CrossSectionCovariance':
         """
         Convert MF33 data to a CrossSectionCovariance object.
 
-        Each subsection (reaction pair) produces one matrix entry with its own
-        energy grid. Multiple NI components within a subsection are summed on
-        their union grid. NC-type LTY=0 sub-subsections are resolved via the
-        sum rule when ``sibling_sections`` is provided.
+        Each subsection (reaction pair) gives one matrix with its own energy
+        grid. Its explicit (NI) components are summed on their union grid. A
+        covariance stated as a sum of other reactions (NC, LTY=0) is resolved
+        with the sections of all of them, between the energies each sum covers.
 
         Parameters
         ----------
@@ -759,17 +501,20 @@ class MF33MT(MT):
             Energy unit: 'eV' (default) or 'MeV'.
         sibling_sections : dict, optional
             Map of MT number → MF33MT for other MTs in this MF33 file.
-            Required for NC LTY=0 resolution. If None, NC records are skipped.
-        _resolving : set of int, optional
-            MT numbers currently being resolved (recursion guard, internal use).
+            Without it, a stated sum is skipped.
         mf3_sections : dict, optional
-            Map of MT number → MF3MT (pointwise cross sections from File 3).
-            Required for correct NC LTY=0 resolution when contributing MTs
-            store relative covariances.
+            Map of MT number → σ(E), resonances included (the first value of
+            ``kika.processing.pointwise_cross_sections(endf)``). Required for a
+            stated sum and for a block of absolute and relative components.
 
         Returns
         -------
         CrossSectionCovariance
+
+        Raises
+        ------
+        MF33NeedsCrossSections
+            A block needs cross sections that *mf3_sections* does not have.
         """
         from ....cov.cross_section_covariance import CrossSectionCovariance
 
@@ -787,54 +532,19 @@ class MF33MT(MT):
             # whose self-self diagonal is never populated (→ NaN bins).
             iso_col = isotope if (mat1 == 0 or mat1 == own_mat) else mat1
 
-            # Step A: resolve NC-type sub-subsections (LTY=0 sum rule)
-            nc_matrix: Optional[np.ndarray] = None
-            nc_grid: Optional[List[float]] = None
-            nc_is_rel: Optional[bool] = None
-            if subsection.nc_records:
-                for nc in subsection.nc_records:
-                    if nc.lty == 0 and sibling_sections is not None and (mt1 != self.number or iso_col != isotope):
-                        if iso_col != isotope:
-                            logger.warning(f"MT{self.number}: NC LTY=0 in a block with another material "
-                                           f"(MAT1={mat1}, MT1={mt1}) is not resolved; the block is left out")
-                            break
-                        crossed = self._cross_sum(nc, mt1, sibling_sections, mf3_sections)
-                        if crossed is not None:
-                            nc_matrix, nc_grid, nc_is_rel = crossed
-                        break  # one LTY=0 per subsection
-                    if nc.lty == 0 and sibling_sections is not None:
-                        resolving = (_resolving or set()) | {self.number}
-                        nc_result = self.resolve_nc_lty0(
-                            sibling_sections, energy_unit, resolving,
-                            mf3_sections=mf3_sections,
-                        )
-                        if nc_result is not None and nc_result.matrices:
-                            pick = 0
-                            for i in range(len(nc_result.matrices)):
-                                if (nc_result.reaction_rows[i] == self.number
-                                        and nc_result.reaction_cols[i] == mt1):
-                                    pick = i
-                                    break
-                            nc_matrix = np.asarray(
-                                nc_result.matrices[pick], dtype=float
-                            )
-                            nc_grid = (list(nc_result.energy_grids[pick])
-                                       if nc_result.energy_grids else None)
-                            nc_is_rel = (nc_result.is_relative[pick]
-                                         if (nc_result.is_relative
-                                             and pick < len(nc_result.is_relative))
-                                         else True)
-                        break  # one LTY=0 per subsection
-                    elif nc.lty == 0:
-                        logger.info(
-                            f"MT{self.number}→MT{mt1}: NC LTY=0 present but "
-                            f"sibling_sections not provided — skipping."
-                        )
-                    elif nc.lty in (1, 2, 3):
-                        logger.info(
-                            f"MT{self.number}→MT{mt1}: LTY={nc.lty} "
-                            f"(ratio to standard) not yet implemented."
-                        )
+            for nc in subsection.nc_records:
+                if nc.lty in (1, 2, 3):
+                    logger.info(f"MT{self.number}→MT{mt1}: LTY={nc.lty} (ratio to standard) not yet implemented.")
+            if any(nc.lty == 0 for nc in subsection.nc_records):
+                if iso_col != isotope:
+                    logger.warning(f"MT{self.number}: NC LTY=0 in a block with another material "
+                                   f"(MAT1={mat1}, MT1={mt1}) is not resolved; the block is left out")
+                elif sibling_sections is None:
+                    logger.info(f"MT{self.number}→MT{mt1}: NC LTY=0 present but "
+                                f"sibling_sections not provided — skipping.")
+                else:
+                    self._add_stated_sum(result, isotope, mt1, sibling_sections, mf3_sections)
+                    continue
 
             # Step B: process NI-type sub-subsections (always — NI records
             # alongside an NC record are additive per ENDF 33.3.3 item 3)
@@ -849,21 +559,25 @@ class MF33MT(MT):
                             if same_mat else None),
                 )
 
-            # Step C: combine NC and NI (on a shared union grid) and emit
-            combined = combine_sum_and_explicit(
-                (nc_matrix, nc_grid, nc_is_rel) if nc_matrix is not None else None,
-                ni_bundle, label=f"MT{self.number}→MT{mt1}", logger=logger,
-            )
-            if combined is not None:
-                matrix, grid, is_rel = combined
+            if ni_bundle is not None:
+                matrix, grid, is_rel = ni_bundle
                 result.add_matrix(
                     isotope, self.number, iso_col, mt1,
                     matrix,
-                    energy_grid=grid,
+                    energy_grid=list(grid),
                     is_relative=bool(is_rel),
                 )
 
         return result
+
+    def _add_stated_sum(self, result, isotope: int, mt1: int, sibling_sections, mf3_sections) -> None:
+        """Add the covariance with *mt1*, stated as a sum, to the :class:`CrossSectionCovariance` *result*."""
+        from ...derived_blocks import derived_block, statements_for
+        stated = statements_for({**sibling_sections, self.number: self}, (self.number, mt1))
+        found = derived_block(stated, mf3_sections, self.number, mt1, logger)
+        if found is not None:
+            matrix, grid, is_relative = found
+            result.add_matrix(isotope, self.number, isotope, mt1, matrix, energy_grid=grid, is_relative=is_relative)
 
     def __str__(self) -> str:
         """Convert the MF33MT object back to ENDF format string."""
