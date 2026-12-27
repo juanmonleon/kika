@@ -307,8 +307,8 @@ without a section (the total of K-41) and stops on an evaluation without MF 33 (
 between them, the whole is not given: ENDF-6 §33.3.2 lets a covariance of zero be left out, and says as well
 that what is missing is not a zero, so the file does not tell which of the two it is. Where the variance of
 one is zero their covariance is zero too, and the whole is that of MF 32. The rule is applied entry by
-entry. ERRORR takes the missing covariance as zero. Outside the R-Matrix Limited formalism it does not
-add the part of MF 32 to that of the total with another reaction either.
+entry. ERRORR takes the missing covariance as zero. In its normal route (the other is that of
+SAMMY, for the R-Matrix Limited formalism) it does not add the part of MF 32 to the covariance of the total with another reaction either.
 
 **Non-elastic covariance.** MF 33 has zero for MT 3 in 314 of the 494 resolved ranges where it states something of it. In Cr-52 of
 ENDF/B-VIII.1 MF 33 alone gives less than half of the standard deviation in 119 of the 120 groups of VITAMIN-J
@@ -407,7 +407,7 @@ range of MF 32, which in these eight has no unresolved part, the ratio is 1.000 
 of the ratio of ERRORR to kika is within 0.5 % of one for every reaction of the first five evaluations. The larger
 differences are these, and most of them go away with the choices of ERRORR put into kika:
 
-- outside the R-Matrix Limited formalism it divides derivatives at 0 K by cross-sections at 293.6 K. In the first group (up to 0.1 eV) of K-41 the
+- in its normal route, which it takes for all but W-184, it divides derivatives at 0 K by cross-sections at 293.6 K. In the first group (up to 0.1 eV) of K-41 the
   elastic deviation of ERRORR is 0.42 of that of kika, and 1.000 with that choice;
 - in Hf-174 and Pu-239 its values are those without the uncertainty of the radius, which changes the
   elastic by a factor of up to 3.6. With both choices the medians are within 0.2 % of one, and single groups
@@ -416,8 +416,8 @@ differences are these, and most of them go away with the choices of ERRORR put i
   capture differ by up to a factor of 1.23, for a cause that was not looked for;
 - in the first group of W-184 the variance of its total is 1.33 times that of the sum of its parts. In kika
   the two are equal;
-- in Pu-242 its part of MF 32 is between 0.81 and 0.90 of that of kika in the total, and between 0.35 and 1.09 in
-  the fission. kika agrees within $10^{-13}$ with the product of its derivatives and the covariance matrix read
+- in Pu-242 its deviation is between 0.86 and 0.89 of that of kika in the fission and the capture below 8.3 eV, where
+  MF 33 adds nothing. kika agrees within $10^{-13}$ with the product of its derivatives and the covariance matrix read
   from the tape by a separate program. The cause in ERRORR was not found.
 
 **First order against drawn parameters.** Around the two resonances of
