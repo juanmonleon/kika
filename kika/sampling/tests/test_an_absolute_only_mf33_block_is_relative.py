@@ -15,7 +15,7 @@ from kika.sampling.mf33_sampling import build_mf33_covariance
 
 GRID = [1.0e5, 1.0e6, 2.0e7]
 F_ABS = [0.04, 0.01]  # b², one variance per interval (LB=0)
-SIGMA = 0.01  # b, constant, so its 1/E bin average is exactly SIGMA
+SIGMA = 0.01  # b, constant, so its bin average is exactly SIGMA
 
 
 def _mf33_file(mt: int = 102):

@@ -4,6 +4,10 @@
 
 ### Changed results
 
+- MF31 and MF33 matrices that need the average cross section of an interval, which are those stated as a sum of
+  other reactions and those that add absolute and relative parts: the average has a constant weight, where it was 1/E.
+  It moves intervals that are wide next to the structure of the cross section (Si-28 of JEFF-4.0, MT1 near thermal: 2.1 %
+  to 1.0 %). `elastic_prior` and the covariance checks take the same average.
 - `kika.energy_grids`: boundaries that were in error between 3.9 and 8.3 keV in SHEM-295, SHEM-361 (four) and
   SHEM-315 (eight) are corrected; the width of those groups changes by up to 40 %. Sixteen structures, XMAS-172
   and ECCO-1968 among them, had their boundaries rounded to five digits and now have all of them.

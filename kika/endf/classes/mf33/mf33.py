@@ -340,7 +340,7 @@ class MF33MT(MT):
 
     @staticmethod
     def _bin_average_xs(xs_source: object, energy_grid: List[float]) -> np.ndarray:
-        """1/E-weighted average of a tabulated σ(E) over each bin: :func:`~kika.cov.group_arithmetic.table_bin_average`."""
+        """The average of a tabulated σ(E) over each bin: :func:`~kika.cov.group_arithmetic.table_bin_average`."""
         return table_bin_average(xs_source, energy_grid)
 
     @staticmethod
@@ -638,7 +638,7 @@ class MF33MT(MT):
         the i ≠ j terms. Missing cross-MT entries are treated as zero.
 
         For relative→absolute conversion the bin-averaged cross section over
-        each coarse bin is computed with 1/E weighting (see
+        each coarse bin is the plain one (see
         :meth:`_bin_average_xs`). In the resolved-resonance region, callers
         should pass resonance-reconstructed cross sections (from
         ``kika.processing.njoy_reconstruct``) rather than the raw MF3

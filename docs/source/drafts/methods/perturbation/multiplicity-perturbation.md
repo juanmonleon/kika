@@ -127,13 +127,12 @@ block is perturbed on its own by steps 1-3 and no sum is enforced.
 *How far the realised bin factor departs from the drawn one.* Inside the sliver
 $[g_k(1-s), g_k]$ the perturbed table runs lin-lin from $f_{k-1}\bar\nu$ to $f_k\bar\nu$,
 so the local factor there is off $f_{k-1}$ by at most $|f_k - f_{k-1}|$ and on average by
-about half of it. Averaged over bin $k-1$ with the $1/E$ weight MF 31 bins are defined
-with, the sliver holds a fraction $-\ln(1-s)/L_{k-1} \approx s/L_{k-1}$ of the bin, where
-$L_{k-1} = \ln(g_k/g_{k-1})$ is the bin's width in lethargy. The realised bin factor is
-then off by
+about half of it. The sliver is a fraction $s/w_{k-1}$ of bin $k-1$, where
+$w_{k-1} = (g_k - g_{k-1})/g_k$ is the bin's width over its upper edge. Averaged over the
+bin with a constant weight, the realised factor is then off by
 
 $$
-|\bar c_{k-1} - f_{k-1}| \approx \frac{s}{2 L_{k-1}}\, |f_k - f_{k-1}|.
+|\bar c_{k-1} - f_{k-1}| \approx \frac{s}{2 w_{k-1}}\, |f_k - f_{k-1}|.
 $$ (eq-multiplicity-perturbation-ramp)
 
 Inserting the edges alone ($s = 0$, no shoulder) would leave the ramp spanning everything
@@ -293,7 +292,7 @@ In each sample's `applied` entry of a
   `derived_from_sum_rule`, `n_points`, `contributors`, and `baseline_residual`, the
   evaluation's own departure from {eq}`eq-multiplicity-perturbation-sum` before anything
   was perturbed: `max_bin_rel` (the largest $|\bar\nu_{452} - \bar\nu_{455} -
-  \bar\nu_{456}|/\bar\nu_{452}$ of the $1/E$-weighted bin averages over the bins all three
+  \bar\nu_{456}|/\bar\nu_{452}$ of the bin averages over the bins all three
   span), `argmax_bin`, `n_bins_scored`, `n_bins_uncovered`. **Compare `max_bin_rel` with
   the MF 31 relative standard deviation**: it is the central-value shift every sample
   carries.

@@ -34,10 +34,6 @@ from kika.endf.writers.endf_writer import ENDFWriter
 from kika.cov.cross_section_covariance import CrossSectionCovariance
 from kika.processing.multigroup import compute_rebin_operator, collapse_covariance
 from kika.endf.classes.mf33 import mixesAbsoluteAndRelative
-# The one group average of a central value MF33 is a covariance of: exact,
-# 1/E-weighted, zero outside the table. Until October 2026 this module had its
-# own, a 64-point trapezoid in ln E that was up to 50 % off on wide bins of the
-# resolved range.
 from kika.endf.classes.mf33.mf33 import bin_average_xs as _bin_average_xs
 from kika.algebra import interval_laws
 from kika.cov.group_arithmetic import table_bin_average
@@ -624,8 +620,8 @@ def _relativisedSection(section, form, rowUnion, colUnion, rowCentral, colCentra
 def binAveragedCentral(section, grid) -> np.ndarray:
     """The central value of *section* averaged over each bin of *grid*.
 
-    The same average the carrier divides by (:func:`_bin_average_xs`): 1/E
-    weighted, exact under the table's own interpolation laws. *section* is an
+    The same average the carrier divides by (:func:`_bin_average_xs`), exact
+    under the table's own interpolation laws. *section* is an
     MF3-like table (``energies`` and ``cross_sections`` or ``values``, and
     ``energy_interpolation`` when it states laws, read lin-lin otherwise).
     """
