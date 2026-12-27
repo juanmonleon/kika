@@ -1487,6 +1487,27 @@ def _region_spins(resonances):
     return spins
 
 
+def suite_context(suite):
+    """The NeutronContext that the particles of a suite with resonances state."""
+    try:target=suite.PoPs[suite.target];neutron=suite.PoPs[suite.projectile]
+    except KeyError as exc:raise ValueError('supply explicit NeutronContext when model particles are incomplete') from exc
+    if target.spin is None and len(_region_spins(suite.resonances))>1:
+        raise UnsupportedResonanceError('the resonance regions state different target spins; one context spin cannot serve them',category='unsupported-physics')
+    if target.mass is None or neutron.mass is None or target.spin is None:
+        raise ValueError('supply explicit NeutronContext when model mass/spin are incomplete')
+    mass=_resonance_mass(suite.resonances,target.id) or target.mass
+    from .context import awri_from_mass
+    return NeutronContext(awri_from_mass(mass.convertedTo('amu').value,neutron.mass.convertedTo('amu').value),
+                          target.spin.convertedTo('hbar').value)
+
+
+def suite_resonances(suite,context,source_style='eval'):
+    """The resonances of a suite as the reconstruction prepares them, with their links followed."""
+    from .prepare_r_matrix import normalize_suite_pairs
+    from .unresolved import normalize_unresolved_links
+    return normalize_unresolved_links(suite,normalize_suite_pairs(suite,context),source_style)
+
+
 def _open_competition(prepared,suite,source_style):
     """``prepared`` with the URR's competitive width opened at the evaluation's lowest competing threshold, as the probability tables read it."""
     if not any(getattr(r,'unresolved',None) is not None and r.groups for r in prepared.regions):return prepared
@@ -1623,20 +1644,8 @@ def _reconstruct_suite(suite,context=None,*,source_style='eval',label='recon',op
     if len(suite.incompleteReactions):raise UnsupportedResonanceError('incomplete reactions prevent material coverage certification',category='incomplete-reactions')
     has_resonances=suite.resonances is not None and (suite.resonances.resolved or suite.resonances.unresolved is not None)
     if context is not None and not isinstance(context,NeutronContext):raise TypeError('expected NeutronContext')
-    if context is None and has_resonances:
-        try:target=suite.PoPs[suite.target];neutron=suite.PoPs[suite.projectile]
-        except KeyError as exc:raise ValueError('supply explicit NeutronContext when model particles are incomplete') from exc
-        if target.spin is None and len(_region_spins(suite.resonances))>1:
-            raise UnsupportedResonanceError('the resonance regions state different target spins; one context spin cannot serve them',category='unsupported-physics')
-        if target.mass is None or neutron.mass is None or target.spin is None:
-            raise ValueError('supply explicit NeutronContext when model mass/spin are incomplete')
-        mass=_resonance_mass(suite.resonances,target.id) or target.mass
-        from .context import awri_from_mass
-        context=NeutronContext(awri_from_mass(mass.convertedTo('amu').value,neutron.mass.convertedTo('amu').value),
-                               target.spin.convertedTo('hbar').value)
-    from .prepare_r_matrix import normalize_suite_pairs
-    from .unresolved import normalize_unresolved_links
-    resonances=normalize_unresolved_links(suite,normalize_suite_pairs(suite,context),source_style)
+    if context is None and has_resonances:context=suite_context(suite)
+    resonances=suite_resonances(suite,context,source_style)
     prepared=(PreparedResonances(context,()) if resonances is None else
               prepare_resonances(resonances,context,conversion_report=suite.report,allow_empty=True))
     prepared=_open_competition(prepared,suite,source_style)
