@@ -167,7 +167,8 @@ groups.legendre(2, 5, frame="lab").average # elastic scattering, orders 0 to 5
 - `run.heating` averages too, as MT 301 and MT 444, when the heating stage ran.
 
 Another structure or flux costs its integrals only, since the run is not repeated. A group that the
-data do not cover, or where the reaction is closed, has `NaN` as its average, and `state` says why. The first and last columns of a
+data do not cover has `NaN` as its average, and `state` says why. Where a reaction is closed its cross section averages to 0, and its
+neutrons per fission, spectra and Legendre coefficients to `NaN`. The first and last columns of a
 spectrum are what falls below and above the bands. Every result is checked as it is made, and a failed check raises `ArithmeticError`.
 
 ## Write the files
