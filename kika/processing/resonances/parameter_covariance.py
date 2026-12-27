@@ -168,7 +168,7 @@ def group_derivatives(derivatives, linked, grid, edges, flux, *, temperature, at
     grid = np.asarray(grid, dtype=float)
     grid = np.unique(np.r_[low, grid[(grid > low) & (grid < high)], high])
     energies, weights, integrals = group_weights(grid, edges, flux, temperature=temperature,
-                                                 atomic_weight_ratio=atomic_weight_ratio, marks=marks)
+                                                 atomic_weight_ratio=atomic_weight_ratio, marks=marks, workers=workers)
     used = np.flatnonzero(weights.getnnz(axis=0))
     sums = derivatives.weighted(energies[used], weights[:, used], workers=workers)
     averages = {mt: s / integrals[:, None] for mt, s in sums.items()}

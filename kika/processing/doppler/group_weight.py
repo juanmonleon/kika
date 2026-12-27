@@ -12,6 +12,7 @@ the groups at any temperature without broadening it first.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
 import numpy as np
@@ -29,8 +30,8 @@ _CELL, _RATIO = 1.0, 1.6
 _PIECE = 0.5
 _INNER = np.polynomial.legendre.leggauss(8)
 _OUTER = np.polynomial.legendre.leggauss(4)
-#: Panel pieces handled at once.
-_BLOCK = 20_000
+#: Panel pieces summed at once, and speeds at which the kernel is worked out at once.
+_BLOCK, _SPEEDS = 20_000, 4_000
 
 
 def _split(cuts, longest, ratio):
@@ -56,7 +57,8 @@ def _gauss(ends, rule):
     return ends[:-1, None] + half * (nodes + 1), half * weights
 
 
-def group_weights(grid, edges, flux: Callable, *, temperature: float, atomic_weight_ratio: float, marks=()):
+def group_weights(grid, edges, flux: Callable, *, temperature: float, atomic_weight_ratio: float, marks=(),
+                  workers: int = 1):
     """The matrix that takes a 0 K function on *grid* to its group integrals at a temperature.
 
     On every panel of the grid the function is read as the parabola through its ends and its
@@ -76,6 +78,8 @@ def group_weights(grid, edges, flux: Callable, *, temperature: float, atomic_wei
         Mass of the target over that of the neutron.
     marks : array_like
         Energies where the flux is not smooth.
+    workers : int
+        Threads; the result does not depend on them.
 
     Returns
     -------
@@ -112,9 +116,8 @@ def group_weights(grid, edges, flux: Callable, *, temperature: float, atomic_wei
         panel = np.searchsorted(speeds, cuts[:-1], side="right")[owner] - 1
     reach = REACH / beta if temperature else 0.
     near = np.flatnonzero((ends[1:] > cells[0] - reach) & (ends[:-1] < cells[-1] + reach))
-    blocks, energies = [], None
-    for start in range(0, len(near), _BLOCK):
-        piece = near[start:start + _BLOCK]
+
+    def part(piece):
         half = .5 * (ends[piece + 1] - ends[piece])[:, None]
         v = ends[piece, None] + half * (_OUTER[0] + 1)
         dv = half * _OUTER[1]
@@ -122,18 +125,26 @@ def group_weights(grid, edges, flux: Callable, *, temperature: float, atomic_wei
         points, measure = np.clip(v * v, low, high), 2 * v * dv
         at = np.broadcast_to(panel[piece, None], v.shape)
         if temperature:
-            row, point, value = _kernel(v.ravel(), u, du, cells, group_of, beta, reach)
+            row, point, value = _kernel_by_parts(v.ravel(), u, du, cells, group_of, beta, reach)
         else:
             row = np.searchsorted(edges, points.ravel(), side="right") - 1
             point = np.flatnonzero((row >= 0) & (row < groups))
             row, value = row[point], flux(points.ravel()[point])
-        energies, block = parabola_weights(grid, at.ravel()[point], points.ravel()[point],
-                                           value * measure.ravel()[point], row, groups)
-        blocks.append(block)
-    if not blocks:
-        energies, block = parabola_weights(grid, [], [], [], [], groups)
-        return energies, block, integrals
-    return energies, sum(blocks[1:], blocks[0]), integrals
+        return parabola_weights(grid, at.ravel()[point], points.ravel()[point],
+                                value * measure.ravel()[point], row, groups)
+
+    energies, weights = parabola_weights(grid, [], [], [], [], groups)
+    with ThreadPoolExecutor(max(workers, 1)) as pool:
+        for _, block in pool.map(part, (near[start:start + _BLOCK] for start in range(0, len(near), _BLOCK))):
+            weights = weights + block
+    return energies, weights, integrals
+
+
+def _kernel_by_parts(v, *args):
+    """:func:`_kernel` a stretch of speeds at a time, which bounds its working arrays."""
+    starts = range(0, len(v), _SPEEDS)
+    rows, points, values = zip(*(_kernel(v[s:s + _SPEEDS], *args) for s in starts))
+    return np.concatenate(rows), np.concatenate([p + s for p, s in zip(points, starts)]), np.concatenate(values)
 
 
 def _kernel(v, u, du, cells, group_of, beta, reach):
