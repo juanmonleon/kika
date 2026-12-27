@@ -28,13 +28,13 @@ class UnmatchedResonanceError(ValueError):
     ``rows`` holds their indices and ``found`` the level of each resonance, -1 for those.
     """
 
-    def __init__(self, resonances, found):
-        rows = np.flatnonzero(np.asarray(found) < 0)
+    def __init__(self, message, found=()):
+        super().__init__(message, found)
         self.found = found
-        self.rows = tuple(int(i) for i in rows)
-        first = resonances[self.rows[0]]
-        super().__init__(f"{len(self.rows)} of {len(resonances)} resonances with a covariance are not in the "
-                         f"evaluation (first: {first.energy:.6g} eV, state {first.state:g})")
+        self.rows = tuple(i for i, level in enumerate(found) if level == -1)
+
+    def __str__(self):
+        return self.args[0]
 
 
 def listed_resonances(form):
@@ -93,5 +93,7 @@ def match_resonances(resonances, levels):
             if cost[a, b] < none:
                 found[shared[a]] = columns[b]
     if (found < 0).any():
-        raise UnmatchedResonanceError(resonances, found)
+        lost = [r for r, level in zip(resonances, found) if level < 0]
+        raise UnmatchedResonanceError(f"{len(lost)} of {len(resonances)} resonances with a covariance are not in the evaluation "
+                                      f"(first: {lost[0].energy:.6g} eV, state {lost[0].state:g})", found)
     return found
