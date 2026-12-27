@@ -5,6 +5,7 @@ the covariance the evaluation gives, the result is ``a M a'``. The derivatives a
 of the broadened cross section: the temperature is in the weight of each group.
 """
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
 
@@ -49,17 +50,27 @@ class LinkedCovariance:
     resonance: np.ndarray
     energies: np.ndarray
 
+    @cached_property
+    def _diagonals(self):
+        """The diagonal of each block that has no correlations, None for the others."""
+        return tuple(None if np.count_nonzero(m) > np.count_nonzero(np.diag(m)) else np.diag(m) for _, m in self.blocks)
+
+    def _products(self, a):
+        """For each block, its columns, those of *a* and their product with the matrix."""
+        for (columns, matrix), diagonal in zip(self.blocks, self._diagonals):
+            own = a[:, columns]
+            yield columns, own, own @ matrix if diagonal is None else own * diagonal
+
     def covariance(self, a, b=None):
         """``a M b'`` for two arrays ``[functional, parameter]`` (*b* is *a* without it)."""
         out = np.zeros((len(a), len(a if b is None else b)))
-        for columns, matrix in self.blocks:
-            left = a[:, columns] @ matrix
-            out += left @ (a if b is None else b)[:, columns].T
+        for columns, own, left in self._products(a):
+            out += left @ (own if b is None else b[:, columns]).T
         return .5 * (out + out.T) if b is None else out
 
     def variance(self, a):
         """The diagonal of :meth:`covariance`."""
-        return sum((np.einsum("ij,ij->i", a[:, c] @ m, a[:, c]) for c, m in self.blocks), np.zeros(len(a)))
+        return sum((np.einsum("ij,ij->i", left, own) for _, own, left in self._products(a)), np.zeros(len(a)))
 
     def variance_together(self, a):
         """The variance if the radii given one by one moved together."""
