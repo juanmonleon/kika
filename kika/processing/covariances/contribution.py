@@ -46,7 +46,7 @@ class IntervalCovariance:
 
     def __init__(self, stated: Stated, table: Callable, temperature: float = 0.0, notes=()):
         self.stated, self.temperature = stated, float(temperature)
-        self._given, self._tables, self._largest = table, {}, {}
+        self._given, self._tables, self._largest, self._by_mesh = table, {}, {}, {}
         self.quantities = stated.quantities
         self.notes = tuple(notes) + tuple(_notes(stated, self._has))
 
@@ -90,8 +90,11 @@ class IntervalCovariance:
         meshes = [m for pair in dict.fromkeys(((quantity, quantity), (other, other), (quantity, other))) for m in self._meshes(*pair)]
         if not meshes:
             raise KeyError(f"the evaluation states no covariance of {quantity}")
-        return IntervalContribution(self, AverageCovariance(
-            self.stated, self.table, np.unique(np.concatenate(meshes)), Weight.constant(), negligible=NEGLIGIBLE))
+        edges = np.unique(np.concatenate(meshes))
+        key = edges.tobytes()
+        if key not in self._by_mesh:
+            self._by_mesh[key] = AverageCovariance(self.stated, self.table, edges, Weight.constant(), negligible=NEGLIGIBLE)
+        return IntervalContribution(self, self._by_mesh[key])
 
     def largest_correlation(self, quantity: Hashable) -> Tuple[float, int]:
         """The largest correlation of the covariance as it is stated, without its sign, and how many entries are above one."""

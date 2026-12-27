@@ -9,6 +9,7 @@ few times however many panels the interval holds.
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Callable, Sequence, Tuple
 
 import numpy as np
@@ -26,8 +27,14 @@ MAX_HALVINGS = 60
 #: Pieces still being halved, per piece at the start and on top of that, before it is an error.
 MAX_GROWTH = (64, 4096)
 
+
+@lru_cache(maxsize=64)
+def _gauss(order: int):
+    return np.polynomial.legendre.leggauss(order)
+
+
 _POINTS = 8
-_X, _W = np.polynomial.legendre.leggauss(_POINTS)
+_X, _W = _gauss(_POINTS)
 _P = np.polynomial.legendre.legvander(_X, _POINTS - 1)
 _FROM_MOMENTS = (np.arange(_POINTS) + 0.5)[:, None] * _P.T * _W
 _TAIL = _FROM_MOMENTS[-2:]
@@ -94,14 +101,14 @@ class Measure:
         grid = np.unique(np.concatenate([[lo, hi]] + [x for x, _, _ in self._tables] + [np.asarray(cuts, dtype=float)]))
         grid = grid[(grid >= lo) & (grid <= hi)] if hi > lo else np.zeros(0)
         order = _POINTS + (len(self._tables) + _POINTS) // 2
-        self._rule = np.polynomial.legendre.leggauss(order)
+        self._rule = _gauss(order)
         self._build(grid[:-1], grid[1:])
         self._levels = None
 
     def _build(self, a, b):
         order = self._rule[0].size
         # Of the other parity: two even rules give a step near the middle the same value.
-        control = np.polynomial.legendre.leggauss(order - 3)
+        control = _gauss(order - 3)
         rows = [np.searchsorted(x, a, side="right") - 1 for x, _, _ in self._tables]
         done, most = [], MAX_GROWTH[0] * a.size + MAX_GROWTH[1]
         for _ in range(MAX_HALVINGS + 1):
