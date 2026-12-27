@@ -281,8 +281,8 @@
   of the dilute averages of the unresolved range with respect to its average parameters. Each run checks them against the
   reconstruction itself and stops if they disagree; `check` says what it found.
 - `run.resonance_covariance()` on a processed evaluation: the covariance that the uncertainties of the resonance parameters (MF32)
-  give to the cross sections, over any group structure or at given energies, at the temperatures of the run. Each value says
-  how far it is from first order; MF33 is not added, and what the evaluation does not settle is not given, never zero.
+  give to the cross sections, over any group structure or at given energies, at the temperatures of the run. Each value comes with
+  an index of whether first order holds for it; MF33 is not added, and what the evaluation does not settle is not given, never zero.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 - `kika.algebra.parabola_weights`: the weights on the nodes and midpoints of a grid that integrate any function read as a
   parabola on each panel.
