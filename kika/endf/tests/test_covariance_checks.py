@@ -970,3 +970,11 @@ def test_joint_on_a_union_grid_is_checked_in_its_reduced_form():
     er, vr = np.linalg.eigh(reduced)
     assert module._clipping_impact(er, vr, reduced, w) == pytest.approx(
         module._clipping_impact(ef, vf, full), rel=1e-8)
+
+
+@pytest.mark.parametrize("smallest, sure", [(1e-3, True), (1e-10, True), (1e-17, False), (0., False), (-1e-3, False)])
+def test_the_quick_positivity_test_leaves_what_rounding_can_move_to_the_eigenvalues(smallest, sure):
+    from kika.endf.checks.mf32 import _surely_positive
+    vectors = np.linalg.qr(np.random.default_rng(1).normal(size=(40, 40)))[0]
+    matrix = (vectors * np.r_[smallest, np.linspace(.1, 2, 39)]) @ vectors.T
+    assert _surely_positive((matrix + matrix.T) / 2) is sure

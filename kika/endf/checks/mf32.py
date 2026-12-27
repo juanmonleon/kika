@@ -525,10 +525,22 @@ def _check_form(form, ndigit, rng, loc, out) -> None:
     _magnitude(form, names, labels, d, loc, out)
 
 
+def _surely_positive(matrix) -> bool:
+    """Whether every eigenvalue is above what rounding can move it: a Cholesky, far cheaper than the eigenvalues."""
+    margin = 4 * len(matrix) * np.finfo(float).eps * float(np.abs(matrix).sum(axis=1).max(initial=0))
+    try:
+        np.linalg.cholesky(matrix - margin * np.eye(len(matrix)))
+    except np.linalg.LinAlgError:
+        return False
+    return True
+
+
 def _psd_on_correlation(corr, ndigit, rng, loc, out, psd_note, psd_defect, slack,
                         half_ulp_norm) -> None:
     from .covariances import _clipping_impact, _grade_by_impact
 
+    if _surely_positive(corr):
+        return
     ev = np.linalg.eigvalsh(corr)
     lam_min, lam_max = float(ev[0]), float(ev[-1])
     if lam_min >= 0:
