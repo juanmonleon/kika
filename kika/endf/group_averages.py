@@ -329,8 +329,9 @@ def nu_form(evaluation, kind: str):
     sums = evaluation.sums.multiplicitySums
     form = next((s.multiplicity.form for s in sums if s.ENDF_MT == _NU[kind]), None)
     if form is None and (kind == "total" or kind == "prompt" and any(s.ENDF_MT == _NU["total"] for s in sums)):
-        form = next((p.multiplicity.form for r in evaluation.reactions if r.ENDF_MT == 18 and r.outputChannel is not None
-                     for p in r.outputChannel.products if p.pid == "n" and p.multiplicity is not None), None)
+        channel = getattr(evaluation.findReactionByENDF_MT(18), "outputChannel", None)  # a sum where MT19-21 and 38 are given
+        form = next((p.multiplicity.form for p in getattr(channel, "products", ())
+                     if p.pid == "n" and p.multiplicity is not None), None)
     if form is None:
         raise KeyError(f"the evaluation states no {kind} number of neutrons per fission")
     return form
