@@ -290,14 +290,28 @@ def test_a_particle_width_of_zero_has_no_column(materials):
     assert all(p.value for p in derivatives.parameters if p.name.startswith("GAM") and p.name != "GAM1")
 
 
-def test_a_competitive_reaction_is_taken_only_from_the_background(materials):
+def test_the_total_leaves_out_a_competitive_reaction_of_the_background_and_any_other_is_refused(materials):
     resonances, context = materials("micro_na23_mf32")
     changed = deepcopy(resonances)
     for group in changed.resolved[0].formalism.resonanceParameters.spinGroups:
-        group.competitiveChannel = CompetitiveChannel(Q=-1e4, L=0, channelRadius=5., inEvaluatedBackground=True)
+        group.competitiveChannel = CompetitiveChannel(Q=-1e3, L=0, channelRadius=5., inEvaluatedBackground=True)
         for r in group.resonances:
             r.totalWidth = r.neutronWidth + r.captureWidth + r.fissionWidth + 0.5 * r.captureWidth
-    assert 51 not in prepare_resolved_derivatives(changed, context).reactions
+    derivatives = prepare_resolved_derivatives(changed, context)
+    level = next(p for p in derivatives.parameters if p.name == "ER" and derivatives.low < p.value < derivatives.high)
+    energies, step = level.value * (1 + 1e-3 * np.array([-3., -.4, .6, 5.])), 1e-6 * level.value
+    got = derivatives.evaluate(energies)
+    assert prepare_resonances(changed, context).evaluate(energies)[51].min() > 0 and 51 not in got
+    for p in (level, *(q for q in derivatives.parameters if (q.group, q.resonance) == (level.group, level.resonance) and q.name in ("GN", "GG"))):
+        h = step if p is level else 2e-3 * p.value
+        change = {}
+        for k, weight in EIGHTH_ORDER:
+            for sign in (1, -1):
+                for mt, value in prepare_resonances(moved(changed, p, sign * k * h), context).evaluate(energies).items():
+                    change[mt] = change.get(mt, 0.) + sign * weight * value / h
+        change[1] = change[1] - change[51]
+        for mt, value in got.items():
+            np.testing.assert_allclose(value[:, derivatives.parameters.index(p)], change[mt], rtol=0, atol=1e-6 * abs(change[1]).max(), err_msg=f"{p} MT{mt}")
     for group in changed.resolved[0].formalism.resonanceParameters.spinGroups:
         group.competitiveChannel.inEvaluatedBackground = False
     with pytest.raises(UnsupportedResonanceError, match="competitive reaction outside"):
