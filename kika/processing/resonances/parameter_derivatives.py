@@ -12,6 +12,7 @@ import numpy as np
 from ._rm_acceleration import MAX_CHANNELS, _native
 from .channel_functions import neutral_channel_functions, neutral_shift_difference
 from .derivative_checks import check_region, check_values
+from .parameter_matching import ListedResonance
 from .prepare import UnsupportedResonanceError, prepare_resonances
 from .r_matrix import RMLChannel, _ChannelFunctions
 from .radii import RadiusFunction
@@ -433,6 +434,20 @@ class ResolvedDerivatives:
                          for sector in sectors]
         self._radii = [index.get((None, None, f"AP{sector.momentum}")) for sector in sectors]
 
+    @property
+    def levels(self):
+        """Every resonance the region lists, ``{(group, resonance): ListedResonance}``, those without a derivative included."""
+        resonances, _, region = self._source
+        formalism = resonances.resolved[region].formalism
+        if hasattr(formalism, "resonanceParameters"):
+            return {(g, i): ListedResonance(r.spin, r.energy, {"GN": r.neutronWidth, "GG": r.captureWidth, "GF": r.fissionWidth})
+                    for g, group in enumerate(formalism.resonanceParameters.spinGroups) for i, r in enumerate(group.resonances)}
+        limited = self._region.approximation == "RMatrixNeutral"
+        names = _limited_names if limited else _reich_moore_names
+        return {(g, i): ListedResonance(g if limited else group.spins[i] if group.spins else group.spin,
+                                        float(energy), dict(zip(names(formalism, g), map(float, group.widths[i]))))
+                for g, group in enumerate(formalism.spinGroups) for i, energy in enumerate(group.energies)}
+
     def select(self, parameters):
         """The same derivatives for some of the parameters, in the order given."""
         parameters = tuple(parameters)
@@ -608,12 +623,24 @@ def _r_matrix_sector(levels, amplitudes, gamma, formalism, names, **arguments):
                           widths, sign, parameters=parameters, **arguments)
 
 
+def _limited_names(formalism, g):
+    return [f"GAM{i + 1}" for i in range(len(formalism.spinGroups[g].channels))]
+
+
+def _reich_moore_names(formalism, g):
+    reactions = {r.label: r for r in formalism.resonanceReactions}
+    widths = iter(("GFA", "GFB"))
+    return ["GG" if reaction.eliminated else
+            "GN" if reaction.reactionMT == 2 or reaction.label == "elastic" else next(widths)
+            for reaction in (reactions[c.resonanceReaction] for c in formalism.spinGroups[g].channels)]
+
+
 def _limited_sector(group, formalism, context, _):
     energies, gamma, amplitudes = group.kernel_arrays
     ctx = group.context or context
     return _r_matrix_sector(
         group.levels, amplitudes, gamma, formalism,
-        lambda g: [f"GAM{i + 1}" for i in range(len(formalism.spinGroups[g].channels))],
+        lambda g: _limited_names(formalism, g),
         weight=(2 * group.spin + 1) / (2 * (2 * ctx.target_spin + 1)), k2=ctx.k_squared_per_ev,
         channels=group.channels, entrances=group.entrances, mts=sorted({c.mt for c in group.channels}),
         radius_moves_widths=False, momentum=None)
@@ -630,15 +657,9 @@ def _reich_moore_sector(group, formalism, context, radius_moves_widths):
                          group.phase_radius, "calculate", "zero", 0.)
     fission = RMLChannel(18, 0, 0., 0., ratio, 0., unit, RadiusFunction(constant=0.), "unity", "zero", 0., effective=True)
 
-    def names(g):
-        reactions = {r.label: r for r in formalism.resonanceReactions}
-        widths = iter(("GFA", "GFB"))
-        for channel in formalism.spinGroups[g].channels:
-            reaction = reactions[channel.resonanceReaction]
-            yield ("GG" if reaction.eliminated else
-                   "GN" if reaction.reactionMT == 2 or reaction.label == "elastic" else next(widths))
     return _r_matrix_sector(
-        group.levels, amplitudes, np.array([lv.capture for lv in group.levels], dtype=float), formalism, names,
+        group.levels, amplitudes, np.array([lv.capture for lv in group.levels], dtype=float), formalism,
+        lambda g: _reich_moore_names(formalism, g),
         weight=(2 * group.spin + 1) / (2 * (2 * ctx.target_spin + 1)), k2=ctx.k_squared_per_ev,
         channels=(neutron, *[fission] * count), entrances=(0,), mts=(2, 18, 102),
         radius_moves_widths=radius_moves_widths, momentum=group.l)

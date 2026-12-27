@@ -1,0 +1,157 @@
+"""Group covariance from the covariance of the resonance parameters.
+
+The derivatives of the group averages are held to differences of tables reconstructed with
+moved parameters and broadened by the Doppler module, which share no formula with them.
+"""
+from copy import deepcopy
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from kika.endf import read_endf
+from kika.endf.model_adapter import decodeReactionSuite
+from kika.endf.model_adapter.parameter_covariances import decodeMF32MT
+from kika.endf.reconstruction import context_from_endf
+from kika.processing.doppler import DopplerContext, DopplerOptions, SupportPolicy, evaluate_broadened, prepare_curve
+from kika.processing.resonances import prepare_resolved_derivatives, prepare_resonances
+from kika.processing.resonances.derivative_checks import _moved, evaluate_region
+from kika.processing.resonances.parameter_covariance import PanelCheckError, group_derivatives, link_covariance
+from kika.processing.resonances.parameter_matching import UnmatchedResonanceError
+
+DATA = Path(__file__).parents[2] / "endf" / "tests" / "data"
+
+
+@pytest.fixture(scope="module")
+def materials():
+    cache = {}
+
+    def load(name):
+        if name not in cache:
+            tape = read_endf(str(DATA / f"{name}.endf"))
+            decoded = decodeReactionSuite(tape)
+            suite = decoded[0] if isinstance(decoded, tuple) else decoded
+            context = context_from_endf(tape, suite)[0]
+            derivatives = prepare_resolved_derivatives(suite.resonances, context)
+            listed = [c for c in decodeMF32MT(tape.mf[32].mt[151])[0] if hasattr(c.form, "parameters")]
+            cache[name] = suite.resonances, context, derivatives, listed
+        return cache[name]
+    return load
+
+
+def around(centre, width, reach, points):
+    """Energies that follow a level of one width out to ``reach``."""
+    steps = width * np.sinh(np.linspace(0, np.arcsinh(reach / width), points))
+    return np.unique(np.r_[centre - steps, centre + steps])
+
+
+def flux(e):
+    return 1 / e
+
+
+@pytest.mark.parametrize("temperature", [0., 293.6])
+def test_the_group_derivatives_are_the_change_of_the_averages_of_the_broadened_tables(materials, temperature):
+    resonances, context, derivatives, listed = materials("micro_na23_mf32")
+    linked = link_covariance(derivatives, listed)
+    centre, width = 53191., 1000.
+    level = min((p for p in derivatives.parameters if p.name == "ER"), key=lambda p: abs(p.value - centre))
+    centre = level.value
+    widths = {p.name: p for p in derivatives.parameters if (p.group, p.resonance) == (level.group, level.resonance)}
+    width = widths["GN"].value + widths["GG"].value
+    window = centre - 20 * width, centre + 20 * width
+    grid = around(centre, width, 20 * width, 400)
+    edges = np.array([centre - 12 * width, centre - width, centre, centre + 3 * width])
+    found = group_derivatives(derivatives, linked, grid, edges, flux, temperature=temperature, window=window,
+                              atomic_weight_ratio=context.atomic_weight_ratio)
+    fine = around(centre, width, 20 * width, 12000)
+    t, w = np.polynomial.legendre.leggauss(6)
+    ends = np.unique(np.r_[edges, fine[(fine > edges[0]) & (fine < edges[-1])][::6]])
+    half = .5 * np.diff(ends)[:, None]
+    points = ends[:-1, None] + half * (t + 1)
+    measure = half * w * flux(points)
+    group = np.searchsorted(edges, points[:, 0]) - 1
+
+    def averages(moves):
+        region = next(r for r in prepare_resonances(_moved(resonances, 0, moves), context).regions
+                      if r.low == derivatives.low and r.approximation != "Unresolved")
+        sigma, out = evaluate_region(fine, region, context), {}
+        for mt in (2, 102):
+            values = np.interp(points.ravel(), fine, sigma[mt])
+            if temperature:
+                curve = prepare_curve(((fine, sigma[mt]),), context=DopplerContext(context.atomic_weight_ratio),
+                                      source_temperature=0., support=SupportPolicy("zero", "zero"))
+                values = evaluate_broadened(curve, points.ravel(), temperature=temperature,
+                                            options=DopplerOptions(rtol=1e-9, atol=1e-13)).values
+            out[mt] = np.bincount(group, (values.reshape(points.shape) * measure).sum(axis=1)) / np.bincount(group, measure.sum(axis=1))
+        return out
+    for name, step in (("ER", 1e-3 * width), ("GN", 1e-3 * widths["GN"].value), ("GG", 1e-3 * widths["GG"].value)):
+        up, down = averages({widths[name]: step}), averages({widths[name]: -step})
+        column = derivatives.parameters.index(widths[name])
+        for mt in (2, 102):
+            change = (up[mt] - down[mt]) / (2 * step)
+            np.testing.assert_allclose(found.averages[mt][:, column], change, atol=2e-5 * abs(change).max())
+
+
+def test_each_row_of_the_matrix_goes_to_the_parameter_it_names(materials):
+    _, _, derivatives, listed = materials("micro_cl35_mf32")
+    linked = link_covariance(derivatives, listed)
+    levels = derivatives.levels
+    for (columns, matrix), covariance in zip(linked.blocks, listed):
+        names = [(levels[p.group, p.resonance].energy, p.name) for p in (derivatives.parameters[i] for i in columns)]
+        form = covariance.form
+        energy = {link.matrixStartIndex + j: form.parameterValues[link.matrixStartIndex]
+                  for link in form.parameters for j in range(link.nParameters)}
+        label = [n for link in form.parameters for n in link.parameterNames]
+        rows = [next(j for j in energy if label[j] == name and abs(energy[j] - e) <= 1e-5 * abs(e)) for e, name in names]
+        assert len(set(rows)) == len(rows)
+        np.testing.assert_array_equal(matrix, form.matrix[np.ix_(rows, rows)])
+
+
+def test_the_covariance_is_that_of_the_whole_matrix(materials):
+    _, _, derivatives, listed = materials("micro_cm244_mf32")
+    linked = link_covariance(derivatives, listed)
+    whole = np.zeros((len(derivatives.parameters),) * 2)
+    for columns, matrix in linked.blocks:
+        whole[np.ix_(columns, columns)] += matrix
+    a, b = np.random.default_rng(5).normal(size=(2, 4, len(whole)))
+    np.testing.assert_allclose(linked.covariance(a), a @ whole @ a.T, rtol=1e-12)
+    np.testing.assert_allclose(linked.covariance(a, b), a @ whole @ b.T, rtol=1e-12)
+    np.testing.assert_allclose(linked.variance(a), np.diag(a @ whole @ a.T), rtol=1e-12)
+
+
+def test_one_uncertainty_moves_the_radius_of_every_orbital_momentum_and_several_are_left_open(materials):
+    _, _, derivatives, listed = materials("micro_na23_mf32")
+    radii = [i for i, p in enumerate(derivatives.parameters) if p.group is None]
+    one = link_covariance(derivatives, [replace(c, radiusUncertainty=(.2,)) for c in listed])
+    columns, matrix = one.blocks[-1]
+    assert list(columns) == radii and not one.radii
+    np.testing.assert_allclose(matrix, .04)
+    several = link_covariance(derivatives, [replace(c, radiusUncertainty=(.2, .1, .3)) for c in listed])
+    assert several.radii == (.2, .1, .3) and len(several.blocks) == len(listed)
+
+
+def test_a_width_of_zero_with_a_variance_is_left_out_and_named(materials):
+    resonances, context, _, listed = materials("micro_cl35_mf32")
+    resonances = deepcopy(resonances)
+    group = resonances.resolved[0].formalism.spinGroups[0]
+    channel = next(k for k, v in enumerate(group.widths[0]) if v and k)
+    group.widths[0][channel] = 0.
+    linked = link_covariance(prepare_resolved_derivatives(resonances, context), listed)
+    assert [(level.energy, name) for level, name, _ in linked.left_out] == [(group.energies[0], f"GAM{channel + 1}")]
+
+
+def test_a_matrix_about_other_resonances_is_refused(materials):
+    resonances, context, _, listed = materials("micro_na23_mf32")
+    resonances = deepcopy(resonances)
+    resonances.resolved[0].formalism.resonanceParameters.spinGroups[0].resonances[-1].energy *= 1.01
+    with pytest.raises(UnmatchedResonanceError):
+        link_covariance(prepare_resolved_derivatives(resonances, context), listed)
+
+
+def test_a_grid_that_misses_the_shape_of_the_derivatives_stops_the_run(materials):
+    _, context, derivatives, listed = materials("micro_na23_mf32")
+    linked = link_covariance(derivatives, listed)
+    with pytest.raises(PanelCheckError):
+        group_derivatives(derivatives, linked, np.geomspace(700., 4e5, 300), [1e3, 1e4, 1e5], flux, temperature=0.,
+                          atomic_weight_ratio=context.atomic_weight_ratio)
