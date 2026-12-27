@@ -70,8 +70,10 @@ The symbols every page shares are defined once in {doc}`notation`.
 **Covariances**
 
 - {doc}`covariance/covariance-checks`: what is checked in a covariance section as written.
+- {doc}`covariance/covariance-assembly`: the covariances of cross-sections, neutrons per
+  fission and productions, on the energies of the evaluation or on groups.
 - {doc}`covariance/conditioning-and-psd`: the pre-flight and the repairs before a draw.
-- {doc}`covariance/multigroup-collapse`: collapsing MF 34 and relative covariances onto
+- {doc}`covariance/multigroup-collapse`: collapsing MF 34, and any covariance on bins, onto
   group structures.
 
 **Sampling and perturbation**
