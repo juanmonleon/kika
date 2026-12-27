@@ -5,13 +5,17 @@ widths, scattering radii), through the conversion the reconstruction applies to 
 a listed width keeps its value when its resonance energy moves, so the reduced
 amplitude and the reference shift move with it.
 """
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from threading import local
 
 import numpy as np
+from scipy.sparse import issparse
 
 from ._rm_acceleration import MAX_CHANNELS, _native
 from .channel_functions import neutral_channel_functions, neutral_shift_difference
 from .derivative_checks import check_region, check_values
+from .parallel import _lower_thread_priority
 from .parameter_matching import ListedResonance
 from .prepare import UnsupportedResonanceError, prepare_resonances
 from .r_matrix import RMLChannel, _ChannelFunctions
@@ -462,15 +466,33 @@ class ResolvedDerivatives:
             self._whole._check = check_region(self._whole)
         return self._whole._check
 
-    def _checked_blocks(self, energies, workers):
-        for chosen, values, block in self._blocks(energies, workers):
-            if self._whole._check is None:
-                self._whole._check = check_region(self._whole, workers)
-            check_values(self._order, np.asarray(energies, dtype=float)[chosen], values, self._region, self._context)
-            yield chosen, values, block
+    def _over_blocks(self, energies, use, workers):
+        """``use(slice, derivatives[r, i, parameter])`` of every block of energies, checked, in order; blocks run on threads."""
+        energies, size = self._valid(energies), self._block_size(1)
+        if self._whole._check is None:
+            self._whole._check = check_region(self._whole, workers)
+        starts = range(0, len(energies), size)
+        threads = max(1, min(workers, len(starts)))
+        memory = local()
 
-    def _blocks(self, energies, workers):
-        """Yield ``(slice, values[r, i], derivatives[r, i, parameter])`` in the internal order of the reactions."""
+        def run(start):
+            chosen = slice(start, start + size)
+            at = energies[chosen]
+            shape = len(self._order), len(at)
+            if getattr(memory, "shape", None) != shape:
+                memory.shape, memory.values, memory.block = shape, np.empty(shape), np.empty((*shape, len(self.parameters)))
+            values, block = memory.values, memory.block
+            self._fill(at, values, block, workers // threads)
+            check_values(self._order, at, values, self._region, self._context)
+            return use(chosen, block)
+
+        with ThreadPoolExecutor(threads, initializer=_lower_thread_priority) as pool:
+            yield from pool.map(run, starts)
+
+    def _block_size(self, workers):
+        return max(4 * workers, _BLOCK_BYTES // (8 * len(self._order) * max(len(self.parameters), 1)))
+
+    def _valid(self, energies):
         energies = np.ascontiguousarray(energies, dtype=float)
         if energies.ndim != 1 or np.any(~np.isfinite(energies)):
             raise ValueError("energies must be a one-dimensional array of finite values in eV")
@@ -478,8 +500,11 @@ class ResolvedDerivatives:
             raise ValueError(f"energies must lie in the region, {self.low:g} to {self.high:g} eV")
         if not self.parameters:
             raise ValueError("the region has no parameters")
-        row = 8 * len(self._order) * len(self.parameters)
-        size = max(4 * workers, _BLOCK_BYTES // row)
+        return energies
+
+    def _blocks(self, energies, workers):
+        """Yield ``(slice, values[r, i], derivatives[r, i, parameter])`` in the internal order of the reactions."""
+        energies, size = self._valid(energies), self._block_size(workers)
         shape = len(self._order), min(size, len(energies))
         out, values = np.empty((*shape, len(self.parameters))), np.empty(shape)
         for start in range(0, len(energies), size):
@@ -518,24 +543,37 @@ class ResolvedDerivatives:
     def evaluate(self, energies, *, workers=1):
         """``{mt: array[energy, parameter]}``, in barn per eV (per fm for a radius)."""
         out = np.zeros((len(self._order), len(energies), len(self.parameters)))
-        for chosen, _, block in self._checked_blocks(energies, workers):
+
+        def store(chosen, block):
             out[:, chosen] = block
+        for _ in self._over_blocks(energies, store, workers):
+            pass
         return self._by_reaction(out)
 
     def weighted(self, energies, weights, *, workers=1):
         """``{mt: array[functional, parameter]}``: ``weights[functional, energy]``, dense or sparse, times the derivatives."""
         out = np.zeros((len(self._order), weights.shape[0], len(self.parameters)))
-        for chosen, _, block in self._checked_blocks(energies, workers):
-            part = weights[:, chosen]
-            for r in range(len(out)):
-                out[r] += part @ block[r]
+        weights = weights.tocsc() if issparse(weights) else weights
+
+        def add(chosen, block):
+            part, rows = weights[:, chosen], slice(None)
+            if issparse(part):
+                rows = np.unique(part.indices)
+                part = part.tocsr()[rows]
+            return rows, [part @ b for b in block]
+        for rows, sums in self._over_blocks(energies, add, workers):
+            for total, s in zip(out, sums):
+                total[rows] += s
         return self._by_reaction(out)
 
     def projected(self, energies, matrix, *, workers=1):
         """``{mt: array[energy, k]}``: the derivatives times ``matrix[parameter, k]``."""
         out = np.zeros((len(self._order), len(energies), matrix.shape[1]))
-        for chosen, _, block in self._checked_blocks(energies, workers):
+
+        def store(chosen, block):
             out[:, chosen] = block @ matrix
+        for _ in self._over_blocks(energies, store, workers):
+            pass
         return self._by_reaction(out)
 
 

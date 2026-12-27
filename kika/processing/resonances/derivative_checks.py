@@ -3,12 +3,14 @@
 The formulas are held to the reconstruction itself: every listed number is moved, the
 region is prepared and evaluated again, and the change is compared with the derivatives.
 """
+from concurrent.futures import ThreadPoolExecutor
 from copy import copy
 from dataclasses import dataclass, field, replace
 import re
 
 import numpy as np
 
+from .parallel import _lower_thread_priority
 from .prepare import evaluate_region, prepare_resonances
 from .r_matrix import _ChannelFunctions
 from .unresolved import _physics
@@ -136,7 +138,7 @@ def _probe(derivatives, energies, names, steps, sigma, workers):
         share[moved] = np.maximum(share[moved], (block * inverse[..., owner]).max(axis=(0, 1)) * combined)
     probes = {}
     for k, name in enumerate(names):
-        change = _change(derivatives, steps[k], energies, _FORWARD if name == "zero" else _CENTRAL)
+        change = _change(derivatives, steps[k], energies, _FORWARD if name == "zero" else _CENTRAL, workers)
         size = np.maximum(moduli[..., k], abs(change))
         seen = size > floor
         if seen.any():
@@ -257,17 +259,21 @@ def _directions(parameters):
     return list(out), np.array(list(out.values()))
 
 
-def _change(derivatives, steps, energies, stencil):
+def _change(derivatives, steps, energies, stencil, workers=1):
     """The change of the reconstruction along ``steps``, by a fourth-order difference: ``[reaction, energy]``."""
     resonances, context, region = derivatives._source
     out = np.zeros((len(derivatives._order), len(energies)))
-    for t, weight in stencil:
+
+    def moved(t):
         moves = {p: t * s for p, s in zip(derivatives.parameters, steps) if s}
         prepared = prepare_resonances(_moved(resonances, region, moves), context)
         side = next(r for r in prepared.regions if r.low == derivatives.low and r.approximation != "Unresolved")
-        sigma = evaluate_region(energies, side, context, native=True)
-        for r, mt in enumerate(derivatives._order):
-            out[r] += weight * sigma.get(mt, 0.)
+        return evaluate_region(energies, side, context, native=True)
+
+    with ThreadPoolExecutor(max(1, min(workers, len(stencil))), initializer=_lower_thread_priority) as pool:
+        for (_, weight), sigma in zip(stencil, pool.map(moved, [t for t, _ in stencil])):
+            for r, mt in enumerate(derivatives._order):
+                out[r] += weight * sigma.get(mt, 0.)
     return out
 
 
