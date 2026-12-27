@@ -78,6 +78,13 @@ def test_a_sum_applies_only_between_its_energies():
     assert list(found.state("P")) == [IntervalState.GIVEN, IntervalState.PARTIAL, IntervalState.NOT_GIVEN]
 
 
+def test_a_term_that_starts_inside_a_group_is_averaged_over_the_whole_group():
+    stated = Stated({("b", "b"): [component([[0.01]], [0, 2])], ("c", "c"): [component([[0.04]], [0, 2])]},
+                    sums={"a": [SumRule(0, 2, ((1.0, "b"), (1.0, "c")))]})
+    found = averages(stated, {"a": (TWO, [1, 4]), "b": (TWO, [1, 1]), "c": (TWO, [0, 3])}, [0, 2])
+    assert value(found, "a") == pytest.approx(np.array([[0.1]]), rel=1e-13)
+
+
 def test_two_sums_of_one_quantity_each_on_its_own_energies():
     blocks = {(q, q): [component([[v]], [0, 4])] for q, v in (("A", 0.01), ("B", 0.04))}
     stated = Stated(blocks, sums={"P": [SumRule(0, 2, ((1.0, "A"),)), SumRule(2, 4, ((1.0, "B"),))]})
@@ -141,6 +148,13 @@ def test_a_pair_with_a_mesh_for_each_quantity_either_way_round():
     wanted = np.array([[0.5, 0.5], [0, 0.5]]) @ m @ np.array([[1, 0, 0], [0, 0.5, 0.5]]).T
     assert value(found, "a", "b") == pytest.approx(wanted, rel=1e-13)
     assert np.array_equal(value(found, "b", "a"), value(found, "a", "b").T)
+
+
+def test_a_pair_on_one_mesh_keeps_which_quantity_is_the_row():
+    stated = Stated({("a", "b"): [component([[0.01, 0.02], [0.03, 0.04]], TWO)]})
+    found = averages(stated, {"a": (TWO, [1, 1]), "b": (TWO, [1, 1])}, TWO)
+    assert value(found, "a", "b") == pytest.approx(np.array([[0.01, 0.02], [0.03, 0.04]]), rel=1e-13)
+    assert value(found, "b", "a") == pytest.approx(np.array([[0.01, 0.03], [0.02, 0.04]]), rel=1e-13)
 
 
 def test_neutrons_per_fission_take_part_of_the_uncertainty_of_the_fission_rate():
