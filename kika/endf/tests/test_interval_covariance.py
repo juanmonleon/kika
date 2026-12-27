@@ -121,6 +121,16 @@ def test_a_quantity_the_evaluation_does_not_have_gives_no_average():
     assert list(given.state(5)) == [IntervalState.NOT_GIVEN] and "no average" in given.notes(5)[0]
 
 
+def test_a_group_without_a_covariance_says_why():
+    mesh = np.array([1.0, 2.0, 5.0])
+    stated = Stated({(2, 2): [Component(np.diag([0.04, 0.01]), mesh, mesh, True)]})
+    given = IntervalCovariance(stated, lambda q: (np.array([0.5, 4.0]), np.ones(2), LINLIN))
+    notes = given.groups([0.5, 1, 2, 3, 5], Weight.constant()).notes(2)
+    assert list(given.groups([0.5, 1, 2, 3, 5], Weight.constant()).state(2)) == [IntervalState.NOT_GIVEN, 0, 0, IntervalState.NOT_GIVEN]
+    assert "1 groups between 3 and 5 eV" in notes[0] and "does not have the quantity" in notes[0]
+    assert "1 groups between 0.5 and 1 eV" in notes[1] and "no covariance" in notes[1]
+
+
 def test_a_lumped_reaction_is_the_sum_of_its_members():
     mesh, x = np.array([1.0, 2.0]), np.array([1.0, 2.0])
     stated = Stated({(851, 851): [Component(np.array([[0.04]]), mesh, mesh, True)]}, members={851: [51, 52]})

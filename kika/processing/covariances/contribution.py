@@ -258,12 +258,17 @@ class IntervalContribution:
         source, out = self._source, list(self._source.stated.reasons(quantity, quantity))
         if self._averages.table(self._known(quantity)) is None:
             return (*out, "the evaluation has a covariance of it and does not have the quantity: there is no average to give")
-        covered = self.coverage(quantity)
+        covered, unknown = self.coverage(quantity), np.isnan(self.average(quantity))
+        for groups, reason in ((unknown, "the evaluation does not have the quantity over all of each"),
+                               ((covered == 0) & ~unknown, "the evaluation gives no covariance in them")):
+            if groups.any():
+                at = np.flatnonzero(groups)
+                out.append(f"{at.size} groups between {self.edges[at[0]]:g} and {self.edges[at[-1] + 1]:g} eV are not given: {reason}")
         overlooked = self._averages.overlooked(quantity)
         if overlooked.any():
             out.append(f"in {np.sum(overlooked > 0)} intervals a term of the sum has no covariance and is left out "
                        f"(at most {overlooked.max():.2g} of the sum of the terms)")
-        partial = np.flatnonzero((covered > 0) & (covered < 1) & (overlooked == 0))
+        partial = np.flatnonzero((covered > 0) & (covered < 1) & (overlooked == 0) & ~unknown)
         if partial.size:
             out.append(f"{partial.size} groups have a covariance of only a part of their range (the smallest, "
                        f"{100 * covered[partial].min():.3g} %): not given")
