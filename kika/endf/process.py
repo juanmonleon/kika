@@ -725,7 +725,8 @@ class EndfProcessing:
             bounds = getattr(grids, structure, None)
             if not isinstance(bounds, list):
                 raise ValueError(f"{structure!r} is not a group structure of kika.energy_grids.grids")
-            structure = np.array(bounds) * 1.0e6
+            # 1e-11 * 1e6 is below 1e-5, where evaluations and tabulated fluxes start
+            structure = [float(f"{bound * 1.0e6:.15g}") for bound in bounds]
         if temperature is None:
             if len(self.temperatures) > 1:
                 raise ValueError(f"the run has several temperatures, {list(self.temperatures)} K: say which one")

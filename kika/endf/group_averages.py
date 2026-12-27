@@ -7,7 +7,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple, Union
 import numpy as np
 
 from .._constants import NEUTRON_MASS_MEV
-from ..algebra import LINLIN, sample_on_union, to_linlin
+from ..algebra import LINLIN, RefinementError, sample_on_union, to_linlin
 from ..hdf5 import processing as _stated
 from ..hdf5.restated import listByEnergy
 from ..nuclear_data import model as m
@@ -196,9 +196,8 @@ class GroupAverages:
     def _checked(self, what, integrate):
         try:
             out = integrate()
-        except ArithmeticError as error:
-            error.args = (f"{what}: {error.args[0]}", *error.args[1:])
-            raise
+        except (ArithmeticError, RefinementError) as error:
+            raise ArithmeticError(f"{what}: {error}") from error
         for name, ratio in out.checks.items():
             self.checks[name] = max(self.checks.get(name, (0.0, what)), (ratio, what))
         return out

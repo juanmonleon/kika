@@ -67,7 +67,7 @@ def test_group_averages_are_those_of_the_tables_of_the_run(run):
     from kika.energy_grids.grids import ECCO33
     from kika.processing.groups import Weight, cross_section_groups
     result, _ = run
-    weight, edges = Weight.slowing_down(), np.array(ECCO33) * 1e6
+    weight, edges = Weight.slowing_down(), np.array([float(f"{1e6 * e:.15g}") for e in ECCO33])
     for T in (0, 900.0):
         groups = result.group_averages("ECCO33", weight, T)
         assert set(groups.mts) == set(result.cross_sections(T))
@@ -76,6 +76,13 @@ def test_group_averages_are_those_of_the_tables_of_the_run(run):
     np.testing.assert_allclose(groups.legendre(2, 2).average[:, 0], 1.0, rtol=1e-9)
     np.testing.assert_array_equal(result.group_averages(edges, weight, 900.0).cross_section(2).integral,
                                   groups.cross_section(2).integral)
+
+
+def test_a_named_structure_starts_where_a_flux_tabulated_from_1e_5_ev_does(run):
+    from kika.processing.groups import Weight
+    groups = run[0].group_averages("VITAMINJ175", Weight.table([1e-5, 2e7], [1.0, 1.0]), 900.0)
+    assert groups.edges[0] == 1e-5
+    assert np.isfinite(groups.cross_section(102).average[0])
 
 
 def test_group_averages_say_what_is_missing(run):

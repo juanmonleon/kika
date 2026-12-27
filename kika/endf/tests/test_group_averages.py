@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from kika.algebra import RefinementError
 from kika.endf import read_endf
 from kika.endf.group_averages import GroupAverages
 from kika.endf.model_adapter import decodeReactionSuite
@@ -133,6 +134,15 @@ def test_a_failed_check_names_the_quantity(monkeypatch):
     monkeypatch.setattr(ReactionRate, "cross_section", broken)
     with pytest.raises(ArithmeticError, match="MT16: average between bounds: the group from"):
         g.cross_section(16)
+
+
+def test_an_integral_that_does_not_converge_names_the_quantity(monkeypatch):
+    def broken(rate):
+        raise RefinementError("a function is not smooth near x = 2", "points")
+
+    monkeypatch.setattr(ReactionRate, "cross_section", broken)
+    with pytest.raises(ArithmeticError, match="MT16: a function is not smooth"):
+        averages(suite("be9_mf6"), [1.8e6, 5e6, 2e7]).cross_section(16)
 
 
 def test_what_there_is_not_is_named():
