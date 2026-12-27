@@ -58,6 +58,8 @@ class SumRule:
     low: float
     high: float
     terms: Tuple[Tuple[float, Hashable], ...]
+    #: Why what is stated there is not read: the covariance is then not given between those energies.
+    unread: str = ""
 
 
 @dataclass
@@ -125,7 +127,7 @@ class Stated:
 
     def _resolved(self, quantity, low, high, path):
         rules = [r for r in self.sums.get(quantity, []) if r.low <= low and high <= r.high]
-        if quantity in path or len(rules) > 1:
+        if quantity in path or len(rules) > 1 or any(r.unread for r in rules):
             return None
         out = {quantity: 1.0}
         for coefficient, term in rules[0].terms if rules else ():
@@ -167,6 +169,14 @@ def _outside(a: Intervals, b: Intervals) -> Intervals:
     return _common(a, np.r_[-np.inf, b.ravel(), np.inf].reshape(-1, 2))
 
 
+def _covers(ranges, edges) -> np.ndarray:
+    """Which of the intervals between *edges* touch one of the ranges."""
+    out = np.zeros(len(edges) - 1, dtype=bool)
+    for low, high in ranges:
+        out |= (edges[1:] > low) & (edges[:-1] < high)
+    return out
+
+
 def _support(table) -> Intervals:
     """Where a table is not identically zero."""
     x, y = np.asarray(table[0], dtype=float), np.asarray(table[1], dtype=float)
@@ -191,11 +201,15 @@ class AverageCovariance:
     rate : callable
         The quantity whose reaction rate weighs the average of another (fission, for the neutrons per
         fission), or None where the flux does.
+    negligible : float
+        A group inside the range of a sum is given although some of its terms have no covariance there, if
+        they are at most this part of the sum of all of them without signs (see :meth:`overlooked`).
     """
 
-    def __init__(self, stated: Stated, table: Callable, edges, weight: Weight, rate: Callable = lambda quantity: None):
+    def __init__(self, stated: Stated, table: Callable, edges, weight: Weight, rate: Callable = lambda quantity: None,
+                 negligible: float = 0.0):
         self.stated, self.edges, self.weight = stated, checked_structure(edges), checked_weight(weight)
-        self._table, self._rate = table, rate
+        self._table, self._rate, self.negligible = table, rate, negligible
         #: The largest discrepancy found by every check so far, over what it allows. Above 1 is an ``ArithmeticError``.
         self.checks: Dict[str, float] = {}
         self._kept: Dict[tuple, object] = {}
@@ -439,25 +453,54 @@ class AverageCovariance:
 
     def coverage(self, quantity) -> np.ndarray:
         """The part of what each group averages where the evaluation gives a covariance of a quantity."""
-        return self._once(("coverage", quantity), lambda: self._coverage(quantity))
+        lost, size = self._uncovered(quantity)
+        return np.where(size > 0, (size - lost) / np.where(size > 0, size, 1.0), 1.0)
 
-    def _coverage(self, quantity):
+    def _uncovered(self, quantity) -> tuple:
+        """The integral of a quantity without signs in every group where there is no covariance of it, and all of it."""
+        return self._once(("uncovered", quantity), lambda: self._split(quantity))
+
+    def _split(self, quantity):
         groups = self.edges.size - 1
         absent = _common(self.absent(quantity), self.edges[[0, -1]].reshape(1, 2))
         if not absent.size:
-            return np.ones(groups)
+            return np.zeros(groups), self.average(quantity).size
         cells = np.unique(np.concatenate([self.edges, absent.ravel()]))
         rate = self._rate(quantity)
         size = self._integral(cells, [self.table(q) for q in (quantity, rate) if q is not None])[1]
         lost = (np.searchsorted(absent[:, 0], cells[:-1], side="right")
                 > np.searchsorted(absent[:, 1], cells[:-1], side="right"))
         group = np.searchsorted(self.edges, cells[:-1], side="right") - 1
-        every, given = (np.bincount(group, size * keep, groups) for keep in (np.ones(lost.size), ~lost))
-        return np.where(every > 0, given / np.where(every > 0, every, 1.0), 1.0)
+        return tuple(np.bincount(group, size * keep, groups) for keep in (lost, np.ones(lost.size)))
+
+    def _without(self, quantity, where) -> tuple:
+        """In the groups *where*, the part of a quantity, or of the terms it is a sum of, without a covariance; and all of it."""
+        lost, size = map(np.array, self._uncovered(quantity))
+        for rule in self.stated.sums.get(quantity, []):
+            inside = where & (self.edges[:-1] >= rule.low) & (self.edges[1:] <= rule.high)
+            inside &= ~_covers([(low, high) for low, high, found in self.segments(quantity) if found is None], self.edges)
+            if inside.any():
+                parts = [(abs(c), *self._without(q, inside)) for c, q in rule.terms if self.table(q) is not None]
+                lost[inside] = sum((c * gone for c, gone, _ in parts), np.zeros(lost.size))[inside]
+                size[inside] = sum((c * whole for c, _, whole in parts), np.zeros(lost.size))[inside]
+        return lost, size
+
+    def overlooked(self, quantity) -> np.ndarray:
+        """The part of the sum a quantity is that has no covariance, in the groups given in spite of it; zero elsewhere."""
+        def make():
+            out = np.zeros(self.edges.size - 1)
+            partial = self.coverage(quantity) < 1
+            if self.negligible and quantity in self.stated.sums and partial.any():
+                lost, size = self._without(quantity, partial)
+                share = np.divide(lost, size, out=np.ones(out.size), where=size > 0)
+                found = partial & (share <= self.negligible)
+                out[found] = np.maximum(share[found], np.finfo(float).tiny)
+            return out
+        return self._once(("overlooked", quantity), make)
 
     def state(self, quantity) -> np.ndarray:
         """An :class:`IntervalState` per group."""
-        covered = self.coverage(quantity)
+        covered = np.where(self.overlooked(quantity) > 0, 1.0, self.coverage(quantity))
         out = np.full(covered.size, IntervalState.GIVEN, dtype=np.int8)
         out[covered < 1] = IntervalState.PARTIAL
         out[(covered == 0) | (self.average(quantity).state != GroupState.OK)] = IntervalState.NOT_GIVEN

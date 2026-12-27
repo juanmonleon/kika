@@ -162,8 +162,7 @@ MF 34):
   material, or has no subsection for it; two LTY=0 ranges that overlap
   (`nc_ranges_overlap`); a constituent itself derived over an overlapping range
   (`nc_chained`, defect, against ENDF-6 §33.3.1), or a chain that leads back to the MT
-  through another range (`nc_chained`, note); several LTY=0 records with different sums,
-  of which kika resolves only the first (`nc_only_first_resolved`, note); and any
+  through another range (`nc_chained`, note); and any
   LTY=1-3 ratio to a standard of another file, which kika does not resolve
   (`ratio_to_standard`, note);
 - lumped reactions (ENDF-6 §33.2.3): an MTL outside 851-870, or a component whose lump

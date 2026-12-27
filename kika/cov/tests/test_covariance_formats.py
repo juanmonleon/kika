@@ -367,16 +367,6 @@ def test_a_boxer_correlation_without_deviations_is_refused(tmp_path):
         read_boxer(str(path))
 
 
-def test_project_to_grid_reads_an_unstated_class_as_relative():
-    from types import SimpleNamespace
-
-    covariance = CrossSectionCovariance()
-    covariance.add_matrix(FE56, 2, FE56, 2, np.array([[0.01]]), energy_grid=[1.0, 10.0])
-    sigma = SimpleNamespace(energies=np.array([0.1, 100.0]), values=np.array([2.0, 2.0]))
-    projected = covariance.project_to_grid(np.array([1.0, 10.0]), xs_source=sigma)
-    assert projected[0, 0] == pytest.approx(0.04)  # 0.01 relative x (2 b)^2
-
-
 def test_a_written_covfil_carries_errorrs_tape_flag(tmp_path):
     """MF1/MT451 HEAD as ERRORR writes it: L1 = 6 (the ENDF format), N1 = -11
     (the flag of an MF33/MF34 covariance tape, which COVR checks)."""

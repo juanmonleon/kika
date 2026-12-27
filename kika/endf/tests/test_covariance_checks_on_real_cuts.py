@@ -88,11 +88,6 @@ def test_fe57_mf33_sum_rules_that_name_reactions_with_no_section():
     named = sorted((f.location.mt, f.location.nc, f.evidence["xmti"])
                    for f in report.by_check("unresolved_reference"))
     assert named == [(2, 1, 3), (4, 0, 3), (4, 0, 22), (4, 0, 28), (4, 0, 107)]
-    # Before 2c8ece8 MT2's two NC records were two different sums, so the note that
-    # the legacy resolver uses only the first. With the first one invalid there is
-    # one valid sum left and no note: the defect above is what says that first
-    # record (the one the legacy resolver would take) cannot be used.
-    assert report.by_check("nc_only_first_resolved") == ()
 
 
 def test_si28_mf33_a_constituent_derived_over_the_same_range():

@@ -41,6 +41,7 @@ from kika.sampling.carrier_blocks import (
 from kika.sampling.mf33_sampling import (
     apply_factors_to_pendf_mf3,
     extract_mt_param_blocks,
+    hold_not_given,
     load_mf33_covariance,
 )
 from kika.sampling.core import require_log_space
@@ -299,7 +300,9 @@ def perturb_PENDF_files(
         ``timestamp``, ``log_file``, ``output_dir`` (absolute), ``output_formats``,
         ``master_matrix`` (path of the factors parquet, or ``""`` when none was
         written) and ``isotopes``: ``{str(zaid): summary}``. A summary has the
-        ``mts`` perturbed, ``n_native_bins`` and ``n_samples``; unless
+        ``mts`` perturbed, ``n_native_bins``, ``n_samples`` and
+        ``not_perturbed``, the energies where the evaluation gives no covariance
+        (:func:`~kika.sampling.mf33_sampling.hold_not_given`); unless
         *dry_run*, also ``n_pendf_ok``, ``n_ace_ok`` and ``fix_info``; for a
         failed file only ``error``.
 
@@ -597,6 +600,7 @@ def _process_one_isotope(
                 f"precomputed factors are {factors.shape} but the MT blocks "
                 f"name {want} parameters over {n_bins} bins"
             )
+        not_perturbed = []
         if factors.shape[0] != num_samples:
             raise ValueError(
                 f"precomputed factors carry {factors.shape[0]} samples, "
@@ -627,6 +631,7 @@ def _process_one_isotope(
             energy_unit="eV",
             logger=log,
         )
+        cov, not_perturbed = hold_not_given(cov, mf3_sections, log)
         log.info(
             f"  [INFO] [PENDF] zaid={zaid}: MF33 cov assembled — "
             f"MTs={mts_present}, native bins={len(union_grid) - 1}"
@@ -721,6 +726,7 @@ def _process_one_isotope(
             "mts": list(mts_present),
             "n_native_bins": len(union_grid) - 1,
             "n_samples": int(factors.shape[0]),
+            "not_perturbed": not_perturbed,
             "dry_run": True,
         }
 
@@ -794,6 +800,7 @@ def _process_one_isotope(
         "n_samples": int(factors.shape[0]),
         "n_pendf_ok": n_pendf_ok,
         "n_ace_ok": n_ace_ok,
+        "not_perturbed": not_perturbed,
         "fix_info": fix_info,
     }
 

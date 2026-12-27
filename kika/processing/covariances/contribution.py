@@ -17,6 +17,8 @@ NU = (452, 455, 456)
 ROUNDING = 5.0e-7
 #: Relative difference between a cross section and the sum it is stated as that is worth telling.
 CLOSURE = 1.0e-2
+#: On the energies of the evaluation, the part of a sum that may have no covariance and leave it given.
+NEGLIGIBLE = 1.0e-8
 #: A correlation this far above one is not the rounding of the numbers of a file.
 CORRELATION = 1.0e-2
 
@@ -88,7 +90,8 @@ class IntervalCovariance:
         meshes = [m for pair in dict.fromkeys(((quantity, quantity), (other, other), (quantity, other))) for m in self._meshes(*pair)]
         if not meshes:
             raise KeyError(f"the evaluation states no covariance of {quantity}")
-        return IntervalContribution(self, AverageCovariance(self.stated, self.table, np.unique(np.concatenate(meshes)), Weight.constant()))
+        return IntervalContribution(self, AverageCovariance(
+            self.stated, self.table, np.unique(np.concatenate(meshes)), Weight.constant(), negligible=NEGLIGIBLE))
 
     def largest_correlation(self, quantity: Hashable) -> Tuple[float, int]:
         """The largest correlation of the covariance as it is stated, without its sign, and how many entries are above one."""
@@ -105,6 +108,9 @@ class IntervalCovariance:
         """What the derivation of a quantity from the sums it is stated as took for granted."""
         out, average = [], given._averages.average
         for rule in self.stated.sums.get(quantity, []):
+            if rule.unread:
+                out.append(rule.unread)
+                continue
             where = f"from {rule.low:g} to {rule.high:g} eV it is a sum of others"
             absent = [t for _, t in rule.terms if not self._has(t)]
             if absent:
@@ -250,7 +256,11 @@ class IntervalContribution:
         if self._averages.table(self._known(quantity)) is None:
             return (*out, "the evaluation has a covariance of it and does not have the quantity: there is no average to give")
         covered = self.coverage(quantity)
-        partial = np.flatnonzero((covered > 0) & (covered < 1))
+        overlooked = self._averages.overlooked(quantity)
+        if overlooked.any():
+            out.append(f"in {np.sum(overlooked > 0)} intervals a term of the sum has no covariance and is left out "
+                       f"(at most {overlooked.max():.2g} of the sum of the terms)")
+        partial = np.flatnonzero((covered > 0) & (covered < 1) & (overlooked == 0))
         if partial.size:
             out.append(f"{partial.size} groups have a covariance of only a part of their range (the smallest, "
                        f"{100 * covered[partial].min():.3g} %): not given")

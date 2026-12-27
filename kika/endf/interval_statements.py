@@ -47,12 +47,14 @@ def _subsection(out, row, column, name, sub, own=()):
         except ValueError as error:
             out.reject(row, column, f"{name}: {error}")
     for nc in sub.nc_records if row == column else ():
+        low, high, terms, unread = float(nc.e1), float(nc.e2), (), ""
         if nc.lty != 0:
-            out.reject(row, row, f"{name}: a ratio to a standard (LTY={nc.lty}) is not supported")
+            unread = f"{name}: from {low:g} to {high:g} eV it is a ratio to a standard (LTY={nc.lty}), which is not supported"
         elif any(float(t) != int(t) for t in nc.xmti) or len(nc.xmti) != len(nc.ci):
-            out.reject(row, row, f"{name}: the sum over {nc.e1:g} to {nc.e2:g} eV names something that is not a reaction")
+            unread = f"{name}: the sum from {low:g} to {high:g} eV names something that is not a reaction"
         else:
-            out.sums.setdefault(row, []).append(SumRule(float(nc.e1), float(nc.e2), _terms(zip(nc.ci, map(int, nc.xmti)))))
+            terms = _terms(zip(nc.ci, map(int, nc.xmti)))
+        out.sums.setdefault(row, []).append(SumRule(low, high, terms, unread))
 
 
 def statements_of_tape(tape) -> Stated:

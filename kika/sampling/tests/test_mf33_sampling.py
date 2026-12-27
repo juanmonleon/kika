@@ -12,7 +12,9 @@ import pytest
 
 from kika.cov.cross_section_covariance import CrossSectionCovariance
 from kika.sampling.mf33_sampling import (
+    _project_matrix,
     extract_mt_param_blocks,
+    hold_not_given,
     perturb_pointwise_xs,
 )
 
@@ -113,6 +115,51 @@ def _make_unified_cov(zaid: int, mts, n_groups: int) -> CrossSectionCovariance:
         cov.add_matrix(zaid, mt, zaid, mt, block.copy(),
                        energy_grid=edges, is_relative=True)
     return cov
+
+
+def test_projection_keeps_what_is_not_given_in_its_own_groups():
+    matrix = np.array([[0.04, 0.01, np.nan], [0.01, 0.09, np.nan], [np.nan] * 3])
+    projected = _project_matrix(matrix, [1.0, 2.0, 4.0, 8.0], [1.0, 2.0, 3.0, 4.0, 8.0])
+    np.testing.assert_allclose(projected[:3, :3], [[0.04, 0.01, 0.01], [0.01, 0.09, 0.09], [0.01, 0.09, 0.09]])
+    assert np.isnan(projected[3]).all() and np.isnan(projected[:, 3]).all()
+
+
+def _with_a_gap() -> CrossSectionCovariance:
+    """MT2 without a covariance in the second of three groups, and its covariance with MT102."""
+    cov = CrossSectionCovariance(energy_grid=[1.0, 2.0, 4.0, 8.0], energy_unit="eV")
+    grid = list(cov.energy_grid)
+    own, cross = np.full((3, 3), 0.01), np.full((3, 3), 0.002)
+    own[1], own[:, 1], cross[1] = np.nan, np.nan, np.nan
+    cov.add_matrix(26056, 2, 26056, 2, own, energy_grid=grid)
+    cov.add_matrix(26056, 2, 26056, 102, cross, energy_grid=grid)
+    cov.add_matrix(26056, 102, 26056, 102, np.full((3, 3), 0.04), energy_grid=grid)
+    return cov
+
+
+def test_a_group_without_a_covariance_is_not_perturbed_and_is_reported():
+    from types import SimpleNamespace
+
+    cov = _with_a_gap()
+    sigma = SimpleNamespace(energies=np.array([1.0, 8.0]), values=np.array([3.0, 3.0]))
+    held, record = hold_not_given(cov, {2: sigma})
+    own, cross, other = held.matrices
+    given = np.ix_([0, 2], [0, 2])
+    assert not own[1].any() and not own[:, 1].any() and not cross[1].any()
+    assert (own[given] == 0.01).all() and (cross[[0, 2]] == 0.002).all() and (other == 0.04).all()
+    assert record == [{"mt": 2, "groups": 1, "energies": [(2.0, 4.0)], "share": pytest.approx(2 / 7)}]
+    assert np.isnan(cov.matrices[0][1]).all()
+
+
+def test_a_covariance_given_everywhere_is_the_same_object():
+    cov = _make_unified_cov(26056, [2, 102], 3)
+    assert hold_not_given(cov) == (cov, []) and hold_not_given(cov)[0] is cov
+
+
+def test_a_gap_only_between_two_reactions_is_refused():
+    cov = _with_a_gap()
+    cov.matrices[0] = np.full((3, 3), 0.01)
+    with pytest.raises(ValueError, match="MT2 x MT102"):
+        hold_not_given(cov)
 
 
 def test_extract_mt_param_blocks_orders_by_param_pairs():

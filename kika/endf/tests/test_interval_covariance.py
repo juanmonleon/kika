@@ -43,7 +43,7 @@ def same(a: Stated, b: Stated):
     for quantity, parts in a.short.items():
         for p, q in zip(parts, b.short[quantity], strict=True):
             assert np.array_equal(p.mesh, q.mesh) and np.array_equal(p.values, q.values)
-    assert a.sums == b.sums
+    assert {q: read for q, rules in a.sums.items() if (read := [r for r in rules if not r.unread])} == b.sums
     assert {k: sorted(v) for k, v in a.members.items()} == {k: sorted(v) for k, v in b.members.items()}
 
 

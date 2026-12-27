@@ -229,32 +229,18 @@ def _mf3_plot_data(endf: 'ENDF', mt: int, uncertainty: bool, sigma: float,
 
     if 33 in endf.files and mt in endf.files[33].mt:
         try:
+            from kika.processing import mf33_needs_pendf, pointwise_cross_sections
+
             mf33_mt = endf.files[33].mt[mt]
 
-            # Build sibling and MF3 section maps for NC LTY=0 resolution
             mf33_siblings = {
                 int(k): v for k, v in endf.files[33].sections.items()
                 if int(k) != mt
             } if hasattr(endf.files[33], 'sections') else None
 
-            # No auto-reconstruction: if the caller set endf.pendf it is
-            # overlaid below, otherwise the raw MF3 background is used.
-            # This used to call reconstruct_xs() inside a bare
-            # `except Exception: pass`, so a failure of a reconstructor
-            # already known to be wrong was invisible twice over.
-
-            # Build cross-section map: start with raw MF3, then overlay
-            # reconstructed (PENDF) data for MTs that need resonance
-            # contributions (MT1, MT2, MT102, ...).
             mf3_secs = None
-            if 3 in endf.files and hasattr(endf.files[3], 'sections'):
-                mf3_secs = {int(k): v for k, v in
-                            endf.files[3].sections.items()}
-            if endf.pendf:
-                if mf3_secs is None:
-                    mf3_secs = {}
-                for k, v in endf.pendf.items():
-                    mf3_secs[int(k)] = v
+            if mf33_needs_pendf(endf.files[33], mt):
+                mf3_secs = pointwise_cross_sections(endf, why=f"the covariance of MT{mt}")[0]
 
             mf33_covmat = mf33_mt.to_xs_covmat(
                 sibling_sections=mf33_siblings,

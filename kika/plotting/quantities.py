@@ -48,8 +48,11 @@ the legend say which):
 - ENDF f(mu | E): summed from the Legendre series (exact).
 - dsigma/dOmega = f(mu | E) sigma(E) / 2 pi: inherits sigma's state.
 
-Nothing here reads a file twice or runs NJOY: reconstruction is the caller's
-decision (``kika.processing.njoy_reconstruct``), and so is experimental resolution
+Nothing here runs NJOY: the reconstruction of what is drawn is the caller's
+decision (``kika.processing.njoy_reconstruct``). Only the band of a cross section
+whose covariance the tape states as a sum of others, or in barns, takes kika's
+(``kika.processing.pointwise_cross_sections``), which sets ``endf.pendf``.
+Experimental resolution is the caller's decision too
 (``resolution=`` on the angular quantities folds in energy explicitly).
 """
 
@@ -517,17 +520,16 @@ def _mf33_relative(endf: Any, mt: int) -> Optional[Tuple[np.ndarray, np.ndarray]
     ``None`` when the tape has no MF33 for ``mt``. Any other failure raises: a
     swallowed band error hid a broken MF33 path for eight months once, and a missing band is not the same as no covariance.
     """
+    from kika.processing import mf33_needs_pendf, pointwise_cross_sections
+
     mf33 = endf.files.get(33)
     if mf33 is None or mt not in mf33.mt:
         return None
     siblings = {int(k): v for k, v in mf33.sections.items() if int(k) != mt} \
         if hasattr(mf33, 'sections') else None
     mf3_secs = None
-    if 3 in endf.files and hasattr(endf.files[3], 'sections'):
-        mf3_secs = {int(k): v for k, v in endf.files[3].sections.items()}
-    if getattr(endf, 'pendf', None):
-        mf3_secs = dict(mf3_secs or {})
-        mf3_secs.update({int(k): v for k, v in endf.pendf.items()})
+    if mf33_needs_pendf(mf33, mt):
+        mf3_secs = pointwise_cross_sections(endf, why=f"the covariance of MT{mt}")[0]
     covmat = mf33.mt[mt].to_xs_covmat(sibling_sections=siblings, mf3_sections=mf3_secs)
     nuclide = endf.zaid if endf.zaid is not None else int(mf33.mt[mt]._za)
     _, unc = covmat.to_plot_data(nuclide=nuclide, mt=mt, sigma=1.0)

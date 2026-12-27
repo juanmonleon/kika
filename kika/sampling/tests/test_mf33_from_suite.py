@@ -38,7 +38,7 @@ def _all_mts():
 def _same(a, b):
     A, B = np.nan_to_num(a.covariance_matrix), np.nan_to_num(b.covariance_matrix)
     assert A.shape == B.shape
-    np.testing.assert_array_equal(A, B)
+    np.testing.assert_allclose(A, B, rtol=1e-14, atol=0)
 
 
 def _model_suite(endf, xs):

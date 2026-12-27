@@ -3,7 +3,7 @@
 `kika/tests/` holds invariants of the repository as a whole. This is the second
 of them, next to ``test_layering.py``.
 
-**The coupling this pins is invisible to grep.** Four sites accept "either an
+**The coupling this pins is invisible to grep.** Three sites accept "either an
 ENDF ``MF3MT`` or a canonical ``CrossSection``" and pick a path by ``hasattr``.
 No type annotation names both; no import links them. ``kika.processing.
 njoy_reconstruct`` *returns* ``Dict[int, CrossSection]``, and kika-app's
@@ -12,7 +12,7 @@ a rename on ``CrossSection`` breaks the desktop app with no grep hit anywhere.
 The GNDS migration rewrites this layer. These are the seams it must not move.
 
 **What is measured here, not assumed.** Every equality below was run against
-the committed micro-tapes before it was written down. One of the four sites
+the committed micro-tapes before it was written down. One of the three sites
 turns out **not** to accept both types, which is recorded as a strict xfail
 rather than quietly smoothed over — see
 ``test_mf34_to_mg_accepts_the_pendf_its_own_docstring_recommends``.
@@ -45,7 +45,7 @@ def mf33_section(micro_cov_tape):
 
 
 # ---------------------------------------------------------------------------
-# The three sites that genuinely accept both
+# The two sites that genuinely accept both
 # ---------------------------------------------------------------------------
 
 def test_bin_average_agrees_for_both_types(mf33_section, pair):
@@ -54,17 +54,6 @@ def test_bin_average_agrees_for_both_types(mf33_section, pair):
     np.testing.assert_array_equal(
         mf33_section._bin_average_xs(mf3mt, list(GRID_EV)),
         mf33_section._bin_average_xs(xs, list(GRID_EV)),
-    )
-
-
-def test_project_to_grid_agrees_for_both_types(mf33_section, pair):
-    """``CrossSectionCovariance.project_to_grid(xs_source=...)`` — rel to abs."""
-    mf3mt, xs = pair
-    covmat = mf33_section.to_xs_covmat()
-    assert any(covmat.is_relative), "fixture must exercise the rel->abs path"
-    np.testing.assert_array_equal(
-        covmat.project_to_grid(GRID_EV, xs_source=mf3mt, target_mt=2),
-        covmat.project_to_grid(GRID_EV, xs_source=xs, target_mt=2),
     )
 
 

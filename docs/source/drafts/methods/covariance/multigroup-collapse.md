@@ -12,8 +12,7 @@ stated on bins (`CrossSectionCovariance`, the MF 31 and MF 33 samplers' union gr
 
 **Entry points:** `kika.cov.multigroup.collapse.MF34_to_MG` (alias
 `collapse_to_multigroup`), `kika.processing.multigroup.compute_rebin_operator` with
-`kika.processing.multigroup.collapse_covariance`,
-`kika.cov.CrossSectionCovariance.project_to_grid`.
+`kika.processing.multigroup.collapse_covariance`.
 
 **Status:** experimental — since 0.4.0 (the means of step 3 with an error estimate, and the LAB frame at every energy: not yet in a release, after 0.6.0).
 ```
@@ -232,12 +231,6 @@ the records of a section onto one union grid (`kika.sampling.mf33_sampling`).
 $C = \operatorname{diag}(x)\,R\,\operatorname{diag}(x')$; `absolute_to_relative` is its
 inverse, with NaN in every row or column whose mean is at most $10^{-15}$ in magnitude.
 
-**13. A cross-section covariance on another grid.** `CrossSectionCovariance.project_to_grid`
-takes every self-covariance block of one reaction (MT row = MT column), turns a relative
-block absolute with $\sigma$ evaluated at the **midpoint** of each source bin, collapses it
-with $\phi = 1$ by step 11, sums the blocks and symmetrises the sum. The result is an
-absolute covariance in b².
-
 ## Conventions and choices
 
 - **The weight is $\sigma\phi$, always, and $\sigma$ is never guessed.** The angular
@@ -284,9 +277,6 @@ absolute covariance in b².
   scattering and for a discrete inelastic level, the reactions whose MF 4 is a two-body
   angular distribution; for any other reaction a CM distribution has no single LAB
   counterpart at a given angle, and `output_frame="lab"` refuses it.
-- **A bin-centre $\sigma$ in `project_to_grid`.** The relative-to-absolute step uses
-  $\sigma$ at the midpoint of each source bin, not its bin average; on a bin that spans a
-  resonance the two differ.
 
 ## Limits and failure modes
 
@@ -364,8 +354,7 @@ All tests below were run on 2026-10-11 and passed, except where another date is 
 - **The $\sigma$ table's shape does not move the result.** $\sigma$ given as an ENDF MF 3
   section and as a `CrossSection` gives bit-identical matrices
   (`kika/tests/test_duck_typed_consumers.py::test_mf34_to_mg_gives_the_same_answer_for_both_pendf_shapes`);
-  an unknown shape is refused (`::test_a_pendf_section_of_an_unknown_shape_is_refused`);
-  the same holds for `project_to_grid` (`::test_project_to_grid_agrees_for_both_types`).
+  an unknown shape is refused (`::test_a_pendf_section_of_an_unknown_shape_is_refused`).
 - **Cell means at every order.** Constant coefficients come back as their values to
   $10^{-9}$ under lethargy weighting, whether the orders are asked for at once or one by
   one through a shared cache
@@ -440,8 +429,7 @@ covariance. `summary()` lists the blocks.
 - `kika.processing.multigroup`: `WeightingFunction` (the fluxes and their
   antiderivatives), `compute_rebin_operator`, `collapse_covariance`,
   `relative_to_absolute`, `absolute_to_relative`; format-free, also used by
-  `kika.sampling.mf31_sampling`, `kika.sampling.mf33_sampling` and
-  `kika.cov.CrossSectionCovariance.project_to_grid`.
+  `kika.sampling.mf31_sampling` and `kika.sampling.mf33_sampling`.
 - `kika.cov.decomposition`: the clip and Higham projections and the automatic rule.
 - `kika.cov.multigroup.mg_legendre_covariance`: the result class and its assembly of the
   full matrix from the blocks.

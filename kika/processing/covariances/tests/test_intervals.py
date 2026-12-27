@@ -22,8 +22,8 @@ def component(matrix, rows, columns=None, relative=True):
                      np.array(rows if columns is None else columns, dtype=float), relative)
 
 
-def averages(stated, tables, edges, weight=FLAT, rate=lambda quantity: None):
-    return AverageCovariance(stated, {k: steps(*v) for k, v in tables.items()}.__getitem__, edges, weight, rate)
+def averages(stated, tables, edges, weight=FLAT, rate=lambda quantity: None, **options):
+    return AverageCovariance(stated, {k: steps(*v) for k, v in tables.items()}.__getitem__, edges, weight, rate, **options)
 
 
 def value(found, *quantities, **options):
@@ -101,6 +101,31 @@ def test_a_term_without_a_covariance_leaves_the_sum_not_given_where_it_is_not_ze
     stated = Stated({("A", "A"): [component([[0.01]], [0, 4])]}, sums={"P": [SumRule(0, 4, ((1.0, "A"), (1.0, "B")))]})
     found = averages(stated, {"P": ([0, 2, 4], [1, 2]), "A": ([0, 4], [1]), "B": ([0, 2, 4], [0, 1])}, [0, 2, 4])
     assert list(found.state("P")) == [IntervalState.GIVEN, IntervalState.NOT_GIVEN]
+
+
+def test_a_negligible_term_without_a_covariance_leaves_the_sum_given_and_is_counted():
+    """B has no covariance: it is 1e-9 of the terms of P in the first interval and 1e-3 in the second."""
+    stated = Stated({("A", "A"): [component([[0.01]], [0, 4])]}, sums={"P": [SumRule(0, 4, ((1.0, "A"), (-1.0, "B")))]})
+    tables = {"P": ([0, 4], [1]), "A": ([0, 4], [1]), "B": ([0, 2, 4], [1e-9, 1e-3])}
+    assert list(averages(stated, tables, [0, 2, 4]).state("P")) == [IntervalState.NOT_GIVEN] * 2
+    found = averages(stated, tables, [0, 2, 4], negligible=1e-8)
+    assert list(found.state("P")) == [IntervalState.GIVEN, IntervalState.NOT_GIVEN]
+    assert found.overlooked("P") == pytest.approx([1e-9, 0], rel=1e-6)
+
+
+def test_only_the_terms_of_a_sum_can_be_negligible():
+    stated = Stated({("A", "A"): [component([[0.01]], [1, 2])]})
+    found = averages(stated, {"A": ([0, 1, 2], [1e-12, 1])}, [0, 2], negligible=1e-8)
+    assert list(found.state("A")) == [IntervalState.PARTIAL]
+
+
+def test_two_sums_that_name_each_other_on_different_energies():
+    """P = Q + B below 2 and Q = P - B above it, with B without a covariance."""
+    blocks = {("Q", "Q"): [component([[0.01]], [0, 2])], ("P", "P"): [component([[0.04]], [2, 4])]}
+    stated = Stated(blocks, sums={"P": [SumRule(0, 2, ((1.0, "Q"), (1.0, "B")))], "Q": [SumRule(2, 4, ((1.0, "P"), (-1.0, "B")))]})
+    found = averages(stated, {"P": ([0, 4], [1]), "Q": ([0, 4], [1]), "B": ([0, 4], [1e-10])}, [0, 2, 4], negligible=1e-8)
+    assert [list(found.state(q)) for q in "PQ"] == [[IntervalState.GIVEN] * 2] * 2
+    assert np.diag(value(found, "P")) == pytest.approx([0.01, 0.04]) == np.diag(value(found, "Q"))
 
 
 def test_a_term_that_the_evaluation_does_not_have_adds_nothing():

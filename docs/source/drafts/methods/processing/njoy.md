@@ -129,10 +129,9 @@ and $\varepsilon_\text{int} = 5 \times 10^{-5}\varepsilon$, reads the PENDF and 
 its MF 3 sections. When RECONR stops on an "ill-behaved threshold", the tolerance is
 doubled and the run repeated, up to 10 %; beyond that the NJOY error is raised.
 
-**5. A cached PENDF for derived covariances.** An MF 33 section can state a covariance
-as a combination of other reactions' (NC sub-subsections, LTY=0). Resolving it needs
-the reconstructed cross-sections, so `get_or_create_pendf` runs RECONR once per tape,
-keyed by the SHA-256 of the tape, and later calls read the cached PENDF.
+**5. A cached PENDF.** `get_or_create_pendf` runs RECONR once per tape, keyed by the
+SHA-256 of the tape, and later calls read the cached PENDF. The NJOY chain
+uses it; a covariance that needs the cross sections takes kika's own reconstruction.
 
 ## Conventions and choices
 

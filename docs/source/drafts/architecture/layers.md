@@ -145,7 +145,8 @@ Run-time format imports the ratchet allows, all of them deferred to call time:
 | `kika/nuclear_data/cross_section.py` | 3 | The same, plus reading Q-values from ACE through the ACE adapter. |
 | `kika/nuclear_data/nuclide_info.py` | 2 | A deprecated flat class that builds an ENDF MF 1 header. |
 | `kika/nuclear_data/resonance_parameters.py` | 2 | A deprecated flat class. |
-| `kika/processing/derived_covariance.py`, `njoy_pendf_cache.py`, `njoy_reconstruct.py` | 1 each | Each reads a PENDF written by NJOY with the ENDF reader: a real dependency on a file format. |
+| `kika/processing/njoy_pendf_cache.py`, `njoy_reconstruct.py` | 1 each | Each reads a PENDF written by NJOY with the ENDF reader: a real dependency on a file format. |
+| `kika/processing/derived_covariance.py` | 1 | It reads the tape when it is given a path. |
 
 Type-checking imports allowed: `legendre_covariance.py` 1, `angular_distribution.py` 2,
 `cross_section.py` 3, `nuclide_info.py` 2, `resonance_parameters.py` 1.

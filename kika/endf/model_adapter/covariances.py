@@ -402,7 +402,7 @@ def crossMaterialExternalFiles(suite, report, paths: Optional[dict] = None) -> N
 
 
 class _NubarShim:
-    """``(energies, values)`` of one nu-bar, in the shape ``resolve_nc_lty0`` wants.
+    """``(energies, values)`` of one nu-bar, in the shape a stated sum wants.
 
     MF31/452 is an **NC-type** sub-subsection on every evaluation checked: the
     total nu-bar covariance is not stored, it is declared to be the sum of MT455
@@ -411,7 +411,7 @@ class _NubarShim:
     children are *relative* covariances, so combining them requires the values
     they are relative to.
 
-    ``MF33MT.resolve_nc_lty0`` already does the algebra and already accepts
+    ``MF33MT.to_xs_covmat`` does the algebra and accepts
     either an ``MF3MT`` or anything exposing ``energies``/``values``. For MF33
     the values are cross sections; for MF31 they are nu-bars. Passing the
     nu-bars is what makes the total's variance right instead of merely

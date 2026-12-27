@@ -228,6 +228,68 @@ def test_sumrule_offdiagonal_propagates():
     assert np.allclose(M, expected, rtol=1e-6)
 
 
+EDGES = [1.0e3, 1.0e4, 1.0e5, 1.0e6, 1.0e7]
+
+
+def _resolved(mt, mf33, mf3):
+    cov = mf33[mt].to_xs_covmat(sibling_sections=mf33, mf3_sections=mf3)
+    return np.asarray(cov.matrices[0]), cov.energy_grids[0]
+
+
+def test_a_sum_holds_between_its_energies_and_the_explicit_matrix_outside():
+    mf33 = {101: _make_mf33_self_cov(101, EDGES, [0.01, 0.02, 0.03, 0.04]),
+            103: _make_mf33_derived(103, [(1.0, 101)], 1.0e5, 1.0e7)}
+    explicit = _make_mf33_self_cov(103, EDGES[:3], [0.5, 0.6])._subsections[0]
+    own = mf33[103]._subsections[0]
+    own.ni, own.ni_records = 1, explicit.ni_records
+    mf3 = {mt: _make_mf3(mt, [EDGES[0], EDGES[-1]], [5.0, 5.0]) for mt in (101, 103)}
+    matrix, edges = _resolved(103, mf33, mf3)
+    assert edges == EDGES
+    assert matrix == pytest.approx(np.diag([0.5, 0.6, 0.03, 0.04]))
+
+
+def test_two_sums_of_one_reaction_hold_each_between_its_own_energies():
+    mf33 = {101: _make_mf33_self_cov(101, EDGES, [0.01, 0.02, 0.03, 0.04]),
+            102: _make_mf33_self_cov(102, EDGES, [0.1, 0.2, 0.3, 0.4]),
+            103: _make_mf33_derived(103, [(1.0, 101)], 1.0e3, 1.0e5)}
+    own = mf33[103]._subsections[0]
+    own.nc_records += _make_mf33_derived(103, [(1.0, 102)], 1.0e5, 1.0e7)._subsections[0].nc_records
+    own.nc = 2
+    mf3 = {mt: _make_mf3(mt, [EDGES[0], EDGES[-1]], [5.0, 5.0]) for mt in (101, 102, 103)}
+    matrix, _ = _resolved(103, mf33, mf3)
+    assert matrix == pytest.approx(np.diag([0.01, 0.02, 0.3, 0.4]))
+
+
+def test_a_term_weighs_by_its_own_average_in_every_interval():
+    """MT101 is E barns and MT102 is 5 - E, on two intervals: 1 to 2 and 2 to 4 eV."""
+    edges = [1.0, 2.0, 4.0]
+    mf33 = {101: _make_mf33_self_cov(101, edges, [0.01, 0.04]), 102: _make_mf33_self_cov(102, [1.0, 4.0], [0.09]),
+            103: _make_mf33_derived(103, [(1.0, 101), (1.0, 102)], 1.0, 4.0)}
+    mf3 = {101: _make_mf3(101, [1.0, 4.0], [1.0, 4.0]), 102: _make_mf3(102, [1.0, 4.0], [4.0, 1.0]),
+           103: _make_mf3(103, [1.0, 4.0], [5.0, 5.0])}
+    matrix, _ = _resolved(103, mf33, mf3)
+    first, second = np.array([1.5, 3.0]), np.array([3.5, 2.0])
+    assert matrix == pytest.approx((np.diag([0.01, 0.04]) * np.outer(first, first) + 0.09 * np.outer(second, second)) / 25)
+
+
+def test_a_step_that_a_pendf_writes_at_a_threshold_opens_no_gap():
+    from kika.endf.derived_blocks import written_table
+
+    x, y, _ = written_table(_make_mf3(51, [1.0e-5, 2705512.999, 2705513.0, 3.0e6], [0.0, 0.0, 1.0e-4, 0.1]))
+    assert list(x) == [1.0e-5, 2705513.0, 2705513.0, 3.0e6] and list(y) == [0.0, 0.0, 1.0e-4, 0.1]
+    x, _, _ = written_table(_make_mf3(51, [1.0e-5, 2705512.9, 2705513.0, 3.0e6], [0.0, 0.0, 1.0e-4, 0.1]))
+    assert x[1] == 2705512.9
+
+
+def test_a_cross_section_that_starts_with_a_value_at_its_threshold_is_zero_below_it():
+    from kika.endf.derived_blocks import written_table
+
+    x, y, laws = written_table(_make_mf3(103, [1.0244510e7, 1.025e7], [5.0e-11, 1.0e-8]))
+    assert list(x[:2]) == [1.0244510e7] * 2 and list(y[:2]) == [0.0, 5.0e-11]
+    x, y, laws = written_table(_make_mf3(1, [1.0e-5, 1.0], [20.0, 20.0]))
+    assert list(x) == [1.0e-5, 1.0]
+
+
 # ---------------------------------------------------------------------------
 # Fe-56 JENDL-5 regression (needs the real tape — see the root conftest)
 # ---------------------------------------------------------------------------

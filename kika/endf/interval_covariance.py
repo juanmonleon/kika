@@ -6,8 +6,10 @@ import warnings
 import numpy as np
 
 from ..algebra import LINLIN
+from ..cov.group_arithmetic import tabulated
 from ..processing.covariances import NU, IntervalCovariance
 from ..processing.productions import heated_productions
+from .classes.mf33.mf33 import cross_section_or_sum
 from .group_averages import _factor as function_table, nu_form
 from .interval_statements import statements_of_suite, statements_of_tape
 
@@ -31,12 +33,16 @@ def interval_covariance(run, temperature: float) -> IntervalCovariance:
         stated, evaluation = statements_of_tape(tape), run.reconstruction.suite
         resonances = bool((tape.mf[1].mt[451].directory["MF"] == 32).any())
     sections, made = run.cross_sections(temperature), {}
+    tables = {mt: t[:2] for mt, t in sections.items()}
 
     def table(quantity):
         if quantity in NU:
             return function_table(nu_form(evaluation, _KINDS[quantity]), evaluation_range)
         if not isinstance(quantity, str):
-            return (*sections[quantity][:2], LINLIN)
+            found = cross_section_or_sum(tables, quantity)
+            if found is None:
+                raise KeyError(quantity)
+            return tabulated(found)
         if not made:
             work = run._shared_suite(category="covariance-failed")[0]
             made.update({p.label: t for p, t in zip(work.productions, heated_productions(
