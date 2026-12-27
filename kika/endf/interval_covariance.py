@@ -20,7 +20,21 @@ _KINDS = {452: "total", 455: "delayed", 456: "prompt"}
 
 
 def interval_covariance(run, temperature: float) -> IntervalCovariance:
-    """The :class:`IntervalCovariance` of a :class:`~kika.endf.process.EndfProcessing` at one of its temperatures."""
+    """The covariances of Files 31, 33 and 40, with the cross sections of a processing run.
+
+    Parameters
+    ----------
+    run : EndfProcessing
+        The run of an ENDF-6 tape or of a GNDS file.
+    temperature : float
+        One of the temperatures of the run, or 0, in K.
+
+    Returns
+    -------
+    IntervalCovariance
+        On the energies of the evaluation or on groups, as asked of it. That of the resonance
+        parameters (File 32) is not in it, and a note says so when the evaluation has one.
+    """
     path = str(run.reconstruction.path)
     if run.source_format == "gnds":
         import kika

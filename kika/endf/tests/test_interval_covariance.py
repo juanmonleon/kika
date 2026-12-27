@@ -159,6 +159,12 @@ def test_a_correlation_above_one_is_not_recommended():
     assert bad.covariance(2)[0, 1] == pytest.approx(0.05)
 
 
+def test_a_quantity_of_which_nothing_is_read_says_why():
+    stated = Stated({(1, 1): [Component(np.eye(1), np.array([1.0, 2.0]), np.array([1.0, 2.0]), True)]}, rejected={(2, 2): ["a law that is not read"]})
+    given = IntervalCovariance(stated, lambda q: (np.array([1.0, 2.0]), np.ones(2), LINLIN)).groups([1.0, 2.0], Weight.constant())
+    assert "a law that is not read" in given.notes(2) and np.isnan(given.covariance(2)).all()
+
+
 def test_a_sum_that_is_not_its_terms_is_told():
     mesh, x = np.array([1.0, 2.0]), np.array([1.0, 2.0])
     stated = Stated({(2, 2): [Component(np.array([[0.04]]), mesh, mesh, True)]}, sums={1: [SumRule(1, 2, ((1.0, 2),))]})

@@ -64,16 +64,30 @@ class SumRule:
 
 @dataclass
 class Stated:
-    """The covariances of an evaluation, as it states them."""
+    """The covariances of an evaluation, as it states them.
+
+    Attributes
+    ----------
+    blocks : dict
+        ``{(a, b): [Component, ...]}``, the matrices of each pair, which add.
+    short : dict
+        ``{a: [ShortRange, ...]}``, the short-range variances (LB=8).
+    sums : dict
+        ``{a: [SumRule, ...]}``, the energies between which a quantity is stated as a sum of others, or in a way
+        that is not read.
+    rejected : dict
+        ``{(a, b): [reason, ...]}``, the matrices that could not be read.
+    members : dict
+        ``{a: [b, ...]}``, the quantities that share the covariance of their sum *a* and have none of their own.
+    other_materials : list
+        ``(quantity, material, reaction)`` of the covariances with other evaluations, which are not here.
+    """
 
     blocks: Dict[Tuple[Hashable, Hashable], List[Component]] = field(default_factory=dict)
     short: Dict[Hashable, List[ShortRange]] = field(default_factory=dict)
     sums: Dict[Hashable, List[SumRule]] = field(default_factory=dict)
-    #: What could not be read, by pair, with the reasons.
     rejected: Dict[Tuple[Hashable, Hashable], List[str]] = field(default_factory=dict)
-    #: The quantities that share the covariance of their sum and have none of their own.
     members: Dict[Hashable, List[Hashable]] = field(default_factory=dict)
-    #: ``(quantity, material, reaction)`` of the covariances with other evaluations, which are not here.
     other_materials: List[tuple] = field(default_factory=list)
 
     @property
@@ -234,8 +248,6 @@ class AverageCovariance:
             self._kept[key] = make()
         return self._kept[key]
 
-    # What the evaluation gives ---------------------------------------
-
     def table(self, quantity) -> Optional[tuple]:
         """The table of a quantity, or None if the evaluation does not have it."""
         def make():
@@ -271,8 +283,6 @@ class AverageCovariance:
         found += [(low, high) for low, high, basis in self.segments(quantity) if basis is None]
         own = _joined([*((r.low, r.high) for r in rules), *self.stated.domain(quantity)])
         return _common(_joined([*found, *_outside(EVERYWHERE, own)]), _support(table))
-
-    # Integrals -------------------------------------------------------
 
     def average(self, quantity):
         """The average of a quantity, as a :class:`~kika.processing.groups.GroupIntegrals`."""
@@ -317,8 +327,6 @@ class AverageCovariance:
                                       0.1 * PROMISE * np.bincount(group, size, whole.size), self.edges))
             return value, size
         return self._once(("integral", quantity, names, times), make)
-
-    # Covariances -----------------------------------------------------
 
     def _parts(self, quantity, part):
         """``(whose deviation, ((factor by group, tables that weigh it), ...))`` of the parts of an average's deviation."""
@@ -408,8 +416,6 @@ class AverageCovariance:
             out[inside] += (part.values * np.diff(part.mesh))[at[inside]]
         return out
 
-    # Checks ----------------------------------------------------------
-
     def _whole(self, quantity, names):
         """The integral over whole groups of what :meth:`_over_cells` integrates over cells, from the averages."""
         rate = self._rate(quantity)
@@ -463,8 +469,6 @@ class AverageCovariance:
     def _record(self, found):
         for name, ratio in found.items():
             self.checks[name] = max(self.checks.get(name, 0.0), ratio)
-
-    # What is given ---------------------------------------------------
 
     def coverage(self, quantity) -> np.ndarray:
         """The part of what each group averages where the evaluation gives a covariance of a quantity."""

@@ -41,7 +41,7 @@ class IntervalCovariance:
     ----------
     quantities : tuple
         What has a covariance of its own: the MT number of a cross section or of the neutrons per
-        fission (452, 455, 456), or the label of a production (``"MT102 Ag110_m1"``).
+        fission (452, 455, 456), or the label of a production (``"MT102 Ag110_e1"``).
     """
 
     def __init__(self, stated: Stated, table: Callable, temperature: float = 0.0, notes=()):
@@ -58,7 +58,23 @@ class IntervalCovariance:
         return True
 
     def table(self, quantity: Hashable) -> tuple:
-        """The ``(energies, values, laws)`` of a quantity, that of a lumped reaction being the sum of its members."""
+        """The ``(energies, values, laws)`` of a quantity, that of a lumped reaction being the sum of its members.
+
+        Parameters
+        ----------
+        quantity : int or str
+            The MT number, or the label of a production.
+
+        Returns
+        -------
+        tuple of (ndarray, ndarray, int or ndarray)
+            eV; b, or neutrons per fission; and the interpolation law of each interval, or one for all.
+
+        Raises
+        ------
+        KeyError
+            The evaluation does not have the quantity.
+        """
         if quantity not in self._tables:
             members = self.stated.members.get(quantity)
             if members:
@@ -76,7 +92,12 @@ class IntervalCovariance:
         edges : array_like
             The structure, in eV, increasing.
         weight : Weight
-            The flux. The neutrons per fission are averaged over the fission rate.
+            The flux. The neutrons per fission are averaged over the fission rate, if the evaluation has the fission.
+
+        Returns
+        -------
+        IntervalContribution
+            The averages and their covariances, each computed when it is asked for.
         """
         return IntervalContribution(self, AverageCovariance(
             self.stated, self.table, edges, weight, lambda q: 18 if q in NU and self._has(18) else None))
@@ -85,6 +106,21 @@ class IntervalCovariance:
         """The covariances of one quantity, or of two, on the energies where the evaluation states them.
 
         The averages take a constant flux, so that the numbers of the file come back.
+
+        Parameters
+        ----------
+        quantity, other : int or str
+            Two of ``quantities``, or one.
+
+        Returns
+        -------
+        IntervalContribution
+            On every energy where something of the two, or of the terms of their sums, is stated.
+
+        Raises
+        ------
+        KeyError
+            The evaluation states nothing of the two that is read.
         """
         other = quantity if other is None else other
         meshes = [m for pair in dict.fromkeys(((quantity, quantity), (other, other), (quantity, other))) for m in self._meshes(*pair)]
@@ -97,7 +133,21 @@ class IntervalCovariance:
         return IntervalContribution(self, self._by_mesh[key])
 
     def largest_correlation(self, quantity: Hashable) -> Tuple[float, int]:
-        """The largest correlation of the covariance as it is stated, without its sign, and how many entries are above one."""
+        """The largest correlation of the covariance as it is stated, without its sign, and how many are above one.
+
+        Parameters
+        ----------
+        quantity : int or str
+            One of ``quantities``.
+
+        Returns
+        -------
+        tuple of (float, int)
+            Between two different intervals; 0 where nothing can be calculated. One within 1 % above one does not
+            count: the numbers of a file are rounded.
+        """
+        if quantity not in self._largest and not self._meshes(quantity, quantity):
+            self._largest[quantity] = 0.0, 0
         if quantity not in self._largest:
             matrix = self.intervals(quantity).covariance(quantity)
             deviation = np.sqrt(np.abs(np.diag(matrix)))
@@ -107,7 +157,7 @@ class IntervalCovariance:
             self._largest[quantity] = float(found.max()), int(np.sum(found > 1 + CORRELATION))
         return self._largest[quantity]
 
-    def closure_notes(self, quantity: Hashable, given: "IntervalContribution") -> List[str]:
+    def _closure_notes(self, quantity: Hashable, given: "IntervalContribution") -> List[str]:
         """What the derivation of a quantity from the sums it is stated as took for granted."""
         out, average = [], given._averages.average
         for rule in self.stated.sums.get(quantity, []):
@@ -156,6 +206,22 @@ class IntervalContribution:
 
     Where the evaluation has a covariance of its resonance parameters (File 32), it is to be
     added to that of the cross sections. A value is ``nan`` where the evaluation does not give it.
+
+    Parameters
+    ----------
+    source : IntervalCovariance
+        What :meth:`IntervalCovariance.groups` or :meth:`IntervalCovariance.intervals` was asked of.
+    averages : AverageCovariance
+        The calculation on one set of groups.
+
+    Attributes
+    ----------
+    edges : ndarray
+        The groups, in eV.
+    temperature : float
+        In K.
+    quantities : tuple
+        As in :class:`IntervalCovariance`.
     """
 
     def __init__(self, source: IntervalCovariance, averages: AverageCovariance):
@@ -164,7 +230,7 @@ class IntervalContribution:
 
     @property
     def checks(self) -> dict:
-        """The largest discrepancy found by every check so far, over what it allows."""
+        """The largest discrepancy found by each check of the covariances so far, over what it allows: ``{check: ratio}``, at most 1."""
         return dict(self._averages.checks)
 
     def _known(self, quantity):
@@ -173,13 +239,37 @@ class IntervalContribution:
         return quantity
 
     def average(self, quantity: Hashable) -> np.ndarray:
-        """The averages of a quantity: b, or neutrons per fission."""
+        """The averages of a quantity.
+
+        Parameters
+        ----------
+        quantity : int or str
+            One of ``quantities``, or another that the evaluation has.
+
+        Returns
+        -------
+        ndarray
+            One value per group: b, or neutrons per fission. ``nan`` where the evaluation does not have the quantity.
+        """
         if self._averages.table(quantity) is None:
             return np.full(self.edges.size - 1, np.nan)
         return self._averages.average(quantity).average
 
     def state(self, quantity: Hashable, part: Optional[str] = None) -> np.ndarray:
-        """An :class:`~kika.processing.covariances.IntervalState` per group."""
+        """Whether the evaluation gives the covariance of each average.
+
+        Parameters
+        ----------
+        quantity : int or str
+            One of ``quantities``.
+        part : {None, "own", "weight"}
+            As in :meth:`covariance`.
+
+        Returns
+        -------
+        ndarray of int8
+            An :class:`~kika.processing.covariances.IntervalState` per group.
+        """
         averages, rate = self._averages, self._averages._rate(self._known(quantity))
         if averages.table(quantity) is None:
             return np.full(self.edges.size - 1, IntervalState.NOT_GIVEN, dtype=np.int8)
@@ -190,7 +280,18 @@ class IntervalContribution:
         return weight if part == "weight" else np.maximum(out, weight)
 
     def coverage(self, quantity: Hashable) -> np.ndarray:
-        """The part of what each group averages where the evaluation gives a covariance."""
+        """The part of what each group averages where the evaluation gives a covariance.
+
+        Parameters
+        ----------
+        quantity : int or str
+            One of ``quantities``.
+
+        Returns
+        -------
+        ndarray
+            From 0 to 1, per group.
+        """
         if self._averages.table(self._known(quantity)) is None:
             return np.zeros(self.edges.size - 1)
         return self._averages.coverage(quantity).copy()
@@ -201,10 +302,21 @@ class IntervalContribution:
         Parameters
         ----------
         quantity, other : int or str
-            Two of :attr:`quantities`.
+            Two of ``quantities``.
         part : {None, "own", "weight"}
             Of the neutrons per fission: ``"own"``, with the fission rate that weighs them held fixed;
-            ``"weight"``, what the uncertainty of that rate adds; both without it.
+            ``"weight"``, what the uncertainty of that rate adds. None gives the whole, with the covariance
+            between the two parts, which neither of them has.
+
+        Returns
+        -------
+        ndarray
+            A row per group of *quantity* and a column per group of *other*, absolute: the product of their units.
+
+        Raises
+        ------
+        KeyError
+            The evaluation states no covariance of one of them.
         """
         self._known(quantity)
         other = quantity if other is None else self._known(other)
@@ -218,23 +330,74 @@ class IntervalContribution:
         return out
 
     def relative_covariance(self, quantity: Hashable, other: Optional[Hashable] = None, part: Optional[str] = None) -> np.ndarray:
-        """:meth:`covariance` over the product of the averages."""
+        """:meth:`covariance` over the product of the averages.
+
+        Parameters
+        ----------
+        quantity, other : int or str
+            Two of ``quantities``.
+        part : {None, "own", "weight"}
+            As in :meth:`covariance`.
+
+        Returns
+        -------
+        ndarray
+            Not finite where an average is zero.
+        """
         by = self.average(quantity), self.average(quantity if other is None else other)
         with np.errstate(invalid="ignore", divide="ignore"):
             return self.covariance(quantity, other, part) / by[0][:, None] / by[1]
 
     def deviation(self, quantity: Hashable, part: Optional[str] = None) -> np.ndarray:
-        """The standard deviation; ``nan`` also where the evaluation gives a negative variance."""
+        """The standard deviation of each average.
+
+        Parameters
+        ----------
+        quantity : int or str
+            One of ``quantities``.
+        part : {None, "own", "weight"}
+            As in :meth:`covariance`.
+
+        Returns
+        -------
+        ndarray
+            In the units of the average; ``nan`` also where the variance is negative.
+        """
         with np.errstate(invalid="ignore"):
             return np.sqrt(np.diag(self.covariance(quantity, part=part)))
 
     def relative_deviation(self, quantity: Hashable, part: Optional[str] = None) -> np.ndarray:
-        """:meth:`deviation` over the average."""
+        """:meth:`deviation` over the absolute value of the average.
+
+        Parameters
+        ----------
+        quantity : int or str
+            One of ``quantities``.
+        part : {None, "own", "weight"}
+            As in :meth:`covariance`.
+
+        Returns
+        -------
+        ndarray
+            Not finite where the average is zero.
+        """
         with np.errstate(invalid="ignore", divide="ignore"):
             return self.deviation(quantity, part) / abs(self.average(quantity))
 
     def stated_between(self, quantity: Hashable, other: Hashable) -> bool:
-        """Whether the evaluation states a covariance between two quantities, or it follows from the sums it states."""
+        """Whether the evaluation states a covariance between two quantities, or it follows from the sums it states
+        or from the fission rate that weighs the neutrons per fission.
+
+        Parameters
+        ----------
+        quantity, other : int or str
+            Two of ``quantities``.
+
+        Returns
+        -------
+        bool
+            False also where a part of what is stated between them is not read.
+        """
         averages, stated = self._averages, self._source.stated
         sides = [[q for p in ([q0] if averages._rate(q0) is None else [q0, averages._rate(q0)]) for q in averages.basis(p)]
                  for q0 in (quantity, other)]
@@ -244,7 +407,18 @@ class IntervalContribution:
         return any(stated.between(p, q) or p == q for p, q in pairs)
 
     def eigenvalues(self, quantity: Hashable) -> Tuple[float, float]:
-        """The smallest and the largest eigenvalue of the relative covariance, where it is given."""
+        """The smallest and the largest eigenvalue of the relative covariance, over the groups where it is given.
+
+        Parameters
+        ----------
+        quantity : int or str
+            One of ``quantities``.
+
+        Returns
+        -------
+        tuple of (float, float)
+            Both ``nan`` if no group is given.
+        """
         matrix = self.relative_covariance(quantity)
         good = np.isfinite(np.diag(matrix))
         if not good.any():
@@ -254,11 +428,34 @@ class IntervalContribution:
         return float(found[0]), float(found[-1])
 
     def recommended(self, quantity: Hashable) -> bool:
-        """False where the evaluation states a covariance larger than the two variances allow."""
+        """Whether the covariance of a quantity can be used as it is given.
+
+        Parameters
+        ----------
+        quantity : int or str
+            One of ``quantities``.
+
+        Returns
+        -------
+        bool
+            False if the evaluation states an entry larger than the two variances allow, on its own energies. True
+            also where there is no average to check it with.
+        """
         return self._averages.table(self._known(quantity)) is None or not self._source.largest_correlation(quantity)[1]
 
     def notes(self, quantity: Hashable) -> tuple:
-        """What a user should know of the covariance of one quantity."""
+        """What a user should know of the covariance of one quantity.
+
+        Parameters
+        ----------
+        quantity : int or str
+            One of ``quantities``.
+
+        Returns
+        -------
+        tuple of str
+            What is not given and why, what a sum takes for granted, and what is wrong with the matrix.
+        """
         source, out = self._source, list(self._source.stated.reasons(quantity, quantity))
         if self._averages.table(self._known(quantity)) is None:
             return (*out, "the evaluation has a covariance of it and does not have the quantity: there is no average to give")
@@ -283,7 +480,7 @@ class IntervalContribution:
         low, high = self.eigenvalues(quantity)
         if low < -ROUNDING * abs(high):
             out.append(f"the matrix is not positive semidefinite (eigenvalues from {low:.3g} to {high:.3g}): given as it is")
-        out += source.closure_notes(quantity, self) if source.stated.sums.get(quantity) else []
+        out += source._closure_notes(quantity, self) if source.stated.sums.get(quantity) else []
         return tuple(out)
 
 
