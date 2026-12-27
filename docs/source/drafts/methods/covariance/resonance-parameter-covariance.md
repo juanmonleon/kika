@@ -4,19 +4,20 @@
 :class: note
 **Computes:** the covariance that the uncertainties of the resonance parameters (MF 32) give
 to the cross-sections of a run, for group averages or at chosen energies, at 0 K or at a
-temperature of the run, with an index that says how far each value is from first order.
+temperature of the run, with an index that says how far each value is from first order; and its
+sum with the covariance of MF 33.
 
 **Applies to:** incident-neutron evaluations, from ENDF-6 (Evaluated Nuclear Data File) or GNDS
 (Generalized Nuclear Database Structure), with resolved parameters in the single-level or
 multi-level Breit-Wigner (LRF=1, 2), Reich-Moore (LRF=3) or R-Matrix Limited (LRF=7) formalism, and
-with average parameters in the unresolved range. The cross-sections are infinitely dilute. The
-covariance of MF 33 is not added.
+with average parameters in the unresolved range. The cross-sections are infinitely dilute.
 
 **Entry points:** {py:meth}`kika.endf.EndfProcessing.resonance_covariance`, then
 {py:meth}`~kika.endf.resonance_covariance.ResonanceCovariance.groups` and
 {py:meth}`~kika.endf.resonance_covariance.ResonanceCovariance.at`; the derivatives alone,
 {py:func}`kika.processing.resonances.prepare_resolved_derivatives` and
-{py:func}`kika.processing.resonances.prepare_unresolved_derivatives`. Signatures in
+{py:func}`kika.processing.resonances.prepare_unresolved_derivatives`; the sum with MF 33,
+{py:func}`kika.endf.cross_section_covariance.cross_section_covariance`. Signatures in
 {doc}`/api_reference/processing` and {doc}`/api_reference/processing-resonances`.
 
 **Status:** experimental — not yet in a release (after 0.6.0).
@@ -35,6 +36,7 @@ The result is one part of the covariance of the cross-section. In the resolved r
 is the sum of this part and MF 33 (ENDF-6 §32.3). MF 33 has a non-zero covariance of the capture
 in 242 of the 682 resolved ranges with an MF 32 in ENDF/B-VIII.1, JEFF-4.0 and JENDL-5
 (measured 2026-12-27). In the unresolved range MF 33 stands alone if it covers the reaction.
+{doc}`covariance-assembly` describes the part of MF 33; the sum is at the end of *Method*.
 
 ## What it computes
 
@@ -229,6 +231,32 @@ variance without correlations, of a measure of how non-linear that parameter is:
 
 `reliable` is true where the index is at most 0.3.
 
+### Adding the covariance of MF 33
+
+With $D^{xy}_{ab}$ the covariance of the averages that MF 33 gives, the whole is
+
+$$
+V^{xy}_{ab} = C^{xy}_{ab} + D^{xy}_{ab},
+$$ (eq-resonance-parameter-covariance-whole)
+
+with $C$ zero where its state is `FILE_33` or `OUTSIDE`. Where it is `NOT_GIVEN` the whole is not
+given either. The two are taken as uncorrelated, since no file gives a covariance between them.
+
+**Sums of reactions.** MF 32 says nothing of a reaction that contains others, such as the
+non-elastic (MT 3). Its derivatives are the sum of those of the capture, the fission and the charged
+channels it contains, with the rules that make its cross-section.
+
+**Neutrons per fission.** The average of $\bar\nu$ over a group has the fission rate as its weight, so it
+moves with the parameters although $\bar\nu(E)$ does not:
+
+$$
+\frac{\partial \bar\nu_a}{\partial p_i} = \frac{1}{\int_a \phi\,\sigma_f\,dE}
+\int_a \phi \left(\bar\nu(E) - \bar\nu_a\right) \frac{\partial \sigma_f}{\partial p_i}\,dE .
+$$ (eq-resonance-parameter-covariance-nubar)
+
+This part is added to what MF 31 and the fission of MF 33 give. The integral takes the energies at
+which the derivatives were evaluated for the cross-sections.
+
 ## Conventions and choices
 
 **First order.** MF 32 gives a mean and a covariance and no distribution, and ENDF-6 does not say how
@@ -267,6 +295,22 @@ or a covariance of zero, what counts is where the cross-section comes from:
   the average parameters have no uncertainty for that reaction, a covariance of zero in MF 33 is what the
   evaluation says, and the state is `FILE_33`.
 
+**MF 33 with nothing for a reaction in the resolved range.** In 40 of the 682 ranges MF 33 has no
+section of the total, and in 38 of them none of the elastic or the capture either. The whole is then
+that of MF 32, with a note, since a missing section is not a statement of zero (ENDF-6 §33.3.2). If
+MF 33 has a covariance that is not zero for another reaction of the range, the missing one is not
+given (no evaluation of the three libraries is in that case). ERRORR gives nothing for a reaction
+without a section (the total of K-41 in ENDF/B-VIII.1) and stops on an evaluation without MF 33 (Cu-63).
+
+**Two reactions without a covariance in MF 33.** Where MF 33 gives both a variance and no covariance
+between them, the whole is not given. Where the variance of one is zero their covariance is zero too,
+and the whole is that of MF 32. The rule is applied entry by entry. ERRORR takes zero in both cases and
+gives the part of MF 32.
+
+**Non-elastic covariance.** MF 33 often has zero for MT 3 in the resolved range. In Cr-52 of
+ENDF/B-VIII.1 it gives less than half of the standard deviation in 119 of the 120 groups of VITAMIN-J
+that the range of MF 32 reaches (0 K, measured 2026-12-27). kika gives the sum of the parts.
+
 **Matrices of the evaluation.** The matrix is used as it is. If it is not a covariance (a negative
 variance, a correlation beyond one, a matrix that is not positive semi-definite), the
 region has `recommended` false and the reason. If a correlation points to a parameter
@@ -284,7 +328,7 @@ memory for a heavy nuclide.
 
 ## Limits and failure modes
 
-- **The covariance of MF 33 is not added.** `CovarianceRegion.file33` says, for each reaction, what
+- **`run.resonance_covariance()` is MF 32 alone.** `CovarianceRegion.file33` says, for each reaction, what
   MF 33 has in the range: `nonzero`, `short-range` (only the variances of LB=8 and 9), `zero`,
   `none` or `unread` (a section that cannot be read). With any of the first two, or the last, the
   value is not the uncertainty of the cross-section. In the unresolved range a variance that is only
@@ -308,6 +352,8 @@ memory for a heavy nuclide.
 - **Negative variances.** A matrix that is not a covariance is used as it is and can give one. The
   standard deviation is then NaN although the state is `GIVEN`, and the request records how many
   there are.
+- **The sum with MF 33** is for groups or for the energies where the evaluation states something, not
+  for chosen energies. The productions of radionuclides (MF 40) are not in it.
 - **At an energy outside the range of MF 32** the state is `OUTSIDE` at any temperature, although
   broadening carries there a part of what is inside.
 - **Errors.** `ProcessingOutputError` with the category `covariance-failed` if MF 2 or MF 32 cannot
@@ -339,6 +385,30 @@ The weights alone give the group integrals of a broadened table within $10^{-8}$
 A GNDS evaluation gives the variances of its ENDF-6 tape within $10^{-8}$
 (`kika/endf/tests/test_resonance_covariance.py::test_a_gnds_evaluation_gives_what_its_tape_gives`).
 
+**The sum with MF 33.** The whole is the sum of the two parts asked for separately, within
+$10^{-12}$, for reactions, pairs and MT 3, and the state follows from theirs
+(`kika/endf/tests/test_cross_section_covariance.py`). The part of $\bar\nu$ agrees within $2\cdot10^{-5}$
+with the change of its group average when the fission moves with a parameter
+(`kika/endf/tests/test_cross_section_covariance.py::test_the_neutrons_per_fission_take_both_through_the_fission`).
+
+**The sum against ERRORR.** Standard deviations of the total, elastic, fission and capture of eight
+evaluations (Na-23, K-41, Ni-60, W-184 and Pb-206 of ENDF/B-VIII.1, Hf-174 and Pu-242 of JEFF-4.0,
+Pu-239 of JENDL-5), in ECCO-33 groups with a 1/E weight at
+293.6 K, against NJOY 2016.78 (measured 2026-12-27). Outside the range of MF 32 the ratio is 1.000 in
+every group. Inside, the median of the ratio of ERRORR to kika is within 0.5 % of one for every
+reaction of the first five evaluations. Where the two differ, the choices of ERRORR put into kika explain it:
+
+- it divides derivatives at 0 K by cross-sections at 293.6 K. In the first group (up to 0.1 eV) of K-41 the
+  elastic deviation of ERRORR is 0.42 of that of kika, and 1.000 with that choice;
+- in Hf-174 and Pu-239 its values are those without the uncertainty of the radius, which changes the
+  elastic by a factor of up to 3.6. With both choices the medians are within 0.2 % of one;
+- in Pb-206 it moves the radii of all $\ell$ together (up to 1.4 in the elastic), and its fixed step for the
+  energy of a resonance shows in single groups of the capture (up to 1.23);
+- in the first group of W-184 the variance of its total is 1.33 times that of the sum of its parts. In kika
+  the two are equal;
+- in Pu-242 its part of MF 32 is 0.86 of that of kika below 4 eV. kika agrees there with the product of the
+  derivatives and the numbers of the tape, done apart from its reader. The cause in ERRORR was not looked for.
+
 **First order against drawn parameters.** Around the two resonances of
 {numref}`fig-resonance-parameter-covariance`, at 0 K, a test compares the first order with the
 spread of 300 drawn sets
@@ -366,10 +436,16 @@ above 0 K). The others run once per range, with the first request.
 
 In the unresolved range the first two checks are made on the dilute averages, the second at 32 energies.
 
+The change of the second check is a fourth-order difference, which has an error of its own. Where the
+check fails, it is made again with a third of the step: that error falls 81 times, and that of a wrong
+derivative does not. The limit is the same. Of the 683 evaluations it happens in two (Be-10 and Ar-39 of
+JEFF-4.0; measured 2026-12-27).
+
 A parameter that weighs little next to the others moved with it could be wrong without the
 second check showing it. Those are moved apart, up to three times, and
 {py:class}`~kika.processing.resonances.DerivativeCheck` counts those that remain (`unseen`) with
-the largest effect they have on a cross-section (`unseen_effect`).
+the largest effect they have on a cross-section (`unseen_effect`). The report of the run says both, and
+which checks were repeated (`repeated`).
 
 The run records a `covariance` stage: the ranges with their states, reasons and notes, and each
 request with the number of values given, not given and with an index above 0.3. The report
@@ -386,6 +462,7 @@ of the run shows it.
   derivatives, the group and energy integrals, the index and the rounding of the correlations.
 - `kika.processing.doppler.group_weight`: the weight of a group at a temperature.
 - `kika.endf.resonance_covariance`: the ranges, the states and the results of a run.
+- `kika.endf.cross_section_covariance`: the sum with MF 31 and MF 33.
 
 These modules are kika's own. A GNDS evaluation goes through its MF 2, 32 and 33 first. The
 writer of that MF 32, `kika.endf.model_adapter.mf32_from_gnds`, is a translation of `toENDF6` and

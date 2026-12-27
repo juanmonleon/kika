@@ -111,6 +111,13 @@ Covariances given on energy intervals
 .. autoclass:: kika.processing.covariances.Stated
    :no-members:
 
+Covariance of the cross sections, resonance parameters included
+---------------------------------------------------------------
+
+.. automodule:: kika.endf.cross_section_covariance
+   :members: cross_section_covariance, CombinedCovariance, CombinedContribution
+   :inherited-members:
+
 Reconstruction and PENDF through NJOY
 -------------------------------------
 

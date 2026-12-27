@@ -12,10 +12,10 @@ from .interval_covariance import stated_and_tables
 from .resonance_covariance import RELIABLE, CovarianceState, combined_index
 from .writers.redundant import resolve_sum_components
 
-__all__ = ["CrossSectionCovariance", "CrossSectionContribution", "cross_section_covariance"]
+__all__ = ["CombinedCovariance", "CombinedContribution", "cross_section_covariance"]
 
 
-def cross_section_covariance(run, temperature: float = None) -> "CrossSectionCovariance":
+def cross_section_covariance(run, temperature: float = None) -> "CombinedCovariance":
     """The covariance of the cross sections of a run, from Files 32 and 33.
 
     Parameters
@@ -27,7 +27,7 @@ def cross_section_covariance(run, temperature: float = None) -> "CrossSectionCov
 
     Returns
     -------
-    CrossSectionCovariance
+    CombinedCovariance
         On groups or on the energies of the evaluation, as asked of it.
 
     Raises
@@ -41,10 +41,10 @@ def cross_section_covariance(run, temperature: float = None) -> "CrossSectionCov
     """
     temperature = run._temperature(temperature)
     stated, table, _ = stated_and_tables(run, temperature)
-    return CrossSectionCovariance(stated, table, temperature, run.resonance_covariance())
+    return CombinedCovariance(stated, table, temperature, run.resonance_covariance())
 
 
-class CrossSectionCovariance(IntervalCovariance):
+class CombinedCovariance(IntervalCovariance):
     """The covariances of the cross sections of an evaluation, at one temperature.
 
     In a resolved range with a covariance of the resonance parameters (File 32) it is that plus
@@ -135,11 +135,11 @@ class CrossSectionCovariance(IntervalCovariance):
         parts = shares.get(quantity)
         return bool(parts) and any(region.states[p] == CovarianceState.GIVEN for p in parts)
 
-    def _answer(self, averages) -> "CrossSectionContribution":
-        return CrossSectionContribution(self, averages)
+    def _answer(self, averages) -> "CombinedContribution":
+        return CombinedContribution(self, averages)
 
     def largest_correlation(self, quantity: Hashable):
-        """As :meth:`IntervalCovariance.largest_correlation`, of File 33 alone.
+        """As :meth:`~kika.processing.covariances.IntervalCovariance.largest_correlation`, of File 33 alone.
 
         Parameters
         ----------
@@ -153,16 +153,16 @@ class CrossSectionCovariance(IntervalCovariance):
         return self._stated_part.largest_correlation(quantity) if quantity in self._stated_part.quantities else (0.0, 0)
 
 
-class CrossSectionContribution(IntervalContribution):
+class CombinedContribution(IntervalContribution):
     """The covariances of averaged cross sections, those of Files 32 and 33 added.
 
-    Returned by :meth:`CrossSectionCovariance.groups` and :meth:`CrossSectionCovariance.intervals`.
+    Returned by :meth:`CombinedCovariance.groups` and :meth:`CombinedCovariance.intervals`.
     A value is ``nan`` where one of the two should have a covariance and does not.
 
     Parameters
     ----------
     source, averages
-        Set by :class:`CrossSectionCovariance`; not meant to be given by hand.
+        Set by :class:`CombinedCovariance`; not meant to be given by hand.
 
     Attributes
     ----------
@@ -211,7 +211,7 @@ class CrossSectionContribution(IntervalContribution):
         quantity, other : int
             Two of ``quantities``.
         part : {None, "own", "weight"}
-            As in :meth:`IntervalContribution.covariance`: File 32 is in the ``"weight"`` of the neutrons per fission.
+            As in :meth:`~kika.processing.covariances.IntervalContribution.covariance`: File 32 is in the ``"weight"`` of the neutrons per fission.
 
         Returns
         -------
@@ -240,7 +240,7 @@ class CrossSectionContribution(IntervalContribution):
         return out
 
     def index(self, quantity: Hashable) -> np.ndarray:
-        """How far the part of the resonance parameters is from first order, as :meth:`ResonanceContribution.index`.
+        """How far the part of the resonance parameters is from first order, as :meth:`~kika.endf.resonance_covariance.ResonanceContribution.index`.
 
         Parameters
         ----------
@@ -295,7 +295,7 @@ class CrossSectionContribution(IntervalContribution):
         Returns
         -------
         tuple of str
-            As :meth:`IntervalContribution.notes`, and what the part of File 32 has to say.
+            As :meth:`~kika.processing.covariances.IntervalContribution.notes`, and what the part of File 32 has to say.
         """
         source, out = self._source, [*super().notes(quantity)]
         moved = self._averages._rate(quantity) or quantity

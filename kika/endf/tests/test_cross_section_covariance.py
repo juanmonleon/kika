@@ -7,7 +7,7 @@ import pytest
 
 from kika.algebra import LINLIN
 from kika.endf import resonance_covariance as rc
-from kika.endf.cross_section_covariance import CrossSectionCovariance, cross_section_covariance
+from kika.endf.cross_section_covariance import CombinedCovariance, cross_section_covariance
 from kika.endf.tests.test_resonance_covariance import run, run_of, tapes  # noqa: F401 - fixtures
 from kika.processing.covariances import Component, IntervalCovariance, IntervalState, ShortRange, Stated
 from kika.processing.groups import Weight
@@ -35,7 +35,7 @@ def parts(run):  # noqa: F811
 def both(parts, blocks, **stated):
     resonances, tables = parts
     given = Stated({pair: [c] for pair, c in blocks.items()}, **stated)
-    whole = CrossSectionCovariance(given, tables.__getitem__, 0., resonances)
+    whole = CombinedCovariance(given, tables.__getitem__, 0., resonances)
     return whole, whole.groups(EDGES, FLUX), IntervalCovariance(given, tables.__getitem__).groups(EDGES, FLUX), resonances.groups(EDGES, FLUX, 0)
 
 
@@ -85,7 +85,7 @@ def test_what_file_32_should_give_and_does_not_is_not_given(parts):
     lost = SimpleNamespace(regions=tuple(
         replace(r, states={**r.states, 102: rc.CovarianceState.NOT_GIVEN}, reasons=("MT102: a reason",)) for r in resonances.regions))
     stated = Stated({(q, q): [matrix(.01, .01)] for q in (1, 2, 3, 18, 102)})
-    found = CrossSectionCovariance(stated, tables.__getitem__, 0., lost).groups(EDGES, FLUX)
+    found = CombinedCovariance(stated, tables.__getitem__, 0., lost).groups(EDGES, FLUX)
     for q in (102, 3):
         np.testing.assert_array_equal(found.state(q), [PARTIAL] + [NOT_GIVEN] * 3 + [PARTIAL, GIVEN])
 
@@ -93,7 +93,7 @@ def test_what_file_32_should_give_and_does_not_is_not_given(parts):
 def test_a_part_of_a_reaction_of_file_32_is_not_given(parts):
     region = SimpleNamespace(low=1e-5, high=1e3, resolved=True, states={1: 0, 2: 0, 18: 0})
     stated = Stated({(q, q): [matrix(.01, .01)] for q in (18, 19)})
-    found = CrossSectionCovariance(stated, parts[1].__getitem__, 0., SimpleNamespace(regions=(region,)))
+    found = CombinedCovariance(stated, parts[1].__getitem__, 0., SimpleNamespace(regions=(region,)))
     assert found._parts[0][19] is None and found._beside[19][1] == [(1e-5, 1e3)]
 
 
@@ -121,7 +121,7 @@ def test_the_neutrons_per_fission_take_both_through_the_fission(tapes):  # noqa:
     number = (np.array([1e-5, 10., 400., 2e7]), np.array([2., 2.5, 3.5, 6.]), LINLIN)
     stated = Stated({(q, q): [matrix(.01, .02)] for q in (1, 2, 18, 102)} | {(452, 452): [matrix(.003, .004)], (18, 452): []})
     table = {**tables, 452: number}.__getitem__
-    whole = CrossSectionCovariance(stated, table, 0., resonances).groups(edges, FLUX)
+    whole = CombinedCovariance(stated, table, 0., resonances).groups(edges, FLUX)
     alone = IntervalCovariance(stated, table).groups(edges, FLUX)
     np.testing.assert_allclose(whole.covariance(452, part="own"), alone.covariance(452, part="own"), rtol=1e-14)
 

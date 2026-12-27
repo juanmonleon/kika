@@ -34,7 +34,7 @@ LTY=0, ENDF-6 §33.2.2.1). A set of reactions may also share one covariance, tha
 sum (a *lumped* reaction, MT 851 to 870), and then has none of its own.
 
 A resonance evaluation often has a File 32, the covariance of the resonance parameters. What that file gives is to be added to what
-this page describes, and is not part of it.
+this page describes, and is not part of it ({doc}`resonance-parameter-covariance` describes it and the sum).
 
 ## What it computes
 

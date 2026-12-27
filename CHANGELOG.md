@@ -296,6 +296,8 @@
 - `run.resonance_covariance()` on a processed evaluation: the covariance that the uncertainties of the resonance parameters (MF32)
   give to the cross sections, over any group structure or at given energies, at the temperatures of the run. Each value comes with
   an index of whether first order holds for it; MF33 is not added, and what the evaluation does not settle is not given, never zero.
+- `kika.endf.cross_section_covariance.cross_section_covariance`: the whole covariance of the cross sections and nu-bar of a run,
+  that of the resonance parameters (MF32) added to MF31 and MF33.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 - `kika.algebra.parabola_weights`: the weights on the nodes and midpoints of a grid that integrate any function read as a
   parabola on each panel.
