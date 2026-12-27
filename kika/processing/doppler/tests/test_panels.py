@@ -115,6 +115,16 @@ def test_a_table_of_a_positive_source_is_not_negative_below_its_edge():
     assert result.verify_table() <= 1
 
 
+def test_a_negative_value_beyond_the_declared_error_is_refused():
+    samples = _samples(lambda q: (np.exp(-3e4*(np.sqrt(q)-2.0)**2)[None], np.zeros((1, len(q)))), 4.0, 16.0)
+    q = np.linspace(2, 4, 40000) ** 2
+    samples.prepare(q)
+    assert np.min(samples(q)[0]) >= 0
+    samples.declared[:] = 0
+    with pytest.raises(DopplerConvergenceError, match="more than it declares"):
+        samples(q)
+
+
 def test_a_curve_that_is_negative_keeps_its_polynomials():
     calls = []
 
