@@ -320,11 +320,10 @@ class AverageCovariance:
         def make():
             cells = self._cells(quantity)
             value, size = self._integral(cells, [self.table(n) for n in names], times)
-            if times == 1:
-                group = np.searchsorted(self.edges, cells[:-1], side="right") - 1
-                whole = self._whole(quantity, names)
-                self._record(verified(f"cells of {quantity} add up to the group", abs(np.bincount(group, value, whole.size) - whole),
-                                      0.1 * PROMISE * np.bincount(group, size, whole.size), self.edges))
+            group = np.searchsorted(self.edges, cells[:-1], side="right") - 1
+            whole = self._whole(quantity, names) if times == 1 else self._integral(self.edges, [self.table(n) for n in names], times)[0]
+            self._record(verified(f"cells of {quantity} add up to the group", abs(np.bincount(group, value, whole.size) - whole),
+                                  0.1 * PROMISE * np.bincount(group, size, whole.size), self.edges))
             return value, size
         return self._once(("integral", quantity, names, times), make)
 
@@ -439,9 +438,7 @@ class AverageCovariance:
                         if kernels:
                             plain += self._plain(a, b, left, right, p, q, kernels, rows, columns)
                     if p in self.stated.short and p in self.basis(right[0]):
-                        extra = np.zeros((2, groups, groups))
-                        self._add_short(*extra, a, b, left, right, p)
-                        plain += extra[0][np.ix_(rows, columns)]
+                        plain += self._plain_short(a, b, left, right, p, rows, columns)
         at = np.ix_(rows, columns)
         self._record(verified(f"covariance of {a} and {b} against its sum over cells", abs(out[at] - plain),
                               1.0e-3 * PROMISE * size[at], self.edges[rows]))
@@ -465,6 +462,20 @@ class AverageCovariance:
         for c in kernels:
             total += first[c.relative][:, None] * (inside(c.rows, x) @ c.matrix @ inside(c.columns, y).T) * second[c.relative]
         return by_row.T @ total @ by_column
+
+    def _plain_short(self, a, b, left, right, basis, rows, columns):
+        """The same for the short-range variance of *basis*: a sum over its cells, one group at a time."""
+        cells = self._cells(basis)
+        (first, group), (second, _) = self._shares(left[0], basis), self._shares(right[0], basis)
+        total = np.zeros((rows.size, columns.size))
+        for i, j in np.argwhere(rows[:, None] == columns):
+            g = rows[i]
+            k = np.flatnonzero(group == g)
+            variance = sum(((part.mesh[:-1] <= cells[k][:, None]) & (cells[k + 1][:, None] <= part.mesh[1:])) @ (part.values * np.diff(part.mesh))
+                           for part in self.stated.short[basis])
+            square = sum(f[g] * h[g] * self._over_cells(basis, (*tables, *others), 2)[0][k] for f, tables in left[1] for h, others in right[1])
+            total[i, j] = np.sum(first[k] * second[k] * variance * square) / (self.average(a).divisor[g] * self.average(b).divisor[g])
+        return total
 
     def _record(self, found):
         for name, ratio in found.items():

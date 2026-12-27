@@ -53,6 +53,12 @@ def test_short_range_variance_goes_with_the_inverse_of_the_width(edges, weight, 
     assert value(averages(stated, {"a": ([0, 10], [1])}, edges, weight), "a") == pytest.approx(np.array([[wanted]]), rel=1e-12)
 
 
+def test_short_range_variance_over_two_intervals_and_over_half_of_one():
+    stated = Stated(short={"a": [ShortRange(np.array([0.0, 1.0, 2.0]), np.array([0.04, 0.04]))]})
+    found = [value(averages(stated, {"a": ([0, 2], [1])}, edges), "a").item() for edges in ([0, 2], [0, 0.5])]
+    assert found == pytest.approx([0.02, 0.08], rel=1e-12)
+
+
 def test_short_range_variance_does_not_correlate_groups():
     stated = Stated(short={"a": [ShortRange(np.array([0.0, 10.0]), np.array([1.0]))]})
     found = value(averages(stated, {"a": ([0, 10], [1])}, [0, 2, 4, 10]), "a")
@@ -216,6 +222,22 @@ def test_a_wrong_aggregation_is_refused(monkeypatch):
     factor = AverageCovariance._factor
     monkeypatch.setattr(AverageCovariance, "_factor", lambda *args: tuple(1.001 * f for f in factor(*args)))
     with pytest.raises(ArithmeticError, match="covariance of a and a"):
+        found.covariance("a")
+
+
+@pytest.mark.parametrize("name, message", [("_density", "covariance of a and a"), ("_integral", "cells of a")])
+def test_a_wrong_short_range_variance_is_refused(monkeypatch, name, message):
+    stated = Stated(short={"a": [ShortRange(np.array([0.0, 5.0, 10.0]), np.array([1.0, 2.0]))]})
+    found = averages(stated, {"a": ([0, 10], [1])}, [0, 2, 10])
+    right = getattr(AverageCovariance, name)
+
+    def wrong(self, first, *rest):
+        out = right(self, first, *rest)
+        if name == "_density":
+            return 1.001 * out
+        return (1.001 * out[0], out[1]) if rest[1:] == (2,) and len(first) == 4 else out
+    monkeypatch.setattr(AverageCovariance, name, wrong)
+    with pytest.raises(ArithmeticError, match=message):
         found.covariance("a")
 
 
