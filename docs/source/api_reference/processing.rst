@@ -95,7 +95,7 @@ Covariance of the resonance parameters
 --------------------------------------
 
 .. automodule:: kika.endf.resonance_covariance
-   :members: CovarianceState, CovarianceRegion, ResonanceCovariance, CrossSectionCovariance
+   :members: CovarianceState, CovarianceRegion, ResonanceCovariance, ResonanceContribution
 
 Reconstruction and PENDF through NJOY
 -------------------------------------

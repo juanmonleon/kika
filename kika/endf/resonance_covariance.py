@@ -20,7 +20,7 @@ from ..processing.resonances.derivative_checks import DerivativeCheckError
 from ..processing.resonances.parameter_covariance import (
     PanelCheckError, group_derivatives, link_average_covariance, link_covariance, point_derivatives)
 
-__all__ = ["CovarianceState", "CovarianceRegion", "ResonanceCovariance", "CrossSectionCovariance"]
+__all__ = ["CovarianceState", "CovarianceRegion", "ResonanceCovariance", "ResonanceContribution"]
 
 #: Index above which first order is not to be trusted.
 RELIABLE = 0.3
@@ -84,7 +84,7 @@ class CovarianceRegion:
     _digits: Optional[int] = None
 
 
-class CrossSectionCovariance:
+class ResonanceContribution:
     """The covariance that the resonance parameters give to cross sections, by group or by energy.
 
     Returned by :meth:`ResonanceCovariance.groups` and :meth:`ResonanceCovariance.at`. It is not
@@ -322,7 +322,7 @@ class ResonanceCovariance:
         """The MT numbers it knows about."""
         return tuple(sorted({mt for r in self.regions for mt in r.states}))
 
-    def groups(self, structure, weight, temperature: float = None) -> CrossSectionCovariance:
+    def groups(self, structure, weight, temperature: float = None) -> ResonanceContribution:
         """The covariance of the averages over a group structure.
 
         Parameters
@@ -336,7 +336,7 @@ class ResonanceCovariance:
 
         Returns
         -------
-        CrossSectionCovariance
+        ResonanceContribution
             In a group that the range of File 32 cuts, the covariance that the part inside gives
             to the average over the whole group.
 
@@ -367,7 +367,7 @@ class ResonanceCovariance:
         return self._found(tables, lambda c, a: c.index_over(a, edges), average, notes, f"{len(edges) - 1} groups",
                            low=edges[:-1], high=edges[1:], temperature=temperature, edges=edges)
 
-    def at(self, energies, temperature: float = None) -> CrossSectionCovariance:
+    def at(self, energies, temperature: float = None) -> ResonanceContribution:
         """The covariance of the cross sections at some energies.
 
         Parameters
@@ -379,7 +379,7 @@ class ResonanceCovariance:
 
         Returns
         -------
-        CrossSectionCovariance
+        ResonanceContribution
 
         Raises
         ------
@@ -422,7 +422,7 @@ class ResonanceCovariance:
             found = {mt: found[mt] for mt in given}
             parts.append((region, found, index))
             notes = [*notes, *_measured(region, found, asked)]
-        out = CrossSectionCovariance(parts, self._states(low, high), sections, [*notes, *map(_other_part, self._beside())],
+        out = ResonanceContribution(parts, self._states(low, high), sections, [*notes, *map(_other_part, self._beside())],
                                      temperature=temperature, **where)
         self._record.seconds += time.perf_counter() - start
         self._record.details["requests"].append(_request(out, asked, notes))
