@@ -427,20 +427,21 @@ class AverageCovariance:
                               1.0e-3 * PROMISE * size[at], self.edges[rows]))
 
     def _plain(self, a, b, left, right, p, q, kernels, rows, columns):
-        """The sum over pairs of cells for the groups *rows* and *columns*, the kernel read at the middle of each cell."""
+        """The sum over pairs of cells for the groups *rows* and *columns*, the kernel read from the interval that holds each cell."""
         def side(average, part, basis, chosen):
             cells, group = self._cells(basis), self._shares(part[0], basis)[1]
             kept = np.flatnonzero(np.isin(group, chosen))
             gather = (group[kept][:, None] == chosen).astype(float)
             values = {r: self._by_cell(average, part, basis, r)[0][kept] for r in {c.relative for c in kernels}}
-            return cells[kept] + 0.5 * np.diff(cells)[kept], gather, values
+            return (cells[kept], cells[kept + 1]), gather, values
 
         def inside(mesh, x):
-            hit = (x[:, None] > mesh[:-1]) & (x[:, None] < mesh[1:])
+            # By its ends: a cell between two neighbouring numbers has no middle.
+            hit = (x[0][:, None] >= mesh[:-1]) & (x[1][:, None] <= mesh[1:])
             return hit.astype(float)
 
         (x, by_row, first), (y, by_column, second) = side(a, left, p, rows), side(b, right, q, columns)
-        total = np.zeros((x.size, y.size))
+        total = np.zeros((x[0].size, y[0].size))
         for c in kernels:
             total += first[c.relative][:, None] * (inside(c.rows, x) @ c.matrix @ inside(c.columns, y).T) * second[c.relative]
         return by_row.T @ total @ by_column

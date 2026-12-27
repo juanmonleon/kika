@@ -205,6 +205,12 @@ def test_a_resonance_inside_an_interval_and_across_a_group(slowing_down):
     assert max(found.checks.values()) < 1
 
 
+def test_an_edge_one_rounding_away_from_an_energy_of_the_file():
+    below = np.nextafter(1.0, 0.0)
+    found = averages(Stated({("a", "a"): [component(np.diag([0.04, 0.09]), TWO)]}), {"a": (TWO, [1, 1])}, [0, below, 2])
+    assert value(found, "a") == pytest.approx(np.diag([0.04, 0.09]), rel=1e-13, abs=1e-15)
+
+
 def test_a_wrong_aggregation_is_refused(monkeypatch):
     found = averages(Stated({("a", "a"): [component(np.diag([0.04, 0.09]), TWO)]}), {"a": (TWO, [1, 1])}, [0.5, 2])
     factor = AverageCovariance._factor
