@@ -10,6 +10,7 @@ from ..cov.group_arithmetic import tabulated
 from ..processing.covariances import NU, IntervalCovariance
 from ..processing.productions import heated_productions
 from .classes.mf33.mf33 import cross_section_or_sum
+from .derived_blocks import from_threshold
 from .group_averages import _factor as function_table, nu_form
 from .interval_statements import statements_of_suite, statements_of_tape
 
@@ -42,14 +43,14 @@ def interval_covariance(run, temperature: float) -> IntervalCovariance:
             found = cross_section_or_sum(tables, quantity)
             if found is None:
                 raise KeyError(quantity)
-            return tabulated(found)
+            return from_threshold(*tabulated(found))
         if not made:
             work = run._shared_suite(category="covariance-failed")[0]
             made.update({p.label: t for p, t in zip(work.productions, heated_productions(
                 work, temperature, sections, thnmax=run.plan.thnmax, thinning=run.plan.thinning))})
         if isinstance(made.get(quantity, ""), str):
             raise KeyError(quantity)
-        return (*made[quantity][:2], LINLIN)
+        return from_threshold(*made[quantity][:2], LINLIN)
 
     evaluation_range = np.array([1.0e-5, max(x[-1] for x, _ in (t[:2] for t in sections.values()))])
     notes = ["the evaluation has a covariance of its resonance parameters (File 32) too, which is not in these values"] if resonances else []

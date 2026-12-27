@@ -19,15 +19,20 @@ __all__ = ["derived_block", "statements_for", "written_table"]
 LOWEST_ENERGY = 1.0e-5
 
 
+def from_threshold(x, y, laws) -> tuple:
+    """A cross section that is zero below its first energy, also where its first value is not."""
+    if y[0] != 0 and x[0] > LOWEST_ENERGY:
+        return np.r_[x[0], x], np.r_[0.0, y], laws if np.ndim(laws) == 0 else np.r_[LINLIN, laws]
+    return x, y, laws
+
+
 def written_table(section) -> tuple:
     """:func:`~kika.cov.group_arithmetic.tabulated` of a cross section, with the step at a threshold at one energy.
 
     A PENDF states that step as a rise from the number before the threshold in the 11 columns of its field, and
     a File 3 may start at the threshold with a value that is not zero.
     """
-    x, y, laws = tabulated(section)
-    if y[0] != 0 and x[0] > LOWEST_ENERGY:
-        return np.r_[x[0], x], np.r_[0.0, y], laws if np.ndim(laws) == 0 else np.r_[LINLIN, laws]
+    x, y, laws = from_threshold(*tabulated(section))
     first = int(np.argmax(y != 0)) if np.any(y) else 0
     if first and x[first - 1] == field_neighbours(np.nextafter(x[first], -np.inf))[0]:
         x = x.copy()

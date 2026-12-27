@@ -1,5 +1,6 @@
 """The covariances that Files 31, 33 and 40 state on intervals, from the tape to the averages."""
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -155,6 +156,21 @@ def test_a_sum_that_is_not_its_terms_is_told():
     given = IntervalCovariance(stated, tables.__getitem__).groups([1, 2], Weight.constant())
     assert any("33 % away" in note for note in given.notes(1))
     assert given.deviation(1) == pytest.approx([0.2])
+
+
+def test_a_heated_production_is_zero_below_its_threshold(monkeypatch):
+    import sys
+    path = DATA / "micro_mn54_b81_mf40.endf"
+    suite = kika.read(str(path))
+    stated = statements_of_tape(read_endf(str(path), mf_numbers=[1, 31, 33, 40]))
+    label = next(q for q in stated.quantities if isinstance(q, str))
+    low, high = next(m for m in stated.meshes(label))[1:3]
+    heated = np.array([0.5 * (low + high), high, 2 * high]), np.array([7.8e-14, 1.0, 1.0])
+    monkeypatch.setattr(sys.modules["kika.endf.interval_covariance"], "heated_productions", lambda *a, **k: [heated] * len(suite.productions))
+    run = SimpleNamespace(source_format="endf", reconstruction=SimpleNamespace(path=path, suite=suite), _shared_suite=lambda category: (suite,),
+                          cross_sections=lambda t: {102: (np.array([1.0e-5, 2 * high]), np.ones(2))}, plan=SimpleNamespace(thnmax=None, thinning=None))
+    given = interval_covariance(run, 293.6).groups([low, high], Weight.constant())
+    assert given.average(label) == pytest.approx([0.25], rel=1e-9)
 
 
 def test_the_covariances_of_a_run():
