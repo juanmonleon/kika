@@ -94,7 +94,7 @@ class LinkedCovariance:
     def index_at(self, a, energies, thermal=0.):
         """How far each value at an energy is from first order, which is good well below one.
 
-        The mean square, by share of the variance, of the largest uncertainty of each resonance:
+        The root mean square, by share of the variance, of the largest uncertainty of each resonance:
         a width over itself, the energy over the width of the resonance broadened by *thermal*
         (``kT/A``, in eV).
         """
@@ -108,7 +108,7 @@ class LinkedCovariance:
         return self._mean(a, np.where(own, self._spread(level), self.relative))
 
     def index_over(self, a, edges):
-        """As :meth:`index_at` for group averages: an energy is compared with its distance to the limits of the group."""
+        """As :meth:`index_at` for group averages, by parameter: an energy over its distance to the nearest limit, a width over itself."""
         at, shift, _ = self.energies.T
         distance = np.minimum(abs(at - edges[:-1, None]), abs(at - edges[1:, None]))
         with np.errstate(divide="ignore", invalid="ignore"):

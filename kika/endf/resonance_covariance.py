@@ -11,7 +11,8 @@ import numpy as np
 
 from .._constants import BOLTZMANN_CONSTANT
 from ..algebra import evaluate
-from ..nuclear_data.model.covariances import CovarianceMatrix, Mixed, ShortRangeSelfScalingVariance, Sum
+from ..nuclear_data.model.covariances import (
+    CovarianceMatrix, CovarianceSection, DataLink, Mixed, ShortRangeSelfScalingVariance, Sum)
 from ..processing.groups import checked_structure, cross_section_groups
 from ..processing.groups.integrals import checked_weight
 from ..processing import workers as pool
@@ -24,7 +25,7 @@ __all__ = ["CovarianceState", "CovarianceRegion", "ResonanceCovariance", "CrossS
 #: Index above which first order is not to be trusted.
 RELIABLE = 0.3
 #: Checks of File 32 that say what it is about is not known, and those that say its values are wrong.
-_UNKNOWN = {"correlation_index_out_of_range", "decode_error"}
+_UNKNOWN = {"correlation_index_out_of_range", "decode_error", "not_decoded"}
 _WRONG = {"negative_variance", "covariance_without_variance", "asymmetric_self_block", "correlation_out_of_bounds",
           "not_positive_semidefinite"}
 _RANGE = re.compile(r"^MF32-iso\d+-range(\d+)")
@@ -35,7 +36,7 @@ class CovarianceState(IntEnum):
 
     #: There is a covariance.
     GIVEN = 0
-    #: There should be one, and the evaluation does not let it be known: never a zero.
+    #: There should be one, and the evaluation does not let it be known or kika cannot compute it: never a zero.
     NOT_GIVEN = 1
     #: The covariance is all in File 33, which the resonance parameters do not add to.
     FILE_33 = 2
@@ -61,11 +62,12 @@ class CovarianceRegion:
         What else a user should know.
     file33 : dict
         What File 33 states of each MT in the range: ``"nonzero"``, ``"zero"``, ``"short-range"``
-        (zero but for a variance that depends on the width of the group, LB=8 or 9) or ``"none"``.
+        (zero but for a variance that depends on the width of the group, LB=8 or 9), ``"none"``
+        or ``"unread"`` (it has a section that cannot be read).
     recommended : bool
-        False if the evaluation's own matrix is wrong: it is used as it is.
+        False if the covariance is given although the evaluation's own matrix is wrong: it is used as it is.
     derivatives : ResolvedDerivatives or UnresolvedDerivatives or None
-        The derivatives with respect to the parameters, at any energy; None if they are not used.
+        The derivatives with respect to the parameters, at any energy of the range; None if they are not used.
     covariance : LinkedCovariance or None
         The covariance of those parameters, on the columns of the derivatives.
     """
@@ -256,7 +258,7 @@ class CrossSectionCovariance:
         return np.where(given, value, np.nan)
 
     def reliable(self, mt: int) -> np.ndarray:
-        """Whether :meth:`index` is at most 0.3. Below it a deviation is seldom off by more than a quarter; there is no guarantee.
+        """Whether :meth:`index` is at most 0.3, where first order is a fair approximation. It is no guarantee.
 
         Parameters
         ----------
@@ -335,7 +337,8 @@ class ResonanceCovariance:
         Returns
         -------
         CrossSectionCovariance
-            In a group that the range of File 32 cuts, that of the part inside.
+            In a group that the range of File 32 cuts, the covariance that the part inside gives
+            to the average over the whole group.
 
         Raises
         ------
@@ -517,15 +520,16 @@ def _region(resonances, context, entry, sections, mts):
     parameters = resonances.unresolved.tabulatedWidths if resonances.unresolved is not None else None
     states = {mt: CovarianceState.FILE_33 if stated == "nonzero" else CovarianceState.NOT_GIVEN for mt, stated in file33.items()}
     missing = [mt for mt, state in states.items() if state == CovarianceState.NOT_GIVEN]
-    if missing and entry["covariances"] and not unknown and parameters is not None and not parameters.selfShieldingOnly:
+    if missing and "unread" not in file33.values() and entry["covariances"] and not unknown and parameters is not None \
+            and not parameters.selfShieldingOnly:
         return _unresolved(resonances, context, entry, common, file33, states, wrong, notes)
-    if entry["covariances"] and not unknown and any(file33[mt] != "none" for mt in missing):
+    if entry["covariances"] and not unknown and any(file33[mt] not in ("none", "unread") for mt in missing):
         # Where the average parameters have no uncertainty for it either, the zero of File 33 is what the evaluation says.
         silent = _without_uncertainty(resonances, context, entry)
-        states.update({mt: CovarianceState.FILE_33 for mt in missing if file33[mt] != "none" and mt in silent})
+        states.update({mt: CovarianceState.FILE_33 for mt in missing if file33[mt] not in ("none", "unread") and mt in silent})
         missing = [mt for mt in missing if states[mt] == CovarianceState.NOT_GIVEN]
     said = {"zero": "states a covariance of zero", "short-range": "states nothing but a short-range variance",
-            "none": "has no covariance of it"}
+            "none": "has no covariance of it", "unread": "has a section of it that cannot be read"}
     reasons = [f"MT{mt}: the cross section is that of File 3 and File 33 {said[file33[mt]]}" for mt in missing]
     return CovarianceRegion(states=states, file33=file33, reasons=tuple(reasons), notes=(*unknown, *wrong, *notes), **common)
 
@@ -617,13 +621,15 @@ def _stated(sections, mt, low, high):
     if f"33/{mt}" not in forms:
         return "none"
     found = set().union(*(_kinds(form, low, high, forms) for form in forms[f"33/{mt}"]))
-    return next((kind for kind in ("nonzero", "short-range") if kind in found), "zero")
+    return next((kind for kind in ("unread", "nonzero", "short-range") if kind in found), "zero")
 
 
 def _kinds(form, low, high, forms):
     """Which kinds of variance a form of a section states between two energies."""
     if low >= high:
         return set()
+    if form is None:
+        return {"unread"}
     if isinstance(form, Mixed):
         return set().union(*(_kinds(part, low, high, forms) for part in form.components))
     if isinstance(form, Sum):
@@ -642,22 +648,27 @@ def ranges_of_tape(tape):
     """``(ranges, covariance sections)`` of a parsed tape with MF1, 2, 32 and 33: every range of File 32, read or not."""
     from .checks.covariances import check_covariances
     from .model_adapter.covariances import decodeCovarianceSuite
+    unread = {f"MF{mf}/MT{mt}": why for mf in (2, 32) if mf in tape.mf for mt, why in tape.mf[mf].parse_errors.items()}
+    if unread:
+        raise ValueError("; ".join(f"{section} cannot be read ({why})" for section, why in unread.items()))
     if 32 not in tape.mf or 151 not in tape.mf[32].mt:
         return [], []
+    isotopes = tape.mf[32].mt[151].isotopes
+    if len(isotopes) != 1 or len(isotopes[0].energy_ranges) != isotopes[0].control.n1:
+        raise ValueError("File 32 has several isotopes, or fewer ranges than it says")
     suite = decodeCovarianceSuite(tape, checks=False, target="")[0]
     findings = check_covariances(tape, mf=(32,)).findings
     ranges = []
-    for isotope in tape.mf[32].mt[151].isotopes:
-        for k, r in enumerate(isotope.energy_ranges):
-            if r.body is None:
-                continue
-            correlations = getattr(r.body, "correlations", None)
-            ranges.append(dict(
-                low=float(r.el), high=float(r.eh), resolved=int(r.lru) == 1,
-                digits=int(correlations.ndigit or 2) if correlations is not None else None,
-                covariances=[c for c in suite.parameterCovariances if int(_RANGE.match(c.label).group(1)) == k],
-                findings=[(f.check, f.level, f.summary) for f in findings if f.location.range_index in (None, k)]))
-    return ranges, suite.covarianceSections
+    for k, r in enumerate(isotopes[0].energy_ranges):
+        correlations = getattr(r.body, "correlations", None)
+        ranges.append(dict(
+            low=float(r.el), high=float(r.eh), resolved=int(r.lru) == 1,
+            digits=int(correlations.ndigit or 2) if correlations is not None else None,
+            covariances=[c for c in suite.parameterCovariances if int(_RANGE.match(c.label).group(1)) == k],
+            findings=[(f.check, f.level, f.summary) for f in findings if f.location.range_index in (None, k)]))
+    # Without a form: a section that cannot be read is not an absent one.
+    lost = [CovarianceSection(f"MT{mt}", rowData=DataLink(href="", ENDF_MFMT=f"33/{mt}")) for mt in tape.mf[33].parse_errors] if 33 in tape.mf else []
+    return ranges, [*suite.covarianceSections, *lost]
 
 
 def tape_of_suite(suite):

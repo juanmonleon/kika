@@ -10,6 +10,7 @@ import pytest
 import kika
 from kika.endf import ProcessingOutputError, ProcessingPlan, StageReport, read_endf
 from kika.endf import resonance_covariance as rc
+from kika.endf.classes.mf import MF
 from kika.endf.model_adapter import decodeReactionSuite
 from kika.endf.processing_report import _covariance_checks
 from kika.endf.reconstruction import context_from_endf
@@ -207,6 +208,33 @@ def test_a_radius_that_is_not_settled_takes_the_elastic_and_the_total(tapes):
     entry = dict(ranges[0], covariances=[replace(c, radiusUncertainty=(.2, 0., .1)) for c in ranges[0]["covariances"]])
     region, = rc.build_regions(suite.resonances, context, [entry], [], (1, 2, 102))
     assert region.states == {1: NOT_GIVEN, 2: NOT_GIVEN, 102: GIVEN}
+
+
+def test_a_file_that_cannot_be_read_whole_is_not_an_absent_one():
+    for change, said in ((lambda t: t.mf[32].parse_errors.update({151: "IndexError"}), "MF32/MT151 cannot be read"),
+                         (lambda t: t.mf[32].mt[151].isotopes.append(t.mf[32].mt[151].isotopes[0]), "several isotopes"),
+                         (lambda t: t.mf[32].mt[151].isotopes[0].energy_ranges.pop(), "fewer ranges")):
+        tape = read_endf(str(DATA / "micro_k41_covcheck.endf"))
+        change(tape)
+        with pytest.raises(ValueError, match=said):
+            rc.ranges_of_tape(tape)
+
+
+def test_a_section_of_file_33_that_cannot_be_read_is_not_an_absent_one(tapes):
+    suite, context, _ = tapes("k41_covcheck")
+    tape = read_endf(str(DATA / "micro_k41_covcheck.endf"))
+    tape.files.setdefault(33, MF(number=33)).parse_errors[102] = "IndexError"
+    regions = rc.build_regions(suite.resonances, context, *rc.ranges_of_tape(tape), (1, 2, 102))
+    assert all(r.file33 == {1: "none", 2: "none", 102: "unread"} for r in regions)
+    assert regions[1].states[102] == NOT_GIVEN and "cannot be read" in " ".join(regions[1].reasons)
+
+
+def test_a_part_of_file_32_that_kika_does_not_decode_leaves_the_range_not_given(tapes):
+    suite, context, _ = tapes("na23_mf32")
+    tape = read_endf(str(DATA / "micro_na23_mf32.endf"))
+    tape.mf[32].mt[151].isotopes[0].energy_ranges[0].nro = 1
+    region, = rc.build_regions(suite.resonances, context, *rc.ranges_of_tape(tape), (1, 2, 102))
+    assert set(region.states.values()) == {NOT_GIVEN} and "NRO=1" in region.reasons[0] and region.covariance is None
 
 
 def test_a_tape_without_file_32_has_no_regions(run):

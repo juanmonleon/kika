@@ -343,8 +343,8 @@ class StageReport:
       the cross sections to be lin-lin to 1e-3), ``steps_inside`` (``{T: [(energy_eV, error)]}``: the steps of the
       evaluation that two of them 1e-9 apart still hold), ``notes``, ``error`` when rejected.
     - ``covariance`` (once ``resonance_covariance()`` is called): ``regions``
-      (one dict per range of File 32, with the fields of a
-      ``CovarianceRegion`` in plain types) and ``requests``
+      (one dict per range of File 32, with its limits and what its
+      ``CovarianceRegion`` says, in plain types) and ``requests``
       (what was asked for, with the counts by reaction of values given, not given, all in File 33,
       not reliable and of negative variance, and ``notes``).
     - ``write`` (one stage per file written): ``format`` (``pendf``, ``hdf5``,
@@ -771,7 +771,7 @@ class EndfProcessing:
         Parameters
         ----------
         workers : int, optional
-            Threads; those of the plan without it.
+            Threads; those of the plan without it. Later calls keep those of the first.
 
         Returns
         -------
@@ -783,7 +783,7 @@ class EndfProcessing:
         Raises
         ------
         ProcessingOutputError
-            If the covariances cannot be read (``covariance-failed``).
+            If File 2 or File 32 cannot be read whole (``covariance-failed``).
         """
         if self._covariance is None:
             from .resonance_covariance import ResonanceCovariance, build_regions, ranges_of_tape, stage_details, tape_of_suite

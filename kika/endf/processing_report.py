@@ -554,13 +554,13 @@ def _covariance_checks(details, sid):
                       wrong, stage=sid))
     items, both = [], False
     for r in regions:
-        stated = {kind: [mt for mt, s in r["file33"].items() if s == kind] for kind in ("nonzero", "short-range", "zero", "none")}
+        stated = {kind: [mt for mt, s in r["file33"].items() if s == kind] for kind in ("nonzero", "short-range", "zero", "none", "unread")}
         items.append(f"{where(r)}: " + "; ".join(f"{text} for {named(stated[kind])}" for kind, text in (
-            ("nonzero", "a covariance"), ("short-range", "a short-range variance only"), ("zero", "a covariance of zero"), ("none", "nothing")) if stated[kind]) + ".")
-        both = both or r["resolved"] and bool(stated["nonzero"] or stated["short-range"])
+            ("nonzero", "a covariance"), ("short-range", "a short-range variance only"), ("zero", "a covariance of zero"), ("none", "nothing"), ("unread", "what cannot be read")) if stated[kind]) + ".")
+        both = both or r["resolved"] and bool(stated["nonzero"] or stated["short-range"] or stated["unread"])
     unused = sum("FILE_33" in r["states"].values() for r in regions)
     out.append(_check("covariance_file33", NOTE if both else PASS,
-                      ("File 33 has a covariance of its own in a resolved range; the sum of the two is not given." if both
+                      ("File 33 has a covariance of its own in a resolved range, or one that cannot be read; the sum of the two is not given." if both
                        else "Nothing to add to the resolved ranges.")
                       + (f" In {unused} unresolved range{'s' if unused != 1 else ''} File 33 holds it all and File 32 is not added."
                          if unused else ""), items, stage=sid))
