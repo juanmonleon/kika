@@ -102,4 +102,9 @@ class PanelSamples:
         basis = chebyshev_basis(np.clip(((u-left)-(right-u))/(right-left), -1., 1.), NODES)/u[:, None]
         values[:, inside] = np.einsum("pkn,pn->kp", self.values[panel], basis)
         errors[:, inside] = np.einsum("pkn,pn->kp", self.errors[panel], np.abs(basis))+self.declared[panel].T
+        # The kernel keeps the sign of a source; a polynomial through values that are not negative may not.
+        below = np.any((values[:, inside] < 0) & (np.min(self.values[panel], axis=2).T >= 0), axis=0)
+        if np.any(below):
+            wrong = np.flatnonzero(inside)[below]
+            values[:, wrong], errors[:, wrong] = self._kernel(q[wrong])
         return values, errors
