@@ -245,14 +245,14 @@ def production_yield(suite, production):
     its cross section is stated (MF10), or a string that says why it has neither."""
     from kika.nuclear_data.model.cross_section_forms import Reference
 
-    products = [p for p in production.outputChannel.products if p.pid != "photon"]
-    if len(products) != 1:
-        return "no single product"
     form = next(iter(production.crossSection.forms.values()), None)
     if form is None:
         return "no cross section"
     if not isinstance(form, Reference):
         return None
+    products = [p for p in production.outputChannel.products if p.pid != "photon"]
+    if len(products) != 1:
+        return "no single product"
     if products[0].multiplicity is None:
         return "no yield"
     multiplicity = products[0].multiplicity.form

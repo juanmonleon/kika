@@ -164,7 +164,10 @@ def _productions(suite, tables, omitted) -> List[DosimetryReaction]:
         if production.ENDF_MT is None or isinstance(table, str):
             omitted.append(f"{production.label}: {table if isinstance(table, str) else 'no MT'}")
             continue
-        product = next(p for p in production.outputChannel.products if p.pid != "photon")
+        product = next((p for p in production.outputChannel.products if p.pid != "photon"), None)
+        if product is None:
+            omitted.append(f"{production.label}: no product to number it by")
+            continue
         lfs, _ = _levelOf(suite, product.pid)
         particle = suite.PoPs.particles.get(product.pid) if suite.PoPs is not None else None
         za = getattr(particle, "ZA", None) or zaFromPid(product.pid)
