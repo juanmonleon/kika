@@ -46,7 +46,7 @@ class IntervalCovariance:
 
     def __init__(self, stated: Stated, table: Callable, temperature: float = 0.0, notes=()):
         self.stated, self.temperature = stated, float(temperature)
-        self._given, self._tables, self._largest, self._by_mesh = table, {}, {}, {}
+        self._given, self._tables, self._largest, self._by_mesh, self._beside = table, {}, {}, {}, {}
         self.quantities = stated.quantities
         self.notes = tuple(notes) + tuple(_notes(stated, self._has))
 
@@ -99,8 +99,11 @@ class IntervalCovariance:
         IntervalContribution
             The averages and their covariances, each computed when it is asked for.
         """
-        return IntervalContribution(self, AverageCovariance(
-            self.stated, self.table, edges, weight, lambda q: 18 if q in NU and self._has(18) else None))
+        return self._answer(AverageCovariance(
+            self.stated, self.table, edges, weight, lambda q: 18 if q in NU and self._has(18) else None, beside=self._beside))
+
+    def _answer(self, averages: AverageCovariance) -> "IntervalContribution":
+        return IntervalContribution(self, averages)
 
     def intervals(self, quantity: Hashable, other: Optional[Hashable] = None) -> "IntervalContribution":
         """The covariances of one quantity, or of two, on the energies where the evaluation states them.
@@ -129,8 +132,9 @@ class IntervalCovariance:
         edges = np.unique(np.concatenate(meshes))
         key = edges.tobytes()
         if key not in self._by_mesh:
-            self._by_mesh[key] = AverageCovariance(self.stated, self.table, edges, Weight.constant(), negligible=NEGLIGIBLE)
-        return IntervalContribution(self, self._by_mesh[key])
+            self._by_mesh[key] = self._answer(AverageCovariance(self.stated, self.table, edges, Weight.constant(),
+                                                                negligible=NEGLIGIBLE, beside=self._beside))
+        return self._by_mesh[key]
 
     def largest_correlation(self, quantity: Hashable) -> Tuple[float, int]:
         """The largest correlation of the covariance as it is stated, without its sign, and how many are above one.
@@ -473,8 +477,8 @@ class IntervalContribution:
         if partial.size:
             out.append(f"{partial.size} groups have a covariance of only a part of their range (the smallest, "
                        f"{100 * covered[partial].min():.3g} %): not given")
-        if not self.recommended(quantity):
-            largest, count = source.largest_correlation(quantity)
+        largest, count = source.largest_correlation(quantity)
+        if count:
             out.append(f"{count} entries of the covariance that the evaluation states are larger than its variances allow "
                        f"(a correlation of up to {largest:.3g}): not recommended")
         low, high = self.eigenvalues(quantity)

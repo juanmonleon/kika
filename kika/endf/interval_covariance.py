@@ -35,6 +35,13 @@ def interval_covariance(run, temperature: float) -> IntervalCovariance:
         On the energies of the evaluation or on groups, as asked of it. That of the resonance
         parameters (File 32) is not in it, and a note says so when the evaluation has one.
     """
+    stated, table, resonances = stated_and_tables(run, temperature)
+    notes = ["the evaluation has a covariance of its resonance parameters (File 32) too, which is not in these values"] if resonances else []
+    return IntervalCovariance(stated, table, temperature, notes)
+
+
+def stated_and_tables(run, temperature):
+    """What an :class:`IntervalCovariance` of a run takes, and whether the evaluation has a File 32."""
     path = str(run.reconstruction.path)
     if run.source_format == "gnds":
         import kika
@@ -67,5 +74,4 @@ def interval_covariance(run, temperature: float) -> IntervalCovariance:
         return from_threshold(*made[quantity][:2], LINLIN)
 
     evaluation_range = np.array([1.0e-5, max(x[-1] for x, _ in (t[:2] for t in sections.values()))])
-    notes = ["the evaluation has a covariance of its resonance parameters (File 32) too, which is not in these values"] if resonances else []
-    return IntervalCovariance(stated, table, temperature, notes)
+    return stated, table, resonances

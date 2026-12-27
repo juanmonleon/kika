@@ -54,20 +54,24 @@ def regions_of(tapes, name, sections=(), mts=(1, 2, 102)):
     return rc.build_regions(suite.resonances, context, ranges, sections, mts)
 
 
-@pytest.fixture(scope="module")
-def run(tapes):
+def run_of(tapes, name):
     """A run of a tape with File 2 and File 32 only: the resonance part as its cross sections at 0 K."""
-    suite, context, _ = tapes("na23_mf32")
+    suite, context, _ = tapes(f"{name}_mf32")
     table = tabulate_resonances(prepare_resonances(suite.resonances, context), options=ReconstructionOptions(max_points=2_000_000))
     sections = {}
     for mt, form in table.forms.items():
         pieces = getattr(form, "function1ds", [form])
         sections[getattr(mt, "mt", mt)] = tuple(np.concatenate([np.asarray(getattr(p, a), float) for p in pieces]) for a in ("xs", "ys"))
     sections.setdefault(1, (sections[2][0], sections[2][1] + np.interp(sections[2][0], *sections[102])))
-    found = EndfProcessing(SimpleNamespace(suite=suite, context=context, path=DATA / "micro_na23_mf32.endf"),
+    found = EndfProcessing(SimpleNamespace(suite=suite, context=context, path=DATA / f"micro_{name}_mf32.endf"),
                            ProcessingPlan(temperatures=(), workers=2), [], {}, None, {})
     found._cold = sections
     return found
+
+
+@pytest.fixture(scope="module")
+def run(tapes):
+    return run_of(tapes, "na23")
 
 
 def test_the_groups_of_a_run(run):

@@ -232,10 +232,14 @@ class AverageCovariance:
     negligible : float
         A group inside the range of a sum is given although some of its terms have no covariance there, if
         they are at most this part of the sum of all of them without signs (see :meth:`overlooked`).
+    beside : dict
+        ``{quantity: (given, unknown)}``: the energies where another source gives the covariance of a quantity
+        that is not stated here, and those where it should and does not.
     """
 
     def __init__(self, stated: Stated, table: Callable, edges, weight: Weight, rate: Callable = lambda quantity: None,
-                 negligible: float = 0.0):
+                 negligible: float = 0.0, beside: Optional[dict] = None):
+        self.beside = beside or {}
         self.stated, self.edges, self.weight = stated, checked_structure(edges), checked_weight(weight)
         self._table, self._rate, self.negligible = table, rate, negligible
         #: The largest discrepancy found by every check so far, over what it allows. Above 1 is an ``ArithmeticError``.
@@ -281,7 +285,9 @@ class AverageCovariance:
             for _, term in rule.terms:
                 found += [*_common(self._absent(term, (*path, quantity)), np.array([[rule.low, rule.high]]))]
         found += [(low, high) for low, high, basis in self.segments(quantity) if basis is None]
-        own = _joined([*((r.low, r.high) for r in rules), *self.stated.domain(quantity)])
+        given, unknown = self.beside.get(quantity, ((), ()))
+        found += [*unknown]
+        own = _joined([*((r.low, r.high) for r in rules), *self.stated.domain(quantity), *given])
         return _common(_joined([*found, *_outside(EVERYWHERE, own)]), _support(table))
 
     def average(self, quantity):

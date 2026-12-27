@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from functools import cached_property
 
 import numpy as np
+from scipy.sparse import vstack
 
 from kika.algebra import evaluate, parabola_weights
 from ..doppler.group_weight import group_weights, point_weights
@@ -266,13 +267,16 @@ class GroupDerivatives:
 
     ``averages[mt]`` is ``[group, parameter]`` and ``panel_error[mt]`` the error found of the
     integration between the energies of the grid, as a share of the standard deviation.
+    ``beside`` has one such dictionary per table given to :func:`group_derivatives`.
     """
     edges: np.ndarray
     averages: dict
     panel_error: dict
+    beside: tuple = ()
 
 
-def group_derivatives(derivatives, linked, grid, edges, weight, *, temperature, atomic_weight_ratio, window=None, workers=1):
+def group_derivatives(derivatives, linked, grid, edges, weight, *, temperature, atomic_weight_ratio, window=None, workers=1,
+                      beside=()):
     """The derivatives of group averages, integrated on *grid* and checked.
 
     Parameters
@@ -294,6 +298,8 @@ def group_derivatives(derivatives, linked, grid, edges, weight, *, temperature, 
         The range of the covariance, in eV; the whole region without it.
     workers : int
         Threads.
+    beside : sequence of tuple
+        Tables ``(x, y, laws)``. The derivatives of the averages of each times the cross sections are given too.
 
     Returns
     -------
@@ -308,19 +314,24 @@ def group_derivatives(derivatives, linked, grid, edges, weight, *, temperature, 
     grid = _within(derivatives, grid, window)
     tables, functions, marks = checked_weight(weight).factors(edges[0], edges[-1])
 
-    def flux(energies):
-        out = np.ones(np.shape(energies))
-        for table in tables:
-            out = out * evaluate(*table, np.ravel(energies)).reshape(out.shape)
-        for function in functions:
-            out = out * function(energies)
-        return out
-    energies, weights = group_weights(grid, edges, flux, temperature=temperature, atomic_weight_ratio=atomic_weight_ratio,
-                                      marks=np.concatenate([marks, *(t[0] for t in tables)]), workers=workers)
-    averages, error = _integrated(derivatives, linked, grid, energies, weights, workers)
-    integrals = flux_groups(edges, weight)
+    def weights_of(tables):
+        def flux(energies):
+            out = np.ones(np.shape(energies))
+            for table in tables:
+                out = out * evaluate(*table, np.ravel(energies)).reshape(out.shape)
+            for function in functions:
+                out = out * function(energies)
+            return out
+        return group_weights(grid, edges, flux, temperature=temperature, atomic_weight_ratio=atomic_weight_ratio,
+                             marks=np.concatenate([marks, *(t[0] for t in tables)]), workers=workers)
+    energies, weights = weights_of(tables)
+    sums, error = _integrated(derivatives, linked, grid, energies, weights, workers,
+                              [weights_of([*tables, table])[1] for table in beside])
+    integrals, groups = flux_groups(edges, weight), len(edges) - 1
     with np.errstate(divide="ignore", invalid="ignore"):
-        return GroupDerivatives(edges, {mt: s / integrals[:, None] for mt, s in averages.items()}, error)
+        first, *others = ({mt: s[k:k + groups] / integrals[:, None] for mt, s in sums.items()}
+                          for k in range(0, groups * (len(beside) + 1), groups))
+    return GroupDerivatives(edges, first, error, tuple(others))
 
 
 def point_derivatives(derivatives, linked, grid, energies, *, temperature, atomic_weight_ratio, window=None, workers=1):
@@ -350,9 +361,10 @@ def _within(derivatives, grid, window):
     return np.unique(np.r_[low, grid[(grid > low) & (grid < high)], high])
 
 
-def _integrated(derivatives, linked, grid, energies, weights, workers):
+def _integrated(derivatives, linked, grid, energies, weights, workers, more=()):
     used = np.flatnonzero(weights.getnnz(axis=0))
-    sums = derivatives.weighted(energies[used], weights[:, used], workers=workers)
+    rows = vstack([weights, *more], format="csr") if more else weights
+    sums = derivatives.weighted(energies[used], rows[:, used], workers=workers)
     error = _panel_error(derivatives, linked, grid, weights, workers)
     worst = max(error, key=error.get)
     if error[worst] > PANEL_TOLERANCE:

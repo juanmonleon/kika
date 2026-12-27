@@ -249,13 +249,8 @@ class ResonanceContribution:
         KeyError
             If the resonance parameters give no such MT.
         """
-        given, square, total = self._given(mt), 0., 0.
-        for region, tables, index in self._parts:
-            if mt in tables:
-                share = region.covariance.shares(tables[mt])
-                square, total = square + share * index(region.covariance, tables[mt]) ** 2, total + share
-        value = np.sqrt(np.divide(square, total, out=np.zeros(len(given)), where=np.asarray(total) > 0))
-        return np.where(given, value, np.nan)
+        given = self._given(mt)
+        return np.where(given, combined_index(self._parts, mt, len(given)), np.nan)
 
     def reliable(self, mt: int) -> np.ndarray:
         """Whether :meth:`index` is at most 0.3, where first order is a fair approximation. It is no guarantee.
@@ -286,6 +281,16 @@ class ResonanceContribution:
             if mt in tables:
                 out += value(region.covariance, tables[mt])
         return out
+
+
+def combined_index(parts, mt, size):
+    """The index of a reaction over several ranges ``(region, tables, index)``, each by its share of the variance."""
+    square, total = np.zeros((2, size))
+    for region, tables, index in parts:
+        if mt in tables:
+            share = region.covariance.shares(tables[mt])
+            square, total = square + share * index(region.covariance, tables[mt]) ** 2, total + share
+    return np.sqrt(np.divide(square, total, out=np.zeros(size), where=total > 0))
 
 
 class ResonanceCovariance:
@@ -352,6 +357,10 @@ class ResonanceCovariance:
         ProcessingOutputError
             If the derivatives do not pass their checks (``covariance-failed``).
         """
+        return self._over_groups(structure, weight, temperature)[0]
+
+    def _over_groups(self, structure, weight, temperature, beside=()):
+        """:meth:`groups`, and by region the derivatives with the flux times each table of *beside*."""
         edges = checked_structure(self._run._structure(structure))
         checked_weight(weight)
         temperature = self._run._temperature(temperature)
@@ -360,12 +369,16 @@ class ResonanceCovariance:
         def average(mt):
             return cross_section_groups(*sections[mt], edges, weight).average
 
+        others = {}
+
         def tables(region, common):
-            return group_derivatives(region.derivatives, region.covariance, edges=edges, weight=weight, **common).averages
+            found = group_derivatives(region.derivatives, region.covariance, edges=edges, weight=weight, beside=beside, **common)
+            others[id(region)] = found.beside
+            return found.averages
         cut = sum(bool(np.any((edges[:-1] < e) & (edges[1:] > e))) for r in self.regions if r.resolved for e in (r.low, r.high))
         notes = [f"{cut} group{'s are' if cut > 1 else ' is'} cut by the limits of File 32: only the part inside counts"] if cut else []
         return self._found(tables, lambda c, a: c.index_over(a, edges), average, notes, f"{len(edges) - 1} groups",
-                           low=edges[:-1], high=edges[1:], temperature=temperature, edges=edges)
+                           low=edges[:-1], high=edges[1:], temperature=temperature, edges=edges), others
 
     def at(self, energies, temperature: float = None) -> ResonanceContribution:
         """The covariance of the cross sections at some energies.
@@ -451,7 +464,7 @@ class ResonanceCovariance:
 def _other_part(found):
     region, mts = found
     return (f"{region.low:.6g} to {region.high:.6g} eV: File 33 has a covariance of {', '.join(f'MT{mt}' for mt in mts)} too; "
-            f"it is not in these values, and the sum of the two is not given")
+            f"it is not in these values")
 
 
 def _measured(region, tables, asked):
