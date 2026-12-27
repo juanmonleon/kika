@@ -82,6 +82,15 @@ Group averages of reconstructed resonances
 .. automodule:: kika.processing.group_averaging
    :members: resonance_group_average, resonance_window_average
 
+Group averages
+--------------
+
+.. automodule:: kika.processing.groups
+   :members:
+
+.. autoclass:: kika.endf.group_averages.GroupAverages
+   :members:
+
 Reconstruction and PENDF through NJOY
 -------------------------------------
 

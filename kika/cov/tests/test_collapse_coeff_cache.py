@@ -14,10 +14,11 @@ See ``MF34_to_MG`` / ``collapse_relative_covariance`` in
 import numpy as np
 
 from kika.cov.multigroup.collapse import (
-    WeightingFunction,
     compute_base_cell_means,
+    reaction_rate,
     resolve_legendre_source,
 )
+from kika.processing.groups import Weight
 
 
 class _StubMF4:
@@ -48,11 +49,10 @@ def _means(mf4, grid, orders, cache):
     the calls stay paired here rather than being tested apart.
     """
     return compute_base_cell_means(
-        grid,
+        reaction_rate(grid, Weight.slowing_down()),
         resolve_legendre_source(mf4, grid, max(orders), None, cache),
         orders,
-        WeightingFunction.lethargy, WeightingFunction.lethargy_antiderivative,
-    )
+    )[0]
 
 
 def test_shared_cache_preserves_higher_orders():

@@ -43,7 +43,7 @@ The symbols every page shares are defined once in {doc}`notation`.
   range.
 - {doc}`processing/doppler-broadening`: cross-sections at a higher temperature, by
   free-gas convolution of a colder table.
-- {doc}`processing/group-averaging`: flux-weighted group and window averages.
+- {doc}`processing/group-averaging`: averages of an evaluation over energy groups.
 - {doc}`processing/differential-cross-sections`: $d\sigma/d\Omega$, frame transforms and
   time-of-flight resolution.
 - {doc}`processing/processing-chain`: the stages of processing an evaluation, their order

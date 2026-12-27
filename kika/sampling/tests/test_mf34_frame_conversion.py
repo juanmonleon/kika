@@ -12,9 +12,8 @@ MF4/MT2 in CM, LTT=3, MF34 L=1..6 on three grids) with every MF34 LCT rewritten
 to 1. The tape keeps its numbers and changes only what the covariance claims
 about its frame.
 
-**What is checked independently.** The LAB coefficients are computed by
-``kika.cov.multigroup.collapse.cm_to_lab_legendre``, which has its own
-quadrature and its own cosine map (``kika.exfor``'s), not the module under test.
+**What is checked independently.** The LAB coefficients are computed here, by a
+Gauss rule over the cosine in the centre of mass, not by the module under test.
 The factors each node received are read off the same run without conversion
 (perturbed over baseline, order by order), so no private helper of the applier
 enters the check.
@@ -29,7 +28,6 @@ import pytest
 from kika._legendre_frames import (CM, LAB, FrameConversion, normaliseFrame,
                                    scaleInOtherFrame, transferMatrix,
                                    twoBodyGamma)
-from kika.cov.multigroup.collapse import cm_to_lab_legendre
 from kika.endf import read_endf
 from kika.endf.model_adapter import decodeCovarianceSuite, decodeMF4MT
 from kika.nuclear_data.model.perturbation import (_legendreRegions,
@@ -72,14 +70,19 @@ def _entry(tape):
     return suite, entry
 
 
+def _laboratory(coefficients, gamma):
+    """The LAB coefficients of a CM series, one row per order and one column per energy."""
+    mu, w = np.polynomial.legendre.leggauss(256)
+    orders = np.arange(len(coefficients))
+    f = np.polynomial.legendre.legval(mu, (2 * orders[:, None] + 1) / 2 * np.asarray(coefficients))
+    lab = (mu + gamma) / np.sqrt(1 + 2 * gamma * mu + gamma ** 2)
+    return ((f * w) @ np.polynomial.legendre.legvander(lab, orders[-1])).T
+
+
 def _labOf(vector, awr, order_max=12, q=0.0, energy=1.0e6):
-    """LAB coefficients of a CM vector, by the collapse module's transform."""
-    gamma = twoBodyGamma(energy, awr, q)
-    # cm_to_lab_legendre uses alpha = gamma; it returns the orders it is given.
-    coeffs = {k: np.array([vector[k] if k < len(vector) else 0.0])
-              for k in range(max(order_max + 1, len(vector)))}
-    lab = cm_to_lab_legendre(coeffs, gamma, n_quad=256)
-    return np.array([lab[k][0] for k in range(order_max + 1)])
+    """LAB coefficients of a CM vector."""
+    padded = np.pad(vector, (0, max(order_max + 1 - len(vector), 0)))
+    return _laboratory(padded[:, None], twoBodyGamma(energy, awr, q))[:order_max + 1, 0]
 
 
 def _labOfMany(vectors, awr, order_max):
@@ -88,25 +91,21 @@ def _labOfMany(vectors, awr, order_max):
     stacked = np.zeros((width, len(vectors)))
     for at, vector in enumerate(vectors):
         stacked[:len(vector), at] = vector
-    lab = cm_to_lab_legendre({k: stacked[k] for k in range(width)}, 1.0 / awr,
-                             n_quad=256)
-    return {k: lab[k] for k in range(order_max + 1)}
+    return _laboratory(stacked, 1.0 / awr)[:order_max + 1]
 
 
 # ----------------------------------------------------------------------
 # The numerics
 # ----------------------------------------------------------------------
 
-def test_the_transfer_matrix_agrees_with_the_collapse_transform():
+def test_the_transfer_matrix_is_the_change_of_variable():
     rng = np.random.default_rng(7)
     a = np.concatenate(([1.0], 0.3 * rng.standard_normal(9)))
     for awr in (1.9, 11.9, 55.45, 236.0):
         gamma = 1.0 / awr
         mine = transferMatrix(gamma, 14, a.size, "CM->LAB") @ a
-        coeffs = {k: np.array([a[k] if k < a.size else 0.0]) for k in range(14)}
-        theirs = cm_to_lab_legendre(coeffs, gamma, n_quad=256)
-        np.testing.assert_allclose(mine, [theirs[k][0] for k in range(14)],
-                                   rtol=0, atol=1e-13)
+        theirs = _laboratory(np.pad(a, (0, 4))[:, None], gamma)[:, 0]
+        np.testing.assert_allclose(mine, theirs, rtol=0, atol=1e-13)
 
 
 def test_the_two_directions_are_inverse():

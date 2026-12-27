@@ -206,8 +206,10 @@ def _madland_nix_one(e_out: np.ndarray, ef: float, tm: float) -> np.ndarray:
         t1 = np.where(u1 > 0.0, u1 ** 1.5 * special.exp1(np.where(u1 > 0.0, u1, 1.0)), 0.0)
         t2 = np.where(u2 > 0.0, u2 ** 1.5 * special.exp1(np.where(u2 > 0.0, u2, 1.0)), 0.0)
     gamma32 = special.gamma(1.5)
-    lower = gamma32 * (special.gammainc(1.5, u2) - special.gammainc(1.5, u1))
-    return (t2 - t1 + lower) / (3.0 * math.sqrt(ef * tm))
+    # From the side where the difference keeps its digits.
+    lower = gamma32 * np.where(u1 > 1.5, special.gammaincc(1.5, u1) - special.gammaincc(1.5, u2),
+                               special.gammainc(1.5, u2) - special.gammainc(1.5, u1))
+    return (t2 - t1 + lower) / (3.0 * np.sqrt(ef * tm))
 
 
 def madland_nix(e_out, efl: float, efh: float, tm: float) -> np.ndarray:
@@ -224,8 +226,9 @@ def madland_nix(e_out, efl: float, efh: float, tm: float) -> np.ndarray:
         The average kinetic energy per nucleon of the light and the heavy fragment
         (``EFL`` and ``EFH`` of ENDF-6), in the unit of *e_out*.
     tm
-        The maximum temperature ``T_M``, in the unit of *e_out*. The result is
-        zero everywhere when any of *tm*, *efl* or *efh* is not positive.
+        The maximum temperature ``T_M``, in the unit of *e_out*: a number, or an array
+        that broadcasts with *e_out*. The result is zero everywhere when any of *tm*,
+        *efl* or *efh* is not positive.
 
     Returns
     -------
@@ -234,7 +237,7 @@ def madland_nix(e_out, efl: float, efh: float, tm: float) -> np.ndarray:
         array of the same shape.
     """
     e_out = np.asarray(e_out, dtype=float)
-    if tm <= 0.0 or efl <= 0.0 or efh <= 0.0:
+    if np.any(np.asarray(tm) <= 0.0) or efl <= 0.0 or efh <= 0.0:
         return np.zeros(e_out.shape)
     clipped = np.maximum(e_out, 0.0)
     value = 0.5 * (_madland_nix_one(clipped, efl, tm) + _madland_nix_one(clipped, efh, tm))

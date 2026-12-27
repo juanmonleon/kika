@@ -63,6 +63,41 @@ def test_the_broadening_lists_the_steps_whose_nudge_was_cut_short(run):
     assert result.stage("broaden").details["short_steps"] == {f"{T:g}": {} for T in TEMPERATURES}
 
 
+def test_group_averages_are_those_of_the_tables_of_the_run(run):
+    from kika.energy_grids.grids import ECCO33
+    from kika.processing.groups import Weight, cross_section_groups
+    result, _ = run
+    weight, edges = Weight.slowing_down(), np.array([float(f"{1e6 * e:.15g}") for e in ECCO33])
+    for T in (0, 900.0):
+        groups = result.group_averages("ECCO33", weight, T)
+        assert set(groups.mts) == set(result.cross_sections(T))
+        expected = cross_section_groups(*result.cross_sections(T)[102], edges, weight)
+        np.testing.assert_array_equal(groups.cross_section(102).average, expected.average)
+    np.testing.assert_allclose(groups.legendre(2, 2).average[:, 0], 1.0, rtol=1e-9)
+    np.testing.assert_array_equal(result.group_averages(edges, weight, 900.0).cross_section(2).integral,
+                                  groups.cross_section(2).integral)
+
+
+def test_a_named_structure_starts_where_a_flux_tabulated_from_1e_5_ev_does(run):
+    from kika.processing.groups import Weight
+    groups = run[0].group_averages("VITAMINJ175", Weight.table([1e-5, 2e7], [1.0, 1.0]), 900.0)
+    assert groups.edges[0] == 1e-5
+    assert np.isfinite(groups.cross_section(102).average[0])
+
+
+def test_group_averages_say_what_is_missing(run):
+    from kika.processing.groups import Weight
+    result, _ = run
+    with pytest.raises(ValueError, match="several temperatures"):
+        result.group_averages("ECCO33", Weight.constant())
+    with pytest.raises(KeyError, match="500"):
+        result.group_averages("ECCO33", Weight.constant(), 500.0)
+    with pytest.raises(ValueError, match="not a group structure"):
+        result.group_averages("ECCO34", Weight.constant(), 900.0)
+    with pytest.raises(TypeError, match="Weight.table"):
+        result.group_averages("ECCO33", np.ones(33), 900.0)
+
+
 def test_progress_names_each_temperature(run):
     _, events = run
     stages = {s for s, _ in events}
@@ -801,6 +836,15 @@ def test_the_heating_stage_gives_mt301_and_mt444_on_each_mt1_grid(heated_run):
     assert balance[2]["way"] == "two-body" and abs(balance[2]["defect_share"]) < 1e-9
     assert all(entry["energy_eV"] <= 2e7 for entry in balance.values() if "energy_eV" in entry)
     assert not any("as NJOY HEATR" in note for note in stage.details["notes"])  # elastic and capture alone
+
+
+def test_the_heating_and_the_damage_have_group_averages(heated_run):
+    from kika.processing.groups import Weight, cross_section_groups
+    edges, weight = np.geomspace(1.0, 2e7, 20), Weight.slowing_down()
+    groups = heated_run.group_averages(edges, weight)
+    for mt in (301, 444):
+        expected = cross_section_groups(*heated_run.heating[293.6][mt], edges, weight)
+        np.testing.assert_array_equal(groups.cross_section(mt).average, expected.average)
 
 
 def test_a_fission_without_its_energy_release_gives_the_damage_alone(monkeypatch, tmp_path):
