@@ -210,8 +210,9 @@ def test_the_report_counts_the_repeated_probes_and_the_parameters_they_do_not_se
     details = run.stages[-1].details
     told = lambda: {c["id"]: c for c in _covariance_checks(details, "covariance")}["covariance_derivatives"]
     assert details["regions"][0]["check"]["energies"] > 0 and "limit, 5e-7" in told()["result"]
-    details["regions"][0]["check"] = rc._check_details(DerivativeCheck(4, {"all": 1e-8}, repeated={"all": 6e-7}, unseen=3, unseen_effect=2e-4))
+    details["regions"][0]["check"] = rc._check_details(DerivativeCheck(4, {"all": 1e-8}, repeated={"all": 6e-7}, unseen=3, unseen_effect=2e-4, unprobed=("GF",)))
     assert told()["status"] == "note" and "6.0e-07" in told()["items"][0] and "3 parameters" in told()["items"][1] and "0.02 %" in told()["items"][1]
+    assert "GF" in told()["items"][2]
 
 
 def test_a_gnds_suite_states_the_same_as_its_tape(tapes):

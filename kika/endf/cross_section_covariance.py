@@ -48,8 +48,8 @@ class CombinedCovariance(IntervalCovariance):
     """The covariances of the cross sections of an evaluation, at one temperature.
 
     In a resolved range with a covariance of the resonance parameters (File 32) it is that plus
-    the covariance of File 33; elsewhere it is that of File 33. The cross sections are infinitely
-    dilute. The neutrons per fission (File 31) take both through the fission rate that weighs them.
+    the covariance of File 33; elsewhere it is that of File 33, or that of File 32 in an unresolved
+    range that File 33 leaves out and the parameters describe. The cross sections are infinitely dilute. The neutrons per fission (File 31) take both through the fission rate that weighs them.
     The productions of File 40 are not here: they are asked of
     :func:`~kika.endf.interval_covariance.interval_covariance`.
 
@@ -223,6 +223,8 @@ class CombinedContribution(IntervalContribution):
         ------
         KeyError
             The evaluation gives no covariance of one of them.
+        ProcessingOutputError
+            If the derivatives do not pass their checks (``covariance-failed``).
         """
         self._known(quantity)
         other = quantity if other is None else self._known(other)

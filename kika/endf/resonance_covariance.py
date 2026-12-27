@@ -506,7 +506,7 @@ def _request(found, asked, notes):
 def _check_details(check):
     """What the report of the run says of the checks of the derivatives of one range."""
     return dict(energies=check.energies, largest=max(check.probes.values(), default=None), repeated=dict(check.repeated),
-                unseen=check.unseen, unseen_effect=check.unseen_effect)
+                unseen=check.unseen, unseen_effect=check.unseen_effect, unprobed=list(check.unprobed))
 
 
 def stage_details(regions):

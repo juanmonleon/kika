@@ -243,8 +243,8 @@ with $C$ zero where its state is `FILE_33` or `OUTSIDE`. Where it is `NOT_GIVEN`
 given either. The two are taken as uncorrelated, since no file gives a covariance between them.
 
 **Sums of reactions.** MF 32 says nothing of a reaction that contains others, such as the
-non-elastic (MT 3). Its derivatives are the sum of those of the capture, the fission and the charged
-channels it contains, with the rules that make its cross-section.
+non-elastic (MT 3). Its derivatives are the sum of those of every reaction of MF 32 that it contains
+(the capture, the fission and the other channels of the formalism), with the rules that make its cross-section.
 
 **Neutrons per fission.** The average of $\bar\nu$ over a group has the fission rate as its weight, so it
 moves with the parameters although $\bar\nu(E)$ does not:
@@ -296,20 +296,24 @@ or a covariance of zero, what counts is where the cross-section comes from:
   evaluation says, and the state is `FILE_33`.
 
 **MF 33 with nothing for a reaction in the resolved range.** In 40 of the 682 ranges MF 33 has no
-section of the total, and in 38 of them none of the elastic or the capture either. The whole is then
+section of the total, and in 38 of them none of the elastic or the capture either; in another eight its
+sections do not reach the whole range (measured 2026-12-27). Where MF 33 states nothing, the whole is
 that of MF 32, with a note, since a missing section is not a statement of zero (ENDF-6 §33.3.2). If
-MF 33 has a covariance that is not zero for another reaction of the range, the missing one is not
+MF 33 has a variance that is not zero for another of the reactions of MF 32 in the range, the missing one is not
 given (no evaluation of the three libraries is in that case). ERRORR gives nothing for a reaction
-without a section (the total of K-41 in ENDF/B-VIII.1) and stops on an evaluation without MF 33 (Cu-63).
+without a section (the total of K-41) and stops on an evaluation without MF 33 (Cu-63), both of ENDF/B-VIII.1.
 
 **Two reactions without a covariance in MF 33.** Where MF 33 gives both a variance and no covariance
-between them, the whole is not given. Where the variance of one is zero their covariance is zero too,
-and the whole is that of MF 32. The rule is applied entry by entry. ERRORR takes zero in both cases and
-gives the part of MF 32.
+between them, the whole is not given: ENDF-6 §33.3.2 lets a covariance of zero be left out, and says as well
+that what is missing is not a zero, so the file does not tell which of the two it is. Where the variance of
+one is zero their covariance is zero too, and the whole is that of MF 32. The rule is applied entry by
+entry. ERRORR takes the missing covariance as zero. Outside the R-Matrix Limited formalism it does not
+add the part of MF 32 to that of the total with another reaction either.
 
-**Non-elastic covariance.** MF 33 often has zero for MT 3 in the resolved range. In Cr-52 of
-ENDF/B-VIII.1 it gives less than half of the standard deviation in 119 of the 120 groups of VITAMIN-J
-that the range of MF 32 reaches (0 K, measured 2026-12-27). kika gives the sum of the parts.
+**Non-elastic covariance.** MF 33 has zero for MT 3 in 314 of the 494 resolved ranges where it states something of it. In Cr-52 of
+ENDF/B-VIII.1 MF 33 alone gives less than half of the standard deviation in 119 of the 120 groups of VITAMIN-J
+that the range of MF 32 reaches (0 K, a flux of a Maxwellian, 1/E and a fission spectrum; both measured
+2026-12-27). kika gives the sum of the parts.
 
 **Matrices of the evaluation.** The matrix is used as it is. If it is not a covariance (a negative
 variance, a correlation beyond one, a matrix that is not positive semi-definite), the
@@ -387,27 +391,34 @@ A GNDS evaluation gives the variances of its ENDF-6 tape within $10^{-8}$
 
 **The sum with MF 33.** The whole is the sum of the two parts asked for separately, within
 $10^{-12}$, for reactions, pairs and MT 3, and the state follows from theirs
-(`kika/endf/tests/test_cross_section_covariance.py`). The part of $\bar\nu$ agrees within $2\cdot10^{-5}$
+(`kika/endf/tests/test_cross_section_covariance.py::test_the_two_parts_are_added` and
+`::test_a_reaction_that_contains_those_of_the_resonances_takes_their_part`). In the 683 evaluations
+that have MF 32, on the 175 groups of VITAMIN-J at 0 K, the largest difference from the sum of the parts
+is below $10^{-10}$ of the largest variance (measured 2026-12-27). The part of $\bar\nu$ agrees within $2\cdot10^{-5}$
 with the change of its group average when the fission moves with a parameter
 (`kika/endf/tests/test_cross_section_covariance.py::test_the_neutrons_per_fission_take_both_through_the_fission`).
 
 **The sum against ERRORR.** Standard deviations of the total, elastic, fission and capture of eight
 evaluations (Na-23, K-41, Ni-60, W-184 and Pb-206 of ENDF/B-VIII.1, Hf-174 and Pu-242 of JEFF-4.0,
 Pu-239 of JENDL-5), in ECCO-33 groups with a 1/E weight at
-293.6 K, against NJOY 2016.78 (measured 2026-12-27). Outside the range of MF 32 the ratio is 1.000 in
-every group. Inside, the median of the ratio of ERRORR to kika is within 0.5 % of one for every
-reaction of the first five evaluations. Where the two differ, the choices of ERRORR put into kika explain it:
+293.6 K, against NJOY 2016.78 with the cross-sections of kika (thinned to $10^{-3}$; ERRORR takes no
+tolerance as input; measured 2026-12-27). ERRORR stops in two more, Cr-52 and Cu-63 of ENDF/B-VIII.1. Outside the
+range of MF 32, which in these eight has no unresolved part, the ratio is 1.000 in every group. Inside, the median
+of the ratio of ERRORR to kika is within 0.5 % of one for every reaction of the first five evaluations. The larger
+differences are these, and most of them go away with the choices of ERRORR put into kika:
 
-- it divides derivatives at 0 K by cross-sections at 293.6 K. In the first group (up to 0.1 eV) of K-41 the
+- outside the R-Matrix Limited formalism it divides derivatives at 0 K by cross-sections at 293.6 K. In the first group (up to 0.1 eV) of K-41 the
   elastic deviation of ERRORR is 0.42 of that of kika, and 1.000 with that choice;
 - in Hf-174 and Pu-239 its values are those without the uncertainty of the radius, which changes the
-  elastic by a factor of up to 3.6. With both choices the medians are within 0.2 % of one;
-- in Pb-206 it moves the radii of all $\ell$ together (up to 1.4 in the elastic), and its fixed step for the
-  energy of a resonance shows in single groups of the capture (up to 1.23);
+  elastic by a factor of up to 3.6. With both choices the medians are within 0.2 % of one, and single groups
+  within 4.4 %;
+- in Pb-206 it moves the radii of all $\ell$ together (up to 1.4 in the elastic). Single groups of its
+  capture differ by up to a factor of 1.23, for a cause that was not looked for;
 - in the first group of W-184 the variance of its total is 1.33 times that of the sum of its parts. In kika
   the two are equal;
-- in Pu-242 its part of MF 32 is 0.86 of that of kika below 4 eV. kika agrees there with the product of the
-  derivatives and the numbers of the tape, done apart from its reader. The cause in ERRORR was not looked for.
+- in Pu-242 its part of MF 32 is between 0.81 and 0.90 of that of kika in the total, and between 0.35 and 1.09 in
+  the fission. kika agrees within $10^{-13}$ with the product of its derivatives and the covariance matrix read
+  from the tape by a separate program. The cause in ERRORR was not found.
 
 **First order against drawn parameters.** Around the two resonances of
 {numref}`fig-resonance-parameter-covariance`, at 0 K, a test compares the first order with the
@@ -439,13 +450,13 @@ In the unresolved range the first two checks are made on the dilute averages, th
 The change of the second check is a fourth-order difference, which has an error of its own. Where the
 check fails, it is made again with a third of the step: that error falls 81 times, and that of a wrong
 derivative does not. The limit is the same. Of the 683 evaluations it happens in two (Be-10 and Ar-39 of
-JEFF-4.0; measured 2026-12-27).
+JEFF-4.0; measured 2026-12-27). In the unresolved range it is not repeated.
 
 A parameter that weighs little next to the others moved with it could be wrong without the
 second check showing it. Those are moved apart, up to three times, and
 {py:class}`~kika.processing.resonances.DerivativeCheck` counts those that remain (`unseen`) with
 the largest effect they have on a cross-section (`unseen_effect`). The report of the run says both, and
-which checks were repeated (`repeated`).
+how many checks were repeated in each range, with the largest first difference (`repeated`).
 
 The run records a `covariance` stage: the ranges with their states, reasons and notes, and each
 request with the number of values given, not given and with an index above 0.3. The report

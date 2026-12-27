@@ -133,15 +133,16 @@ CHECKS = (
                  "is negative, its standard deviation is not defined."}),
     Check("covariance_file33", "What File 33 states in the same ranges",
           "In a resolved range the covariance of a cross section is the part of File 32 plus that of File 33. Only the "
-          "first is in the values listed here. In an unresolved range File 33 holds all of it.",
+          "first is in the values listed here. In an unresolved range the covariance is that of File 33, or that of File 32 where "
+          "File 33 has none and the parameters give the cross section.",
           {PASS: "File 33 states no covariance in the resolved ranges of File 32: there is nothing to add.",
            NOTE: "File 33 states a covariance where listed, which these values do not have."}),
     Check("covariance_derivatives", "The derivatives of the resonance parameters are right",
           "Every number of the resonances is moved, the cross sections are reconstructed again and the change is compared with "
-          "the derivatives, near every level. A difference over the limit is tested again with a third of the step, which removes "
-          "the error of the test and not that of a derivative; over it again, nothing is given.",
+          "the derivatives, near every level. A difference over the limit is tested again with a third of the step, which divides "
+          "the error of the test by 81 and not that of a derivative; over it again, nothing is given.",
           {PASS: "Every parameter was tested and passed.",
-           NOTE: "All the tests pass. Listed: those made twice, and the parameters that weigh too little to be tested."}),
+           NOTE: "All the tests made pass. Listed: those made twice, and the parameters that weigh too little to be tested."}),
     Check("covariance_order", "First order holds",
           "The covariance is linear in the parameters. The index of each value compares the uncertainty of the parameters "
           "that matter to it with what makes them non-linear; above 0.3 the value is given and marked as not reliable. "
@@ -576,8 +577,9 @@ def _covariance_checks(details, sid):
         items = [f"{where(r)}: the difference went over the limit in {len(r['check']['repeated'])} of the tests (the largest, "
                  f"{max(r['check']['repeated'].values()):.1e}) and passed with a third of the step." for r in checked if r["check"]["repeated"]]
         items += [f"{where(r)}: {r['check']['unseen']} parameters weigh too little for an error of 1 % in their derivative to show; "
-                  f"the one that counts most changes a cross section by {100 * r['check']['unseen_effect']:.1g} % of the total when it moves by its own value."
+                  f"the one that counts most changes a cross section by {100 * r['check']['unseen_effect']:.1g} % of the total when it moves by its own value (the energy of a resonance, by its width)."
                   for r in checked if r["check"]["unseen"]]
+        items += [f"{where(r)}: no change of {', '.join(r['check']['unprobed'])} is large enough to be tested." for r in checked if r["check"]["unprobed"]]
         out.append(_check("covariance_derivatives", NOTE if items else PASS,
                           f"The derivatives are the change of the reconstruction to {largest:.1e} (limit, 5e-7).", items, stage=sid))
     if requests:
