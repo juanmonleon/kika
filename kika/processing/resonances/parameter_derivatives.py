@@ -1,7 +1,7 @@
 """Derivatives of the 0 K cross sections with respect to the listed resonance parameters.
 
 Every derivative is a closed formula in the numbers the evaluation lists (energies,
-widths, scattering radii), through the conversion the reconstruction applies to them:
+widths, scattering radii; only the slope of a charged penetrability is a difference), through the conversion the reconstruction applies to them:
 a listed width keeps its value when its resonance energy moves, so the reduced
 amplitude and the reference shift move with it.
 """
@@ -28,12 +28,20 @@ _BLOCK_BYTES = 32 * 1024**2
 
 @dataclass(frozen=True)
 class ResonanceParameter:
-    """One listed number of a resolved region.
+    """One listed number of a resolved region, a member of ``ResolvedDerivatives.parameters``.
 
-    ``group`` is the index of its spin group in the model and ``resonance`` its row
-    there. ``name`` is ``ER``, ``GN``, ``GG``, ``GF``, ``GFA``, ``GFB`` or ``GAM1``...
-    (the widths of an R-matrix limited group in channel order), in eV. The scattering
-    radius of an orbital momentum is ``AP0``, ``AP1``..., in fm, with no group nor row.
+    Attributes
+    ----------
+    group : int or None
+        Index of its spin group in the resonances of the evaluation. None for a scattering radius.
+    resonance : int or None
+        Its row in that group. None for a scattering radius.
+    name : str
+        ``ER`` (resonance energy), ``GN``, ``GG``, ``GF``, ``GFA``, ``GFB`` (widths), ``GAM1``...
+        (the widths of an R-matrix limited group, in channel order), or ``AP0``, ``AP1``...
+        (the scattering radius of that orbital momentum).
+    value : float
+        The number listed: in eV, or in fm for a radius.
     """
     group: int | None
     resonance: int | None
@@ -408,16 +416,32 @@ class _RMatrixSector:
 
 
 class ResolvedDerivatives:
-    """Cross sections of one resolved region at 0 K and their derivatives.
+    """Derivatives of the cross sections of one resolved region at 0 K.
 
-    Built by :func:`prepare_resolved_derivatives`. ``parameters`` gives the order of the
-    columns and ``reactions`` the MT numbers. The table of a heavy nuclide does not fit in
-    memory, so besides :meth:`evaluate` it can be reduced as it is computed, over the
+    Returned by :func:`prepare_resolved_derivatives`. The table of a heavy nuclide does not
+    fit in memory, so besides :meth:`evaluate` it can be reduced as it is computed, over the
     energies (:meth:`weighted`) or over the parameters (:meth:`projected`).
 
     The first of these calls checks the derivatives of the whole region against the
     reconstruction (:attr:`check`), and every call its cross sections. A check that fails
-    raises :class:`DerivativeCheckError`.
+    raises :class:`DerivativeCheckError`. Energies that are not finite, positive and inside
+    the region raise ``ValueError``.
+
+    Parameters
+    ----------
+    region, context, sectors, parameters, source, whole
+        Set by :func:`prepare_resolved_derivatives` and :meth:`select`; not meant to be given by hand.
+
+    Attributes
+    ----------
+    parameters : tuple of ResonanceParameter
+        The columns of every table, in order.
+    reactions : tuple of int
+        The MT numbers: the reactions the region gives, and 1, their sum. A competitive reaction
+        is not among them: the evaluation gives it in its background, which these parameters
+        do not change.
+    low, high : float
+        Limits of the region, in eV.
     """
 
     def __init__(self, region, context, sectors, parameters, source, whole=None):
@@ -453,7 +477,23 @@ class ResolvedDerivatives:
                 for g, group in enumerate(formalism.spinGroups) for i, energy in enumerate(group.energies)}
 
     def select(self, parameters):
-        """The same derivatives for some of the parameters, in the order given."""
+        """The same derivatives for some of the parameters.
+
+        Parameters
+        ----------
+        parameters : iterable of ResonanceParameter
+            Members of ``parameters``, none repeated.
+
+        Returns
+        -------
+        ResolvedDerivatives
+            Its columns are in the order given. The checks of the region are not run again.
+
+        Raises
+        ------
+        ValueError
+            If one is repeated or is not among the parameters of this object.
+        """
         parameters = tuple(parameters)
         if len(set(parameters)) != len(parameters) or not set(parameters) <= set(self.parameters):
             raise ValueError("the parameters must be distinct members of this object's parameters")
@@ -541,7 +581,20 @@ class ResolvedDerivatives:
         return {1: arrays.sum(axis=0), **{mt: by_order[mt] for mt in self.reactions[1:]}}
 
     def evaluate(self, energies, *, workers=1):
-        """``{mt: array[energy, parameter]}``, in barn per eV (per fm for a radius)."""
+        """The table of the derivatives.
+
+        Parameters
+        ----------
+        energies : array_like
+            In eV, inside the region, in any order.
+        workers : int
+            Threads; the result does not depend on them.
+
+        Returns
+        -------
+        dict
+            ``{mt: array[energy, parameter]}``, in barn per eV (per fm for a radius).
+        """
         out = np.zeros((len(self._order), len(energies), len(self.parameters)))
 
         def store(chosen, block):
@@ -551,7 +604,23 @@ class ResolvedDerivatives:
         return self._by_reaction(out)
 
     def weighted(self, energies, weights, *, workers=1):
-        """``{mt: array[functional, parameter]}``: ``weights[functional, energy]``, dense or sparse, times the derivatives."""
+        """The table reduced over the energies.
+
+        Parameters
+        ----------
+        energies : array_like
+            In eV, inside the region, in any order.
+        weights : numpy.ndarray or scipy sparse matrix
+            ``weights[functional, energy]``, what multiplies the table from the left.
+        workers : int
+            Threads; the result does not depend on them.
+
+        Returns
+        -------
+        dict
+            ``{mt: array[functional, parameter]}``, in barn per eV (per fm for a radius) times
+            the unit of *weights*.
+        """
         out = np.zeros((len(self._order), weights.shape[0], len(self.parameters)))
         weights = weights.tocsc() if issparse(weights) else weights
 
@@ -567,7 +636,22 @@ class ResolvedDerivatives:
         return self._by_reaction(out)
 
     def projected(self, energies, matrix, *, workers=1):
-        """``{mt: array[energy, k]}``: the derivatives times ``matrix[parameter, k]``."""
+        """The table reduced over the parameters.
+
+        Parameters
+        ----------
+        energies : array_like
+            In eV, inside the region, in any order.
+        matrix : numpy.ndarray
+            ``matrix[parameter, k]``, what multiplies the table from the right.
+        workers : int
+            Threads; the result does not depend on them.
+
+        Returns
+        -------
+        dict
+            ``{mt: array[energy, k]}``.
+        """
         out = np.zeros((len(self._order), len(energies), matrix.shape[1]))
 
         def store(chosen, block):
@@ -632,6 +716,8 @@ def _reject(model, prepared):
         "Brune parameters": getattr(formalism, "boundaryCondition", None) == "Brune",
         "relativistic kinematics": getattr(formalism, "relativisticKinematics", False),
         "background R-matrices": any(c.external is not None for g in prepared.groups for c in getattr(g, "channels", ())),
+        "a competitive reaction outside the background": any(
+            getattr(g, "competitive_mt", None) is not None and not g.competitive_in_background for g in prepared.groups),
         "tabulated phases": any(c.phase_function is not None for g in prepared.groups for c in getattr(g, "channels", ())),
     }
     for what, found in problems.items():

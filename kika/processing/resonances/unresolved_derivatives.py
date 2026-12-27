@@ -26,7 +26,18 @@ _STEP = 0.2
 
 @dataclass(frozen=True)
 class AverageParameter:
-    """A mean level spacing (``D``) or mean width (``GN0``, ``GG``, ``GF``, ``GX``) of one (L, J)."""
+    """One average parameter of an unresolved region, a member of ``UnresolvedDerivatives.parameters``.
+
+    Attributes
+    ----------
+    l : int
+        Orbital momentum of its sequence of levels.
+    j : float
+        Total spin of the sequence.
+    name : str
+        ``D`` (mean level spacing) or ``GN0``, ``GG``, ``GF``, ``GX`` (mean neutron, capture,
+        fission and competitive width; the neutron one as listed, reduced in ENDF).
+    """
     l: int
     j: float
     name: str
@@ -86,10 +97,23 @@ def width_product_derivatives(means, degrees):
 class UnresolvedDerivatives:
     """Relative derivatives of the infinitely dilute cross sections of an unresolved region.
 
-    Built by :func:`prepare_unresolved_derivatives`; ``parameters`` gives the order of the columns.
-    The derivatives are checked against the averages themselves (:attr:`check`) before the first
-    are given; a check that fails raises :class:`DerivativeCheckError`.
+    Returned by :func:`prepare_unresolved_derivatives`. The derivatives are checked against the
+    averages themselves (:attr:`check`) before the first are given; a check that fails raises
+    :class:`DerivativeCheckError`.
+
+    Parameters
+    ----------
+    region
+        Set by :func:`prepare_unresolved_derivatives`; not meant to be given by hand.
+
+    Attributes
+    ----------
+    parameters : tuple of AverageParameter
+        The columns of every table, in order.
+    low, high : float
+        Limits of the region, in eV.
     """
+    #: The MT numbers of every table.
     reactions = (1, 2, 18, 102)
 
     def __init__(self, region):
@@ -107,7 +131,24 @@ class UnresolvedDerivatives:
         return self._check
 
     def evaluate(self, energies):
-        """``{mt: array[energy, parameter]}``: barn per unit relative change of each parameter at that energy."""
+        """The table of the derivatives.
+
+        Parameters
+        ----------
+        energies : array_like
+            In eV, inside the region.
+
+        Returns
+        -------
+        dict
+            ``{mt: array[energy, parameter]}``: barn per unit relative change of each parameter
+            at that energy.
+
+        Raises
+        ------
+        ValueError
+            If an energy is outside the region.
+        """
         if self._check is None:
             self._check = check_unresolved(self)
         values, out = self._evaluate(energies)
@@ -163,8 +204,9 @@ def prepare_unresolved_derivatives(resonances, context, *, competitiveThreshold=
     resonances, context
         As for :func:`~kika.processing.resonances.prepare_resonances`.
     competitiveThreshold
-        Energy in eV below which a competitive width that opens between two nodes is
-        closed; without it, the width is interpolated from its zero node.
+        Threshold in eV of the competitive reaction. In the panel where a competitive width
+        opens, if the threshold is inside it, the width is zero up to there; without it, the
+        width is interpolated from its zero node.
 
     Returns
     -------

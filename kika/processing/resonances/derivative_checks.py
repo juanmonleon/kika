@@ -40,10 +40,11 @@ class DerivativeCheck:
     Attributes
     ----------
     energies : int
-        Energies tried: four around each level and the two ends of the region; 32 in an unresolved region.
+        Energies tried: up to four around each level and the two ends of the region; 32 in an unresolved region.
     probes : dict
-        Difference between the derivatives and the change of the reconstruction, over the sum
-        of the moduli of the terms: with every listed number moved at once (``"all"``), one kind
+        Difference between the derivatives and the change of the reconstruction, over the larger
+        of that change and the sum of the moduli of the terms: with every listed number that is not
+        zero moved at once (``"all"``), one kind
         at a time (``"ER"``, ``"GN"``...), the widths listed as zero (``"zero"``), and the numbers
         that weigh little in the probe of their kind, moved apart (``"hidden"``).
     identity : float or None
@@ -53,7 +54,8 @@ class DerivativeCheck:
     unprobed : tuple of str
         Kinds whose effect on every reaction is lost in the rounding of the reconstruction.
     unseen : int
-        Parameters whose derivative could be off by 1 % without any probe showing it.
+        Parameters whose derivative could be off by 1 % without any probe showing it. Not worked out
+        in an unresolved region, where it and ``unseen_effect`` are 0.
     unseen_effect : float
         Largest change of any reaction, over the total cross section, when one of those
         parameters moves by its own value (a resonance energy, by the width of its level), to

@@ -12,6 +12,7 @@ import pytest
 from kika.endf import read_endf
 from kika.endf.model_adapter import decodeReactionSuite
 from kika.endf.reconstruction import context_from_endf
+from kika.nuclear_data.model.resonances.breit_wigner import CompetitiveChannel
 from kika.processing.resonances import (DerivativeCheckError, UnsupportedResonanceError, prepare_resolved_derivatives, prepare_resonances,
                                         prepare_unresolved_derivatives)
 from kika.processing.resonances import _rm_acceleration, derivative_checks, parameter_derivatives, unresolved_derivatives
@@ -287,6 +288,20 @@ def test_a_particle_width_of_zero_has_no_column(materials):
     resonances, context = materials("micro_cl35_mf32")
     derivatives = prepare_resolved_derivatives(resonances, context)
     assert all(p.value for p in derivatives.parameters if p.name.startswith("GAM") and p.name != "GAM1")
+
+
+def test_a_competitive_reaction_is_taken_only_from_the_background(materials):
+    resonances, context = materials("micro_na23_mf32")
+    changed = deepcopy(resonances)
+    for group in changed.resolved[0].formalism.resonanceParameters.spinGroups:
+        group.competitiveChannel = CompetitiveChannel(Q=-1e4, L=0, channelRadius=5., inEvaluatedBackground=True)
+        for r in group.resonances:
+            r.totalWidth = r.neutronWidth + r.captureWidth + r.fissionWidth + 0.5 * r.captureWidth
+    assert 51 not in prepare_resolved_derivatives(changed, context).reactions
+    for group in changed.resolved[0].formalism.resonanceParameters.spinGroups:
+        group.competitiveChannel.inEvaluatedBackground = False
+    with pytest.raises(UnsupportedResonanceError, match="competitive reaction outside"):
+        prepare_resolved_derivatives(changed, context)
 
 
 def test_what_has_no_derivative_is_refused_by_name(materials):
