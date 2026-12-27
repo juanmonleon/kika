@@ -91,6 +91,12 @@ Group averages
 .. autoclass:: kika.endf.group_averages.GroupAverages
    :members:
 
+Covariance of the resonance parameters
+--------------------------------------
+
+.. automodule:: kika.endf.resonance_covariance
+   :members: CovarianceState, CovarianceRegion, ResonanceCovariance, CrossSectionCovariance
+
 Reconstruction and PENDF through NJOY
 -------------------------------------
 

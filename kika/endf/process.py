@@ -10,6 +10,7 @@ application that walks a user through what NJOY does to a neutron tape:
     run.cross_sections(600)                             # {MT: (E, sigma)} at 600 K
     run.probability_tables[600]["elastic"]              # URR bands
     run.group_averages("VITAMINJ175", Weight.slowing_down(), 600).cross_section(102).average
+    run.resonance_covariance().groups("VITAMINJ175", Weight.slowing_down(), 600).deviation(102)
     run.report_document().save("Au197.html")
 
 Stages, in order, with the names ``progress(stage, fraction)`` receives:
@@ -54,6 +55,7 @@ from __future__ import annotations
 import copy
 import time
 import traceback
+import warnings
 from dataclasses import asdict, dataclass, field
 from functools import partial
 from numbers import Real
@@ -130,6 +132,10 @@ PROCESSING_REJECTION_CATEGORIES = {
     "heating-distribution":
         "A distribution of the evaluation cannot be tabulated, and the heating needs every one of them.",
     "heating-failed": "The heating (KERMA and damage) stopped with an internal error.",
+    # covariance (skipped / rejected)
+    "covariance-absent": "The evaluation has no covariance of its resonance parameters (File 32).",
+    "covariance-failed": "The covariance of the resonance parameters could not be read, or its derivatives "
+        "did not pass their checks, so it is not given.",
     # write (ProcessingOutputError)
     "hdf5-needs-temperature":
         "An OpenMC HDF5 file needs at least one broadened temperature; process with one or more "
@@ -294,7 +300,7 @@ class StageReport:
     ----------
     stage : str
         ``read``, ``decode``, ``reconstruct``, ``broaden``, ``urr``,
-        ``heating`` or ``write``.
+        ``heating``, ``covariance`` or ``write``.
     status : str
         ``done``, ``skipped`` or ``rejected``.
     seconds : float or None
@@ -336,6 +342,11 @@ class StageReport:
       ``n_points``, ``added_points`` (``{T: n}``: the energies that MT301, MT901 and MT444 need between those of
       the cross sections to be lin-lin to 1e-3), ``steps_inside`` (``{T: [(energy_eV, error)]}``: the steps of the
       evaluation that two of them 1e-9 apart still hold), ``notes``, ``error`` when rejected.
+    - ``covariance`` (once :meth:`EndfProcessing.resonance_covariance` is called): ``regions``
+      (one dict per range of File 32, with the fields of
+      :class:`~kika.endf.resonance_covariance.CovarianceRegion` in plain types) and ``requests``
+      (what was asked for, with the counts by reaction of values given, not given, all in File 33,
+      not reliable and of negative variance, and ``notes``).
     - ``write`` (one stage per file written): ``format`` (``pendf``, ``hdf5``,
       ``ace``, ``gnds``), ``path``, ``temperatures`` written, ``files`` (ACE: the
       tables), ``omitted`` (what the format could not carry), ``notes`` (HDF5
@@ -546,12 +557,13 @@ class EndfProcessing:
         self._processed = None           # (suite, report): every temperature tabulated for Monte Carlo
         self._decoded = None             # (the tape decoded whole, what its processings share), until _processed is made
         self._tapeOnly = {}              # what the decoded tape keeps only for the way back, by output
+        self._covariance = None          # the ResonanceCovariance, once asked for
 
     def __getstate__(self):
         # The processed suite is a cache of write_ace/write_hdf5, rebuilt on demand:
         # it does not travel with the result.
         state = dict(self.__dict__)
-        state["_processed"] = state["_decoded"] = None
+        state["_processed"] = state["_decoded"] = state["_covariance"] = None
         return state
 
     def _written(self, fmt, t0, path, error=None, summary="", **details):
@@ -579,7 +591,7 @@ class EndfProcessing:
         ----------
         name
             ``read``, ``decode``, ``reconstruct``, ``broaden``, ``urr``,
-            ``heating`` or ``write``.
+            ``heating``, ``covariance`` or ``write``.
 
         Returns
         -------
@@ -720,22 +732,90 @@ class EndfProcessing:
             If the distributions of the evaluation cannot be read (``groups-failed``).
         """
         from kika.endf.group_averages import GroupAverages
-        from kika.energy_grids import grids
-        if isinstance(structure, str):
-            bounds = getattr(grids, structure, None)
-            if not isinstance(bounds, list):
-                raise ValueError(f"{structure!r} is not a group structure of kika.energy_grids.grids")
-            # 1e-11 * 1e6 is below 1e-5, where evaluations and tabulated fluxes start
-            structure = [float(f"{bound * 1.0e6:.15g}") for bound in bounds]
-        if temperature is None:
-            if len(self.temperatures) > 1:
-                raise ValueError(f"the run has several temperatures, {list(self.temperatures)} K: say which one")
-            temperature = next(iter(self.temperatures), 0.0)
+        structure, temperature = self._structure(structure), self._temperature(temperature)
         sections = dict(self.cross_sections(temperature))
         for T, tables in self._heating.items():
             if abs(T - float(temperature)) <= 1e-9 * T:
                 sections.update(tables)
         return GroupAverages(self._shared_suite(category="groups-failed")[0], sections, structure, weight)
+
+    @staticmethod
+    def _structure(structure):
+        """The bounds of a group structure in eV, given them or its name."""
+        from kika.energy_grids import grids
+        if not isinstance(structure, str):
+            return structure
+        bounds = getattr(grids, structure, None)
+        if not isinstance(bounds, list):
+            raise ValueError(f"{structure!r} is not a group structure of kika.energy_grids.grids")
+        # 1e-11 * 1e6 is below 1e-5, where evaluations and tabulated fluxes start
+        return [float(f"{bound * 1.0e6:.15g}") for bound in bounds]
+
+    def _temperature(self, temperature):
+        """The temperature asked for, or the only one of the run."""
+        if temperature is None:
+            if len(self.temperatures) > 1:
+                raise ValueError(f"the run has several temperatures, {list(self.temperatures)} K: say which one")
+            return next(iter(self.temperatures), 0.0)
+        return float(temperature)
+
+    def resonance_covariance(self, *, workers=None):
+        """What the covariance of the resonance parameters (File 32) gives to the cross sections of the run.
+
+        It is a part of the covariance of the cross sections, not the whole: File 33 is not
+        added, and :attr:`~kika.endf.resonance_covariance.CovarianceRegion.file33` says where
+        it is not zero. The cross sections are infinitely dilute. The first call reads the
+        covariances of the evaluation and checks File 32; it adds a ``covariance`` stage to
+        :attr:`stages`, which records every request.
+
+        Parameters
+        ----------
+        workers : int, optional
+            Threads; those of the plan without it.
+
+        Returns
+        -------
+        ~kika.endf.resonance_covariance.ResonanceCovariance
+            Asked for groups (``groups(structure, weight, temperature)``) or energies
+            (``at(energies, temperature)``), it gives the covariances, their reliability and
+            where there are none. Its ``regions`` are empty if the evaluation has no File 32.
+
+        Raises
+        ------
+        ProcessingOutputError
+            If the covariances cannot be read (``covariance-failed``).
+        """
+        if self._covariance is None:
+            from .resonance_covariance import ResonanceCovariance, build_regions, ranges_of_tape, stage_details, tape_of_suite
+            from ..processing.resonances.suite import suite_context, suite_resonances
+            t0 = time.perf_counter()
+            rec = self.reconstruction
+            record = StageReport("covariance", "done", 0.0, None, "", dict(requests=[], regions=[]))
+            self.stages[:] = [s for s in self.stages if s.stage != "covariance"] + [record]
+            try:
+                if self.source_format == "gnds":
+                    import kika
+                    tape = tape_of_suite(kika.read(str(rec.path), format="gnds"))
+                else:
+                    from .read_endf import read_endf
+                    with warnings.catch_warnings():
+                        warnings.filterwarnings("ignore", message=r"MF3[23] not found")
+                        tape = read_endf(str(rec.path), mf_numbers=[1, 2, 32, 33])
+                ranges, sections = ranges_of_tape(tape)
+                context = rec.context
+                if ranges:
+                    context = context or suite_context(rec.suite)
+                    regions = build_regions(suite_resonances(rec.suite, context), context, ranges, sections, self.cross_sections(0))
+                else:
+                    regions = []
+            except Exception as error:  # noqa: BLE001 - the stage says why, and the rest of the run stands
+                record.status, record.category, record.summary = "rejected", "covariance-failed", f"{type(error).__name__}: {error}"
+                raise ProcessingOutputError("covariance-failed", str(error)) from error
+            record.seconds, record.details["regions"] = time.perf_counter() - t0, stage_details(regions)
+            if not regions:
+                record.status, record.category = "skipped", "covariance-absent"
+            self._covariance = ResonanceCovariance(self, regions, context, record, self.plan.workers if workers is None else workers)
+        return self._covariance
 
     def write_pendf(self, path, *, progress: Progress | None = None, temperatures=None,
                     mat=None, workers=None):
@@ -2703,7 +2783,8 @@ def process_gnds(path, plan: ProcessingPlan | None = None, progress: Progress | 
     Parameters
     ----------
     path
-        The GNDS ``reactionSuite`` file. Its covariances are not read.
+        The GNDS ``reactionSuite`` file. The covariance suite it names is read only by
+        :meth:`EndfProcessing.resonance_covariance`.
     plan
         As in :func:`process_endf`; ``None`` is ``ProcessingPlan()``.
     progress

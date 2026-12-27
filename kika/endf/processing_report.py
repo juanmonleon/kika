@@ -54,6 +54,7 @@ STAGE_TITLES = {
     "broaden": "Doppler broadening",
     "urr": "Unresolved-range probability tables",
     "heating": "Heating and damage",
+    "covariance": "Covariance from the resonance parameters",
     "write": "Files written",
 }
 #: Which of the reconstruction report's checks belong to which stage. Its PENDF
@@ -117,6 +118,30 @@ CHECKS = (
                  "energy balance: the reaction named gives its outgoing particles and photons more energy "
                  "than it makes available. It is kept as computed, as NJOY keeps it; energy-deposition "
                  "tallies there inherit it."}),
+    Check("covariance_given", "Resonance parameters give a covariance where they should",
+          "The covariance of the resonance parameters (File 32) is taken to the cross sections with their exact "
+          "derivatives. Where the evaluation does not let it be known (parameters with no counterpart in File 2, an "
+          "uncertainty with no definite meaning, no covariance in the unresolved range), the result is not given: it is never "
+          "a zero.",
+          {PASS: "Every range and reaction with resonance parameters has one.",
+           WARN: "Some ranges or reactions have none, for the reasons listed. The rest are given."}),
+    Check("covariance_matrix", "The matrix of File 32 is a covariance",
+          "A covariance has no negative variance, no correlation above one and no negative eigenvalue. kika uses the "
+          "evaluation's matrix as it is, without repairing it.",
+          {PASS: "Nothing wrong was found in the matrices used.",
+           WARN: "A matrix breaks one of these rules. The results come from it and are not recommended; where a variance "
+                 "is negative, its standard deviation is not defined."}),
+    Check("covariance_file33", "What File 33 states in the same ranges",
+          "In a resolved range the covariance of a cross section is the part of File 32 plus that of File 33. Only the "
+          "first is given here: their sum is not, and it is not a zero. In an unresolved range File 33 holds all of it.",
+          {PASS: "File 33 states no covariance in the resolved ranges of File 32: there is nothing to add.",
+           NOTE: "File 33 states a covariance where listed. The sum is not given."}),
+    Check("covariance_order", "First order holds",
+          "The covariance is linear in the parameters. The index of each value compares the uncertainty of the parameters "
+          "that matter to it with what makes them non-linear; above 0.3 the value is given and marked as not reliable. "
+          "An index below that is no guarantee.",
+          {PASS: "Every value asked for is below 0.3.",
+           NOTE: "Some values are above 0.3, or have no standard deviation because their variance is negative."}),
     Check("notes", "What the processing reports",
           "Building a table can decide things a user should know: shells joined or dropped, transitions "
           "with no energy, data the table approximates. Each is listed.",
@@ -181,7 +206,7 @@ def build(run) -> dict:
 
     stages = []
     for sid, title in STAGE_TITLES.items():
-        if sid == "write":
+        if sid == "write" or sid == "covariance" and sid not in by_stage:
             continue
         record = (by_stage.get(sid) or [None])[0]
         if sid == "read":
@@ -506,7 +531,51 @@ def _stage_checks(sid, run, record):
             items = [f"{r['temperature_K']:g} K: {r['negative_points']:,} energies between "
                      f"{_energy(r['negative_from_eV'])} and {_energy(r['negative_to_eV'])}." for r in bad]
         return [_check("heating_sign", WARN if (material or not found) else NOTE, result, items, stage=sid)]
+    if sid == "covariance":
+        return _covariance_checks(record.get("details") or {}, sid)
     return []
+
+
+_COVARIANCE_STATE = {"NOT_GIVEN": "not given", "FILE_33": "all in File 33"}
+
+
+def _covariance_checks(details, sid):
+    regions, requests = details.get("regions") or [], details.get("requests") or []
+    where = lambda r: f"{_energy(r['low_eV'])} to {_energy(r['high_eV'])} ({'resolved' if r['resolved'] else 'unresolved'})"
+    named = lambda mts: ", ".join(f"MT{mt}" for mt in mts)
+    lost = [(r, [mt for mt, s in r["states"].items() if s == "NOT_GIVEN"]) for r in regions]
+    missing = [f"{where(r)}: {named(mts)} not given. " + ("; ".join(r["reasons"]) + "." if r["reasons"] else "") for r, mts in lost if mts]
+    out = [_check("covariance_given", WARN if missing else PASS,
+                  f"Not given in {len(missing)} of {len(regions)} ranges of File 32." if missing
+                  else "Given wherever File 32 should give one.", missing, stage=sid)]
+    wrong = [f"{where(r)}: {reason}" for r in regions if not r["recommended"] and "GIVEN" in r["states"].values() for reason in r["reasons"]]
+    out.append(_check("covariance_matrix", WARN if wrong else PASS,
+                      "The evaluation's matrix is wrong and was used as it is." if wrong else "Nothing wrong in the matrices used.",
+                      wrong, stage=sid))
+    items, both = [], False
+    for r in regions:
+        stated = {kind: [mt for mt, s in r["file33"].items() if s == kind] for kind in ("nonzero", "short-range", "zero", "none")}
+        items.append(f"{where(r)}: " + "; ".join(f"{text} for {named(stated[kind])}" for kind, text in (
+            ("nonzero", "a covariance"), ("short-range", "a short-range variance only"), ("zero", "a covariance of zero"), ("none", "nothing")) if stated[kind]) + ".")
+        both = both or r["resolved"] and bool(stated["nonzero"] or stated["short-range"])
+    unused = sum("FILE_33" in r["states"].values() for r in regions)
+    out.append(_check("covariance_file33", NOTE if both else PASS,
+                      ("File 33 has a covariance of its own in a resolved range; the sum of the two is not given." if both
+                       else "Nothing to add to the resolved ranges.")
+                      + (f" In {unused} unresolved range{'s' if unused != 1 else ''} File 33 holds it all and File 32 is not added."
+                         if unused else ""), items, stage=sid))
+    if requests:
+        above = [f"{q['asked']}, MT{mt}: " + " and ".join(
+                     text for n, text in ((row["not_reliable"], f"{row['not_reliable']} of {row['given']} above 0.3"),
+                                          (row["negative"], f"{row['negative']} with a negative variance")) if n) + "."
+                 for q in requests for mt, row in q["reactions"].items() if row["not_reliable"] or row["negative"]]
+        out.append(_check("covariance_order", NOTE if above else PASS,
+                          "Some of the values asked for are not reliable." if above else "Every value asked for is below 0.3.",
+                          above, stage=sid))
+    notes = [f"{where(r)}: {n}" for r in regions for n in r["notes"]] + [n for q in requests for n in q["notes"]]
+    out.append(_check("notes", NOTE if notes else PASS, f"{len(notes)} note{'s' if len(notes) != 1 else ''} on the covariance."
+                      if notes else "Nothing more to report.", list(dict.fromkeys(notes)), stage=sid))
+    return out
 
 
 def _urr_background_check(record, sid):
@@ -656,6 +725,11 @@ def _stage_line(sid, record, run, rd):
                         "and damage (MT444), computed when they are written.")
             return "Not requested: the files carry no KERMA or damage."
         return "Not requested."
+    if sid == "covariance" and status == "done":
+        asked = [q["asked"] for q in d.get("requests") or []]
+        n = len(d.get("regions") or [])
+        return (f"{n} energy range{'s' if n != 1 else ''} with parameter covariances; "
+                + (f"asked for: {', '.join(asked)}." if asked else "no values asked for."))
     if status in ("skipped", "rejected"):
         from .process import PROCESSING_REJECTION_CATEGORIES
         return PROCESSING_REJECTION_CATEGORIES.get(record.get("category"), record.get("summary") or "")
@@ -796,6 +870,12 @@ def _choices(run, rd, outputs):
                         why="The transport code deposits the photons where they end; the threshold displacement "
                             "energies are the averages of Konobeyev et al. (2017), and arc-dpa is added where its "
                             "constants exist (Fe, Ni, Cu, Pd, Pt, W)."))
+    if "covariance" in ran:
+        out.append(dict(topic="Covariance from the resonance parameters",
+                        choice="First order, with the exact derivatives of the cross sections and the Doppler broadening; the "
+                               "evaluation's matrix as it is; infinitely dilute.",
+                        why="A matrix is not repaired silently, and a covariance that the evaluation leaves undefined is "
+                            "not given."))
     if any(o["format"] == "ace" and o["written"] for o in outputs):
         out.append(dict(topic="ACE tables",
                         choice="Named ZAID plus the suffix of the temperature (.02c at 293.6 K), legacy "
@@ -816,6 +896,8 @@ def _all_steps(run, rd, stages, outputs):
     if st["heating"]["status"] == "done":
         steps.append("Computed the heating (KERMA) and damage energy from the evaluation's outgoing "
                      "particles and their distributions, at every temperature and at 0 K.")
+    if st.get("covariance", {}).get("status") == "done":
+        steps.append("Took the covariance of the resonance parameters to the cross sections asked for.")
     steps.append("Checked every stage (the checks above).")
     for o in outputs:
         if o["written"]:
