@@ -90,7 +90,7 @@ class CrossSectionCovariance:
 
     Parameters
     ----------
-    parts, states, sections, notes
+    parts, states, sections, notes, temperature, edges, energies
         Set by :class:`ResonanceCovariance`; not meant to be given by hand.
 
     Attributes
@@ -115,7 +115,17 @@ class CrossSectionCovariance:
         return tuple(sorted(self._states))
 
     def state(self, mt: int) -> np.ndarray:
-        """A :class:`CovarianceState` per group or energy.
+        """What the resonance parameters say of one reaction.
+
+        Parameters
+        ----------
+        mt : int
+            The reaction.
+
+        Returns
+        -------
+        numpy.ndarray
+            A :class:`CovarianceState` per group or energy.
 
         Raises
         ------
@@ -154,7 +164,17 @@ class CrossSectionCovariance:
         return out
 
     def deviation(self, mt: int) -> np.ndarray:
-        """The standard deviation in b; ``nan`` where the state is not ``GIVEN`` or the variance is negative.
+        """The standard deviation of one reaction.
+
+        Parameters
+        ----------
+        mt : int
+            The reaction.
+
+        Returns
+        -------
+        numpy.ndarray
+            In b, per group or energy; ``nan`` where the state is not ``GIVEN`` or the variance is negative.
 
         Raises
         ------
@@ -165,7 +185,17 @@ class CrossSectionCovariance:
         return np.sqrt(np.where(given & (variance >= 0), variance, np.nan))
 
     def relative_deviation(self, mt: int) -> np.ndarray:
-        """:meth:`deviation` over the cross section of the run; ``nan`` where that is zero.
+        """:meth:`deviation` over the cross section of the run.
+
+        Parameters
+        ----------
+        mt : int
+            The reaction.
+
+        Returns
+        -------
+        numpy.ndarray
+            Dimensionless, per group or energy; ``nan`` also where the cross section is zero.
 
         Raises
         ------
@@ -176,7 +206,23 @@ class CrossSectionCovariance:
         return self.deviation(mt) / np.where(section > 0, section, np.nan)
 
     def cross_section(self, mt: int) -> np.ndarray:
-        """The cross section of the run, averaged over the groups or at the energies, in b."""
+        """The cross section of the run, averaged over the groups or at the energies.
+
+        Parameters
+        ----------
+        mt : int
+            The reaction.
+
+        Returns
+        -------
+        numpy.ndarray
+            In b.
+
+        Raises
+        ------
+        KeyError
+            If the run has no such MT.
+        """
         return self._sections(mt)
 
     def index(self, mt: int) -> np.ndarray:
@@ -184,7 +230,17 @@ class CrossSectionCovariance:
 
         It weighs the uncertainty of every parameter against what it is compared with (its
         value for a width or a radius; for the energy of a resonance, its broadened width at
-        an energy and its distance to the limits in a group). ``nan`` where the state is not ``GIVEN``.
+        an energy and its distance to the limits in a group).
+
+        Parameters
+        ----------
+        mt : int
+            The reaction.
+
+        Returns
+        -------
+        numpy.ndarray
+            Per group or energy, zero or more; ``nan`` where the state is not ``GIVEN``.
 
         Raises
         ------
@@ -201,6 +257,16 @@ class CrossSectionCovariance:
 
     def reliable(self, mt: int) -> np.ndarray:
         """Whether :meth:`index` is at most 0.3. Below it a deviation is seldom off by more than a quarter; there is no guarantee.
+
+        Parameters
+        ----------
+        mt : int
+            The reaction.
+
+        Returns
+        -------
+        numpy.ndarray
+            Of bool, per group or energy; False where the state is not ``GIVEN``.
 
         Raises
         ------

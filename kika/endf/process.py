@@ -342,9 +342,9 @@ class StageReport:
       ``n_points``, ``added_points`` (``{T: n}``: the energies that MT301, MT901 and MT444 need between those of
       the cross sections to be lin-lin to 1e-3), ``steps_inside`` (``{T: [(energy_eV, error)]}``: the steps of the
       evaluation that two of them 1e-9 apart still hold), ``notes``, ``error`` when rejected.
-    - ``covariance`` (once :meth:`EndfProcessing.resonance_covariance` is called): ``regions``
-      (one dict per range of File 32, with the fields of
-      :class:`~kika.endf.resonance_covariance.CovarianceRegion` in plain types) and ``requests``
+    - ``covariance`` (once ``resonance_covariance()`` is called): ``regions``
+      (one dict per range of File 32, with the fields of a
+      ``CovarianceRegion`` in plain types) and ``requests``
       (what was asked for, with the counts by reaction of values given, not given, all in File 33,
       not reliable and of negative variance, and ``notes``).
     - ``write`` (one stage per file written): ``format`` (``pendf``, ``hdf5``,
@@ -763,7 +763,7 @@ class EndfProcessing:
         """What the covariance of the resonance parameters (File 32) gives to the cross sections of the run.
 
         It is a part of the covariance of the cross sections, not the whole: File 33 is not
-        added, and :attr:`~kika.endf.resonance_covariance.CovarianceRegion.file33` says where
+        added, and the ``file33`` of each region says where
         it is not zero. The cross sections are infinitely dilute. The first call reads the
         covariances of the evaluation and checks File 32; it adds a ``covariance`` stage to
         :attr:`stages`, which records every request.
@@ -2784,7 +2784,7 @@ def process_gnds(path, plan: ProcessingPlan | None = None, progress: Progress | 
     ----------
     path
         The GNDS ``reactionSuite`` file. The covariance suite it names is read only by
-        :meth:`EndfProcessing.resonance_covariance`.
+        :meth:`~kika.endf.EndfProcessing.resonance_covariance`.
     plan
         As in :func:`process_endf`; ``None`` is ``ProcessingPlan()``.
     progress
