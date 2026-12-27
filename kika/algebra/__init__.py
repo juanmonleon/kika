@@ -67,6 +67,7 @@ from .grid import (compress_and_join_flat, compress_flat, compress_flat_pieces, 
 from .integrate import (GAUSS3_FRACTIONS, GAUSS3_WEIGHTS, cumulative_integral, cumulative_integrals,
                         group_averages, group_integrals, integral, integration_weights, interval_averages, interval_integrals,
                         log_window_averages, legendre_coefficients, legendre_moments, panel_integrals,
+                        parabola_weights,
                         product_group_integrals)
 from .chebyshev import chebyshev_basis, chebyshev_points
 from .legendre import legendre_cumulative, legendre_lobes, legendre_rows, legendre_values, legendre_zeros
@@ -88,6 +89,7 @@ __all__ = [
     "GAUSS3_FRACTIONS", "GAUSS3_WEIGHTS", "cumulative_integral", "cumulative_integrals", "group_averages",
     "group_integrals", "integral", "integration_weights", "interval_averages", "interval_integrals", "log_window_averages",
     "legendre_coefficients", "legendre_moments", "panel_integrals", "product_group_integrals",
+    "parabola_weights",
     "chebyshev_basis", "chebyshev_points", "legendre_cumulative", "legendre_lobes", "legendre_rows",
     "legendre_values", "legendre_zeros",
     "box_gaussian_fold_nodes", "fold_tabulated", "gaussian_fold_nodes",

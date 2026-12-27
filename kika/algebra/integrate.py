@@ -40,6 +40,7 @@ from functools import lru_cache
 from typing import Optional
 
 import numpy as np
+from scipy.sparse import coo_matrix
 
 from .arithmetic import domain_steps
 from .evaluate import _read_checked, sample_on_union
@@ -49,7 +50,7 @@ from .refine import LINEARIZATION_TOLERANCE, to_linlin
 
 __all__ = ["panel_integrals", "cumulative_integral", "integral", "group_integrals",
            "group_averages", "product_group_integrals","interval_integrals", "interval_averages",
-           "log_window_averages", "legendre_moments", "legendre_coefficients", "WEIGHTS",
+           "log_window_averages", "legendre_moments", "legendre_coefficients", "parabola_weights", "WEIGHTS",
            "GAUSS3_FRACTIONS", "GAUSS3_WEIGHTS"]
 
 #: The weights :func:`panel_integrals` knows: none, and ``1/x``.
@@ -207,6 +208,54 @@ def integration_weights(x, laws) -> np.ndarray:
     w[:-1] += left
     w[1:] += h - left
     return w
+
+
+def parabola_weights(x, panel, points, weights, row=None, rows: int = 1):
+    """Weights on the nodes and midpoints of a grid that integrate a function read as a parabola on every panel.
+
+    The parabola of a panel goes through the values at its two ends and at its midpoint, and
+    is integrated against a measure given by points: ``sum(weights * parabola(points))``.
+
+    Parameters
+    ----------
+    x : array_like
+        The grid, increasing.
+    panel : array_like of int
+        The panel ``[x[i], x[i + 1]]`` of every point.
+    points, weights : array_like
+        The points of the measure and their weights.
+    row : array_like of int, optional
+        The functional every point adds to; all to the first without it.
+    rows : int
+        How many functionals there are.
+
+    Returns
+    -------
+    nodes : numpy.ndarray
+        ``x[0]``, the first midpoint, ``x[1]``, ... : ``2 * len(x) - 1`` abscissae.
+    matrix : scipy.sparse.csr_matrix
+        Of shape ``(rows, len(nodes))``: ``matrix @ f(nodes)`` are the integrals.
+
+    Raises
+    ------
+    ValueError
+        If the grid does not increase, or a point is outside its panel.
+    """
+    x = np.asarray(x, dtype=float)
+    panel, points = np.asarray(panel, dtype=int), np.asarray(points, dtype=float)
+    if x.ndim != 1 or x.size < 2 or not np.all(np.diff(x) > 0):
+        raise ValueError("a grid of panels is an increasing 1-d array of at least two points")
+    if panel.size and (panel.min() < 0 or panel.max() > x.size - 2
+                       or np.any(points < x[panel]) or np.any(points > x[panel + 1])):
+        raise ValueError("a point of the measure is outside its panel")
+    nodes = np.empty(2 * x.size - 1)
+    nodes[::2], nodes[1::2] = x, x[:-1] + 0.5 * np.diff(x)
+    u = (points - x[panel]) / (x[panel + 1] - x[panel])
+    basis = np.stack([(1 - u) * (1 - 2 * u), 4 * u * (1 - u), u * (2 * u - 1)]) * np.asarray(weights, dtype=float)
+    row = np.zeros(panel.size, dtype=int) if row is None else np.asarray(row, dtype=int)
+    matrix = coo_matrix((basis.ravel(), (np.tile(row, 3), (2 * panel + np.arange(3)[:, None]).ravel())),
+                        shape=(rows, nodes.size))
+    return nodes, matrix.tocsr()
 
 
 def cumulative_integral(x, y, laws, weight: Optional[str] = None) -> np.ndarray:

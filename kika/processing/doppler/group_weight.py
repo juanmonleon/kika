@@ -1,0 +1,151 @@
+"""The weight that turns a cross section at 0 K into its group integrals at a temperature.
+
+The group integral of a broadened cross section is linear in the one at 0 K::
+
+    int_g flux(E) sigma_T(E) dE = int K_g(E) sigma_0(E) dE
+
+    K_g(v^2) = v beta / sqrt(pi) int_g flux(u^2)/u [exp(-beta^2 (v - u)^2) - exp(-beta^2 (v + u)^2)] du
+
+with ``beta^2 = A/kT`` and speeds ``v = sqrt(E)``. What is known of the 0 K cross section
+on a grid (its derivatives with respect to resonance parameters, say) goes straight to
+the groups at any temperature without broadening it first.
+"""
+from __future__ import annotations
+
+from typing import Callable
+
+import numpy as np
+
+from kika._constants import BOLTZMANN_CONSTANT
+from kika.algebra import parabola_weights
+
+__all__ = ["group_weights"]
+
+#: Reach of the free-gas kernel in thermal speeds: what lies beyond is below 1e-16 of the whole.
+REACH = 6.0
+#: Longest piece of the group integral, in thermal speeds, and largest ratio of its ends.
+_CELL, _RATIO = 1.0, 1.6
+#: Longest piece of a panel over which the weight of a group is integrated, in thermal speeds.
+_PIECE = 0.5
+_INNER = np.polynomial.legendre.leggauss(8)
+_OUTER = np.polynomial.legendre.leggauss(4)
+#: Panel pieces handled at once.
+_BLOCK = 20_000
+
+
+def _split(cuts, longest, ratio):
+    """Points between the increasing *cuts* so that no piece is longer than *longest* nor its ends in a larger *ratio*."""
+    low, high = cuts[:-1], cuts[1:]
+    with np.errstate(divide="ignore"):
+        by_ratio = np.where(low > 0, np.log(high / np.where(low > 0, low, 1.)) / np.log(ratio), 1.)
+    pieces = np.maximum(np.ceil(np.maximum((high - low) / longest, by_ratio) - 1e-9), 1).astype(int)
+    owner = np.repeat(np.arange(len(low)), pieces)
+    part = np.arange(len(owner)) - np.repeat(np.cumsum(pieces) - pieces, pieces)
+    share = part / pieces[owner]
+    # Even in the logarithm where the ratio decides, even in the abscissa elsewhere.
+    logarithmic = (low[owner] > 0) & (by_ratio[owner] > (high - low)[owner] / longest)
+    base = np.where(low[owner] > 0, low[owner], 1.)
+    points = np.where(logarithmic, base * (high[owner] / base) ** share, low[owner] + share * (high - low)[owner])
+    points[part == 0] = low
+    return np.append(points, cuts[-1]), owner
+
+
+def _gauss(ends, rule):
+    nodes, weights = rule
+    half = 0.5 * np.diff(ends)[:, None]
+    return ends[:-1, None] + half * (nodes + 1), half * weights
+
+
+def group_weights(grid, edges, flux: Callable, *, temperature: float, atomic_weight_ratio: float, marks=()):
+    """The matrix that takes a 0 K function on *grid* to its group integrals at a temperature.
+
+    On every panel of the grid the function is read as the parabola through its ends and its
+    midpoint; outside the grid it is zero.
+
+    Parameters
+    ----------
+    grid : array_like
+        Energies in eV, increasing.
+    edges : array_like
+        The groups, in eV, increasing.
+    flux : callable
+        The weighting flux, a function of an array of energies.
+    temperature : float
+        In K. Zero is no broadening.
+    atomic_weight_ratio : float
+        Mass of the target over that of the neutron.
+    marks : array_like
+        Energies where the flux is not smooth.
+
+    Returns
+    -------
+    energies : numpy.ndarray
+        The grid with the midpoints of its panels.
+    weights : scipy.sparse.csr_matrix
+        ``weights[group, energy]``: times the function at ``energies``, the integral of flux
+        times broadened function over each group.
+    flux_integrals : numpy.ndarray
+        The integral of the flux over each whole group.
+    """
+    grid, edges = np.asarray(grid, dtype=float), np.asarray(edges, dtype=float)
+    if edges.ndim != 1 or edges.size < 2 or not (np.all(np.diff(edges) > 0) and edges[0] >= 0):
+        raise ValueError("the groups are an increasing array of at least two energies, none negative")
+    if not temperature >= 0:
+        raise ValueError(f"the temperature is {temperature!r} K")
+    groups = len(edges) - 1
+    marks = np.asarray(marks, dtype=float)
+    inside = np.sqrt(np.unique(np.r_[edges, marks[(marks > edges[0]) & (marks < edges[-1])]]))
+    beta = np.sqrt(atomic_weight_ratio / (1e6 * BOLTZMANN_CONSTANT * temperature)) if temperature else 0.
+    longest = _CELL / beta if temperature else np.inf
+    cells, _ = _split(inside, longest, _RATIO)
+    u, du = _gauss(cells, _INNER)
+    du = du * flux(u * u)
+    group_of = np.searchsorted(edges, .5 * (cells[:-1] ** 2 + cells[1:] ** 2), side="right") - 1
+    integrals = np.bincount(group_of, (2 * u * du).sum(axis=1), groups)
+
+    speeds = np.sqrt(grid)
+    if temperature:
+        ends, panel = _split(speeds, _PIECE / beta, _RATIO)
+    else:
+        cuts = np.unique(np.r_[speeds, inside[(inside > speeds[0]) & (inside < speeds[-1])]])
+        ends, owner = _split(cuts, np.inf, 1.1)
+        panel = np.searchsorted(speeds, cuts[:-1], side="right")[owner] - 1
+    reach = REACH / beta if temperature else 0.
+    near = np.flatnonzero((ends[1:] > cells[0] - reach) & (ends[:-1] < cells[-1] + reach))
+    blocks, energies = [], None
+    for start in range(0, len(near), _BLOCK):
+        piece = near[start:start + _BLOCK]
+        half = .5 * (ends[piece + 1] - ends[piece])[:, None]
+        v = ends[piece, None] + half * (_OUTER[0] + 1)
+        dv = half * _OUTER[1]
+        low, high = grid[panel[piece], None], grid[panel[piece] + 1, None]
+        points, measure = np.clip(v * v, low, high), 2 * v * dv
+        at = np.broadcast_to(panel[piece, None], v.shape)
+        if temperature:
+            row, point, value = _kernel(v.ravel(), u, du, cells, group_of, beta, reach)
+        else:
+            row = np.searchsorted(edges, points.ravel(), side="right") - 1
+            point = np.flatnonzero((row >= 0) & (row < groups))
+            row, value = row[point], flux(points.ravel()[point])
+        energies, block = parabola_weights(grid, at.ravel()[point], points.ravel()[point],
+                                           value * measure.ravel()[point], row, groups)
+        blocks.append(block)
+    if not blocks:
+        energies, block = parabola_weights(grid, [], [], [], [], groups)
+        return energies, block, integrals
+    return energies, sum(blocks[1:], blocks[0]), integrals
+
+
+def _kernel(v, u, du, cells, group_of, beta, reach):
+    """``(group, point, K_g(v))`` for the groups within reach of every speed."""
+    first = np.searchsorted(cells, v - reach, side="right") - 1
+    last = np.searchsorted(cells, v + reach, side="left")
+    first, last = np.maximum(first, 0), np.minimum(last, len(cells) - 1)
+    count = np.maximum(last - first, 0)
+    point = np.repeat(np.arange(len(v)), count)
+    cell = np.arange(len(point)) - np.repeat(np.cumsum(count) - count, count) + first[point]
+    at, speed = u[cell], v[point, None]
+    # The difference of the two gaussians, without cancellation at low speed.
+    inner = np.exp(-(beta * (speed - at)) ** 2) * -np.expm1(-4 * beta * beta * speed * at)
+    value = (beta / np.sqrt(np.pi)) * v[point] * np.einsum("ij,ij->i", inner, du[cell] / at)
+    return group_of[cell], point, value

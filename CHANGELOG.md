@@ -269,6 +269,8 @@
   of the dilute averages of the unresolved range with respect to its average parameters. Each run checks them against the
   reconstruction itself and stops if they disagree; `check` says what it found.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
+- `kika.algebra.parabola_weights`: the weights on the nodes and midpoints of a grid that integrate any function read as a
+  parabola on each panel.
 - `kika.algebra.legendre_values`, `legendre_rows`, `legendre_cumulative`, `legendre_zeros` and `legendre_lobes`,
   for Legendre series.
 - EXFOR angular data carry the angular resolution an entry declares (`ANG-RSL`), what it says of its
