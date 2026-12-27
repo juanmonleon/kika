@@ -152,14 +152,15 @@ def _intgOutsideMatrix(correlations, report: ConversionReport, what: str) -> boo
     return bool(bad)
 
 
-def _links(labels: Sequence[str], names: Sequence[str], href: str) -> List[ParameterLink]:
+def _links(labels: Sequence[str], names: Sequence[str], href: str,
+           states: Sequence[float]) -> List[ParameterLink]:
     """One link per resonance, each covering the same ``names`` in order."""
     width = len(names)
     return [
         ParameterLink(label=label, href=href, nParameters=width,
                       matrixStartIndex=index * width,
-                      parameterNames=list(names))
-        for index, label in enumerate(labels)
+                      parameterNames=list(names), state=float(state))
+        for index, (label, state) in enumerate(zip(labels, states))
     ]
 
 
@@ -193,6 +194,7 @@ def _decodeLCOMP0(body, lrf: int, href: str,
     labels: List[str] = []
     blocks: List[np.ndarray] = []
     values: List[float] = []
+    spins: List[float] = []
 
     for block in body.l_blocks:
         raw = block.values
@@ -205,7 +207,7 @@ def _decodeLCOMP0(body, lrf: int, href: str,
             return None
         table = np.asarray(raw[:18 * count], dtype=float).reshape(count, 18)
         for row in table:
-            er, _aj, _gt, gn, gg, gf = row[:6]
+            er, aj, _gt, gn, gg, gf = row[:6]
             de2, dn2, dndg, dg2, dndf, dgdf, df2 = row[6:13]
             cell = np.array([
                 [de2, 0.0,  0.0,  0.0],
@@ -216,6 +218,7 @@ def _decodeLCOMP0(body, lrf: int, href: str,
             blocks.append(cell)
             labels.append(f"L{int(block.l2)}/resonance{len(labels)}")
             values.extend((er, gn, gg, gf))
+            spins.append(aj)
 
     if not blocks:
         return None
@@ -227,7 +230,7 @@ def _decodeLCOMP0(body, lrf: int, href: str,
         matrix[start:start + width, start:start + width] = cell
 
     return ParameterCovarianceMatrix(
-        matrix=matrix, parameters=_links(labels, names, href),
+        matrix=matrix, parameters=_links(labels, names, href, spins),
         isRelative=False, parameterValues=np.asarray(values, dtype=float),
     )
 
@@ -269,7 +272,7 @@ def _decodeLCOMP1Block(block, lrf: int, href: str, blockIndex: int,
     labels = [f"block{blockIndex}/resonance{i}" for i in range(count)]
 
     return ParameterCovarianceMatrix(
-        matrix=matrix, parameters=_links(labels, names, href),
+        matrix=matrix, parameters=_links(labels, names, href, table[:, slots.index("AJ")]),
         isRelative=False, parameterValues=values,
     )
 
@@ -338,7 +341,7 @@ def _decodeLCOMP2(body, lrf: int, href: str,
 
     labels = [f"resonance{i}" for i in range(count)]
     return ParameterCovarianceMatrix(
-        matrix=matrix, parameters=_links(labels, names, href),
+        matrix=matrix, parameters=_links(labels, names, href, parameters[:, slots.index("AJ")]),
         isRelative=False,
         parameterValues=parameters[:, columns].reshape(-1),
     )
@@ -362,6 +365,7 @@ def _decodeLCOMP2RML(body, href: str,
     sigma: List[float] = []
     values: List[float] = []
     widths: List[int] = []
+    groups: List[int] = []
 
     for groupIndex, group in enumerate(body.spin_groups):
         channels = int(group.nch)
@@ -391,6 +395,7 @@ def _decodeLCOMP2RML(body, href: str,
             labels.append(f"spinGroup{groupIndex}/resonance{resonance}")
             names.extend(groupNames)
             widths.append(width)
+            groups.append(groupIndex)
 
     if not labels:
         return None
@@ -412,10 +417,10 @@ def _decodeLCOMP2RML(body, href: str,
 
     links: List[ParameterLink] = []
     start = 0
-    for label, width in zip(labels, widths):
+    for label, width, group in zip(labels, widths, groups):
         links.append(ParameterLink(
             label=label, href=href, nParameters=width, matrixStartIndex=start,
-            parameterNames=names[start:start + width],
+            parameterNames=names[start:start + width], state=float(group),
         ))
         start += width
 
@@ -469,7 +474,7 @@ def _decodeLCOMP1RMLBlock(block, href: str, blockIndex: int,
             links.append(ParameterLink(
                 label=f"block{blockIndex}/spinGroup{groupIndex}/resonance{resonance}",
                 href=href, nParameters=channels + 1, matrixStartIndex=len(values),
-                parameterNames=list(names)))
+                parameterNames=list(names), state=float(groupIndex)))
             values.extend(row)
     if not links:
         return None
@@ -503,6 +508,7 @@ def _decodeUnresolved(body, href: str,
 
     labels: List[str] = []
     values: List[float] = []
+    spins: List[float] = []
     for block in body.l_blocks:
         raw = block.values
         states = int(block.n2)
@@ -516,6 +522,7 @@ def _decodeUnresolved(body, href: str,
         for state in range(states):
             labels.append(f"L{int(block.l1)}/J{state}")
             values.extend(table[state, columns])
+            spins.append(table[state, _UNRESOLVED_SLOTS.index("AJ")])
 
     order = mpar * len(labels)
     triangle = matrixRecord.values
@@ -530,7 +537,7 @@ def _decodeUnresolved(body, href: str,
 
     return ParameterCovarianceMatrix(
         matrix=_triangleToFull(triangle[:expected], order),
-        parameters=_links(labels, names, href),
+        parameters=_links(labels, names, href, spins),
         isRelative=True,
         parameterValues=np.asarray(values, dtype=float),
     )
@@ -539,6 +546,19 @@ def _decodeUnresolved(body, href: str,
 # ---------------------------------------------------------------------------
 # The descent
 # ---------------------------------------------------------------------------
+
+def _radiusUncertainty(body, lrf: int, stem: str,
+                       report: ConversionReport) -> Optional[Tuple[float, ...]]:
+    """DAP in fm (sections 32.2.1, 32.2.2.2 and 32.2.3.1-2)."""
+    if body.dap is None:
+        return None
+    if lrf == 7:
+        report.unsupportedNode(f"{stem}: the scattering radius uncertainties of each channel "
+                               f"(LRF=7, ISR>0) are not decoded")
+        return None
+    values = [body.dap.c2] if lrf in (1, 2) else body.dap.values[:int(body.dap.n1)]
+    return tuple(10. * float(v) for v in values) or None
+
 
 def _rangeLink(href: str, energyRange) -> DataLink:
     """The row link: the parameter table, restricted to this energy range."""
@@ -614,6 +634,8 @@ def decodeMF32MT(mf32mt, report: Optional[ConversionReport] = None):
                 forms = []
 
             link = _rangeLink(href, energyRange)
+            radius = (None if kind == "UnresolvedBody"
+                      else _radiusUncertainty(body, energyRange.lrf, stem, report))
             for formIndex, form in enumerate(forms):
                 if form is None:
                     continue
@@ -626,6 +648,7 @@ def decodeMF32MT(mf32mt, report: Optional[ConversionReport] = None):
                     columnData=None,
                     form=form,
                     provenance=provenance,
+                    radiusUncertainty=radius,
                 ))
 
     if not covariances:

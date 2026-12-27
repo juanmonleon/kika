@@ -508,3 +508,33 @@ def test_relative_and_absolute_blocks_are_separable(mf32Endf):
 
     assert len(absolute) == 1 and len(relative) == 1
     assert len(parameter_covariance_blocks(suite)) == 2
+
+
+def test_each_row_carries_the_spin_or_spin_group_of_its_resonance(mf32Endf, decoded):
+    from kika.endf.model_adapter.parameter_covariances import _SLOTS
+    for covariance in decoded[0]:
+        links = covariance.form.parameters
+        assert all(link.state is not None for link in links)
+        if "spinGroup" in links[0].label:
+            assert all(f"spinGroup{int(link.state)}/" in link.label for link in links)
+    for isotope in mf32Endf.mf[32].mt[151].isotopes:
+        for k, energyRange in enumerate(isotope.energy_ranges):
+            if type(energyRange.body).__name__ != "LCOMP2Body":
+                continue
+            listed = np.reshape(energyRange.body.parameters.values, (-1, 12))[:, _SLOTS[energyRange.lrf].index("AJ")]
+            found = [link.state for c in decoded[0] if f"-range{k}" in c.label for link in c.form.parameters]
+            np.testing.assert_array_equal(found, listed)
+
+
+@pytest.mark.parametrize("lrf, record, expected", [
+    (2, Record(c1=0., c2=0.027), (0.27,)),
+    (3, Record(n1=3, n2=1, body=PackedList(lines=[" 0.0       +2.700000-2+9.000000-3".ljust(66)], count=3)), (0., 0.27, 0.09)),
+    (3, None, None),
+])
+def test_the_radius_uncertainty_is_in_fm_with_the_default_first(lrf, record, expected):
+    from types import SimpleNamespace
+
+    from kika.endf.model_adapter.parameter_covariances import _radiusUncertainty
+    from kika.nuclear_data.model import ConversionReport
+    got = _radiusUncertainty(SimpleNamespace(dap=record), lrf, "x", ConversionReport())
+    assert got == (expected if expected is None else pytest.approx(expected))

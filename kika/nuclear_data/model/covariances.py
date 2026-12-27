@@ -374,6 +374,10 @@ class ParameterLink:
     blocking. ``parameterNames`` names the run's entries in that order, which is
     what makes :meth:`ParameterCovarianceMatrix.rowLabels` able to say what a
     single row is.
+
+    ``state`` tells apart resonances of nearly the same energy: the spin J as
+    the file lists it, or the index of the spin group in R-matrix limited.
+    ``None`` where the source does not give it.
     """
 
     label: str
@@ -381,6 +385,7 @@ class ParameterLink:
     nParameters: int = 1
     matrixStartIndex: int = 0
     parameterNames: List[str] = field(default_factory=list)
+    state: Optional[float] = None
 
     def __post_init__(self) -> None:
         if self.parameterNames and len(self.parameterNames) != self.nParameters:
@@ -474,6 +479,11 @@ class ParameterCovariance:
     of a grid, and code that treats the two alike will eventually collapse a
     resonance index into an energy. They are kept in different lists on the
     suite so that no consumer has to check which kind it was handed.
+
+    ``radiusUncertainty`` is the standard deviation of the scattering radius of
+    the energy range, in fm, with no correlation to the matrix: one value for
+    every orbital momentum and then, if given, those of l = 0, 1... It belongs to
+    the range, so all the blocks of one range repeat it.
     """
 
     label: str
@@ -481,6 +491,7 @@ class ParameterCovariance:
     columnData: Optional[DataLink] = None
     form: Optional[object] = None   # ParameterCovarianceMatrix
     provenance: Optional[object] = None
+    radiusUncertainty: Optional[Tuple[float, ...]] = None
 
     @property
     def isCrossTerm(self) -> bool:
