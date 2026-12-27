@@ -121,7 +121,7 @@ def heated_productions(suite, temperature: float, cross_sections: Mapping, *, th
     suite : ReactionSuite
         The evaluation, its reactions with their ``recon`` forms.
     temperature : float
-        Kelvin.
+        Kelvin; at 0 nothing is broadened.
     cross_sections : mapping of int to tuple of numpy.ndarray
         ``{MT: (E, sigma)}`` of the reactions at *temperature*, eV and b.
     thnmax : float, optional
@@ -172,7 +172,8 @@ def heated_productions(suite, temperature: float, cross_sections: Mapping, *, th
                 out.append((np.asarray(hot[0], float), stated[1][0] * np.asarray(hot[1], float)))
                 continue
             table = times_yield(sigma, stated, DOPPLER_SHARE * tolerance / THERMAL_FACTOR)
-        out.append(_broadened(*table, context, 0.0, float(temperature), ceiling, thinning, production.label))
+        out.append(_broadened(*table, context, 0.0, float(temperature), ceiling, thinning, production.label)
+                   if temperature else tuple(table))
     return out
 
 

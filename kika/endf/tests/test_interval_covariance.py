@@ -1,0 +1,142 @@
+"""The covariances that Files 31, 33 and 40 state on intervals, from the tape to the averages."""
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import kika
+from kika._nuclear_data import nuclear_data
+from kika.algebra import LINLIN
+from kika.endf import ProcessingPlan, process_endf, read_endf
+from kika.endf.interval_covariance import IntervalCovariance, interval_covariance
+from kika.endf.interval_statements import statements_of_suite, statements_of_tape
+from kika.processing.covariances import Component, IntervalState, ShortRange, Stated, SumRule
+from kika.processing.groups import Weight
+
+pytestmark = pytest.mark.filterwarnings("ignore:MF")
+DATA = Path(__file__).parent / "data"
+TAPES = ["micro_fe56_jendl_covcheck", "micro_fe57_covcheck", "micro_si28_covcheck", "micro_f19_mixed_mf33", "micro_hf176_covcheck",
+         "micro_u235_nubar", "micro_mn54_b81_mf40", "micro_nb93_b81_mf40", "micro_os191_mf10_fission", "micro_cm250_chances_mf33"]
+
+
+def total(components, relative, mesh=None):
+    """The sum of the relative or of the absolute components of a pair, read at the middle of every cell of a mesh."""
+    if mesh is None:
+        mesh = np.unique(np.concatenate([m for c in components for m in (c.rows, c.columns)]))
+    middle = 0.5 * (mesh[:-1] + mesh[1:])
+    out = np.zeros((middle.size, middle.size))
+    for c in components:
+        if c.relative == relative:
+            rows, columns = (((middle[:, None] > m[:-1]) & (middle[:, None] < m[1:])).astype(float) for m in (c.rows, c.columns))
+            out += rows @ c.matrix @ columns.T
+    return mesh, out
+
+
+def same(a: Stated, b: Stated):
+    """The two state the same numbers, pair by pair."""
+    assert set(a.blocks) == set(b.blocks) and set(a.short) == set(b.short)
+    for pair, components in a.blocks.items():
+        for relative in (True, False):
+            (mesh, p), (other, q) = total(components, relative), total(b.blocks[pair], relative)
+            assert np.array_equal(mesh, other)
+            assert np.allclose(p, q, rtol=1e-14, atol=0)
+    for quantity, parts in a.short.items():
+        for p, q in zip(parts, b.short[quantity], strict=True):
+            assert np.array_equal(p.mesh, q.mesh) and np.array_equal(p.values, q.values)
+    assert a.sums == b.sums
+    assert {k: sorted(v) for k, v in a.members.items()} == {k: sorted(v) for k, v in b.members.items()}
+
+
+@pytest.mark.parametrize("name", TAPES)
+def test_the_tape_and_its_model_state_the_same(name):
+    path = DATA / f"{name}.endf"
+    stated = statements_of_tape(read_endf(str(path), mf_numbers=[1, 31, 33, 40]))
+    assert stated.quantities
+    same(stated, statements_of_suite(kika.read(str(path))))
+
+
+def test_gnds_states_the_same_as_the_tape(tmp_path):
+    path = DATA / "micro_fe57_covcheck.endf"
+    suite = kika.read(str(path))
+    kika.write(suite, str(tmp_path / "fe57.xml"))
+    same(statements_of_tape(read_endf(str(path), mf_numbers=[1, 31, 33, 40])),
+         statements_of_suite(kika.read(str(tmp_path / "fe57.xml"), format="gnds")))
+
+
+def wavy(tape_quantities):
+    """A cross section with some structure for every quantity."""
+    x = np.concatenate([np.geomspace(1e-5, 1e3, 40), np.linspace(1.1e3, 2.0e8, 400)])
+    return {q: (x, 1.0 + 0.5 * np.sin(np.arange(x.size) * (1 + n % 7) / 3.0), LINLIN) for n, q in enumerate(tape_quantities)}
+
+
+@pytest.mark.parametrize("name", ["micro_fe56_jendl_covcheck", "micro_u235_nubar", "micro_nb93_b81_mf40"])
+def test_on_the_energies_of_the_evaluation_the_numbers_of_the_file_come_back(name):
+    stated = statements_of_tape(read_endf(str(DATA / f"{name}.endf"), mf_numbers=[1, 31, 33, 40]))
+    found, tried = IntervalCovariance(stated, wavy(stated.quantities).__getitem__), 0
+    for (a, b), components in stated.blocks.items():
+        if a in stated.sums or b in stated.sums or a == b in stated.short or not all(c.relative for c in components):
+            continue
+        given = found.intervals(a, b)
+        wanted = total(components, True, given.edges)[1]
+        assert given.relative_covariance(a, b) == pytest.approx(wanted, rel=1e-12, abs=1e-15 * abs(wanted).max()), (a, b)
+        tried += 1
+    assert tried
+
+
+def test_a_quantity_the_evaluation_does_not_have_gives_no_average():
+    stated = Stated({(5, 5): [Component(np.array([[0.01]]), np.array([1.0, 2.0]), np.array([1.0, 2.0]), True)]})
+    found = IntervalCovariance(stated, {}.__getitem__)
+    assert "does not have the quantity" in found.notes[0]
+    given = found.groups([1, 2], Weight.constant())
+    assert np.isnan(given.covariance(5)).all() and np.isnan(given.average(5)).all()
+    assert list(given.state(5)) == [IntervalState.NOT_GIVEN] and "no average" in given.notes(5)[0]
+
+
+def test_a_lumped_reaction_is_the_sum_of_its_members():
+    mesh, x = np.array([1.0, 2.0]), np.array([1.0, 2.0])
+    stated = Stated({(851, 851): [Component(np.array([[0.04]]), mesh, mesh, True)]}, members={851: [51, 52]})
+    tables = {51: (x, np.array([1.0, 1.0]), LINLIN), 52: (x, np.array([0.0, 2.0]), LINLIN)}
+    given = IntervalCovariance(stated, tables.__getitem__).groups([1, 2], Weight.constant())
+    assert given.average(851) == pytest.approx([2.0]) and given.deviation(851) == pytest.approx([0.4])
+
+
+def test_a_pair_that_the_evaluation_does_not_relate_is_not_given():
+    mesh, x = np.array([1.0, 2.0]), np.array([1.0, 2.0])
+    stated = Stated({(q, q): [Component(np.array([[0.04]]), mesh, mesh, True)] for q in (2, 102)})
+    given = IntervalCovariance(stated, lambda q: (x, np.ones(2), LINLIN)).groups([1, 2], Weight.constant())
+    assert not given.stated_between(2, 102) and np.isnan(given.covariance(2, 102)).all()
+
+
+def test_a_correlation_above_one_is_not_recommended():
+    mesh, x = np.array([1.0, 2.0, 3.0]), np.array([1.0, 3.0])
+
+    def given(off):
+        stated = Stated({(2, 2): [Component(np.array([[0.01, off], [off, 0.01]]), mesh, mesh, True)]})
+        return IntervalCovariance(stated, lambda q: (x, np.ones(2), LINLIN)).groups([1, 2, 3], Weight.constant())
+
+    assert given(0.01).recommended(2) and not given(0.01).notes(2)
+    bad = given(0.05)
+    assert not bad.recommended(2) and "not recommended" in bad.notes(2)[0]
+    assert bad.covariance(2)[0, 1] == pytest.approx(0.05)
+
+
+def test_a_sum_that_is_not_its_terms_is_told():
+    mesh, x = np.array([1.0, 2.0]), np.array([1.0, 2.0])
+    stated = Stated({(2, 2): [Component(np.array([[0.04]]), mesh, mesh, True)]}, sums={1: [SumRule(1, 2, ((1.0, 2),))]})
+    tables = {1: (x, np.full(2, 1.5), LINLIN), 2: (x, np.ones(2), LINLIN)}
+    given = IntervalCovariance(stated, tables.__getitem__).groups([1, 2], Weight.constant())
+    assert any("33 % away" in note for note in given.notes(1))
+    assert given.deviation(1) == pytest.approx([0.2])
+
+
+def test_the_covariances_of_a_run():
+    path = next(iter((nuclear_data("endf", "endfb81") or Path("missing")).rglob("n-025_Mn_055.endf")), None)
+    if path is None:
+        pytest.skip("needs ENDF/B-VIII.1")
+    run, edges = process_endf(path, ProcessingPlan(broaden=False, urr=False, workers=2)), [1e-5, 1.0, 1e3, 1e5, 1e6, 2e7]
+    found = interval_covariance(run, 0.0)
+    assert any("File 32" in note for note in found.notes)
+    given = found.groups(edges, Weight.slowing_down())
+    assert (given.state(102) == IntervalState.GIVEN).all()
+    assert np.array_equal(given.average(102), run.group_averages(edges, Weight.slowing_down(), 0).cross_section(102).average)
+    assert np.isfinite(given.deviation(1)).all() and max(given.checks.values()) < 1

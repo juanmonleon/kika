@@ -97,15 +97,7 @@ class GroupAverages:
         KeyError
             If the evaluation does not state it.
         """
-        wanted = _NU[kind]
-        form = next((s.multiplicity.form for s in self.evaluation.sums.multiplicitySums if s.ENDF_MT == wanted), None)
-        if form is None and kind != "delayed":
-            total = any(s.ENDF_MT == _NU["total"] for s in self.evaluation.sums.multiplicitySums)
-            if kind == "total" or total:
-                form = next((p.multiplicity.form for p in self._reaction(18).outputChannel.products
-                             if p.pid == "n" and p.multiplicity is not None), None)
-        if form is None:
-            raise KeyError(f"the evaluation states no {kind} number of neutrons per fission")
+        form = nu_form(self.evaluation, kind)
         return self._checked(f"{kind} nu", lambda: factor_groups(self._rate(18), _factor(form, self.edges)))
 
     def particles(self, mt: int) -> tuple:
@@ -330,6 +322,18 @@ class GroupAverages:
         sx, sy = to_linlin(*tabulateFunction1d(form))
         x, number = to_linlin(*tabulateFunction1d(y))
         return x, number * sample_on_union(sx, sy, LINLIN, x), LINLIN
+
+
+def nu_form(evaluation, kind: str):
+    """The function of the model with the ``"total"``, ``"prompt"`` or ``"delayed"`` neutrons per fission; ``KeyError`` without one."""
+    sums = evaluation.sums.multiplicitySums
+    form = next((s.multiplicity.form for s in sums if s.ENDF_MT == _NU[kind]), None)
+    if form is None and (kind == "total" or kind == "prompt" and any(s.ENDF_MT == _NU["total"] for s in sums)):
+        form = next((p.multiplicity.form for r in evaluation.reactions if r.ENDF_MT == 18 and r.outputChannel is not None
+                     for p in r.outputChannel.products if p.pid == "n" and p.multiplicity is not None), None)
+    if form is None:
+        raise KeyError(f"the evaluation states no {kind} number of neutrons per fission")
+    return form
 
 
 def _massRatio(pops, pid):

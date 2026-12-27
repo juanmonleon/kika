@@ -1,0 +1,464 @@
+"""The covariance of averages, from what an evaluation states on intervals of energy.
+
+What is stated is the covariance of the deviation of a quantity from one energy to another: a relative number
+is multiplied by the quantity at both, an absolute one is not. An average is linear in that deviation, so its
+covariance is a finite sum over the cells into which the groups and the intervals cut each other. A quantity
+stated as a sum of others has the sum of their deviations.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import IntEnum
+from typing import Callable, Dict, Hashable, List, Optional, Tuple
+
+import numpy as np
+from scipy.sparse import csr_matrix
+
+from ...algebra import HISTOGRAM, Measure
+from ..groups import GroupState, ReactionRate, Weight, checked_structure, factor_groups
+from ..groups.integrals import checked_weight, verified
+
+__all__ = ["AverageCovariance", "Component", "IntervalState", "ShortRange", "Stated", "SumRule"]
+
+Intervals = np.ndarray  # (n, 2), sorted and disjoint
+EVERYWHERE = np.array([[0.0, np.inf]])
+#: Of an entry, over the sum of what makes it up without signs.
+PROMISE = 1.0e-8
+#: Groups on each side whose entries every covariance computes twice.
+SAMPLE = 64
+
+
+@dataclass(frozen=True)
+class Component:
+    """Covariances constant on rectangles of energy."""
+
+    matrix: np.ndarray
+    rows: np.ndarray
+    columns: np.ndarray
+    relative: bool
+
+    @property
+    def transposed(self) -> "Component":
+        """The same with the quantities in the other order."""
+        return Component(self.matrix.T, self.columns, self.rows, self.relative)
+
+
+@dataclass(frozen=True)
+class ShortRange:
+    """The absolute variance of the average over each interval, inverse to the width of what is averaged (LB=8)."""
+
+    mesh: np.ndarray
+    values: np.ndarray
+
+
+@dataclass(frozen=True)
+class SumRule:
+    """Between two energies the deviation of a quantity is that of a sum ``((coefficient, quantity), ...)``."""
+
+    low: float
+    high: float
+    terms: Tuple[Tuple[float, Hashable], ...]
+
+
+@dataclass
+class Stated:
+    """The covariances of an evaluation, as it states them."""
+
+    blocks: Dict[Tuple[Hashable, Hashable], List[Component]] = field(default_factory=dict)
+    short: Dict[Hashable, List[ShortRange]] = field(default_factory=dict)
+    sums: Dict[Hashable, List[SumRule]] = field(default_factory=dict)
+    #: What could not be read, by pair, with the reasons.
+    rejected: Dict[Tuple[Hashable, Hashable], List[str]] = field(default_factory=dict)
+    #: The quantities that share the covariance of their sum and have none of their own.
+    members: Dict[Hashable, List[Hashable]] = field(default_factory=dict)
+    #: ``(quantity, material, reaction)`` of the covariances with other evaluations, which are not here.
+    other_materials: List[tuple] = field(default_factory=list)
+
+    @property
+    def quantities(self) -> tuple:
+        """Every quantity of which the evaluation states a covariance with itself."""
+        own = [a for a, b in [*self.blocks, *self.rejected] if a == b]
+        return tuple(dict.fromkeys([*own, *self.short, *self.sums]))
+
+    def reject(self, a, b, reason: str) -> None:
+        """Note that something stated of a pair is not read: its covariance is then not given."""
+        self.rejected.setdefault((a, b), []).append(reason)
+
+    def reasons(self, a, b) -> list:
+        """Why the covariance of a pair is not read; empty if all of it is."""
+        return self.rejected.get((a, b), []) + (self.rejected.get((b, a), []) if a != b else [])
+
+    def between(self, a, b) -> List[Component]:
+        """The components of a pair, in that order; stated either way round."""
+        if (a, b) in self.blocks or a == b:
+            return self.blocks.get((a, b), [])
+        return [c.transposed for c in self.blocks.get((b, a), [])]
+
+    def meshes(self, quantity) -> List[np.ndarray]:
+        """Every list of energies on which something is stated of a quantity."""
+        out = [s.mesh for s in self.short.get(quantity, [])]
+        for (a, b), components in self.blocks.items():
+            out += [c.rows for c in components if a == quantity] + [c.columns for c in components if b == quantity]
+        return out
+
+    def domain(self, quantity) -> Intervals:
+        """Where the quantity has a covariance with itself, its sums aside."""
+        meshes = [c.rows for c in self.blocks.get((quantity, quantity), [])] + [s.mesh for s in self.short.get(quantity, [])]
+        return _joined([(m[0], m[-1]) for m in meshes])
+
+    def bounds(self, quantity) -> set:
+        """The ends of the sums that a quantity depends on."""
+        seen, todo, out = set(), [quantity], set()
+        while todo:
+            q = todo.pop()
+            if q not in seen:
+                seen.add(q)
+                for rule in self.sums.get(q, []):
+                    out |= {rule.low, rule.high}
+                    todo += [term for _, term in rule.terms]
+        return out
+
+    def segments(self, quantity) -> list:
+        """``(low, high, {basis: coefficient})``: whose own deviations make up that of a quantity; None in a circle."""
+        cuts = [0.0, *sorted(b for b in self.bounds(quantity) if 0 < b < np.inf), np.inf]
+        return [(low, high, self._resolved(quantity, low, high, ())) for low, high in zip(cuts, cuts[1:])]
+
+    def _resolved(self, quantity, low, high, path):
+        rules = [r for r in self.sums.get(quantity, []) if r.low <= low and high <= r.high]
+        if quantity in path or len(rules) > 1:
+            return None
+        out = {quantity: 1.0}
+        for coefficient, term in rules[0].terms if rules else ():
+            inner = self._resolved(term, low, high, (*path, quantity))
+            if inner is None:
+                return None
+            for q, c in inner.items():
+                out[q] = out.get(q, 0.0) + coefficient * c
+        return out
+
+
+class IntervalState(IntEnum):
+    """What the evaluation says of an average."""
+
+    #: There is a covariance.
+    GIVEN = 0
+    #: It covers a part of the group.
+    PARTIAL = 1
+    #: There is none.
+    NOT_GIVEN = 2
+
+
+def _joined(intervals) -> Intervals:
+    out: List[List[float]] = []
+    for low, high in sorted(map(tuple, intervals)):
+        if out and low <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], high)
+        elif high > low:
+            out.append([low, high])
+    return np.array(out, dtype=float).reshape(-1, 2)
+
+
+def _common(a: Intervals, b: Intervals) -> Intervals:
+    return _joined([(max(p[0], q[0]), min(p[1], q[1])) for p in a for q in b if max(p[0], q[0]) < min(p[1], q[1])])
+
+
+def _outside(a: Intervals, b: Intervals) -> Intervals:
+    """What *a* has out of *b*."""
+    return _common(a, np.r_[-np.inf, b.ravel(), np.inf].reshape(-1, 2))
+
+
+def _support(table) -> Intervals:
+    """Where a table is not identically zero."""
+    x, y = np.asarray(table[0], dtype=float), np.asarray(table[1], dtype=float)
+    live = np.r_[False, (y[:-1] != 0) | ((y[1:] != 0) & (np.asarray(table[2]) != HISTOGRAM)), False]
+    turn = np.flatnonzero(live[1:] != live[:-1])
+    return _joined(np.column_stack((x[turn[::2]], x[turn[1::2]])))
+
+
+class AverageCovariance:
+    """The covariance of the averages over groups of the quantities of one evaluation, at one temperature.
+
+    Parameters
+    ----------
+    stated : Stated
+        What the evaluation says.
+    table : callable
+        The ``(energies, values, laws)`` of a quantity; a ``KeyError`` if the evaluation does not have it.
+    edges : array_like
+        The groups, in eV, increasing.
+    weight : Weight
+        The flux.
+    rate : callable
+        The quantity whose reaction rate weighs the average of another (fission, for the neutrons per
+        fission), or None where the flux does.
+    """
+
+    def __init__(self, stated: Stated, table: Callable, edges, weight: Weight, rate: Callable = lambda quantity: None):
+        self.stated, self.edges, self.weight = stated, checked_structure(edges), checked_weight(weight)
+        self._table, self._rate = table, rate
+        #: The largest discrepancy found by every check so far, over what it allows. Above 1 is an ``ArithmeticError``.
+        self.checks: Dict[str, float] = {}
+        self._kept: Dict[tuple, object] = {}
+        self._segments = {q: stated.segments(q) for q in stated.sums}
+
+    def _once(self, key, make):
+        if key not in self._kept:
+            self._kept[key] = make()
+        return self._kept[key]
+
+    # What the evaluation gives ---------------------------------------
+
+    def table(self, quantity) -> Optional[tuple]:
+        """The table of a quantity, or None if the evaluation does not have it."""
+        def make():
+            try:
+                return self._table(quantity)
+            except KeyError:
+                return None
+        return self._once(("table", quantity), make)
+
+    def segments(self, quantity) -> list:
+        """As :meth:`Stated.segments`."""
+        return self._segments.get(quantity) or [(0.0, np.inf, {quantity: 1.0})]
+
+    def basis(self, quantity) -> tuple:
+        """The quantities whose own deviations make up that of *quantity*; one that the evaluation does not have adds nothing."""
+        found = dict.fromkeys(q for _, _, found in self.segments(quantity) if found for q in found)
+        return tuple(q for q in found if self.table(q) is not None)
+
+    def absent(self, quantity) -> Intervals:
+        """Where a quantity is not zero and the evaluation gives no covariance of it."""
+        return self._once(("absent", quantity), lambda: self._absent(quantity, ()))
+
+    def _absent(self, quantity, path):
+        table = self.table(quantity)
+        if table is None:
+            return np.zeros((0, 2))
+        if self.stated.reasons(quantity, quantity) or quantity in path:
+            return _support(table)
+        rules, found = self.stated.sums.get(quantity, []), []
+        for rule in rules:
+            for _, term in rule.terms:
+                found += [*_common(self._absent(term, (*path, quantity)), np.array([[rule.low, rule.high]]))]
+        found += [(low, high) for low, high, basis in self.segments(quantity) if basis is None]
+        own = _joined([*((r.low, r.high) for r in rules), *self.stated.domain(quantity)])
+        return _common(_joined([*found, *_outside(EVERYWHERE, own)]), _support(table))
+
+    # Integrals -------------------------------------------------------
+
+    def average(self, quantity):
+        """The average of a quantity, as a :class:`~kika.processing.groups.GroupIntegrals`."""
+        def make():
+            table, rate = self.table(quantity), self._rate(quantity)
+            if table is None:
+                raise KeyError(f"the evaluation does not have {quantity}")
+            if rate is None:
+                return self._reaction_rate(quantity).cross_section()
+            return factor_groups(self._once(("rate", rate), lambda: self._reaction_rate(rate)), table)
+        return self._once(("average", quantity), make)
+
+    def _reaction_rate(self, quantity):
+        x, y, laws = self.table(quantity)
+        return ReactionRate(x, y, self.edges, self.weight, laws)
+
+    def _cells(self, quantity) -> np.ndarray:
+        def make():
+            cuts = [self.edges, *self.stated.meshes(quantity)]
+            cuts += [np.array(sorted(self.stated.bounds(q))) for q in self.stated.sums if quantity in self.basis(q)]
+            grid = np.unique(np.concatenate(cuts))
+            return grid[(grid >= self.edges[0]) & (grid <= self.edges[-1])]
+        return self._once(("cells", quantity), make)
+
+    def _integral(self, cells, tables, times=1):
+        """The integral over cells of the flux to a power times some tables, and of its absolute value."""
+        shapes, functions, marks = self.weight.factors(cells[0], cells[-1])
+        return Measure([*tables, *shapes * times], [*functions] * times, np.concatenate([cells, marks]),
+                       cells[0], cells[-1]).integrals(cells)
+
+    def _over_cells(self, quantity, names, times=1):
+        """:meth:`_integral` over the cells of a quantity, of the tables of others."""
+        names = tuple(sorted(names, key=str))
+
+        def make():
+            cells = self._cells(quantity)
+            value, size = self._integral(cells, [self.table(n) for n in names], times)
+            if times == 1:
+                group = np.searchsorted(self.edges, cells[:-1], side="right") - 1
+                whole = self._whole(quantity, names)
+                self._record(verified(f"cells of {quantity} add up to the group", abs(np.bincount(group, value, whole.size) - whole),
+                                      0.1 * PROMISE * np.bincount(group, size, whole.size), self.edges))
+            return value, size
+        return self._once(("integral", quantity, names, times), make)
+
+    # Covariances -----------------------------------------------------
+
+    def _parts(self, quantity, part):
+        """``(whose deviation, ((factor by group, tables that weigh it), ...))`` of the parts of an average's deviation."""
+        rate, one = self._rate(quantity), np.ones(self.edges.size - 1)
+        own = (quantity, ((one, () if rate is None else (rate,)),))
+        if rate is None:
+            return [own] if part != "weight" else []
+        average = self.average(quantity).average
+        weighed = (rate, ((one, (quantity,)), (-np.where(np.isfinite(average), average, 0.0), ())))
+        return {None: [own, weighed], "own": [own], "weight": [weighed]}[part]
+
+    def _shares(self, quantity, basis):
+        """The coefficient of the deviation of *basis* in every cell of it, and the group of the cell."""
+        def make():
+            cells = self._cells(basis)
+            coefficient = np.zeros(cells.size - 1)
+            for low, high, found in self.segments(quantity):
+                if found and basis in found:
+                    coefficient[(cells[:-1] >= low) & (cells[1:] <= high)] = found[basis]
+            return coefficient, np.searchsorted(self.edges, cells[:-1], side="right") - 1
+        return self._once(("shares", quantity, basis), make)
+
+    def _by_cell(self, average, part, basis, relative):
+        """What every cell of *basis* puts in its group of *average* for a unit deviation, and without signs."""
+        source, weights = part
+        coefficient, group = self._shares(source, basis)
+        value, size = np.zeros((2, group.size))
+        for factor, tables in weights:
+            v, s = self._over_cells(basis, (*tables, basis) if relative else tables)
+            value, size = value + factor[group] * v, size + abs(factor[group]) * s
+        divisor = self.average(average).divisor[group]
+        return coefficient * value / divisor, abs(coefficient) * size / divisor
+
+    def _factor(self, average, part, basis, mesh, relative):
+        """How much each interval of *mesh* counts in every group, and the same without signs."""
+        cells, group = self._cells(basis), self._shares(part[0], basis)[1]
+        interval = np.searchsorted(mesh, cells[:-1], side="right") - 1
+        inside = (interval >= 0) & (cells[1:] <= mesh[-1])
+        shape, at = (self.edges.size - 1, len(mesh) - 1), (group[inside], interval[inside])
+        return tuple(csr_matrix((v[inside], at), shape) for v in self._by_cell(average, part, basis, relative))
+
+    def covariance(self, a, b=None, parts=(None, None)) -> Tuple[np.ndarray, np.ndarray]:
+        """The covariance of the averages of two quantities, and the sum of what makes it up without signs.
+
+        Parameters
+        ----------
+        a, b : hashable
+            The quantities; the variance of the first without the second.
+        parts : tuple of {None, "own", "weight"}
+            For an average over a reaction rate: the deviation of the quantity itself, that of the rate that
+            weighs it, or both.
+        """
+        b = a if b is None else b
+        out, size = np.zeros((2, self.edges.size - 1, self.edges.size - 1))
+        for left in self._parts(a, parts[0]):
+            for right in self._parts(b, parts[1]):
+                for p in self.basis(left[0]):
+                    for q in self.basis(right[0]):
+                        for c in self.stated.between(p, q):
+                            rows, rows_size = self._factor(a, left, p, c.rows, c.relative)
+                            columns, columns_size = self._factor(b, right, q, c.columns, c.relative)
+                            out += (columns @ (rows @ c.matrix).T).T
+                            size += (columns_size @ (rows_size @ abs(c.matrix)).T).T
+                    if p in self.stated.short and p in self.basis(right[0]):
+                        self._add_short(out, size, a, b, left, right, p)
+        self._check_by_cell(out, size, a, b, parts)
+        return out, size
+
+    def _add_short(self, out, size, a, b, left, right, basis):
+        (first, group), (second, _) = self._shares(left[0], basis), self._shares(right[0], basis)
+        density = first * second * self._density(basis) / (self.average(a).divisor * self.average(b).divisor)[group]
+        diagonal = np.arange(self.edges.size - 1)
+        for f, tables in left[1]:
+            for h, others in right[1]:
+                value, magnitude = self._over_cells(basis, (*tables, *others), 2)
+                factor = density * (f * h)[group]
+                out[diagonal, diagonal] += np.bincount(group, factor * value, diagonal.size)
+                size[diagonal, diagonal] += np.bincount(group, abs(factor) * magnitude, diagonal.size)
+
+    def _density(self, quantity):
+        """The variance times the width of the interval, in every cell of a quantity with a short-range variance."""
+        cells = self._cells(quantity)
+        out = np.zeros(cells.size - 1)
+        for part in self.stated.short[quantity]:
+            at = np.searchsorted(part.mesh, cells[:-1], side="right") - 1
+            inside = (at >= 0) & (cells[1:] <= part.mesh[-1])
+            out[inside] += (part.values * np.diff(part.mesh))[at[inside]]
+        return out
+
+    # Checks ----------------------------------------------------------
+
+    def _whole(self, quantity, names):
+        """The integral over whole groups of what :meth:`_over_cells` integrates over cells, from the averages."""
+        rate = self._rate(quantity)
+        if names == (() if rate is None else (rate,)):
+            return self.average(quantity).divisor
+        for q in names:
+            if [n for n in names if n != q] == [n for n in (self._rate(q),) if n is not None]:
+                return self.average(q).integral
+        return self._integral(self.edges, [self.table(n) for n in names])[0]
+
+    def _check_by_cell(self, out, size, a, b, parts):
+        """Some entries against a plain double sum over the cells of their two groups."""
+        groups = self.edges.size - 1
+        rows, columns = (np.unique(np.linspace(shift, groups - 1, min(groups, SAMPLE)).astype(int)) for shift in (0, min(1, groups - 1)))
+        plain = np.zeros((rows.size, columns.size))
+        for left in self._parts(a, parts[0]):
+            for right in self._parts(b, parts[1]):
+                for p in self.basis(left[0]):
+                    for q in self.basis(right[0]):
+                        kernels = self.stated.between(p, q)
+                        if kernels:
+                            plain += self._plain(a, b, left, right, p, q, kernels, rows, columns)
+                    if p in self.stated.short and p in self.basis(right[0]):
+                        extra = np.zeros((2, groups, groups))
+                        self._add_short(*extra, a, b, left, right, p)
+                        plain += extra[0][np.ix_(rows, columns)]
+        at = np.ix_(rows, columns)
+        self._record(verified(f"covariance of {a} and {b} against its sum over cells", abs(out[at] - plain),
+                              1.0e-3 * PROMISE * size[at], self.edges[rows]))
+
+    def _plain(self, a, b, left, right, p, q, kernels, rows, columns):
+        """The sum over pairs of cells for the groups *rows* and *columns*, the kernel read at the middle of each cell."""
+        def side(average, part, basis, chosen):
+            cells, group = self._cells(basis), self._shares(part[0], basis)[1]
+            kept = np.flatnonzero(np.isin(group, chosen))
+            gather = (group[kept][:, None] == chosen).astype(float)
+            values = {r: self._by_cell(average, part, basis, r)[0][kept] for r in {c.relative for c in kernels}}
+            return cells[kept] + 0.5 * np.diff(cells)[kept], gather, values
+
+        def inside(mesh, x):
+            hit = (x[:, None] > mesh[:-1]) & (x[:, None] < mesh[1:])
+            return hit.astype(float)
+
+        (x, by_row, first), (y, by_column, second) = side(a, left, p, rows), side(b, right, q, columns)
+        total = np.zeros((x.size, y.size))
+        for c in kernels:
+            total += first[c.relative][:, None] * (inside(c.rows, x) @ c.matrix @ inside(c.columns, y).T) * second[c.relative]
+        return by_row.T @ total @ by_column
+
+    def _record(self, found):
+        for name, ratio in found.items():
+            self.checks[name] = max(self.checks.get(name, 0.0), ratio)
+
+    # What is given ---------------------------------------------------
+
+    def coverage(self, quantity) -> np.ndarray:
+        """The part of what each group averages where the evaluation gives a covariance of a quantity."""
+        return self._once(("coverage", quantity), lambda: self._coverage(quantity))
+
+    def _coverage(self, quantity):
+        groups = self.edges.size - 1
+        absent = _common(self.absent(quantity), self.edges[[0, -1]].reshape(1, 2))
+        if not absent.size:
+            return np.ones(groups)
+        cells = np.unique(np.concatenate([self.edges, absent.ravel()]))
+        rate = self._rate(quantity)
+        size = self._integral(cells, [self.table(q) for q in (quantity, rate) if q is not None])[1]
+        lost = (np.searchsorted(absent[:, 0], cells[:-1], side="right")
+                > np.searchsorted(absent[:, 1], cells[:-1], side="right"))
+        group = np.searchsorted(self.edges, cells[:-1], side="right") - 1
+        every, given = (np.bincount(group, size * keep, groups) for keep in (np.ones(lost.size), ~lost))
+        return np.where(every > 0, given / np.where(every > 0, every, 1.0), 1.0)
+
+    def state(self, quantity) -> np.ndarray:
+        """An :class:`IntervalState` per group."""
+        covered = self.coverage(quantity)
+        out = np.full(covered.size, IntervalState.GIVEN, dtype=np.int8)
+        out[covered < 1] = IntervalState.PARTIAL
+        out[(covered == 0) | (self.average(quantity).state != GroupState.OK)] = IntervalState.NOT_GIVEN
+        return out

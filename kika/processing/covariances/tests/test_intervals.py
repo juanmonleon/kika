@@ -1,0 +1,182 @@
+"""Covariances of averages against cases solved by hand and against exact integrals."""
+from decimal import Decimal, localcontext
+
+import numpy as np
+import pytest
+
+from kika.algebra import HISTOGRAM, LINLIN
+from kika.processing.covariances import AverageCovariance, Component, IntervalState, ShortRange, Stated, SumRule
+from kika.processing.groups import Weight
+
+FLAT = Weight.constant()
+TWO = [0, 1, 2]
+
+
+def steps(edges, values):
+    values = np.array(values, dtype=float)
+    return np.array(edges, dtype=float), np.append(values, values[-1]), HISTOGRAM
+
+
+def component(matrix, rows, columns=None, relative=True):
+    return Component(np.array(matrix, dtype=float), np.array(rows, dtype=float),
+                     np.array(rows if columns is None else columns, dtype=float), relative)
+
+
+def averages(stated, tables, edges, weight=FLAT, rate=lambda quantity: None):
+    return AverageCovariance(stated, {k: steps(*v) for k, v in tables.items()}.__getitem__, edges, weight, rate)
+
+
+def value(found, *quantities, **options):
+    return found.covariance(*quantities, **options)[0]
+
+
+def test_independent_intervals():
+    found = averages(Stated({("a", "a"): [component(np.diag([0.04, 0.09]), TWO)]}), {"a": (TWO, [1, 1])}, [0.5, 2])
+    assert value(found, "a") == pytest.approx(np.array([[(0.04 + 4 * 0.09) / 9]]), rel=1e-13)
+
+
+def test_fully_correlated_intervals():
+    f = np.array([0.2, 0.3])
+    found = averages(Stated({("a", "a"): [component(np.outer(f, f), TWO)]}), {"a": (TWO, [1, 1])}, [0.5, 2])
+    assert value(found, "a") == pytest.approx(np.array([[(0.8 / 3) ** 2]]), rel=1e-13)
+
+
+def test_absolute_and_relative_parts_add():
+    blocks = [component(np.diag([0.01, 0.01]), TWO), component([[0.04]], [0, 2], relative=False)]
+    found = averages(Stated({("a", "a"): blocks}), {"a": (TWO, [2, 4])}, [0, 2])
+    assert value(found, "a") == pytest.approx(np.array([[0.09]]), rel=1e-13)
+
+
+@pytest.mark.parametrize("edges, weight, wanted", [([2, 4], FLAT, 5.0), ([0, 10], Weight.table([0, 10], [0, 10], 2), 4 / 3)])
+def test_short_range_variance_goes_with_the_inverse_of_the_width(edges, weight, wanted):
+    stated = Stated(short={"a": [ShortRange(np.array([0.0, 10.0]), np.array([1.0]))]})
+    assert value(averages(stated, {"a": ([0, 10], [1])}, edges, weight), "a") == pytest.approx(np.array([[wanted]]), rel=1e-12)
+
+
+def test_short_range_variance_does_not_correlate_groups():
+    stated = Stated(short={"a": [ShortRange(np.array([0.0, 10.0]), np.array([1.0]))]})
+    found = value(averages(stated, {"a": ([0, 10], [1])}, [0, 2, 4, 10]), "a")
+    assert found == pytest.approx(np.diag([5.0, 5.0, 10 / 6]), rel=1e-12)
+
+
+def difference(high=2.0):
+    """P = A - B up to an energy."""
+    blocks = {("A", "A"): [component([[0.01]], [0, 2])], ("B", "B"): [component([[0.04]], [0, 2])]}
+    return Stated(blocks, sums={"P": [SumRule(0, high, ((1.0, "A"), (-1.0, "B")))]})
+
+
+def test_a_sum_and_its_covariance_with_its_terms():
+    found = averages(difference(), {"P": ([0, 2], [2]), "A": ([0, 2], [3]), "B": ([0, 2], [1])}, [0, 2])
+    assert [value(found, *pair).item() for pair in ("P", "PA", "PB", "BP")] == pytest.approx([0.13, 0.09, -0.04, -0.04], rel=1e-13)
+
+
+def test_a_sum_applies_only_between_its_energies():
+    tables = {"P": ([0, 4], [2]), "A": ([0, 4], [3]), "B": ([0, 4], [1])}
+    assert value(averages(difference(), tables, [0, 4]), "P") == pytest.approx(np.array([[0.13 / 4]]), rel=1e-13)
+    found = averages(difference(), tables, [0, 1, 3, 4])
+    assert found.coverage("P") == pytest.approx([1, 0.5, 0])
+    assert list(found.state("P")) == [IntervalState.GIVEN, IntervalState.PARTIAL, IntervalState.NOT_GIVEN]
+
+
+def test_two_sums_of_one_quantity_each_on_its_own_energies():
+    blocks = {(q, q): [component([[v]], [0, 4])] for q, v in (("A", 0.01), ("B", 0.04))}
+    stated = Stated(blocks, sums={"P": [SumRule(0, 2, ((1.0, "A"),)), SumRule(2, 4, ((1.0, "B"),))]})
+    found = averages(stated, {q: ([0, 4], [1]) for q in "PAB"}, [0, 2, 4])
+    assert value(found, "P") == pytest.approx(np.diag([0.01, 0.04]), rel=1e-13)
+
+
+def test_a_sum_of_sums_shares_its_terms():
+    stated = difference()
+    stated.sums["Q"] = [SumRule(0, 2, ((1.0, "P"), (1.0, "B")))]
+    found = averages(stated, {"Q": ([0, 2], [3]), "P": ([0, 2], [2]), "A": ([0, 2], [3]), "B": ([0, 2], [1])}, [0, 2])
+    assert value(found, "Q") == pytest.approx(np.array([[0.09]]), rel=1e-13)
+
+
+def test_sums_in_a_circle_are_not_given():
+    stated = Stated(sums={"P": [SumRule(0, 2, ((1.0, "Q"),))], "Q": [SumRule(0, 2, ((1.0, "P"),))]})
+    assert list(averages(stated, {q: ([0, 2], [1]) for q in "PQ"}, [0, 2]).state("P")) == [IntervalState.NOT_GIVEN]
+
+
+def test_a_term_without_a_covariance_leaves_the_sum_not_given_where_it_is_not_zero():
+    stated = Stated({("A", "A"): [component([[0.01]], [0, 4])]}, sums={"P": [SumRule(0, 4, ((1.0, "A"), (1.0, "B")))]})
+    found = averages(stated, {"P": ([0, 2, 4], [1, 2]), "A": ([0, 4], [1]), "B": ([0, 2, 4], [0, 1])}, [0, 2, 4])
+    assert list(found.state("P")) == [IntervalState.GIVEN, IntervalState.NOT_GIVEN]
+
+
+def test_a_term_that_the_evaluation_does_not_have_adds_nothing():
+    stated = Stated({("A", "A"): [component([[0.01]], [0, 4])]}, sums={"P": [SumRule(0, 4, ((1.0, "A"), (1.0, "B")))]})
+    found = averages(stated, {"P": ([0, 4], [1]), "A": ([0, 4], [1])}, [0, 4])
+    assert list(found.state("P")) == [IntervalState.GIVEN]
+    assert value(found, "P") == pytest.approx(np.array([[0.01]]), rel=1e-13)
+
+
+def test_a_pair_with_a_mesh_for_each_quantity_either_way_round():
+    m = np.arange(1.0, 7.0).reshape(2, 3)
+    found = averages(Stated({("a", "b"): [component(m, [0, 1, 3], [0, 2, 3, 4])]}), {q: ([0, 4], [1]) for q in "ab"}, [0, 2, 4])
+    wanted = np.array([[0.5, 0.5], [0, 0.5]]) @ m @ np.array([[1, 0, 0], [0, 0.5, 0.5]]).T
+    assert value(found, "a", "b") == pytest.approx(wanted, rel=1e-13)
+    assert np.array_equal(value(found, "b", "a"), value(found, "a", "b").T)
+
+
+def test_neutrons_per_fission_take_part_of_the_uncertainty_of_the_fission_rate():
+    stated = Stated({("f", "f"): [component(np.diag([0.01, 0.04]), TWO)], ("nu", "nu"): [component([[0.0]], [0, 2])]})
+    found = averages(stated, {"f": (TWO, [1, 1]), "nu": (TWO, [2, 3])}, [0, 2], rate=lambda q: "f" if q == "nu" else None)
+    assert value(found, "nu").item() == pytest.approx(0.003125, rel=1e-12)
+    assert value(found, "nu", "f").item() == pytest.approx(0.00375, rel=1e-12)
+    assert value(found, "nu", parts=("own", None)).item() == 0.0
+    of_the_product = 2.5 ** 2 * value(found, "f") + 2 * 2.5 * value(found, "nu", "f") + value(found, "nu")
+    assert of_the_product.item() == pytest.approx(0.1, rel=1e-12)
+
+
+def exact(x, y, low, high, slowing_down):
+    """The integral of straight segments, times 1/E or not, to forty digits."""
+    with localcontext() as context:
+        context.prec = 40
+        x, y = [Decimal(float(v)) for v in x], [Decimal(float(v)) for v in y]
+        low, high, total = Decimal(float(low)), Decimal(float(high)), Decimal(0)
+        for x0, x1, y0, y1 in zip(x, x[1:], y, y[1:]):
+            a, b = max(x0, low), min(x1, high)
+            if a < b:
+                slope = (y1 - y0) / (x1 - x0)
+                at0 = y0 - slope * x0
+                total += (at0 * (b / a).ln() + slope * (b - a) if slowing_down
+                          else at0 * (b - a) + slope * (b * b - a * a) / 2)
+        return total
+
+
+@pytest.mark.parametrize("slowing_down", [False, True])
+def test_a_resonance_inside_an_interval_and_across_a_group(slowing_down):
+    x = np.unique(np.concatenate([np.linspace(1, 40, 200), 10.3 + 0.1 * np.sinh(np.linspace(-5, 5, 401))]))
+    x = x[(x >= 1) & (x <= 40)]
+    y = 0.01 + 1.0e3 / (1 + ((x - 10.3) / 0.1) ** 2)
+    mesh, edges = np.array([1.0, 10.0, 20.0, 40.0]), np.array([1.0, 9.0, 10.35, 15.0, 40.0])
+    matrix = np.array([[4e-4, 1e-4, 0], [1e-4, 9e-4, -2e-4], [0, -2e-4, 1e-2]])
+    one = np.ones_like(x)
+    with localcontext() as context:
+        context.prec = 40
+        share = [[exact(x, y, max(a, c), min(b, d), slowing_down) / exact(x, one, a, b, slowing_down) if max(a, c) < min(b, d)
+                  else Decimal(0) for c, d in zip(mesh, mesh[1:])] for a, b in zip(edges, edges[1:])]
+        wanted = [[float(sum(p * Decimal(float(matrix[i, j])) * q for i, p in enumerate(row) for j, q in enumerate(column)))
+                   for column in share] for row in share]
+    found = AverageCovariance(Stated({("a", "a"): [component(matrix, mesh)]}), lambda q: (x, y, LINLIN), edges,
+                              Weight.slowing_down() if slowing_down else FLAT)
+    got, size = found.covariance("a")
+    assert np.all(abs(got - wanted) <= 1e-8 * size)
+    assert got == pytest.approx(np.array(wanted), rel=1e-9)
+    assert max(found.checks.values()) < 1
+
+
+def test_a_wrong_aggregation_is_refused(monkeypatch):
+    found = averages(Stated({("a", "a"): [component(np.diag([0.04, 0.09]), TWO)]}), {"a": (TWO, [1, 1])}, [0.5, 2])
+    factor = AverageCovariance._factor
+    monkeypatch.setattr(AverageCovariance, "_factor", lambda *args: tuple(1.001 * f for f in factor(*args)))
+    with pytest.raises(ArithmeticError, match="covariance of a and a"):
+        found.covariance("a")
+
+
+def test_a_table_not_the_one_averaged_is_refused():
+    found = averages(Stated({("a", "a"): [component(np.diag([0.04, 0.09]), TWO)]}), {"a": (TWO, [1, 1])}, [0.5, 2])
+    found.average("a")
+    found._kept[("table", "a")] = steps(TWO, [1, 1.001])
+    with pytest.raises(ArithmeticError, match="cells of a"):
+        found.covariance("a")
