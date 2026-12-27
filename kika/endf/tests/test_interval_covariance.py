@@ -9,7 +9,7 @@ from kika._nuclear_data import nuclear_data
 from kika.algebra import LINLIN
 from kika.endf import ProcessingPlan, process_endf, read_endf
 from kika.endf.interval_covariance import interval_covariance
-from kika.endf.interval_statements import statements_of_suite, statements_of_tape
+from kika.endf.interval_statements import statements_of_covariances, statements_of_sections, statements_of_suite, statements_of_tape
 from kika.processing.covariances import Component, IntervalCovariance, IntervalState, ShortRange, Stated, SumRule
 from kika.processing.groups import Weight
 
@@ -61,6 +61,34 @@ def test_gnds_states_the_same_as_the_tape(tmp_path):
     kika.write(suite, str(tmp_path / "fe57.xml"))
     same(statements_of_tape(read_endf(str(path), mf_numbers=[1, 31, 33, 40])),
          statements_of_suite(kika.read(str(tmp_path / "fe57.xml"), format="gnds")))
+
+
+@pytest.mark.parametrize("same_rule", [True, False])
+def test_a_sum_between_two_reactions_is_read_only_if_it_is_the_one_of_its_row(same_rule):
+    from kika.endf.model_adapter.covariances import _faithfulSection
+    from kika.nuclear_data.model import CovarianceMatrix, CovarianceSection, DataLink, Sum, Summand
+    from kika.nuclear_data.model.conversion import ConversionReport
+
+    def link(mt):
+        return DataLink(href=f"MT{mt}", ENDF_MFMT=f"33,{mt}")
+
+    def rule(high):
+        return Sum(summands=[Summand(href="", coefficient=1.0, ENDF_MFMT=f"33,{mt}") for mt in (2, 102)],
+                   label="eval", domainMin=1.0, domainMax=high, domainUnit="eV")
+
+    grid = np.array([1.0, 10.0, 100.0])
+    rows = {1: [CovarianceSection(label="1", rowData=link(1), form=rule(100.0)),
+                CovarianceSection(label="1-2", rowData=link(1), columnData=link(2), form=rule(100.0 if same_rule else 10.0))],
+            **{mt: [CovarianceSection(label=str(mt), rowData=link(mt), form=CovarianceMatrix(
+                matrix=np.diag([0.01, 0.04]), rowGrid=grid, columnGrid=grid, isRelative=True))] for mt in (2, 102)}}
+    tape = {mt: _faithfulSection(sections, 33, mt, 1001.0, 1.0, 125, ConversionReport()) for mt, sections in rows.items()}
+    for stated in (statements_of_covariances([s for sections in rows.values() for s in sections]), statements_of_sections(tape)):
+        given = IntervalCovariance(stated, lambda q: (grid, np.full(3, 2.0 if q == 1 else 1.0), LINLIN)).groups(grid, Weight.constant())
+        assert given.deviation(1) == pytest.approx(np.sqrt([0.02, 0.08]))
+        if same_rule:
+            assert not stated.rejected and np.allclose(given.covariance(1, 2), np.diag([0.01, 0.04]))
+        else:
+            assert "not the one of MT1" in stated.reasons(1, 2)[0] and np.isnan(given.covariance(1, 2)).all()
 
 
 def wavy(tape_quantities):

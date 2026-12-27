@@ -9,47 +9,58 @@ import numpy as np
 from ..nuclear_data.model import CovarianceMatrix, Mixed, ShortRangeSelfScalingVariance, Sum, pidFromZA
 from ..processing.covariances.intervals import Component, ShortRange, Stated, SumRule
 
-__all__ = ["statements_of_suite", "statements_of_tape"]
+__all__ = ["statements_of_covariances", "statements_of_sections", "statements_of_suite", "statements_of_tape"]
 
 _LABEL = re.compile(r"@label='([^']+)'")
 
 
-def statements_of_tape(tape) -> Stated:
-    """The :class:`Stated` covariances of a parsed ENDF-6 tape with its Files 31, 33 and 40."""
+def statements_of_sections(sections, mf: int = 33, out: Optional[Stated] = None) -> Stated:
+    """The :class:`Stated` covariances of the sections ``{MT: MF33MT}`` of File 31 or 33."""
+    out = Stated() if out is None else out
+    for mt, section in sorted(sections.items()):
+        if section._mtl:
+            out.members.setdefault(int(section._mtl), []).append(int(mt))
+        own = [nc for sub in section.subsections if int(sub.mt1) == int(mt) for nc in sub.nc_records]
+        for sub in section.subsections:
+            name = f"MF{mf}/MT{mt}" + (f" with MT{sub.mt1}" if int(sub.mt1) != int(mt) else "")
+            if int(sub.mat1 or 0) not in (0, int(section._mat or 0)):
+                out.other_materials.append((int(mt), int(sub.mat1), int(sub.mt1)))
+            else:
+                _subsection(out, int(mt), int(sub.mt1), name, sub, own)
+    return out
+
+
+def _subsection(out, row, column, name, sub, own=()):
     from .model_adapter.covariances import _recordForm
 
+    def rule(nc):
+        return float(nc.e1), float(nc.e2), tuple(map(float, nc.ci)), tuple(map(float, nc.xmti))
+
+    if row != column and any(nc.lty != 0 or rule(nc) not in [rule(o) for o in own if o.lty == 0] for nc in sub.nc_records):
+        out.reject(row, column, f"{name}: a sum of other reactions that is not the one of MT{row}")
+    for record in sub.ni_records:
+        if int(record.lb) in (3, 4, 9) or int(record.lb) not in range(10):
+            out.reject(row, column, f"{name}: the law LB={int(record.lb)} is not supported")
+            continue
+        try:
+            _form(out, row, column, _recordForm(record), name)
+        except ValueError as error:
+            out.reject(row, column, f"{name}: {error}")
+    for nc in sub.nc_records if row == column else ():
+        if nc.lty != 0:
+            out.reject(row, row, f"{name}: a ratio to a standard (LTY={nc.lty}) is not supported")
+        elif any(float(t) != int(t) for t in nc.xmti) or len(nc.xmti) != len(nc.ci):
+            out.reject(row, row, f"{name}: the sum over {nc.e1:g} to {nc.e2:g} eV names something that is not a reaction")
+        else:
+            out.sums.setdefault(row, []).append(SumRule(float(nc.e1), float(nc.e2), _terms(zip(nc.ci, map(int, nc.xmti)))))
+
+
+def statements_of_tape(tape) -> Stated:
+    """The :class:`Stated` covariances of a parsed ENDF-6 tape with its Files 31, 33 and 40."""
     out = Stated()
-
-    def subsection(row, column, name, sub):
-        if row != column and sub.nc_records:
-            out.reject(row, column, f"{name}: a sum of other reactions between two reactions is not defined")
-        for record in sub.ni_records:
-            if int(record.lb) in (3, 4, 9) or int(record.lb) not in range(10):
-                out.reject(row, column, f"{name}: the law LB={int(record.lb)} is not supported")
-                continue
-            try:
-                _form(out, row, column, _recordForm(record), name)
-            except ValueError as error:
-                out.reject(row, column, f"{name}: {error}")
-        for nc in sub.nc_records if row == column else ():
-            if nc.lty != 0:
-                out.reject(row, row, f"{name}: a ratio to a standard (LTY={nc.lty}) is not supported")
-            elif any(float(t) != int(t) for t in nc.xmti) or len(nc.xmti) != len(nc.ci):
-                out.reject(row, row, f"{name}: the sum over {nc.e1:g} to {nc.e2:g} eV names something that is not a reaction")
-            else:
-                out.sums.setdefault(row, []).append(SumRule(float(nc.e1), float(nc.e2), _terms(zip(nc.ci, map(int, nc.xmti)))))
-
     for mf in (31, 33):
         file = tape.mf.get(mf) if hasattr(tape, "mf") else None
-        for mt, section in sorted(getattr(file, "mt", {}).items()):
-            if section._mtl:
-                out.members.setdefault(int(section._mtl), []).append(int(mt))
-            for sub in section.subsections:
-                name = f"MF{mf}/MT{mt}" + (f" with MT{sub.mt1}" if int(sub.mt1) != int(mt) else "")
-                if int(sub.mat1 or 0) not in (0, int(section._mat or 0)):
-                    out.other_materials.append((int(mt), int(sub.mat1), int(sub.mt1)))
-                else:
-                    subsection(int(mt), int(sub.mt1), name, sub)
+        statements_of_sections(getattr(file, "mt", {}), mf, out)
         for mt, why in (getattr(file, "parse_errors", None) or {}).items():
             out.reject(int(mt), int(mt), f"MF{mf}/MT{mt} cannot be read: {why}")
     file = tape.mf.get(40) if hasattr(tape, "mf") else None
@@ -71,39 +82,64 @@ def statements_of_tape(tape) -> Stated:
                 elif len(targets) != 1:
                     out.reject(row, name, f"{name}: it is not one product of File 40")
                 else:
-                    subsection(row, _production(mt1, *targets, lfs1), name, sub)
+                    _subsection(out, row, _production(mt1, *targets, lfs1), name, sub)
     for mt, why in (getattr(file, "parse_errors", None) or {}).items():
         out.reject(f"MT{mt}", f"MT{mt}", f"MF40/MT{mt} cannot be read: {why}")
     return out
 
 
-def statements_of_suite(suite) -> Stated:
-    """The :class:`Stated` covariances of an evaluation of the model (a ``ReactionSuite`` read from GNDS)."""
-    out, covariances = Stated(), suite.covarianceSuite
-    for section in covariances.covarianceSections if covariances is not None else ():
-        row = _named(section.rowData)
+def statements_of_covariances(sections, mf: Optional[int] = None) -> Stated:
+    """The :class:`Stated` covariances of the covariance sections of a suite of the model, of one File or of all."""
+    out, sums = Stated(), []
+    for section in sections:
+        row = _named(section.rowData, mf)
         if row is None:
             continue
         link = section.columnData
         if link is not None and link.otherEvaluation is not None:
             out.other_materials.append((row, link.otherEvaluation, link.ENDF_MT))
             continue
-        column = row if link is None else _named(link)
+        column = row if link is None else _named(link, mf)
+        form = section.form
+        if row != column:
+            form, stated = _without_sums(form)
+            sums += [(row, column, section.label, rule) for rule in stated]
         try:
-            _form(out, row, column, section.form, section.label)
+            if form is not None:
+                _form(out, row, column, form, section.label)
         except ValueError as error:
             out.reject(row, column, f"{section.label}: {error}")
+    for row, column, label, rule in sums:
+        if rule not in out.sums.get(row, []):
+            out.reject(row, column, f"{label}: a sum of other reactions that is not the one of MT{row}")
+    return out
+
+
+def statements_of_suite(suite) -> Stated:
+    """The :class:`Stated` covariances of an evaluation of the model (a ``ReactionSuite`` read from GNDS)."""
+    covariances = suite.covarianceSuite
+    out = statements_of_covariances(covariances.covarianceSections if covariances is not None else ())
     for total in suite.sums:
         if total.ENDF_MT is not None and 851 <= total.ENDF_MT <= 870:
             out.members[total.ENDF_MT] = [_target(suite, s.href) for s in total.summands]
     return out
 
 
-def _named(link) -> Optional[Hashable]:
+def _without_sums(form):
+    """A form without its sums, or None if there is nothing else, and the sums."""
+    parts = form.components if isinstance(form, Mixed) else [form]
+    rest = [p for p in parts if not isinstance(p, Sum)]
+    kept = None if not rest else form if len(rest) == len(parts) else Mixed(components=rest)
+    return kept, [_rule(p) for p in parts if isinstance(p, Sum)]
+
+
+def _named(link, only: Optional[int] = None) -> Optional[Hashable]:
     """The quantity a row or column is about: an MT number, or the label of a production."""
     if link is None or link.ENDF_MFMT is None:
         return None
     mf, mt = map(int, re.split("[/,]", str(link.ENDF_MFMT)))
+    if only is not None and mf != only:
+        return None
     if mf == 40:
         return _LABEL.search(link.href).group(1)
     return mt if mf in (31, 33) else None
@@ -123,18 +159,19 @@ def _terms(pairs):
     return tuple((float(c), t) for c, t in pairs if float(c) != 0)
 
 
+def _rule(form) -> SumRule:
+    terms = _terms((s.coefficient, int(re.split("[/,]", str(s.ENDF_MFMT))[1])) for s in form.summands)
+    return SumRule(0.0 if form.domainMin is None else float(form.domainMin),
+                   np.inf if form.domainMax is None else float(form.domainMax), terms)
+
+
 def _form(out: Stated, row, column, form, name):
     """Add one form of a section to what is stated."""
     if isinstance(form, Mixed):
         for part in form.components:
             _form(out, row, column, part, name)
     elif isinstance(form, Sum):
-        if row != column:
-            raise ValueError("a sum of other reactions between two reactions is not defined")
-        terms = _terms((s.coefficient, int(re.split("[/,]", str(s.ENDF_MFMT))[1])) for s in form.summands)
-        out.sums.setdefault(row, []).append(SumRule(
-            0.0 if form.domainMin is None else float(form.domainMin),
-            np.inf if form.domainMax is None else float(form.domainMax), terms))
+        out.sums.setdefault(row, []).append(_rule(form))
     elif isinstance(form, ShortRangeSelfScalingVariance):
         inner = form.matrix
         if row != column:
