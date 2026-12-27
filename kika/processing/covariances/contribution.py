@@ -115,6 +115,10 @@ class IntervalCovariance:
                 out.append(rule.unread)
                 continue
             where = f"from {rule.low:g} to {rule.high:g} eV it is a sum of others"
+            again = self.stated.restated(quantity, rule.low, rule.high)
+            if again:
+                out.append(f"{where}, and its covariance with {', '.join(map(str, again))} is stated there too: "
+                           "that of the sum is given")
             absent = [t for _, t in rule.terms if not self._has(t)]
             if absent:
                 out.append(f"{where}, and the evaluation does not have {', '.join(map(str, absent))}")

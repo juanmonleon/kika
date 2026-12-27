@@ -120,6 +120,20 @@ class Stated:
                     todo += [term for _, term in rule.terms]
         return out
 
+    def restated(self, quantity, low, high) -> list:
+        """The quantities with which *quantity* has a covariance between two energies where it has none with itself.
+
+        Inside a sum that is the covariance of the sum given a second time: it is not added to it.
+        """
+        def numbers(pair):
+            return any(np.any(c.matrix[(c.rows[1:] > low) & (c.rows[:-1] < high)]) for c in self.between(*pair))
+
+        others = [b if a == quantity else a for a, b in self.blocks if (a == quantity) != (b == quantity)]
+        found = [q for q in dict.fromkeys(others) if numbers((quantity, q))]
+        own = found and (numbers((quantity, quantity)) or any(
+            np.any(s.values[(s.mesh[1:] > low) & (s.mesh[:-1] < high)]) for s in self.short.get(quantity, [])))
+        return [] if own else found
+
     def segments(self, quantity) -> list:
         """``(low, high, {basis: coefficient})``: whose own deviations make up that of a quantity; None in a circle."""
         cuts = [0.0, *sorted(b for b in self.bounds(quantity) if 0 < b < np.inf), np.inf]
@@ -129,7 +143,7 @@ class Stated:
         rules = [r for r in self.sums.get(quantity, []) if r.low <= low and high <= r.high]
         if quantity in path or len(rules) > 1 or any(r.unread for r in rules):
             return None
-        out = {quantity: 1.0}
+        out = {} if rules and self.restated(quantity, low, high) else {quantity: 1.0}
         for coefficient, term in rules[0].terms if rules else ():
             inner = self._resolved(term, low, high, (*path, quantity))
             if inner is None:

@@ -168,6 +168,20 @@ def test_a_sum_that_is_not_its_terms_is_told():
     assert given.deviation(1) == pytest.approx([0.2])
 
 
+@pytest.mark.parametrize("own", [0.0, 0.01])
+def test_a_covariance_stated_inside_a_sum_is_not_added_to_that_of_the_sum(own):
+    mesh, x = np.array([1.0, 2.0, 3.0]), np.array([1.0, 3.0])
+    stated = Stated({(1, 1): [Component(0.04 * np.eye(2), mesh, mesh, True)], (1, 2): [Component(0.03 * np.eye(2), mesh, mesh, True)],
+                     (2, 2): [Component(np.diag([0.02, own]), mesh, mesh, True)]}, sums={2: [SumRule(2.0, 3.0, ((1.0, 1),))]})
+    given = IntervalCovariance(stated, lambda q: (x, np.ones(2), LINLIN)).groups(mesh, Weight.constant())
+    told = any("covariance with 1 is stated there too" in note for note in given.notes(2))
+    if own:
+        assert not told and np.diag(given.covariance(1, 2)) == pytest.approx([0.03, 0.07])
+    else:
+        assert told and np.diag(given.covariance(1, 2)) == pytest.approx([0.03, 0.04])
+        assert np.diag(given.covariance(2)) == pytest.approx([0.02, 0.04])
+
+
 def test_a_heated_production_is_zero_below_its_threshold(monkeypatch):
     import sys
     path = DATA / "micro_mn54_b81_mf40.endf"
@@ -181,6 +195,31 @@ def test_a_heated_production_is_zero_below_its_threshold(monkeypatch):
                           cross_sections=lambda t: {102: (np.array([1.0e-5, 2 * high]), np.ones(2))}, plan=SimpleNamespace(thnmax=None, thinning=None))
     given = interval_covariance(run, 293.6).groups([low, high], Weight.constant())
     assert given.average(label) == pytest.approx([0.25], rel=1e-9)
+
+
+def test_prompt_neutrons_of_a_fission_given_as_a_sum(tmp_path):
+    from kika.endf.group_averages import nu_form
+
+    lines = (DATA / "micro_u235_nubar.endf").read_bytes().split(b"\n")
+    end = max(i for i, line in enumerate(lines) if line[70:75] == b" 3 18") + 2
+    first = [line[:72] + b" 19" + line[75:] for line in lines if line[70:75] == b" 3 18"]
+    tape = tmp_path / "chances.endf"
+    tape.write_bytes(b"\n".join(lines[:end] + first + [lines[end - 1]] + lines[end:]))
+    suite, whole = kika.read(str(tape)), kika.read(str(DATA / "micro_u235_nubar.endf"))
+    assert not any(r.ENDF_MT == 18 for r in suite.reactions)
+    for kind in ("total", "prompt", "delayed"):
+        assert np.array_equal(nu_form(suite, kind).toEndfRegions()[1], nu_form(whole, kind).toEndfRegions()[1])
+
+
+def test_a_fission_production_without_products_has_its_own_table():
+    from kika.ace.model_adapter.dosimetry import dosimetryReactions
+    from kika.processing.productions import heated_productions
+
+    suite = kika.read(str(DATA / "micro_os191_mf10_fission.endf"))
+    (x, y), = heated_productions(suite, 0.0, {})
+    form = next(iter(suite.productions[18].crossSection.forms.values()))
+    assert y[-1] == form.toEndfRegions()[1][-1] > 0
+    assert "no product to number it by" in dosimetryReactions(suite, {2: (x, np.ones_like(x))}, [(x, y)])[1][0]
 
 
 def test_the_covariances_of_a_run():
