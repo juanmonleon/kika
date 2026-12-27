@@ -60,6 +60,9 @@ class DerivativeCheck:
         Largest change of any reaction, over the total cross section, when one of those
         parameters moves by its own value (a resonance energy, by the width of its level), to
         first order. Widths listed as zero do not enter.
+    repeated : dict
+        The probes that went over the limit and were made again there with a third of the step, with
+        the difference of the first time. ``probes`` has that of the second.
     """
     energies: int
     probes: dict = field(default_factory=dict)
@@ -68,6 +71,7 @@ class DerivativeCheck:
     unprobed: tuple = ()
     unseen: int = 0
     unseen_effect: float = 0.
+    repeated: dict = field(default_factory=dict)
 
 
 def check_values(order, energies, values, region, context):
@@ -84,7 +88,8 @@ def check_region(derivatives, workers=1):
     energies = probe_energies(derivatives)
     sigma = evaluate_region(energies, derivatives._region, derivatives._context, native=True)[1]
     names, steps = _directions(derivatives.parameters)
-    probes, share, reach = _probe(derivatives, energies, names, steps, sigma, workers)
+    repeated = {}
+    probes, share, reach = _probe(derivatives, energies, names, steps, sigma, workers, repeated)
     unprobed = tuple(n for n in names if n not in probes)
     values, limit = np.array([p.value for p in derivatives.parameters]), _linear_steps(derivatives)
     level = limit * np.minimum(1, _LEVEL / np.maximum(reach * limit, 1e-300))
@@ -95,7 +100,10 @@ def check_region(derivatives, workers=1):
         turn = {name: s for name, s in turn.items() if s.any()}
         if not turn:
             break
-        found, more, _ = _probe(derivatives, energies, list(turn), np.array(list(turn.values())), sigma, workers)
+        again = {}
+        found, more, _ = _probe(derivatives, energies, list(turn), np.array(list(turn.values())), sigma, workers, again)
+        if again:
+            repeated["hidden"] = max(repeated.get("hidden", 0.), *again.values())
         if found:
             probes["hidden"] = max(probes.get("hidden", 0.), *found.values())
         share = np.maximum(share, more)
@@ -113,10 +121,10 @@ def check_region(derivatives, workers=1):
         raise DerivativeCheckError(f"derivatives of the resonance range {derivatives.low:g} to {derivatives.high:g} eV: "
                                    + "; ".join(problems))
     return DerivativeCheck(len(energies), probes, identity, condition, unprobed,
-                           int(unseen.sum()), float(np.max((reach * whole)[unseen], initial=0.)))
+                           int(unseen.sum()), float(np.max((reach * whole)[unseen], initial=0.)), repeated)
 
 
-def _probe(derivatives, energies, names, steps, sigma, workers):
+def _probe(derivatives, energies, names, steps, sigma, workers, repeated):
     """Largest difference of each direction, and for each column its largest share of its direction and its effect per unit step.
 
     Every column belongs to one direction besides ``"all"``.
@@ -144,8 +152,26 @@ def _probe(derivatives, energies, names, steps, sigma, workers):
         size = np.maximum(moduli[..., k], abs(change))
         seen = size > floor
         if seen.any():
-            probes[name] = float(np.max(abs(predicted[..., k] - change)[seen] / size[seen]))
+            off = np.divide(abs(predicted[..., k] - change), size, out=np.zeros_like(size), where=seen)
+            if np.max(off) > PROBE_TOLERANCE:
+                repeated[name] = float(np.max(off))
+                _probe_again(derivatives, energies, steps[k], name, off, floor, workers)
+            probes[name] = float(np.max(off))
     return probes, share, reach
+
+
+def _probe_again(derivatives, energies, steps, name, off, floor, workers):
+    """Where a probe fails, a third of its step: the error of the difference falls 81 times, that of a derivative does not."""
+    bad = off > PROBE_TOLERANCE
+    at = np.flatnonzero(bad.any(axis=0))
+    steps = _representable(steps / 3, np.array([p.value for p in derivatives.parameters]))
+    predicted, moduli = np.zeros((2, len(derivatives._order), len(at)))
+    for chosen, _, block in derivatives._blocks(energies[at], workers):
+        predicted[:, chosen], moduli[:, chosen] = block @ steps, abs(block) @ abs(steps)
+    change = _change(derivatives, steps, energies[at], _FORWARD if name == "zero" else _CENTRAL, workers)
+    size = np.maximum(moduli, abs(change))
+    again = bad[:, at] & (size > floor[at])
+    off[:, at] = np.where(again, abs(predicted - change) / np.where(again, size, 1), off[:, at])
 
 
 def _linear_steps(derivatives):

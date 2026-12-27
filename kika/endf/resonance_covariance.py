@@ -418,7 +418,7 @@ class ResonanceCovariance:
     def _found(self, tables, index, sections, notes, asked, *, low, high, temperature, **where):
         start, parts, asked = time.perf_counter(), [], f"{asked} at {temperature:g} K"
         cold = self._run.cross_sections(0)
-        for region in self.regions:
+        for number, region in enumerate(self.regions):
             given = [mt for mt, state in region.states.items() if state == CovarianceState.GIVEN]
             if not given:
                 continue
@@ -432,6 +432,7 @@ class ResonanceCovariance:
                 self._record.status, self._record.category = "rejected", "covariance-failed"
                 self._record.summary = str(error)
                 raise ProcessingOutputError("covariance-failed", str(error)) from error
+            self._record.details["regions"][number]["check"] = _check_details(region.derivatives.check)
             found = {mt: found[mt] for mt in given}
             parts.append((region, found, index))
             notes = [*notes, *_measured(region, found, asked)]
@@ -500,6 +501,12 @@ def _request(found, asked, notes):
                         not_reliable=int(np.sum(index[given] > RELIABLE)),
                         negative=int(np.sum(np.isnan(found.deviation(mt)[given]))))
     return dict(asked=asked, reactions=rows, notes=list(notes))
+
+
+def _check_details(check):
+    """What the report of the run says of the checks of the derivatives of one range."""
+    return dict(energies=check.energies, largest=max(check.probes.values(), default=None), repeated=dict(check.repeated),
+                unseen=check.unseen, unseen_effect=check.unseen_effect)
 
 
 def stage_details(regions):

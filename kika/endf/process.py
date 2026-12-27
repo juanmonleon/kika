@@ -344,7 +344,8 @@ class StageReport:
       evaluation that two of them 1e-9 apart still hold), ``notes``, ``error`` when rejected.
     - ``covariance`` (once ``resonance_covariance()`` is called): ``regions``
       (one dict per range of File 32, with its limits and what its
-      ``CovarianceRegion`` says, in plain types) and ``requests``
+      ``CovarianceRegion`` says, in plain types, and once something is asked for ``check``: the energies tried,
+      the ``largest`` difference of the derivatives, the tests ``repeated`` and the parameters ``unseen``) and ``requests``
       (what was asked for, with the counts by reaction of values given, not given, all in File 33,
       not reliable and of negative variance, and ``notes``).
     - ``write`` (one stage per file written): ``format`` (``pendf``, ``hdf5``,

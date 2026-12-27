@@ -216,7 +216,7 @@ def test_an_error_in_a_column_that_weighs_little_stops_the_run(materials, monkey
     right, energies = derivatives._blocks, derivative_checks.probe_energies(derivatives)
     sigma = derivative_checks.evaluate_region(energies, derivatives._region, derivatives._context, native=True)[1]
     names, steps = derivative_checks._directions(derivatives.parameters)
-    share = derivative_checks._probe(derivatives, energies, names, steps, sigma, 1)[1]
+    share = derivative_checks._probe(derivatives, energies, names, steps, sigma, 1, {})[1]
     column = next(i for i, p in enumerate(derivatives.parameters) if p.name == "ER" and share[i] < 5e-5)
     assert derivatives.check.unseen == 12 and derivatives.check.unseen_effect < 1e-6
     derivatives._check = None
@@ -239,6 +239,24 @@ def test_the_energies_between_the_probes_pass_them_too(materials, name, monkeypa
     dense = np.geomspace(low, 0.9999 * derivatives.high, 1500)
     monkeypatch.setattr(derivative_checks, "probe_energies", lambda _: np.unique(np.r_[dense, levels[:300]]))
     assert max(derivatives.check.probes.values()) < 5e-7
+
+
+def test_a_probe_that_fails_for_its_step_is_made_again_with_a_smaller_one(materials, monkeypatch):
+    """The error of the difference falls with the step; that of a derivative does not."""
+    monkeypatch.setattr(derivative_checks, "_STEP", 40 * derivative_checks._STEP)
+    derivatives = prepare_resolved_derivatives(*materials("micro_na23_mf32"))
+    check = derivatives.check
+    assert check.repeated and min(check.repeated.values()) > derivative_checks.PROBE_TOLERANCE
+    assert all(check.probes[name] <= derivative_checks.PROBE_TOLERANCE for name in check.repeated)
+    derivatives = prepare_resolved_derivatives(*materials("micro_na23_mf32"))
+    right = type(derivatives)._blocks
+
+    def wrong(self, *args, **kwargs):
+        for chosen, values, block in right(self, *args, **kwargs):
+            yield chosen, values, block * (1 + 1e-6)
+    monkeypatch.setattr(type(derivatives), "_blocks", wrong)
+    with pytest.raises(DerivativeCheckError, match="moving"):
+        derivatives.check
 
 
 def test_the_scattering_radius_moves_the_hard_sphere_and_the_widths_of_l_above_zero(materials):

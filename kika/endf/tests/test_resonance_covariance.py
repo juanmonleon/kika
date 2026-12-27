@@ -199,7 +199,19 @@ def test_what_file_33_adds_is_named_and_not_summed(tapes):
     region, = regions_of(tapes, "na23_mf32", [section(2, matrix(.01))])
     assert region.file33 == {1: "none", 2: "nonzero", 102: "none"} and region.states[2] == GIVEN
     said = {c["id"]: c for c in _covariance_checks(dict(regions=rc.stage_details([region])), "covariance")}["covariance_file33"]
-    assert said["status"] == "note" and "not given" in said["result"]
+    assert said["status"] == "note" and "not in these values" in said["result"]
+
+
+def test_the_report_counts_the_repeated_probes_and_the_parameters_they_do_not_see(tapes):
+    from kika.processing.resonances import DerivativeCheck
+    run = run_of(tapes, "na23")
+    found = run.resonance_covariance()
+    found.groups([1e3, 1e4], Weight.slowing_down())
+    details = run.stages[-1].details
+    told = lambda: {c["id"]: c for c in _covariance_checks(details, "covariance")}["covariance_derivatives"]
+    assert details["regions"][0]["check"]["energies"] > 0 and "limit, 5e-7" in told()["result"]
+    details["regions"][0]["check"] = rc._check_details(DerivativeCheck(4, {"all": 1e-8}, repeated={"all": 6e-7}, unseen=3, unseen_effect=2e-4))
+    assert told()["status"] == "note" and "6.0e-07" in told()["items"][0] and "3 parameters" in told()["items"][1] and "0.02 %" in told()["items"][1]
 
 
 def test_a_gnds_suite_states_the_same_as_its_tape(tapes):
