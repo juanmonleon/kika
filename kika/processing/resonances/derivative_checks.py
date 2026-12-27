@@ -368,17 +368,18 @@ def _sector_identity(derivatives, sector, functions, energies, workers):
     dressed = 1 / (1 / pole - np.sum(amplitude * logarithmic * column, axis=1))
     inverse += (dressed[:, None] * column)[:, :, None] * np.einsum("ic,icd->id", amplitude * logarithmic, inverse)[:, None, :]
     factor = 4 * np.pi * 0.01 / (bare.k2 * energies) * bare.weight
-    closed = np.zeros((len(energies), count, 2 + channels))
+    amplitudes = np.zeros((len(energies), count, 2 + channels), dtype=complex)
     for e in bare.entrances:
         b = inverse[:, e, :] @ bare.a.T * d
         b[rows, nearest] = dressed * column[:, e]
         fb = (factor * p[:, e] * np.exp(-2j * phases[:, e]))[:, None] * b
         fbb = fb * b
-        closed[:, :, 0] -= fbb.imag
-        closed[:, :, 1] += fbb.real / 2
-        closed[:, :, 2:] += 2 * (fb[:, :, None] * inverse[:, None, e, :]).imag
-    # A level counts for no less than a thousandth of the largest of its kind of column at that energy.
-    size = abs(summed).sum(axis=0).reshape(closed.shape) + abs(closed)
+        amplitudes[:, :, 0] -= fbb
+        amplitudes[:, :, 1] += .5j * fbb
+        amplitudes[:, :, 2:] += 2 * fb[:, :, None] * inverse[:, None, e, :]
+    closed = amplitudes.imag
+    # The modulus, because the imaginary part goes through zero; at least a thousandth of the largest of its kind there.
+    size = abs(summed).sum(axis=0).reshape(closed.shape) + abs(amplitudes)
     size = np.maximum(size, 1e-3 * size.max(axis=1, keepdims=True))
     difference = abs(summed.sum(axis=0).reshape(closed.shape) - closed)
     return np.max(np.divide(difference, size, out=np.zeros_like(size), where=size > 0)), np.max(np.linalg.cond(far))

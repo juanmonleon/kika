@@ -172,6 +172,17 @@ def test_an_error_in_the_sums_stops_the_run(materials, monkeypatch):
         derivatives.check
 
 
+def test_a_width_derivative_that_goes_through_zero_is_not_an_error(materials):
+    """Half a width from a level with a tiny neutron width, the derivatives of its capture width are lost to rounding."""
+    resonances, context = materials("micro_th232_mf32")
+    resonances = deepcopy(resonances)
+    for group in resonances.resolved[0].formalism.spinGroups:
+        group.widths = [(1e-6 * neutron, *others) for neutron, *others in group.widths]
+    derivatives = prepare_resolved_derivatives(resonances, context)
+    energies = derivative_checks.probe_energies(derivatives)
+    assert derivative_checks._flux_identity(derivatives, energies, 1)[0] < 1e-13
+
+
 def test_two_exchanged_columns_and_a_wrong_zero_width_stop_the_run(materials):
     derivatives = prepare_resolved_derivatives(*materials("micro_na23_mf32"))
     columns = max(derivatives._columns, key=len)
