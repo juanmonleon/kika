@@ -414,7 +414,7 @@ class ResonanceCovariance:
                           window=(region.low, region.high), workers=self._workers)
             try:
                 found = tables(region, common)
-            except (DerivativeCheckError, PanelCheckError) as error:
+            except (DerivativeCheckError, PanelCheckError, FloatingPointError) as error:
                 from .process import ProcessingOutputError
                 self._record.status, self._record.category = "rejected", "covariance-failed"
                 self._record.summary = str(error)
@@ -530,7 +530,8 @@ def _region(resonances, context, entry, sections, mts):
         missing = [mt for mt in missing if states[mt] == CovarianceState.NOT_GIVEN]
     said = {"zero": "states a covariance of zero", "short-range": "states nothing but a short-range variance",
             "none": "has no covariance of it", "unread": "has a section of it that cannot be read"}
-    reasons = [f"MT{mt}: the cross section is that of File 3 and File 33 {said[file33[mt]]}" for mt in missing]
+    source = "File 3" if parameters is None or parameters.selfShieldingOnly else "the average parameters"
+    reasons = [f"MT{mt}: the cross section is that of {source} and File 33 {said[file33[mt]]}" for mt in missing]
     return CovarianceRegion(states=states, file33=file33, reasons=tuple(reasons), notes=(*unknown, *wrong, *notes), **common)
 
 

@@ -108,9 +108,10 @@ def test_the_stage_records_what_was_asked_and_what_was_not_reliable(run):
     assert checks["covariance_given"]["status"] == checks["covariance_matrix"]["status"] == "passed"
 
 
-def test_a_check_that_fails_gives_nothing(run, monkeypatch):
+@pytest.mark.parametrize("error", [PanelCheckError, FloatingPointError])
+def test_a_check_that_fails_gives_nothing(run, monkeypatch, error):
     def fails(*_, **__):
-        raise PanelCheckError("off")
+        raise error("off")
     covariance = run.resonance_covariance()
     record = run.stage("covariance")
     monkeypatch.setattr(rc, "group_derivatives", fails)
