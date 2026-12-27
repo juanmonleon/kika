@@ -148,7 +148,7 @@ $(0.04 \cdot 1 \cdot 1 + 0.04 \cdot 1 \cdot 1)/2^2 = 0.02$ b²: twice the width,
   can only be an uncertainty that the terms do not have. Dropping them would lose part of what the file states.
 - **A covariance stated twice is counted once.** A file may give numbers between a reaction and another one at energies where the first is a sum, with no covariance of its own there. The sum already
   fixes that covariance, so those numbers are left out and the report says so. Li-7 of ENDF/B-VIII.1 and JEFF-4.0 is the only case in the 385 sums of File 33 of
-  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (measured 2026-12-27). Between 0.1 and 0.5 MeV its elastic cross-section is the total but for a capture of $2.5\times10^{-5}$ b, and so is its standard
+  ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (measured 2026-12-27). Between 0.1 and 0.5 MeV its elastic cross-section is the total but for a capture of $2.5\times10^{-5}$ b or less, and so is its standard
   deviation (2.0 % from 111 to 183 keV). With both it would be 3.7 %, and the largest correlation 1.19.
 - **LB=8 is uncorrelated from one energy to another.** That is what a variance inverse to the width means, and it fixes how it goes through any flux: by
   $\int \phi^2$, {eq}`eq-covariance-assembly-short`. A formula with the widths alone, as in the manual of the format, is the case of a constant flux.
