@@ -8,9 +8,9 @@ import kika
 from kika._nuclear_data import nuclear_data
 from kika.algebra import LINLIN
 from kika.endf import ProcessingPlan, process_endf, read_endf
-from kika.endf.interval_covariance import IntervalCovariance, interval_covariance
+from kika.endf.interval_covariance import interval_covariance
 from kika.endf.interval_statements import statements_of_suite, statements_of_tape
-from kika.processing.covariances import Component, IntervalState, ShortRange, Stated, SumRule
+from kika.processing.covariances import Component, IntervalCovariance, IntervalState, ShortRange, Stated, SumRule
 from kika.processing.groups import Weight
 
 pytestmark = pytest.mark.filterwarnings("ignore:MF")
