@@ -4,7 +4,7 @@ import pytest
 
 from kika.algebra import parabola_weights
 from kika.processing.doppler import DopplerContext, DopplerOptions, SupportPolicy, evaluate_broadened, prepare_curve
-from kika.processing.doppler.group_weight import group_weights
+from kika.processing.doppler.group_weight import group_weights, point_weights
 
 AWR, ROOM = 55.454, 293.6
 
@@ -44,10 +44,9 @@ def test_a_parabola_per_panel_integrates_quadratics_against_any_points():
 def test_at_zero_kelvin_it_is_the_integral_over_the_group(flux):
     grid = np.geomspace(1., 100., 60)
     edges = np.array([1.7, 3.3, 3.4, 50.])
-    energies, w, integrals = group_weights(grid, edges, flux, temperature=0., atomic_weight_ratio=AWR)
+    energies, w = group_weights(grid, edges, flux, temperature=0., atomic_weight_ratio=AWR)
     f = lambda e: 2 + .3 * e - .001 * e * e
     np.testing.assert_allclose(w @ f(energies), gauss(lambda e: flux(e) * f(e), edges), rtol=1e-10)
-    np.testing.assert_allclose(integrals, gauss(flux, edges), rtol=1e-12)
 
 
 @pytest.mark.parametrize("flux", [constant, slowing_down])
@@ -55,7 +54,7 @@ def test_at_zero_kelvin_it_is_the_integral_over_the_group(flux):
 def test_an_inverse_speed_cross_section_does_not_change_with_temperature(flux, awr):
     grid = np.geomspace(1e-9, 2000., 6000)
     edges = np.geomspace(1e-3, 900., 40)
-    energies, w, _ = group_weights(grid, edges, flux, temperature=ROOM, atomic_weight_ratio=awr)
+    energies, w = group_weights(grid, edges, flux, temperature=ROOM, atomic_weight_ratio=awr)
     wanted = gauss(lambda e: flux(e) / np.sqrt(e), edges)
     np.testing.assert_allclose(w @ (1 / np.sqrt(energies)), wanted, rtol=3e-7)
 
@@ -76,6 +75,9 @@ def test_it_gives_the_group_integrals_of_the_table_the_doppler_module_broadens(t
         out = np.empty(e.size)
         out[order] = evaluate_broadened(curve, e.ravel()[order], temperature=temperature, options=options).values
         return out.reshape(e.shape)
-    energies, w, _ = group_weights(grid, edges, slowing_down, temperature=temperature, atomic_weight_ratio=AWR)
+    energies, w = group_weights(grid, edges, slowing_down, temperature=temperature, atomic_weight_ratio=AWR)
     straight = np.interp(energies, grid, table)
     np.testing.assert_allclose(w @ straight, gauss(lambda e: hot(e) / e, edges, 60), rtol=1e-8)
+    at = np.array([40.01, 26., 39.5, 54.])
+    nodes, w = point_weights(grid, at, temperature=temperature, atomic_weight_ratio=AWR)
+    np.testing.assert_allclose(w @ np.interp(nodes, grid, table), hot(at), rtol=1e-8)

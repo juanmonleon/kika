@@ -181,6 +181,12 @@ def _measure(weight: Weight, tables, edges, cuts=()) -> Measure:
     return Measure([*tables, *shapes], functions, np.concatenate([edges, marks, cuts]), edges[0], edges[-1])
 
 
+def flux_groups(edges, weight: Weight) -> np.ndarray:
+    """The integral of a weight over every group."""
+    edges = checked_structure(edges)
+    return _measure(checked_weight(weight), [], edges).integrals(edges)[0]
+
+
 def _part(measure: Measure, edges, lo, hi) -> np.ndarray:
     """The integral of a measure per group, over what lies between *lo* and *hi* (both among its cuts)."""
     if not lo < hi:

@@ -130,13 +130,15 @@ class UnresolvedDerivatives:
             self._check = check_unresolved(self)
         return self._check
 
-    def evaluate(self, energies):
+    def evaluate(self, energies, *, workers=1):
         """The table of the derivatives.
 
         Parameters
         ----------
         energies : array_like
             In eV, inside the region.
+        workers : int
+            Not used: the calculation is short.
 
         Returns
         -------
@@ -154,6 +156,25 @@ class UnresolvedDerivatives:
         values, out = self._evaluate(energies)
         check_averages(values, energies, self._region)
         return out
+
+    def weighted(self, energies, weights, *, workers=1):
+        """Weighted sums over the energies, ``weights @ evaluate(energies)``.
+
+        Parameters
+        ----------
+        energies : array_like
+            In eV, inside the region.
+        weights : array_like or scipy.sparse matrix
+            ``[row, energy]``.
+        workers : int
+            Not used: the calculation is short.
+
+        Returns
+        -------
+        dict
+            ``{mt: array[row, parameter]}``, in barn times the unit of the weights.
+        """
+        return {mt: np.asarray(weights @ table) for mt, table in self.evaluate(energies).items()}
 
     def _evaluate(self, energies):
         e = np.asarray(energies, dtype=float)
