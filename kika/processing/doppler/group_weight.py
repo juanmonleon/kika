@@ -36,6 +36,12 @@ _BLOCK, _SPEEDS = 20_000, 4_000
 
 def _split(cuts, longest, ratio):
     """Points between the increasing *cuts* so that no piece is longer than *longest* nor its ends in a larger *ratio*."""
+    # Up to here the ratio is the shorter piece and from here the length, so that no interval needs both.
+    turn = longest / (ratio - 1)
+    kept = np.arange(len(cuts) - 1)
+    if cuts[0] < turn < cuts[-1] and turn not in cuts:
+        at = np.searchsorted(cuts, turn)
+        cuts, kept = np.insert(cuts, at, turn), np.insert(kept, at, at - 1)
     low, high = cuts[:-1], cuts[1:]
     with np.errstate(divide="ignore"):
         by_ratio = np.where(low > 0, np.log(high / np.where(low > 0, low, 1.)) / np.log(ratio), 1.)
@@ -48,7 +54,7 @@ def _split(cuts, longest, ratio):
     base = np.where(low[owner] > 0, low[owner], 1.)
     points = np.where(logarithmic, base * (high[owner] / base) ** share, low[owner] + share * (high - low)[owner])
     points[part == 0] = low
-    return np.append(points, cuts[-1]), owner
+    return np.append(points, cuts[-1]), kept[owner]
 
 
 def _gauss(ends, rule):
