@@ -361,7 +361,7 @@ class ResonanceCovariance:
 
     def _over_groups(self, structure, weight, temperature, beside=()):
         """:meth:`groups`, and by region the derivatives with the flux times each table of *beside*."""
-        edges = checked_structure(self._run._structure(structure))
+        edges = checked_structure(structure)
         checked_weight(weight)
         temperature = self._run._temperature(temperature)
         sections = self._run.cross_sections(temperature)

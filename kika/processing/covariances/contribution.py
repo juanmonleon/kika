@@ -89,8 +89,8 @@ class IntervalCovariance:
 
         Parameters
         ----------
-        edges : array_like
-            The structure, in eV, increasing.
+        edges : str or array_like
+            A structure of ``kika.energy_grids.grids`` by its name (``"VITAMINJ175"``), or its bounds in eV, increasing.
         weight : Weight
             The flux. The neutrons per fission are averaged over the fission rate, if the evaluation has the fission.
 

@@ -7,7 +7,7 @@ import pytest
 
 from kika.algebra import LINLIN
 from kika.endf import resonance_covariance as rc
-from kika.endf.cross_section_covariance import CombinedCovariance, cross_section_covariance
+from kika.endf.cross_section_covariance import CombinedCovariance
 from kika.endf.tests.test_resonance_covariance import run, run_of, tapes  # noqa: F401 - fixtures
 from kika.processing.covariances import Component, IntervalCovariance, IntervalState, ShortRange, Stated
 from kika.processing.groups import Weight
@@ -147,5 +147,7 @@ def test_the_neutrons_per_fission_take_both_through_the_fission(tapes):  # noqa:
 
 
 def test_of_a_run(run):  # noqa: F811
-    found = cross_section_covariance(run).groups(EDGES, FLUX)
+    whole = run.cross_section_covariance()
+    assert whole.temperature == 0 and whole.groups("VITAMINJ175", FLUX).covariance(102).shape == (175, 175)
+    found = whole.groups(EDGES, FLUX)
     np.testing.assert_allclose(found.covariance(102)[:4, :4], run.resonance_covariance().groups(EDGES, FLUX).covariance(102)[:4, :4], rtol=1e-13)

@@ -12,12 +12,13 @@ sum with the covariance of MF 33.
 multi-level Breit-Wigner (LRF=1, 2), Reich-Moore (LRF=3) or R-Matrix Limited (LRF=7) formalism, and
 with average parameters in the unresolved range. The cross-sections are infinitely dilute.
 
-**Entry points:** {py:meth}`kika.endf.EndfProcessing.resonance_covariance`, then
+**Entry points:** {py:meth}`kika.endf.EndfProcessing.cross_section_covariance` for the covariance of
+the cross-sections, MF 33 included; {py:meth}`kika.endf.EndfProcessing.resonance_covariance` for the
+part of the resonance parameters, then
 {py:meth}`~kika.endf.resonance_covariance.ResonanceCovariance.groups` and
 {py:meth}`~kika.endf.resonance_covariance.ResonanceCovariance.at`; the derivatives alone,
 {py:func}`kika.processing.resonances.prepare_resolved_derivatives` and
-{py:func}`kika.processing.resonances.prepare_unresolved_derivatives`; the sum with MF 33,
-{py:func}`kika.endf.cross_section_covariance.cross_section_covariance`. Signatures in
+{py:func}`kika.processing.resonances.prepare_unresolved_derivatives`. Signatures in
 {doc}`/api_reference/processing` and {doc}`/api_reference/processing-resonances`.
 
 **Status:** experimental — not yet in a release (after 0.6.0).
@@ -332,7 +333,7 @@ memory for a heavy nuclide.
 
 ## Limits and failure modes
 
-- **`run.resonance_covariance()` is MF 32 alone.** `CovarianceRegion.file33` says, for each reaction, what
+- **`run.resonance_covariance()` is MF 32 alone**; `run.cross_section_covariance()` gives the whole. `CovarianceRegion.file33` says, for each reaction, what
   MF 33 has in the range: `nonzero`, `short-range` (only the variances of LB=8 and 9), `zero`,
   `none` or `unread` (a section that cannot be read). With any of the first two, or the last, the
   value is not the uncertainty of the cross-section. In the unresolved range a variance that is only

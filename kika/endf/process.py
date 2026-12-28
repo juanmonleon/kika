@@ -10,7 +10,7 @@ application that walks a user through what NJOY does to a neutron tape:
     run.cross_sections(600)                             # {MT: (E, sigma)} at 600 K
     run.probability_tables[600]["elastic"]              # URR bands
     run.group_averages("VITAMINJ175", Weight.slowing_down(), 600).cross_section(102).average
-    run.resonance_covariance().groups("VITAMINJ175", Weight.slowing_down(), 600).deviation(102)
+    run.cross_section_covariance(600).groups("VITAMINJ175", Weight.slowing_down()).relative_deviation(102)
     run.report_document().save("Au197.html")
 
 Stages, in order, with the names ``progress(stage, fraction)`` receives:
@@ -342,7 +342,7 @@ class StageReport:
       ``n_points``, ``added_points`` (``{T: n}``: the energies that MT301, MT901 and MT444 need between those of
       the cross sections to be lin-lin to 1e-3), ``steps_inside`` (``{T: [(energy_eV, error)]}``: the steps of the
       evaluation that two of them 1e-9 apart still hold), ``notes``, ``error`` when rejected.
-    - ``covariance`` (once ``resonance_covariance()`` is called): ``regions``
+    - ``covariance`` (once ``cross_section_covariance()`` or ``resonance_covariance()`` is called): ``regions``
       (one dict per range of File 32, with its limits and what its
       ``CovarianceRegion`` says, in plain types, and once something is asked for ``check``: the energies tried,
       the ``largest`` difference of the derivatives, the tests ``repeated``, the kinds ``unprobed`` and the parameters ``unseen``) and ``requests``
@@ -705,7 +705,7 @@ class EndfProcessing:
         Parameters
         ----------
         structure : str or array_like
-            A structure of :mod:`kika.energy_grids.grids` by its name
+            A structure of ``kika.energy_grids.grids`` by its name
             (``"VITAMINJ175"``), or its bounds in eV, increasing.
         weight : ~kika.processing.groups.Weight
             The flux.
@@ -733,24 +733,13 @@ class EndfProcessing:
             If the distributions of the evaluation cannot be read (``groups-failed``).
         """
         from kika.endf.group_averages import GroupAverages
-        structure, temperature = self._structure(structure), self._temperature(temperature)
+        from kika.processing.groups.integrals import checked_structure
+        structure, temperature = checked_structure(structure), self._temperature(temperature)
         sections = dict(self.cross_sections(temperature))
         for T, tables in self._heating.items():
             if abs(T - float(temperature)) <= 1e-9 * T:
                 sections.update(tables)
         return GroupAverages(self._shared_suite(category="groups-failed")[0], sections, structure, weight)
-
-    @staticmethod
-    def _structure(structure):
-        """The bounds of a group structure in eV, given them or its name."""
-        from kika.energy_grids import grids
-        if not isinstance(structure, str):
-            return structure
-        bounds = getattr(grids, structure, None)
-        if not isinstance(bounds, list):
-            raise ValueError(f"{structure!r} is not a group structure of kika.energy_grids.grids")
-        # 1e-11 * 1e6 is below 1e-5, where evaluations and tabulated fluxes start
-        return [float(f"{bound * 1.0e6:.15g}") for bound in bounds]
 
     def _temperature(self, temperature):
         """The temperature asked for, or the only one of the run."""
@@ -760,14 +749,46 @@ class EndfProcessing:
             return next(iter(self.temperatures), 0.0)
         return float(temperature)
 
+    def cross_section_covariance(self, temperature=None):
+        """The covariance of the cross sections and of the neutrons per fission, at one temperature.
+
+        It adds the covariances that the evaluation states (Files 31 and 33) and those that its
+        resonance parameters give (File 32), which :meth:`resonance_covariance` gives alone.
+        The cross sections are infinitely dilute.
+
+        Parameters
+        ----------
+        temperature : float, optional
+            Temperature in K, as in :meth:`cross_sections`; 0 is the reconstruction.
+            It can be left out when the run has one broadened temperature, or none.
+
+        Returns
+        -------
+        ~kika.endf.cross_section_covariance.CombinedCovariance
+            Asked for groups (``groups(structure, weight)``) or for the energies of the evaluation
+            (``intervals(quantity)``), it gives the covariances, the standard deviations and where
+            there are none. Its ``quantities`` are empty if the evaluation has no covariances.
+
+        Raises
+        ------
+        KeyError
+            If *temperature* was not broadened in this run.
+        ValueError
+            If the run has several temperatures and none is given.
+        ProcessingOutputError
+            If File 2 or File 32 cannot be read whole (``covariance-failed``).
+        """
+        from .cross_section_covariance import cross_section_covariance
+        return cross_section_covariance(self, self._temperature(temperature))
+
     def resonance_covariance(self, *, workers=None):
         """What the covariance of the resonance parameters (File 32) gives to the cross sections of the run.
 
-        It is a part of the covariance of the cross sections, not the whole: File 33 is not
-        added, and the ``file33`` of each region says where
-        it is not zero. The cross sections are infinitely dilute. The first call reads the
-        covariances of the evaluation and checks File 32; it adds a ``covariance`` stage to
-        :attr:`stages`, which records every request.
+        It is a part of the covariance of the cross sections, which :meth:`cross_section_covariance`
+        gives whole: File 33 is not added, and the ``file33`` of each region says where it is not
+        zero. The cross sections are infinitely dilute. The first call reads the covariances of the
+        evaluation and checks File 32; it adds a ``covariance`` stage to :attr:`stages`, which
+        records every request.
 
         Parameters
         ----------
@@ -2784,8 +2805,8 @@ def process_gnds(path, plan: ProcessingPlan | None = None, progress: Progress | 
     Parameters
     ----------
     path
-        The GNDS ``reactionSuite`` file. The covariance suite it names is read only by
-        :meth:`~kika.endf.EndfProcessing.resonance_covariance`.
+        The GNDS ``reactionSuite`` file. The covariance suite it names is read only when a
+        covariance is asked of the run.
     plan
         As in :func:`process_endf`; ``None`` is ``ProcessingPlan()``.
     progress

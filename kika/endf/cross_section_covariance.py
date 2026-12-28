@@ -12,34 +12,11 @@ from .interval_covariance import stated_and_tables
 from .resonance_covariance import RELIABLE, CovarianceState, combined_index
 from .writers.redundant import resolve_sum_components
 
-__all__ = ["CombinedCovariance", "CombinedContribution", "cross_section_covariance"]
+__all__ = ["CombinedCovariance", "CombinedContribution"]
 
 
-def cross_section_covariance(run, temperature: float = None) -> "CombinedCovariance":
-    """The covariance of the cross sections of a run, from Files 32 and 33.
-
-    Parameters
-    ----------
-    run : EndfProcessing
-        The run of an ENDF-6 tape or of a GNDS file.
-    temperature : float, optional
-        One of the temperatures of the run, or 0, in K; the only one of the run without it.
-
-    Returns
-    -------
-    CombinedCovariance
-        On groups or on the energies of the evaluation, as asked of it.
-
-    Raises
-    ------
-    KeyError
-        If *temperature* was not broadened in the run.
-    ValueError
-        If the run has several temperatures and none is given.
-    ProcessingOutputError
-        If File 2 or File 32 cannot be read whole (``covariance-failed``).
-    """
-    temperature = run._temperature(temperature)
+def cross_section_covariance(run, temperature: float) -> "CombinedCovariance":
+    """What :meth:`~kika.endf.EndfProcessing.cross_section_covariance` gives."""
     stated, table, _ = stated_and_tables(run, temperature)
     return CombinedCovariance(stated, table, temperature, run.resonance_covariance())
 
@@ -47,16 +24,18 @@ def cross_section_covariance(run, temperature: float = None) -> "CombinedCovaria
 class CombinedCovariance(IntervalCovariance):
     """The covariances of the cross sections of an evaluation, at one temperature.
 
-    In a resolved range with a covariance of the resonance parameters (File 32) it is that plus
-    the covariance of File 33; elsewhere it is that of File 33, or that of File 32 in an unresolved
-    range that File 33 leaves out and the parameters describe. The cross sections are infinitely dilute. The neutrons per fission (File 31) take both through the fission rate that weighs them.
+    Returned by :meth:`~kika.endf.EndfProcessing.cross_section_covariance`. In a resolved range
+    with a covariance of the resonance parameters (File 32) it is that plus the covariance of
+    File 33; elsewhere it is that of File 33, or that of File 32 in an unresolved range that File 33
+    leaves out and the parameters describe. The cross sections are infinitely dilute. The neutrons
+    per fission (File 31) take both through the fission rate that weighs them.
     The productions of File 40 are not here: they are asked of
     :func:`~kika.endf.interval_covariance.interval_covariance`.
 
     Parameters
     ----------
     stated, table, temperature, resonances
-        Set by :func:`cross_section_covariance`; not meant to be given by hand.
+        Set by :meth:`~kika.endf.EndfProcessing.cross_section_covariance`; not meant to be given by hand.
 
     Attributes
     ----------

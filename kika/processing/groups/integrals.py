@@ -37,11 +37,27 @@ class GroupState(IntEnum):
 def checked_structure(edges) -> np.ndarray:
     """A group structure as an array: finite energies in eV, increasing, the first not negative.
 
+    Parameters
+    ----------
+    edges : str or array_like
+        The energies, or the name of a structure of ``kika.energy_grids.grids``.
+
+    Returns
+    -------
+    ndarray
+
     Raises
     ------
     ValueError
         If it is anything else. A decreasing structure is not turned around.
     """
+    if isinstance(edges, str):
+        from ...energy_grids import grids
+        bounds = getattr(grids, edges, None)
+        if not isinstance(bounds, list):
+            raise ValueError(f"{edges!r} is not a group structure of kika.energy_grids.grids")
+        # 1e-11 * 1e6 is below 1e-5, where evaluations and tabulated fluxes start
+        edges = [float(f"{bound * 1.0e6:.15g}") for bound in bounds]
     edges = np.array(edges, dtype=float)
     if edges.ndim != 1 or edges.size < 2 or not np.all(np.isfinite(edges)) or edges[0] < 0 or np.any(np.diff(edges) <= 0):
         raise ValueError("a group structure is an increasing list of two or more energies in eV, none negative")

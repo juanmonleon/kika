@@ -115,7 +115,7 @@ Covariance of the cross sections, resonance parameters included
 ---------------------------------------------------------------
 
 .. automodule:: kika.endf.cross_section_covariance
-   :members: cross_section_covariance, CombinedCovariance, CombinedContribution
+   :members: CombinedCovariance, CombinedContribution
    :inherited-members:
 
 Reconstruction and PENDF through NJOY
