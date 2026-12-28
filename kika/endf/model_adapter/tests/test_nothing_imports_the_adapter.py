@@ -258,6 +258,13 @@ PERMANENT_IMPORTERS = {
     # `.residuals`, `kika.hdf5.processing` and `kika.hdf5.writer` were added
     # there with this entry.
     "kika/endf/process.py",
+    # Three modules behind `process.py`, which imports them inside its methods: the
+    # group averages, what Files 31, 33 and 40 state, and the ranges of File 32.
+    # Frozen build: sampling also reaches `interval_statements`, through
+    # `kika.endf.derived_blocks`; kika-api.spec needs both in its hiddenimports.
+    "kika/endf/group_averages.py",
+    "kika/endf/interval_statements.py",
+    "kika/endf/resonance_covariance.py",
     # The HDF5 writer's processing (`processSuite`) reads what only the ENDF
     # adapter derives: the QM and LR of MF3 (`reactionQValues`,
     # `reactionBreakups`), the photons of MF13 (`photonProductions`) and which
