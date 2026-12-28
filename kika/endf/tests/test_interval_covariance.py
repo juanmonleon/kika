@@ -126,7 +126,9 @@ def test_a_relative_matrix_without_a_cross_section_is_given_as_it_is_stated():
     stated = Stated({(5, 5): [Component(np.array([[0.04, 0.01], [0.01, 0.09]]), mesh, mesh, True)],
                      (2, 2): [Component(np.diag([0.01, 0.02]), other, other, True)],
                      (2, 5): [Component(np.array([[0.001, 0.002], [0.003, 0.004]]), other, mesh, True)],
-                     (6, 6): [Component(np.eye(2), mesh, mesh, False)]})
+                     (6, 6): [Component(np.eye(2), mesh, mesh, False)],
+                     (7, 7): [Component(np.eye(2), mesh, mesh, False), Component(np.diag([0.04, 0.09]), mesh, mesh, True)]},
+                    short={7: [ShortRange(mesh, np.array([1e-20, 1e-15]))]})
     found = IntervalCovariance(stated, {2: (np.array([1.0, 7.0]), np.ones(2), LINLIN)}.__getitem__)
     given = found.intervals(5)
     assert np.array_equal(given.relative_covariance(5), [[0.04, 0.01], [0.01, 0.09]])
@@ -140,6 +142,8 @@ def test_a_relative_matrix_without_a_cross_section_is_given_as_it_is_stated():
     groups = found.groups(mesh, Weight.constant())
     assert np.isnan(groups.relative_covariance(5)).all() and not groups.recommended(5)
     assert np.isnan(found.intervals(6).relative_covariance(6)).all() and len(found.intervals(6).notes(6)) == 1
+    assert np.array_equal(found.intervals(7).relative_covariance(7), np.diag([0.04, 0.09]))
+    assert not any("absolute" in note for note in given.notes(5)) and "an absolute part too" in found.intervals(7).notes(7)[2]
 
 
 def test_a_relative_matrix_without_a_cross_section_says_what_is_wrong_with_it():

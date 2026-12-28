@@ -299,8 +299,8 @@
 - `run.cross_section_covariance()` on a processed evaluation: the covariance of its cross sections and nu-bar, over any group
   structure or on the energies of the evaluation, with what MF31, MF32 and MF33 give added.
 - `run.interval_covariance()` on a processed evaluation: the part of MF31 and MF33 alone, and the covariance of the
-  productions of MF40. What the evaluation does not give is `nan`, never zero, and a relative matrix of a reaction it does
-  not have comes as it is stated, not recommended.
+  productions of MF40. What the evaluation does not give is `nan`, never zero; of a reaction it does not have, only the
+  relative matrix that it states is given, not recommended.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 - `kika.algebra.parabola_weights`: the weights on the nodes and midpoints of a grid that integrate any function read as a
   parabola on each panel.

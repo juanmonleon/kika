@@ -183,8 +183,8 @@ Not given, with the reason in the report:
 - a covariance stated as a ratio to a standard (NC with LTY=1, 2 or 3), or a sum that names something that is not a reaction, between the energies of that statement;
 - a pair with a matrix that is not read, at all its energies: the laws LB=3, 4, 7 and 9, an LB=8 that is relative, not diagonal or between two reactions, a sum between two reactions that is not that of the first one,
   a section with a record that cannot be read, and a File 40 subsection that is not one product;
-- the covariance of the averages of a reaction that the evaluation does not have, and that is not the sum of others it has: there is no average. If what the file states of it is relative, the matrix is
-  given as it is stated, on the energies of the evaluation only, and marked as not recommended;
+- the covariance of the averages of a reaction that the evaluation does not have, and that is not the sum of others it has: there is no average. The relative matrix that the file states of it is
+  given as it is, on the energies of the evaluation only, and marked as not recommended. An absolute part (LB=0 or LB=8) is not in it, and a note says so;
 - a group that reaches beyond the energies of the cross-section, even if the file gives a covariance there, and a group where it gives none;
 - covariances with another material.
 

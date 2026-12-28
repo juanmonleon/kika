@@ -342,8 +342,8 @@ class IntervalContribution:
     def relative_covariance(self, quantity: Hashable, other: Optional[Hashable] = None, part: Optional[str] = None) -> np.ndarray:
         """:meth:`covariance` over the product of the averages.
 
-        Of a quantity that the evaluation does not have, it is what the evaluation states, if that is relative and on
-        its own energies (:meth:`~kika.processing.covariances.IntervalCovariance.intervals`), and ``nan`` on any other groups.
+        Of a quantity that the evaluation does not have, it is the relative part of what the evaluation states, on its
+        own energies (:meth:`~kika.processing.covariances.IntervalCovariance.intervals`), and ``nan`` on any other groups.
 
         Parameters
         ----------
@@ -366,10 +366,9 @@ class IntervalContribution:
 
     def _stated_relative(self, quantity, other, part):
         stated, out = self._source.stated, np.full((self.edges.size - 1,) * 2, np.nan)
-        components = stated.between(quantity, other)
+        components = [c for c in stated.between(quantity, other) if c.relative]
         weighed = part != "own" and any(self._averages._rate(q) is not None for q in (quantity, other))
-        absolute = not all(c.relative for c in components) or quantity == other and quantity in stated.short
-        if self._as_stated and components and not (weighed or absolute or stated.reasons(quantity, other) or {quantity, other} & {*stated.sums}):
+        if self._as_stated and components and not (weighed or stated.reasons(quantity, other) or {quantity, other} & {*stated.sums}):
             values, there = zip(*(c.between(self.edges) for c in components))
             there = np.any(there, axis=0)
             out = np.where(np.outer(there.any(axis=1), there.any(axis=0)), np.sum(values, axis=0), np.nan)
@@ -491,6 +490,8 @@ class IntervalContribution:
             if not np.isfinite(source.intervals(quantity).relative_covariance(quantity) if source._meshes(quantity, quantity) else np.nan).any():
                 return tuple(out)
             out.append("its relative covariance is given as it is stated, on the energies of the evaluation only: not recommended")
+            if quantity in source.stated.short or not all(c.relative for c in source.stated.between(quantity, quantity)):
+                out.append("the evaluation states an absolute part too, which is not in it: it needs the average")
             return (*out, *(self._matrix_notes(quantity) if self._as_stated else ()))
         covered, unknown = self.coverage(quantity), np.isnan(self.average(quantity))
         for groups, reason in ((unknown, "the evaluation does not have the quantity over all of each"),
