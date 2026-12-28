@@ -1,7 +1,9 @@
 """The group weight at a temperature, against exact integrals and against the broadened table."""
 import numpy as np
 import pytest
+from scipy.special import erf
 
+from kika._constants import BOLTZMANN_CONSTANT
 from kika.algebra import parabola_weights
 from kika.processing.doppler import DopplerContext, DopplerOptions, SupportPolicy, evaluate_broadened, prepare_curve
 from kika.processing.doppler.group_weight import group_weights, point_weights
@@ -81,3 +83,17 @@ def test_it_gives_the_group_integrals_of_the_table_the_doppler_module_broadens(t
     at = np.array([40.01, 26., 39.5, 54.])
     nodes, w = point_weights(grid, at, temperature=temperature, atomic_weight_ratio=AWR)
     np.testing.assert_allclose(w @ np.interp(nodes, grid, table), hot(at), rtol=1e-8)
+
+
+@pytest.mark.parametrize("temperature", [ROOM, 1200.])
+@pytest.mark.parametrize("awr", [15.9, 236.])
+def test_below_the_grid_a_constant_and_an_inverse_speed_go_on(awr, temperature):
+    grid = np.geomspace(1e-5, 5., 3000)
+    edges = np.array([1e-5, 1e-4, .1])
+    at = np.geomspace(1e-5, .1, 40)
+    nodes, w = point_weights(grid, at, temperature=temperature, atomic_weight_ratio=awr, continued=True)
+    y = np.sqrt(awr * at / (1e6 * BOLTZMANN_CONSTANT * temperature))
+    constant = (1 + .5 / y ** 2) * erf(y) + np.exp(-y * y) / (y * np.sqrt(np.pi))
+    np.testing.assert_allclose(w @ (2 + .3 / np.sqrt(nodes)), 2 * constant + .3 / np.sqrt(at), rtol=1e-8)
+    energies, w = group_weights(grid, edges, slowing_down, temperature=temperature, atomic_weight_ratio=awr, continued=True)
+    np.testing.assert_allclose(w @ (1 / np.sqrt(energies)), 2 * (edges[:-1] ** -.5 - edges[1:] ** -.5), rtol=1e-9)

@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
 import numpy as np
+from scipy.sparse import csr_matrix
 
 from kika._constants import BOLTZMANN_CONSTANT
 from kika.algebra import parabola_weights
@@ -64,11 +65,11 @@ def _gauss(ends, rule):
 
 
 def group_weights(grid, edges, flux: Callable, *, temperature: float, atomic_weight_ratio: float, marks=(),
-                  workers: int = 1):
+                  continued: bool = False, workers: int = 1):
     """The matrix that takes a 0 K function on *grid* to its group integrals at a temperature.
 
     On every panel of the grid the function is read as the parabola through its ends and its
-    midpoint; outside the grid it is zero.
+    midpoint; outside the grid it is zero, or below it what *continued* says.
 
     Parameters
     ----------
@@ -84,6 +85,9 @@ def group_weights(grid, edges, flux: Callable, *, temperature: float, atomic_wei
         Mass of the target over that of the neutron.
     marks : array_like
         Energies where the flux is not smooth.
+    continued : bool
+        The function goes on below the grid as ``c0 + c1 / sqrt(E)`` through its first two energies,
+        which only the broadening sees.
     workers : int
         Threads; the result does not depend on them.
 
@@ -110,7 +114,7 @@ def group_weights(grid, edges, flux: Callable, *, temperature: float, atomic_wei
     du = du * flux(u * u)
     group_of = np.searchsorted(edges, .5 * (cells[:-1] ** 2 + cells[1:] ** 2), side="right") - 1
     if temperature:
-        return _broadened(grid, u, du, cells[:-1], cells[1:], group_of, groups, beta, workers)
+        return _broadened(grid, u, du, cells[:-1], cells[1:], group_of, groups, beta, continued, workers)
 
     def row_and_value(points):
         row = np.searchsorted(edges, points, side="right") - 1
@@ -125,12 +129,13 @@ def group_weights(grid, edges, flux: Callable, *, temperature: float, atomic_wei
     return _over_panels(grid, ends, panel, near, lambda v, points: row_and_value(points), groups, workers)
 
 
-def point_weights(grid, energies, *, temperature: float, atomic_weight_ratio: float, workers: int = 1):
+def point_weights(grid, energies, *, temperature: float, atomic_weight_ratio: float, continued: bool = False,
+                  workers: int = 1):
     """As :func:`group_weights`, for the broadened function at some energies.
 
     Parameters
     ----------
-    grid, temperature, atomic_weight_ratio, workers
+    grid, temperature, atomic_weight_ratio, continued, workers
         As there; the temperature is above zero.
     energies : array_like
         In eV, positive, in any order.
@@ -150,16 +155,33 @@ def point_weights(grid, energies, *, temperature: float, atomic_weight_ratio: fl
     order = np.argsort(energies, kind="stable")
     u = np.sqrt(energies[order])
     beta = np.sqrt(atomic_weight_ratio / (1e6 * BOLTZMANN_CONSTANT * temperature))
-    return _broadened(grid, u[:, None], .5 / u[:, None], u, u, order, len(u), beta, workers)
+    return _broadened(grid, u[:, None], .5 / u[:, None], u, u, order, len(u), beta, continued, workers)
 
 
-def _broadened(grid, u, du, starts, stops, row_of, rows, beta, workers):
+def _broadened(grid, u, du, starts, stops, row_of, rows, beta, continued, workers):
     """The weights of the integrals over the speeds *u*, by cells in increasing order, of a broadened function."""
     ends, panel = _split(np.sqrt(grid), _PIECE / beta, _RATIO)
     reach = REACH / beta
     near = np.flatnonzero((ends[1:] > starts[0] - reach) & (ends[:-1] < stops[-1] + reach))
-    return _over_panels(grid, ends, panel, near,
-                        lambda v, points: _kernel_by_parts(v, u, du, starts, stops, row_of, beta, reach), rows, workers)
+
+    def kernel(v, points):
+        return _kernel_by_parts(v, u, du, starts, stops, row_of, beta, reach)
+    energies, weights = _over_panels(grid, ends, panel, near, kernel, rows, workers)
+    if continued and starts[0] - reach < ends[0]:
+        weights = weights + _below(grid, kernel, rows, beta)
+    return energies, weights
+
+
+def _below(grid, kernel, rows, beta):
+    """What the first two energies of the grid carry for ``c0 + c1 / v`` through them, from zero speed to the grid."""
+    first, second = np.sqrt(grid[:2])
+    ends, _ = _split(np.array([0., first]), _PIECE / beta, _RATIO)
+    v, dv = (a.ravel() for a in _gauss(ends, _OUTER))
+    row, point, value = kernel(v, v * v)
+    value = value * 2 * (v * dv)[point]
+    share = (1 / v[point] - 1 / first) / (1 / second - 1 / first)
+    at = np.repeat([0, 2], len(row))
+    return csr_matrix((np.r_[value * (1 - share), value * share], (np.r_[row, row], at)), shape=(rows, 2 * len(grid) - 1))
 
 
 def _over_panels(grid, ends, panel, near, kernel, groups, workers):

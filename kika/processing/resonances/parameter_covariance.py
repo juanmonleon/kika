@@ -311,7 +311,7 @@ def group_derivatives(derivatives, linked, grid, edges, weight, *, temperature, 
         If the derivatives do not go between the energies of the grid as assumed.
     """
     edges = checked_structure(edges)
-    grid = _within(derivatives, grid, window)
+    grid, continued = _within(derivatives, grid, window)
     tables, functions, marks = checked_weight(weight).factors(edges[0], edges[-1])
 
     def weights_of(tables):
@@ -323,7 +323,7 @@ def group_derivatives(derivatives, linked, grid, edges, weight, *, temperature, 
                 out = out * function(energies)
             return out
         return group_weights(grid, edges, flux, temperature=temperature, atomic_weight_ratio=atomic_weight_ratio,
-                             marks=np.concatenate([marks, *(t[0] for t in tables)]), workers=workers)
+                             marks=np.concatenate([marks, *(t[0] for t in tables)]), continued=continued, workers=workers)
     energies, weights = weights_of(tables)
     sums, error = _integrated(derivatives, linked, grid, energies, weights, workers,
                               [weights_of([*tables, table])[1] for table in beside])
@@ -340,7 +340,7 @@ def point_derivatives(derivatives, linked, grid, energies, *, temperature, atomi
     The arguments are those of :func:`group_derivatives`; outside the range of the covariance
     an energy has what the kernel brings from inside.
     """
-    grid = _within(derivatives, grid, window)
+    grid, continued = _within(derivatives, grid, window)
     energies = np.asarray(energies, dtype=float)
     if not temperature:
         inside = (energies >= grid[0]) & (energies <= grid[-1])
@@ -350,15 +350,16 @@ def point_derivatives(derivatives, linked, grid, energies, *, temperature, atomi
             out[mt][inside] = values
         return out, dict.fromkeys(derivatives.reactions, 0.)
     nodes, weights = point_weights(grid, energies, temperature=temperature, atomic_weight_ratio=atomic_weight_ratio,
-                                   workers=workers)
+                                   continued=continued, workers=workers)
     return _integrated(derivatives, linked, grid, nodes, weights, workers)
 
 
 def _within(derivatives, grid, window):
+    """The grid inside the range, and whether the range starts where the cross sections do."""
     low, high = window or (derivatives.low, derivatives.high)
     low, high = max(low, derivatives.low), min(high, derivatives.high)
     grid = np.asarray(grid, dtype=float)
-    return np.unique(np.r_[low, grid[(grid > low) & (grid < high)], high])
+    return np.unique(np.r_[low, grid[(grid > low) & (grid < high)], high]), bool(np.min(grid) >= low)
 
 
 def _integrated(derivatives, linked, grid, energies, weights, workers, more=()):

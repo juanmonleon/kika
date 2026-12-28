@@ -209,6 +209,12 @@ and $\sigma_0$, $\sigma_T$ the cross-section at 0 K and at $T$. One weight per g
 every parameter, reaction and formalism. The kernel is cut at 6 thermal speeds ($1/\beta$). A
 value at one energy uses the kernel at that energy as the weight.
 
+Where the range of MF 32 begins at the first energy of the evaluation, the derivative goes on below it as
+$c_0 + c_1/v$ through its first two energies, the law of the cross-section itself in the broadening. Without
+it the deviation of the capture between $10^{-5}$ and 0.1 eV would be 1.2 % too small in Am-241 (JENDL-5) and 0.8 % in
+Hf-174 (JEFF-4.0) at 293.6 K. With it, it is within $2\cdot10^{-7}$ of what the resonance formulas give when taken down to
+$10^{-9}$ eV (measured 2026-12-28).
+
 ### Integration and first order
 
 The integral of {eq}`eq-resonance-parameter-covariance-weight` runs over the panels of the
@@ -384,6 +390,8 @@ $2\cdot10^{-5}$
 (`kika/processing/tests/test_resonance_parameter_covariance.py::test_the_group_derivatives_are_the_change_of_the_averages_of_the_broadened_tables`).
 The weights alone give the group integrals of a broadened table within $10^{-8}$
 (`kika/processing/doppler/tests/test_group_weight.py::test_it_gives_the_group_integrals_of_the_table_the_doppler_module_broadens`).
+Below the first energy, a constant and a $1/v$ function are broadened as their closed forms within $10^{-8}$
+(`::test_below_the_grid_a_constant_and_an_inverse_speed_go_on`).
 
 **The covariance.** The product by blocks equals the one with the whole matrix within $10^{-12}$
 (`kika/processing/tests/test_resonance_parameter_covariance.py::test_the_covariance_is_that_of_the_whole_matrix`).
