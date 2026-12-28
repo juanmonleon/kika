@@ -198,7 +198,7 @@ Refused:
 - a flux that is not a `Weight` (`TypeError`);
 - the relative matrix of a sum from `MF33MT.to_xs_covmat` without the cross-sections, and that of several reactions from `build_mf33_covariance` when the record of one of them does not reach all its energies:
   the matrix is zero there if the cross-section is zero, and `nan` if it is not or the evaluation does not give it (`MF33NeedsCrossSections`).
-  If the cross-sections are given and the evaluation has none for one of the reactions, only that reaction is left out, with a warning that says that it is a defect of the evaluation;
+  If the cross-sections are given and the evaluation has none for one of the reactions, only that reaction is left out, with a warning that says that it is a defect of the evaluation. The report of the run lists those reactions (*Every covariance has its cross section*);
 - a comparison of step 8 that fails (`ArithmeticError`).
 
 Limits:

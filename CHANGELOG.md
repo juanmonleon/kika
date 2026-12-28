@@ -14,8 +14,8 @@
 - Where neither the record nor the cross section of a reaction reaches, that matrix is `nan` too (U-235 of ENDF/B-VIII.1 above 30 MeV; H-1
   and B-10 below 1e-5 eV). Telling this needs σ(E): `load_mf33_covariance` reconstructs it, and `build_mf33_covariance` raises `MF33NeedsCrossSections` without it.
 - A reaction with a covariance and no cross section in the evaluation (MT11 of Cl-35 of JEFF-4.0) no longer stops the matrix of the
-  others: it is left out, and the warning, the `defects` argument of `load_mf33_covariance` and the summary of
-  `perturb_PENDF_files` say that it is a defect of the evaluation.
+  others: it is left out, and the warning, the report of a processing run and the summary of a perturbation say that it is a
+  defect of the evaluation.
 - Li-7 of ENDF/B-VIII.1 and JEFF-4.0 states the covariance of MT2 with MT1 again between the energies where MT2 is a sum.
   It is no longer added to that of the sum: the uncertainty of MT2 goes from 3.7 to 2.0 % above 0.1 MeV.
 - MF33 blocks that need cross sections take kika's own (`kika.processing.pointwise_cross_sections`) in

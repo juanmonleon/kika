@@ -2189,17 +2189,21 @@ def _mtsOfCovariances(endfObj, mf):
 
 
 def _collapseComponentForms(covariances, endfObj, sourcePath, pendfSource, log):
-    """*covariances* with each multi-component MF31/MF33 section summed on its own grid (the samplers take one matrix)."""
+    """*covariances* with each multi-component MF31/MF33 section summed on its own grid (the samplers take one matrix).
+
+    Returns ``(covariances, leftOut)``, *leftOut* being ``{mf: {mt: why}}`` of the reactions whose own section needs a
+    central value and has none.
+    """
     import dataclasses
 
     from kika.sampling.mf33_sampling import collapseComponentForms, needsCollapse
-    from kika.sampling.model_blocks import _is_endf_mf
+    from kika.sampling.model_blocks import _endf_mt, _is_endf_mf
 
     sections = list(getattr(covariances, "covarianceSections", covariances) or [])
     pending = [s for s in sections
                if any(_is_endf_mf(s.rowData, m) for m in (31, 33)) and needsCollapse(s.form)]
     if not pending:
-        return covariances
+        return covariances, {}
 
     def mixed(form):
         comps = [c for c in (getattr(form, "components", None) or [form])
@@ -2216,9 +2220,32 @@ def _collapseComponentForms(covariances, endfObj, sourcePath, pendfSource, log):
         log.warning(f"{len(unresolved)} covariance section(s) sum absolute and relative parts "
                     f"and no central value was found to divide by; not drawn: {', '.join(unresolved)}",
                     subject="absolute sections", sections=list(unresolved))
+    leftOut: Dict[int, Dict[int, str]] = {}
+    for s in pending:
+        if str(getattr(s, "label", "?")) in unresolved and (s.columnData is None or _endf_mt(s.columnData) == _endf_mt(s.rowData)):
+            mf, mt = next(m for m in (31, 33) if _is_endf_mf(s.rowData, m)), _endf_mt(s.rowData)
+            absent = mf in central and central[mf].get(mt) is None and not 851 <= mt <= 870
+            what = "cross section" if mf == 33 else "neutrons per fission"
+            leftOut.setdefault(mf, {})[mt] = (
+                f"the evaluation gives the covariance and no {what}, which is a defect of the evaluation" if absent else
+                f"the covariance adds absolute and relative parts, and there is no {what} to add them with")
     if dataclasses.is_dataclass(covariances):
-        return dataclasses.replace(covariances, covarianceSections=collapsed)
-    return collapsed
+        return dataclasses.replace(covariances, covarianceSections=collapsed), leftOut
+    return collapsed, leftOut
+
+
+def _leftOutSentences(leftOut, request, *, named=False):
+    """What *request* asks for and ``_collapseComponentForms`` left out, one sentence per reason; only what it names by its MT if *named*."""
+    from kika.sampling.joint_blocks import _asSelections
+    from kika.sampling.model_blocks import _selection
+
+    byReason: Dict[Tuple[int, str], List[int]] = {}
+    for selection in _asSelections(request):
+        asked = _selection(selection.mt)
+        for mt, why in sorted(leftOut.get(selection.mf, {}).items()):
+            if mt in asked if asked is not None else not named:
+                byReason.setdefault((selection.mf, why), []).append(mt)
+    return [f"{', '.join(f'MT{mt}' for mt in mts)}: {why}" for (_, why), mts in byReason.items()]
 
 
 def _relativiseAbsoluteSections(covariances, request, endfObj, sourcePath, *,
@@ -3925,7 +3952,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
             resonanceNotes.append(note)
             log.warning(note, subject="MF2", code="resonance_background_only")
     log.stage = "request"
-    covariances = _collapseComponentForms(covariances, endfObj, sourcePath, pendfSource, log)
+    covariances, withoutQuantity = _collapseComponentForms(covariances, endfObj, sourcePath, pendfSource, log)
     expansionNotes: List[str] = []
     lumped, remainders = {}, {}
     if crossSectionSums:
@@ -3935,11 +3962,22 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     from kika.sampling.joint_blocks import QUANTITY_OF_MF
 
     skipped: List[str] = list(expansionNotes)
+    if onMissing == "raise":
+        without = _leftOutSentences(withoutQuantity, request, named=True)
+        if without:
+            raise ValueError(". ".join(without) + ". Drop them from the request, or pass onMissing='skip' to perturb "
+                             "the rest and record the omission")
+    without = _leftOutSentences(withoutQuantity, request)
+    for text in without:
+        skipped.append(f"{text}; not perturbed")
+        log.warning(skipped[-1], subject="covariance", code="no_central_value")
     if onMissing == "skip":
         from kika.sampling.joint_blocks import pruneRequest
 
         kept, dropped = pruneRequest(covariances, request)
         if not kept:
+            if without:
+                raise ValueError(f"nothing to perturb. {'. '.join(without)}")
             raise ValueError(
                 f"none of the requested quantities is stated by this "
                 f"evaluation, so there is nothing to perturb. Asked for: "
@@ -4023,6 +4061,9 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     # here, whatever `onMissing` says, because a partial match is not a failure
     # and is still something the ensemble's own metadata has to carry.
     for mf, absent in missing.items():
+        absent = [mt for mt in absent if mt not in withoutQuantity.get(mf, {})]
+        if not absent:
+            continue
         note = (f"{QUANTITY_OF_MF.get(mf, f'MF{mf}')}: MT"
                 f"{', MT'.join(str(mt) for mt in absent)} "
                 f"{'was' if len(absent) == 1 else 'were'} asked for and "

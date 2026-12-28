@@ -192,3 +192,14 @@ def test_a_sum_with_a_term_that_has_no_cross_section_is_left_out_with_its_reason
     sigma = {**{mt: table for mt, table in _sigma().items() if mt != 51}, 4: _sigma()[2]}
     assert build_mf33_covariance(file, [2, 4, 102], sigma, defects=defects)[2] == [2, 102]
     assert "no cross section of MT51" in defects[4]
+
+
+def test_the_perturbation_from_the_model_says_why_it_leaves_the_reaction_out(monkeypatch):
+    from kika.sampling import model_perturbation as engine
+    from kika.sampling.joint_blocks import Selection
+    monkeypatch.setattr(engine, "_centralValuesForConversion", lambda *a: {33: {**_sigma(), 51: None}})
+    kept, left_out = engine._collapseComponentForms(_as_model(_with_absolute_51()), object(), None, None, SimpleNamespace(warning=lambda *a, **k: None))
+    assert list(left_out) == [33] and list(left_out[33]) == [51]
+    say = lambda mt, **k: engine._leftOutSentences(left_out, [Selection(33, mt=mt)], **k)
+    assert say([2, 51]) == say(None) == ["MT51: the evaluation gives the covariance and no cross section, which is a defect of the evaluation"]
+    assert say([2]) == say(None, named=True) == []

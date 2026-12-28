@@ -25,6 +25,22 @@ def interval_covariance(run, temperature: float) -> IntervalCovariance:
     return IntervalCovariance(stated, table, temperature, notes)
 
 
+def reactions_with_a_covariance(run) -> dict:
+    """``{MT: whether the evaluation has its cross section, or its neutrons per fission}`` of those with a covariance."""
+    stated, table, _ = stated_and_tables(run, 0.0)
+
+    def there(mt):
+        if stated.members.get(mt):
+            return all(there(m) for m in stated.members[mt])
+        try:
+            table(mt)
+        except KeyError:
+            return False
+        return True
+
+    return {mt: there(mt) for mt in stated.quantities if isinstance(mt, int)}
+
+
 def stated_and_tables(run, temperature):
     """What an :class:`IntervalCovariance` of a run takes, and whether the evaluation has a File 32."""
     path = str(run.reconstruction.path)
