@@ -225,8 +225,8 @@ Limits:
   reads the records of the tape and integrates the same cross-sections exactly. kika's value is the nearer one in all of them, at $4\times10^{-4}$ or less, and below $10^{-6}$ in 99 % of the LB=8 ones and in every sum.
   Most of the difference is one step of ERRORR: it divides the covariance by the product of the two averages, or by $10^{-20}$ b² if the product is smaller. That is the case in 5920 of the pairs
   (for a reaction with itself, an average below $10^{-10}$ b), and in 5873 of them ERRORR gives, to 1 %, the value of the independent program after that step. Not compared: 21 tapes (ERRORR stops in 12, and in 9 writes no matrix that kika can
-  read) and 1909 pairs that ERRORR does not write. NJOY2016 with later corrections of ERRORR (a local build, not a release; measured
-  2026-12-28) gives the same numbers in the 6450 matrices of a sample of 85 tapes.
+  read) and 1909 pairs that ERRORR does not write. NJOY 2016.79 with later corrections of ERRORR (a local build, not a release;
+  measured 2026-12-28) gives the same numbers in the 6450 matrices of a sample of 85 tapes.
 - **Against ERRORR, neutrons per fission and productions** (File 31 and File 40; the same local build, measured 2026-12-28), with the flux, the temperature, the metric and the cross-sections of the previous
   comparison, on two group structures: ECCO-33, and ECCO-33 with every energy of the covariances added. For these files ERRORR starts from group averages that
   another NJOY module, GROUPR, prepares, here on the second structure. It reads one production per reaction and
