@@ -6,7 +6,7 @@ stated it.
 """
 from __future__ import annotations
 
-from typing import List, Optional, Sequence, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -164,6 +164,7 @@ def sum_block_components(
     xs_col=None,
     label: str = '',
     logger=None,
+    own_xs: Optional[Callable] = None,
 ) -> Tuple[np.ndarray, List[float], bool]:
     """Sum one block's components on ``output_grid``: ``(matrix, grid, is_relative)``.
 
@@ -173,8 +174,29 @@ def sum_block_components(
     of ``xs_row`` / ``xs_col`` (anything :func:`table_bin_average` reads); without
     them it raises :class:`MixedKindsNeedCrossSections`. Short-range terms go
     on the diagonal through :func:`short_range_variance`.
+
+    For the block of a reaction with itself, *own_xs* returns its σ(E) or None.
+    An interval that no component covers is then ``nan`` where σ(E) is not zero.
+    Without it the interval is zero, with a warning.
     """
     m = len(output_grid) - 1
+    gap = np.zeros(m, dtype=bool)
+    if own_xs is not None:
+        edges = np.asarray(output_grid, dtype=float)
+        records = [c[1] for c in relative + absolute] + [c[0] for c in short_range]
+        gap = ~np.any([(edges[:-1] >= r[0]) & (edges[1:] <= r[-1]) for r in records], axis=0)
+        table = own_xs() if gap.any() else None
+        if table is not None:
+            gap &= table_bin_average(table, output_grid) != 0
+        elif gap.any():
+            gap[:] = False
+            if logger is not None:
+                logger.warning(f"covariance block {label}: energies between two of its records, and there is no cross section "
+                               "to tell whether the covariance is missing there: zero")
+
+    def _given(matrix):
+        matrix[gap], matrix[:, gap] = np.nan, np.nan
+        return matrix
 
     def _summed(components):
         total = np.zeros((m, m))
@@ -192,13 +214,13 @@ def sum_block_components(
 
     rel_total = _summed(relative)
     if not (absolute or short_range):
-        return rel_total, output_grid, True
+        return _given(rel_total), output_grid, True
 
     abs_total = _summed(absolute)
     for energies, f_values, lb in short_range:
         abs_total[np.diag_indices(m)] += short_range_variance(energies, f_values, output_grid, lb)
     if not relative:
-        return abs_total, output_grid, False
+        return _given(abs_total), output_grid, False
 
     if xs_row is None or xs_col is None:
         raise MixedKindsNeedCrossSections(
@@ -218,7 +240,7 @@ def sum_block_components(
         )
     with np.errstate(divide='ignore', invalid='ignore'):
         converted = np.where(denom > 0, abs_total / np.where(denom > 0, denom, 1.0), 0.0)
-    return rel_total + converted, output_grid, True
+    return _given(rel_total + converted), output_grid, True
 
 
 class CovarianceSumNotResolved(ValueError):
@@ -252,8 +274,8 @@ def matrix_form(form, label: str = ''):
                             isRelative=bool(relative))
 
 
-def collapse_form(form, xs_row=None, xs_col=None, label: str = '', logger=None
-                  ) -> Tuple[np.ndarray, List[float], bool]:
+def collapse_form(form, xs_row=None, xs_col=None, label: str = '', logger=None,
+                  own_xs: Optional[Callable] = None) -> Tuple[np.ndarray, List[float], bool]:
     """A §25 covariance form as one matrix: ``(matrix, grid, is_relative)``.
 
     A ``covarianceMatrix`` comes back as it is; a ``mixed`` of matrices and
@@ -261,6 +283,7 @@ def collapse_form(form, xs_row=None, xs_col=None, label: str = '', logger=None
     grids by :func:`sum_block_components`, so a GNDS ``mixed`` gives the matrix
     ENDF's NI sub-subsections give. *xs_row* / *xs_col* (σ(E) of the row and
     column reactions) are read only when absolute and relative components meet.
+    *own_xs* is that of :func:`sum_block_components`.
     A form holding a ``sum`` raises :class:`CovarianceSumNotResolved`.
     """
     if form_states_sum(form):
@@ -302,4 +325,4 @@ def collapse_form(form, xs_row=None, xs_col=None, label: str = '', logger=None
     if len(output_grid) < 2:
         raise ValueError(f"covariance block {label}: fewer than two grid boundaries")
     return sum_block_components(relative, absolute, short_range, output_grid,
-                                xs_row=xs_row, xs_col=xs_col, label=label, logger=logger)
+                                xs_row=xs_row, xs_col=xs_col, label=label, logger=logger, own_xs=own_xs)

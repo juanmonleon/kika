@@ -175,6 +175,11 @@ def combine_mf33_covariances(
     (``MF33MT.to_xs_covmat``) or from a covariance suite
     (:func:`per_mt_covariances_from_suite`). An absolute block whose row or column
     σ(E) is not in *mf3_sections* is dropped with a warning.
+
+    At the energies of the union grid that the covariance of a reaction with
+    itself does not reach, its row and column are ``nan`` where it has a cross
+    section and zero where it has none. Without its σ(E) in *mf3_sections* they
+    are zero, with a warning.
     """
     mf3_sections = mf3_sections or {}
     union_grid = _build_union_grid(per_mt_covs, mts_present)
@@ -195,6 +200,7 @@ def combine_mf33_covariances(
         energy_grid=list(union_grid),
         energy_unit=energy_unit,
     )
+    missing = {}
 
     for mt_row in mts_present:
         cov_src = per_mt_covs[mt_row]
@@ -231,6 +237,9 @@ def combine_mf33_covariances(
                 mat_proj = _absolute_to_relative(
                     mat_proj, bin_xs[mt_row], bin_xs[mt_col]
                 )
+            if (iso_row, mt_row) == (iso_col, mt_col):
+                beyond = _beyond_its_record(mt_row, native_grid, union_grid, mf3_sections, logger)
+                missing[iso_row, mt_row] = beyond | np.isnan(np.diag(mat_proj))
 
             unified.add_matrix(
                 iso_row, mt_row, iso_col, mt_col,
@@ -239,6 +248,9 @@ def combine_mf33_covariances(
                 is_relative=True,
             )
 
+    for i, matrix in enumerate(unified.matrices):
+        matrix[missing.get((unified.isotope_rows[i], unified.reaction_rows[i]), slice(0))] = np.nan
+        matrix[:, missing.get((unified.isotope_cols[i], unified.reaction_cols[i]), slice(0))] = np.nan
     return unified, list(union_grid)
 
 
@@ -393,6 +405,7 @@ class _SuiteBlocks:
             xs_row=cross_section_or_sum(self.xs, mt),
             xs_col=cross_section_or_sum(self.xs, mt1),
             label=f"MT{mt}→MT{mt1}", logger=self.logger,
+            own_xs=(lambda: cross_section_or_sum(self.xs, mt)) if mt == mt1 else None,
         )
 
     def _derived(self, mt, mt1):
@@ -1150,6 +1163,27 @@ def _build_union_grid(
                 continue
             pts.update(float(e) for e in grid)
     return sorted(pts)
+
+
+def _beyond_its_record(mt: int, native_grid: Sequence[float], union_grid: Sequence[float], mf3_sections, logger=None) -> np.ndarray:
+    """The intervals of the union grid where *mt* has a cross section and its covariance with itself has ended or not begun."""
+    from kika.endf.classes.mf33.mf33 import cross_section_or_sum
+
+    low, high = np.asarray(union_grid[:-1], dtype=float), np.asarray(union_grid[1:], dtype=float)
+    out = (low < native_grid[0]) | (high > native_grid[-1])
+    if not out.any():
+        return out
+    table = cross_section_or_sum(mf3_sections, mt)
+    if table is None:
+        if logger is not None:
+            logger.warning(f"MT{mt}: its covariance ends before that of other reactions, and there is no cross section "
+                           "to tell whether it is missing there: zero")
+        return np.zeros(low.size, dtype=bool)
+    out &= table_bin_average(table, union_grid) != 0
+    if out.any() and logger is not None:
+        logger.warning(f"MT{mt}: the evaluation does not give the covariance in {out.sum()} intervals between "
+                       f"{low[out][0]:.4g} and {high[out][-1]:.4g}")
+    return out
 
 
 def _project_matrix(

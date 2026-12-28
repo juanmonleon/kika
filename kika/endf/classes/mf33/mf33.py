@@ -2,7 +2,7 @@
 Classes for MT sections within MF33 (Cross-Section Covariances) in ENDF files.
 """
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 from itertools import chain as _chain
@@ -400,6 +400,7 @@ class MF33MT(MT):
         target_grid: Optional[List[float]] = None,
         xs_row: Optional[object] = None,
         xs_col: Optional[object] = None,
+        own_xs: Optional[Callable] = None,
     ) -> Optional[Tuple[np.ndarray, List[float], bool]]:
         """Sum a subsection's NI records into ``(matrix, energy_grid, is_relative)``, or ``None``.
 
@@ -453,7 +454,7 @@ class MF33MT(MT):
         try:
             return sum_block_components(relative, absolute, short_range, output_grid,
                                         xs_row=xs_row, xs_col=xs_col,
-                                        label=f"MF33 {mt_label}", logger=logger)
+                                        label=f"MF33 {mt_label}", logger=logger, own_xs=own_xs)
         except MF33NeedsCrossSections:
             raise
         except MixedKindsNeedCrossSections:
@@ -494,6 +495,9 @@ class MF33MT(MT):
         grid. Its explicit (NI) components are summed on their union grid. A
         covariance stated as a sum of other reactions (NC, LTY=0) is resolved
         with the sections of all of them, between the energies each sum covers.
+        The matrix is ``nan`` in the energies that a sum does not resolve, and in
+        those left out between two records of a reaction with itself if
+        *mf3_sections* has its cross section and it is not zero there.
 
         Parameters
         ----------
@@ -557,6 +561,8 @@ class MF33MT(MT):
                     xs_row=_xs_section(mf3_sections, self.number, subsection.ni_records),
                     xs_col=(_xs_section(mf3_sections, mt1, subsection.ni_records)
                             if same_mat else None),
+                    own_xs=((lambda: cross_section_or_sum(mf3_sections, self.number))
+                            if same_mat and mt1 == self.number and self._mf != 40 else None),
                 )
 
             if ni_bundle is not None:
