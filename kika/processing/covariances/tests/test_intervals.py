@@ -241,6 +241,38 @@ def test_a_wrong_short_range_variance_is_refused(monkeypatch, name, message):
         found.covariance("a")
 
 
+def test_a_pair_that_is_not_its_transpose_is_refused(monkeypatch):
+    stated = Stated({("a", "b"): [component([[0.01, 0.02], [0.03, 0.04]], TWO)]})
+    found = averages(stated, {"a": (TWO, [1, 1]), "b": (TWO, [1, 2])}, TWO)
+    found.covariance("a", "b")
+    between = Stated.between
+    monkeypatch.setattr(Stated, "between", lambda self, a, b: [c if (a, b) in self.blocks else Component(c.matrix.T, c.rows, c.columns, c.relative)
+                                                               for c in between(self, a, b)])
+    with pytest.raises(ArithmeticError, match="covariance of a and b against that of b and a"):
+        found.covariance("a", "b")
+
+
+def test_an_asymmetric_matrix_of_one_quantity_is_given_as_it_is_stated():
+    found = averages(Stated({("a", "a"): [component([[0.01, 0.02], [0.03, 0.04]], TWO)]}), {"a": (TWO, [1, 1])}, TWO)
+    assert value(found, "a") == pytest.approx(np.array([[0.01, 0.02], [0.03, 0.04]]))
+
+
+def test_the_numbers_of_the_file_are_checked_once_for_all_the_groups(monkeypatch):
+    stated = Stated({("a", "a"): [component(np.diag([0.04, 0.09]), TWO), component([[0.5]], [0, 2], relative=False)]})
+    checked, table = {}, {"a": steps(TWO, [1, 3])}.__getitem__
+    first = AverageCovariance(stated, table, [0, 2], FLAT, checked=checked)
+    first.covariance("a")
+    assert ("a", "a") in checked and first.checks["numbers stated of a and a"] < 1
+    kept = checked["a", "a"]
+    AverageCovariance(stated, table, TWO, FLAT, checked=checked).covariance("a")
+    assert checked["a", "a"] is kept
+    # A number read from the wrong interval, seen by nothing that depends on the groups asked for.
+    cells = AverageCovariance._by_cell
+    monkeypatch.setattr(AverageCovariance, "_by_cell", lambda self, average, part, basis, relative: cells(self, average, part, basis, True))
+    with pytest.raises(ArithmeticError, match="numbers stated of a and a"):
+        AverageCovariance(stated, table, [0, 2], FLAT).covariance("a")
+
+
 def test_a_table_not_the_one_averaged_is_refused():
     found = averages(Stated({("a", "a"): [component(np.diag([0.04, 0.09]), TWO)]}), {"a": (TWO, [1, 1])}, [0.5, 2])
     found.average("a")

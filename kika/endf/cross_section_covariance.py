@@ -30,7 +30,7 @@ class CombinedCovariance(IntervalCovariance):
     leaves out and the parameters describe. The cross sections are infinitely dilute. The neutrons
     per fission (File 31) take both through the fission rate that weighs them.
     The productions of File 40 are not here: they are asked of
-    :func:`~kika.endf.interval_covariance.interval_covariance`.
+    :meth:`~kika.endf.EndfProcessing.interval_covariance`.
 
     Parameters
     ----------
@@ -50,6 +50,7 @@ class CombinedCovariance(IntervalCovariance):
         self.resonances = resonances
         #: File 33 alone.
         self._stated_part = IntervalCovariance(stated, table, temperature)
+        self._stated_part._checked = self._checked
         own = [q for q in self.quantities if isinstance(q, int)]
         self.quantities = tuple(sorted({*own, *(mt for r in resonances.regions for mt in r.states)}))
         #: By region, the reactions of its derivatives that make up each quantity.

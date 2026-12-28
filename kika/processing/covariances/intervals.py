@@ -42,6 +42,14 @@ class Component:
         """The same with the quantities in the other order."""
         return Component(self.matrix.T, self.columns, self.rows, self.relative)
 
+    def between(self, edges) -> Tuple[np.ndarray, np.ndarray]:
+        """The number of every pair of intervals of *edges*, none of them over an energy of the component, and where it has one."""
+        rows, columns = (np.searchsorted(mesh, edges[:-1], side="right") - 1 for mesh in (self.rows, self.columns))
+        there = np.outer((rows >= 0) & (rows < len(self.rows) - 1), (columns >= 0) & (columns < len(self.columns) - 1))
+        out = np.zeros(there.shape)
+        out[there] = self.matrix[tuple(np.broadcast_to(i, there.shape)[there] for i in (rows[:, None], columns))]
+        return out, there
+
 
 @dataclass(frozen=True)
 class ShortRange:
@@ -81,6 +89,8 @@ class Stated:
         ``{a: [b, ...]}``, the quantities that share the covariance of their sum *a* and have none of their own.
     other_materials : list
         ``(quantity, material, reaction)`` of the covariances with other evaluations, which are not here.
+    checks : dict
+        ``{check: ratio}``, the largest discrepancy of the reading over what it allows.
     """
 
     blocks: Dict[Tuple[Hashable, Hashable], List[Component]] = field(default_factory=dict)
@@ -89,6 +99,7 @@ class Stated:
     rejected: Dict[Tuple[Hashable, Hashable], List[str]] = field(default_factory=dict)
     members: Dict[Hashable, List[Hashable]] = field(default_factory=dict)
     other_materials: List[tuple] = field(default_factory=list)
+    checks: Dict[str, float] = field(default_factory=dict)
 
     @property
     def quantities(self) -> tuple:
@@ -235,15 +246,17 @@ class AverageCovariance:
     beside : dict
         ``{quantity: (given, unknown)}``: the energies where another source gives the covariance of a quantity
         that is not stated here, and those where it should and does not.
+    checked : dict
+        What :meth:`_check_against_the_file` has found, to share between the groups asked of one evaluation.
     """
 
     def __init__(self, stated: Stated, table: Callable, edges, weight: Weight, rate: Callable = lambda quantity: None,
-                 negligible: float = 0.0, beside: Optional[dict] = None):
-        self.beside = beside or {}
+                 negligible: float = 0.0, beside: Optional[dict] = None, checked: Optional[dict] = None):
+        self.beside, self._checked = beside or {}, {} if checked is None else checked
         self.stated, self.edges, self.weight = stated, checked_structure(edges), checked_weight(weight)
         self._table, self._rate, self.negligible = table, rate, negligible
         #: The largest discrepancy found by every check so far, over what it allows. Above 1 is an ``ArithmeticError``.
-        self.checks: Dict[str, float] = {}
+        self.checks: Dict[str, float] = dict(stated.checks)
         self._kept: Dict[tuple, object] = {}
         self._segments = {q: stated.segments(q) for q in stated.sums}
 
@@ -363,7 +376,8 @@ class AverageCovariance:
             v, s = self._over_cells(basis, (*tables, basis) if relative else tables)
             value, size = value + factor[group] * v, size + abs(factor[group]) * s
         divisor = self.average(average).divisor[group]
-        return coefficient * value / divisor, abs(coefficient) * size / divisor
+        with np.errstate(invalid="ignore", divide="ignore"):
+            return coefficient * value / divisor, abs(coefficient) * size / divisor
 
     def _factor(self, average, part, basis, mesh, relative):
         """How much each interval of *mesh* counts in every group, and the same without signs."""
@@ -385,6 +399,20 @@ class AverageCovariance:
             weighs it, or both.
         """
         b = a if b is None else b
+        out, size = self._assembled(a, b, parts)
+        self._check_by_cell(out, size, a, b, parts)
+        self._check_transposed(out, size, a, b, parts)
+        for p, q in self._stated_pairs(a, b, parts):
+            self._check_against_the_file(p, q)
+        return out, size
+
+    def _stated_pairs(self, a, b, parts):
+        """The pairs of quantities whose stated matrices make up a covariance."""
+        found = dict.fromkeys((p, q) for left in self._parts(a, parts[0]) for right in self._parts(b, parts[1])
+                              for p in self.basis(left[0]) for q in self.basis(right[0]))
+        return [pair for pair in found if self.stated.between(*pair)]
+
+    def _assembled(self, a, b, parts):
         out, size = np.zeros((2, self.edges.size - 1, self.edges.size - 1))
         for left in self._parts(a, parts[0]):
             for right in self._parts(b, parts[1]):
@@ -397,7 +425,6 @@ class AverageCovariance:
                             size += (columns_size @ (rows_size @ abs(c.matrix)).T).T
                     if p in self.stated.short and p in self.basis(right[0]):
                         self._add_short(out, size, a, b, left, right, p)
-        self._check_by_cell(out, size, a, b, parts)
         return out, size
 
     def _add_short(self, out, size, a, b, left, right, basis):
@@ -482,6 +509,33 @@ class AverageCovariance:
             square = sum(f[g] * h[g] * self._over_cells(basis, (*tables, *others), 2)[0][k] for f, tables in left[1] for h, others in right[1])
             total[i, j] = np.sum(first[k] * second[k] * variance * square) / (self.average(a).divisor[g] * self.average(b).divisor[g])
         return total
+
+    def _check_transposed(self, out, size, a, b, parts):
+        """Every entry against that of the pair the other way round, unless the evaluation states two that differ."""
+        for p, q in self._stated_pairs(a, b, parts):
+            if p == q and not all(np.array_equal(c.rows, c.columns) and np.array_equal(c.matrix, c.matrix.T) for c in self.stated.between(p, q)):
+                return
+            if p != q and (p, q) in self.stated.blocks and (q, p) in self.stated.blocks:
+                return
+        other = out if a == b and parts[0] == parts[1] else self._assembled(b, a, parts[::-1])[0]
+        self._record(verified(f"covariance of {a} and {b} against that of {b} and {a}", abs(out - other.T), 1.0e-3 * PROMISE * size, self.edges))
+
+    def _check_against_the_file(self, p, q):
+        """The numbers stated of a pair, against this calculation on the energies where they are stated; once for each pair."""
+        name = f"numbers stated of {p} and {q}"
+        if (p, q) not in self._checked:
+            components = self.stated.between(p, q)
+            grid = np.unique(np.concatenate([mesh for c in components for mesh in (c.rows, c.columns)]))
+            # The cells of every quantity are the grid itself, so pairs on the same energies share the integrals.
+            own = AverageCovariance(Stated({(p, q): components}), self._table, grid, Weight.constant())
+            own._kept = self._checked.setdefault(grid.tobytes(), own._kept)
+            value, size = own._assembled(p, q, (None, None))
+            averages, wanted = np.outer(own.average(p).average, own.average(q).average), np.zeros_like(value)
+            there = np.isfinite(averages)
+            for c in components:
+                wanted += c.between(grid)[0] * (np.where(there, averages, 0.0) if c.relative else 1.0)
+            self._checked[p, q] = verified(name, np.where(there, abs(value - wanted), 0.0), 1.0e-3 * PROMISE * size, grid)
+        self._record(self._checked[p, q])
 
     def _record(self, found):
         for name, ratio in found.items():

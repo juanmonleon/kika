@@ -7,7 +7,8 @@ from typing import Hashable, Optional
 import numpy as np
 
 from ..nuclear_data.model import CovarianceMatrix, Mixed, ShortRangeSelfScalingVariance, Sum, pidFromZA
-from ..processing.covariances.intervals import Component, ShortRange, Stated, SumRule
+from ..processing.covariances.intervals import PROMISE, Component, ShortRange, Stated, SumRule
+from ..processing.groups.integrals import verified
 
 __all__ = ["statements_of_covariances", "statements_of_sections", "statements_of_suite", "statements_of_tape"]
 
@@ -43,7 +44,7 @@ def _subsection(out, row, column, name, sub, own=()):
             out.reject(row, column, f"{name}: the law LB={int(record.lb)} is not supported")
             continue
         try:
-            _form(out, row, column, _recordForm(record), name)
+            _form(out, row, column, _recordForm(record), name, record)
         except ValueError as error:
             out.reject(row, column, f"{name}: {error}")
     for nc in sub.nc_records if row == column else ():
@@ -167,8 +168,8 @@ def _rule(form) -> SumRule:
                    np.inf if form.domainMax is None else float(form.domainMax), terms)
 
 
-def _form(out: Stated, row, column, form, name):
-    """Add one form of a section to what is stated."""
+def _form(out: Stated, row, column, form, name, record=None):
+    """Add one form of a section, that of an NI record if there is one, to what is stated."""
     if isinstance(form, Mixed):
         for part in form.components:
             _form(out, row, column, part, name)
@@ -184,13 +185,56 @@ def _form(out: Stated, row, column, form, name):
             raise ValueError("a relative short-range variance is not supported")
         if np.any(inner.matrix - np.diag(np.diag(inner.matrix))):
             raise ValueError("a short-range variance is a diagonal matrix")
-        out.short.setdefault(row, []).append(ShortRange(_mesh(inner.rowGrid), np.diag(inner.matrix)))
+        kept = ShortRange(_mesh(inner.rowGrid), np.diag(inner.matrix))
+        out.short.setdefault(row, []).append(kept)
+        _check_law(out, name, kept.mesh, np.diff(kept.mesh) > 0, kept.values, np.diag(_law(record or inner, kept.mesh[:-1], kept.mesh[:-1])))
     elif isinstance(form, CovarianceMatrix) and form.rowGrid is not None:
         columns = form.rowGrid if form.columnGrid is None else form.columnGrid
         out.blocks.setdefault((row, column), []).append(
             Component(form.matrix, _mesh(form.rowGrid), _mesh(columns), bool(form.isRelative)))
+        for a, b in {(row, column), (column, row)}:
+            if (a, b) == (row, column) or (a, b) not in out.blocks:
+                kept = out.between(a, b)[-1] if a == row else out.between(a, b)[-1].transposed
+                thick = np.outer(np.diff(kept.rows) > 0, np.diff(kept.columns) > 0)
+                _check_law(out, name, kept.rows, thick, kept.matrix, _law(record or form, kept.rows[:-1], kept.columns[:-1]))
     else:
         raise ValueError(f"a {type(form).__name__} is not a covariance on intervals of energy")
+
+
+def _check_law(out: Stated, name, mesh, thick, kept, wanted):
+    """What the calculation takes from a component, against what the file states, in every interval with a width."""
+    found, = verified(f"{name}, against the file", np.where(thick, abs(kept - wanted), 0.0), PROMISE * abs(wanted), mesh).values()
+    out.checks["laws"] = max(out.checks.get("laws", 0.0), found)
+
+
+def _law(source, x, y) -> np.ndarray:
+    """The numbers of an NI record by its law (ENDF-102 33.2.2.2), or of a matrix, in the intervals that start at *x* and *y*."""
+    def within(mesh, energies):
+        k = np.searchsorted(np.asarray(mesh, dtype=float), energies, side="right") - 1
+        inside = (k >= 0) & (k < len(mesh) - 1)
+        return np.where(inside, k, 0), inside
+
+    law = 5 if isinstance(source, CovarianceMatrix) else int(source.lb)
+    if law in (0, 1, 2, 8):
+        values = np.asarray(source.f_table_k, dtype=float)
+        (k, first), (m, second) = within(source.e_table_k, x), within(source.e_table_k, y)
+        numbers = np.outer(values[k], values[m]) if law == 2 else np.where(k[:, None] == m, values[k][:, None], 0.0)
+        return np.where(np.outer(first, second), numbers, 0.0)
+    if isinstance(source, CovarianceMatrix):
+        rows, columns = source.rowGrid, source.rowGrid if source.columnGrid is None else source.columnGrid
+        values, triangle = source.matrix, False
+    elif law == 5:
+        rows = columns = source.energies
+        values, triangle = source.matrix, int(source.ls or 0) == 1
+    else:
+        rows, columns, values, triangle = source.row_energies, source.col_energies, source.rect_matrix, False
+    (k, first), (m, second), n = within(rows, x), within(columns, y), len(columns) - 1
+    if triangle:
+        low, high = np.minimum(k[:, None], m), np.maximum(k[:, None], m)
+        at = low * n - low * (low - 1) // 2 + high - low
+    else:
+        at = k[:, None] * n + m
+    return np.where(np.outer(first, second), np.ravel(np.asarray(values, dtype=float))[at], 0.0)
 
 
 def _mesh(grid):

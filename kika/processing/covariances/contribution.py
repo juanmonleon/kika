@@ -46,7 +46,7 @@ class IntervalCovariance:
 
     def __init__(self, stated: Stated, table: Callable, temperature: float = 0.0, notes=()):
         self.stated, self.temperature = stated, float(temperature)
-        self._given, self._tables, self._largest, self._by_mesh, self._beside = table, {}, {}, {}, {}
+        self._given, self._tables, self._largest, self._by_mesh, self._beside, self._checked = table, {}, {}, {}, {}, {}
         self.quantities = stated.quantities
         self.notes = tuple(notes) + tuple(_notes(stated, self._has))
 
@@ -100,7 +100,8 @@ class IntervalCovariance:
             The averages and their covariances, each computed when it is asked for.
         """
         return self._answer(AverageCovariance(
-            self.stated, self.table, edges, weight, lambda q: 18 if q in NU and self._has(18) else None, beside=self._beside))
+            self.stated, self.table, edges, weight, lambda q: 18 if q in NU and self._has(18) else None,
+            beside=self._beside, checked=self._checked))
 
     def _answer(self, averages: AverageCovariance) -> "IntervalContribution":
         return IntervalContribution(self, averages)
@@ -133,7 +134,8 @@ class IntervalCovariance:
         key = edges.tobytes()
         if key not in self._by_mesh:
             self._by_mesh[key] = self._answer(AverageCovariance(self.stated, self.table, edges, Weight.constant(),
-                                                                negligible=NEGLIGIBLE, beside=self._beside))
+                                                                negligible=NEGLIGIBLE, beside=self._beside, checked=self._checked))
+            self._by_mesh[key]._as_stated = True
         return self._by_mesh[key]
 
     def largest_correlation(self, quantity: Hashable) -> Tuple[float, int]:
@@ -153,7 +155,8 @@ class IntervalCovariance:
         if quantity not in self._largest and not self._meshes(quantity, quantity):
             self._largest[quantity] = 0.0, 0
         if quantity not in self._largest:
-            matrix = self.intervals(quantity).covariance(quantity)
+            given = self.intervals(quantity)
+            matrix = given.covariance(quantity) if self._has(quantity) else given.relative_covariance(quantity)
             deviation = np.sqrt(np.abs(np.diag(matrix)))
             with np.errstate(invalid="ignore", divide="ignore"):
                 found = np.nan_to_num(np.abs(matrix) / deviation[:, None] / deviation, nan=0.0)
@@ -227,6 +230,9 @@ class IntervalContribution:
     quantities : tuple
         As in :class:`IntervalCovariance`.
     """
+
+    #: On the energies of the evaluation.
+    _as_stated = False
 
     def __init__(self, source: IntervalCovariance, averages: AverageCovariance):
         self._source, self._averages = source, averages
@@ -336,6 +342,9 @@ class IntervalContribution:
     def relative_covariance(self, quantity: Hashable, other: Optional[Hashable] = None, part: Optional[str] = None) -> np.ndarray:
         """:meth:`covariance` over the product of the averages.
 
+        Of a quantity that the evaluation does not have, it is what the evaluation states, if that is relative and on
+        its own energies (:meth:`~kika.processing.covariances.IntervalCovariance.intervals`), and ``nan`` on any other groups.
+
         Parameters
         ----------
         quantity, other : int or str
@@ -348,9 +357,22 @@ class IntervalContribution:
         ndarray
             Not finite where an average is zero.
         """
-        by = self.average(quantity), self.average(quantity if other is None else other)
+        other = self._known(quantity) if other is None else self._known(other)
+        if any(self._averages.table(q) is None for q in (quantity, other)):
+            return self._stated_relative(quantity, other, part)
+        by = self.average(quantity), self.average(other)
         with np.errstate(invalid="ignore", divide="ignore"):
             return self.covariance(quantity, other, part) / by[0][:, None] / by[1]
+
+    def _stated_relative(self, quantity, other, part):
+        stated, out = self._source.stated, np.full((self.edges.size - 1,) * 2, np.nan)
+        components = stated.between(quantity, other)
+        weighed = part != "own" and any(self._averages._rate(q) is not None for q in (quantity, other))
+        absolute = not all(c.relative for c in components) or quantity == other and quantity in stated.short
+        if self._as_stated and components and not (weighed or absolute or stated.reasons(quantity, other) or {quantity, other} & {*stated.sums}):
+            values, there = zip(*(c.between(self.edges) for c in components))
+            out = np.where(np.any(there, axis=0), np.sum(values, axis=0), np.nan)
+        return out
 
     def deviation(self, quantity: Hashable, part: Optional[str] = None) -> np.ndarray:
         """The standard deviation of each average.
@@ -386,6 +408,8 @@ class IntervalContribution:
             Not finite where the average is zero.
         """
         with np.errstate(invalid="ignore", divide="ignore"):
+            if self._averages.table(self._known(quantity)) is None:
+                return np.sqrt(np.diag(self.relative_covariance(quantity, part=part)))
             return self.deviation(quantity, part) / abs(self.average(quantity))
 
     def stated_between(self, quantity: Hashable, other: Hashable) -> bool:
@@ -442,10 +466,10 @@ class IntervalContribution:
         Returns
         -------
         bool
-            False if the evaluation states an entry larger than the two variances allow, on its own energies. True
-            also where there is no average to check it with.
+            False if the evaluation does not have the quantity, or if it states an entry larger than the two
+            variances allow, on its own energies.
         """
-        return self._averages.table(self._known(quantity)) is None or not self._source.largest_correlation(quantity)[1]
+        return self._averages.table(self._known(quantity)) is not None and not self._source.largest_correlation(quantity)[1]
 
     def notes(self, quantity: Hashable) -> tuple:
         """What a user should know of the covariance of one quantity.
@@ -462,7 +486,11 @@ class IntervalContribution:
         """
         source, out = self._source, list(self._source.stated.reasons(quantity, quantity))
         if self._averages.table(self._known(quantity)) is None:
-            return (*out, "the evaluation has a covariance of it and does not have the quantity: there is no average to give")
+            out.append("the evaluation has a covariance of it and does not have the quantity: there is no average to give")
+            if not np.isfinite(source.intervals(quantity).relative_covariance(quantity) if source._meshes(quantity, quantity) else np.nan).any():
+                return tuple(out)
+            out.append("its relative covariance is given as it is stated, on the energies of the evaluation only: not recommended")
+            return (*out, *(self._matrix_notes(quantity) if self._as_stated else ()))
         covered, unknown = self.coverage(quantity), np.isnan(self.average(quantity))
         for groups, reason in ((unknown, "the evaluation does not have the quantity over all of each"),
                                ((covered == 0) & ~unknown, "the evaluation gives no covariance in them")):
@@ -477,15 +505,20 @@ class IntervalContribution:
         if partial.size:
             out.append(f"{partial.size} groups have a covariance of only a part of their range (the smallest, "
                        f"{100 * covered[partial].min():.3g} %): not given")
-        largest, count = source.largest_correlation(quantity)
+        out += self._matrix_notes(quantity)
+        out += source._closure_notes(quantity, self) if source.stated.sums.get(quantity) else []
+        return tuple(out)
+
+    def _matrix_notes(self, quantity):
+        """What is wrong with the numbers of the matrix."""
+        out, (largest, count) = [], self._source.largest_correlation(quantity)
         if count:
             out.append(f"{count} entries of the covariance that the evaluation states are larger than its variances allow "
                        f"(a correlation of up to {largest:.3g}): not recommended")
         low, high = self.eigenvalues(quantity)
         if low < -ROUNDING * abs(high):
             out.append(f"the matrix is not positive semidefinite (eigenvalues from {low:.3g} to {high:.3g}): given as it is")
-        out += source._closure_notes(quantity, self) if source.stated.sums.get(quantity) else []
-        return tuple(out)
+        return out
 
 
 def _notes(stated: Stated, has: Callable):

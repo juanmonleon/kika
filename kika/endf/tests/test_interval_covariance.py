@@ -121,6 +121,59 @@ def test_a_quantity_the_evaluation_does_not_have_gives_no_average():
     assert list(given.state(5)) == [IntervalState.NOT_GIVEN] and "no average" in given.notes(5)[0]
 
 
+def test_a_relative_matrix_without_a_cross_section_is_given_as_it_is_stated():
+    mesh, other = np.array([1.0, 2.0, 5.0]), np.array([2.0, 5.0, 7.0])
+    stated = Stated({(5, 5): [Component(np.array([[0.04, 0.01], [0.01, 0.09]]), mesh, mesh, True)],
+                     (2, 2): [Component(np.diag([0.01, 0.02]), other, other, True)],
+                     (2, 5): [Component(np.array([[0.001, 0.002], [0.003, 0.004]]), other, mesh, True)],
+                     (6, 6): [Component(np.eye(2), mesh, mesh, False)]})
+    found = IntervalCovariance(stated, {2: (np.array([1.0, 7.0]), np.ones(2), LINLIN)}.__getitem__)
+    given = found.intervals(5)
+    assert np.array_equal(given.relative_covariance(5), [[0.04, 0.01], [0.01, 0.09]])
+    assert given.relative_deviation(5) == pytest.approx([0.2, 0.3])
+    assert np.isnan(given.covariance(5)).all() and np.isnan(given.deviation(5)).all()
+    assert not given.recommended(5) and "not recommended" in given.notes(5)[1]
+    crossed = found.intervals(2, 5)
+    assert list(crossed.edges) == [1, 2, 5, 7]
+    assert np.array_equal(crossed.relative_covariance(2, 5), [[np.nan] * 3, [0.001, 0.002, np.nan], [0.003, 0.004, np.nan]], equal_nan=True)
+    assert np.array_equal(crossed.relative_covariance(5, 2), crossed.relative_covariance(2, 5).T, equal_nan=True)
+    groups = found.groups(mesh, Weight.constant())
+    assert np.isnan(groups.relative_covariance(5)).all() and not groups.recommended(5)
+    assert np.isnan(found.intervals(6).relative_covariance(6)).all() and len(found.intervals(6).notes(6)) == 1
+
+
+RECORDS = {
+    "_decode_lb012_matrix": dict(lb=1, e_table_k=[1.0, 2.0, 3.0, 4.0], f_table_k=[0.1, 0.2, 0.3, 0.0]),
+    "_decode_lb5_matrix": dict(lb=5, ls=1, ne=4, energies=[1.0, 2.0, 3.0, 4.0], matrix=[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
+    "_decode_lb6_matrix": dict(lb=6, row_energies=[1.0, 2.0, 3.0], col_energies=[1.0, 2.0, 3.0, 4.0], rect_matrix=[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
+}
+
+
+@pytest.mark.parametrize("name", RECORDS)
+def test_a_record_expanded_wrong_is_refused(monkeypatch, name):
+    from kika.endf.classes.mf33.mf33 import MF33MT, NISubSubsectionRecord, Subsection
+
+    section = MF33MT(number=1)
+    section._subsections = [Subsection(xmf1=0.0, xlfs1=0.0, mat1=0, mt1=2 if "lb6" in name else 1, nc=0, ni=1, ni_records=[NISubSubsectionRecord(**RECORDS[name])])]
+    assert statements_of_sections({1: section}).checks == {"laws": 0.0}
+    right = getattr(MF33MT, name)
+    monkeypatch.setattr(MF33MT, name, staticmethod(lambda record: (np.asarray(right(record)[0])[::-1], *right(record)[1:])))
+    with pytest.raises(ArithmeticError, match="MF33/MT1.* against the file"):
+        statements_of_sections({1: section})
+
+
+def test_a_record_between_two_reactions_read_the_other_way_round_is_refused(monkeypatch):
+    between = Stated.between
+    monkeypatch.setattr(Stated, "between", lambda self, a, b: [Component(c.matrix.T, c.rows, c.columns, c.relative)
+                        if a != b and c.matrix.shape[0] == c.matrix.shape[1] else c for c in between(self, a, b)])
+    grid = np.array([1.0, 2.0, 3.0])
+    from kika.nuclear_data.model import CovarianceMatrix, CovarianceSection, DataLink
+    section = CovarianceSection(label="1-2", rowData=DataLink(href="", ENDF_MFMT="33,1"), columnData=DataLink(href="", ENDF_MFMT="33,2"),
+                                form=CovarianceMatrix(matrix=np.array([[1.0, 2.0], [3.0, 4.0]]), rowGrid=grid, columnGrid=grid, isRelative=True))
+    with pytest.raises(ArithmeticError, match="1-2, against the file"):
+        statements_of_covariances([section])
+
+
 def test_a_group_without_a_covariance_says_why():
     mesh = np.array([1.0, 2.0, 5.0])
     stated = Stated({(2, 2): [Component(np.diag([0.04, 0.01]), mesh, mesh, True)]})
@@ -233,9 +286,12 @@ def test_the_covariances_of_a_run():
     if path is None:
         pytest.skip("needs ENDF/B-VIII.1")
     run, edges = process_endf(path, ProcessingPlan(broaden=False, urr=False, workers=2)), [1e-5, 1.0, 1e3, 1e5, 1e6, 2e7]
-    found = interval_covariance(run, 0.0)
-    assert any("File 32" in note for note in found.notes)
+    found = run.interval_covariance()
+    assert any("run.cross_section_covariance()" in note for note in found.notes)
     given = found.groups(edges, Weight.slowing_down())
     assert (given.state(102) == IntervalState.GIVEN).all()
     assert np.array_equal(given.average(102), run.group_averages(edges, Weight.slowing_down(), 0).cross_section(102).average)
     assert np.isfinite(given.deviation(1)).all() and max(given.checks.values()) < 1
+    assert "laws" in given.checks and "numbers stated of 102 and 102" in given.checks
+    with pytest.raises(KeyError):
+        run.interval_covariance(600.0)

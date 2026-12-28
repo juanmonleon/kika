@@ -8,9 +8,9 @@ nuclides, on the energies of the evaluation or on any group structure.
 **Applies to:** MF 31, MF 33 and MF 40 of ENDF-6, and the same sections of a GNDS (Generalized Nuclear Database Structure) file, with the cross-sections at the temperature
 asked for.
 
-**Entry points:** {py:func}`kika.endf.interval_covariance.interval_covariance`, {py:class}`kika.processing.covariances.IntervalCovariance`,
-`MF33MT.to_xs_covmat` for the relative matrix of one section.
-TODO(next): the name of the method of a processing run that gives it.
+**Entry points:** {py:meth}`kika.endf.EndfProcessing.interval_covariance`, what this page describes;
+{py:meth}`kika.endf.EndfProcessing.cross_section_covariance`, the same with the covariance of the resonance parameters added; and
+`MF33MT.to_xs_covmat`, the relative matrix of one section.
 
 **Status:** experimental — not yet in a release (after 0.6.0).
 ```
@@ -112,9 +112,16 @@ that they do not touch is given; one that they fill has nothing; one that they t
 $\int_g \phi\,|\sigma_a|\,dE$ that is covered. A covariance between two reactions is not given when the file states none and none follows from its sums.
 Two sums that name each other over the same energies, two that overlap and one that kika does not read leave their energies without a covariance.
 
-**8. Checks.** In every request, the integrals over the cells of a group, those of $\phi^2$ included, are compared with the integral over the whole group,
-and up to 64 × 64 entries of the matrix are computed again as a plain double sum over cells, with $F$ and $V$ read at each one. An entry is
-promised to $10^{-8}$ of the sum of its contributions without signs, and the two comparisons allow a tenth and a thousandth of that.
+**8. Checks.** An entry is promised to $10^{-8}$ of the sum of its contributions without signs. Every request makes these comparisons:
+
+- when the evaluation is read, each $F$ and $V$ with the formula of its law on the numbers of the record (or with the matrix of the GNDS file), in every interval
+  and for a pair in both orders;
+- the integrals over the cells of a group, those of $\phi^2$ included, with the integral over the whole group, which allows a tenth of the promise;
+- up to 64 × 64 entries of the matrix with a plain double sum over cells, with $F$ and $V$ read at each one, which allows a thousandth of it, as do the next two;
+- every entry with that of the pair calculated in the other order;
+- the calculation on the energies where the matrices of a pair are stated with the numbers of the file, all of them. It does not depend on the groups, and it is made the
+  first time that a pair is used.
+
 A comparison that fails is an `ArithmeticError`, and no matrix is given.
 
 Figure 1 shows the result on a real evaluation.
@@ -176,7 +183,8 @@ Not given, with the reason in the report:
 - a covariance stated as a ratio to a standard (NC with LTY=1, 2 or 3), or a sum that names something that is not a reaction, between the energies of that statement;
 - a pair with a matrix that is not read, at all its energies: the laws LB=3, 4, 7 and 9, an LB=8 that is relative, not diagonal or between two reactions, a sum between two reactions that is not that of the first one,
   a section with a record that cannot be read, and a File 40 subsection that is not one product;
-- a reaction that the evaluation does not have, and that is not the sum of others it has: there is no average to give;
+- the covariance of the averages of a reaction that the evaluation does not have, and that is not the sum of others it has: there is no average. If what the file states of it is relative, the matrix is
+  given as it is stated, on the energies of the evaluation only, and marked as not recommended;
 - a group that reaches beyond the energies of the cross-section, even if the file gives a covariance there, and a group where it gives none;
 - covariances with another material.
 
@@ -205,7 +213,9 @@ Limits:
   (`kika/endf/tests/test_interval_covariance.py::test_on_the_energies_of_the_evaluation_the_numbers_of_the_file_come_back`).
 - **ENDF and GNDS state the same** (`::test_the_tape_and_its_model_state_the_same`, `::test_gnds_states_the_same_as_the_tape`).
 - **A calculation with an error in it is refused** (`test_intervals.py::test_a_wrong_aggregation_is_refused`, `::test_a_wrong_short_range_variance_is_refused`,
-  `::test_a_table_not_the_one_averaged_is_refused`).
+  `::test_a_table_not_the_one_averaged_is_refused`, `::test_a_pair_that_is_not_its_transpose_is_refused`,
+  `::test_the_numbers_of_the_file_are_checked_once_for_all_the_groups`), and so is a record expanded wrong
+  (`test_interval_covariance.py::test_a_record_expanded_wrong_is_refused`).
 - **Against ERRORR** of NJOY 2016.78 (measured 2026-12-27): the relative covariances of File 33 on the 33 groups of ECCO-33 with a $1/E$ flux at 293.6 K, from the same tape without its File 32 and the same
   cross-sections (kika's, thinned to $10^{-3}$; ERRORR takes no tolerance as input), for ENDF/B-VIII.1, JEFF-4.0 and JENDL-5. The metric is the largest difference over the entries of a pair of reactions, divided by
   the sum of the contributions to the entry without signs. Of 49 309 pairs in 898 tapes, 84 % differ by less than $10^{-3}$. The other 7689 were calculated again at their worst entry by an independent program that
@@ -220,14 +230,14 @@ Limits:
   terms that the evaluation does not have; a covariance stated twice; a sum that the cross-sections do not meet within 1 %, or that is not zero
   where the reaction is; pairs of terms taken as uncorrelated; negative eigenvalues; a covariance larger than the variances allow. The last one, and a sum
   that is not met, are worth a look at the evaluation. Those of the whole object add the members of lumped reactions, the covariances with other materials and the presence of a File 32.
-- `recommended`: false for a reaction with a correlation above 1.01 in absolute value.
+- `recommended`: false for a reaction with a correlation above 1.01 in absolute value, and for one that the evaluation does not have.
 - `checks`: the largest discrepancy that each comparison of step 8 found, over what it allows. Never above 1.
 
 ## Implementation
 
-- `kika.processing.covariances.intervals`: steps 2 to 8, with no knowledge of a file format. `Stated` holds what the file says and resolves the sums. `AverageCovariance` does the rest.
+- `kika.processing.covariances.intervals`: steps 2 to 8 but the comparison with the laws, with no knowledge of a file format. `Stated` holds what the file says and resolves the sums. `AverageCovariance` does the rest.
 - `kika.processing.covariances.contribution`: the energies of the evaluation, the state, the notes and the relative matrix.
-- `kika.endf.interval_statements`: step 1, from the records of a tape or from the canonical model.
+- `kika.endf.interval_statements`: step 1, from the records of a tape or from the canonical model, and its comparison with the laws.
 - `kika.endf.interval_covariance`: the cross-sections, the heated productions and the neutrons per fission of a processing run.
 - `kika.endf.derived_blocks`: the relative matrix of a reaction stated as a sum, for `to_xs_covmat` and the sampler of File 33.
 - `kika.algebra.measure` and `kika.processing.groups`: the integrals.
