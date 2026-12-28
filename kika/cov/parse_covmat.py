@@ -1010,6 +1010,18 @@ def _as_relative(data):
     return relative
 
 
+def _refuse_not_given(data, file_format: str) -> None:
+    """ValueError if a covariance has a value that is not finite, which *file_format* cannot hold."""
+    from kika._utils import zaid_to_symbol
+
+    reactions = sorted({(int(zaid), int(mt)) for zaid, mt, matrix in zip(
+        data.isotope_rows, data.reaction_rows, data.matrices) if not np.isfinite(matrix).all()})
+    if reactions:
+        raise ValueError(
+            f"a {file_format} file cannot hold a covariance that is not given in some groups (nan): "
+            + ", ".join(f"{zaid_to_symbol(zaid)} MT{mt}" for zaid, mt in reactions))
+
+
 def write_coverx(
     data: CrossSectionCovariance, file_path: str, fmt: str = 'binary',
     title: str = '', endian: str = '>',
@@ -1649,7 +1661,8 @@ def write_boxer(
     TypeError
         If *data* is a :class:`~kika.cov.LegendreCovariance`.
     ValueError
-        If an isotope maps to a MAT above 99999 (the field has five characters),
+        If a covariance is not given (``nan``) in some group,
+        an isotope maps to a MAT above 99999 (the field has five characters),
         or an absolute block has no stored cross section for its row or column
         reaction, or one of them is zero.
     """
@@ -1658,6 +1671,7 @@ def write_boxer(
             "BOXER format does not support MF34 (angular distribution) covariances. "
             "Use write_covfil() instead."
         )
+    _refuse_not_given(data, "BOXER")
     data = _as_relative(data)
 
     # Check for MAT overflow (BOXER I5 field: max 99999)
@@ -2776,8 +2790,8 @@ def write_covfil(
     Raises
     ------
     ValueError
-        If an isotope maps to a MAT above 9999 (the field has four
-        characters), if the rows span more than one isotope (a COVFIL holds one
+        If a covariance is not given (``nan``) in some group, if an isotope
+        maps to a MAT above 9999 (the field has four characters), if the rows span more than one isotope (a COVFIL holds one
         material), if an MF34 object has columns of another isotope or an
         absolute (LB=0) block, or if an absolute MF33 block has no stored cross
         section for its row or column reaction, or one of them is zero.
@@ -2795,6 +2809,7 @@ def write_covfil(
     object. The ``legendre_coefficients`` of an MF34 object are not written.
     """
     is_mf33 = isinstance(data, CrossSectionCovariance)
+    _refuse_not_given(data, "COVFIL")
     data = _as_relative(data)
     meta = getattr(data, 'metadata', None) or {}
     if temperature is None:

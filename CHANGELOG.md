@@ -344,6 +344,12 @@
 - Writing an ACE table refuses a reaction whose constant number of neutrons is not whole. When the number came
   from GNDS it was cut to the whole part.
 - An EXFOR column of angle widths or errors no longer replaces the angles.
+- A group whose covariance the evaluation does not give (`nan`) stays `nan` in the uncertainties of
+  `CrossSectionCovariance.to_plot_data` and of Legendre heat maps, where it came out as 0, and on the diagonal of a
+  correlation matrix, where it came out as 1.
+- `to_boxer` and `to_covfil` refuse a covariance with `nan` before writing. BOXER never finished and COVFIL left half a file.
+- Uncertainty propagation and similarity accept a covariance with `nan` where every sensitivity is zero, and say so in the
+  alignment report. Where a sensitivity is not zero they name the reaction.
 
 ### Removed
 

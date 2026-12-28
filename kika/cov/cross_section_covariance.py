@@ -442,6 +442,12 @@ class CrossSectionCovariance:
         temperature : float, optional
             Temperature in K for MF1 MT451 CONT record. ``None`` (default)
             keeps the one :func:`read_covfil` stored in ``metadata``, else 0.
+
+        Raises
+        ------
+        ValueError
+            If a covariance is not given (``nan``) in some group, or for the
+            other limits of :func:`~kika.cov.parse_covmat.write_covfil`. No file is written.
         """
         from kika.cov.parse_covmat import write_covfil
         write_covfil(self, str(file_path), tape_label=tape_label, temperature=temperature)
@@ -489,6 +495,12 @@ class CrossSectionCovariance:
             Description (32 chars max)
         nvf : int, optional
             Value format code (7-14). Default 10 (1P8E10.3).
+
+        Raises
+        ------
+        ValueError
+            If a covariance is not given (``nan``) in some group, or for the
+            other limits of :func:`~kika.cov.parse_covmat.write_boxer`. No file is written.
         """
         from kika.cov.parse_covmat import write_boxer
         write_boxer(self, str(file_path), hlibid=hlibid, hdescr=hdescr, nvf=nvf)
@@ -1092,7 +1104,7 @@ class CrossSectionCovariance:
         """
         Return the correlation matrix (unclipped).
         
-        Diagonal elements are forced to 1.0, undefined entries become NaN.
+        The diagonal is 1.0 wherever the variance is given, and undefined entries are NaN.
         No off-diagonal correction is applied.
         
         Returns
@@ -1108,7 +1120,7 @@ class CrossSectionCovariance:
         """
         Return the correlation matrix clipped to [-1, 1] range.
         
-        Diagonal elements are forced to 1.0, undefined entries become NaN.
+        The diagonal is 1.0 wherever the variance is given, and undefined entries are NaN.
         
         Returns
         -------
@@ -2104,8 +2116,8 @@ class CrossSectionCovariance:
                     )
                     break
 
-                # Ensure finite values
-                rel_unc = np.where(np.isfinite(rel_unc), rel_unc, 0.0)
+                # nan is a group whose covariance is not given; a zero cross section gives 0.
+                rel_unc = np.where(np.isfinite(rel_unc) | np.isnan(diag), rel_unc, 0.0)
 
                 # Convert to percentage and apply sigma multiplier
                 rel_unc_pct = rel_unc * 100.0 * sigma
@@ -4206,8 +4218,8 @@ class CrossSectionCovariance:
         3. Range: off‑diagonal in [‑1, 1].
 
         The matrix tested is :attr:`correlation_matrix`, which sets the diagonal to 1
-        whatever the variance, so the zero-variance branch of check 2 does not run
-        on it. Nothing is returned or raised: each problem found is printed.
+        wherever the variance is given, so the zero-variance branch of check 2 does not
+        run on it; a group that is not given (``nan``) is skipped. Nothing is returned or raised: each problem found is printed.
 
         Parameters
         ----------
@@ -4251,6 +4263,8 @@ class CrossSectionCovariance:
             diag_val = R[i, i]
 
             # Diagonal rule
+            if np.isnan(diag_val):
+                continue
             if np.isclose(diag_val, 0.0, atol=atol):
                 # Variance must be zero → entire row/col should be zero
                 row_nonzero = np.argwhere(~np.isclose(R[i, :], 0.0, atol=atol))
