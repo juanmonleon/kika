@@ -132,11 +132,13 @@ CHECKS = (
            WARN: "A matrix breaks one of these rules. The results come from it and are not recommended; where a variance "
                  "is negative, its standard deviation is not defined."}),
     Check("covariance_file33", "What File 33 states in the same ranges",
-          "In a resolved range the covariance of a cross section is the part of File 32 plus that of File 33. Only the "
-          "first is in the values listed here. In an unresolved range the covariance is that of File 33, or that of File 32 where "
-          "File 33 has none and the parameters give the cross section.",
+          "In a resolved range the covariance of a cross section is the part of File 32 plus that of File 33. This stage "
+          "looks at the first; run.cross_section_covariance() gives the sum, and run.resonance_covariance() the first alone. "
+          "In an unresolved range the covariance is that of File 33, or that of File 32 where File 33 has none and the "
+          "parameters give the cross section.",
           {PASS: "File 33 states no covariance in the resolved ranges of File 32: there is nothing to add.",
-           NOTE: "File 33 states a covariance where listed, which these values do not have."}),
+           NOTE: "File 33 states a covariance where listed: run.cross_section_covariance() adds it, run.resonance_covariance() "
+                 "does not."}),
     Check("covariance_derivatives", "The derivatives of the resonance parameters are right",
           "Every number of the resonances is moved, the cross sections are reconstructed again and the change is compared with "
           "the derivatives, near every level. A difference over the limit is tested again with a third of the step, which divides "
@@ -567,7 +569,8 @@ def _covariance_checks(details, sid):
         both = both or r["resolved"] and bool(stated["nonzero"] or stated["short-range"] or stated["unread"])
     unused = sum("FILE_33" in r["states"].values() for r in regions)
     out.append(_check("covariance_file33", NOTE if both else PASS,
-                      ("File 33 has a covariance of its own in a resolved range, or one that cannot be read; it is not in these values." if both
+                      ("File 33 has a covariance of its own in a resolved range, or one that cannot be read. It is in the "
+                       "sum of run.cross_section_covariance(), where it can be read, and not in run.resonance_covariance()." if both
                        else "Nothing to add to the resolved ranges.")
                       + (f" In {unused} unresolved range{'s' if unused != 1 else ''} File 33 holds it all and File 32 is not added."
                          if unused else ""), items, stage=sid))

@@ -199,7 +199,7 @@ def test_what_file_33_adds_is_named_and_not_summed(tapes):
     region, = regions_of(tapes, "na23_mf32", [section(2, matrix(.01))])
     assert region.file33 == {1: "none", 2: "nonzero", 102: "none"} and region.states[2] == GIVEN
     said = {c["id"]: c for c in _covariance_checks(dict(regions=rc.stage_details([region])), "covariance")}["covariance_file33"]
-    assert said["status"] == "note" and "not in these values" in said["result"]
+    assert said["status"] == "note" and "sum of run.cross_section_covariance()" in said["result"]
 
 
 def test_the_report_counts_the_repeated_probes_and_the_parameters_they_do_not_see(tapes):
