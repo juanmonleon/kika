@@ -380,7 +380,7 @@ class _SuiteBlocks:
 
     def __init__(self, rows, cross_sections, logger, members):
         self.rows, self.xs, self.logger, self.members = rows, cross_sections, logger, members
-        self._stated = None
+        self._stated, self._checked = None, {}
 
     def _explicit(self, mt, mt1, components):
         from types import SimpleNamespace
@@ -402,7 +402,7 @@ class _SuiteBlocks:
         if self._stated is None:
             self._stated = statements_of_covariances([s for row in self.rows.values() for s in row.values()])
             self._stated.members.update(self.members)
-        return derived_block(self._stated, self.xs, mt, mt1, self.logger)
+        return derived_block(self._stated, self.xs, mt, mt1, self.logger, self._checked)
 
     def block(self, mt, mt1):
         """One ``(matrix, grid, is_relative)`` block, or ``None`` when it resolves to nothing."""

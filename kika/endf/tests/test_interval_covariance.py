@@ -142,6 +142,18 @@ def test_a_relative_matrix_without_a_cross_section_is_given_as_it_is_stated():
     assert np.isnan(found.intervals(6).relative_covariance(6)).all() and len(found.intervals(6).notes(6)) == 1
 
 
+def test_a_relative_matrix_without_a_cross_section_says_what_is_wrong_with_it():
+    low, high = np.array([1.0, 2.0, 3.0]), np.array([3.0, 5.0])
+    stated = Stated({(5, 5): [Component(np.array([[0.01, 0.02], [0.02, 0.01]]), low, low, True), Component(np.array([[0.04]]), high, high, True)]})
+
+    def table(quantity):
+        raise KeyError(quantity)
+    given = IntervalCovariance(stated, table).intervals(5)
+    assert np.array_equal(given.relative_covariance(5), [[0.01, 0.02, 0.0], [0.02, 0.01, 0.0], [0.0, 0.0, 0.04]])
+    assert given.eigenvalues(5) == pytest.approx((-0.01, 0.04))
+    assert "a correlation of up to 2" in given.notes(5)[2] and "not positive semidefinite" in given.notes(5)[3]
+
+
 RECORDS = {
     "_decode_lb012_matrix": dict(lb=1, e_table_k=[1.0, 2.0, 3.0, 4.0], f_table_k=[0.1, 0.2, 0.3, 0.0]),
     "_decode_lb5_matrix": dict(lb=5, ls=1, ne=4, energies=[1.0, 2.0, 3.0, 4.0], matrix=[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),

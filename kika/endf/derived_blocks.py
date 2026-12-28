@@ -53,11 +53,12 @@ def statements_for(sections: Mapping[int, object], mts) -> Stated:
 
 
 def derived_block(stated: Stated, cross_sections: Optional[Mapping[int, object]], mt: int, mt1: int,
-                  logger=None) -> Optional[Tuple[np.ndarray, List[float], bool]]:
+                  logger=None, checked: Optional[dict] = None) -> Optional[Tuple[np.ndarray, List[float], bool]]:
     """``(matrix, energies, True)`` of a pair on the energies where something is stated of it, or None.
 
     An entry is zero where the cross section is, and ``nan`` where the evaluation does not give the covariance,
     which is logged. *cross_sections* maps MT to a table (:func:`kika.cov.group_arithmetic.tabulated`).
+    *checked* keeps the checks of the file between the blocks of one evaluation with the same cross sections.
     """
     if not cross_sections:
         raise MF33NeedsCrossSections(
@@ -76,7 +77,7 @@ def derived_block(stated: Stated, cross_sections: Optional[Mapping[int, object]]
         given = source.intervals(mt, mt1)
     except KeyError:
         return None
-    averages = AverageCovariance(stated, source.table, given.edges, Weight.constant(), negligible=NEGLIGIBLE)
+    averages = AverageCovariance(stated, source.table, given.edges, Weight.constant(), negligible=NEGLIGIBLE, checked=checked)
     without = [q for q in _terms(stated, (mt, mt1)) if averages.table(q) is None and q in stated.quantities]
     if without or averages.table(mt) is None or averages.table(mt1) is None:
         raise MF33NeedsCrossSections(

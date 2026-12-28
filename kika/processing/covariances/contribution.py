@@ -371,7 +371,8 @@ class IntervalContribution:
         absolute = not all(c.relative for c in components) or quantity == other and quantity in stated.short
         if self._as_stated and components and not (weighed or absolute or stated.reasons(quantity, other) or {quantity, other} & {*stated.sums}):
             values, there = zip(*(c.between(self.edges) for c in components))
-            out = np.where(np.any(there, axis=0), np.sum(values, axis=0), np.nan)
+            there = np.any(there, axis=0)
+            out = np.where(np.outer(there.any(axis=1), there.any(axis=0)), np.sum(values, axis=0), np.nan)
         return out
 
     def deviation(self, quantity: Hashable, part: Optional[str] = None) -> np.ndarray:

@@ -118,7 +118,7 @@ Two sums that name each other over the same energies, two that overlap and one t
   and for a pair in both orders;
 - the integrals over the cells of a group, those of $\phi^2$ included, with the integral over the whole group, which allows a tenth of the promise;
 - up to 64 × 64 entries of the matrix with a plain double sum over cells, with $F$ and $V$ read at each one, which allows a thousandth of it, as do the next two;
-- every entry with that of the pair calculated in the other order;
+- every entry with that of the pair calculated in the other order, unless the file states the pair in both orders or a matrix of one reaction that is not symmetric: those are given as they come;
 - the calculation on the energies where the matrices of a pair are stated with the numbers of the file, all of them. It does not depend on the groups, and it is made the
   first time that a pair is used.
 

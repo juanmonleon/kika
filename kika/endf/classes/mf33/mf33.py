@@ -521,7 +521,7 @@ class MF33MT(MT):
         isotope = int(round(self._za))
         result = CrossSectionCovariance(energy_unit=energy_unit)
 
-        own_mat = int(self._mat or 0)
+        own_mat, checked = int(self._mat or 0), {}
         for subsection in self._subsections:
             mt1 = int(subsection.mt1)
             mat1 = int(subsection.mat1 or 0)
@@ -543,7 +543,7 @@ class MF33MT(MT):
                     logger.info(f"MT{self.number}→MT{mt1}: NC LTY=0 present but "
                                 f"sibling_sections not provided — skipping.")
                 else:
-                    self._add_stated_sum(result, isotope, mt1, sibling_sections, mf3_sections)
+                    self._add_stated_sum(result, isotope, mt1, sibling_sections, mf3_sections, checked)
                     continue
 
             # Step B: process NI-type sub-subsections (always — NI records
@@ -570,11 +570,11 @@ class MF33MT(MT):
 
         return result
 
-    def _add_stated_sum(self, result, isotope: int, mt1: int, sibling_sections, mf3_sections) -> None:
+    def _add_stated_sum(self, result, isotope: int, mt1: int, sibling_sections, mf3_sections, checked: dict) -> None:
         """Add the covariance with *mt1*, stated as a sum, to the :class:`CrossSectionCovariance` *result*."""
         from ...derived_blocks import derived_block, statements_for
         stated = statements_for({**sibling_sections, self.number: self}, (self.number, mt1))
-        found = derived_block(stated, mf3_sections, self.number, mt1, logger)
+        found = derived_block(stated, mf3_sections, self.number, mt1, logger, checked)
         if found is not None:
             matrix, grid, is_relative = found
             result.add_matrix(isotope, self.number, isotope, mt1, matrix, energy_grid=grid, is_relative=is_relative)

@@ -526,9 +526,7 @@ class AverageCovariance:
         if (p, q) not in self._checked:
             components = self.stated.between(p, q)
             grid = np.unique(np.concatenate([mesh for c in components for mesh in (c.rows, c.columns)]))
-            # The cells of every quantity are the grid itself, so pairs on the same energies share the integrals.
-            own = AverageCovariance(Stated({(p, q): components}), self._table, grid, Weight.constant())
-            own._kept = self._checked.setdefault(grid.tobytes(), own._kept)
+            own = _OnTheFile(Stated({(p, q): components}), self._integrals_of_the_file(grid), grid)
             value, size = own._assembled(p, q, (None, None))
             averages, wanted = np.outer(own.average(p).average, own.average(q).average), np.zeros_like(value)
             there = np.isfinite(averages)
@@ -536,6 +534,16 @@ class AverageCovariance:
                 wanted += c.between(grid)[0] * (np.where(there, averages, 0.0) if c.relative else 1.0)
             self._checked[p, q] = verified(name, np.where(there, abs(value - wanted), 0.0), 1.0e-3 * PROMISE * size, grid)
         self._record(self._checked[p, q])
+
+    def _integrals_of_the_file(self, grid):
+        """The averages on every energy where something is stated, *grid* among them, shared by all the pairs."""
+        found = self._checked.get("energies")
+        if found is None or not np.isin(grid, found.edges).all():
+            stated = self.stated
+            meshes = [m for q in {*stated.short, *(q for pair in stated.blocks for q in pair)} for m in stated.meshes(q)]
+            everywhere = np.unique(np.concatenate([grid, *meshes, *([] if found is None else [found.edges])]))
+            found = self._checked["energies"] = AverageCovariance(Stated(), self._table, everywhere, Weight.constant())
+        return found
 
     def _record(self, found):
         for name, ratio in found.items():
@@ -595,3 +603,18 @@ class AverageCovariance:
         out[covered < 1] = IntervalState.PARTIAL
         out[(covered == 0) | (self.average(quantity).state != GroupState.OK)] = IntervalState.NOT_GIVEN
         return out
+
+
+class _OnTheFile(AverageCovariance):
+    """The covariance on the energies where a pair is stated, with the integrals of *fine* added over each interval."""
+
+    def __init__(self, stated: Stated, fine: AverageCovariance, edges):
+        super().__init__(stated, fine._table, edges, fine.weight)
+        self._fine = fine
+
+    def average(self, quantity):
+        return self._once(("average", quantity), lambda: self._fine.average(quantity).collapse(self.edges))
+
+    def _over_cells(self, quantity, names, times=1):
+        first, last = np.searchsorted(self._fine.edges, self.edges[:-1]), np.searchsorted(self._fine.edges, self.edges[-1])
+        return tuple(np.add.reduceat(v[:last], first) for v in self._fine._over_cells(quantity, names, times))
