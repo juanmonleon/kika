@@ -11,6 +11,8 @@
 - The matrix of several MF33 reactions (`load_mf33_covariance`, `build_mf33_covariance`) is `nan`, no longer zero, at energies
   that the record of a reaction leaves out and where its cross section is not zero (MT51 of C-12 of ENDF/B-VIII.1 above 6.455 MeV;
   many reactions of JEFF-4.0 above 29 MeV). Sampling draws the same factors and now lists those energies as not perturbed.
+- Where neither the record nor the cross section of a reaction reaches, that matrix is `nan` too (U-235 of ENDF/B-VIII.1 above 30 MeV).
+  Telling this needs σ(E): `load_mf33_covariance` reconstructs it, and `build_mf33_covariance` raises `MF33NeedsCrossSections` without it.
 - Li-7 of ENDF/B-VIII.1 and JEFF-4.0 states the covariance of MT2 with MT1 again between the energies where MT2 is a sum.
   It is no longer added to that of the sum: the uncertainty of MT2 goes from 3.7 to 2.0 % above 0.1 MeV.
 - MF33 blocks that need cross sections take kika's own (`kika.processing.pointwise_cross_sections`) in

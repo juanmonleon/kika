@@ -616,7 +616,8 @@ class CrossSectionCovariance:
         where = f"covariance section {getattr(section, 'label', '?')!r}"
         form = getattr(section, 'form', None)
         form = require_single_matrix(
-            matrix_form(form, where) if getattr(form, 'components', None) is not None else form, where)
+            matrix_form(form, where, with_itself=getattr(section, 'columnData', None) is None)
+            if getattr(form, 'components', None) is not None else form, where)
 
         matrix = np.asarray(form.matrix, dtype=float)
         grid = getattr(form, 'rowGrid', None)

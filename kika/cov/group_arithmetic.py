@@ -26,7 +26,25 @@ __all__ = [
 
 
 class MixedKindsNeedCrossSections(ValueError):
-    """A block sums absolute and relative components and no σ(E) was given."""
+    """A block sums absolute and relative components, or leaves out energies of its reaction, and no σ(E) was given."""
+
+
+#: What to do about a covariance that needs σ(E) to tell what it does not give.
+GIVE_THE_CROSS_SECTIONS = (
+    "Whether the covariance is missing there or the reaction does not happen depends on its cross section. Give σ(E): the first value of "
+    "`kika.processing.pointwise_cross_sections(endf)` for a tape, or of `pointwise_cross_sections_from_suite(suite)` for a model; "
+    "`kika.sampling.mf33_sampling.load_mf33_covariance` calculates it from the tape.")
+
+
+def merged_ranges(ranges) -> List[Tuple[float, float]]:
+    """The ``(low, high)`` ranges that touch or overlap joined, in order: more than one if there are energies between them."""
+    out: List[Tuple[float, float]] = []
+    for low, high in sorted((float(a), float(b)) for a, b in ranges):
+        if out and low <= out[-1][1]:
+            out[-1] = out[-1][0], max(out[-1][1], high)
+        else:
+            out.append((low, high))
+    return out
 
 
 def bin_average_xs(energies, values, edges, laws=2) -> np.ndarray:
@@ -73,6 +91,12 @@ def table_bin_average(xs_source, energy_grid) -> np.ndarray:
     """:func:`bin_average_xs` of anything :func:`tabulated` reads."""
     energies, values, laws = tabulated(xs_source)
     return bin_average_xs(energies, values, energy_grid, laws)
+
+
+def not_known_to_be_zero(xs_source, energy_grid) -> np.ndarray:
+    """The intervals where a table read by :func:`tabulated` is not zero on average, or that go above its last energy."""
+    above = np.asarray(energy_grid[1:], dtype=float) > tabulated(xs_source)[0][-1] * (1.0 + 1e-9)
+    return above | (table_bin_average(xs_source, energy_grid) != 0)
 
 
 def project_piecewise_constant(
@@ -175,9 +199,9 @@ def sum_block_components(
     them it raises :class:`MixedKindsNeedCrossSections`. Short-range terms go
     on the diagonal through :func:`short_range_variance`.
 
-    For the block of a reaction with itself, *own_xs* returns its σ(E) or None.
-    An interval that no component covers is then ``nan`` where σ(E) is not zero.
-    Without it the interval is zero, with a warning.
+    For the block of a reaction with itself, *own_xs* returns its σ(E). It is
+    called only if there are energies between two components, which are then
+    ``nan`` where σ(E) is not zero or is not given. Without *own_xs* they are zero.
     """
     m = len(output_grid) - 1
     gap = np.zeros(m, dtype=bool)
@@ -185,14 +209,8 @@ def sum_block_components(
         edges = np.asarray(output_grid, dtype=float)
         records = [c[1] for c in relative + absolute] + [c[0] for c in short_range]
         gap = ~np.any([(edges[:-1] >= r[0]) & (edges[1:] <= r[-1]) for r in records], axis=0)
-        table = own_xs() if gap.any() else None
-        if table is not None:
-            gap &= table_bin_average(table, output_grid) != 0
-        elif gap.any():
-            gap[:] = False
-            if logger is not None:
-                logger.warning(f"covariance block {label}: energies between two of its records, and there is no cross section "
-                               "to tell whether the covariance is missing there: zero")
+        if gap.any():
+            gap &= not_known_to_be_zero(own_xs(), output_grid)
 
     def _given(matrix):
         matrix[gap], matrix[:, gap] = np.nan, np.nan
@@ -258,17 +276,21 @@ def form_states_sum(form) -> bool:
     return any(_is_sum(c) for c in (getattr(form, "components", None) or ()))
 
 
-def matrix_form(form, label: str = ''):
+def matrix_form(form, label: str = '', with_itself: bool = False):
     """*form* as one ``CovarianceMatrix`` on its own grid: as it is, or a ``mixed`` collapsed by :func:`collapse_form`.
 
     Needs no σ(E), so a ``mixed`` of absolute and relative parts raises
-    :class:`MixedKindsNeedCrossSections`; a ``sum`` raises :class:`CovarianceSumNotResolved`.
+    :class:`MixedKindsNeedCrossSections`, and so does the covariance of a reaction *with_itself* that has
+    energies between two of its parts; a ``sum`` raises :class:`CovarianceSumNotResolved`.
     """
     from kika.nuclear_data.model import CovarianceMatrix
 
+    def own_xs():
+        raise MixedKindsNeedCrossSections(f"{label}: there are energies between two of its parts. {GIVE_THE_CROSS_SECTIONS}")
+
     if getattr(form, "matrix", None) is not None and not hasattr(form, "dependenceOnProcessedGroupWidth"):
         return form
-    matrix, grid, relative = collapse_form(form, label=label)
+    matrix, grid, relative = collapse_form(form, label=label, own_xs=own_xs if with_itself else None)
     grid = np.asarray(grid, dtype=float)
     return CovarianceMatrix(matrix=np.asarray(matrix, dtype=float), rowGrid=grid, columnGrid=grid,
                             isRelative=bool(relative))

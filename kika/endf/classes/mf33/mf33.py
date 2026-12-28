@@ -2,7 +2,7 @@
 Classes for MT sections within MF33 (Cross-Section Covariances) in ENDF files.
 """
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from itertools import chain as _chain
@@ -10,6 +10,7 @@ from itertools import chain as _chain
 from ..mt import MT
 from ....utils import get_endf_logger
 from ....cov.group_arithmetic import (
+    GIVE_THE_CROSS_SECTIONS,
     MixedKindsNeedCrossSections,
     bin_average_xs,
     project_piecewise_constant,
@@ -32,9 +33,11 @@ ABSOLUTE_LB = frozenset({0, 8, 9})
 
 
 class MF33NeedsCrossSections(MixedKindsNeedCrossSections):
-    """An MF33 block mixes absolute and relative components and no σ(E) was given.
+    """An MF33 covariance needs a σ(E) that was not given.
 
-    Summing them needs the absolute part divided by σ̄_i·σ̄_j, and below the
+    Three do: a sum of other reactions, a block of absolute and relative
+    components, and a reaction whose record does not reach all the energies of
+    the matrix, where σ(E) says if it exists there. Below the
     resolved-resonance upper limit MF3 holds only the background, so σ(E) has
     to come from a reconstruction. ``kika.processing.pointwise_cross_sections(endf)``
     gives it for a whole tape: its MF3 when it has no resonance ranges, kika's
@@ -89,6 +92,30 @@ def cross_section_or_sum(xs_sections: Optional[Dict[int, object]], mt: int
     logger.info(f"MT{mt}: σ(E) not given, summed from MT{list(parts)}")
     energies, values = add([tabulated(xs_sections[part]) for part in parts])
     return SimpleNamespace(energies=energies, values=values)
+
+
+def own_cross_section(xs_sections: Optional[Dict[int, object]], mt: int, members: Sequence[int] = ()) -> object:
+    """σ(E) of *mt*, whose covariance leaves energies out: :func:`cross_section_or_sum`, or the sum of the *members* of a lumped reaction."""
+    found = cross_section_or_sum(xs_sections, mt)
+    if found is None and members:
+        from types import SimpleNamespace
+        from ....algebra import add
+        parts = [cross_section_or_sum(xs_sections, m) for m in members]
+        if all(part is not None for part in parts):
+            energies, values = add([tabulated(part) for part in parts])
+            found = SimpleNamespace(energies=energies, values=values)
+    if found is None:
+        raise MF33NeedsCrossSections(
+            f"MT{mt}: its covariance does not reach all the energies of the matrix. {GIVE_THE_CROSS_SECTIONS}" if not xs_sections else
+            f"MT{mt}: its covariance does not reach all the energies of the matrix, and the cross sections given have none of "
+            f"{', '.join(f'MT{m}' for m in members) or 'it'} to tell whether it is missing there")
+    return found
+
+
+def record_ranges(ni_records) -> List[Tuple[float, float]]:
+    """The first and the last energy of each NI record that has them."""
+    grids = [r.energies or r.row_energies or r.e_table_k for r in ni_records]
+    return [(float(g[0]), float(g[-1])) for g in grids if len(g)]
 
 
 
@@ -496,8 +523,8 @@ class MF33MT(MT):
         covariance stated as a sum of other reactions (NC, LTY=0) is resolved
         with the sections of all of them, between the energies each sum covers.
         The matrix is ``nan`` in the energies that a sum does not resolve, and in
-        those left out between two records of a reaction with itself if
-        *mf3_sections* has its cross section and it is not zero there.
+        those left out between two records of a reaction with itself where its
+        cross section is not zero.
 
         Parameters
         ----------
@@ -509,7 +536,8 @@ class MF33MT(MT):
         mf3_sections : dict, optional
             Map of MT number → σ(E), resonances included (the first value of
             ``kika.processing.pointwise_cross_sections(endf)``). Required for a
-            stated sum and for a block of absolute and relative components.
+            stated sum, for a block of absolute and relative components, and
+            for a reaction whose own records have energies between them.
 
         Returns
         -------
@@ -561,7 +589,7 @@ class MF33MT(MT):
                     xs_row=_xs_section(mf3_sections, self.number, subsection.ni_records),
                     xs_col=(_xs_section(mf3_sections, mt1, subsection.ni_records)
                             if same_mat else None),
-                    own_xs=((lambda: cross_section_or_sum(mf3_sections, self.number))
+                    own_xs=((lambda: own_cross_section(mf3_sections, self.number))
                             if same_mat and mt1 == self.number and self._mf != 40 else None),
                 )
 
