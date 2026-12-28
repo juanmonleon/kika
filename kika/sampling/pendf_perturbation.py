@@ -302,7 +302,7 @@ def perturb_PENDF_files(
         written) and ``isotopes``: ``{str(zaid): summary}``. A summary has the
         ``mts`` perturbed, ``n_native_bins``, ``n_samples`` and
         ``not_perturbed``, the energies where the evaluation gives no covariance
-        (:func:`~kika.sampling.mf33_sampling.hold_not_given`); unless
+        (``kika.sampling.mf33_sampling.hold_not_given``); unless
         *dry_run*, also ``n_pendf_ok``, ``n_ace_ok`` and ``fix_info``; for a
         failed file only ``error``.
 

@@ -8,9 +8,9 @@
   where the first one was taken at all of them (Li-7 of ENDF/B-VIII.1, MT1 at 8.75 MeV: 77 % to 0.65 %), and a small
   cross section no longer sets it to zero. Where a reaction of the sum has a cross section and no covariance, the matrix
   is `nan`; `perturb_PENDF_files` and `perturb_nubar_files` do not perturb those energies and list them in their summary.
-- The matrix of several MF33 reactions (`load_mf33_covariance`, `build_mf33_covariance`): the energies that the record of a reaction
-  leaves out, where the cross sections it is built with are not zero, are `nan`, where they were zero (MT51 of C-12 of ENDF/B-VIII.1 above 6.455 MeV; many reactions
-  of JEFF-4.0 above 29 MeV). Sampling draws the same factors and now lists those energies as not perturbed.
+- The matrix of several MF33 reactions (`load_mf33_covariance`, `build_mf33_covariance`) is `nan`, no longer zero, at energies
+  that the record of a reaction leaves out and where its cross section is not zero (MT51 of C-12 of ENDF/B-VIII.1 above 6.455 MeV;
+  many reactions of JEFF-4.0 above 29 MeV). Sampling draws the same factors and now lists those energies as not perturbed.
 - Li-7 of ENDF/B-VIII.1 and JEFF-4.0 states the covariance of MT2 with MT1 again between the energies where MT2 is a sum.
   It is no longer added to that of the sum: the uncertainty of MT2 goes from 3.7 to 2.0 % above 0.1 MeV.
 - MF33 blocks that need cross sections take kika's own (`kika.processing.pointwise_cross_sections`) in
