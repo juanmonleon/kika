@@ -175,7 +175,6 @@ RUNTIME_ALLOWLIST: dict[str, int] = {
     "kika/nuclear_data/cross_section.py": 3,
     "kika/nuclear_data/nuclide_info.py": 2,
     "kika/nuclear_data/resonance_parameters.py": 2,
-    "kika/processing/derived_covariance.py": 1,
     "kika/processing/njoy_pendf_cache.py": 1,
     "kika/processing/njoy_reconstruct.py": 1,
 }
@@ -455,7 +454,7 @@ def test_processing_pulls_no_format_package_in_at_import_time():
     """The invariant the ratchet counts around rather than through.
 
     ``kika/processing/__init__.py`` used to import ``kika.endf`` at module
-    scope, via ``njoy_reconstruct`` and ``derived_covariance``. The consequence
+    scope, via ``njoy_reconstruct``. The consequence
     was stronger than a bad number: **nothing in ``kika.endf`` could import from
     ``kika.processing`` at module scope at all**, because the cycle closed and
     ``import kika`` died with "partially initialized module". ``interpolate_1d``

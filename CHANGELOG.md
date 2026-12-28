@@ -11,7 +11,7 @@
 - Li-7 of ENDF/B-VIII.1 and JEFF-4.0 states the covariance of MT2 with MT1 again between the energies where MT2 is a sum.
   It is no longer added to that of the sum: the uncertainty of MT2 goes from 3.7 to 2.0 % above 0.1 MeV.
 - MF33 blocks that need cross sections take kika's own (`kika.processing.pointwise_cross_sections`) in
-  `load_mf33_covariance`, `resolve_derived_covariance` and the uncertainty bands of a plot. They took NJOY's or the
+  `load_mf33_covariance` and the uncertainty bands of a plot. They took NJOY's or the
   bare MF3, without its resonances.
 - MF31 and MF33 matrices that need the average cross section of an interval, which are those stated as a sum of
   other reactions and those that add absolute and relative parts: the average has a constant weight, where it was 1/E.
@@ -298,6 +298,9 @@
   an index of whether first order holds for it; MF33 is not added, and what the evaluation does not settle is not given, never zero.
 - `run.cross_section_covariance()` on a processed evaluation: the covariance of its cross sections and nu-bar, over any group
   structure or on the energies of the evaluation, with what MF31, MF32 and MF33 give added.
+- `run.interval_covariance()` on a processed evaluation: the part of MF31 and MF33 alone, and the covariance of the
+  productions of MF40. What the evaluation does not give is `nan`, never zero, and a relative matrix of a reaction it does
+  not have comes as it is stated, not recommended.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 - `kika.algebra.parabola_weights`: the weights on the nodes and midpoints of a grid that integrate any function read as a
   parabola on each panel.
@@ -345,8 +348,8 @@
 ### Removed
 
 - `CrossSectionCovariance.project_to_grid`, which took the cross section at the middle of each interval;
-  `MF33MT.resolve_nc_lty0`, which is now part of `to_xs_covmat`; and `njoy_executable` of
-  `resolve_derived_covariance` (set `endf.pendf` to choose the cross sections).
+  `MF33MT.resolve_nc_lty0`, which is now part of `to_xs_covmat`; and `resolve_derived_covariance`: use
+  `run.interval_covariance()`, or `to_xs_covmat` with cross sections of your own.
 
 ## 0.6.0 (2026-12-17)
 

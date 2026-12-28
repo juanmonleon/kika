@@ -781,6 +781,37 @@ class EndfProcessing:
         from .cross_section_covariance import cross_section_covariance
         return cross_section_covariance(self, self._temperature(temperature))
 
+    def interval_covariance(self, temperature=None):
+        """The covariances that the evaluation states on intervals of energy (Files 31, 33 and 40), at one temperature.
+
+        For the cross sections and the neutrons per fission it is a part of the covariance, which
+        :meth:`cross_section_covariance` gives whole: that of the resonance parameters (File 32) is
+        not in it, and a note says so when the evaluation has one. Those of the productions of
+        radioactive nuclides are only here. Each call reads the evaluation again.
+
+        Parameters
+        ----------
+        temperature : float, optional
+            Temperature in K, as in :meth:`cross_sections`; 0 is the reconstruction.
+            It can be left out when the run has one broadened temperature, or none.
+
+        Returns
+        -------
+        ~kika.processing.covariances.IntervalCovariance
+            Asked for groups (``groups(structure, weight)``) or for the energies of the evaluation
+            (``intervals(quantity)``), it gives the covariances, the standard deviations and where
+            there are none. Its ``quantities`` are empty if the evaluation has none of these Files.
+
+        Raises
+        ------
+        KeyError
+            If *temperature* was not broadened in this run.
+        ValueError
+            If the run has several temperatures and none is given.
+        """
+        from .interval_covariance import interval_covariance
+        return interval_covariance(self, self._temperature(temperature))
+
     def resonance_covariance(self, *, workers=None):
         """What the covariance of the resonance parameters (File 32) gives to the cross sections of the run.
 

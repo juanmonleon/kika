@@ -74,7 +74,6 @@ APP_MODULES = (
     "kika.njoy",
     "kika.njoy.modules",
     "kika.processing",
-    "kika.processing.derived_covariance",
     "kika.processing.group_averaging",
     "kika.processing.multigroup",
     "kika.processing.njoy_reconstruct",

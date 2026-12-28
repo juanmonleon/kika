@@ -64,12 +64,6 @@ Tabulation of secondary distributions
 .. automodule:: kika.processing.tabulation
    :members:
 
-Derived covariances
--------------------
-
-.. automodule:: kika.processing.derived_covariance
-   :members: resolve_derived_covariance
-
 Width-fluctuation integrals
 ---------------------------
 
@@ -100,8 +94,7 @@ Covariance of the resonance parameters
 Covariances given on energy intervals
 -------------------------------------
 
-.. automodule:: kika.endf.interval_covariance
-   :members: interval_covariance
+These are what :meth:`kika.endf.EndfProcessing.interval_covariance` returns.
 
 .. automodule:: kika.processing.covariances
    :members: IntervalCovariance, IntervalContribution, IntervalState

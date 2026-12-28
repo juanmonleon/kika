@@ -295,11 +295,18 @@ def test_a_cross_section_that_starts_with_a_value_at_its_threshold_is_zero_below
 # ---------------------------------------------------------------------------
 
 
+def _elastic(tape):
+    from kika.processing import pointwise_cross_sections
+
+    sections = tape.files[33].sections
+    return sections[2].to_xs_covmat(sibling_sections=sections, mf3_sections=pointwise_cross_sections(tape)[0])
+
+
 def test_fe56_mt2_is_full_matrix_not_diagonal(fe56_jendl_tape):
     """The pre-fix behaviour returned ``np.diag(...)`` — guard against regression."""
-    from kika.processing import resolve_derived_covariance
+    from kika.endf.read_endf import read_endf
 
-    cov = resolve_derived_covariance(str(fe56_jendl_tape), mt=2)
+    cov = _elastic(read_endf(str(fe56_jendl_tape)))
     M = np.asarray(cov.matrices[0])
 
     # Shape + symmetry
@@ -322,7 +329,6 @@ def test_fe56_mt2_output_grid_is_union_not_subdivided(fe56_jendl_tape):
     """The rewrite drops the ~10/decade fine subdivision — output must match
     the union of the contributing MTs' coarse MF33 grids."""
     from kika.endf.read_endf import read_endf
-    from kika.processing import resolve_derived_covariance
 
     endf = read_endf(str(fe56_jendl_tape))
     mf33 = endf.files[33].sections
@@ -359,7 +365,7 @@ def test_fe56_mt2_output_grid_is_union_not_subdivided(fe56_jendl_tape):
             if ni.lb in (0, 1, 2, 8, 9):
                 expected_union.update(ni.e_table_k)
 
-    cov = resolve_derived_covariance(str(fe56_jendl_tape), mt=2)
+    cov = _elastic(endf)
     got = set(cov.energy_grids[0])
 
     # The native grid should be a subset of what we'd accumulate from all

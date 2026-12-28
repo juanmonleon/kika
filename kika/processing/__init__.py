@@ -33,7 +33,6 @@ from .multigroup import (
     absolute_to_relative,
 )
 from .group_averaging import resonance_group_average, resonance_window_average
-from .derived_covariance import resolve_derived_covariance
 from .njoy_pendf_cache import (
     DEFAULT_PENDF_CACHE_DIR,
     NjoyNotFoundError,
@@ -64,7 +63,6 @@ __all__ = [
     "absolute_to_relative",
     "resonance_group_average",
     "resonance_window_average",
-    "resolve_derived_covariance",
     "DEFAULT_PENDF_CACHE_DIR",
     "mf33_needs_pendf",
     "get_or_create_pendf",

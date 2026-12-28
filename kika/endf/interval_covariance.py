@@ -14,29 +14,14 @@ from .derived_blocks import from_threshold
 from .group_averages import _factor as function_table, nu_form
 from .interval_statements import statements_of_suite, statements_of_tape
 
-__all__ = ["interval_covariance"]
-
 _KINDS = {452: "total", 455: "delayed", 456: "prompt"}
 
 
 def interval_covariance(run, temperature: float) -> IntervalCovariance:
-    """The covariances of Files 31, 33 and 40, with the cross sections of a processing run.
-
-    Parameters
-    ----------
-    run : EndfProcessing
-        The run of an ENDF-6 tape or of a GNDS file.
-    temperature : float
-        One of the temperatures of the run, or 0, in K.
-
-    Returns
-    -------
-    IntervalCovariance
-        On the energies of the evaluation or on groups, as asked of it. That of the resonance
-        parameters (File 32) is not in it, and a note says so when the evaluation has one.
-    """
+    """What :meth:`~kika.endf.EndfProcessing.interval_covariance` gives."""
     stated, table, resonances = stated_and_tables(run, temperature)
-    notes = ["the evaluation has a covariance of its resonance parameters (File 32) too, which is not in these values"] if resonances else []
+    notes = ["the evaluation has a covariance of its resonance parameters (File 32) too, which is not in these values: "
+             "run.cross_section_covariance() gives the two added"] if resonances else []
     return IntervalCovariance(stated, table, temperature, notes)
 
 
