@@ -872,15 +872,17 @@ def test_a_fission_without_its_energy_release_gives_the_damage_alone(monkeypatch
 
 def test_the_report_says_which_covariances_have_no_cross_section(heated_run, monkeypatch):
     from kika.endf import interval_covariance as I
-    from kika.processing.covariances import Component, Stated
+    from kika.processing.covariances import Component, Stated, SumRule
     one = [Component(np.array([[0.01]]), np.array([1.0, 2.0]), np.array([1.0, 2.0]), True)]
     checks = lambda: {c["id"]: c for c in heated_run.report_document().to_dict()["checks"]}
-    given = {2: ([1.0, 2.0], [1.0, 1.0], 2)}
+    given = {mt: ([1.0, 2.0], [1.0, 1.0], 2) for mt in (2, 4)}
+    sums = {4: [SumRule(1.0, 2.0, ((1.0, 2), (-1.0, 11)))]}
     for blocks, status in (({(2, 2): one, (851, 851): one}, "passed"), ({(2, 2): one, (11, 11): one}, "warning")):
-        monkeypatch.setattr(I, "stated_and_tables", lambda *a: (Stated(blocks, members={851: [2]}), given.__getitem__, False))
+        monkeypatch.setattr(I, "stated_and_tables", lambda *a: (Stated(blocks, members={851: [2]}, sums=sums), given.__getitem__, False))
         found = checks()["covariance_quantity"]
         assert (found["status"], found["stage"]) == (status, "read")
-    assert "Defect of the evaluation" in found["result"] and [i[:5] for i in found["items"]] == ["MT11:"]
+    assert "Defect of the evaluation" in found["result"] and [i.split(":")[0] for i in found["items"]] == ["MT4", "MT11"]
+    assert found["items"][0].endswith("no cross section of MT11.")
 
 
 def test_the_heating_stage_gives_the_displacements_on_mt444s_grid(heated_run):

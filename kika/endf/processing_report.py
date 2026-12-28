@@ -167,12 +167,13 @@ CHECKS = (
                  "evaluation states them."}),
     Check("covariance_quantity", "Every covariance has its cross section",
           "A covariance needs the quantity it belongs to. For every reaction with a covariance in File 31 or 33, this "
-          "looks for its neutrons per fission or its cross section in the evaluation. One that the evaluation leaves out "
-          "because it is the sum of others is their sum.",
+          "looks for its neutrons per fission or its cross section in the evaluation, and for those of the terms of a "
+          "covariance stated as a sum. A cross section that is left out because it is the sum of others is their sum.",
           {PASS: "None is missing.",
-           WARN: "The evaluation gives the covariance of the reactions listed and not their cross section. This is a defect "
-                 "of the evaluation. They have no average, and no covariance in groups or in absolute units, and they are left "
-                 "out of a matrix of several reactions. The other reactions are not affected."}),
+           WARN: "The evaluation gives the covariance of the reactions listed and not a cross section that it needs. This is "
+                 "a defect of the evaluation. These reactions are left out of a matrix of several reactions. In groups, one "
+                 "without its own cross section has no covariance, and one stated as a sum has it without the part of the "
+                 "missing reaction. The other reactions are not affected."}),
     Check("gas", "Gas production as the evaluation states it",
           "MT203-207 count the protons, deuterons, tritons, He-3 and alphas a collision makes. They "
           "are written as the sum over the evaluation's reactions, as NJOY's GASPR writes them. When "
@@ -462,12 +463,14 @@ def _covariance_quantity_check(run):
         return NOTE, f"The covariances could not be read ({type(error).__name__}: {error}).", []
     if not reactions:
         return None
-    missing = [mt for mt, there in reactions.items() if not there]
+    missing = {mt: lacks for mt, lacks in sorted(reactions.items()) if lacks}
     if not missing:
         return PASS, f"Reactions with a covariance: {len(reactions)}. None lacks its cross section.", []
     return (WARN, f"Defect of the evaluation: {len(missing)} of the {len(reactions)} reactions with a covariance "
-                  f"{'has' if len(missing) == 1 else 'have'} no cross section.",
-            [f"MT{mt}: the evaluation gives its covariance and no cross section." for mt in missing])
+                  f"{'needs' if len(missing) == 1 else 'need'} a cross section that is not there.",
+            [f"MT{mt}: the evaluation gives its covariance and no cross section." if lacks == [mt] else
+             f"MT{mt}: its covariance is stated as a sum of other reactions, and there is no cross section of "
+             f"{', '.join(f'MT{q}' for q in lacks)}." for mt, lacks in missing.items()])
 
 
 def _add_covariance_quantity_check(stages, run):

@@ -10,7 +10,7 @@ from ..cov.group_arithmetic import tabulated
 from ..processing.covariances import NU, IntervalCovariance
 from ..processing.productions import heated_productions
 from .classes.mf33.mf33 import cross_section_or_sum
-from .derived_blocks import from_threshold
+from .derived_blocks import _terms, from_threshold
 from .group_averages import _factor as function_table, nu_form
 from .interval_statements import statements_of_suite, statements_of_tape
 
@@ -26,7 +26,7 @@ def interval_covariance(run, temperature: float) -> IntervalCovariance:
 
 
 def reactions_with_a_covariance(run) -> dict:
-    """``{MT: whether the evaluation has its cross section, or its neutrons per fission}`` of those with a covariance."""
+    """``{MT: [MT, ...]}`` of those with a covariance: the reactions it needs whose cross section the evaluation does not have."""
     stated, table, _ = stated_and_tables(run, 0.0)
 
     def there(mt):
@@ -38,7 +38,10 @@ def reactions_with_a_covariance(run) -> dict:
             return False
         return True
 
-    return {mt: there(mt) for mt in stated.quantities if isinstance(mt, int)}
+    def lacks(mt):
+        return [mt] if not there(mt) else [q for q in _terms(stated, [mt]) if q in stated.quantities and not there(q)]
+
+    return {mt: lacks(mt) for mt in stated.quantities if isinstance(mt, int)}
 
 
 def stated_and_tables(run, temperature):
