@@ -188,6 +188,8 @@ Not given, with the reason in the report:
   a section with a record that cannot be read, and a File 40 subsection that is not one product;
 - the covariance of the averages of a reaction that the evaluation does not have, and that is not the sum of others it has: there is no average. The relative matrix that the file states of it is
   given as it is, on the energies of the evaluation only, and marked as not recommended. An absolute part (LB=0 or LB=8) is not in it, and a note says so;
+- a reaction stated as a sum, between the energies of that sum, if the evaluation gives the covariance of one of the terms and no cross-section of it (MT 4 of Cr-50 of JEFF-4.0, which needs MT 22). A note says that it is a defect
+  of the evaluation. A term with neither of the two is left out of the sum, and a note names it;
 - a group that reaches beyond the energies of the cross-section, even if the file gives a covariance there, and a group where it gives none;
 - covariances with another material.
 

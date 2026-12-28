@@ -243,6 +243,23 @@ def test_a_sum_that_is_not_its_terms_is_told():
     assert given.deviation(1) == pytest.approx([0.2])
 
 
+@pytest.mark.parametrize("covariance", [True, False])
+def test_a_sum_with_a_term_without_a_cross_section_is_not_given_if_the_evaluation_has_the_covariance_of_that_term(covariance):
+    mesh, x = np.array([1.0, 2.0, 5.0]), np.array([1.0, 5.0])
+    own = [Component(np.diag([0.04, 0.01]), mesh, mesh, True)]
+    stated = Stated({(q, q): own for q in (2, 4, *([22] if covariance else []))},
+                    sums={4: [SumRule(2, 5, ((1.0, 2), (1.0, 22)))], 3: [SumRule(1, 5, ((1.0, 4),))]})
+    stated.blocks[4, 4] = [Component(np.array([[0.04]]), mesh[:2], mesh[:2], True)]
+    found = IntervalCovariance(stated, {q: (x, np.ones(2), LINLIN) for q in (2, 3, 4)}.__getitem__)
+    for given in (found.groups(mesh, Weight.constant()), found.intervals(3)):
+        for q in (4, 3):
+            assert given.deviation(q) == pytest.approx([0.2, np.nan if covariance else 0.1], nan_ok=True)
+            assert np.isfinite(given.covariance(q, 2)[1]).any() == (not covariance)
+            assert any("a defect of the evaluation: not given there" in note for note in given.notes(q)) == covariance
+            assert not any("gives no covariance" in note for note in given.notes(q))
+        assert given.deviation(2) == pytest.approx([0.2, 0.1])
+
+
 @pytest.mark.parametrize("own", [0.0, 0.01])
 def test_a_covariance_stated_inside_a_sum_is_not_added_to_that_of_the_sum(own):
     mesh, x = np.array([1.0, 2.0, 3.0]), np.array([1.0, 3.0])

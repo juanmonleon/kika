@@ -7,7 +7,7 @@ import numpy as np
 
 from ...algebra import LINLIN, add
 from ..groups import Weight
-from .intervals import AverageCovariance, IntervalState, Stated
+from .intervals import AverageCovariance, IntervalState, Stated, _covers
 
 __all__ = ["IntervalCovariance", "IntervalContribution"]
 
@@ -172,6 +172,12 @@ class IntervalCovariance:
                 out.append(rule.unread)
                 continue
             where = f"from {rule.low:g} to {rule.high:g} eV it is a sum of others"
+            basis = [q for low, high, found in self.stated.segments(quantity) if found and low >= rule.low and high <= rule.high for q in found]
+            lacking = given._averages.lacking(dict.fromkeys(basis))
+            if lacking:
+                out.append(f"{where}, and the evaluation gives the covariance of {', '.join(map(str, lacking))} and does not have "
+                           f"the quantity itself{_blame(lacking[0])}: not given there")
+                continue
             again = self.stated.restated(quantity, rule.low, rule.high)
             if again:
                 out.append(f"{where}, and its covariance with {', '.join(map(str, again))} is stated there too: "
@@ -189,7 +195,6 @@ class IntervalCovariance:
             off = np.abs(own - total)[apart & (own != 0)] / np.abs(own[apart & (own != 0)])
             if off.size and off.max() > CLOSURE:
                 out.append(f"{where}, which is up to {100 * off.max():.2g} % away from it in a group")
-            basis = [q for low, high, found in self.stated.segments(quantity) if found and low >= rule.low and high <= rule.high for q in found]
             basis = [q for q in dict.fromkeys(basis) if self.stated.blocks.get((q, q)) or self.stated.short.get(q)]
             alone = sum(not self.stated.between(p, q) for i, p in enumerate(basis) for q in basis[i + 1:])
             if alone:
@@ -493,9 +498,10 @@ class IntervalContribution:
             if quantity in source.stated.short or not all(c.relative for c in source.stated.between(quantity, quantity)):
                 out.append("the evaluation states an absolute part too, which is not in it: it needs the average")
             return (*out, *(self._matrix_notes(quantity) if self._as_stated else ()))
-        covered, unknown = self.coverage(quantity), np.isnan(self.average(quantity))
+        averages, covered, unknown = self._averages, self.coverage(quantity), np.isnan(self.average(quantity))
+        lacking = _covers([(low, high) for low, high, basis in averages.segments(quantity) if averages.lacking(basis)], self.edges)
         for groups, reason in ((unknown, "the evaluation does not have the quantity over all of each"),
-                               ((covered == 0) & ~unknown, "the evaluation gives no covariance in them")):
+                               ((covered == 0) & ~unknown & ~lacking, "the evaluation gives no covariance in them")):
             if groups.any():
                 at = np.flatnonzero(groups)
                 out.append(f"{at.size} groups between {self.edges[at[0]]:g} and {self.edges[at[-1] + 1]:g} eV are not given: {reason}")
