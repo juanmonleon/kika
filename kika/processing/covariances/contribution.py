@@ -486,7 +486,7 @@ class IntervalContribution:
         """
         source, out = self._source, list(self._source.stated.reasons(quantity, quantity))
         if self._averages.table(self._known(quantity)) is None:
-            out.append("the evaluation has a covariance of it and does not have the quantity: there is no average to give")
+            out.append(f"{_WITHOUT_ITSELF}{_blame(quantity)}: there is no average to give")
             if not np.isfinite(source.intervals(quantity).relative_covariance(quantity) if source._meshes(quantity, quantity) else np.nan).any():
                 return tuple(out)
             out.append("its relative covariance is given as it is stated, on the energies of the evaluation only: not recommended")
@@ -523,6 +523,14 @@ class IntervalContribution:
         return out
 
 
+_WITHOUT_ITSELF = "the evaluation gives its covariance and does not have the quantity itself"
+
+
+def _blame(quantity) -> str:
+    # a production (a label) can be missing because kika could not make it
+    return "" if isinstance(quantity, str) else ", which is a defect of the evaluation"
+
+
 def _notes(stated: Stated, has: Callable):
     """What there is to know before any average is taken."""
     for total, members in stated.members.items():
@@ -531,6 +539,6 @@ def _notes(stated: Stated, has: Callable):
         yield f"{len(stated.other_materials)} covariances with other materials are not given"
     for quantity in stated.quantities:
         if not has(quantity):
-            yield f"{quantity}: the evaluation states its covariance and does not have the quantity itself"
+            yield f"{quantity}: {_WITHOUT_ITSELF}{_blame(quantity)}"
     for (a, b), reasons in stated.rejected.items():
         yield from reasons

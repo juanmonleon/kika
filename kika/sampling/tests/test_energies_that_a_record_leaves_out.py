@@ -7,12 +7,12 @@ import numpy as np
 import pytest
 
 from kika.cov.cross_section_covariance import CrossSectionCovariance
-from kika.cov.group_arithmetic import MixedKindsNeedCrossSections
+from kika.cov.group_arithmetic import MixedKindsNeedCrossSections, not_known_to_be_zero
 from kika.endf.classes.mf33.mf33 import MF33MT, MF33NeedsCrossSections, NISubSubsectionRecord, Subsection
 from kika.endf.model_adapter.covariances import decodeMF33MT
 from kika.nuclear_data.model import CovarianceMatrix, Mixed
 from kika.processing import mf33_needs_pendf
-from kika.sampling.mf33_sampling import build_mf33_covariance, build_mf33_covariance_from_suite, hold_not_given, suite_needs_cross_sections
+from kika.sampling.mf33_sampling import NO_CROSS_SECTION, build_mf33_covariance, build_mf33_covariance_from_suite, hold_not_given, suite_needs_cross_sections
 
 #: MT2 has two records with energies between them, MT51 starts at 1 and ends at 4, and MT102 covers all.
 RECORDS = {2: [([1.0, 2.0], [0.01]), ([3.0, 5.0], [0.04])], 51: [([1.0, 2.0, 4.0], [0.09, 0.16])], 102: [([0.5, 5.0], [0.25])]}
@@ -88,10 +88,16 @@ def test_above_the_last_energy_of_the_cross_section_they_are_nan():
     np.testing.assert_allclose(_variances(_from_tape(sigma))[51], [0.0, 0.09, 0.16, 0.16, np.nan])
 
 
-@pytest.mark.parametrize("sigma", [None, {}, {2: _sigma()[2], 102: _sigma()[102]}])
+@pytest.mark.parametrize("start, below", [(1.0e-5, True), (2.0e-5, False)])
+def test_below_the_first_energy_of_the_cross_section_they_are_nan_unless_it_is_a_threshold(start, below):
+    sigma = SimpleNamespace(energies=np.array([start, 5.0]), values=np.ones(2))
+    np.testing.assert_array_equal(not_known_to_be_zero(sigma, [5.0e-6, start, 5.0]), [below, True])
+
+
+@pytest.mark.parametrize("sigma", [None, {}])
 @pytest.mark.parametrize("build", [_from_tape, _from_model])
 def test_without_its_cross_section_the_matrix_is_refused(build, sigma):
-    with pytest.raises(MF33NeedsCrossSections, match="MT51" if sigma else "pointwise_cross_sections"):
+    with pytest.raises(MF33NeedsCrossSections, match="pointwise_cross_sections"):
         build(sigma)
 
 
@@ -121,8 +127,9 @@ def test_a_lumped_reaction_takes_the_sum_of_its_members():
     sigma = _sigma() | {52: SimpleNamespace(energies=np.array([2.0, 4.0]), values=np.ones(2))}
     found = _variances(build_mf33_covariance(_lumped_file(), [102, 851], sigma)[0])
     np.testing.assert_allclose(found[851], [0.0, 0.04, np.nan])
-    with pytest.raises(MF33NeedsCrossSections, match="MT851"):
-        build_mf33_covariance(_lumped_file(), [102, 851], {m: s for m, s in sigma.items() if m != 52})
+    defects = {}
+    build_mf33_covariance(_lumped_file(), [102, 851], {m: s for m, s in sigma.items() if m != 52}, defects=defects)
+    assert list(defects) == [851]
 
 
 def test_one_section_with_energies_between_its_records_is_not_given_as_one_matrix():
@@ -139,3 +146,49 @@ def test_a_model_keeps_apart_two_records_with_energies_between_them():
     touching = _file().sections[2]
     touching.subsections[0].ni_records[1].e_table_k[0] = 2.0
     assert isinstance(decodeMF33MT(touching)[0][0].form, CovarianceMatrix)
+
+
+def _with_absolute_51():
+    """The file of ``_file`` with an absolute part in the covariance of MT51."""
+    file = _file()
+    file.sections[51]._subsections[0].ni_records.append(NISubSubsectionRecord(lb=0, lt=0, e_table_k=[1.0, 4.0], f_table_k=[1e-4, 0.0]))
+    return file
+
+
+def _as_model(file):
+    return SimpleNamespace(covarianceSections=[s for section in file.sections.values() for s in decodeMF33MT(section)[0]])
+
+
+@pytest.mark.parametrize("file", [_file, _with_absolute_51])
+def test_a_reaction_with_no_cross_section_in_the_evaluation_does_not_stop_the_others(file, caplog):
+    sigma = {mt: table for mt, table in _sigma().items() if mt != 51}
+    defects = {}
+    cov, _, present = build_mf33_covariance(file(), list(RECORDS), sigma, defects=defects)
+    alone, _, _ = build_mf33_covariance(file(), [2, 102], sigma)
+    assert present == [2, 102] and list(defects) == [51]
+    said = "MT51: the evaluation gives the covariance and no cross section. This is a defect of the evaluation: it is left out"
+    assert said in caplog.text
+    assert [m.tolist() for m in map(np.nan_to_num, cov.matrices)] == [m.tolist() for m in map(np.nan_to_num, alone.matrices)]
+
+    caplog.clear()
+    model, _, present, blocks = build_mf33_covariance_from_suite(_as_model(file()), None, sigma)
+    assert present == [2, 102] and blocks.declined[51].code == NO_CROSS_SECTION and said in caplog.text
+    assert _variances(model)[2] == pytest.approx(_variances(cov)[2], nan_ok=True)
+
+
+def test_a_request_of_only_reactions_with_no_cross_section_says_that_it_is_a_defect_of_the_evaluation():
+    sigma = {mt: table for mt, table in _sigma().items() if mt != 51}
+    with pytest.raises(MF33NeedsCrossSections, match="MT51: the evaluation gives the covariance and no cross section. This is a defect"):
+        build_mf33_covariance(_with_absolute_51(), [51], sigma)
+
+
+def test_a_sum_with_a_term_that_has_no_cross_section_is_left_out_with_its_reason():
+    from kika.endf.classes.mf33.mf33 import NCSubSubsection
+
+    file, defects = _file(), {}
+    total = NCSubSubsection(lty=0, e1=0.5, e2=5.0, nci=2, ci=[1.0, 1.0], xmti=[2.0, 51.0])
+    file.sections[4] = MF33MT(number=4, _za=26056.0, _awr=55.4, _mat=2631,
+                              _subsections=[Subsection(mat1=0, mt1=4, nc=1, ni=0, nc_records=[total])])
+    sigma = {**{mt: table for mt, table in _sigma().items() if mt != 51}, 4: _sigma()[2]}
+    assert build_mf33_covariance(file, [2, 4, 102], sigma, defects=defects)[2] == [2, 102]
+    assert "no cross section of MT51" in defects[4]

@@ -52,7 +52,7 @@ def mixesAbsoluteAndRelative(ni_records) -> bool:
 
 
 def _xs_section(xs_sections: Optional[Dict[int, object]], mt: int,
-                ni_records) -> Optional[object]:
+                ni_records, members: Sequence[int] = ()) -> Optional[object]:
     """σ(E) of ``mt`` for a block made of ``ni_records``, or ``None`` if it needs none.
 
     Only a block that mixes absolute and relative components reads σ, so for
@@ -63,21 +63,23 @@ def _xs_section(xs_sections: Optional[Dict[int, object]], mt: int,
     stated for a summation reaction the tape leaves out of MF3 (Si-28 of
     ENDF/B-VIII.1: MF33 MT3, no MF3 MT3). Its σ is then the ENDF-6 sum of the
     partials that are there, by the same rules ``kika.endf.writers.redundant``
-    rebuilds MF3 with. ``None`` when neither resolves.
+    rebuilds MF3 with. That of a lumped reaction is the sum of its *members*.
+    ``None`` when none resolves.
     """
     if not xs_sections or not mixesAbsoluteAndRelative(ni_records):
         return None
-    return cross_section_or_sum(xs_sections, mt)
+    return cross_section_or_sum(xs_sections, mt, members)
 
 
-def cross_section_or_sum(xs_sections: Optional[Dict[int, object]], mt: int
-                         ) -> Optional[object]:
+def cross_section_or_sum(xs_sections: Optional[Dict[int, object]], mt: int,
+                         members: Sequence[int] = ()) -> Optional[object]:
     """σ(E) of ``mt`` from ``xs_sections`` (MT → MF3-like section), or its sum.
 
     A section the map holds is returned as it is. A summation reaction it does
     not hold is the ENDF-6 sum of the partials it does, by the rules
     ``kika.endf.writers.redundant`` rebuilds MF3 with, returned as
-    ``energies``/``values`` read lin-lin. ``None`` when neither resolves.
+    ``energies``/``values`` read lin-lin; that of a lumped reaction (MT 851-870)
+    is the sum of its *members*. ``None`` when none resolves.
     """
     if not xs_sections:
         return None
@@ -86,30 +88,30 @@ def cross_section_or_sum(xs_sections: Optional[Dict[int, object]], mt: int
     from types import SimpleNamespace
     from ....algebra import add
     from ...writers.redundant import resolve_sum_components
-    parts = resolve_sum_components(mt, xs_sections)
-    if not parts:
+    parts = [xs_sections[part] for part in resolve_sum_components(mt, xs_sections) or ()]
+    if not parts and members:
+        parts = [cross_section_or_sum(xs_sections, m) for m in members]
+    if not parts or any(part is None for part in parts):
         return None
-    logger.info(f"MT{mt}: σ(E) not given, summed from MT{list(parts)}")
-    energies, values = add([tabulated(xs_sections[part]) for part in parts])
+    logger.info(f"MT{mt}: σ(E) not given, summed from its parts")
+    energies, values = add([tabulated(part) for part in parts])
     return SimpleNamespace(energies=energies, values=values)
 
 
 def own_cross_section(xs_sections: Optional[Dict[int, object]], mt: int, members: Sequence[int] = ()) -> object:
-    """σ(E) of *mt*, whose covariance leaves energies out: :func:`cross_section_or_sum`, or the sum of the *members* of a lumped reaction."""
-    found = cross_section_or_sum(xs_sections, mt)
-    if found is None and members:
-        from types import SimpleNamespace
-        from ....algebra import add
-        parts = [cross_section_or_sum(xs_sections, m) for m in members]
-        if all(part is not None for part in parts):
-            energies, values = add([tabulated(part) for part in parts])
-            found = SimpleNamespace(energies=energies, values=values)
+    """σ(E) of *mt*, whose covariance leaves energies out: that of :func:`cross_section_or_sum`, which it has to have."""
+    found = cross_section_or_sum(xs_sections, mt, members)
     if found is None:
         raise MF33NeedsCrossSections(
             f"MT{mt}: its covariance does not reach all the energies of the matrix. {GIVE_THE_CROSS_SECTIONS}" if not xs_sections else
             f"MT{mt}: its covariance does not reach all the energies of the matrix, and the cross sections given have none of "
             f"{', '.join(f'MT{m}' for m in members) or 'it'} to tell whether it is missing there")
     return found
+
+
+def lump_members(sections: Optional[Dict[int, object]], mt: int) -> List[int]:
+    """The reactions that the sections of File 33 put in the lumped reaction *mt*."""
+    return [int(m) for m, s in (sections or {}).items() if s.is_lumped_component and int(s.lumped_mt) == mt]
 
 
 def record_ranges(ni_records) -> List[Tuple[float, float]]:
@@ -546,7 +548,10 @@ class MF33MT(MT):
         Raises
         ------
         MF33NeedsCrossSections
-            A block needs cross sections that *mf3_sections* does not have.
+            The covariance of the reaction with itself needs cross sections that
+            *mf3_sections* does not have, or that with another does and there
+            are no *mf3_sections*. With some, the block with a reaction that has
+            none is left out.
         """
         from ....cov.cross_section_covariance import CrossSectionCovariance
 
@@ -555,54 +560,62 @@ class MF33MT(MT):
 
         own_mat, checked = int(self._mat or 0), {}
         for subsection in self._subsections:
-            mt1 = int(subsection.mt1)
-            mat1 = int(subsection.mat1 or 0)
-            # ENDF-6 §33.3.1 convention is MAT1=0 for intra-material
-            # cross-MT blocks, but some evaluations (e.g. JEFF-4.0 H-1)
-            # write the file's own MAT number instead. Treat that case as
-            # same-isotope to avoid manufacturing a phantom isotope band
-            # whose self-self diagonal is never populated (→ NaN bins).
-            iso_col = isotope if (mat1 == 0 or mat1 == own_mat) else mat1
-
-            for nc in subsection.nc_records:
-                if nc.lty in (1, 2, 3):
-                    logger.info(f"MT{self.number}→MT{mt1}: LTY={nc.lty} (ratio to standard) not yet implemented.")
-            if any(nc.lty == 0 for nc in subsection.nc_records):
-                if iso_col != isotope:
-                    logger.warning(f"MT{self.number}: NC LTY=0 in a block with another material "
-                                   f"(MAT1={mat1}, MT1={mt1}) is not resolved; the block is left out")
-                elif sibling_sections is None:
-                    logger.info(f"MT{self.number}→MT{mt1}: NC LTY=0 present but "
-                                f"sibling_sections not provided — skipping.")
-                else:
-                    self._add_stated_sum(result, isotope, mt1, sibling_sections, mf3_sections, checked)
-                    continue
-
-            # Step B: process NI-type sub-subsections (always — NI records
-            # alongside an NC record are additive per ENDF 33.3.3 item 3)
-            ni_bundle: Optional[Tuple[np.ndarray, List[float], bool]] = None
-            if subsection.ni_records:
-                same_mat = mat1 == 0 or mat1 == own_mat
-                ni_bundle = self._process_ni_records_to_matrix(
-                    subsection.ni_records,
-                    mt_label=f"MT{self.number}→MT{mt1}",
-                    xs_row=_xs_section(mf3_sections, self.number, subsection.ni_records),
-                    xs_col=(_xs_section(mf3_sections, mt1, subsection.ni_records)
-                            if same_mat else None),
-                    own_xs=((lambda: own_cross_section(mf3_sections, self.number))
-                            if same_mat and mt1 == self.number and self._mf != 40 else None),
-                )
-
-            if ni_bundle is not None:
-                matrix, grid, is_rel = ni_bundle
-                result.add_matrix(
-                    isotope, self.number, iso_col, mt1,
-                    matrix,
-                    energy_grid=list(grid),
-                    is_relative=bool(is_rel),
-                )
-
+            try:
+                self._add_subsection(result, subsection, isotope, own_mat, sibling_sections, mf3_sections, checked)
+            except MF33NeedsCrossSections as why:
+                if not mf3_sections or int(subsection.mt1) == self.number:
+                    raise
+                logger.warning(f"MT{self.number}: its covariance with MT{int(subsection.mt1)} is left out. {why}")
         return result
+
+    def _add_subsection(self, result, subsection, isotope: int, own_mat: int, sibling_sections, mf3_sections, checked: dict) -> None:
+        """Add the matrix of one subsection, if it gives one, to the :class:`CrossSectionCovariance` *result*."""
+        mt1 = int(subsection.mt1)
+        mat1 = int(subsection.mat1 or 0)
+        # ENDF-6 §33.3.1 convention is MAT1=0 for intra-material
+        # cross-MT blocks, but some evaluations (e.g. JEFF-4.0 H-1)
+        # write the file's own MAT number instead. Treat that case as
+        # same-isotope to avoid manufacturing a phantom isotope band
+        # whose self-self diagonal is never populated (→ NaN bins).
+        iso_col = isotope if (mat1 == 0 or mat1 == own_mat) else mat1
+
+        for nc in subsection.nc_records:
+            if nc.lty in (1, 2, 3):
+                logger.info(f"MT{self.number}→MT{mt1}: LTY={nc.lty} (ratio to standard) not yet implemented.")
+        if any(nc.lty == 0 for nc in subsection.nc_records):
+            if iso_col != isotope:
+                logger.warning(f"MT{self.number}: NC LTY=0 in a block with another material "
+                               f"(MAT1={mat1}, MT1={mt1}) is not resolved; the block is left out")
+            elif sibling_sections is None:
+                logger.info(f"MT{self.number}→MT{mt1}: NC LTY=0 present but "
+                            f"sibling_sections not provided — skipping.")
+            else:
+                self._add_stated_sum(result, isotope, mt1, sibling_sections, mf3_sections, checked)
+                return
+
+        # Step B: process NI-type sub-subsections (always — NI records
+        # alongside an NC record are additive per ENDF 33.3.3 item 3)
+        ni_bundle: Optional[Tuple[np.ndarray, List[float], bool]] = None
+        if subsection.ni_records:
+            same_mat = mat1 == 0 or mat1 == own_mat
+            ni_bundle = self._process_ni_records_to_matrix(
+                subsection.ni_records,
+                mt_label=f"MT{self.number}→MT{mt1}",
+                xs_row=_xs_section(mf3_sections, self.number, subsection.ni_records, lump_members(sibling_sections, self.number)),
+                xs_col=(_xs_section(mf3_sections, mt1, subsection.ni_records, lump_members(sibling_sections, mt1))
+                        if same_mat else None),
+                own_xs=((lambda: own_cross_section(mf3_sections, self.number, lump_members(sibling_sections, self.number)))
+                        if same_mat and mt1 == self.number and self._mf != 40 else None),
+            )
+
+        if ni_bundle is not None:
+            matrix, grid, is_rel = ni_bundle
+            result.add_matrix(
+                isotope, self.number, iso_col, mt1,
+                matrix,
+                energy_grid=list(grid),
+                is_relative=bool(is_rel),
+            )
 
     def _add_stated_sum(self, result, isotope: int, mt1: int, sibling_sections, mf3_sections, checked: dict) -> None:
         """Add the covariance with *mt1*, stated as a sum, to the :class:`CrossSectionCovariance` *result*."""

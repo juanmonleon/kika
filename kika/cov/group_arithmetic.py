@@ -24,6 +24,9 @@ __all__ = [
     "MixedKindsNeedCrossSections",
 ]
 
+#: Where the incident neutrons of an evaluation start, in eV.
+LOWEST_ENERGY = 1.0e-5
+
 
 class MixedKindsNeedCrossSections(ValueError):
     """A block sums absolute and relative components, or leaves out energies of its reaction, and no σ(E) was given."""
@@ -94,9 +97,15 @@ def table_bin_average(xs_source, energy_grid) -> np.ndarray:
 
 
 def not_known_to_be_zero(xs_source, energy_grid) -> np.ndarray:
-    """The intervals where a table read by :func:`tabulated` is not zero on average, or that go above its last energy."""
-    above = np.asarray(energy_grid[1:], dtype=float) > tabulated(xs_source)[0][-1] * (1.0 + 1e-9)
-    return above | (table_bin_average(xs_source, energy_grid) != 0)
+    """The intervals where a table read by :func:`tabulated` is not zero on average, or that go beyond its energies.
+
+    Below its first energy it is zero if that is a threshold, that is, above :data:`LOWEST_ENERGY`.
+    """
+    grid, energies = np.asarray(energy_grid, dtype=float), tabulated(xs_source)[0]
+    beyond = grid[1:] > energies[-1] * (1.0 + 1e-9)
+    if energies[0] <= LOWEST_ENERGY:
+        beyond |= grid[:-1] < energies[0] * (1.0 - 1e-9)
+    return beyond | (table_bin_average(xs_source, energy_grid) != 0)
 
 
 def project_piecewise_constant(
