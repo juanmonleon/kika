@@ -173,6 +173,13 @@ Limits:
 - **The numbers of the file come back** on the energies of the evaluation, to $10^{-9}$, for U-238 (laboratory) and Ne-20 (centre of mass) (`::test_what_file_34_says_comes_back`).
 - **What is left out is counted, and a missing order is not given** (`test_angular.py::test_what_is_left_out_is_counted_and_an_order_without_its_own_is_not_given`), and neither is the region with two cosines
   (`::test_where_two_cosines_share_one_of_the_laboratory_nothing_is_given_in_the_centre_of_mass`).
+- **Against ERRORR** of NJOY 2016.78 (revision `3c9873d`, gfortran build, measured 2026-12-29): the order 1 of elastic scattering on the 175 groups of VITAMIN-J, flux $1/E$, 293.6 K, for ENDF/B-VIII.1, JEFF-4.0 and JENDL-5. ERRORR has the first part of
+  {eq}`eq-legendre-covariance-deviation` alone, so kika's was taken alone too, and its value was divided by the factor of its change of frame (in the few tapes where it works from group averages of GROUPR, kika's was multiplied by the cosine of the laboratory). The metric is the largest difference over the entries of a matrix, divided by the two
+  standard deviations of kika. Entries whose variance is under $10^{-7}$ do not count, since ERRORR writes no covariance under $10^{-9}$. Of 727 tapes, 24 have no matrix or a null one.
+  - *As they are*, 119 of the other 703 agree to $10^{-3}$, 362 to $10^{-2}$ and 462 to $5\times10^{-2}$. The standard deviations agree to 0.31 % or better in every group of half of the tapes, and 108 have a group where they differ by more than 5 %. ERRORR's goes from 0.18 to 6.0 times kika's.
+  - *With the sum done as ERRORR does it* (the coefficient averaged over the flux alone between two energies of the union of both meshes, and the negative averages taken as zero; from group averages, one cross-section in the whole of a group), written apart from both codes, 680 agree with ERRORR to $10^{-3}$, 699 to $10^{-2}$ and all of them to $4.0\times10^{-2}$. The difference is those choices.
+- **Against FUDGE** 6.14.0 (revision `5e66a75`, measured 2026-12-29). FUDGE averages the relative matrix by width, without the coefficient, so its groups are another quantity. That same average made of the matrices that kika reads is equal to FUDGE's to $10^{-12}$ in the 12 738 matrices
+  of 727 tapes. Another 8 are between the order 0 and a higher one. kika does not take them, and their largest entry is $3.5\times10^{-18}$.
 
 ## Diagnostics
 

@@ -112,6 +112,13 @@ A matrix with negative eigenvalues below $-5\times10^{-7}$ of the largest has a 
 - **Against changed spectra.** The factors $P$ of {eq}`eq-spectrum-covariance-matrix`, against group averages of a spectrum that depends on the incident energy and whose density is changed in every interval of the mesh: $10^{-8}$ of the change (`test_spectra.py::test_the_covariance_is_that_of_a_spectrum_that_moves`).
 - **The numbers of the file come back**, bit for bit, on its own mesh (`kika/endf/tests/test_spectrum_covariance.py::test_what_file_35_says_comes_back`), and to $10^{-12}$ from a GNDS file that kika writes from the same tape (`::test_the_same_from_gnds`).
 - **Few digits.** A matrix with exact sums, rounded to four digits, passes, and one with a sum added to it does not (`test_spectra.py::test_a_matrix_written_with_few_digits_adds_up_to_them`).
+- **Against ERRORR** of NJOY 2016.78 (revision `3c9873d`, gfortran build, measured 2026-12-29), one run per range of incident energies, for ENDF/B-VIII.1, JEFF-4.0 and JENDL-5: 2049 matrices of 203 tapes on the 175 groups of VITAMIN-J, with a constant flux. ERRORR spreads the probability
+  of an interval with the flux, so a constant one gives the even spread of kika. The metric is the largest difference over the entries, divided by the two standard deviations. In 14 matrices everything is zero.
+  - *Rows that add up to zero*, 788 matrices: 787 agree to $5.5\times10^{-6}$. The other one, of U-233 in JEFF-4.0 from 3.5 MeV, differs by $7.0\times10^{-4}$, since ERRORR corrects it.
+  - *Rows that do not*, 1247 matrices, of which 1245 are of JEFF-4.0. The median difference is 1.6 standard deviations in JEFF-4.0, because kika gives the matrix of the file and ERRORR a corrected one. ERRORR makes the correction with the spectrum of the first incident energy of the range that File 5 has, multiplied by the probability of that part of File 5. It reads
+    the interpolation table of that probability over its last value, so the probability falls to zero at the last energy and the spectrum used does not add up to one. With this correction made apart from both codes, 1246 of the matrices agree with ERRORR to $10^{-4}$ and the other one to $1.8\times10^{-4}$, in units of the deviations of ERRORR.
+- **Against FUDGE** 6.14.0 (revision `5e66a75`, measured 2026-12-29). FUDGE averages the numbers by width, which is right for a density and not for the probability of an interval, so its groups are another quantity. The same average made of the matrices that kika reads is equal to FUDGE's
+  to $10^{-12}$ in the 2049 matrices of 203 tapes.
 
 ## Diagnostics
 

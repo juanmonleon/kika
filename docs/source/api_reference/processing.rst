@@ -98,7 +98,7 @@ These are what :meth:`kika.endf.EndfProcessing.interval_covariance` returns.
 
 .. automodule:: kika.processing.covariances
    :members: IntervalCovariance, IntervalContribution, IntervalState
-   :exclude-members: Stated
+   :exclude-members: Stated, SpectrumCovariance, SpectrumContribution, SpectrumRange
    :imported-members:
 
 .. autoclass:: kika.processing.covariances.Stated
