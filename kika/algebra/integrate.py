@@ -50,7 +50,7 @@ from .refine import LINEARIZATION_TOLERANCE, to_linlin
 
 __all__ = ["panel_integrals", "cumulative_integral", "integral", "group_integrals",
            "group_averages", "product_group_integrals","interval_integrals", "interval_averages",
-           "log_window_averages", "legendre_moments", "legendre_coefficients", "parabola_weights", "WEIGHTS",
+           "log_window_averages", "legendre_moments", "legendre_coefficients", "overlap_fractions", "parabola_weights", "WEIGHTS",
            "GAUSS3_FRACTIONS", "GAUSS3_WEIGHTS"]
 
 #: The weights :func:`panel_integrals` knows: none, and ``1/x``.
@@ -208,6 +208,31 @@ def integration_weights(x, laws) -> np.ndarray:
     w[:-1] += left
     w[1:] += h - left
     return w
+
+
+def overlap_fractions(mesh, bounds) -> np.ndarray:
+    """The part of the width of every interval of a mesh that is inside every interval of another.
+
+    Parameters
+    ----------
+    mesh, bounds : array_like
+        Increasing.
+
+    Returns
+    -------
+    ndarray
+        ``[i, k]`` for the interval ``i`` of *bounds* and ``k`` of *mesh*. Where the mesh is covered a column adds up to one.
+
+    Raises
+    ------
+    ValueError
+        If one of them does not increase.
+    """
+    mesh, bounds = np.asarray(mesh, dtype=float), np.asarray(bounds, dtype=float)
+    if any(x.ndim != 1 or x.size < 2 or not np.all(np.diff(x) > 0) for x in (mesh, bounds)):
+        raise ValueError("a mesh is an increasing 1-d array of at least two points")
+    inside = np.minimum(bounds[1:, None], mesh[1:]) - np.maximum(bounds[:-1, None], mesh[:-1])
+    return np.maximum(inside, 0.0) / np.diff(mesh)
 
 
 def parabola_weights(x, panel, points, weights, row=None, rows: int = 1):

@@ -1,10 +1,14 @@
 """The covariances of the Legendre coefficients of a processing run (File 34)."""
 from __future__ import annotations
 
+import re
 import warnings
 from typing import Dict, Hashable, List, Optional, Tuple
 
 import numpy as np
+
+import kika
+from kika.nuclear_data.model import Mixed
 
 from ..processing.covariances.angular import CENTER, LAB, AngularAverages, AngularDistribution, AngularTables
 from ..processing.covariances.contribution import CORRELATION, ROUNDING, IntervalContribution
@@ -16,62 +20,86 @@ from .group_laws import cosines
 from .interval_covariance import stated_and_tables
 from .interval_statements import _form
 
-__all__ = ["LegendreContribution", "LegendreCovariance"]
+__all__ = ["AngularContribution", "AngularCovariance"]
 
 _FRAMES = {1: LAB, 2: CENTER}
 
 
-def legendre_covariance(run, temperature: float) -> "LegendreCovariance":
-    """What :meth:`~kika.endf.EndfProcessing.legendre_covariance` gives."""
+def angular_covariance(run, temperature: float) -> "AngularCovariance":
+    """What :meth:`~kika.endf.EndfProcessing.angular_covariance` gives."""
     stated, table, _ = stated_and_tables(run, temperature)
     distributions, reasons = _read(run, stated)
-    return LegendreCovariance(stated, table, temperature, run.resonance_covariance(), AngularTables(distributions), reasons)
+    return AngularCovariance(stated, table, temperature, run.resonance_covariance(), AngularTables(distributions), reasons)
 
 
-def _read(run, stated) -> Tuple[Dict[int, AngularDistribution], List[str]]:
-    """Add File 34 to what is *stated*; the distributions it is about, and what is not read."""
+def _of_tape(run):
+    """Every block of File 34 of a tape, ``(MT, order, other MT, order, frame, name, form, record, other material)``, and what is not read."""
     from .model_adapter.covariances import _recordForm
     from .read_endf import read_endf
 
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=r"MF\d+ not found")
         file = read_endf(str(run.reconstruction.path), mf_numbers=[1, 34]).mf.get(34)
-    out, unread = {}, [f"MF34/MT{mt} cannot be read: {why}" for mt, why in (getattr(file, "parse_errors", None) or {}).items()]
-    sections = sorted(getattr(file, "mt", {}).items())
-    averages = GroupAverages(run._shared_suite(category="covariance-failed")[0], {}, [1.0, 2.0], Weight.constant()) if sections else None
-    for mt, section in sections:
-        mt = int(mt)
+    blocks = []
+    for mt, section in sorted(getattr(file, "mt", {}).items()):
+        for sub in section._subsections:
+            other = int(sub.mat1 or 0) if int(sub.mat1 or 0) not in (0, int(section._mat or 0)) else None
+            for block in sub.sub_subsections:
+                for record in block.records:
+                    blocks.append((int(mt), int(block.l), int(sub.mt1), int(block.l1), _FRAMES.get(int(block.lct)),
+                                   f"MF34/MT{int(mt)}", lambda record=record: _recordForm(record), record, other))
+    return blocks, [f"MF34/MT{mt} cannot be read: {why}" for mt, why in (getattr(file, "parse_errors", None) or {}).items()]
+
+
+def _of_suite(run):
+    """The same of an evaluation in GNDS."""
+    covariances, blocks = kika.read(str(run.reconstruction.path), format="gnds").covarianceSuite, []
+    for section in covariances.covarianceSections if covariances is not None else ():
+        row, column = section.rowData, section.columnData or section.rowData
+        (mf, mt), (_, other_mt) = (map(int, re.split("[/,]", str(link.ENDF_MFMT or "0,0"))) for link in (row, column))
+        if mf == 34:
+            parts = section.form.components if isinstance(section.form, Mixed) else [section.form]
+            blocks += [(mt, int(row.legendreOrder), other_mt, int(column.legendreOrder), form.productFrame if form.productFrame in (LAB, CENTER) else None,
+                        section.label, lambda form=form: form, None, column.otherEvaluation) for form in parts]
+    return blocks, []
+
+
+def _read(run, stated) -> Tuple[Dict[int, AngularDistribution], List[str]]:
+    """Add File 34 to what is *stated*; the distributions it is about, and what is not read."""
+    found, unread = (_of_suite if run.source_format == "gnds" else _of_tape)(run)
+    averages = GroupAverages(run._shared_suite(category="covariance-failed")[0], {}, [1.0, 2.0], Weight.constant()) if found else None
+    out = {}
+    for mt in dict.fromkeys(block[0] for block in found):
+        blocks = [block for block in found if block[0] == mt]
         try:
             reaction, ((product, _),) = averages._emitted(mt, "n")
             given = cosines(averages._form(reaction, product), f"MT{mt}")
         except (KeyError, ValueError) as error:
             unread.append(f"MF34/MT{mt}: its distribution is not one that has coefficients here ({error})")
             continue
-        blocks = [(sub, block) for sub in section._subsections for block in sub.sub_subsections]
-        frames = {_FRAMES.get(int(block.lct), given.frame) for _, block in blocks}
+        frames = {block[4] or given.frame for block in blocks}
         if len(frames) != 1 or (given.frame == LAB and frames != {LAB}):
             unread.append(f"MF34/MT{mt}: the frame of its covariances is not one")
             continue
         frame, = frames
         orders = set()
-        for sub, block in blocks:
-            if int(sub.mat1 or 0) not in (0, int(section._mat or 0)):
-                stated.other_materials.append((mt, int(sub.mat1), int(sub.mt1)))
+        for _, l, other_mt, other_l, _, name, form, record, other in blocks:
+            if other is not None:
+                stated.other_materials.append((mt, other, other_mt))
                 continue
-            row, column = ((q, int(l), frame) if l else q for q, l in ((mt, block.l), (int(sub.mt1), block.l1)))
-            if not isinstance(row, tuple) and not isinstance(column, tuple):
+            row, column = ((q, order, frame) if order else q for q, order in ((mt, l), (other_mt, other_l)))
+            if not l and not other_l:
                 continue
-            name = f"MF34/MT{mt} of order {int(block.l)}" + ("" if row == column else f" with MT{int(sub.mt1)} of order {int(block.l1)}")
-            for record in block.records:
-                try:
-                    form = _recordForm(record)
-                    if not (isinstance(row, tuple) and isinstance(column, tuple)) and not form.isRelative:
-                        raise ValueError("an absolute covariance with the cross section is not supported")
-                    _form(stated, row, column, form, name, record)
-                except ValueError as error:
-                    stated.reject(row, column, f"{name}: {error}")
+            name += f" of order {l}" + ("" if row == column else f" with MT{other_mt} of order {other_l}")
+            try:
+                form = form()
+                if not (l and other_l) and not form.isRelative:
+                    raise ValueError("an absolute covariance with the cross section is not supported")
+                _form(stated, row, column, form, name, record)
+            except ValueError as error:
+                stated.reject(row, column, f"{name}: {error}")
             if row == column:
-                orders.add(int(block.l))
+                orders.add(l)
         out[mt] = AngularDistribution(given, averages._two_body(reaction, product), frame, tuple(sorted(orders)))
     return out, unread
 
@@ -80,15 +108,15 @@ def _name(quantity) -> str:
     return f"the coefficient {quantity[1]} of MT{quantity[0]}"
 
 
-class LegendreCovariance(CombinedCovariance):
+class AngularCovariance(CombinedCovariance):
     """The covariances of the Legendre coefficients of an evaluation, at one temperature.
 
-    Returned by :meth:`~kika.endf.EndfProcessing.legendre_covariance`.
+    Returned by :meth:`~kika.endf.EndfProcessing.angular_covariance`.
 
     Parameters
     ----------
     stated, table, temperature, resonances, angular, notes
-        Set by :meth:`~kika.endf.EndfProcessing.legendre_covariance`; not meant to be given by hand.
+        Set by :meth:`~kika.endf.EndfProcessing.angular_covariance`; not meant to be given by hand.
 
     Attributes
     ----------
@@ -116,7 +144,7 @@ class LegendreCovariance(CombinedCovariance):
             raise KeyError(f"the evaluation states no covariance of {_name(quantity)}")
         return (*quantity, frame if frame in distribution.frames else distribution.stated)
 
-    def groups(self, edges, weight: Weight, frame: Optional[str] = None) -> "LegendreContribution":
+    def groups(self, edges, weight: Weight, frame: Optional[str] = None) -> "AngularContribution":
         """The covariances of the coefficients averaged over groups.
 
         Parameters
@@ -128,11 +156,11 @@ class LegendreCovariance(CombinedCovariance):
         frame : {None, "lab", "centerOfMass"}
             Where the cosine is measured; None leaves each reaction in the frame of its covariances. A coefficient of
             the other frame takes the covariances of the orders that the evaluation gives (see
-            :meth:`LegendreContribution.missing`), and is not given if the evaluation has none of its own order.
+            :meth:`AngularContribution.missing`), and is not given if the evaluation has none of its own order.
 
         Returns
         -------
-        LegendreContribution
+        AngularContribution
 
         Raises
         ------
@@ -143,17 +171,17 @@ class LegendreCovariance(CombinedCovariance):
             for mt, distribution in self.angular.distributions.items():
                 if frame not in distribution.frames:
                     raise ValueError(f"the coefficients of MT{mt} cannot be given in the frame {frame!r}: only in {distribution.frames}")
-        out = LegendreContribution(self, self._averages(edges, weight, by_rate=True))
+        out = AngularContribution(self, self._averages(edges, weight, by_rate=True))
         out.frame = frame
         return out
 
     def _averages(self, edges, weight, rate=None, negligible=0.0, by_rate=False):
         return AngularAverages(self.stated, self.table, edges, weight, self.angular, by_rate, negligible, self._beside, self._checked)
 
-    def _answer(self, averages) -> "LegendreContribution":
-        return LegendreContribution(self, averages)
+    def _answer(self, averages) -> "AngularContribution":
+        return AngularContribution(self, averages)
 
-    def intervals(self, quantity: Hashable, other: Optional[Hashable] = None) -> "LegendreContribution":
+    def intervals(self, quantity: Hashable, other: Optional[Hashable] = None) -> "AngularContribution":
         """The covariances of one coefficient, or of two, on the energies where the evaluation states them.
 
         The averages take a constant flux and no cross section, so that the numbers of the file come back.
@@ -165,7 +193,7 @@ class LegendreCovariance(CombinedCovariance):
 
         Returns
         -------
-        LegendreContribution
+        AngularContribution
             In the frame of the evaluation.
 
         Raises
@@ -175,7 +203,7 @@ class LegendreCovariance(CombinedCovariance):
         """
         return super().intervals(self._inside(quantity), None if other is None else self._inside(other))
 
-    def joint(self, mt: int) -> Tuple["LegendreContribution", np.ndarray]:
+    def joint(self, mt: int) -> Tuple["AngularContribution", np.ndarray]:
         """The covariance of all the orders of a reaction, one after another, on every energy where one is stated.
 
         Parameters
@@ -184,7 +212,7 @@ class LegendreCovariance(CombinedCovariance):
 
         Returns
         -------
-        tuple of (LegendreContribution, ndarray)
+        tuple of (AngularContribution, ndarray)
             The matrix has ``len(orders)`` blocks of groups on each side.
         """
         if mt not in self._joint:
@@ -257,10 +285,10 @@ class LegendreCovariance(CombinedCovariance):
         return int(np.sum((over > 1 + CORRELATION) | (there & (variance < 0)))), float(over.max(initial=0.0))
 
 
-class LegendreContribution(CombinedContribution):
+class AngularContribution(CombinedContribution):
     """The covariances of averaged Legendre coefficients.
 
-    Returned by :meth:`LegendreCovariance.groups` and :meth:`LegendreCovariance.intervals`. Its methods take
+    Returned by :meth:`AngularCovariance.groups` and :meth:`AngularCovariance.intervals`. Its methods take
     ``(MT, order)``; the second quantity of a covariance can be the MT number of a cross section too.
 
     The deviation of a coefficient averaged over the reaction rate has two parts: ``"own"``, that of the
@@ -269,7 +297,7 @@ class LegendreContribution(CombinedContribution):
     Attributes
     ----------
     frame : str or None
-        As in :meth:`LegendreCovariance.groups`.
+        As in :meth:`AngularCovariance.groups`.
     """
 
     frame = None

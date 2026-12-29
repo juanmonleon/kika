@@ -10,7 +10,7 @@ from kika.algebra import LINLIN
 from kika.endf import StageReport, read_endf
 from kika.endf import resonance_covariance as rc
 from kika.endf.interval_covariance import stated_and_tables
-from kika.endf.legendre_covariance import LegendreCovariance, _read
+from kika.endf.angular_covariance import AngularCovariance, _read
 from kika.endf.tests.test_cross_section_covariance import EDGES, FLUX, matrix, parts_of
 from kika.endf.tests.test_resonance_covariance import run, run_of, tapes  # noqa: F401 - fixtures
 from kika.processing.covariances import Stated
@@ -37,7 +37,7 @@ def of_tape(name):
                             reconstruction=SimpleNamespace(path=path, suite=suite))
     stated, table, _ = stated_and_tables(found, 0.0)
     distributions, unread = _read(found, stated)
-    return LegendreCovariance(stated, table, 0.0, resonances, AngularTables(distributions), unread), tape
+    return AngularCovariance(stated, table, 0.0, resonances, AngularTables(distributions), unread), tape
 
 
 @pytest.fixture(scope="module")
@@ -102,7 +102,7 @@ def test_impossible_numbers_are_told_apart_from_eigenvalues(neon):
     def one(deviation):
         stated = Stated({((2, 1, CENTER),) * 2: [matrix(deviation, deviation)]})
         tables = {2: (np.array([1e-5, 2e7]), np.ones(2), LINLIN)}
-        return LegendreCovariance(stated, tables.__getitem__, 0.0, no_resonances(), AngularTables({2: distribution}))
+        return AngularCovariance(stated, tables.__getitem__, 0.0, no_resonances(), AngularTables({2: distribution}))
 
     # a = 0.5: the variance cannot pass 0.5 * 1.5.
     assert one(1.7).impossible_variances((2, 1)) == (0, pytest.approx(1.7 ** 2 / 3))
@@ -118,7 +118,7 @@ def test_the_resonance_parameters_move_the_average_through_the_cross_section(run
     distribution = AngularDistribution(Cosines([(LINLIN, e, nodes)], CENTER), body, CENTER, (1, 2))
     stated = Stated({(q, q): [matrix(.0, .0)] for q in (1, 2, 102)} | {((2, l, CENTER),) * 2: [matrix(.1, .1)] for l in (1, 2)}
                     | {((2, 1, CENTER), (2, 2, CENTER)): [matrix(.0, .0)]})
-    source = LegendreCovariance(stated, tables.__getitem__, 0.0, resonances, AngularTables({2: distribution}))
+    source = AngularCovariance(stated, tables.__getitem__, 0.0, resonances, AngularTables({2: distribution}))
     x, values = tables[2][:2]
     for frame in (CENTER, LAB):
         found = source.groups(EDGES, FLUX, frame)
@@ -147,4 +147,4 @@ def test_the_resonance_parameters_move_the_average_through_the_cross_section(run
 
 
 def test_of_a_run_without_file_34(run):  # noqa: F811
-    assert run.legendre_covariance().quantities == ()
+    assert run.angular_covariance().quantities == ()
