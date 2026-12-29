@@ -65,13 +65,14 @@ def matrix_of_contribution(found, zaid: int):
         where = _ranges(edges, ~has & (average != 0))
         if where:
             missing.setdefault(where, []).append(q)
-    apart, taken = 0, 0.0
+    apart, joined, taken = 0, False, 0.0
     names = list(given)
     for i, p in enumerate(names):
         out.cross_sections[(zaid, p)] = given[p][1]
         for q in names[i:]:
             block, unknown = _relative(found, p, q, given)
             apart += unknown
+            joined |= unknown and bool(block.any())
             if p != q and not block.any():
                 continue
             taken += block.nbytes
@@ -85,7 +86,7 @@ def matrix_of_contribution(found, zaid: int):
     left += [f"the covariance of {_mts(mts)} {where}: not given by the evaluation, zero in the file" for where, mts in missing.items()]
     if apart:
         left.append(f"the covariance between {apart} pair{'s' if apart > 1 else ''} of reactions, not stated by File 33: "
-                    "in the file it is what the resonance parameters give, or zero")
+                    + ("in the file it is what the resonance parameters give" if joined else "zero in the file"))
     return out, left
 
 

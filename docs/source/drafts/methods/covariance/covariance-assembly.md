@@ -222,6 +222,10 @@ Limits:
   reads the records of the tape and integrates the same cross-sections exactly. kika's value is the nearer one in all of them, at $4\times10^{-4}$ or less, and below $10^{-6}$ in 99 % of the LB=8 ones and in every sum.
   ERRORR gives less than half of the value in 5909, and in 4999 of those a cross-section starts inside the group. Not compared: 21 tapes (ERRORR stops in 12, and in 9 writes no matrix that kika can read), 1909
   pairs that ERRORR does not write, File 31 and File 40.
+- **The files of `write_multigroup` against ERRORR** (2026-12-29, NJOY 2016.78, each code with its own cross-sections, LANL 30 groups, $1/E$, 293.6 K): Al-27, Zr-90, Mn-55, Pu-241 and B-10 of
+  ENDF/B-VIII.0 and Fe-56 of JEFF-3.3. The largest difference of a pair, over the product of the two deviations, has a median of $10^{-5}$ to $10^{-4}$. The large ones are a correlation that B-10 states between MT800 and MT801,
+  which ERRORR leaves out of MT107 (without it kika gives its value to $4\times10^{-5}$), and the group of Fe-56 where MT22 starts. ERRORR must read the PENDF and not a GENDF (`ngout` = 0): with one it takes the
+  cross-section as constant in each group, and the same six differ by tens of per cent. File 31 needs the GENDF, so its result depends on the groups of GROUPR.
 
 ## Diagnostics
 
