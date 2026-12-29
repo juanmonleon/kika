@@ -326,6 +326,12 @@
 
 ### Fixed
 
+- An NJOY deck takes a MAT number wherever it takes an isotope name (`get_mat_number`, `InputDeck`). It wrote 9228, the MAT
+  of U-235, in its place. A name kika does not know is now a `ValueError`, where it also became U-235, and a GAMINR or
+  WIMSR card without a material has the `{MAT}` placeholder of the other modules.
+- `load_isotopes`: seven isomers whose ground state has no MAT in the table have their name (`Co62m`, `Ag106m`, `Ag118m`,
+  `Te127m`, `Te129m`, `Ho166m`, `Ir194m`). They had that of the ground state.
+- The LEAPR card of a deck takes its options as text (`"1"`), as the other modules do.
 - `write_dosimetry_ace` no longer fails on evaluations whose File 8 takes a yield from File 6
   (LMF=6), which is most of JEFF-4.0 and JENDL-5. Those radionuclides are now in the table.
 - Dosimetry tables take a radionuclide in a level above the 98th. The writer refused the whole table.

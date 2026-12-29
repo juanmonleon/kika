@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-from ._base import Lines, parse_iprint, parse_card_values, parse_quoted_string, parse_multiline_card
+from ._base import Lines, resolve_mat, parse_iprint, parse_card_values, parse_quoted_string, parse_multiline_card
 
 
 def generate(p: dict) -> Lines:
-    from ..isotopes import get_mat_number
-
     nendf = p.get("nendf", "")
     npend = p.get("npend", "")
     ngam1 = p.get("ngam1", 0)
     ngam2 = p.get("ngam2", "")
 
-    mat_str = p.get("matb", "U235")
-    matb = get_mat_number(mat_str)
+    matb = resolve_mat(p, "matb")
+    mat_str = p.get("matb") or matb
 
     igg = int(p["igg"])
     iwt = int(p["iwt"])

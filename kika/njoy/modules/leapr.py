@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from ._base import Lines, parse_iprint, parse_card_values, parse_quoted_string, parse_multiline_card
+from ._base import Lines, _get, card_int, parse_iprint, parse_card_values, parse_quoted_string, parse_multiline_card
 
 
 def generate(p: dict) -> Lines:
@@ -23,11 +23,11 @@ def generate(p: dict) -> Lines:
     iprint = parse_iprint(p.get("iprint"))
     if iprint is None:
         iprint = 0
-    nphon = p.get("nphon", 100)
-    nsk = p.get("nsk", 0)
-    nss = p.get("nss", 0)
-    b7 = p.get("b7", 0)
-    lat = p.get("lat", 1)
+    nphon = card_int(p, "nphon", 100)
+    nsk = card_int(p, "nsk", 0)
+    nss = card_int(p, "nss", 0)
+    b7 = card_int(p, "b7", 0)
+    lat = card_int(p, "lat", 1)
 
     lines: Lines = [
         "-- prepare thermal scattering law",
@@ -82,8 +82,8 @@ def _card4(p: dict) -> str:
     """Card 4: mat, za, isabt, ilog, smin (positional cascade)."""
     mat = p["mat"]
     za = p["za"]
-    isabt = p.get("isabt", 0)
-    ilog = p.get("ilog", 0)
+    isabt = card_int(p, "isabt", 0)
+    ilog = card_int(p, "ilog", 0)
     smin = p.get("smin")
 
     parts = [str(mat), str(za)]
@@ -100,10 +100,10 @@ def _card5(p: dict) -> str:
     """Card 5: awr, spr, npr, iel, ncold, nsk (positional cascade)."""
     awr = p["awr"]
     spr = p["spr"]
-    npr = p.get("npr", 1)
-    iel = p.get("iel", 0)
-    ncold = p.get("ncold", 0)
-    nsk = p.get("nsk", 0)
+    npr = card_int(p, "npr", 1)
+    iel = card_int(p, "iel", 0)
+    ncold = card_int(p, "ncold", 0)
+    nsk = card_int(p, "nsk", 0)
 
     parts = [str(awr), str(spr)]
     if nsk != 0:
@@ -119,11 +119,11 @@ def _card5(p: dict) -> str:
 
 def _card6(p: dict) -> str:
     """Card 6: nss, b7, aws, sps, mss (positional cascade)."""
-    nss = p.get("nss", 0)
-    b7 = p.get("b7", 0)
-    aws = p.get("aws", 0.0)
-    sps = p.get("sps", 0.0)
-    mss = p.get("mss", 0)
+    nss = card_int(p, "nss", 0)
+    b7 = card_int(p, "b7", 0)
+    aws = _get(p, "aws", 0.0)
+    sps = _get(p, "sps", 0.0)
+    mss = card_int(p, "mss", 0)
 
     parts = [str(nss)]
     if mss != 0:

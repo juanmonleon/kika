@@ -86,10 +86,16 @@ def parse_multiline_card(card_lines: list[str], start: int) -> tuple[list[str], 
 def resolve_mat(p: dict, key: str = "mat") -> str | int:
     """Return MAT number or ``{MAT}`` placeholder when isotope is unset."""
     isotope = p.get(key, "")
-    if not isotope or str(isotope).strip() == "":
+    if not isotope or str(isotope).strip() in ("", "{MAT}"):
         return "{MAT}"
     from ..isotopes import get_mat_number
     return get_mat_number(isotope)
+
+
+def card_int(p: dict, key: str, default: int) -> int:
+    """An integer field that may come as text (``"1"``); empty means *default*."""
+    val = p.get(key)
+    return default if val is None or val == "" else int(val)
 
 
 def resolve_temp(p: dict, key: str = "temp") -> str:

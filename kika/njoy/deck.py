@@ -131,8 +131,7 @@ class InputDeck:
             Later steps take it as their PENDF tape.
         isotope
             Isotope name as ``load_isotopes`` spells it (``"U235"``), turned into
-            its MAT number. An unknown name gives the MAT of U-235 without an
-            error.
+            its MAT number. An unknown name raises a ``ValueError``.
         err
             Reconstruction tolerance, as a fraction.
         tempr
@@ -203,7 +202,7 @@ class InputDeck:
             Later steps take it as their PENDF tape.
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         temperatures
             Final temperatures in K: a list, or a string of values separated by
             spaces. They are written as ``str`` gives them.
@@ -299,7 +298,7 @@ class InputDeck:
             Plot tape unit, always written (0 for none).
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         mtk
             MT numbers of the partial heating reactions: a list, or a string of
             numbers separated by spaces. Their count is written as ``npk``.
@@ -393,8 +392,8 @@ class InputDeck:
             MAT number of the scatterer on *nendf*; 0 for a free gas.
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into the MAT number
-            of the material on the PENDF tape (an unknown name gives the MAT of
-            U-235).
+            of the material on the PENDF tape (an unknown name is an
+            error).
         nbin
             Number of equiprobable angles.
         iin, icoh
@@ -485,7 +484,7 @@ class InputDeck:
             Later steps take it as their PENDF tape.
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         temperatures
             Temperatures in K: a list, or a string of values separated by spaces.
         sigz
@@ -563,7 +562,7 @@ class InputDeck:
             Later steps take it as their PENDF tape.
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         temperatures
             Temperatures in K: a list, or a string of values separated by spaces.
         sigz
@@ -685,7 +684,7 @@ class InputDeck:
             as their input.
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         ign, igg
             NJOY's neutron and photon group structures. With ``ign`` 1 the
             boundaries come from ``egn``, and with ``igg`` 1 from ``egg``.
@@ -810,7 +809,7 @@ class InputDeck:
             it as their input.
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         igg
             NJOY's photon group structure. With 1 the boundaries come from ``egg``.
         iwt
@@ -900,7 +899,7 @@ class InputDeck:
             Output tape. None allocates the next free unit (see ``moder``).
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         ign
             NJOY's neutron group structure. With 1 or 19 the boundaries come from
             ``egn``.
@@ -1018,7 +1017,7 @@ class InputDeck:
             Output ACE tape and output xsdir tape (units 40 and 41 by default).
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235). Not used for ``iopt`` 7 and 8.
+            (an unknown name is an error). Not used for ``iopt`` 7 and 8.
         tempd
             Temperature in K, written as it is. Not used for ``iopt`` 7 and 8.
         suff
@@ -1357,7 +1356,7 @@ class InputDeck:
         materials
             One dict per material, with the keys ``isotope`` (a name as
             ``load_isotopes`` spells it, used as the name on the card and turned
-            into the MAT number; an unknown name gives the MAT of U-235) and
+            into the MAT number; an unknown name is an error) and
             ``unit`` (the PENDF tape of that material, written as given).
         maxt
             NJOY's maximum number of temperatures per material.
@@ -1556,8 +1555,8 @@ class InputDeck:
             ``joutp``. Required.
         materials
             One dict per material, with the keys ``hmat``, ``matno`` (a MAT number,
-            or an isotope name as ``load_isotopes`` spells it; an unknown name gives
-            the MAT of U-235) and, optionally, ``matgg``. Required.
+            or an isotope name as ``load_isotopes`` spells it; an unknown name is
+            an error) and, optionally, ``matgg``. Required.
 
         Returns
         -------
@@ -1645,7 +1644,7 @@ class InputDeck:
             Output tape. None allocates the next free unit (see ``moder``).
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         rdfid
             NJOY's ``rdfid``. None writes the MAT number.
         iverw, igroup

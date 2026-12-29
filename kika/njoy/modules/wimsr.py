@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from ._base import Lines, parse_iprint, parse_card_values, parse_multiline_card
+from ._base import Lines, resolve_mat, parse_iprint, parse_card_values, parse_multiline_card
 
 
 def generate(p: dict) -> Lines:
-    from ..isotopes import get_mat_number
-
     ngendf = p.get("ngendf", "")
     nout = p.get("nout", "")
 
@@ -15,12 +13,11 @@ def generate(p: dict) -> Lines:
     iverw = int(p.get("iverw", 4))
     igroup = int(p.get("igroup", 0))
 
-    mat_str = p.get("mat", "U235")
-    mat = get_mat_number(mat_str)
+    mat = resolve_mat(p, "mat")
 
     rdfid = p.get("rdfid")
     if rdfid is None:
-        rdfid = float(mat)
+        rdfid = mat if isinstance(mat, str) else float(mat)  # "{MAT}" when unset
 
     iburn = int(p.get("iburn", 0))
 
