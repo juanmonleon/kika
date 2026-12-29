@@ -153,27 +153,24 @@ integrated against the reaction rate, again a matrix product.
 $$
 a^\mathrm{LAB}_\ell(E) = \int_{-1}^{1} f(\mu_C, E)\,P_\ell(\mu_L)\, d\mu_C,
 \qquad
-\mu_L = \frac{\mu_C + \gamma}{\sqrt{1 + 2 \gamma\mu_C + \gamma^2}},
+\mu_L = \frac{1 + s\mu_C}{\sqrt{(1 + s\mu_C)^2 + s^2 (1 - \mu_C^2)\,(1 - \beta^2)}},
 $$ (eq-group-averaging-lab)
 
-with $\gamma$ the speed of the centre of mass over that of the product in it. With masses in units of the projectile's, $A$ that of the target and $A_p$ that of the
-product,
+with $\beta$ the speed of the centre of mass over that of light and $s$ the speed of the product in the centre of mass over that of the
+centre of mass. The kinematics is relativistic. With $m$, $M$ and $m_p$ the rest energies of the projectile (0 for a photon), the target and the product,
+$P = \sqrt{E(E + 2m)}$ and $W = \sqrt{(m + M)^2 + 2ME}$,
 
 $$
-\gamma^2 = \frac{A_p}{A\,(A + 1 - A_p)}\,\frac{E}{E - E_t}, \qquad E_t = -Q\,\frac{A+1}{A}.
+\beta = \frac{P}{E + m + M}, \qquad s = \frac{\sqrt{T(T + 2 m_p)}}{(T + m_p)\,\beta}, \qquad
+T = \frac{K\,(K + 2 m_r)}{2W}, \qquad K = \frac{2M(E - E_t)}{W + m + M - Q},
 $$ (eq-group-averaging-gamma)
 
-For an incident photon, whose momentum is $E/c$, and masses in neutron masses,
-
-$$
-\gamma^2 = \frac{A_p}{A - A_p}\,\frac{E^2}{(E - E_t)\,(2 M - E_t - E)}, \qquad E_t = \frac{-2 M Q}{M + \sqrt{M^2 + 2 M Q}}, \qquad M = A\,m_n c^2.
-$$ (eq-group-averaging-gamma-photon)
-
-The conversion is done at every energy of the
-integral, not at the energies of the file, because $\gamma$ changes between them. The energies $E_t$ and that at which $\gamma=1$ are cuts. The integral over the cosine has
+where $K$ is the kinetic energy of the two products in the centre of mass, $T$ that of the product, $m_r = m + M - m_p - Q$ the rest energy
+of the residual nucleus and $E_t = -Q\,(2m + 2M - Q)/2M$ the threshold. The conversion is done at every energy of the
+integral, not at the energies of the file, because $s$ changes between them. The energies $E_t$ and that at which $s=1$, $E = -Q\,(2 (m + M - m_p) - Q)/2(M - m_p)$, are cuts. The integral over the cosine has
 $\lfloor (n + \ell_{\max})/2 \rfloor + 10$ Gauss-Legendre points, $n$ the highest order of the file, on each interval between the points of a table and
 between the cosines $-1 + 2\cdot4^{-k}$, $k = 0 \dots 16$, because the change of frame of equal masses is not smooth at $-1$. The tolerance of these integrals is $2\cdot10^{-10}$ of the
-reaction rate, the same for all orders. For elastic scattering $\gamma$ is constant, and the coefficients are converted once at each energy of the file.
+reaction rate, the same for all orders.
 
 **8. What the evaluation states.** The products of a reaction are those that kika writes for a transport code
 ({doc}`tabulation`, {doc}`photon-production`): the products of MF 6, the photons of MF 12 to 15, the cascade of a level where the file gives none, the spectra of delayed neutrons by family. A photon production of MF 13
@@ -206,6 +203,9 @@ is averaged against $\phi$ alone, since it already holds the cross-section.
 - **Interpolation between incident energies.** Law 2 is linear at a fixed outgoing energy in MF 5, in MF 15 and for the photons of MF 6, as the format
   states it, and by unit base for the particles and residuals of MF 6, whose range follows
   the kinematics. Laws 12 and 22 are read by unit base, and 11 and 21 (corresponding points of histograms) as law 1. For cosines, whose range is the same at every energy, unit base is the linear law.
+- **The change of frame is relativistic.** In eleven evaluations of the three libraries, Newtonian kinematics moves a coefficient of
+  elastic scattering or of a level by up to $7\cdot10^{-4}$ below 20 MeV and $6\cdot10^{-3}$ up to 200 MeV. NJOY's GROUPR takes the Newtonian formula, and
+  FUDGE's Merced has both, with the Newtonian one by default.
 - **The change of frame comes before the average.** Converting the average with the speed ratio of one
   energy is a different number: $a_2$ of MT 51 of Fe-56 (ENDF/B-VIII.1, flux $1/E$) in the group of its threshold is 0.139, and
   that shortcut is off by 0.037 (measured 2026-12-26).
@@ -233,9 +233,6 @@ reaction, a particle or a $\bar\nu$ that the evaluation does not have is a `KeyE
 Every result is checked as it is made, and a failed check is an `ArithmeticError` (see *Diagnostics*).
 A negative probability in a table is taken as zero and counted (`clipped`). A negative multiplicity is kept.
 
-The change of frame uses Newtonian kinematics for everything but the momentum of an incident photon. Next to the
-relativistic one the cosine is off by up to $2\cdot10^{-3}$ for the neutrons of Be-9($\gamma$,n) up to 20 MeV.
-
 The averages for comparing curves refuse (`ValueError`) arrays of different shape, fewer than two points, energies that decrease, bounds that do not increase, a
 width or a centre that is not positive, a first energy that is not positive with the weight $1/E$, and any other weight. A group that the table does not reach is `NaN`.
 
@@ -248,8 +245,8 @@ between incident energies, by unit base, with lines, from formulas and from phas
 (`test_spectra.py::test_tables_at_a_fixed_outgoing_energy`, `::test_tables_by_unit_base`, `::test_a_formula_with_a_threshold`,
 `::test_phase_space`), and in bands of a few eV above a threshold in the MeV, to $10^{-8}$ (`::test_bands_of_a_few_ev_above_a_threshold_in_the_mev`);
 coefficients in the frame of the file, to $10^{-9}$ (`test_angular.py::test_in_the_frame_of_the_file`), and in the laboratory, to $2\cdot10^{-8}$, for
-elastic scattering (hydrogen included), a level and an exothermic reaction with a product of mass 2 (`::test_in_the_laboratory`). With an incident photon the cosines are
-compared with relativistic momenta (`::test_a_photon_as_projectile`).
+elastic scattering (hydrogen included), a level and an exothermic reaction with a product of mass 2, up to 150 MeV, with the cosine
+from the momenta of the two products in 40 digits (`::test_in_the_laboratory`). With an incident photon the cosines agree with those momenta to $10^{-12}$ (`::test_a_photon_as_projectile`).
 
 **Against the tables kika writes for transport**: the cumulative spectra at single incident energies of six small tapes, within
 $2\cdot10^{-3}$, the tables themselves being made to $10^{-3}$ (`kika/endf/tests/test_group_averages.py::test_spectra_agree_with_the_transport_tables`).

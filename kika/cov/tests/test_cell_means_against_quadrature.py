@@ -3,7 +3,6 @@ import numpy as np
 import pytest
 from scipy import integrate
 
-from kika._legendre_frames import transferMatrix, twoBodyGamma
 from kika.cov.multigroup.collapse import LegendreSource, _weight, compute_base_cell_means, reaction_rate
 from kika.processing.groups.angular import TwoBody
 
@@ -44,7 +43,10 @@ def test_the_means_are_the_integrals(name, section):
 
 @pytest.mark.parametrize("q", [0.0, -846.8e3])
 def test_the_change_of_frame_is_done_at_every_energy(q):
-    awr, orders = 55.45, 6
+    awr = 55.45
+    kinematics = TwoBody(1.0, awr, 1.0, q)
+    mu, w = np.polynomial.legendre.leggauss(60)
+    P = np.polynomial.legendre.legvander(mu, 5)
     threshold = -q * (awr + 1) / awr
     grid = np.array([1.05 * threshold + 1e5, 1.5e6, 2e6, 2e7])
     a = np.array([[1.0, 0.1, 0.02, 0.0, 0.0, 0.0], [1.0, 0.5, 0.3, 0.1, 0.05, 0.01], [1.0, 0.8, 0.6, 0.4, 0.3, 0.2]])
@@ -52,9 +54,10 @@ def test_the_change_of_frame_is_done_at_every_energy(q):
 
     def laboratory(energy, l):
         now = np.array([np.interp(energy, e, column) for column in a.T])
-        return (transferMatrix(twoBodyGamma(energy, awr, q), orders, orders, "CM->LAB") @ now)[l]
+        f = P @ (now * (np.arange(6) + 0.5))
+        return (w * f) @ np.polynomial.legendre.legvander(kinematics.lab_cosine(mu, energy), l)[:, l]
 
-    source = LegendreSource(e, dict(enumerate(a.T)), frame="CM", to_lab=TwoBody(1.0, awr, 1.0, q))
+    source = LegendreSource(e, dict(enumerate(a.T)), frame="CM", to_lab=kinematics)
     means, _ = compute_base_cell_means(reaction_rate(grid, _weight("constant")[0]), source, [1, 3])
     for l in (1, 3):
         wanted = integrals(lambda x: laboratory(x, l), grid, e) / np.diff(grid)
