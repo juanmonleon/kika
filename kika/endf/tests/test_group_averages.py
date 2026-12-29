@@ -153,3 +153,15 @@ def test_what_there_is_not_is_named():
         g.spectrum(18)
     with pytest.raises(KeyError, match="no cross section for MT999"):
         g.cross_section(999)
+
+
+def test_fission_given_as_the_sum_of_its_chances_keeps_its_neutrons():
+    edges, sigma = [1.0, 1e6, 1e7], {18: (np.array([1e-5, 2e8]), np.ones(2))}
+    whole = averages(suite("cf252_pfns"), edges, sigma).spectrum(18, "n", BANDS)
+    evaluation = suite("cf252_pfns")
+    fission = evaluation.findReactionByENDF_MT(18)
+    evaluation.reactions.remove(fission)
+    evaluation.sums.append(m.CrossSectionSum(id=fission.id, crossSection=fission.crossSection, outputChannel=fission.outputChannel))
+    g = averages(evaluation, edges, sigma)
+    assert "n" in g.particles(18)
+    assert np.array_equal(g.spectrum(18, "n", BANDS).integral, whole.integral)

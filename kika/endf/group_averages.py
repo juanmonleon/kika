@@ -66,7 +66,9 @@ class GroupAverages:
         self._za = 1 if evaluation.target == "n" else 1000 * int(target.Z) + int(target.A)
         self._projectile = _massRatio(evaluation.PoPs, evaluation.projectile)
         orphans = [r for r in evaluation.orphanProducts if r.ENDF_MT is not None]
-        self._reactions = {r.ENDF_MT: r for r in [*orphans, *evaluation.fissionComponents, *evaluation.reactions]
+        # Where the evaluation gives the chances of fission, MT18 is their sum and has the neutrons.
+        sums = [s for s in evaluation.sums if s.ENDF_MT == 18 and s.outputChannel is not None and s.outputChannel.products]
+        self._reactions = {r.ENDF_MT: r for r in [*orphans, *sums, *evaluation.fissionComponents, *evaluation.reactions]
                            if r.ENDF_MT is not None and r.ENDF_MT not in _stated.GAS_MTS}
         self._orphans = {r.ENDF_MT: r for r in orphans}
 
@@ -102,8 +104,8 @@ class GroupAverages:
 
     def particles(self, mt: int) -> tuple:
         """The particles of a reaction that have a distribution, as ``"n"``, ``"photon"``, ``"H1"``..."""
-        reaction = self._reactions.get(mt)
-        return () if reaction is None else tuple(dict.fromkeys(p.pid for p, _ in self._products(reaction)))
+        stated = {id(r): r for r in (self._reactions.get(mt), self._orphans.get(mt)) if r is not None}.values()
+        return tuple(dict.fromkeys(p.pid for r in stated for p, _ in self._products(r)))
 
     def families(self, mt: int = 18) -> tuple:
         """The labels of the families of delayed neutrons of a reaction."""
@@ -138,9 +140,9 @@ class GroupAverages:
             If the energy follows from the cosine (two bodies), or a law is not supported.
         """
         bounds = self.edges if bounds is None else checked_structure(bounds)
-        reaction = self._reaction(mt)
-        found = self._products(reaction) if family is None else self._delayed(reaction, family)
-        found = [(p, y) for p, y in found if p.pid == particle]
+        reaction, found = self._emitted(mt, particle)
+        if family is not None:
+            found = [(p, y) for p, y in self._delayed(reaction, family) if p.pid == particle]
         if not found:
             raise KeyError(f"MT{mt} has no {particle} with a distribution")
         return self._checked(f"MT{mt} {particle} spectrum", lambda: self._spectrum(reaction, found, bounds))
@@ -169,8 +171,8 @@ class GroupAverages:
             be taken to that frame.
         """
         orders = np.arange(orders + 1) if np.ndim(orders) == 0 else np.asarray(orders, dtype=int)
-        reaction, what = self._reaction(mt), f"MT{mt} {particle}"
-        found = [p for p, _ in self._products(reaction) if p.pid == particle]
+        reaction, found = self._emitted(mt, particle)
+        found, what = [p for p, _ in found], f"MT{mt} {particle}"
         if not found:
             raise KeyError(f"{what}: no product with a distribution")
         if len(found) > 1:
@@ -200,6 +202,14 @@ class GroupAverages:
         if mt not in self._reactions:
             raise KeyError(f"the evaluation has no products for MT{mt}")
         return self._reactions[mt]
+
+    def _emitted(self, mt, particle):
+        """What states a particle of a reaction (its photons may be apart), and its products of that kind."""
+        for reaction in (self._reaction(mt), self._orphans.get(mt)):
+            found = [] if reaction is None else [(p, y) for p, y in self._products(reaction) if p.pid == particle]
+            if found:
+                return reaction, found
+        return self._reaction(mt), []
 
     def _table(self, mt):
         if mt in self._sections:
