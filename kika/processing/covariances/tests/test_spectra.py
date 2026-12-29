@@ -102,7 +102,8 @@ def test_the_covariance_is_that_of_a_spectrum_that_moves():
 
 @pytest.mark.parametrize("covariance, word", [
     (np.zeros((5, 5)), "null"), (balanced(1) + 1e-6 * np.eye(5), "add up"), (1e6 * balanced(1), "larger than a probability"),
-    (balanced(1) - np.diag([1e-3, 0, 0, 0, 0]), "negative")])
+    (balanced(1) - np.diag([1e-3, 0, 0, 0, 0]), "negative"),
+    (1e-6 * np.array([[1, 2, -3, 0, 0], [2, 1, -3, 0, 0], [-3, -3, 6, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]]), "than their variances allow")])
 def test_what_makes_a_matrix_not_recommended(covariance, word):
     one = made([(*RANGES[0], MESH, covariance)]).ranges()[0]
     assert not one.recommended and any(word in n and "not recommended" in n for n in one.notes)

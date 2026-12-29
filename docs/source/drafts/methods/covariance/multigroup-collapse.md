@@ -4,11 +4,11 @@
 :class: note
 **Computes:** the covariance matrix that a quantity constant on the bins of one energy mesh has on the bins of another, under a weighting function, and its change between relative and absolute.
 
-**Applies to:** any covariance matrix on bins. The samplers of MF 31 and MF 33 use it to bring the matrices of several reactions to one mesh. The averages of an evaluation have their own pages, listed below.
+**Applies to:** any covariance matrix on bins. The samplers of MF 31 and MF 33 use it to bring the matrices of several reactions to one mesh. The averages of an evaluation have their own pages, named in *Background*.
 
-**Entry points:** `kika.processing.multigroup.compute_rebin_operator` with `collapse_covariance`; `relative_to_absolute` and `absolute_to_relative`.
+**Entry points:** {py:func}`kika.processing.multigroup.compute_rebin_operator` with {py:func}`~kika.processing.multigroup.collapse_covariance`; {py:func}`~kika.processing.multigroup.relative_to_absolute` and {py:func}`~kika.processing.multigroup.absolute_to_relative`.
 
-**Status:** experimental — since 0.4.0.
+**Status:** experimental — since 0.2.0.
 ```
 
 ## Background
@@ -40,7 +40,7 @@ magnitude.
 
 ## Conventions and choices
 
-- **The quantity is constant in a bin.** A matrix on bins says nothing about what happens inside them. Where the cross-section is known, the pages above use it.
+- **The quantity is constant in a bin.** A matrix on bins says nothing about what happens inside them. Where the cross-section is known, {doc}`covariance-assembly` and {doc}`legendre-covariance` use it.
 - **Relative stays relative, and absolute stays absolute.** The operator takes the matrix as it is. The covariance of relative deviations over joined bins is that of the average only if the quantity is the same in all of them.
 - **Outside the first mesh the result is zero.** A bin $g$ that reaches beyond it counts the missing part as having no covariance. A caller that has to tell zero from not known marks those bins, as the sampler of MF 33 does.
 
@@ -53,6 +53,10 @@ magnitude.
 
 - **A fixed case.** A covariance on 4 bins taken to 8 with a constant weight: the rows of the operator add up to 1 to $10^{-12}$, and the result is symmetric to $10^{-12}$ and equal to a stored one to $10^{-9}$
   (`kika/processing/tests/test_numeric_goldens.py::test_multigroup_collapse_golden`). The last part detects a change and does not say that the numbers are right.
+
+## Diagnostics
+
+None. The rows of the operator add up to 1 for the bins inside the first mesh, and to less for the others.
 
 ## Implementation
 

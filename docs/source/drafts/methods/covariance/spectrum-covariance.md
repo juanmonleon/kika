@@ -1,10 +1,10 @@
-# Covariances of the energy spectra
+# Taking the covariances of energy spectra to groups
 
 ```{admonition} At a glance
 :class: note
 **Computes:** the covariance matrix of the probabilities that an emitted neutron leaves in each group of outgoing energy, for each range of incident energies of the evaluation or for any group of them.
 
-**Applies to:** MF 35 of ENDF-6 and the same sections of a GNDS (Generalized Nuclear Database Structure) file, in practice the prompt neutrons of fission (MT 18), with the spectra of MF 5 or MF 6.
+**Applies to:** MF 35 of ENDF-6 and the same sections of a GNDS (Generalized Nuclear Database Structure, Mattoon et al. 2025) file, in practice the prompt neutrons of fission (MT 18), with the spectra of MF 5 or MF 6.
 
 **Entry points:** {py:meth}`kika.endf.EndfProcessing.spectrum_covariance`, whose result has `ranges` and `groups`.
 
@@ -51,21 +51,21 @@ $$ (eq-spectrum-covariance-matrix)
 with $|k|$ the width of the interval $k$ and $|j \cap k|$ that of its part inside the group. A group made of whole intervals adds their numbers, and there the rule of the even spread does nothing.
 
 **4. What is given.** A group of outgoing energy is given if the mesh of the range covers it, or if the spectrum has at most $10^{-8}$ of the group outside the mesh. An incident group is given if it is all in one range, to the same $10^{-8}$ of its neutrons.
-A group over two ranges is not given, because its covariance needs that between the ranges. `deviation_between` has its two extremes, with $w_r$ the share of the range $r$ and $s_r$ the standard deviation in it: $\sqrt{\sum_r w_r^2 s_r^2}$ if the ranges are not correlated, and
-$\sum_r w_r s_r$ if they are fully correlated.
+A group over two ranges is not given, because its covariance needs that between the ranges. `deviation_between` has two reference cases, with $w_r$ the share of the range $r$ and $s_r$ the standard deviation in it: $\sqrt{\sum_r w_r^2 s_r^2}$ if the ranges are not correlated, and
+$\sum_r w_r s_r$, the largest possible, if they are fully correlated.
 
-**5. The digits of the file.** A matrix written with a few digits does not add up to zero exactly. The rows of a range are taken as adding up to zero if every sum is below $10^{-5} Y_k$, or if every sum is at most that of half a unit of the last digit of
-its numbers, whose number of digits is read from the matrix.
+**5. The digits of the file.** A matrix written with a few digits does not add up to zero exactly. The rows of a range are taken as adding up to zero if every sum is below $10^{-5} Y_k$, or if every sum could come from rounding alone: at most the sum, over the row, of half a unit of the last digit of
+each number. The number of digits is read from the matrix.
 
 **6. Checks.** Each matrix {eq}`eq-spectrum-covariance-matrix` is calculated a second time from the density of the covariance in the cells that the mesh and the groups make together, and the sums of its rows are compared with those of the file taken to the
-groups. Both allow $10^{-12}$ of the sum of the same terms without signs. One that fails is an `ArithmeticError`, and no matrix is given.
+groups. Both allow a difference of $10^{-12}$ of the sum of the magnitudes of the terms. One that fails is an `ArithmeticError`, and no matrix is given.
 
 Figure 1 shows a range of U-235.
 
 ```{figure} ../../../_static/methods/spectrum_covariance.*
 :name: fig-spectrum-covariance
 
-The neutrons of fission of U-235 (ENDF/B-VIII.1) for incident energies from 0.5 to 5 MeV: the spectrum, and its relative standard deviation on the 640 intervals of the file and in 33 groups. Look at the dashed line, what the groups would have if the intervals were not
+The neutrons of fission of U-235 (ENDF/B-VIII.1) for incident energies from 0.5 to 5 MeV (constant flux, 293.6 K): the spectrum, and its relative standard deviation on the 640 intervals of the file and in 33 groups. Look at the dashed line, what the groups would have if the intervals were not
 correlated.
 ```
 
@@ -77,7 +77,9 @@ Neighbouring intervals deviate together, so a group has nearly the relative devi
 - **The even spread is the rule of the format.** Spreading the covariance with the spectrum would make the relative deviation constant inside an interval, and would make the matrix depend on a spectrum that has to be chosen. The choice matters only in groups that cut an
   interval, and `cuts` says which they are. ERRORR, the covariance module of NJOY (MacFarlane et al. 2017), takes the same rule.
 - **The matrix belongs to the probabilities.** FUDGE (Mattoon et al. 2023) averages the numbers of the intervals by width, as if they were a density. For groups wider than the intervals of the file, that is not the covariance of the probability of the group.
-- **Nothing is assumed between ranges.** Taking them as independent makes the deviation of a wide incident group too small, by an amount that the evaluation does not tell. The two extremes are there for whoever has to choose.
+- **Inside a range the spectrum deviates as a whole.** The file has one matrix for the spectra of a range (ENDF-6 35.1), so their deviations are taken as the same at all of its energies, and an average over some of them has the full covariance of the range. If they were independent, the
+  average would have less.
+- **Nothing is assumed between ranges.** Taking them as independent makes the deviation of a wide incident group too small if they are positively correlated, by an amount that the evaluation does not tell. The two reference cases are there for whoever has to choose.
 - **The rows are not corrected.** ENDF-6 has a correction for a matrix whose rows do not add up to zero (its eq. 35.2), and ERRORR applies it where a sum passes $10^{-5} Y_k$ with a positive sign. The correction changes the variances. In a matrix far from zero it makes a new
   one, that the evaluator did not give. kika gives the matrix as it is, says that it is not recommended and by how much it fails.
 - **The digits of the numbers count.** A matrix with four digits can miss $10^{-5} Y_k$ in an interval with a small probability, though nothing is wrong with it. The second test of step 5 separates that case from the others.
@@ -85,20 +87,20 @@ Neighbouring intervals deviate together, so a group has nearly the relative devi
 
 ## Limits and failure modes
 
-Not given, with the reason in `notes`:
+Not given, with the reason in `notes` (for all the ranges of the reaction, in a tape):
 
 - a section with a law other than LB=7, or whose reaction has no spectrum that can be averaged;
-- a section with two ranges that overlap, a mesh that does not increase or a matrix with an entry that is not a number;
+- a section with two ranges that overlap, a range that starts at or below zero or ends before it starts, a mesh that does not increase or a matrix with an entry that is not a number;
 - in a GNDS file, a relative matrix, a sum of matrices or a covariance between two ranges.
 
-A range of zero width (26 in JEFF-4.0, at $10^{-5}$ eV) is given by `ranges`, with the spectrum of that energy. No incident group takes it.
+A range of zero width (26 in JEFF-4.0, at $10^{-5}$ eV, counted 2026-12-29) is given by `ranges`, with the spectrum of that energy. No incident group takes it.
 
-Refused: a reaction without a covariance (`KeyError`); a group structure that does not increase and a flux that is not a `Weight`, as in {doc}`../processing/group-averaging`.
+Refused: a reaction without a covariance (`KeyError`); a group structure that does not increase (`ValueError`) and a flux that is not a `Weight` (`TypeError`), as in {doc}`../processing/group-averaging`.
 
 A matrix is **not recommended** if
 
 - its rows do not add up to zero (step 5);
-- a variance is negative, or larger than $Y_k(1-Y_k)$, the most that a probability can have;
+- a variance is negative, or larger by more than 1 % than $Y_k(1-Y_k)$, the most that a quantity between 0 and 1 with mean $Y_k$ can have;
 - an entry is larger than its two variances allow, by more than 1 %;
 - it is all zeros. The spectrum would have no uncertainty.
 
@@ -106,9 +108,9 @@ A matrix with negative eigenvalues below $-5\times10^{-7}$ of the largest has a 
 
 ## Validation
 
-- **Cases made by hand**: groups that join and cut intervals, a group over two ranges with its two extremes, a mesh that ends inside a group, and the defects of the last section, one by one (`kika/processing/covariances/tests/test_spectra.py`).
-- **Spectra that move.** The matrix against group averages of a spectrum whose density changes by what each interval of the mesh allows, for a spectrum that depends on the incident energy: $10^{-8}$ (`test_spectra.py::test_the_covariance_is_that_of_a_spectrum_that_moves`).
-- **The numbers of the file come back**, bit for bit, on its own mesh (`kika/endf/tests/test_spectrum_covariance.py::test_what_file_35_says_comes_back`), and the same from the GNDS file (`::test_the_same_from_gnds`).
+- **Cases made by hand**: groups that join and cut intervals, a group over two ranges with its two reference cases, a mesh that ends inside a group, and a matrix with each of the defects of the last section (`kika/processing/covariances/tests/test_spectra.py`).
+- **Against changed spectra.** The factors $P$ of {eq}`eq-spectrum-covariance-matrix`, against group averages of a spectrum that depends on the incident energy and whose density is changed in every interval of the mesh: $10^{-8}$ of the change (`test_spectra.py::test_the_covariance_is_that_of_a_spectrum_that_moves`).
+- **The numbers of the file come back**, bit for bit, on its own mesh (`kika/endf/tests/test_spectrum_covariance.py::test_what_file_35_says_comes_back`), and to $10^{-12}$ from a GNDS file that kika writes from the same tape (`::test_the_same_from_gnds`).
 - **Few digits.** A matrix with exact sums, rounded to four digits, passes, and one with a sum added to it does not (`test_spectra.py::test_a_matrix_written_with_few_digits_adds_up_to_them`).
 
 ## Diagnostics
@@ -131,6 +133,8 @@ No part is taken from another program.
 
 - D. A. Brown (ed.), *ENDF-6 Formats Manual*, Brookhaven National Laboratory (2023),
   doi:10.2172/2007538: Ch. 5 and Ch. 35.
+- C. Mattoon, G. Gert, A. Holcomb, D. Brown, D. Wiarda, C. Chapman, W. Haeck and
+  M. Staley, *GNDS-2.1 Specifications*, OECD Nuclear Energy Agency (2025): Ch. 25.
 - R. E. MacFarlane, D. W. Muir, R. M. Boicourt, A. C. Kahler and J. L. Conlin, *The NJOY
   Nuclear Data Processing System, Version 2016*, Los Alamos National Laboratory (2017),
   doi:10.2172/1338791: ERRORR.

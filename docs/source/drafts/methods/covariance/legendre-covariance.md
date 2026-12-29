@@ -1,10 +1,10 @@
-# Covariances of the Legendre coefficients
+# Averaging the covariances of the Legendre coefficients
 
 ```{admonition} At a glance
 :class: note
-**Computes:** the covariance matrix of the group averages of the Legendre coefficients of an angular distribution, in the laboratory or in the centre of mass, and the same on the energies of the evaluation.
+**Computes:** the covariance matrix of the group averages of the Legendre coefficients of an angular distribution, in the laboratory or in the centre of mass. Without groups, the matrix on the energies of the evaluation, in the frame of the file.
 
-**Applies to:** MF 34 of ENDF-6 and the same sections of a GNDS (Generalized Nuclear Database Structure) file, with the distributions of MF 4 or MF 6, the cross-sections at the temperature asked for, and the covariances of
+**Applies to:** MF 34 of ENDF-6 and the same sections of a GNDS (Generalized Nuclear Database Structure, Mattoon et al. 2025) file, with the distributions of MF 4 or MF 6, the cross-sections at the temperature asked for, and the covariances of
 those cross-sections in MF 33 and MF 32.
 
 **Entry points:** {py:meth}`kika.endf.EndfProcessing.angular_covariance`, whose result has `groups` and `intervals`.
@@ -34,10 +34,10 @@ $$
 \bar a_{\ell,g} = \frac{1}{R_g}\int_g \phi\,\sigma\,a_\ell\,dE, \qquad R_g = \int_g \phi\,\sigma\,dE,
 $$ (eq-legendre-covariance-average)
 
-between groups, orders and reactions, as an absolute matrix (`covariance`) and divided by the product of the averages (`relative_covariance`). It is the sum of two parts that can be asked for apart: `"own"`, the
-uncertainty of the coefficient, and `"weight"`, that of the cross-section that weighs it. The covariance of $\bar a_{\ell,g}$ with the averages of the cross-sections is also given.
+between groups, orders and reactions, as an absolute matrix (`covariance`) and divided by the product of the averages (`relative_covariance`). Two parts can be asked for apart: `"own"`, the
+uncertainty of the coefficient, and `"weight"`, that of the cross-section that weighs it. The whole is their sum, plus the covariance between the two where the file states one between $\sigma$ and a coefficient. The covariance of $\bar a_{\ell,g}$ with the averages of the cross-sections is also given.
 
-The averages can be in the frame of File 34, which is the default, or in the other one (`frame="lab"` or `frame="centerOfMass"`). Without groups, `intervals` gives the matrix on the energies of the evaluation, with a constant flux and no
+The averages can be in the frame of File 34, which is the default, or in the other one (`frame="lab"` or `frame="centerOfMass"`). Without groups, `intervals` gives the matrix on the energies of the evaluation, in the frame of File 34, with a constant flux and no
 cross-section, and then the numbers of the file come back. Every group says whether the evaluation gives it, and what is not given is `nan`, never zero.
 
 ## Method
@@ -60,8 +60,8 @@ $$
 C_{gg'} \mathrel{+}= \sum_{ij} G_{gi}\,F_{ij}\,G'_{g'j}, \qquad G_{gi} = \frac{1}{R_g}\int_{g \cap i} \phi\,\sigma\,a_\ell\,dE,
 $$ (eq-legendre-covariance-matrix)
 
-and an absolute one the same without $a_\ell$ in the integral. $G'$ is $G$ for the second quantity. The matrices of $\sigma$ enter in the same way, with $\phi\,(a_\ell - \bar a_{\ell,g})\,\sigma$ in the place of $\phi\,\sigma\,a_\ell$, and
-those between $\sigma$ and a coefficient join the two parts.
+and $G'$ is $G$ for the second quantity. For an absolute matrix the integral of $G$ is that of $\phi\,\sigma$ alone. The matrices of $\sigma$ enter in the same way, with $\phi\,(a_\ell - \bar a_{\ell,g})\,\sigma$ in the place of $\phi\,\sigma\,a_\ell$.
+A matrix between $\sigma$ and a coefficient has one factor of each kind. It gives the covariance between the two parts of {eq}`eq-legendre-covariance-deviation`, which only the whole has.
 
 **4. The resonance parameters.** File 32 moves $\sigma$ through the parameters $p$ of the resonances. Its contribution to the second part is $D\,V D^\top$, with $V$ the covariance of the parameters and
 
@@ -89,14 +89,14 @@ $$ (eq-legendre-covariance-factors)
 The deviation of $a'_m$ is that of the orders with a covariance of their own, $\delta a'_m = \sum_{\ell\,\text{given}} T_{m\ell}\,\delta a_\ell$. So its first part takes from every pair of given orders, with $T_{m\ell}(E)$ inside the integral of
 {eq}`eq-legendre-covariance-matrix`. In the second part, $a'_m$ and its average take the place of $a_\ell$ and $\bar a_{\ell,g}$.
 
-The integrals over the cosine are Gauss-Legendre quadratures. Those over the energy are the ones of the group averages in the laboratory ({doc}`../processing/group-averaging`, step 7), made at the energies
-of the integral and not at those of the file.
+The integrals over the cosine are Gauss-Legendre quadratures. Those over the energy are the ones of the group averages in the laboratory ({doc}`../processing/group-averaging`, step 7). The factors are
+evaluated at every energy of the quadrature, since between two energies of the file they are not linear.
 
-**6. What is given.** The state of a group is that of {doc}`covariance-assembly`, step 7, for each part. The first part needs a covariance of the order over the whole group, and the second one of the cross-section. Without the second, `covariance` is
-not given and `covariance(part="own")` is. In the other frame an order is given if the file has a matrix of that order with itself. What the average owes to orders without one is measured by `missing`, the
+**6. What is given.** The state of a group is that of {doc}`covariance-assembly`, step 7, for each part. The first part needs a covariance of the order over the whole group, and the second one of the cross-section. Where the file has no covariance of the cross-section, the whole (`covariance`) is
+not given and the first part (`covariance(part="own")`) is. In the other frame an order is given if the file has a matrix of that order with itself. What the average owes to orders without one is measured by `missing`, the
 share $\sum_{\ell\,\text{not given}}|t_\ell| / \sum_\ell |t_\ell|$ with $t_\ell = \int_g \phi\,\sigma\,T_{m\ell}\,a_\ell\,dE$ and $\ell$ from 1 to 40.
 
-**7. Checks.** The ones of {doc}`covariance-assembly`, step 8, with the same promise: $10^{-8}$ of the sum of the contributions to an entry without signs. The derivatives of step 4 have the tolerances of their page. A comparison that fails
+**7. Checks.** The ones of {doc}`covariance-assembly`, step 8. They allow the same error: $10^{-8}$ of the sum of the contributions to an entry without signs. The derivatives of step 4 have the tolerances of their page. A comparison that fails
 stops the calculation, and no matrix is given.
 
 Figure 1 shows a nuclide with resonances.
@@ -108,28 +108,33 @@ The coefficient $a_1$ of the elastic scattering of Fe-56 (JENDL-5, 293.6 K, 175 
 rate in both frames. Look at the groups near 300 keV: the coefficient changes sign inside them, and the two averages differ by more than the standard deviation.
 ```
 
-From 302 to 334 keV the average over the reaction rate is 0.010 and that over the flux alone is 0.057, with a standard deviation of 0.0016. In a nuclide this heavy the change of frame moves the average by about $2/3A = 0.012$ and hardly
-touches the deviation. In a light one it does: over 175 groups, the median of the relative standard deviation of $a_1$ of O-16 (ENDF/B-VIII.1) is 8 % in the centre of mass and 3 % in the laboratory (measured 2026-12-29).
+From 302 to 334 keV the average over the reaction rate is 0.010 and that over the flux alone is 0.057, with a standard deviation of 0.0016. In a nuclide this heavy the change of frame moves the average by about $2/(3A) = 0.012$ and hardly
+touches the standard deviation. In a light one the standard deviation of $a_1$ hardly changes either (0.24 % for O-16 of ENDF/B-VIII.1), but the average does, and with it the relative standard deviation: in the median of 175 groups the average in the laboratory is
+1.7 times that in the centre of mass, and the relative standard deviation goes from 8.1 % to 3.3 % (flux $1/E$, 293.6 K, measured 2026-12-29).
 
 ## Conventions and choices
 
 - **The weight is the reaction rate.** The coefficients describe the particles that scatter, so an average over them counts $\phi\,\sigma$. An average over the flux alone gives the same importance to the bottom of a resonance as to its peak. ERRORR, the covariance
-  module of NJOY (MacFarlane et al. 2017), averages a coefficient over the flux inside each interval between the energies of the file and of the groups, and joins the intervals with the reaction rate. The two agree where $\sigma$ or $a_\ell$ is smooth
+  module of NJOY (MacFarlane et al. 2017), averages a coefficient over the flux inside each interval between the energies of the file and of the groups, and joins the intervals with the reaction rate. The two agree where $\sigma$ or $a_\ell$ does not change
   inside those intervals.
-- **The uncertainty of the cross-section is part of that of the average.** The average {eq}`eq-legendre-covariance-average` depends on $\sigma$, and {eq}`eq-legendre-covariance-deviation` is its first-order deviation. ERRORR and FUDGE give the first part alone.
-  For O-16 of ENDF/B-VIII.1 the second raises the standard deviation of $\bar a_1$ by up to 4 % in 175 groups and 8 % in 16 (flux $1/E$, 293.6 K, measured 2026-12-29). Where the relative covariance of $\sigma$ is the same over a group it does nothing.
-- **The two parts have names, and the first can be used alone.** Most evaluations with a File 34 have a File 33 for the reaction. Where one does not, the first part is still what the file says of the coefficient with a fixed weight.
-- **The covariance changes frame with the coefficients, at every energy.** Keeping the relative numbers of the centre of mass for the coefficients of the laboratory is a common shortcut. It overlooks that part of the laboratory's $a_1$, about
-  $2\gamma/3$ (with $\gamma$ the ratio of speeds, $1/A$ for elastic scattering), comes from the change of frame alone and has no uncertainty. Against {eq}`eq-legendre-covariance-factors`, that shortcut multiplies the standard deviation of $\bar a_1$ of O-16 by 1.4 in the median group, and by up to
-  3000 where the coefficient of the centre of mass is near zero (175 groups, measured 2026-12-29).
-- **An order without a covariance is not given in either frame, and the orders that are given count alone.** The file has no word on the others, and a sum that asked for all of them would never exist: a coefficient of the laboratory takes from
-  every order of the centre of mass. `missing` says how much of the average comes from them.
+- **The uncertainty of the cross-section is part of that of the average.** The average {eq}`eq-legendre-covariance-average` depends on $\sigma$, and {eq}`eq-legendre-covariance-deviation` is its first-order deviation. ERRORR gives the first part alone. FUDGE (Mattoon et al. 2023), the reference code of the GNDS format, averages the relative matrix by
+  width and forms no average of the coefficient.
+  For O-16 of ENDF/B-VIII.1 the second part raises the standard deviation of $\bar a_1$ by up to 4.2 % in the 175 groups of VITAMIN-J and 7.5 % in 15 groups made of every eleventh limit of it (flux $1/E$, 293.6 K, measured 2026-12-29). Where the relative covariance of $\sigma$ is the same over a group it does nothing.
+- **The two parts have names, and the first can be used alone.** In ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 every reaction with a File 34 has a File 33 (742, counted 2026-12-29), but not always up to the same energy. Where the second is missing, the first part is still what the file says of the coefficient with a fixed weight.
+- **The covariance changes frame with the coefficients, at every energy.** Keeping the relative numbers of the centre of mass for the coefficients of the laboratory is simpler, but it overlooks that part of the laboratory's $a_1$, about
+  $2\gamma/3$ (with $\gamma$ the ratio of speeds, $1/A$ for elastic scattering), comes from the change of frame alone and has no uncertainty. Against {eq}`eq-legendre-covariance-factors`, it multiplies the standard deviation of $\bar a_1$ of O-16 by 1.7 in the median group. In one group of every ten the factor is below 0.25 or above
+  $7\times10^{4}$, the highest where the coefficient of the centre of mass is near zero (first part, 175 groups, measured 2026-12-29). ERRORR gives the order 1 of elastic scattering in the laboratory: it multiplies the $a_1$ of the centre of mass by one element of the matrix
+  that changes the frame, the same at every energy, without the term of the change of frame alone and without the other orders.
+- **An order without a covariance is not given in either frame, and the orders that are given count alone.** The file says nothing of the others. A coefficient of the laboratory takes from
+  every order of the centre of mass, so if all of them were needed it could never be given. `missing` says how much of the average comes from them.
 - **A number stated in the laboratory applies to the coefficient of the laboratory.** Some evaluations give File 4 in the centre of mass and File 34 in the laboratory (Mn-55, the tungsten isotopes and U-238 of ENDF/B-VIII.1 among them). The relative number then
   multiplies the coefficient after the change of frame.
 - **Below the energy where two cosines of the centre of mass share one of the laboratory**, a covariance stated in the laboratory is not given in the centre of mass. This is the case just above the threshold of a level.
-- **The absolute matrix is the main result.** A coefficient changes sign, and a relative deviation has no bound where the average goes through zero. The relative matrix is divided by the average of each group with no floor, and is `nan` only where the average is zero.
+- **The absolute matrix is the main result.** A coefficient changes sign, and a relative deviation has no bound where the average goes through zero. The relative matrix is divided by the average of each group with no floor, so it is not finite where the average is zero.
 - **The matrix is delivered as the evaluation gives it.** A matrix that is not positive semi-definite is not corrected. {doc}`conditioning-and-psd` describes the repairs that a calculation may choose.
-- **A variance has a limit.** $a_\ell$ is the mean of $P_\ell(\mu)$, which goes from its lowest value $m_\ell$ to 1, so its variance cannot pass $(1-a_\ell)(a_\ell - m_\ell)$. A matrix with a larger one on the energies of the evaluation is marked as not recommended.
+- **A variance has a limit.** Whatever the distribution, $a_\ell$ is a mean of $P_\ell(\mu)$, so it is between the lowest value $m_\ell$ of $P_\ell$ and 1. A quantity that cannot leave that interval, with mean $a_\ell$, has a variance of at most $(1-a_\ell)(a_\ell - m_\ell)$, reached when it takes only the two extremes.
+  A matrix that passes it by more than 1 % on the energies of the evaluation is marked as not recommended. O-16 of ENDF/B-VIII.1, the example of this section, is one: four of its variances are too large, by up to 13 times in the standard deviation. It is used here because
+  its coefficient, its cross-section and its change of frame all count.
 
 ## Limits and failure modes
 
@@ -138,18 +143,21 @@ Not given, with the reason in `notes`:
 - a section whose distribution has no Legendre coefficients here (an energy-angle distribution, or a reaction without one), and one whose blocks are in more than one frame;
 - a section with File 34 in the centre of mass and the distribution in the laboratory;
 - an absolute covariance between a coefficient and the cross-section, and covariances with another material;
+- the energies from the first where the distribution of the file is all zeros;
 - the laws that {doc}`covariance-assembly` does not read, for the pair of orders that has them;
 - the total, in a group where the evaluation gives no covariance of $\sigma$. The first part is given.
 
 Refused:
 
 - a pair (MT, order) without a covariance (`KeyError`);
-- a frame in which a reaction cannot be given (`ValueError`): a distribution in the laboratory is only given there;
+- a frame in which some reaction of the result cannot be given (`ValueError`). A distribution in the laboratory is only given there, and one such reaction is enough to refuse the whole request;
 - the group structures and fluxes that {doc}`covariance-assembly` refuses;
 - a check that fails (`ArithmeticError`, or `ProcessingOutputError` for the derivatives of the resonance parameters).
 
 Limits:
 
+- A block of File 34 between two orders zero is not read, since it is the covariance of the cross-section, which File 33 gives.
+- In the other frame, step 4 takes the coefficient as linear between energies chosen to make that true to $10^{-8}$.
 - The average is linear in the deviations. The product of the two is left out.
 - The change of frame is that of two products. The kinematics has no uncertainty.
 - `missing` is a share of the average. It is no bound of the covariance that is left out.
@@ -157,7 +165,7 @@ Limits:
 
 ## Validation
 
-- **Tables that move.** The File 33 and File 34 part of an average, in both frames, for elastic scattering and a level, against finite differences of the group averages of tables with one interval changed at a time: every entry within $2\times10^{-7}$ of the largest
+- **Against changed tables.** The File 33 and File 34 part of an average, in both frames, for elastic scattering and a level, against finite differences of the group averages of tables with one interval changed at a time: every entry within $2\times10^{-7}$ of the largest
   (`kika/processing/covariances/tests/test_angular.py::test_both_parts_are_what_the_averages_do_when_the_tables_move`).
 - **From the laboratory to the centre of mass**, against a calculation that forms the density in the laboratory and integrates it: $10^{-6}$ (`::test_from_the_laboratory_to_the_centre_of_mass`).
 - **The resonance parameters**, against averages with the cross-section moved by the derivative of each of the three parameters that count most: $2\times10^{-5}$
@@ -178,7 +186,7 @@ Limits:
 ## Implementation
 
 - `kika.processing.covariances.angular`: steps 2, 3, 5 and 6, on the matrix of {doc}`covariance-assembly` and with no knowledge of a file format. `AngularTables` holds the coefficients and the factors of the change of frame.
-- `kika.endf.angular_covariance`: step 1 for a tape and for a GNDS file, step 4, the notes and the limits of a variance. `to_multigroup` hands the result to the plots and to `kika.UQ`.
+- `kika.endf.angular_covariance`: step 1 for a tape and for a GNDS file, the notes and the limits of a variance. Step 4 is in `kika.endf.cross_section_covariance`, with the derivatives of `kika.endf.resonance_covariance`. `to_multigroup` hands the result to the plots and to `kika.UQ`.
 - `kika.processing.groups.angular`: the averages and the kinematics.
 - `kika.algebra`: the integrals (`Measure`, `smooth_integrals`) and the projections on Legendre polynomials (`legendre_projection`).
 
@@ -188,6 +196,8 @@ No part is taken from another program.
 
 - D. A. Brown (ed.), *ENDF-6 Formats Manual*, Brookhaven National Laboratory (2023),
   doi:10.2172/2007538: Ch. 4, Ch. 33 and Ch. 34.
+- C. Mattoon, G. Gert, A. Holcomb, D. Brown, D. Wiarda, C. Chapman, W. Haeck and
+  M. Staley, *GNDS-2.1 Specifications*, OECD Nuclear Energy Agency (2025): Ch. 25.
 - R. E. MacFarlane, D. W. Muir, R. M. Boicourt, A. C. Kahler and J. L. Conlin, *The NJOY
   Nuclear Data Processing System, Version 2016*, Los Alamos National Laboratory (2017),
   doi:10.2172/1338791: ERRORR.
