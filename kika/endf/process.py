@@ -812,6 +812,34 @@ class EndfProcessing:
         from .interval_covariance import interval_covariance
         return interval_covariance(self, self._temperature(temperature))
 
+    def legendre_covariance(self, temperature=None):
+        """The covariance of the Legendre coefficients of the angular distributions (File 34), at one temperature.
+
+        Parameters
+        ----------
+        temperature : float, optional
+            In K, one of the run or 0; that of the run if it has only one. It is that of the
+            cross sections that weigh the averages.
+
+        Returns
+        -------
+        ~kika.endf.legendre_covariance.LegendreCovariance
+            Asked for some groups (``groups(edges, weight)``) or for the energies of the evaluation
+            (``intervals((2, 1))``, the first order of the elastic scattering), it gives the covariances, the
+            standard deviations and where there are none. Its ``quantities`` are empty if the evaluation has no File 34.
+
+        Raises
+        ------
+        KeyError
+            If *temperature* was not broadened in the run.
+        ValueError
+            If the run has several temperatures and none is given.
+        ProcessingOutputError
+            If File 2 or File 32 cannot be read whole (``covariance-failed``).
+        """
+        from .legendre_covariance import legendre_covariance
+        return legendre_covariance(self, self._temperature(temperature))
+
     def resonance_covariance(self, *, workers=None):
         """What the covariance of the resonance parameters (File 32) gives to the cross sections of the run.
 

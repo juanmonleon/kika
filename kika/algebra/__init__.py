@@ -72,7 +72,7 @@ from .integrate import (GAUSS3_FRACTIONS, GAUSS3_WEIGHTS, cumulative_integral, c
                         parabola_weights,
                         product_group_integrals)
 from .chebyshev import chebyshev_basis, chebyshev_points
-from .legendre import legendre_cumulative, legendre_lobes, legendre_rows, legendre_values, legendre_zeros
+from .legendre import legendre_cumulative, legendre_projection, legendre_lobes, legendre_rows, legendre_values, legendre_zeros
 from .fold import box_gaussian_fold_nodes, fold_tabulated, gaussian_fold_nodes
 from .refine import RefinementError, RefineResult, drive, refine, refine_steps, to_linlin
 from .arithmetic import add, add_products, multiply, on_common_grid, quotient_nodes, shares
@@ -95,7 +95,7 @@ __all__ = [
     "group_integrals", "integral", "integration_weights", "interval_averages", "interval_integrals", "log_window_averages",
     "legendre_coefficients", "legendre_moments", "panel_integrals", "product_group_integrals",
     "parabola_weights",
-    "chebyshev_basis", "chebyshev_points", "legendre_cumulative", "legendre_lobes", "legendre_rows",
+    "chebyshev_basis", "chebyshev_points", "legendre_cumulative", "legendre_projection", "legendre_lobes", "legendre_rows",
     "legendre_values", "legendre_zeros",
     "box_gaussian_fold_nodes", "fold_tabulated", "gaussian_fold_nodes",
     "RefinementError", "RefineResult", "drive", "refine", "refine_steps", "to_linlin",
