@@ -123,7 +123,7 @@ class SpectrumRange:
             if values[0] < -ROUNDING * abs(values[-1]):
                 out.append(f"{where}: the matrix is not positive semidefinite (eigenvalues from {values[0]:.3g} to {values[-1]:.3g}): given as it is")
         if self.low == 0:
-            out.append(f"{where}: no evaluation starts at 0 eV; the range is given as it is, and its average starts with the cross section")
+            out.append(f"{where}: it starts at 0 eV, below any cross section; given as it is, and its average starts with the cross section")
         if self.outside > NEGLIGIBLE:
             out.append(f"{where}: {self.outside:.2g} of the spectrum is out of the mesh, and has no covariance")
         return tuple(out)
