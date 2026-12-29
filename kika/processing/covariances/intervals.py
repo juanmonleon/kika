@@ -352,10 +352,10 @@ class AverageCovariance:
             return grid[(grid >= self.edges[0]) & (grid <= self.edges[-1])]
         return self._once(("cells", quantity), make)
 
-    def _integral(self, cells, tables, times=1):
-        """The integral over cells of the flux to a power times some tables, and of its absolute value."""
+    def _integral(self, cells, names, times=1):
+        """The integral over cells of the flux to a power times the tables of some quantities, and of its absolute value."""
         shapes, functions, marks = self.weight.factors(cells[0], cells[-1])
-        return Measure([*tables, *shapes * times], [*functions] * times, np.concatenate([cells, marks]),
+        return Measure([*map(self.table, names), *shapes * times], [*functions] * times, np.concatenate([cells, marks]),
                        cells[0], cells[-1]).integrals(cells)
 
     def _over_cells(self, quantity, names, times=1):
@@ -364,9 +364,9 @@ class AverageCovariance:
 
         def make():
             cells = self._cells(quantity)
-            value, size = self._integral(cells, [self.table(n) for n in names], times)
+            value, size = self._integral(cells, names, times)
             group = np.searchsorted(self.edges, cells[:-1], side="right") - 1
-            whole = self._whole(quantity, names) if times == 1 else self._integral(self.edges, [self.table(n) for n in names], times)[0]
+            whole = self._whole(quantity, names) if times == 1 else self._integral(self.edges, names, times)[0]
             self._record(verified(f"cells of {quantity} add up to the group", abs(np.bincount(group, value, whole.size) - whole),
                                   0.1 * PROMISE * np.bincount(group, size, whole.size), self.edges))
             return value, size
@@ -482,7 +482,7 @@ class AverageCovariance:
         for q in names:
             if [n for n in names if n != q] == [n for n in (self._rate(q),) if n is not None]:
                 return self.average(q).integral
-        return self._integral(self.edges, [self.table(n) for n in names])[0]
+        return self._integral(self.edges, names)[0]
 
     def _check_by_cell(self, out, size, a, b, parts):
         """Some entries against a plain double sum over the cells of their two groups."""
@@ -568,8 +568,12 @@ class AverageCovariance:
             stated = self.stated
             meshes = [m for q in {*stated.short, *(q for pair in stated.blocks for q in pair)} for m in stated.meshes(q)]
             everywhere = np.unique(np.concatenate([grid, *meshes, *([] if found is None else [found.edges])]))
-            found = self._checked["energies"] = AverageCovariance(Stated(), self._table, everywhere, Weight.constant())
+            found = self._checked["energies"] = self._alone(everywhere)
         return found
+
+    def _alone(self, edges) -> "AverageCovariance":
+        """The averages of the same quantities over other groups, under a constant flux."""
+        return AverageCovariance(Stated(), self._table, edges, Weight.constant())
 
     def _record(self, found):
         for name, ratio in found.items():
@@ -591,7 +595,7 @@ class AverageCovariance:
             return np.zeros(groups), self.average(quantity).size
         cells = np.unique(np.concatenate([self.edges, absent.ravel()]))
         rate = self._rate(quantity)
-        size = self._integral(cells, [self.table(q) for q in (quantity, rate) if q is not None])[1]
+        size = self._integral(cells, [q for q in (quantity, rate) if q is not None])[1]
         lost = (np.searchsorted(absent[:, 0], cells[:-1], side="right")
                 > np.searchsorted(absent[:, 1], cells[:-1], side="right"))
         group = np.searchsorted(self.edges, cells[:-1], side="right") - 1

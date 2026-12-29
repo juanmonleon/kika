@@ -105,6 +105,12 @@ class TwoBody:
             out = along / np.sqrt(along * along + s * s * (1.0 - mu) * (1.0 + mu) * contraction)
         return np.clip(np.where(np.isfinite(out), out, 0.0), -1.0, 1.0)
 
+    def lab_slope(self, mu, energies) -> np.ndarray:
+        """How fast :meth:`lab_cosine` grows with *mu*: positive for every *mu* where :meth:`slowness` is above 1."""
+        s, contraction = self._speeds(np.asarray(energies, dtype=float))
+        along = 1.0 + s * mu
+        return s * s * contraction * (s + mu) / (along * along + s * s * (1.0 - mu) * (1.0 + mu) * contraction) ** 1.5
+
     def _speeds(self, e):
         """The slowness, and the inverse square of the Lorentz factor of the centre of mass."""
         target, light = self.target * NEUTRON_REST_ENERGY, self.product * NEUTRON_REST_ENERGY
@@ -189,6 +195,12 @@ def _coefficients(nodes, orders):
 
 
 def _converted(rate, law, e, nodes, orders, kinematics):
+    cuts, function = _in_laboratory(law, np.asarray(e, dtype=float), nodes, orders, kinematics)
+    return smooth_integrals(rate.times(), cuts, function, orders.size, rate.edges, bounded=True)
+
+
+def _in_laboratory(law, e, nodes, orders, kinematics):
+    """The coefficients in the laboratory of distributions in the centre of mass, and the energies between which they are smooth."""
     wide = np.flatnonzero(np.diff(e) > 0)
     known = {}
 
@@ -215,8 +227,7 @@ def _converted(rate, law, e, nodes, orders, kinematics):
                 out[here] = add if q == 0 else out[here] + add
         return out
 
-    cuts = np.unique(np.r_[e[wide], e[-1], [c for c in (kinematics.threshold, kinematics.equal) if e[0] < c < e[-1]]])
-    return smooth_integrals(rate.times(), cuts, function, orders.size, rate.edges, bounded=True)
+    return np.unique(np.r_[e[wide], e[-1], [c for c in (kinematics.threshold, kinematics.equal) if e[0] < c < e[-1]]]), function
 
 
 def _quadrature(nodes, order):

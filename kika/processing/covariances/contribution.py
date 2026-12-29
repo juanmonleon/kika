@@ -99,9 +99,10 @@ class IntervalCovariance:
         IntervalContribution
             The averages and their covariances, each computed when it is asked for.
         """
-        return self._answer(AverageCovariance(
-            self.stated, self.table, edges, weight, lambda q: 18 if q in NU and self._has(18) else None,
-            beside=self._beside, checked=self._checked))
+        return self._answer(self._averages(edges, weight, lambda q: 18 if q in NU and self._has(18) else None))
+
+    def _averages(self, edges, weight, rate=lambda quantity: None, negligible=0.0) -> AverageCovariance:
+        return AverageCovariance(self.stated, self.table, edges, weight, rate, negligible, self._beside, self._checked)
 
     def _answer(self, averages: AverageCovariance) -> "IntervalContribution":
         return IntervalContribution(self, averages)
@@ -133,8 +134,7 @@ class IntervalCovariance:
         edges = np.unique(np.concatenate(meshes))
         key = edges.tobytes()
         if key not in self._by_mesh:
-            self._by_mesh[key] = self._answer(AverageCovariance(self.stated, self.table, edges, Weight.constant(),
-                                                                negligible=NEGLIGIBLE, beside=self._beside, checked=self._checked))
+            self._by_mesh[key] = self._answer(self._averages(edges, Weight.constant(), negligible=NEGLIGIBLE))
             self._by_mesh[key]._as_stated = True
         return self._by_mesh[key]
 
@@ -253,8 +253,12 @@ class IntervalContribution:
         return dict(self._averages.checks)
 
     def _known(self, quantity):
+        """A quantity as the calculation knows it."""
         if quantity not in self.quantities:
             raise KeyError(f"the evaluation states no covariance of {quantity}")
+        return quantity
+
+    def _inside(self, quantity):
         return quantity
 
     def average(self, quantity: Hashable) -> np.ndarray:
@@ -270,6 +274,7 @@ class IntervalContribution:
         ndarray
             One value per group: b, or neutrons per fission. ``nan`` where the evaluation does not have the quantity.
         """
+        quantity = self._inside(quantity)
         if self._averages.table(quantity) is None:
             return np.full(self.edges.size - 1, np.nan)
         return self._averages.average(quantity).average
@@ -289,7 +294,8 @@ class IntervalContribution:
         ndarray of int8
             An :class:`~kika.processing.covariances.IntervalState` per group.
         """
-        averages, rate = self._averages, self._averages._rate(self._known(quantity))
+        quantity = self._known(quantity)
+        averages, rate = self._averages, self._averages._rate(quantity)
         if averages.table(quantity) is None:
             return np.full(self.edges.size - 1, IntervalState.NOT_GIVEN, dtype=np.int8)
         out = averages.state(quantity)
@@ -311,7 +317,8 @@ class IntervalContribution:
         ndarray
             From 0 to 1, per group.
         """
-        if self._averages.table(self._known(quantity)) is None:
+        quantity = self._known(quantity)
+        if self._averages.table(quantity) is None:
             return np.zeros(self.edges.size - 1)
         return self._averages.coverage(quantity).copy()
 
@@ -337,7 +344,7 @@ class IntervalContribution:
         KeyError
             The evaluation states no covariance of one of them.
         """
-        self._known(quantity)
+        quantity = self._known(quantity)
         other = quantity if other is None else self._known(other)
         if any(self._averages.table(q) is None for q in (quantity, other)):
             return np.full((self.edges.size - 1,) * 2, np.nan)
@@ -366,7 +373,8 @@ class IntervalContribution:
         ndarray
             Not finite where an average is zero.
         """
-        other = self._known(quantity) if other is None else self._known(other)
+        quantity = self._known(quantity)
+        other = quantity if other is None else self._known(other)
         if any(self._averages.table(q) is None for q in (quantity, other)):
             return self._stated_relative(quantity, other, part)
         by = self.average(quantity), self.average(other)
@@ -416,8 +424,9 @@ class IntervalContribution:
         ndarray
             Not finite where the average is zero.
         """
+        quantity = self._known(quantity)
         with np.errstate(invalid="ignore", divide="ignore"):
-            if self._averages.table(self._known(quantity)) is None:
+            if self._averages.table(quantity) is None:
                 return np.sqrt(np.diag(self.relative_covariance(quantity, part=part)))
             return self.deviation(quantity, part) / abs(self.average(quantity))
 
@@ -435,6 +444,7 @@ class IntervalContribution:
         bool
             False also where a part of what is stated between them is not read.
         """
+        quantity, other = self._inside(quantity), self._inside(other)
         averages, stated = self._averages, self._source.stated
         sides = [[q for p in ([q0] if averages._rate(q0) is None else [q0, averages._rate(q0)]) for q in averages.basis(p)]
                  for q0 in (quantity, other)]
@@ -478,7 +488,8 @@ class IntervalContribution:
             False if the evaluation does not have the quantity, or if it states an entry larger than the two
             variances allow, on its own energies.
         """
-        return self._averages.table(self._known(quantity)) is not None and not self._source.largest_correlation(quantity)[1]
+        quantity = self._known(quantity)
+        return self._averages.table(quantity) is not None and not self._source.largest_correlation(quantity)[1]
 
     def notes(self, quantity: Hashable) -> tuple:
         """What a user should know of the covariance of one quantity.
@@ -493,8 +504,9 @@ class IntervalContribution:
         tuple of str
             What is not given and why, what a sum takes for granted, and what is wrong with the matrix.
         """
+        quantity = self._known(quantity)
         source, out = self._source, list(self._source.stated.reasons(quantity, quantity))
-        if self._averages.table(self._known(quantity)) is None:
+        if self._averages.table(quantity) is None:
             out.append(f"{_WITHOUT_ITSELF}{_blame(quantity)}: there is no average to give")
             if not np.isfinite(source.intervals(quantity).relative_covariance(quantity) if source._meshes(quantity, quantity) else np.nan).any():
                 return tuple(out)
