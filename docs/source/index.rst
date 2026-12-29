@@ -48,6 +48,7 @@ Quick Links
    user_guide/processing-an-evaluation
    user_guide/running-a-perturbation
    user_guide/legacy-samplers
+   user_guide/using-kika-from-an-ai-assistant
    user_guide/tutorials/index
 
 .. toctree::

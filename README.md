@@ -56,6 +56,9 @@ sections are not read at all.
 `capabilities()` says what the library can lose without opening a file; the
 `report` on a suite you read says what your file lost.
 
+### AI Assistants
+- `kika mcp FOLDER ...` lets Claude and other assistants read, compare, plot and check your evaluations ([guide](https://kika.readthedocs.io/en/latest/user_guide/using-kika-from-an-ai-assistant.html))
+
 ### Additional Tools
 - Energy group structure definitions
 - Serpent Monte Carlo code support
