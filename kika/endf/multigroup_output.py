@@ -1,4 +1,4 @@
-"""The group averages of a processing run and their covariance, as files: a COVERX matrix and a table of averages."""
+"""The group averages of a processing run and their covariance, as files: a table of averages and a COVERX, COVFIL or BOXER matrix."""
 from __future__ import annotations
 
 import csv
@@ -19,8 +19,9 @@ __all__ = ["matrix_of_contribution", "write_multigroup"]
 
 #: Largest size of the matrices of one temperature, in bytes.
 LARGEST = 4.0e9
-#: What the single precision of a COVERX file keeps of a number.
-SINGLE = 1.0e-6
+#: Each format of the matrix: the ending of its file and what it keeps of a number. COVERX has single
+#: precision, BOXER eight digits, and COVFIL six or seven, for an ENDF field of eleven characters.
+FORMATS = {"coverx": (".coverx", 1.0e-6), "covfil": (".gendf", 1.0e-5), "boxer": (".boxer", 1.0e-7)}
 
 _NU_NAME = {452: "nu total", 455: "nu delayed", 456: "nu prompt"}
 
@@ -112,8 +113,17 @@ def _mts(mts) -> str:
     return ", ".join(f"MT{mt}" for mt in mts)
 
 
+def checked_formats(formats) -> tuple:
+    """The formats asked for, one or several, each once."""
+    asked = (formats,) if isinstance(formats, str) else tuple(dict.fromkeys(formats))
+    unknown = [f for f in asked if f not in FORMATS]
+    if unknown or not asked:
+        raise ValueError(f"the formats of a covariance matrix are {', '.join(FORMATS)}, not {unknown or 'none'}")
+    return asked
+
+
 def write_multigroup(run, directory, structure, weight, *, temperatures=None, name: Optional[str] = None,
-                     progress=None) -> List[Path]:
+                     formats=("coverx",), progress=None) -> List[Path]:
     """What :meth:`~kika.endf.EndfProcessing.write_multigroup` does."""
     from ..hdf5.processing import metastableIndex
     from .process import ProcessingOutputError
@@ -121,6 +131,7 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
     t0, directory = time.perf_counter(), Path(directory)
     edges, label = checked_structure(structure), structure if isinstance(structure, str) else "own structure"
     checked_weight(weight)
+    formats = checked_formats(formats)
     temps = list(run.temperatures) or [0.0] if temperatures is None else [run._temperature(T) for T in temperatures]
     for T in temps:
         run.cross_sections(T)
@@ -128,6 +139,7 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
     target = suite.PoPs[suite.target]
     zaid = 1 if suite.target == "n" else 1_000_000 * metastableIndex(suite) + 1000 * int(target.Z) + int(target.A)
     name = name or str(suite.target)
+    evaluation = run.reconstruction.evaluation or {}
     paths, omitted, notes, reactions = [], [], [], {}
     if progress:
         progress("write", None)
@@ -143,7 +155,11 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
                 made.append(table)
                 matrix, left = matrix_of_contribution(found, zaid)
                 if matrix.num_matrices:
-                    made.append(_write_checked(matrix, Path(scratch) / f"{stem}.coverx", f"{name} {T:g}K kika"))
+                    if evaluation.get("mat"):
+                        matrix.metadata["mat"] = {zaid: int(evaluation["mat"])}
+                    matrix.metadata["awr"] = float(evaluation.get("awr") or 0.0)
+                    for kind in formats:
+                        made.append(_write_checked(matrix, Path(scratch) / f"{stem}{FORMATS[kind][0]}", kind, f"{name} {T:g}K kika"))
                 else:
                     left.append(f"a covariance file at {T:g} K: the evaluation gives no covariance of a cross section")
                 reactions[T] = sorted({*matrix.reaction_rows, *matrix.reaction_cols})
@@ -161,7 +177,7 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
     count = len(reactions[temps[0]])
     run._written("multigroup", t0, directory, summary=f"group averages in {edges.size - 1} groups ({label}, {weight.name})"
                  + (f" and the covariance of {count} reaction{'s' if count > 1 else ''}" if count else ", no covariance to write"),
-                 temperatures=temps, groups=int(edges.size - 1), structure=label, weight=weight.name,
+                 temperatures=temps, groups=int(edges.size - 1), structure=label, weight=weight.name, matrix_formats=list(formats),
                  reactions={f"{T:g}": mts for T, mts in reactions.items()}, omitted=omitted, notes=notes)
     return paths
 
@@ -173,19 +189,27 @@ def _warnings(found, mts) -> list:
     return out + list(getattr(found._source, "notes", ()))
 
 
-def _write_checked(matrix, path, title) -> Path:
-    """A binary COVERX file, read back and compared with what it was made from."""
-    from ..cov.parse_covmat import read_coverx, write_coverx
+def _write_checked(matrix, path, kind, title) -> Path:
+    """A matrix file, read back and compared with what it was made from."""
+    from ..cov import parse_covmat as files
 
+    precision = FORMATS[kind][1]
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="COVERX binary uses float32")
-        write_coverx(matrix, str(path), title=title[:18])
-    back = read_coverx(str(path))
+        if kind == "coverx":
+            files.write_coverx(matrix, str(path), title=title[:18])
+            back = files.read_coverx(str(path))
+        elif kind == "covfil":
+            files.write_covfil(matrix, str(path), tape_label=title)
+            back = files.read_covfil(str(path))
+        else:
+            files.write_boxer(matrix, str(path), hlibid="kik", hdescr=title, nvf=14)
+            back = files.read_boxer(str(path))
     blocks = {(p, q): b for p, q, b in zip(back.reaction_rows, back.reaction_cols, back.matrices)}
-    same = back.num_groups == matrix.num_groups and np.allclose(back.energy_grid, matrix.energy_grid, rtol=SINGLE, atol=0) \
+    same = back.num_groups == matrix.num_groups and np.allclose(back.energy_grid, matrix.energy_grid, rtol=precision, atol=0) \
         and np.all(np.diff(back.energy_grid) > 0) and len(blocks) == matrix.num_matrices
     for p, q, b in zip(matrix.reaction_rows, matrix.reaction_cols, matrix.matrices):
-        same = same and (p, q) in blocks and np.allclose(blocks[p, q], b, rtol=SINGLE, atol=1e-37)
+        same = same and (p, q) in blocks and np.allclose(blocks[p, q], b, rtol=precision, atol=1e-29)
     if not same:
         raise ValueError(f"{path.name} did not read back as it was written")
     return path

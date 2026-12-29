@@ -299,7 +299,7 @@
 - `run.cross_section_covariance()` on a processed evaluation: the covariance of its cross sections and nu-bar, over any group
   structure or on the energies of the evaluation, with what MF31, MF32 and MF33 give added.
 - `run.write_multigroup(directory, structure, weight)` on a processed evaluation: per temperature, a table of the group
-  averages (CSV) and the relative covariance of MF31, MF32 and MF33 (COVERX). Where the evaluation gives no covariance the
+  averages (CSV) and the relative covariance of MF31, MF32 and MF33 (COVERX, COVFIL or BOXER: `formats=`). Where the evaluation gives no covariance the
   file has a zero, and the write stage says for which reactions and energies.
 - `run.interval_covariance()` on a processed evaluation: the part of MF31 and MF33 alone, and the covariance of the
   productions of MF40. What the evaluation does not give is `nan`, never zero; of a reaction it does not have, only the
@@ -346,6 +346,12 @@
 - `ProcessingPlan(thnmax=...)` refuses strings and booleans.
 - Writing an ACE table refuses a reaction whose constant number of neutrons is not whole. When the number came
   from GNDS it was cut to the whole part.
+- `read_coverx` keeps the reactions of File 33 that the reaction table does not name, such as the lumped MT 851 to 870 and
+  the levels of MT 600 to 849. It dropped them, with a warning.
+- `write_boxer` splits a matrix that takes more than 880 values or 900 repetitions into the pages NJOY's COVR uses. A large
+  one was written with a count that did not fit its field, which nothing could read.
+- `write_covfil` and `write_boxer` write the MAT number of the evaluation where the covariance has it: that of an isomer cannot
+  be told from its ZA.
 - An EXFOR column of angle widths or errors no longer replaces the angles.
 
 ### Removed

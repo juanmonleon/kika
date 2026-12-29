@@ -278,7 +278,7 @@ MF 34, which `LegendreCovariance.from_covfil` reads.
   Both are reported first.
 - **The same pair of parameters stated twice**, in either orientation: both blocks are
   kept, `covariance_matrix` places the last one, and the repetition is reported.
-- **An unknown MT in COVERX** (one not in kika's reaction table, such as a lumped MT 851)
+- **An unknown MT in COVERX** (above 891, the last of ENDF-6, and not in kika's reaction table)
   is skipped and reported; BOXER and COVFIL keep every MT.
 
 ## Refused
@@ -351,10 +351,11 @@ $$
 s_i = \sqrt{\max(\Sigma_{ii}, 0)},
 $$ (eq-covariance-files-sd)
 
-then every block as a covariance (ITYPE 3) in a single card group (NROWM = 0). A diagonal
+then every block as a covariance (ITYPE 3). A diagonal
 block (same material and MT) is written symmetric (NCOLH = 0, upper triangle); any other
-block in full. The compression is the inverse of the reading rule: runs of elements equal
-to the one above become positive controls, runs of a repeated new value a negative
+block in full. A block that needs more than 880 values or 900 control numbers goes in
+several card groups, each with the rows it covers, as COVR does. The compression is the
+inverse of the reading rule: runs of elements equal to the one above become positive controls, runs of a repeated new value a negative
 control and one value. NCF is the narrowest width that fits every control integer. The
 value format is `nvf` (default 10, 1P8E10.3); the writer warns for `nvf` ≤ 10 and suggests
 14. MAT numbers come from kika's ZAID-to-MAT table; one above 99999 does not fit the I5

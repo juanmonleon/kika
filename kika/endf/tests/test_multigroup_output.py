@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from kika.cov.parse_covmat import read_coverx
+from kika.cov.parse_covmat import read_boxer, read_covfil, read_coverx
 from kika.endf import ProcessingOutputError, ProcessingPlan, process_endf
 from kika.endf import multigroup_output
 from kika.endf.multigroup_output import matrix_of_contribution
@@ -112,3 +112,21 @@ def test_the_file_goes_into_the_uncertainty_of_a_response(fluorine, tmp_path):
                   data=[SDFReactionData(zaid=9019, mt=28, sensitivity=slope.tolist(), error=[0.] * 33)])
     own = cov.matrices[0]
     assert sandwich_uncertainty_propagation(sdf, cov).total_variance == pytest.approx(slope @ own @ slope, rel=1e-6)
+
+
+def test_every_format_has_the_same_matrix(fluorine, tmp_path):
+    paths = fluorine.write_multigroup(tmp_path, "ECCO33", FLUX, temperatures=[293.6], formats=("coverx", "covfil", "boxer"))
+    assert [p.suffix for p in paths] == [".csv", ".coverx", ".gendf", ".boxer"]
+    one, two, three = read_coverx(str(paths[1])), read_covfil(str(paths[2])), read_boxer(str(paths[3]))
+    for other in (two, three):
+        assert (other.reaction_rows, other.reaction_cols, other.isotope_rows) == (one.reaction_rows, one.reaction_cols, one.isotope_rows)
+        np.testing.assert_allclose(other.matrices[0], one.matrices[0], rtol=1e-5)
+        np.testing.assert_allclose(other.cross_sections[(9019, 28)], one.cross_sections[(9019, 28)], rtol=1e-5)
+    assert two.metadata["temperature"] == 293.6 and two.metadata["awr"] == pytest.approx(18.835, abs=1e-3)
+    assert fluorine.stages[-1].details["matrix_formats"] == ["coverx", "covfil", "boxer"]
+
+
+@pytest.mark.parametrize("formats", ["gendf", (), ("coverx", "scale")])
+def test_a_format_that_is_not_one_is_refused(fluorine, tmp_path, formats):
+    with pytest.raises(ValueError, match="coverx, covfil, boxer"):
+        fluorine.write_multigroup(tmp_path, "ECCO33", FLUX, formats=formats)

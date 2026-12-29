@@ -781,18 +781,18 @@ class EndfProcessing:
         from .cross_section_covariance import cross_section_covariance
         return cross_section_covariance(self, self._temperature(temperature))
 
-    def write_multigroup(self, directory, structure, weight, *, temperatures=None, name=None,
+    def write_multigroup(self, directory, structure, weight, *, temperatures=None, name=None, formats=("coverx",),
                          progress: Progress | None = None) -> list:
-        """Write the group averages of the cross sections and their covariance, a pair of files per temperature.
+        """Write the group averages of the cross sections and their covariance as files, for each temperature.
 
-        ``<name>_<T>K.coverx`` is a binary COVERX matrix of relative covariances, those of
+        ``<name>_<T>K.coverx``, ``.gendf`` or ``.boxer`` has the relative covariances, those of
         :meth:`cross_section_covariance` (Files 31, 32 and 33) between every two reactions, with the
         averages beside them. ``<name>_<T>K_averages.csv`` has the averages of every reaction and
         of the neutrons per fission. An evaluation without covariances gives the second alone.
 
         A matrix file cannot say that a covariance is unknown. Where the evaluation gives none it has a
         zero, and the ``omitted`` of the ``write`` stage says for which reactions and energies. The
-        ``notes`` of that stage name the matrices that are not to be trusted. Each COVERX file is read back
+        ``notes`` of that stage name the matrices that are not to be trusted. Each matrix file is read back
         and compared before it is put in place.
 
         Parameters
@@ -807,13 +807,16 @@ class EndfProcessing:
             In K; every broadened temperature of the run without it, or 0 K when there is none.
         name : str, optional
             How the files are called; the nuclide without it.
+        formats : str or sequence of str
+            The matrix files: ``"coverx"`` (binary, for SCALE; single precision), ``"covfil"`` (the GENDF tape
+            of NJOY's ERRORR, which COVR reads) and ``"boxer"`` (the text of COVR's library option).
         progress
             ``progress("write", fraction)``: ``None`` at the start, then floats up to 1.0.
 
         Returns
         -------
         list of pathlib.Path
-            The files, in order of temperature.
+            The files, in order of temperature: the averages first, then the matrix in each format.
 
         Raises
         ------
@@ -824,7 +827,7 @@ class EndfProcessing:
             As in :meth:`group_averages`.
         """
         from .multigroup_output import write_multigroup
-        return write_multigroup(self, directory, structure, weight, temperatures=temperatures, name=name, progress=progress)
+        return write_multigroup(self, directory, structure, weight, temperatures=temperatures, name=name, formats=formats, progress=progress)
 
     def interval_covariance(self, temperature=None):
         """The covariances that the evaluation states on intervals of energy (Files 31, 33 and 40), at one temperature.

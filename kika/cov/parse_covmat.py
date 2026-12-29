@@ -450,7 +450,7 @@ def _read_coverx_text(file_path: str, ascending: bool = True, energy_unit: str =
                 reaction_horizontal = int(line.split()[1])
                 reaction_vertical = int(line.split()[3])
 
-                if not (reaction_horizontal in MT_TO_REACTION and reaction_vertical in MT_TO_REACTION):
+                if not (_known_mt(reaction_horizontal) and _known_mt(reaction_vertical)):
                     _note(diagnostics, "dropped_block",
                           f"MT{reaction_vertical} x MT{reaction_horizontal}: an MT kika does not "
                           "know, so the matrix is skipped", where, reason="unknown_mt", line=i + 1)
@@ -717,7 +717,7 @@ def _read_coverx_binary(file_path: str, ascending: bool = True, energy_unit: str
                 continue
 
             # Skip unknown reaction types
-            if mt1 not in MT_TO_REACTION or mt2 not in MT_TO_REACTION:
+            if not (_known_mt(mt1) and _known_mt(mt2)):
                 _note(diagnostics, "dropped_block",
                       f"MT{mt2} x MT{mt1}: an MT kika does not know, so the matrix is skipped",
                       where, reason="unknown_mt")
@@ -975,6 +975,11 @@ def _write_coverx_text(data: CrossSectionCovariance, file_path: str, title: str 
             # Dense values: ngroup² values, 5 per line, E15.7
             flat = matrix.flatten().tolist()
             _write_e15_values(f, flat)
+
+
+def _known_mt(mt: int) -> bool:
+    """A reaction of ENDF-6 (MT 1 to 891, the lumped 851-870 included) or one of kika's table, as SCALE's 1018."""
+    return 1 <= mt <= 891 or mt in MT_TO_REACTION
 
 
 def _as_relative(data):
@@ -1269,39 +1274,24 @@ def _decompress_boxer(
     if matrix is None:
         matrix = np.zeros((nrowh, ncol))
 
-    i = istart
-    j = -1
-    if i > 0 and symmetric:
-        j = i - 1  # symmetric: first column of row i is column i
+    controls = np.asarray(icons, dtype=np.int64)
+    counts, loads = np.abs(controls), controls < 0
+    values = np.zeros(len(controls))
+    values[loads] = xval[:int(loads.sum())]
+    loads, values = np.repeat(loads, counts), np.repeat(values, counts)
 
-    iv = 0  # index into xval
-
-    for ic in icons:
-        if ic < 0:
-            nload = -ic
-            cload = xval[iv]
-            iv += 1
-            is_new = True
-        else:
-            nload = ic
-            is_new = False
-
-        for _ in range(nload):
-            j += 1
-            if j >= ncol:
-                i += 1
-                j = i if symmetric else 0
-
-            if not is_new:
-                # carry-down: copy from row above
-                if i > istart:
-                    cload = matrix[i - 1, j]
-                else:
-                    cload = 0.0
-
-            matrix[i, j] = cload
-            if symmetric and i != j:
-                matrix[j, i] = cload
+    start, i = 0, istart
+    while start < len(loads):
+        first = i if symmetric else 0
+        stop = min(start + ncol - first, len(loads))
+        cells = slice(first, first + stop - start)
+        # A page carries nothing down from the one before it.
+        above = matrix[i - 1, cells] if i > istart else 0.0
+        row = np.where(loads[start:stop], values[start:stop], above)
+        matrix[i, cells] = row
+        if symmetric:
+            matrix[cells, i] = row
+        start, i = stop, i + 1
 
     return matrix
 
@@ -1310,67 +1300,84 @@ def _decompress_boxer(
 # BOXER compression
 # ---------------------------------------------------------------------------
 
-def _compress_boxer(matrix: np.ndarray, symmetric: bool = True):
+#: Values and controls of one page, as NJOY's COVR (covr.f90 press). The header has four
+#: characters for each count, so a matrix that needs more goes in several pages.
+_BOXER_PAGE_VALUES, _BOXER_PAGE_CONTROLS = 880, 900
+_BOXER_LARGEST_COUNT = 9999
+
+
+def _compress_boxer(matrix: np.ndarray, symmetric: bool = True, paged: bool = False):
     """
-    Compress a dense matrix into BOXER format.
+    Compress a dense matrix into BOXER format, as one or more pages.
 
     Parameters
     ----------
     matrix : np.ndarray
-        Dense matrix to compress.
+        Dense matrix to compress. Numbers below 1e-30 are written as zero.
     symmetric : bool
-        If True, only traverse lower triangle.
+        If True, only traverse the upper triangle.
+    paged : bool
+        If True, start a page when the next row may not fit in one of COVR's; the first
+        row of a page takes nothing from the row above. Otherwise there is one page.
 
     Returns
     -------
-    xval : list of float
-        Compressed values.
-    icons : list of int
-        Control integers.
+    list of tuple
+        For each page: the row after its last one, the values (list of float) and the
+        control integers (list of int: positive = carry-down, negative = new value).
+
+    Raises
+    ------
+    ValueError
+        If a page has more numbers than its header can count.
     """
+    small = 1e-30
+    matrix = np.where(np.abs(matrix) < small, 0.0, matrix)
     nrow, ncol = matrix.shape
-    xval = []
-    icons = []
+    pages, xval, icons = [], [], []
 
-    # Build traversal order
-    elements = []
+    def close(row):
+        if max(len(xval), len(icons)) > _BOXER_LARGEST_COUNT:
+            raise ValueError(f"a BOXER page counts up to {_BOXER_LARGEST_COUNT} numbers and one here needs "
+                             f"{max(len(xval), len(icons))}: use write_coverx() or write_covfil()")
+        pages.append((row, xval[:], icons[:]))
+        xval.clear()
+        icons.clear()
+
     for i in range(nrow):
-        jstart = i if symmetric else 0
-        for j in range(jstart, ncol):
-            above = matrix[i - 1, j] if i > 0 else 0.0
-            elements.append((i, j, matrix[i, j], above))
-
-    idx = 0
-    while idx < len(elements):
-        i, j, val, above = elements[idx]
-        if np.isclose(val, above, rtol=0, atol=1e-30):
-            # Carry-down run
-            count = 0
-            while idx < len(elements):
-                ei, ej, ev, ea = elements[idx]
-                if np.isclose(ev, ea, rtol=0, atol=1e-30):
-                    count += 1
-                    idx += 1
+        row = matrix[i, i if symmetric else 0:]
+        if paged and icons and (len(xval) + len(row) + 1 > _BOXER_PAGE_VALUES
+                                or len(icons) + len(row) + 1 > _BOXER_PAGE_CONTROLS):
+            close(i)
+        above = matrix[i - 1, i if symmetric else 0:] if icons else np.zeros(len(row))
+        carried = np.abs(row - above) <= small
+        begins = np.ones(len(row), dtype=bool)
+        begins[1:] = (carried[1:] != carried[:-1]) | (~carried[1:] & (np.abs(row[1:] - row[:-1]) > small))
+        first = np.flatnonzero(begins)
+        for k, count in zip(first, np.diff(np.append(first, len(row)))):
+            if carried[k]:
+                if icons and icons[-1] > 0:
+                    icons[-1] += int(count)
                 else:
-                    break
-            icons.append(count)
-        else:
-            # New-value run: count consecutive elements with the same value
-            run_val = val
-            count = 0
-            scan = idx
-            while scan < len(elements):
-                si, sj, sv, sa = elements[scan]
-                if np.isclose(sv, run_val, rtol=0, atol=1e-30) and not np.isclose(sv, sa, rtol=0, atol=1e-30):
-                    count += 1
-                    scan += 1
-                else:
-                    break
-            icons.append(-count)
-            xval.append(run_val)
-            idx += count
+                    icons.append(int(count))
+            elif k == 0 and icons and icons[-1] < 0 and abs(row[0] - xval[-1]) <= small:
+                icons[-1] -= int(count)
+            else:
+                icons.append(-int(count))
+                xval.append(float(row[k]))
+    close(nrow)
+    return pages
 
-    return xval, icons
+
+def _write_boxer_block(f, matrix: np.ndarray, nvf: int, *, symmetric: bool = False, **header) -> None:
+    """Write a vector (ITYPE 0, 1, 2; one page) or a matrix (ITYPE 3, 4) with a header per page."""
+    nrow, ncol = matrix.shape
+    for end, xval, icons in _compress_boxer(matrix, symmetric=symmetric, paged=ncol > 1):
+        ncf = _choose_boxer_ncf(icons)
+        f.write(_format_boxer_header(nval=len(xval), nvf=nvf, ncon=len(icons), ncf=ncf, nrowm=nrow - end,
+                                     nrowh=nrow, ncolh=0 if symmetric else ncol, **header) + '\n')
+        _write_boxer_values(f, xval, nvf)
+        _write_boxer_controls(f, icons, ncf)
 
 
 def _choose_boxer_ncf(controls: list) -> int:
@@ -1664,7 +1671,7 @@ def write_boxer(
     bad_zaids = set()
     for idx in range(data.num_matrices):
         for zaid in [data.isotope_rows[idx], data.isotope_cols[idx]]:
-            mat_val = _zaid_to_mat(zaid)
+            mat_val = _own_mat(data, zaid)
             if mat_val > 99999:
                 bad_zaids.add(zaid)
     if bad_zaids:
@@ -1682,7 +1689,6 @@ def write_boxer(
             stacklevel=2,
         )
 
-    ngrp = data.num_groups
     energy_grid = list(data.energy_grid) if data.energy_grid else []
 
     # Convert MeV to eV if needed
@@ -1693,95 +1699,33 @@ def write_boxer(
             stacklevel=2,
         )
 
+    label = dict(hlib=hlibid[:3], hdescr=hdescr[:32])
+
+    def column(values):
+        return np.asarray(values, dtype=float).reshape(-1, 1)
+
     with open(file_path, 'w') as f:
         # --- ITYPE=0: Energy boundaries ---
         if energy_grid:
-            n_energies = len(energy_grid)
-            # Store as a column vector: nrowh=n_energies, ncolh=1
-            egrid_matrix = np.array(energy_grid).reshape(n_energies, 1)
-            xval, icons = _compress_boxer(egrid_matrix, symmetric=False)
-            ncf = _choose_boxer_ncf(icons)
-            header = _format_boxer_header(
-                itype=0, mat=0, mt=0, mat1=0, mt1=0,
-                nval=len(xval), nvf=nvf, ncon=len(icons), ncf=ncf,
-                nrowm=0, nrowh=n_energies, ncolh=1,
-                hlib=hlibid[:3], hdescr=hdescr[:32],
-            )
-            f.write(header + '\n')
-            _write_boxer_values(f, xval, nvf)
-            _write_boxer_controls(f, icons, ncf)
+            _write_boxer_block(f, column(energy_grid), nvf, itype=0, mat=0, mt=0, mat1=0, mt1=0, **label)
 
         # --- ITYPE=1/2: Cross-sections and std-devs for diagonal blocks ---
         written_xs = set()
-        for idx in range(data.num_matrices):
-            iso_r = data.isotope_rows[idx]
-            mt_r = data.reaction_rows[idx]
-            iso_c = data.isotope_cols[idx]
-            mt_c = data.reaction_cols[idx]
-            mat_r = _zaid_to_mat(iso_r)
-            mat_c = _zaid_to_mat(iso_c)
-
-            # Write cross-section for row reaction (if available and not yet written)
-            for zaid, mt_val, mat_val in [(iso_r, mt_r, mat_r), (iso_c, mt_c, mat_c)]:
-                key = (zaid, mt_val)
+        blocks = list(zip(data.isotope_rows, data.reaction_rows, data.isotope_cols, data.reaction_cols, data.matrices))
+        for iso_r, mt_r, iso_c, mt_c, matrix in blocks:
+            for key in ((iso_r, mt_r), (iso_c, mt_c)):
                 if key not in written_xs and key in data.cross_sections:
-                    xs = data.cross_sections[key]
-                    xs_matrix = np.array(xs).reshape(len(xs), 1)
-                    xval, icons = _compress_boxer(xs_matrix, symmetric=False)
-                    ncf = _choose_boxer_ncf(icons)
-                    header = _format_boxer_header(
-                        itype=1, mat=mat_val, mt=mt_val, mat1=0, mt1=0,
-                        nval=len(xval), nvf=nvf, ncon=len(icons), ncf=ncf,
-                        nrowm=0, nrowh=len(xs), ncolh=1,
-                        hlib=hlibid[:3], hdescr=hdescr[:32],
-                    )
-                    f.write(header + '\n')
-                    _write_boxer_values(f, xval, nvf)
-                    _write_boxer_controls(f, icons, ncf)
+                    _write_boxer_block(f, column(data.cross_sections[key]), nvf, itype=1,
+                                       mat=_own_mat(data, key[0]), mt=key[1], mat1=0, mt1=0, **label)
                     written_xs.add(key)
-
-            # Write std-dev for diagonal blocks
             if iso_r == iso_c and mt_r == mt_c:
-                matrix = data.matrices[idx]
-                diag = np.sqrt(np.maximum(np.diag(matrix), 0.0))
-                sd_matrix = diag.reshape(len(diag), 1)
-                xval, icons = _compress_boxer(sd_matrix, symmetric=False)
-                ncf = _choose_boxer_ncf(icons)
-                header = _format_boxer_header(
-                    itype=2, mat=mat_r, mt=mt_r, mat1=0, mt1=0,
-                    nval=len(xval), nvf=nvf, ncon=len(icons), ncf=ncf,
-                    nrowm=0, nrowh=len(diag), ncolh=1,
-                    hlib=hlibid[:3], hdescr=hdescr[:32],
-                )
-                f.write(header + '\n')
-                _write_boxer_values(f, xval, nvf)
-                _write_boxer_controls(f, icons, ncf)
+                _write_boxer_block(f, column(np.sqrt(np.maximum(np.diag(matrix), 0.0))), nvf, itype=2,
+                                   mat=_own_mat(data, iso_r), mt=mt_r, mat1=0, mt1=0, **label)
 
         # --- ITYPE=3: Covariance matrices ---
-        for idx in range(data.num_matrices):
-            iso_r = data.isotope_rows[idx]
-            mt_r = data.reaction_rows[idx]
-            iso_c = data.isotope_cols[idx]
-            mt_c = data.reaction_cols[idx]
-            mat_r = _zaid_to_mat(iso_r)
-            mat_c = _zaid_to_mat(iso_c)
-            matrix = data.matrices[idx]
-
-            # Determine symmetry
-            symmetric = (iso_r == iso_c and mt_r == mt_c)
-            ncolh_val = 0 if symmetric else ngrp
-
-            xval, icons = _compress_boxer(matrix, symmetric=symmetric)
-            ncf = _choose_boxer_ncf(icons)
-            header = _format_boxer_header(
-                itype=3, mat=mat_r, mt=mt_r, mat1=mat_c, mt1=mt_c,
-                nval=len(xval), nvf=nvf, ncon=len(icons), ncf=ncf,
-                nrowm=0, nrowh=ngrp, ncolh=ncolh_val,
-                hlib=hlibid[:3], hdescr=hdescr[:32],
-            )
-            f.write(header + '\n')
-            _write_boxer_values(f, xval, nvf)
-            _write_boxer_controls(f, icons, ncf)
+        for iso_r, mt_r, iso_c, mt_c, matrix in blocks:
+            _write_boxer_block(f, np.asarray(matrix, dtype=float), nvf, symmetric=iso_r == iso_c and mt_r == mt_c,
+                               itype=3, mat=_own_mat(data, iso_r), mt=mt_r, mat1=_own_mat(data, iso_c), mt1=mt_c, **label)
 
 
 # ---------------------------------------------------------------------------
@@ -2557,6 +2501,12 @@ def _zaid_to_mat(zaid: int) -> int:
     return ZAID_TO_ENDF_MAT.get(zaid, zaid)
 
 
+def _own_mat(data, zaid: int) -> int:
+    """The MAT a nuclide is filed under: the one ``metadata["mat"]`` states for it, else that of kika's table."""
+    stated = (getattr(data, 'metadata', None) or {}).get('mat') or {}
+    return int(stated.get(int(zaid), _zaid_to_mat(zaid)))
+
+
 # ---------------------------------------------------------------------------
 # Write helpers — COVFIL / GENDF format
 # ---------------------------------------------------------------------------
@@ -2625,7 +2575,8 @@ def _write_covfil_mf33(covmat: CrossSectionCovariance, f, mat: int, za: float, a
             iso_col = covmat.isotope_cols[idx]
             mt_col = covmat.reaction_cols[idx]
             matrix = covmat.matrices[idx]
-            mat1 = _zaid_to_mat(iso_col) if iso_col != int(_map_mat(str(mat))) else 0
+            mat1 = _own_mat(covmat, iso_col)
+            mat1 = 0 if mat1 == mat else mat1
 
             # CONT: (0, 0, MAT1, MT1, 0, NG)
             cont_line = format_endf_data_line(
@@ -2806,7 +2757,7 @@ def write_covfil(
     bad_zaids = set()
     for idx in range(data.num_matrices):
         for zaid in [data.isotope_rows[idx], data.isotope_cols[idx]]:
-            mat_val = _zaid_to_mat(zaid)
+            mat_val = _own_mat(data, zaid)
             if mat_val > 9999:
                 bad_zaids.add(zaid)
     if bad_zaids:
@@ -2841,13 +2792,13 @@ def write_covfil(
         energy_grid = list(data.energy_grid) if data.energy_grid else []
         first_zaid = data.isotope_rows[0] if data.isotope_rows else 0
         za = float(first_zaid)
-        mat = _zaid_to_mat(first_zaid)
+        mat = _own_mat(data, first_zaid)
     else:
         energy_grid = list(data.energy_grids[0]) if data.energy_grids else []
         ngrp = len(energy_grid) - 1 if energy_grid else 0
         first_zaid = data.isotope_rows[0] if data.isotope_rows else 0
         za = float(first_zaid)
-        mat = _zaid_to_mat(first_zaid)
+        mat = _own_mat(data, first_zaid)
 
     # Convert MeV to eV if needed
     if data.energy_unit == 'MeV':
