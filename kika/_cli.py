@@ -1,4 +1,4 @@
-"""The ``kika`` command: ``kika process`` and ``kika check`` on the command line.
+"""The ``kika`` command: ``kika process``, ``kika check`` and ``kika mcp`` on the command line.
 
 ::
 
@@ -10,6 +10,8 @@
     kika check n-026_Fe_056.endf --what data --mf 3
     kika check endfb81/neutrons/ --library endfb81 -o reports/
     kika check n-*.tendl --what covariances --format html json md
+
+    kika mcp endfb81/ jeff40/ --exfor x4sqlite1.db  # serve them to an AI assistant
 
 ``kika process``: each evaluation goes through :func:`kika.process`; every file
 asked for is written into the output folder, and the report beside it
@@ -24,6 +26,10 @@ adds the same report as JSON (``report.to_dict``) or Markdown. One line
 per evaluation says what was found. The exit status is 1
 when any evaluation has a finding at ``--fail-on`` (``defect`` by default) or
 could not be checked, 0 otherwise, 2 for a usage error.
+
+``kika mcp``: serves the folders, read only, to an AI assistant that speaks the
+Model Context Protocol (:mod:`kika.mcp`). The assistant's program starts it and
+talks to it over stdin and stdout; it is not meant to be used by hand.
 """
 from __future__ import annotations
 
@@ -77,10 +83,33 @@ def main(argv=None) -> int:
     c.add_argument("--fail-on", choices=("note", "warn", "defect", "never"), default="defect",
                    help="exit with 1 when a finding at this level or worse is found (default: defect)")
     c.add_argument("--no-report", action="store_true", help="only print the summary lines")
+    m = commands.add_parser(
+        "mcp", help="serve evaluations to an AI assistant (Model Context Protocol)",
+        description="Serve the ENDF, ACE and GNDS files of some folders to an AI assistant (Claude, "
+                    "VS Code, Cursor...) over stdin and stdout. The assistant's program starts this "
+                    "command. Files are read, never changed, and only inside the folders given.")
+    m.add_argument("folders", nargs="+", help="folders whose files may be read, subfolders included")
+    m.add_argument("--exfor", metavar="FILE",
+                   help="the X4Pro SQLite database (default: the KIKA_X4PRO_DB_PATH variable)")
     args = parser.parse_args(argv)
+    if args.command == "mcp":
+        return _mcp(args)
     if args.command == "check":
         return _check(args)
     return _process(args)
+
+
+def _mcp(args) -> int:
+    try:
+        from kika.mcp.server import build_server
+
+        server = build_server(args.folders, args.exfor)
+    except (ImportError, ValueError, OSError) as error:
+        # stdout is the protocol's; the client shows stderr in its log.
+        print(f"kika mcp: {error}", file=sys.stderr)
+        return 2
+    server.run("stdio")
+    return 0
 
 
 def _evaluations(sources):

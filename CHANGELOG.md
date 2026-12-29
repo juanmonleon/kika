@@ -263,6 +263,9 @@
 
 ### Added
 
+- `kika mcp FOLDER ...`: serves ENDF, ACE and GNDS files, and an EXFOR database, to an AI assistant that speaks the
+  Model Context Protocol (Claude Desktop, Claude Code, VS Code). It lists, describes, compares, plots and checks them; it runs
+  on the user's computer and only reads. New dependency: `mcp`.
 - `run.group_averages(structure, weight, temperature)` on a processed evaluation: averages over any group structure of its cross
   sections, neutrons per fission, spectra of every emitted particle and Legendre coefficients, with a flux
   chosen from a catalogue or given as a table (`kika.processing.groups.Weight`). Each integral has an error below 1e-9 and is checked as it is made.
