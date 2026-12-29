@@ -902,7 +902,7 @@ class InputDeck:
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
             (an unknown name gives the MAT of U-235).
         ign
-            NJOY's neutron group structure. With 1 or 19 the boundaries come from
+            NJOY's neutron group structure. With 1 or -1 the boundaries come from
             ``egn``.
         iwt
             NJOY's weight function option. 4 is refused: the analytic flux
@@ -922,7 +922,7 @@ class InputDeck:
             ``efmean`` as 0.
         egn
             Group boundaries in eV, as NJOY reads them. Giving them forces ``ign``
-            to 1. With ``ign`` 1 or 19 and no ``egn``, the placeholders ``{NGN} /``
+            to 1. With ``ign`` 1 or -1 and no ``egn``, the placeholders ``{NGN} /``
             and ``{EGN} /`` are written for the user to fill in.
 
         Returns

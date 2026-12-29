@@ -125,8 +125,8 @@ def generate(p: dict) -> Lines:
             lines.append(f"{int(m1)} {int(t1)} /")
         lines.append("0 0 /")
 
-    # Card 12a/12b: custom energy group boundaries (only when ign=1 or 19)
-    if ign in (1, 19):
+    # Card 12a/12b: custom energy group boundaries (ign=1 or -1; 19 is ECCO 33-group since NJOY2012)
+    if ign in (1, -1):
         if egn is None or (isinstance(egn, str) and not egn.strip()):
             lines.append("{NGN} /")
             lines.append("{EGN} /")
@@ -256,8 +256,8 @@ def parse(card_lines: list[str]) -> dict:
             result["mat1mt1_pairs"] = pairs
             lm["mat1mt1_pairs"] = pair_lines
 
-    # Cards 12a/12b: custom energy boundaries (ign=1 or 19, may span multiple lines)
-    if ign in (1, 19) and idx < len(card_lines):
+    # Cards 12a/12b: custom energy boundaries (ign=1 or -1, may span multiple lines)
+    if ign in (1, -1) and idx < len(card_lines):
         ngn_vals = parse_card_values(card_lines[idx])
         result["ngn"] = int(ngn_vals[0])
         lm["ngn"] = [idx]

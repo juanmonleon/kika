@@ -300,7 +300,7 @@
   structure or on the energies of the evaluation, with what MF31, MF32 and MF33 give added.
 - `run.write_multigroup(directory, structure, weight)` on a processed evaluation: per temperature, a table of the group
   averages (CSV) and the relative covariance of MF31, MF32 and MF33 (COVERX, COVFIL or BOXER: `formats=`). Where the evaluation gives no covariance the
-  file has a zero, and the write stage says for which reactions and energies.
+  file has a zero (between two reactions, what MF32 alone gives), and the write stage says where.
 - `run.interval_covariance()` on a processed evaluation: the part of MF31 and MF33 alone, and the covariance of the
   productions of MF40. What the evaluation does not give is `nan`, never zero; of a reaction it does not have, only the
   relative matrix that it states is given, not recommended.
@@ -350,6 +350,8 @@
   the levels of MT 600 to 849. It dropped them, with a warning.
 - `write_boxer` splits a matrix that takes more than 880 values or 900 repetitions into the pages NJOY's COVR uses. A large
   one was written with a count that did not fit its field, which nothing could read.
+- ERRORR decks with `ign=19` no longer have group bounds after card 7: 19 has been the ECCO 33-group structure since NJOY2012, and
+  NJOY stopped at the extra cards. The option that reads bounds beside 1 is -1.
 - `write_covfil` and `write_boxer` write the MAT number of the evaluation where the covariance has it: that of an isomer cannot
   be told from its ZA.
 - An EXFOR column of angle widths or errors no longer replaces the angles.

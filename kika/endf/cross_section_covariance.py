@@ -214,11 +214,32 @@ class CombinedContribution(IntervalContribution):
         if quantity != other and not self.stated_between(quantity, other):
             rows, columns = (np.diag(self._averages.covariance(q, q, (part, part))[0]) != 0 for q in (quantity, other))
             out[np.ix_(rows, columns)] = np.nan
+        out += self.resonance_part(quantity, other, part)
+        out[self.state(quantity, part) != IntervalState.GIVEN] = np.nan
+        out[:, self.state(other, part) != IntervalState.GIVEN] = np.nan
+        return out
+
+    def resonance_part(self, quantity: Hashable, other: Optional[Hashable] = None, part: Optional[str] = None) -> np.ndarray:
+        """What the covariance of the resonance parameters (File 32) gives to :meth:`covariance`.
+
+        It is known also between two reactions for which File 33 states no covariance, where the whole is not.
+
+        Parameters
+        ----------
+        quantity, other, part
+            As in :meth:`covariance`.
+
+        Returns
+        -------
+        ndarray
+            Absolute, with the shape of :meth:`covariance`; zero where File 32 gives nothing.
+        """
+        self._known(quantity)
+        other = quantity if other is None else self._known(other)
+        out = np.zeros((self.edges.size - 1,) * 2)
         for region, tables, _ in self._resonances[1] if self._moves(quantity, part) and self._moves(other, part) else ():
             if quantity in tables and other in tables:
                 out += region.covariance.covariance(tables[quantity], None if quantity == other else tables[other])
-        out[self.state(quantity, part) != IntervalState.GIVEN] = np.nan
-        out[:, self.state(other, part) != IntervalState.GIVEN] = np.nan
         return out
 
     def index(self, quantity: Hashable) -> np.ndarray:

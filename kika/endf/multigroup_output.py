@@ -84,18 +84,24 @@ def matrix_of_contribution(found, zaid: int):
         left.append(f"{_mts(absent)}: no covariance in any group")
     left += [f"the covariance of {_mts(mts)} {where}: not given by the evaluation, zero in the file" for where, mts in missing.items()]
     if apart:
-        left.append(f"the covariance between {apart} pair{'s' if apart > 1 else ''} of reactions, not stated by the evaluation: "
-                    "they count as uncorrelated")
+        left.append(f"the covariance between {apart} pair{'s' if apart > 1 else ''} of reactions, not stated by File 33: "
+                    "in the file it is what the resonance parameters give, or zero")
     return out, left
 
 
 def _relative(found, p, q, given):
-    """The relative covariance of a pair with zeros where there is none, and whether some of it is unknown between known variances."""
+    """The relative covariance of a pair with zeros where there is none, and whether some of it is unknown between known variances.
+
+    Where File 33 states nothing between the two, what the resonance parameters give stays: leaving it out would
+    give the two variances of File 32 without the covariance that goes with them.
+    """
     (has_p, by_p), (has_q, by_q) = given[p], given[q]
     absolute = found.covariance(p, None if p == q else q)
     scale = np.outer(by_p, by_q)
     known = np.outer(has_p, has_q) & (scale != 0)
     unknown = p != q and bool(np.any(known & ~np.isfinite(absolute)))
+    if unknown and hasattr(found, "resonance_part"):
+        absolute = np.where(np.isfinite(absolute), absolute, found.resonance_part(p, q))
     out = np.divide(absolute, scale, out=np.zeros_like(absolute), where=known & np.isfinite(absolute))
     return out, unknown
 

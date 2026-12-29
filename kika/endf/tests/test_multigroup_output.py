@@ -74,6 +74,22 @@ def test_unknown_pairs_are_named_and_known_ones_kept(parts):  # noqa: F811
     np.testing.assert_array_equal(made.energy_grid, EDGES)
 
 
+def test_between_reactions_file_33_does_not_join_what_file_32_gives_stays(parts):  # noqa: F811
+    _, whole, _, file32 = both(parts, {(q, q): matrix(.01, .01) for q in (2, 18, 102)})
+    assert np.isnan(whole.covariance(2, 102)).any()
+    made, left = matrix_of_contribution(whole, 11023)
+    blocks = {(p, q): b for p, q, b in zip(made.reaction_rows, made.reaction_cols, made.matrices)}
+    wanted = np.nan_to_num(file32.covariance(2, 102)) / np.outer(whole.average(2), whole.average(102))
+    np.testing.assert_allclose(blocks[2, 102], wanted, rtol=1e-12)
+    assert wanted.any() and any("in the file it is what the resonance parameters give" in line for line in left)
+    # File 33 without the pair and File 32 whole are each a covariance, and so is their sum.
+    names = (2, 18, 102)
+    joint = np.block([[blocks.get((p, q), blocks.get((q, p), np.zeros((len(EDGES) - 1,) * 2).T).T if p > q else np.zeros((len(EDGES) - 1,) * 2))
+                       for q in names] for p in names])
+    lowest = np.linalg.eigvalsh((joint + joint.T) / 2)
+    assert lowest[0] > -1e-9 * lowest[-1]
+
+
 def test_a_reaction_without_any_covariance_is_left_out(parts):  # noqa: F811
     _, whole, _, _ = both(parts, {(2, 2): matrix(.01, .01), (1, 1): matrix(.01, .01)})
     made, left = matrix_of_contribution(whole, 11023)
