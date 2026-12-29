@@ -90,10 +90,10 @@ Neighbouring intervals deviate together, so a group has nearly the relative devi
 Not given, with the reason in `notes` (for all the ranges of the reaction, in a tape):
 
 - a section with a law other than LB=7, or whose reaction has no spectrum that can be averaged;
-- a section with two ranges that overlap, a range that starts at or below zero or ends before it starts, a mesh that does not increase or a matrix with an entry that is not a number;
+- a section with two ranges that overlap, a range that starts below zero or ends before it starts, a mesh that does not increase or a matrix with an entry that is not a number;
 - in a GNDS file, a relative matrix, a sum of matrices or a covariance between two ranges.
 
-A range of zero width (26 in JEFF-4.0, at $10^{-5}$ eV, counted 2026-12-29) is given by `ranges`, with the spectrum of that energy. No incident group takes it.
+A range of zero width (26 in JEFF-4.0, at $10^{-5}$ eV, counted 2026-12-29) is given by `ranges`, with the spectrum of that energy. No incident group takes it. A range that the file starts at 0 eV (Pu-238 of ENDF/B-VIII.1 alone) is given as it is, with a note, and its average spectrum starts with the cross-section.
 
 Refused: a reaction without a covariance (`KeyError`); a group structure that does not increase (`ValueError`) and a flux that is not a `Weight` (`TypeError`), as in {doc}`../processing/group-averaging`.
 

@@ -66,7 +66,7 @@ def _of_suite(run):
 def _checked(ranges):
     ranges = sorted(ranges, key=lambda r: r[:2])
     for low, high, bounds, matrix in ranges:
-        if not 0 < low <= high:
+        if not 0 <= low <= high or high == 0:
             raise ValueError(f"a range of incident energies from {low:g} to {high:g} eV")
         if bounds.size < 2 or np.any(np.diff(bounds) <= 0) or matrix.shape != (bounds.size - 1,) * 2:
             raise ValueError(f"the mesh of the range from {low:g} to {high:g} eV does not increase or is not that of its matrix")

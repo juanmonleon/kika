@@ -7,7 +7,7 @@ import pytest
 
 import kika
 from kika.endf import read_endf
-from kika.endf.spectrum_covariance import spectrum_covariance
+from kika.endf.spectrum_covariance import _checked, spectrum_covariance
 from kika.processing.groups import Weight
 
 DATA = Path(__file__).parent / "data"
@@ -47,6 +47,24 @@ def test_groups_are_those_of_the_range_they_are_in(californium):
     # The groups that the mesh of the evaluation covers whole take nothing from outside it.
     np.testing.assert_allclose(found.groups(stated[0].boundaries[1:], Weight.constant(), limits[:2]).covariance(),
                                stated[0].matrix()[1:, 1:], rtol=1e-12, atol=1e-30)
+
+
+def test_a_range_written_from_zero(californium, tmp_path):
+    found, stated, sections = californium
+    text = (DATA / "micro_cf252_pfns.endf").read_text().splitlines(keepends=True)
+    at = next(i for i, line in enumerate(text) if line[70:75] == "35 18") + 1
+    assert float(text[at][:9]) == 1.0
+    text[at] = " 0.000000+0" + text[at][11:]
+    (tmp_path / "zero.endf").write_text("".join(text))
+    again = of_file(tmp_path / "zero.endf", sections)
+    first = again.ranges()[0]
+    assert first.low == 0 and any("starts at 0 eV" in n for n in first.notes) and first.recommended
+    np.testing.assert_array_equal(first.covariance, found.ranges()[0].covariance)
+    np.testing.assert_allclose(first.average, found.ranges()[0].average, rtol=1e-12)
+    incident = [1e-5, 0.5 * stated[0].e2, stated[0].e2]
+    np.testing.assert_array_equal(again.groups(BANDS, Weight.constant(), incident).covariance(), found.groups(BANDS, Weight.constant(), incident).covariance())
+    with pytest.raises(ValueError, match="range of incident energies"):
+        _checked([(-1.0, 1.0, np.array([0.0, 1.0]), np.eye(1))])
 
 
 def test_a_file_without_its_spectrum_is_said():

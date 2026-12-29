@@ -122,6 +122,8 @@ class SpectrumRange:
             values = np.linalg.eigvalsh(0.5 * (self.covariance + self.covariance.T))
             if values[0] < -ROUNDING * abs(values[-1]):
                 out.append(f"{where}: the matrix is not positive semidefinite (eigenvalues from {values[0]:.3g} to {values[-1]:.3g}): given as it is")
+        if self.low == 0:
+            out.append(f"{where}: no evaluation starts at 0 eV; the range is given as it is, and its average starts with the cross section")
         if self.outside > NEGLIGIBLE:
             out.append(f"{where}: {self.outside:.2g} of the spectrum is out of the mesh, and has no covariance")
         return tuple(out)
@@ -187,7 +189,9 @@ class SpectrumCovariance:
     def _range(self, mt, low, high, bounds, covariance):
         # One incident energy: the average over a sliver above it.
         edges = [low, high if high > low else low * (1 + 1e-9)]
-        found = self.spectrum(mt, edges, Weight.constant(), bounds).average[0]
+        found = self.spectrum(mt, edges, Weight.constant(), bounds)
+        # A range written from 0 eV starts before any cross section: the average is that of what there is.
+        found = found.average[0] if low > 0 else found.integral[0] / found.production[0]
         return SpectrumRange(low, high, bounds, covariance, found[1:-1], float(found[0] + found[-1]))
 
     def groups(self, bounds, weight: Weight, incident=None) -> "SpectrumContribution":
