@@ -203,15 +203,10 @@ until step 10, which treats it as zero.
 
 **10.** Only a self block (the same isotope, MT and $L$ on both sides) is conditioned, and
 once, in the form the file states it: a relative block in relative form, an absolute
-block in absolute form. It is symmetrised, $C \leftarrow \frac12 (C + C^\top)$, and, with
-`project_to_psd=True` (the default), made positive semi-definite by the automatic rule of
-`kika.cov.decomposition`: with $\lambda_{\min}$, $\lambda_{\max}$ the extreme eigenvalues
-(of a copy whose non-finite entries are zero), the eigenvalues are clipped at zero,
-$C \leftarrow V \max(\Lambda, 0) V^\top$, when
-$\max(-\lambda_{\min}, 0)/\lambda_{\max} < 10^{-2}$, and the matrix is replaced by the
-nearest positive semi-definite matrix with the same diagonal
-({py:func}`kika.cov.decomposition.nearest_psd_higham`) otherwise. Both repairs are defined
-in {doc}`conditioning-and-psd`. The other form is then derived from the conditioned one
+block in absolute form. It is symmetrised, $C \leftarrow \frac12 (C + C^\top)$, and nothing
+else: a matrix that is not positive semi-definite is given as it is, and a warning names it
+when its lowest eigenvalue is below $-5\times10^{-7}$ of the largest. The projections are in
+{doc}`conditioning-and-psd`. The other form is then derived from the symmetrised one
 with the same group means (step 12), so the relative and the absolute block remain one
 covariance. A cross block ($L \ne L_1$, or two reactions) is an off-diagonal part of a
 larger covariance matrix, has no symmetry or sign of its own, and is stored as collapsed.
@@ -253,16 +248,13 @@ inverse, with NaN in every row or column whose mean is at most $10^{-15}$ in mag
   $\sigma\phi$-weighted means of $a_\ell$ over the group; `"mf34_cell"` sums them from the
   union cells, `"mg_cell"` integrates them on the group structure. They agree to the error of the integrals, except in a group with
   $0 < W_g \le 10^{-15}$, where the first gives zero and the second the mean.
-- **Each block is conditioned on its own.** A block is the unit MF 34 states, and the
-  result keeps the blocks separate; a positive semi-definite projection of the assembled
+- **No matrix is corrected.** A block is the unit MF 34 states, and the result gives each one as the
+  evaluation does; a positive semi-definite projection of a block or of the assembled
   matrix (`MultigroupLegendreCovariance.covariance_matrix`) is left to the caller (see {doc}`conditioning-and-psd` and
-  `kika.cov.conditioning`). A self block is projected in the form the file states and the
-  other form is derived from the projected one, so
-  $C^{\mathrm{MG}} = \operatorname{diag}(\bar a)\,R^{\mathrm{MG}}\operatorname{diag}(\bar a')$
-  holds after a projection too (a congruence of a PSD matrix is PSD).
-- **Cross blocks are not conditioned.** Symmetrising or projecting an off-diagonal part on
-  its own changes it into something MF 34 does not state; whether the joint matrix is PSD
-  is a property of the whole, checked where it is assembled.
+  `kika.cov.conditioning`). One form of a block is derived from the other, so
+  $C^{\mathrm{MG}} = \operatorname{diag}(\bar a)\,R^{\mathrm{MG}}\operatorname{diag}(\bar a')$ holds.
+- **Cross blocks are not symmetrised.** An off-diagonal part has no symmetry of its own; whether
+  the joint matrix is PSD is a property of the whole, checked where it is assembled.
 - **Nothing outside the group structure, no covariance outside MF 34.** A group average is
   an integral over the group, so the weight of energies outside every group is not added
   to the end groups; and a group, or part of one, outside the MF 34 grid has no stated
@@ -423,8 +415,8 @@ covariance. `summary()` lists the blocks.
   and `resolve_legendre_source` (the coefficients, memoised per collapse);
   `reaction_rate` and `compute_base_cell_means`, which call `kika.processing.groups`; `build_union_grid`,
   `expand_matrix_to_union_grid` and `compute_mg_means`; `collapse_relative_covariance`
-  and `collapse_absolute_covariance`; `enforce_matrix_quality`
-  (symmetrisation and the projection of a self block).
+  and `collapse_absolute_covariance`; `_symmetric`
+  (symmetrisation of a self block).
 - `kika.processing.groups`: `ReactionRate`, `Weight` and `legendre_groups` (the integrals, their error
   and the change of frame).
 - `kika.processing.multigroup`: `WeightingFunction` (the fluxes and their

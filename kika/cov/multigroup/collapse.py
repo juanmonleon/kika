@@ -15,6 +15,7 @@ from .mg_legendre_covariance import MultigroupLegendreCovariance
 from ...energy_grids import grids
 from ..._legendre_frames import TWO_BODY_NEUTRON_MTS
 from ...algebra import LINLIN
+from ...processing.covariances.contribution import ROUNDING
 from ...processing.groups import ReactionRate, Weight
 from ...processing.groups.angular import Cosines, TwoBody, legendre_groups
 from ...processing.multigroup import collapse_covariance, relative_to_absolute, absolute_to_relative
@@ -538,82 +539,14 @@ def collapse_absolute_covariance(absolute_base_matrix: np.ndarray,
     return mg_absolute
 
 
-def enforce_matrix_quality(matrix: np.ndarray,
-                          matrix_type: str = "relative",
-                          clip_small_negatives: bool = False,
-                          symmetrize: bool = True,
-                          project_to_psd: bool = False,
-                          psd_floor: float = 0.0,
-                          psd_method: str = "auto") -> np.ndarray:
-    """
-    Apply quality checks and corrections to covariance matrices.
+def _symmetric(matrix: np.ndarray) -> np.ndarray:
+    return (matrix + matrix.T) / 2.0
 
-    Parameters
-    ----------
-    matrix : np.ndarray
-        Input covariance matrix
-    matrix_type : str, optional
-        Type of matrix ("relative" or "absolute")
-    clip_small_negatives : bool, optional
-        Whether to clip small negative diagonal elements to zero
-    symmetrize : bool, optional
-        Whether to enforce symmetry
-    project_to_psd : bool, optional
-        Whether to project matrix to nearest positive semi-definite matrix
-    psd_floor : float, optional
-        Minimum eigenvalue for PSD projection (default 0.0)
-    psd_method : str, optional
-        PSD projection method: "auto" (default; clip when negatives are tiny,
-        else Higham), "higham" (diagonal-preserving), "clip" (eigenvalue
-        clipping), or "none" (no projection — falls through to clip).
 
-    Returns
-    -------
-    np.ndarray
-        Quality-corrected matrix
-    """
-    from kika.cov.decomposition import _validate_psd_method, _resolve_psd_auto, nearest_psd_higham
-
-    result = matrix.copy()
-
-    # Enforce symmetry
-    if symmetrize:
-        result = (result + result.T) / 2.0
-
-    # Clip small negative variances on diagonal
-    if clip_small_negatives:
-        diagonal = np.diag(result)
-        small_negatives = (diagonal < 0) & (abs(diagonal) < 1e-10)
-        if np.any(small_negatives):
-            warnings.warn(f"Clipped {np.sum(small_negatives)} small negative diagonal elements to zero")
-            np.fill_diagonal(result, np.where(small_negatives, 0.0, diagonal))
-
-    # Optional PSD projection
-    if project_to_psd:
-        _validate_psd_method(psd_method)
-
-        eigvals_auto = eigvecs_auto = None
-        if psd_method == "auto":
-            psd_method, eigvals_auto, eigvecs_auto = _resolve_psd_auto(
-                result, verbose=False, logger=None,
-            )
-
-        if psd_method == "higham":
-            result, _info = nearest_psd_higham(
-                result, preserve_diagonal=True, eigval_floor=psd_floor,
-                verbose=False,
-            )
-        else:
-            # "clip" or "none" — both fall through to eigenvalue floor projection
-            if eigvals_auto is None:
-                w, v = np.linalg.eigh(result)
-            else:
-                w, v = eigvals_auto, eigvecs_auto
-            w_clipped = np.maximum(w, psd_floor)
-            result = (v @ np.diag(w_clipped) @ v.T)
-            result = (result + result.T) / 2.0
-
-    return result
+def _negative_eigenvalue(matrix: np.ndarray) -> Optional[Tuple[float, float]]:
+    """The lowest and the highest eigenvalue of *matrix*, or None where it is positive semidefinite within rounding."""
+    values = np.linalg.eigvalsh(np.nan_to_num(matrix, nan=0.0, posinf=0.0, neginf=0.0))
+    return (values[0], values[-1]) if values[0] < -ROUNDING * abs(values[-1]) else None
 
 
 def build_union_grid(mf34_grid: np.ndarray, mg_grid: np.ndarray) -> np.ndarray:
@@ -689,8 +622,7 @@ def MF34_to_MG(endf_object,
                relative_normalization: str = "mf34_cell",
                isotope: Optional[int] = None,
                mt: Optional[int] = None,
-               output_frame: str = "same",
-               project_to_psd: bool = True) -> MultigroupLegendreCovariance:
+               output_frame: str = "same") -> MultigroupLegendreCovariance:
     """
     Convert MF34 angular distribution covariance data to multigroup format.
 
@@ -705,6 +637,10 @@ def MF34_to_MG(endf_object,
     collapsed as ``C' = M C Mᵀ`` with ``M[g, h]`` the ``sigma * phi`` fraction of
     group ``g`` lying in MF34 cell ``h``. The other form is derived from the
     collapsed one with the group means of ``a_l``.
+
+    A self block (same isotope, MT and L on both axes) is symmetrised. No matrix is
+    corrected: a self block that is not positive semidefinite is given as it is, with
+    a warning. :mod:`kika.cov.decomposition` has the projections.
 
     ``endf_object.pendf`` must hold the sigma(E) to weight by, for example::
 
@@ -755,15 +691,6 @@ def MF34_to_MG(endf_object,
           The kinematics are two-body, so this is done for MT2 and MT51-90
           only (the level's QI read from MF3) and refused for any other
           reaction given in CM.
-    project_to_psd : bool, optional
-        Whether to project output matrices to positive semi-definite (default True).
-        Only a self block (same isotope, MT and L on both axes) is symmetrised and
-        projected, in the form the file states it (relative or absolute): an
-        eigenvalue clip at 0 if the most negative eigenvalue is below 1 % of the
-        largest in magnitude, else :func:`~kika.cov.nearest_psd_higham` with the
-        diagonal preserved. The other form is derived from it. A cross block is
-        stored as collapsed. Set to False to skip the projection (the self block
-        is still symmetrised).
 
     Returns
     -------
@@ -844,6 +771,7 @@ def MF34_to_MG(endf_object,
     # MTs that had no sigma(E) in the PENDF and fell back to phi alone; the
     # label says so instead of calling every matrix sigma-weighted.
     _flux_only_mts: List[int] = []
+    _not_psd: List[str] = []
 
     # Create result object
     result = MultigroupLegendreCovariance()
@@ -1084,23 +1012,22 @@ def MF34_to_MG(endf_object,
         # (isotope, MT, L) on both sides -- is a covariance matrix with a
         # symmetry and a sign: a cross block (L != L1, or two reactions) is an
         # off-diagonal partition, and symmetrising or projecting it on its own
-        # changes it into something MF34 does not state. A self block is
-        # projected once, in the form the file states it, and the other form
-        # derived from it with the same means, so the two stay one covariance
-        # (a congruence keeps the result PSD).
+        # changes it into something MF34 does not state. The other form is
+        # derived from the one the file states, with the same means, so the two
+        # stay one covariance.
         is_self = (isotope_row == isotope_col and reaction_row == reaction_col
                    and l_row == l_col)
         if not is_self:
             mg_relative, mg_absolute = relative_fine, absolute_fine
         elif is_relative:
-            mg_relative = enforce_matrix_quality(relative_fine, "relative",
-                                                 project_to_psd=project_to_psd)
+            mg_relative = _symmetric(relative_fine)
             mg_absolute = relative_to_absolute(mg_relative, *_abs_means)
         else:
-            mg_absolute = enforce_matrix_quality(absolute_fine, "absolute",
-                                                 project_to_psd=project_to_psd)
+            mg_absolute = _symmetric(absolute_fine)
             mg_relative = absolute_to_relative(mg_absolute, mg_means_row_vals,
                                                mg_means_col_vals)
+        if is_self and (ends := _negative_eigenvalue(mg_relative if is_relative else mg_absolute)):
+            _not_psd.append(f"{isotope_row} MT{reaction_row} L={l_row} (eigenvalues from {ends[0]:.3g} to {ends[1]:.3g})")
         result.add_matrix(
             isotope_row, reaction_row, l_row,
             isotope_col, reaction_col, l_col,
@@ -1108,6 +1035,9 @@ def MF34_to_MG(endf_object,
             mg_means_row_vals_to_store, mg_means_col_vals_to_store,
             _effective_frame
         )
+
+    if _not_psd:
+        warnings.warn("given as they are, although they are not positive semidefinite: " + "; ".join(_not_psd))
 
     result.weighting_function = (
         weight_desc + " (sigma-weighted)" if not _flux_only_mts else

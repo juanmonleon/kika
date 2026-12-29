@@ -210,6 +210,22 @@ def test_the_collapse_is_symmetric(collapsed):
         )
 
 
+def test_a_matrix_that_is_not_positive_semidefinite_is_given_as_it_is(micro_tape, monkeypatch):
+    from kika.nuclear_data.cross_section import CrossSection
+
+    endf = read_endf(str(micro_tape))
+    endf.pendf = {2: CrossSection(energies=np.array([1.0e-5, 1.5e8]), values=np.array([1.0, 1.0]),
+                                  reaction=2, nuclide_id=26056)}
+    covariance = endf.mf[34].to_ang_covmat(mf4_data=endf.mf[4])
+    n = covariance.matrices[0].shape[0]
+    covariance.matrices[0] = np.full((n, n), 0.04) - 0.03 * np.eye(n)
+    monkeypatch.setattr(type(endf.mf[34]), "to_ang_covmat", lambda self, mf4_data=None: covariance)
+
+    with pytest.warns(UserWarning, match=r"not positive semidefinite: 26056 MT2 L=1 \(eigenvalues from -"):
+        result = MF34_to_MG(endf, energy_grid=GRID_EV, mt=2)
+    assert np.linalg.eigvalsh(result.relative_matrices[0])[0] < 0
+
+
 def test_unknown_normalisation_is_refused(micro_tape):
     endf = read_endf(str(micro_tape))
     with pytest.raises(ValueError, match="relative_normalization"):
