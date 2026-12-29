@@ -260,8 +260,6 @@ PERMANENT_IMPORTERS = {
     "kika/endf/process.py",
     # Three modules behind `process.py`, which imports them inside its methods: the
     # group averages, what Files 31, 33 and 40 state, and the ranges of File 32.
-    # Frozen build: sampling also reaches `interval_statements`, through
-    # `kika.endf.derived_blocks`; kika-api.spec needs both in its hiddenimports.
     "kika/endf/group_averages.py",
     "kika/endf/interval_statements.py",
     "kika/endf/resonance_covariance.py",

@@ -8,6 +8,14 @@
   where the first one was taken at all of them (Li-7 of ENDF/B-VIII.1, MT1 at 8.75 MeV: 77 % to 0.65 %), and a small
   cross section no longer sets it to zero. Where a reaction of the sum has a cross section and no covariance, the matrix
   is `nan`; `perturb_PENDF_files` and `perturb_nubar_files` do not perturb those energies and list them in their summary.
+- The matrix of several MF33 reactions (`load_mf33_covariance`, `build_mf33_covariance`) is `nan`, no longer zero, at energies
+  that the record of a reaction leaves out and where its cross section is not zero (MT51 of C-12 of ENDF/B-VIII.1 above 6.455 MeV;
+  many reactions of JEFF-4.0 above 29 MeV). Sampling draws the same factors and now lists those energies as not perturbed.
+- Where neither the record nor the cross section of a reaction reaches, that matrix is `nan` too (U-235 of ENDF/B-VIII.1 above 30 MeV; H-1
+  and B-10 below 1e-5 eV). Telling this needs σ(E): `load_mf33_covariance` reconstructs it, and `build_mf33_covariance` raises `MF33NeedsCrossSections` without it.
+- A reaction with a covariance and no cross section in the evaluation (MT11 of Cl-35 of JEFF-4.0) no longer stops the matrix of the
+  others: it is left out, and the warning, the report of a processing run and the summary of a perturbation say that it is a
+  defect of the evaluation.
 - Li-7 of ENDF/B-VIII.1 and JEFF-4.0 states the covariance of MT2 with MT1 again between the energies where MT2 is a sum.
   It is no longer added to that of the sum: the uncertainty of MT2 goes from 3.7 to 2.0 % above 0.1 MeV.
 - MF33 blocks that need cross sections take kika's own (`kika.processing.pointwise_cross_sections`) in
@@ -326,6 +334,7 @@
 
 ### Fixed
 
+- The log of a perturbation run is written in UTF-8, so a line with a symbol such as σ is no longer lost on Windows.
 - `write_dosimetry_ace` no longer fails on evaluations whose File 8 takes a yield from File 6
   (LMF=6), which is most of JEFF-4.0 and JENDL-5. Those radionuclides are now in the table.
 - Dosimetry tables take a radionuclide in a level above the 98th. The writer refused the whole table.
@@ -344,6 +353,14 @@
 - Writing an ACE table refuses a reaction whose constant number of neutrons is not whole. When the number came
   from GNDS it was cut to the whole part.
 - An EXFOR column of angle widths or errors no longer replaces the angles.
+- A group whose covariance the evaluation does not give (`nan`) stays `nan` in the uncertainties of
+  `CrossSectionCovariance.to_plot_data` and of Legendre heat maps, where it came out as 0, and on the diagonal of a
+  correlation matrix, where it came out as 1.
+- Two MF33 records of a reaction with energies between them stay apart in the model and in GNDS, where one matrix stated a zero there
+  (MT2 of C-12). The covariance of MT4 of C-12 from the model or from GNDS is now that of the tape.
+- `to_boxer` and `to_covfil` refuse a covariance with `nan` before writing. BOXER never finished and COVFIL left half a file.
+- Uncertainty propagation and similarity accept a covariance with `nan` where every sensitivity is zero, and say so in the
+  alignment report. Where a sensitivity is not zero they name the reaction.
 
 ### Removed
 

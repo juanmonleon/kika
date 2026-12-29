@@ -302,7 +302,9 @@ def perturb_PENDF_files(
         written) and ``isotopes``: ``{str(zaid): summary}``. A summary has the
         ``mts`` perturbed, ``n_native_bins``, ``n_samples`` and
         ``not_perturbed``, the energies where the evaluation gives no covariance
-        (:func:`~kika.sampling.mf33_sampling.hold_not_given`); unless
+        (``kika.sampling.mf33_sampling.hold_not_given``) and ``defects``, the
+        reactions left out because the evaluation lacks their cross section, with
+        the reason; unless
         *dry_run*, also ``n_pendf_ok``, ``n_ace_ok`` and ``fix_info``; for a
         failed file only ``error``.
 
@@ -600,7 +602,7 @@ def _process_one_isotope(
                 f"precomputed factors are {factors.shape} but the MT blocks "
                 f"name {want} parameters over {n_bins} bins"
             )
-        not_perturbed = []
+        not_perturbed, defects = [], {}
         if factors.shape[0] != num_samples:
             raise ValueError(
                 f"precomputed factors carry {factors.shape[0]} samples, "
@@ -624,12 +626,14 @@ def _process_one_isotope(
         )
 
         # --- Stage A.3: assemble MF33 covariance on native union grid ----
+        defects = {}
         cov, mf3_sections, union_grid, mts_present = load_mf33_covariance(
             endf_path=endf_file,
             pendf_path=str(pendf_path),
             mt_list=mts_requested,
             energy_unit="eV",
             logger=log,
+            defects=defects,
         )
         cov, not_perturbed = hold_not_given(cov, mf3_sections, log)
         log.info(
@@ -727,6 +731,7 @@ def _process_one_isotope(
             "n_native_bins": len(union_grid) - 1,
             "n_samples": int(factors.shape[0]),
             "not_perturbed": not_perturbed,
+            "defects": defects,
             "dry_run": True,
         }
 
@@ -801,6 +806,7 @@ def _process_one_isotope(
         "n_pendf_ok": n_pendf_ok,
         "n_ace_ok": n_ace_ok,
         "not_perturbed": not_perturbed,
+        "defects": defects,
         "fix_info": fix_info,
     }
 

@@ -100,7 +100,7 @@ class DualLogger:
         self.logger.handlers.clear()
 
         # File handler - gets everything at DEBUG level
-        file_handler = logging.FileHandler(log_file, mode=mode)
+        file_handler = logging.FileHandler(log_file, mode=mode, encoding="utf-8")
         file_handler.setLevel(logging.DEBUG)
         file_formatter = logging.Formatter('%(message)s')
         file_handler.setFormatter(file_formatter)

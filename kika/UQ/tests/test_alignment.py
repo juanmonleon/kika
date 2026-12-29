@@ -259,3 +259,27 @@ def test_materially_asymmetric_diagonal_covariance_fails():
 
     with pytest.raises(AlignmentError, match="asymmetric diagonal"):
         align_sensitivity_covariance([p], cov)
+
+
+NOT_GIVEN_BELOW_1_KEV = ((26056, 2), (26056, 2), [[np.nan, np.nan], [np.nan, 0.04]])
+
+
+def test_a_group_not_given_enters_as_zero_where_every_sensitivity_is_zero():
+    aligned = align_sensitivity_covariance(
+        [profile((26056, 2, [0.0, 0.5], [0.0, 0.1]))], covariance(NOT_GIVEN_BELOW_1_KEV))
+    np.testing.assert_array_equal(aligned.covariance, [[0.0, 0.0], [0.0, 0.04]])
+    assert any("not given" in note and "ZAID=26056 MT=2" in note for note in aligned.report.assumptions)
+
+
+@pytest.mark.parametrize("sensitivity, uncertainty", [([1.0e-9, 0.5], [0.0, 0.1]), ([0.0, 0.5], [0.1, 0.1])])
+def test_a_group_not_given_is_refused_where_it_would_count(sensitivity, uncertainty):
+    with pytest.raises(AlignmentError, match="not given.*ZAID=26056 MT=2"):
+        align_sensitivity_covariance(
+            [profile((26056, 2, sensitivity, uncertainty))], covariance(NOT_GIVEN_BELOW_1_KEV))
+
+
+def test_an_infinite_covariance_is_refused_whatever_the_sensitivity():
+    with pytest.raises(AlignmentError, match="infinite"):
+        align_sensitivity_covariance(
+            [profile((26056, 2, [0.0, 0.5], [0.0, 0.1]))],
+            covariance(((26056, 2), (26056, 2), [[np.inf, 0.0], [0.0, 0.04]])))

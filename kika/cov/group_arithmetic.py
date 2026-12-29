@@ -6,7 +6,7 @@ stated it.
 """
 from __future__ import annotations
 
-from typing import List, Optional, Sequence, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -24,9 +24,30 @@ __all__ = [
     "MixedKindsNeedCrossSections",
 ]
 
+#: Where the incident neutrons of an evaluation start, in eV.
+LOWEST_ENERGY = 1.0e-5
+
 
 class MixedKindsNeedCrossSections(ValueError):
-    """A block sums absolute and relative components and no σ(E) was given."""
+    """A block sums absolute and relative components, or leaves out energies of its reaction, and no σ(E) was given."""
+
+
+#: What to do about a covariance that needs σ(E) to tell what it does not give.
+GIVE_THE_CROSS_SECTIONS = (
+    "Whether the covariance is missing there or the reaction does not happen depends on its cross section. Give σ(E): the first value of "
+    "`kika.processing.pointwise_cross_sections(endf)` for a tape, or of `pointwise_cross_sections_from_suite(suite)` for a model; "
+    "`kika.sampling.mf33_sampling.load_mf33_covariance` calculates it from the tape.")
+
+
+def merged_ranges(ranges) -> List[Tuple[float, float]]:
+    """The ``(low, high)`` ranges that touch or overlap joined, in order: more than one if there are energies between them."""
+    out: List[Tuple[float, float]] = []
+    for low, high in sorted((float(a), float(b)) for a, b in ranges):
+        if out and low <= out[-1][1]:
+            out[-1] = out[-1][0], max(out[-1][1], high)
+        else:
+            out.append((low, high))
+    return out
 
 
 def bin_average_xs(energies, values, edges, laws=2) -> np.ndarray:
@@ -73,6 +94,18 @@ def table_bin_average(xs_source, energy_grid) -> np.ndarray:
     """:func:`bin_average_xs` of anything :func:`tabulated` reads."""
     energies, values, laws = tabulated(xs_source)
     return bin_average_xs(energies, values, energy_grid, laws)
+
+
+def not_known_to_be_zero(xs_source, energy_grid) -> np.ndarray:
+    """The intervals where a table read by :func:`tabulated` is not zero on average, or that go beyond its energies.
+
+    Below its first energy it is zero if that is a threshold, that is, above :data:`LOWEST_ENERGY`.
+    """
+    grid, energies = np.asarray(energy_grid, dtype=float), tabulated(xs_source)[0]
+    beyond = grid[1:] > energies[-1] * (1.0 + 1e-9)
+    if energies[0] <= LOWEST_ENERGY:
+        beyond |= grid[:-1] < energies[0] * (1.0 - 1e-9)
+    return beyond | (table_bin_average(xs_source, energy_grid) != 0)
 
 
 def project_piecewise_constant(
@@ -164,6 +197,7 @@ def sum_block_components(
     xs_col=None,
     label: str = '',
     logger=None,
+    own_xs: Optional[Callable] = None,
 ) -> Tuple[np.ndarray, List[float], bool]:
     """Sum one block's components on ``output_grid``: ``(matrix, grid, is_relative)``.
 
@@ -173,8 +207,23 @@ def sum_block_components(
     of ``xs_row`` / ``xs_col`` (anything :func:`table_bin_average` reads); without
     them it raises :class:`MixedKindsNeedCrossSections`. Short-range terms go
     on the diagonal through :func:`short_range_variance`.
+
+    For the block of a reaction with itself, *own_xs* returns its σ(E). It is
+    called only if there are energies between two components, which are then
+    ``nan`` where σ(E) is not zero or is not given. Without *own_xs* they are zero.
     """
     m = len(output_grid) - 1
+    gap = np.zeros(m, dtype=bool)
+    if own_xs is not None:
+        edges = np.asarray(output_grid, dtype=float)
+        records = [c[1] for c in relative + absolute] + [c[0] for c in short_range]
+        gap = ~np.any([(edges[:-1] >= r[0]) & (edges[1:] <= r[-1]) for r in records], axis=0)
+        if gap.any():
+            gap &= not_known_to_be_zero(own_xs(), output_grid)
+
+    def _given(matrix):
+        matrix[gap], matrix[:, gap] = np.nan, np.nan
+        return matrix
 
     def _summed(components):
         total = np.zeros((m, m))
@@ -192,13 +241,13 @@ def sum_block_components(
 
     rel_total = _summed(relative)
     if not (absolute or short_range):
-        return rel_total, output_grid, True
+        return _given(rel_total), output_grid, True
 
     abs_total = _summed(absolute)
     for energies, f_values, lb in short_range:
         abs_total[np.diag_indices(m)] += short_range_variance(energies, f_values, output_grid, lb)
     if not relative:
-        return abs_total, output_grid, False
+        return _given(abs_total), output_grid, False
 
     if xs_row is None or xs_col is None:
         raise MixedKindsNeedCrossSections(
@@ -218,7 +267,7 @@ def sum_block_components(
         )
     with np.errstate(divide='ignore', invalid='ignore'):
         converted = np.where(denom > 0, abs_total / np.where(denom > 0, denom, 1.0), 0.0)
-    return rel_total + converted, output_grid, True
+    return _given(rel_total + converted), output_grid, True
 
 
 class CovarianceSumNotResolved(ValueError):
@@ -236,24 +285,28 @@ def form_states_sum(form) -> bool:
     return any(_is_sum(c) for c in (getattr(form, "components", None) or ()))
 
 
-def matrix_form(form, label: str = ''):
+def matrix_form(form, label: str = '', with_itself: bool = False):
     """*form* as one ``CovarianceMatrix`` on its own grid: as it is, or a ``mixed`` collapsed by :func:`collapse_form`.
 
     Needs no σ(E), so a ``mixed`` of absolute and relative parts raises
-    :class:`MixedKindsNeedCrossSections`; a ``sum`` raises :class:`CovarianceSumNotResolved`.
+    :class:`MixedKindsNeedCrossSections`, and so does the covariance of a reaction *with_itself* that has
+    energies between two of its parts; a ``sum`` raises :class:`CovarianceSumNotResolved`.
     """
     from kika.nuclear_data.model import CovarianceMatrix
 
+    def own_xs():
+        raise MixedKindsNeedCrossSections(f"{label}: there are energies between two of its parts. {GIVE_THE_CROSS_SECTIONS}")
+
     if getattr(form, "matrix", None) is not None and not hasattr(form, "dependenceOnProcessedGroupWidth"):
         return form
-    matrix, grid, relative = collapse_form(form, label=label)
+    matrix, grid, relative = collapse_form(form, label=label, own_xs=own_xs if with_itself else None)
     grid = np.asarray(grid, dtype=float)
     return CovarianceMatrix(matrix=np.asarray(matrix, dtype=float), rowGrid=grid, columnGrid=grid,
                             isRelative=bool(relative))
 
 
-def collapse_form(form, xs_row=None, xs_col=None, label: str = '', logger=None
-                  ) -> Tuple[np.ndarray, List[float], bool]:
+def collapse_form(form, xs_row=None, xs_col=None, label: str = '', logger=None,
+                  own_xs: Optional[Callable] = None) -> Tuple[np.ndarray, List[float], bool]:
     """A §25 covariance form as one matrix: ``(matrix, grid, is_relative)``.
 
     A ``covarianceMatrix`` comes back as it is; a ``mixed`` of matrices and
@@ -261,6 +314,7 @@ def collapse_form(form, xs_row=None, xs_col=None, label: str = '', logger=None
     grids by :func:`sum_block_components`, so a GNDS ``mixed`` gives the matrix
     ENDF's NI sub-subsections give. *xs_row* / *xs_col* (σ(E) of the row and
     column reactions) are read only when absolute and relative components meet.
+    *own_xs* is that of :func:`sum_block_components`.
     A form holding a ``sum`` raises :class:`CovarianceSumNotResolved`.
     """
     if form_states_sum(form):
@@ -302,4 +356,4 @@ def collapse_form(form, xs_row=None, xs_col=None, label: str = '', logger=None
     if len(output_grid) < 2:
         raise ValueError(f"covariance block {label}: fewer than two grid boundaries")
     return sum_block_components(relative, absolute, short_range, output_grid,
-                                xs_row=xs_row, xs_col=xs_col, label=label, logger=logger)
+                                xs_row=xs_row, xs_col=xs_col, label=label, logger=logger, own_xs=own_xs)

@@ -359,7 +359,7 @@ class MultigroupLegendreCovariance:
     def correlation_matrix(self) -> np.ndarray:
         """
         Return the correlation matrix computed from the covariance matrix.
-        Diagonal elements are forced to 1.0, undefined entries become NaN.
+        The diagonal is 1.0 wherever the variance is given, and undefined entries are NaN.
         """
         cov_matrix = self.covariance_matrix
         if cov_matrix.size == 0:
@@ -381,7 +381,7 @@ class MultigroupLegendreCovariance:
             corr_matrix[valid_mask] = (cov_matrix[valid_mask] / diag_outer[valid_mask])
             
             # Set diagonal to 1.0 for valid elements
-            np.fill_diagonal(corr_matrix, 1.0)
+            np.fill_diagonal(corr_matrix, np.where(np.isnan(np.diag(cov_matrix)), np.nan, 1.0))
         
         return corr_matrix
 

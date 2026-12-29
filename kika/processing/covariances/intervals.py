@@ -283,6 +283,14 @@ class AverageCovariance:
         found = dict.fromkeys(q for _, _, found in self.segments(quantity) if found for q in found)
         return tuple(q for q in found if self.table(q) is not None)
 
+    def lacking(self, basis) -> list:
+        """The quantities of a sum that have a covariance and that the evaluation does not have."""
+        return [q for q in basis or () if self.table(q) is None and q in self.stated.quantities]
+
+    def _unresolved(self, quantity) -> list:
+        """The energies where a quantity is stated as a sum that cannot be calculated."""
+        return [(low, high) for low, high, basis in self.segments(quantity) if basis is None or self.lacking(basis)]
+
     def absent(self, quantity) -> Intervals:
         """Where a quantity is not zero and the evaluation gives no covariance of it."""
         return self._once(("absent", quantity), lambda: self._absent(quantity, ()))
@@ -297,7 +305,7 @@ class AverageCovariance:
         for rule in rules:
             for _, term in rule.terms:
                 found += [*_common(self._absent(term, (*path, quantity)), np.array([[rule.low, rule.high]]))]
-        found += [(low, high) for low, high, basis in self.segments(quantity) if basis is None]
+        found += self._unresolved(quantity)
         given, unknown = self.beside.get(quantity, ((), ()))
         found += [*unknown]
         own = _joined([*((r.low, r.high) for r in rules), *self.stated.domain(quantity), *given])
@@ -576,7 +584,7 @@ class AverageCovariance:
         lost, size = map(np.array, self._uncovered(quantity))
         for rule in self.stated.sums.get(quantity, []):
             inside = where & (self.edges[:-1] >= rule.low) & (self.edges[1:] <= rule.high)
-            inside &= ~_covers([(low, high) for low, high, found in self.segments(quantity) if found is None], self.edges)
+            inside &= ~_covers(self._unresolved(quantity), self.edges)
             if inside.any():
                 parts = [(abs(c), *self._without(q, inside)) for c, q in rule.terms if self.table(q) is not None]
                 lost[inside] = sum((c * gone for c, gone, _ in parts), np.zeros(lost.size))[inside]

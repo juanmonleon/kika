@@ -323,18 +323,18 @@ def _store_block(
     matrix = np.asarray(matrix, dtype=float)
     if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1]:
         raise AlignmentError(f"non-square covariance block {row.label} x {col.label} in {source}")
-    if not np.all(np.isfinite(matrix)):
-        raise AlignmentError(f"non-finite covariance block {row.label} x {col.label} in {source}")
+    if np.isinf(matrix).any():
+        raise AlignmentError(f"infinite value in covariance block {row.label} x {col.label} in {source}")
 
     symmetrized = False
-    if row == col and not np.array_equal(matrix, matrix.T):
+    if row == col and not np.array_equal(matrix, matrix.T, equal_nan=True):
         # Binary COVERX stores single-precision values.  Some real SCALE
         # libraries contain independently rounded upper/lower triangles; the
         # observed differences are below 6e-8 in absolute covariance and are
         # sometimes larger than a few ULPs for coefficients close to zero.
         # Accept only that representational noise; materially asymmetric
         # covariance still fails loudly.
-        if not np.allclose(matrix, matrix.T, rtol=5.0e-7, atol=2.0e-8):
+        if not np.allclose(matrix, matrix.T, rtol=5.0e-7, atol=2.0e-8, equal_nan=True):
             raise AlignmentError(
                 f"incompatible asymmetric diagonal covariance block {row.label} in {source}"
             )
@@ -343,12 +343,35 @@ def _store_block(
 
     for key, value in (((row, col), matrix), ((col, row), matrix.T)):
         previous = blocks.get(key)
-        if previous is not None and not np.allclose(previous, value, rtol=1e-12, atol=1e-15):
+        if previous is not None and not np.allclose(
+            previous, value, rtol=1e-12, atol=1e-15, equal_nan=True
+        ):
             raise AlignmentError(
                 f"incompatible duplicate covariance block {key[0].label} x {key[1].label}"
             )
         blocks[key] = value.copy()
     return symmetrized
+
+
+def _settle_not_given(matrix, vectors, uncertainties, keys, n_groups, report) -> None:
+    """Zero, in place, the ``nan`` entries no sensitivity multiplies; AlignmentError if one does."""
+    not_given = np.isnan(matrix)
+    if not not_given.any():
+        return
+    used = ((vectors != 0.0) | (np.nan_to_num(uncertainties) != 0.0)).any(axis=0)
+
+    def reactions(entries):
+        return ", ".join(keys[i].label for i in np.unique(np.flatnonzero(entries.any(axis=1)) // n_groups))
+
+    needed = not_given & np.outer(used, used)
+    if needed.any():
+        raise AlignmentError(
+            "the covariance is not given (nan) in groups where the sensitivity is not zero: "
+            + reactions(needed), report)
+    matrix[not_given] = 0.0
+    report.assumptions.append(
+        "covariance not given (nan) in groups where every sensitivity is zero, entered as zero: "
+        + reactions(not_given))
 
 
 def _relative_xs_blocks(
@@ -550,7 +573,8 @@ def prepare_covariance(
     Returns
     -------
     PreparedCovariance
-        The relative blocks, keyed by pairs of :class:`ParameterKey`.
+        The relative blocks, keyed by pairs of :class:`ParameterKey`, with ``nan``
+        where the covariance is not given.
 
     Raises
     ------
@@ -558,7 +582,7 @@ def prepare_covariance(
         If a covariance has no shared energy grid, its grid (after conversion to MeV)
         is not strictly increasing or does not match that of *profile*, an energy
         unit is not eV or MeV, the metadata of a Legendre covariance has inconsistent
-        lengths, a block is non-square, not finite, of the wrong shape, materially
+        lengths, a block is non-square, has an infinite value, is of the wrong shape, materially
         asymmetric on the diagonal or inconsistent with a duplicate of itself, the
         ``is_relative`` flags are of the wrong length, an absolute block lacks a
         cross section, has one of the wrong shape or a zero one, or no block is
@@ -603,7 +627,8 @@ def align_sensitivity_covariance(
     parameters (a :class:`ParameterKey` each: nuclide, MT, and Legendre order where
     it applies) in sorted order, each with its energy groups in ascending energy. The
     sandwich rule ``S @ C @ S`` can then be applied directly to the rows of
-    ``sensitivity_vectors``. The covariance of a pair of parameters with no block is
+    ``sensitivity_vectors``. A covariance that is not given (``nan``) is entered as
+    zero, with a note in the report, if no sensitivity multiplies it. The covariance of a pair of parameters with no block is
     zero and is listed in the report. A covariance block for a parameter that no
     profile has is ignored, without a report entry. All profiles must share the grid
     of the first one, and the covariance must match it; nothing is condensed.
@@ -659,8 +684,9 @@ def align_sensitivity_covariance(
         If a grid does not match, an energy unit is not eV or MeV, a covariance block
         is invalid (see :func:`prepare_covariance`), a sensitivity MT is negative and
         not -2 (and not itself in the covariance), an alias is ambiguous or collides
-        with an equally close key, no parameter remains after dropping, or the
-        assembled covariance is not symmetric.
+        with an equally close key, no parameter remains after dropping, the
+        assembled covariance is not symmetric, or it is not given (``nan``) in a group
+        whose sensitivity, or its uncertainty, is not zero.
     TypeError
         If an element of *profiles* is neither a
         :class:`~kika.sensitivities.profile.SensitivityProfile` nor an
@@ -835,6 +861,7 @@ def align_sensitivity_covariance(
             r0 = row_index * n_groups
             c0 = col_index * n_groups
             full_covariance[r0:r0 + n_groups, c0:c0 + n_groups] = block
+    _settle_not_given(full_covariance, vectors, uncertainties, selected_keys, n_groups, report)
     if not np.allclose(full_covariance, full_covariance.T, rtol=1e-12, atol=1e-15):
         raise AlignmentError("assembled covariance matrix is not symmetric", report)
     full_covariance = 0.5 * (full_covariance + full_covariance.T)

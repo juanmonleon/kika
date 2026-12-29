@@ -6,7 +6,7 @@ from typing import List, Mapping, Optional, Tuple
 import numpy as np
 
 from ..algebra import LINLIN
-from ..cov.group_arithmetic import tabulated
+from ..cov.group_arithmetic import LOWEST_ENERGY, tabulated
 from ..processing.covariances import NEGLIGIBLE, NU, AverageCovariance, IntervalCovariance, IntervalState, Stated
 from ..processing.groups import Weight
 from ..processing.resonances.grid import field_neighbours
@@ -14,9 +14,6 @@ from .classes.mf33.mf33 import MF33NeedsCrossSections, cross_section_or_sum
 from .interval_statements import statements_of_sections
 
 __all__ = ["derived_block", "statements_for", "written_table"]
-
-#: Where the incident neutrons of an evaluation start, in eV.
-LOWEST_ENERGY = 1.0e-5
 
 
 def from_threshold(x, y, laws) -> tuple:
