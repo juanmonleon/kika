@@ -9,8 +9,7 @@ labelled ``recon``.
 
 That is the structure kika has been missing. Today `endf.pendf` is a dict
 hanging off the side of an ``ENDF`` object, populated by whichever reconstructor
-the caller chose, with nothing recording *which* — which is the whole reason
-``MF34_to_MG`` had to be made to raise rather than guess a σ. Here the
+the caller chose, with nothing recording *which*. Here the
 provenance is the model: a ``crossSectionReconstructed`` style whose
 ``derivedFrom`` names the ``evaluated`` style it came from.
 
@@ -285,8 +284,7 @@ class Styles:
     def evaluatedFor(self, label: str) -> Evaluated:
         """The ``evaluated`` style a processed form ultimately derives from.
 
-        This is the question ``MF34_to_MG`` could not answer and therefore had
-        to refuse: *whose* σ am I weighting with. Here it is a graph walk.
+        It answers *whose* σ a processed form is weighted with.
         """
         for style in self.chain(label):
             if isinstance(style, Evaluated):

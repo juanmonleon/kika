@@ -10,12 +10,12 @@ from kika.algebra import LINLIN
 from kika.endf import StageReport, read_endf
 from kika.endf import resonance_covariance as rc
 from kika.endf.interval_covariance import stated_and_tables
-from kika.endf.angular_covariance import AngularCovariance, _read
+from kika.endf.angular_covariance import AngularCovariance, _read, _zaid
 from kika.endf.tests.test_cross_section_covariance import EDGES, FLUX, matrix, parts_of
 from kika.endf.tests.test_resonance_covariance import run, run_of, tapes  # noqa: F401 - fixtures
 from kika.processing.covariances import Stated
 from kika.processing.covariances.angular import CENTER, LAB, AngularDistribution, AngularTables
-from kika.processing.groups import ReactionRate
+from kika.processing.groups import ReactionRate, Weight
 from kika.processing.groups.angular import Cosines, TwoBody, legendre_groups
 
 DATA = Path(__file__).parent / "data"
@@ -37,7 +37,7 @@ def of_tape(name):
                             reconstruction=SimpleNamespace(path=path, suite=suite))
     stated, table, _ = stated_and_tables(found, 0.0)
     distributions, unread = _read(found, stated)
-    return AngularCovariance(stated, table, 0.0, resonances, AngularTables(distributions), unread), tape
+    return AngularCovariance(stated, table, 0.0, resonances, AngularTables(distributions), unread, _zaid(suite)), tape
 
 
 @pytest.fixture(scope="module")
@@ -148,3 +148,37 @@ def test_the_resonance_parameters_move_the_average_through_the_cross_section(run
 
 def test_of_a_run_without_file_34(run):  # noqa: F811
     assert run.angular_covariance().quantities == ()
+
+
+def test_one_object_for_the_plots_and_the_propagation(neon):
+    found, _ = neon
+    edges = np.array([1e5, 2e5, 5e5, 1e6, 5e6, 1.9e7])
+    got = found.groups(edges, Weight.slowing_down())
+    whole = got.to_multigroup()
+    assert whole.isotopes == [10020] and set(whole.frame) == {"CM"} and whole.legendre_indices == [l for _, l in found.quantities]
+    size = edges.size - 1
+    for i, one in enumerate(found.quantities):
+        for j, other in enumerate(found.quantities):
+            at = np.s_[i * size:(i + 1) * size, j * size:(j + 1) * size]
+            np.testing.assert_allclose(whole.covariance_matrix[at], got.relative_covariance(one, other), rtol=1e-13)
+            np.testing.assert_allclose(whole.absolute_covariance_matrix[at], got.covariance(one, other), rtol=1e-13)
+    assert whole.plot_legendre_coefficients(10020, 2) is not None and whole.to_heatmap_data(10020, 2, [1, 2]) is not None
+    assert "1/E" in str(whole) and not whole.summary().empty
+
+
+def test_the_propagation_takes_it(uranium, neon):
+    from kika.sensitivities.sdf import SDFData, SDFReactionData
+    from kika.UQ import sandwich_uncertainty_propagation
+    from kika.UQ.alignment import AlignmentError
+
+    def propagated(found, zaid, edges):
+        got = found.groups(edges, Weight.slowing_down())
+        profile = SDFData(title="t", energy="e", pert_energies=[e / 1e6 for e in edges], r0=1.0, e0=0.0,
+                          data=[SDFReactionData(zaid=zaid, mt=4001, sensitivity=[0.1, 0.2, 0.05], error=[0.0] * 3)])
+        return got, sandwich_uncertainty_propagation(sdf_data=profile, legendre_cov_mat=got.to_multigroup(), verbose=False)
+
+    got, result = propagated(uranium[0], 92238, [1e3, 1e5, 1e6, 5e6])
+    s = np.array([0.1, 0.2, 0.05])
+    assert result.total_variance == pytest.approx(s @ got.relative_covariance((2, 1)) @ s, rel=1e-9)
+    with pytest.raises(AlignmentError, match="not given"):
+        propagated(neon[0], 10020, [1e6, 3e6, 5e6, 1.9e7])

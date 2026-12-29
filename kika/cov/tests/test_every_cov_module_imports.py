@@ -62,5 +62,5 @@ def test_the_scan_actually_found_the_package() -> None:
     modules = _covModules()
     assert len(modules) > 10, modules
     assert "kika.cov.legendre_covariance" in modules
-    assert "kika.cov.multigroup.collapse" in modules
+    assert "kika.cov.multigroup.mg_legendre_covariance" in modules
     assert not any(".tests" in m for m in modules), "test packages must be excluded"

@@ -111,6 +111,27 @@ Covariance of the cross sections, resonance parameters included
    :members: CombinedCovariance, CombinedContribution
    :inherited-members:
 
+Covariance of the Legendre coefficients
+---------------------------------------
+
+.. automodule:: kika.endf.angular_covariance
+   :members: AngularCovariance, AngularContribution
+   :inherited-members:
+
+Covariance of the spectra
+-------------------------
+
+These are what :meth:`kika.endf.EndfProcessing.spectrum_covariance` returns.
+
+.. autoclass:: kika.processing.covariances.SpectrumCovariance
+   :members:
+
+.. autoclass:: kika.processing.covariances.SpectrumContribution
+   :members:
+
+.. autoclass:: kika.processing.covariances.SpectrumRange
+   :members:
+
 Reconstruction and PENDF through NJOY
 -------------------------------------
 

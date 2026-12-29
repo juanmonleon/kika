@@ -574,7 +574,7 @@ def test_processing_does_not_wake_the_model_at_import_time():
 
     **``kika/cov`` is covered too.** The number there is if anything
     larger: ``import kika`` loads ``kika.cov`` — measured, not assumed — so a
-    module-scope model import in the multigroup collapse would wake the model
+    module-scope model import in one of its modules would wake the model
     for the cluster pipeline and kika-app alike, exactly as it would from
     ``kika/processing``.
     """

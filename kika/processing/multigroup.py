@@ -1,9 +1,7 @@
 """Generic multigroup collapse operations for covariance matrices.
 
 Format-independent utilities for energy-group rebinning, covariance
-collapse, and relative/absolute conversion.  These are used by
-Legendre-specific orchestration in ``kika.cov.multigroup.collapse``
-and can be reused for any multigroup covariance collapse.
+collapse, and relative/absolute conversion.
 """
 
 import numpy as np

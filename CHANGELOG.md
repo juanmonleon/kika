@@ -25,14 +25,14 @@
   other reactions and those that add absolute and relative parts: the average has a constant weight, where it was 1/E.
   It moves intervals that are wide next to the structure of the cross section (Si-28 of JEFF-4.0, MT1 near thermal: 2.1 %
   to 1.0 %). `elastic_prior` and the covariance checks take the same average.
-- `MF34_to_MG` gives each matrix as the evaluation states it, with a warning when it is not positive semidefinite. It used to
-  project it by default; the argument `project_to_psd` is gone, and the projections are in `kika.cov.decomposition`.
+- The group covariances of Legendre coefficients (`run.angular_covariance()`, in place of `MF34_to_MG`): the uncertainty of the
+  cross section that weighs the averages counts too, and matrices are given as the evaluation states them, with no projection. In the
+  laboratory, the covariance that a file gives in the center of mass is transformed with the coefficients: the deviation of the
+  first order of Ne-20 of ENDF/B-VIII.1 falls by 8 % (median of 175 groups).
 - `kika.energy_grids`: boundaries that were in error between 3.9 and 8.3 keV in SHEM-295, SHEM-361 (four) and
   SHEM-315 (eight) are corrected; the width of those groups changes by up to 40 %. Sixteen structures, XMAS-172
   and ECCO-1968 among them, had their boundaries rounded to five digits and now have all of them.
-- `MF34_to_MG`: the group means of the Legendre coefficients are integrated with an error below 1e-9, and taken to
-  the LAB frame at each energy, with relativistic kinematics. In six evaluations and 175 groups the means move by up to 1e-3.
-- The `"maxwellian"` weight of `MF34_to_MG` and `WeightingFunction` is now the flux, `E exp(-E/kT)`, and no
+- The `"maxwellian"` weight of `WeightingFunction` is now the flux, `E exp(-E/kT)`, and no
   longer the density. The average of a 1/v cross section below 0.1 eV drops by 1 to 12 %.
 - `kika.algebra.group_integrals` and the group averages built on it: each group is summed on its own. A
   group much smaller than those below it had relative errors up to 1e-2 or more, and now has 1e-11 or less.
@@ -311,6 +311,10 @@
 - `run.interval_covariance()` on a processed evaluation: the part of MF31 and MF33 alone, and the covariance of the
   productions of MF40. What the evaluation does not give is `nan`, never zero; of a reaction it does not have, only the
   relative matrix that it states is given, not recommended.
+- `run.angular_covariance()` on a processed evaluation: the covariance of its Legendre coefficients (MF34) over any group structure, in
+  the frame of the evaluation or the other. `groups(...).to_multigroup()` gives it to the plots and to `kika.UQ`.
+- `run.spectrum_covariance()` on a processed evaluation: the covariance of the group probabilities of the fission neutrons (MF35), as
+  the evaluation gives it for each range of incident energies or over any groups. It says which matrices a spectrum cannot have.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 - `kika.algebra.parabola_weights`: the weights on the nodes and midpoints of a grid that integrate any function read as a
   parabola on each panel.
@@ -366,6 +370,8 @@
 
 ### Removed
 
+- `MF34_to_MG` and its other name `collapse_to_multigroup`: use `run.angular_covariance().groups(...)`, and `to_multigroup()` for the
+  `MultigroupLegendreCovariance` that it returned.
 - `CrossSectionCovariance.project_to_grid`, which took the cross section at the middle of each interval;
   `MF33MT.resolve_nc_lty0`, which is now part of `to_xs_covmat`; and `resolve_derived_covariance`: use
   `run.interval_covariance()`, or `to_xs_covmat` with cross sections of your own.

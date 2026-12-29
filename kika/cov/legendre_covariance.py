@@ -212,9 +212,7 @@ class LegendreCovariance:
                               energy_unit: str = 'eV') -> "LegendreCovariance":
         """Every MF34 section of a GNDS ``covarianceSuite``, as one carrier.
 
-        The covariance half of driving the multigroup collapse from the model
-        (the coefficients ``a_l`` come from ``legendre_source_from_model``). It takes
-        a whole suite, where
+        It takes a whole suite, where
         :meth:`CrossSectionCovariance.from_covariance_section` takes one section: the
         key here is ``(isotope, MT, l)``, and every MF34 section carries a distinct
         one, so a whole file assembles without collision.

@@ -10,6 +10,7 @@ import numpy as np
 import kika
 from kika.nuclear_data.model import Mixed
 
+from ..cov.multigroup import MultigroupLegendreCovariance
 from ..processing.covariances.angular import CENTER, LAB, AngularAverages, AngularDistribution, AngularTables
 from ..processing.covariances.contribution import CORRELATION, ROUNDING, IntervalContribution
 from ..processing.covariances.intervals import IntervalState
@@ -23,13 +24,21 @@ from .interval_statements import _form
 __all__ = ["AngularContribution", "AngularCovariance"]
 
 _FRAMES = {1: LAB, 2: CENTER}
+_SHORT = {LAB: "LAB", CENTER: "CM"}
 
 
 def angular_covariance(run, temperature: float) -> "AngularCovariance":
     """What :meth:`~kika.endf.EndfProcessing.angular_covariance` gives."""
     stated, table, _ = stated_and_tables(run, temperature)
     distributions, reasons = _read(run, stated)
-    return AngularCovariance(stated, table, temperature, run.resonance_covariance(), AngularTables(distributions), reasons)
+    return AngularCovariance(stated, table, temperature, run.resonance_covariance(), AngularTables(distributions), reasons, _zaid(run.reconstruction.suite))
+
+
+def _zaid(suite) -> int:
+    from ..hdf5.processing import metastableIndex
+
+    target, state = suite.PoPs[suite.target], metastableIndex(suite)
+    return 1000 * int(target.Z) + int(target.A) + (300 + 100 * state if state else 0)
 
 
 def _of_tape(run):
@@ -115,7 +124,7 @@ class AngularCovariance(CombinedCovariance):
 
     Parameters
     ----------
-    stated, table, temperature, resonances, angular, notes
+    stated, table, temperature, resonances, angular, notes, zaid
         Set by :meth:`~kika.endf.EndfProcessing.angular_covariance`; not meant to be given by hand.
 
     Attributes
@@ -126,12 +135,14 @@ class AngularCovariance(CombinedCovariance):
         ``{MT: frame}`` in which the evaluation states them, ``"lab"`` or ``"centerOfMass"``.
     notes : tuple of str
         What is not read of File 34.
+    zaid : int
+        Of the target, ``1000 Z + A``, plus 300 and 100 per level if it is metastable.
     """
 
-    def __init__(self, stated, table, temperature, resonances, angular: AngularTables, notes=()):
+    def __init__(self, stated, table, temperature, resonances, angular: AngularTables, notes=(), zaid: int = 0):
         super().__init__(stated, lambda q: angular.table(q) if isinstance(q, tuple) else table(q), temperature, resonances)
         self.cross_sections = self.quantities
-        self.angular, self.notes, self._joint = angular, tuple(notes), {}
+        self.angular, self.notes, self.zaid, self._joint = angular, tuple(notes), zaid, {}
         self.quantities = tuple((mt, l) for mt, d in angular.distributions.items() for l in d.orders)
         self.frames = {mt: d.stated for mt, d in angular.distributions.items()}
 
@@ -368,6 +379,24 @@ class AngularContribution(CombinedContribution):
         """
         quantity = self._known(quantity)
         return super().recommended(quantity) and not (isinstance(quantity, tuple) and self._source.impossible_variances(quantity)[0])
+
+    def to_multigroup(self) -> MultigroupLegendreCovariance:
+        """The covariances of every coefficient as one object, for the plots and :mod:`kika.UQ`.
+
+        Returns
+        -------
+        ~kika.cov.multigroup.MultigroupLegendreCovariance
+            A block per pair of coefficients whose covariance the evaluation states, with both parts of the deviation.
+            Values not given are ``nan``. Covariances with a cross section have no place in it.
+        """
+        out = MultigroupLegendreCovariance(energy_grid=self.edges.copy(), weighting_function=f"{self._averages.weight.name} (sigma-weighted)")
+        frames = {q: _SHORT[self._inside(q)[2]] for q in self.quantities}
+        for i, one in enumerate(self.quantities):
+            for other in self.quantities[i:]:
+                if self.stated_between(one, other):
+                    out.add_matrix(self._source.zaid, *one, self._source.zaid, *other, self.relative_covariance(one, other),
+                                   self.covariance(one, other), self.average(one), self.average(other), frames[one])
+        return out
 
     def _matrix_notes(self, quantity):
         out = super()._matrix_notes(quantity)
