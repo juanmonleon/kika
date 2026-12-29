@@ -64,6 +64,7 @@ __all__ = [
     "Factor",
     "FactorChain",
     "FunctionalForm",
+    "ExternalContent",
     "UnknownContent",
     "read_content",
 ]
@@ -380,6 +381,30 @@ class Content:
 
     #: The XML tag this class reads.
     tag: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        """
+        The content as plain Python values that ``json.dumps`` accepts.
+
+        Every container gives ``kind`` (its tag) and ``view``, which says how
+        the rest is laid out: ``table``, ``grid``, ``gridded``, ``xy``,
+        ``polynomial``, ``materials``, ``geometry``, ``factors``, ``function``,
+        ``scalar``, ``file`` or, for a container this version does not model,
+        ``raw`` with its XML. Values are as the file states them, with the
+        units it declares; a missing number is ``None``.
+
+        Returns
+        -------
+        dict
+
+        Examples
+        --------
+        >>> b["reactionRate-S32"].content.to_dict()["view"]   # doctest: +SKIP
+        'table'
+        """
+        from kika.sinbad._serialise import content_to_dict  # noqa: PLC0415
+
+        return content_to_dict(self)
 
     def to_dataframe(self):
         """
@@ -1442,6 +1467,35 @@ class DoubleContent(Content):
         return f"<Double {self.value.value:g} {self.value.unit}>"
 
 
+class ExternalContent(Content):
+    """
+    A ``dataObject`` whose numbers are in a file of the entry, not in the XML (v0.5).
+
+    Parameters
+    ----------
+    element : xml.etree.ElementTree.Element
+        The ``externalFile`` element.
+
+    Attributes
+    ----------
+    file : ExternalFile
+        Its path and checksum, when the element gives them.
+    ref : str or None
+        The label of the ``externalFile`` it points at, when it is a reference.
+    """
+
+    tag = "externalFile"
+
+    def __init__(self, element: ET.Element):
+        from kika.sinbad.entry import ExternalFile  # noqa: PLC0415 - entry imports this module
+
+        self.file = ExternalFile._read(element)
+        self.ref: Optional[str] = element.get("ref")
+
+    def __repr__(self) -> str:
+        return f"<ExternalContent {self.ref or self.file.path}>"
+
+
 class UnknownContent(Content):
     """
     A container this reader does not model yet, kept as the raw element.
@@ -1478,6 +1532,7 @@ _READERS = {
     "factorChain": FactorChain,
     "functionalForm": FunctionalForm,
     "double": DoubleContent,
+    "externalFile": ExternalContent,
 }
 
 #: Which of them want the label index (to follow a linked grid).

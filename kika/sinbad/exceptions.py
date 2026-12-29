@@ -94,3 +94,25 @@ class IncompleteBudgetError(SinbadError):
         self.label = label
         self.missing = dict(missing or {})
         self.complete_at = list(complete_at or [])
+
+
+class CorrelationNotStatedError(SinbadError):
+    """An uncertainty budget does not say how its points correlate (v0.5).
+
+    From v0.5 ``@correlationScope`` is optional, and a budget may declare
+    ``covariance="not available"``. A covariance would then need a correlation
+    the entry does not give, so the reader stops instead of assuming one.
+
+    Attributes
+    ----------
+    label : str
+        The data object.
+    components : list of str
+        The quantified components with no scope; empty when the budget itself
+        declares the covariance not available.
+    """
+
+    def __init__(self, message: str, label: str = "", components=None):
+        super().__init__(message)
+        self.label = label
+        self.components = list(components or [])

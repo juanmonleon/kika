@@ -31,8 +31,10 @@ are GNDS-2.1's where GNDS has them (``table``, ``grid``, ``gridded1d``,
 SINBAD's own for what neither had. The SINBAD v2 data-format specification is
 the reference, and its section numbers are cited throughout this subpackage.
 
-This reader is written against draft **v0.4** (2026-09-30). The format is work
-in progress: a container it does not model yet opens as
+This reader is written against draft **v0.4** (2026-09-30), and follows two
+changes of v0.5: a budget that does not state how its points correlate raises
+:class:`CorrelationNotStatedError`, and a data object may keep its numbers in an
+external file. The format is work in progress: a container it does not model yet opens as
 :class:`~kika.sinbad.content.UnknownContent`, which keeps the raw element, so a
 later draft still reads.
 
@@ -82,6 +84,7 @@ from kika.sinbad.content import (
     Column,
     Content,
     Double,
+    ExternalContent,
     FactorChain,
     Geometry,
     Grid,
@@ -115,11 +118,13 @@ from kika.sinbad.exceptions import (
     AmbiguousLabelError,
     BenchmarkMismatchError,
     ContentTypeError,
+    CorrelationNotStatedError,
     IncompleteBudgetError,
     LabelNotFoundError,
     SinbadError,
     SinbadFormatError,
 )
+from kika.sinbad.folder import EntryHeader, find_entries
 from kika.sinbad.plotting import plot_ce, plot_correlation, plot_profile
 from kika.sinbad.uncertainty import (
     Correction,
@@ -136,6 +141,8 @@ open_benchmark = read
 __all__ = [
     # the entry points
     "read",
+    "find_entries",
+    "EntryHeader",
     "open_benchmark",
     "SinbadBenchmark",
     "Calculations",
@@ -157,6 +164,7 @@ __all__ = [
     "Geometry",
     "FactorChain",
     "Double",
+    "ExternalContent",
     "UnknownContent",
     # entry blocks
     "Identification",
@@ -197,4 +205,5 @@ __all__ = [
     "ContentTypeError",
     "BenchmarkMismatchError",
     "IncompleteBudgetError",
+    "CorrelationNotStatedError",
 ]

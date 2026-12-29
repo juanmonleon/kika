@@ -20,6 +20,8 @@ that it returns the thing the specification says. The two places worth naming:
 
 from __future__ import annotations
 
+import json
+import re
 import shutil
 import subprocess
 import sys
@@ -34,6 +36,7 @@ from kika.sinbad.exceptions import (
     AmbiguousLabelError,
     BenchmarkMismatchError,
     ContentTypeError,
+    CorrelationNotStatedError,
     IncompleteBudgetError,
     LabelNotFoundError,
     SinbadError,
@@ -738,3 +741,114 @@ def test_plot_ce_draws_one_line_per_run(b):
     ax = sinbad.plot_ce(b)
     labels = [line.get_label() for line in ax.get_lines() if not line.get_label().startswith("_")]
     assert labels == ["lab-code-1.0 calc-libA", "lab-code-1.0 calc-libB"]
+
+
+# -- v0.5: correlations not stated, numbers in an external file -------------
+
+
+@pytest.fixture
+def without_scopes(tmp_path):
+    """The fixture as v0.5 writes an entry that does not state its correlations."""
+    copy = tmp_path / "mini"
+    shutil.copytree(DATA, copy)
+    path = copy / "mini.xml"
+    text = path.read_text(encoding="utf-8")
+    text = re.sub(r'\s+correlationScope="[^"]*"', "", text)
+    path.write_text(text.replace('covariance="from components"', 'covariance="not available"'),
+                    encoding="utf-8")
+    return path
+
+
+def test_a_correlation_the_entry_does_not_state_is_not_read_as_none(without_scopes):
+    b = sinbad.read(without_scopes)
+    rate = b["reactionRate-Al27"]
+    assert [c.correlation_scope for c in rate.uncertainty_budget] == [None, None, None]
+    with pytest.raises(CorrelationNotStatedError) as caught:
+        b.covariance()
+    assert caught.value.label == "reactionRate-Al27"
+    assert caught.value.components == ["countingStatistics", "calibration", "platePower"]
+    # What each point is known to is not affected.
+    assert rate.uncertainty[:3] == pytest.approx([0.051, 0.054, 0.064])
+
+
+def test_a_budget_that_declares_no_covariance_gives_none(tmp_path):
+    copy = tmp_path / "mini"
+    shutil.copytree(DATA, copy)
+    path = copy / "mini.xml"
+    path.write_text(path.read_text(encoding="utf-8").replace(
+        'covariance="from components"', 'covariance="not available"'), encoding="utf-8")
+    with pytest.raises(CorrelationNotStatedError, match="not available"):
+        sinbad.read(path)["reactionRate-Al27"].covariance()
+
+
+def test_numbers_in_an_external_file(tmp_path):
+    copy = tmp_path / "mini"
+    shutil.copytree(DATA, copy)
+    path = copy / "mini.xml"
+    path.write_text(path.read_text(encoding="utf-8").replace(
+        "    </dataObjects>",
+        '<dataObject label="map" quantity="source distribution" nature="evaluated">'
+        '<externalFile path="maps/source.h5" format="hdf5"/></dataObject></dataObjects>'),
+        encoding="utf-8")
+    content = sinbad.read(path)["map"].content
+    assert content.file.path == "maps/source.h5"
+    assert content.to_dict() == {"kind": "externalFile", "view": "file", "ref": None,
+                                 "path": "maps/source.h5", "format": "hdf5", "archive": None}
+
+
+# -- one plain form for every object, and the entries of a folder -----------
+
+
+def test_every_object_has_a_plain_form(b):
+    objects = list(b.data) + [o for c in b.calculations for o in c.data]
+    views = set()
+    for obj in objects:
+        plain = obj.to_dict()
+        json.dumps(plain, allow_nan=False)
+        assert plain["label"] == obj.label
+        views.add(plain["content"]["view"])
+        assert "content" not in obj.to_dict(content=False)
+    assert views == {"table", "grid", "gridded", "materials", "geometry", "factors"}
+
+
+def test_the_plain_form_of_a_table(b):
+    plain = b["reactionRate-Al27"].to_dict()
+    columns = {c["name"]: c for c in plain["content"]["columns"]}
+    assert columns["position"]["values"] == ["A1", "A2", "A3", "A4"]
+    assert columns["reactionRate"]["unit"] == "1/s"
+    assert columns["reactionRate"]["values"] == [1.0e-20, 2.0e-21, 3.0e-22, None]
+    assert plain["uncertainty"] == pytest.approx([0.051, 0.054, 0.064, None])
+    power = plain["uncertainty_budget"]["components"][2]
+    assert (power["relative"], power["as_published"]) == (0.04, "8%")
+    assert plain["corrections"][0]["magnitude"]["value"] == 2
+
+
+def test_a_container_this_version_does_not_model_keeps_its_xml(tmp_path):
+    copy = tmp_path / "mini"
+    shutil.copytree(DATA, copy)
+    path = copy / "mini.xml"
+    path.write_text(path.read_text(encoding="utf-8").replace(
+        "    </dataObjects>",
+        '<dataObject label="later" quantity="event list" nature="measured">'
+        '<eventList n="2">1 2</eventList></dataObject></dataObjects>'), encoding="utf-8")
+    content = sinbad.read(path)["later"].to_dict()["content"]
+    assert content == {"kind": "eventList", "view": "raw", "xml": '<eventList n="2">1 2</eventList>'}
+
+
+def test_find_entries(tmp_path):
+    shutil.copytree(DATA, tmp_path / "Benchmarks" / "mini")
+    (tmp_path / "Benchmarks" / "other.xml").write_text("<something/>")
+    (tmp_path / "broken").mkdir()
+    (tmp_path / "broken" / "bad.xml").write_text("<sinbad><open></sinbad>")
+    bad, mini = sinbad.find_entries(tmp_path)
+    assert (mini.short_code, mini.title, mini.calculations) == ("mini", "Mini fixture benchmark", 1)
+    assert (mini.identification.domain, mini.year, mini.error) == ("TST", 1990, None)
+    assert sinbad.read(mini.path).id == mini.id
+    assert bad.short_code == "bad" and "mismatched" in bad.error
+    with pytest.raises(NotADirectoryError):
+        sinbad.find_entries(tmp_path / "nowhere")
+
+
+def test_the_convention_of_the_comparisons(b):
+    assert b.comparison_convention == "backgroundSubtracted"
+    assert sinbad.read(BENCHMARK, calculations=False).comparison_convention is None

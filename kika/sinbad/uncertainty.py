@@ -46,7 +46,12 @@ import numpy as np
 from kika.sinbad._constants import CORRELATION_SCOPE_IS_GLOBAL
 from kika.sinbad._xml import as_float
 from kika.sinbad.content import Double, Table
-from kika.sinbad.exceptions import ContentTypeError, IncompleteBudgetError, SinbadError
+from kika.sinbad.exceptions import (
+    ContentTypeError,
+    CorrelationNotStatedError,
+    IncompleteBudgetError,
+    SinbadError,
+)
 
 __all__ = [
     "Correction",
@@ -272,8 +277,9 @@ class UncertaintyComponent:
     Attributes
     ----------
     name : str
-    correlation_scope : str
-        ``none``, ``within-detector``, ``within-entry``, ``within-campaign`` or
+    correlation_scope : str or None
+        ``None`` when the entry does not state one (optional from v0.5): how the
+        component correlates is then unknown, which is not ``none``. Otherwise ``none``, ``within-detector``, ``within-entry``, ``within-campaign`` or
         ``within-configuration``. ``none`` correlates a point with itself only;
         ``within-detector`` correlates the points that share a detector (see
         :attr:`ref` and :meth:`scope_key`); the other three correlate every
@@ -300,7 +306,7 @@ class UncertaintyComponent:
     """
 
     name: str
-    correlation_scope: str = "none"
+    correlation_scope: Optional[str] = "none"
     column: Optional[str] = None
     value: float = float("nan")
     unit: str = ""
@@ -315,7 +321,7 @@ class UncertaintyComponent:
     def _read(cls, element: ET.Element) -> "UncertaintyComponent":
         return cls(
             name=element.get("name", ""),
-            correlation_scope=element.get("correlationScope", "none"),
+            correlation_scope=element.get("correlationScope"),
             column=element.get("column"),
             value=as_float(element.get("value")),
             unit=element.get("unit", ""),
@@ -433,7 +439,8 @@ class UncertaintyComponent:
         Returns
         -------
         frozenset of str or None
-            ``None`` for scope ``none``. ``frozenset({"*"})`` for the three
+            ``None`` for scope ``none``, and for a scope the entry does not state
+            (:func:`covariance` refuses that one before asking). ``frozenset({"*"})`` for the three
             scopes that reach every point (``within-entry``, ``within-campaign``,
             ``within-configuration``). Otherwise the labels of :attr:`ref` (or
             *default_ref*), which is also what a scope outside the vocabulary
@@ -441,7 +448,7 @@ class UncertaintyComponent:
         """
         if CORRELATION_SCOPE_IS_GLOBAL.get(self.correlation_scope, False):
             return frozenset({"*"})
-        if self.correlation_scope == "none":
+        if self.correlation_scope in (None, "none"):
             return None
         return frozenset((self.ref or default_ref).split())
 
@@ -461,7 +468,7 @@ class UncertaintyComponent:
             size = self._as_published()
             if self.is_quantified and self.confidence_level:
                 size += f" @ {self.confidence_level}"
-        return f"<{self.name} {size}, {self.correlation_scope}>"
+        return f"<{self.name} {size}, {self.correlation_scope or 'correlation not stated'}>"
 
 
 @dataclass
@@ -535,7 +542,9 @@ class UncertaintyBudget:
         How the entry says it knows the rule, as the file states it. Kept
         untouched.
     covariance : str
-        ``from components``, ``reported`` or ``not applicable``.
+        ``from components``, ``reported``, ``not applicable`` or, from v0.5,
+        ``not available``: the entry does not say how its points correlate, and
+        :func:`covariance` raises.
     published_total : PublishedTotal or None
         The total the entry prints at some positions, when the table has no
         total column (v0.4).
@@ -825,6 +834,27 @@ def _require_complete(label: str, budget: UncertaintyBudget, table: Table) -> No
     )
 
 
+def _require_correlation(label: str, budget: UncertaintyBudget) -> None:
+    """Stop when the entry does not say how the points correlate (v0.5).
+
+    Reading a missing scope as ``none`` would give a diagonal matrix, which
+    states an independence the entry never claimed.
+    """
+    unstated = [c.name for c in budget if c.is_quantified and c.correlation_scope is None]
+    if not unstated and budget.covariance != "not available":
+        return
+    what = (
+        f"does not state the correlation scope of {', '.join(unstated)}"
+        if unstated else "declares its covariance not available"
+    )
+    raise CorrelationNotStatedError(
+        f"{label!r} {what}, so no covariance can be built from its budget; "
+        f"the uncertainty of each point is still in DataObject.uncertainty",
+        label=label,
+        components=unstated,
+    )
+
+
 def _points(objects: Sequence) -> List[_Point]:
     points: List[_Point] = []
     for obj in objects:
@@ -835,6 +865,7 @@ def _points(objects: Sequence) -> List[_Point]:
                 f"{obj.label!r} declares no uncertainty budget; "
                 f"there is nothing to build a covariance from"
             )
+        _require_correlation(obj.label, budget)
         _require_complete(obj.label, budget, table)
         if budget.unquantified:
             warnings.warn(
@@ -915,6 +946,8 @@ def covariance(objects: Sequence, relative: bool = False) -> Tuple[np.ndarray, L
         If an object declares no uncertainty budget.
     ContentTypeError
         If an object holds no table.
+    CorrelationNotStatedError
+        If a budget does not say how its points correlate (v0.5).
     IncompleteBudgetError
         If a budget gives some component only at some positions (v0.4,
         ``component/at``), so the table's other points have no value for it.
@@ -1014,6 +1047,8 @@ def correlation(objects: Sequence) -> Tuple[np.ndarray, List[Tuple[str, str]]]:
         If an object declares no uncertainty budget.
     ContentTypeError
         If an object holds no table.
+    CorrelationNotStatedError
+        If a budget does not say how its points correlate (v0.5).
     IncompleteBudgetError
         If a budget gives a component only at some positions.
     """

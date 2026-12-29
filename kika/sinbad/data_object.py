@@ -374,6 +374,35 @@ class DataObject:
         """
         return self.content.to_dataframe()
 
+    def to_dict(self, content: bool = True) -> Dict[str, Any]:
+        """
+        The object as plain Python values that ``json.dumps`` accepts.
+
+        The shape is the same for every object of every entry, so a program
+        can show an entry it has never seen: the attributes of the object, its
+        corrections, its uncertainty budget and, under ``content``, the
+        container (see :meth:`~kika.sinbad.content.Content.to_dict`).
+
+        Parameters
+        ----------
+        content : bool, default True
+            Include the numbers. With ``False``, only what describes them.
+
+        Returns
+        -------
+        dict
+            A missing number is ``None``. ``uncertainty`` is the total of each
+            row as a fraction at 1 s.d., ``None`` when the object gives none.
+
+        Examples
+        --------
+        >>> b["reactionRate-S32"].to_dict()["reaction"]      # doctest: +SKIP
+        'S32(n,p)P32'
+        """
+        from kika.sinbad._serialise import data_object_to_dict  # noqa: PLC0415
+
+        return data_object_to_dict(self, content=content)
+
     def summary(self) -> str:
         """One paragraph: what this object is, and what is attached to it."""
         lines = [f"{self.label}  --  {self.quantity} ({self.nature})"]

@@ -478,6 +478,23 @@ class SinbadBenchmark(_Blocks):
             )
         return table
 
+    @property
+    def comparison_convention(self) -> Optional[str]:
+        """
+        The value convention the published comparisons are made in.
+
+        The convention most comparisons with a measurement declare, and the one
+        to show the measured values in beside them. ``None`` when there are no
+        calculations, or when their comparisons declare none.
+        """
+        declared = [
+            c.convention
+            for calculations in self._calculations
+            for c in calculations.comparisons
+            if c.convention and c.against == "measured"
+        ]
+        return max(declared, key=declared.count) if declared else None
+
     # -- what the file says about itself ----------------------------------
 
     @property
