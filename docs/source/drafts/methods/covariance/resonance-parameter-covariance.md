@@ -273,7 +273,7 @@ cross-section ({numref}`fig-resonance-parameter-covariance`). In ENDF/B-VIII.1, 
 the uncertainty of the energy exceeds the total width in 49 % of the resonances with a covariance (measured
 2026-12-27). The covariance is always given, and the index says where it is not that spread.
 
-**Closed formulas for the derivatives.** ERRORR (version 2016.81) differentiates the
+**Closed formulas for the derivatives.** ERRORR (version 2016.78) differentiates the
 Breit-Wigner and Reich-Moore cross-sections numerically, with a step in the resonance energy of
 $10^{-4} E_\lambda$. For a narrow resonance at a high energy that step is wider than the
 resonance. Its R-Matrix Limited path uses SAMMY's analytic derivatives (Larson 2008).
@@ -288,7 +288,7 @@ sign on a resonance, so kika adds the midpoint of every panel and checks the par
 order*). ERRORR sums on a mesh of its own for each resonance, with fixed steps that go from $2\cdot10^{-5}$ of the
 energy near it ($10^{-6}$ with LCOMP=0) to at most 5 %, below 0.1 eV. Its R-Matrix Limited path refines the mesh until the cross-section, and not the derivatives, is a
 line within 1 %. In Cu-63 (JEFF-4.0), from 749 to 1234 eV, it gives a relative deviation of 0.0370 for the
-capture. The derivatives of kika summed on that mesh give 0.0371, and integrated to convergence 0.0065 (measured 2026-12-28).
+capture. The derivatives of kika summed on that mesh give 0.0370 too, and integrated to convergence 0.0065 (measured 2026-12-28).
 
 **Broadened derivatives.** ERRORR takes the derivatives at 0 K for a group covariance at any
 temperature. That matters in a narrow group with a resonance near a limit, where broadening carries
@@ -429,9 +429,8 @@ with the change of its group average when the fission moves with a parameter
 
 **The sum against ERRORR.** Standard deviations, and covariances between reactions, of the 683 evaluations of
 ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 that have MF 32, in ECCO-33 groups with a 1/E weight at 293.6 K. The reference
-is the ERRORR of NJOY 2016.81 (development version of 2026-12-09, with a correction by its authors of the derivatives of
-the R-Matrix Limited path). It takes no tolerance as input. It reads the cross-sections of kika (default tolerances,
-$10^{-3}$) and MF 1, 2, 32 and 33 of each evaluation. A reaction of the resonances without a section in MF 33 was given an empty one, because ERRORR adds
+is NJOY 2016.79 with later corrections of ERRORR, among them that of the derivatives of its R-Matrix Limited path (a
+local build, not a release). It takes no tolerance as input. It reads the cross-sections of kika (thinned to $10^{-3}$) and MF 1, 2, 32 and 33 of each evaluation. A reaction of the resonances without a section in MF 33 was given an empty one, because ERRORR adds
 MF 32 only to the reactions of MF 33 (measured 2026-12-29).
 
 ERRORR gives a result for 677 of the 683 evaluations. It stops in six of JEFF-4.0. Of those, kika gives four
@@ -443,8 +442,8 @@ uncertainty to one side):
 | Reaction | Groups | Median | Within 2 % | Median, with both | Within 2 %, with both |
 |---|---|---|---|---|---|
 | capture | 9531 | 1.000 | 93 % | 1.000 | 97 % |
-| fission | 869 | 1.000 | 93 % | 1.000 | 93 % |
-| total | 9291 | 1.008 | 58 % | 1.000 | 97 % |
+| fission | 869 | 1.000 | 93 % | 1.000 | 97 % |
+| total | 9291 | 1.008 | 58 % | 1.000 | 98 % |
 | elastic | 9504 | 1.010 | 53 % | 1.000 | 97 % |
 
 To find where each difference comes from, the choices of ERRORR were put into kika, alone and in combinations. The difference between two
@@ -467,14 +466,15 @@ one combination, or with one for each element (18 pairs). These are the choices:
   group of W-184 of ENDF/B-VIII.1 the variance of the total is 1.33 times that of kika, and 1.000 with that scaling and that mesh.
 
 In another 97 pairs the mesh takes away at least four fifths of the difference. The 144 that remain are in 61 evaluations.
-In Pu-242 of JEFF-4.0 and Pu-240 of JENDL-5 the reason is the NAPS of MF 32: with that of MF 2 in its place, one pair of each stays over 2 %, of 12 and of 4.
+In Pt-192 of ENDF/B-VIII.1, Pu-242 of JEFF-4.0 and Pu-240 of JENDL-5 the main reason is the NAPS of MF 32: with that of MF 2 in its place, one pair of each stays over 2 %, of 8, 12 and 4.
+In Ra-228 of JEFF-4.0 it is an LB=8 record of the fission.
 In Ca-40 of ENDF/B-VIII.1 ERRORR takes the number of spin groups from another field. Many of the others are sensitive to the mesh, and the
 reason in ERRORR was not followed in each of them.
 
-An independent calculation says which result is right there. In 171 groups of 60 of those evaluations the parameters move along two draws of the
+An independent calculation says which result is right there. In 172 groups of the other 60 evaluations the parameters move along two draws of the
 matrix of MF 32, and the range is reconstructed and integrated again without the derivatives or the weights of kika. The changes agree with those of kika within
 $5\cdot10^{-4}$ of the change (at 0 K for the groups above 1 keV, and at 293.6 K too where the temperature changes the derivatives by more than 0.5 %;
-measured 2026-12-29).
+measured 2026-12-29). *Groups and temperature*, above, names the test that does this for the test evaluations.
 
 Where only MF 33 counts, outside the ranges of MF 32, 6538 of 6808 pairs agree within 2 %. Of the others, 266 are LB=8 records: the
 variance of a group goes with the square of the weight, and ERRORR takes the ratio of the widths, 0.979 of the exact value for
