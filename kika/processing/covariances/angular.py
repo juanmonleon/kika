@@ -11,7 +11,7 @@ from typing import Callable, Dict, Optional, Tuple
 
 import numpy as np
 
-from ...algebra import HISTOGRAM, LINLIN, Measure, legendre_projection, refine, smooth_integrals
+from ...algebra import HISTOGRAM, LINLIN, Measure, evaluate, legendre_projection, refine, smooth_integrals
 from ..groups import GroupIntegrals, ReactionRate, Weight
 from ..groups.angular import Cosines, CosineTable, TwoBody, _coefficients, _in_laboratory, _quadrature, legendre_groups
 from .intervals import AverageCovariance, Stated, _joined
@@ -139,6 +139,16 @@ class AngularTables:
             return found.x, found.y, LINLIN
         return self._once(("linear", q), make)
 
+    def together(self, names) -> tuple:
+        """Some coefficients of a reaction, ``(function, marks)``: a column each, smooth between the marks."""
+        tables = [self.linear(q) for q in names]
+
+        def function(energies):
+            at = np.ravel(energies)
+            return np.stack([evaluate(*t, at) for t in tables], axis=-1).reshape(*np.shape(energies), len(tables))
+        # The knots of a table made here follow a smooth function and are not marks.
+        return function, np.unique(np.concatenate([t[0] if self.is_table(q) else self.function(q)[0].cuts for q, t in zip(names, tables)]))
+
     def regions(self, mt) -> list:
         """The distributions up to the first that is zero, which some evaluations have at their highest energies."""
         def make():
@@ -236,6 +246,9 @@ class AngularAverages(AverageCovariance):
     def _alone(self, edges):
         return AngularAverages(Stated(), self._sections, edges, Weight.constant(), self.angular, by_rate=False)
 
+    def basis(self, quantity):
+        return self._once(("basis", quantity), lambda: super(AngularAverages, self).basis(quantity))
+
     def _elsewhere(self, quantity) -> bool:
         """Whether a quantity is a coefficient out of the frame of the covariances."""
         return isinstance(quantity, tuple) and not self.angular.stated(quantity)
@@ -281,6 +294,70 @@ class AngularAverages(AverageCovariance):
 
         values, _ = smooth_integrals(measure, cuts, product, int(np.prod([f.count for f in families])), cells, bounded=True)
         return values, measure.integrals(cells)[1]
+
+    # A coefficient out of the frame of the file takes from every order stated, and each pair of them from every
+    # pair of orders. What each interval of the file puts in the groups is worked out once for each average.
+
+    def _slots(self) -> tuple:
+        """Every interval stated of every quantity in a row, ``{(quantity, mesh, relative): (start, mesh)}``, and the matrix over them."""
+        def make():
+            slots, size, blocks = {}, 0, []
+            names = [q for q in self.stated.quantities if self.table(q) is not None]
+            for p in names:
+                for q in names:
+                    for c in self.stated.between(p, q):
+                        ends = []
+                        for name, mesh in ((p, c.rows), (q, c.columns)):
+                            key = name, mesh.tobytes(), c.relative
+                            if key not in slots:
+                                slots[key], size = (size, mesh), size + mesh.size - 1
+                            ends.append(slots[key][0])
+                        blocks.append((*ends, c.matrix))
+            matrix, magnitude = np.zeros((2, size, size))
+            for i, j, block in blocks:
+                at = slice(i, i + block.shape[0]), slice(j, j + block.shape[1])
+                matrix[at] += block
+                magnitude[at] += abs(block)
+            return slots, matrix, magnitude
+        return self._once(("slots",), make)
+
+    def _spread(self, average, part) -> tuple:
+        """What a unit deviation of each interval of :meth:`_slots` puts in every group, without signs, and each times the matrix."""
+        def make():
+            slots, matrix, magnitude = self._slots()
+            value, size = np.zeros((2, self.edges.size - 1, len(matrix)))
+            for piece in self._parts(average, part):
+                for basis in self.basis(piece[0]):
+                    for (name, _, relative), (start, mesh) in slots.items():
+                        if name == basis:
+                            for out, found in zip((value, size), self._factor(average, piece, basis, mesh, relative)):
+                                out[:, start:start + mesh.size - 1] += found.toarray()
+            return value, size, value @ matrix, size @ magnitude
+        return self._once(("spread", average, part), make)
+
+    def _assembled(self, a, b, parts):
+        left, right = self._spread(a, parts[0]), self._spread(b, parts[1])
+        out, size = left[2] @ right[0].T, left[3] @ right[1].T
+        for first in self._parts(a, parts[0]) if self.stated.short else ():
+            for second in self._parts(b, parts[1]):
+                for p in self.basis(first[0]):
+                    if p in self.stated.short and p in self.basis(second[0]):
+                        self._add_short(out, size, a, b, first, second, p)
+        return out, size
+
+    def _gathered(self, average, part, basis, chosen, relative, mesh):
+        """The sum over the cells of some groups of what each puts there, by the interval of *mesh* that holds the cell."""
+        def make():
+            cells, group = self._cells(basis), self._shares(part[0], basis)[1]
+            kept = np.flatnonzero(np.isin(group, chosen))
+            holds = (cells[kept][:, None] >= mesh[:-1]) & (cells[kept + 1][:, None] <= mesh[1:])
+            value = self._by_cell(average, part, basis, relative)[0][kept]
+            return (group[kept][:, None] == chosen).T @ (value[:, None] * holds)
+        return self._once(("gathered", average, part[0], basis, chosen.tobytes(), relative, mesh.tobytes()), make)
+
+    def _plain(self, a, b, left, right, p, q, kernels, rows, columns):
+        return sum(self._gathered(a, left, p, rows, c.relative, c.rows) @ c.matrix @ self._gathered(b, right, q, columns, c.relative, c.columns).T
+                   for c in kernels)
 
     def _parts(self, quantity, part):
         if not self._elsewhere(quantity):

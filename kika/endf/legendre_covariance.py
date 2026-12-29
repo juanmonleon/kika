@@ -289,8 +289,12 @@ class LegendreContribution(CombinedContribution):
     def _weighed(self):
         averages = self._averages
         if not averages._by_rate:
-            return {}
-        return {q: averages.angular.linear(q) for q in map(self._inside, self.quantities) if averages.table(q[0]) is not None}
+            return []
+        by_reaction = {}
+        for q in map(self._inside, self.quantities):
+            if averages.table(q[0]) is not None:
+                by_reaction.setdefault(q[0], []).append(q)
+        return [(names, averages.angular.together(names)) for names in by_reaction.values()]
 
     def _moves(self, quantity, part):
         if isinstance(quantity, tuple) and not self._averages._by_rate:

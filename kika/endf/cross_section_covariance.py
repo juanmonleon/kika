@@ -163,8 +163,9 @@ class CombinedContribution(IntervalContribution):
         """The part of File 32 and, by region, its derivatives with those of the sums and of the neutrons per fission."""
         if self._kept is None:
             averages, weight = self._averages, self._averages.weight
-            numbers = self._weighed()
-            found, weighed = self._source.resonances._over_groups(self.edges, weight, self.temperature, [*numbers.values()])
+            weighing = self._weighed()
+            numbers = [q for names, _ in weighing for q in names]
+            found, weighed = self._source.resonances._over_groups(self.edges, weight, self.temperature, [by for _, by in weighing])
             shares = {id(r): s for r, s in zip(self._source.resonances.regions, self._source._parts)}
             tables = []
             for region, given, index in found._parts:
@@ -183,10 +184,10 @@ class CombinedContribution(IntervalContribution):
             self._kept = found, tables
         return self._kept
 
-    def _weighed(self) -> dict:
-        """The quantities averaged over a reaction rate, with their tables."""
+    def _weighed(self) -> list:
+        """The quantities averaged over a reaction rate, ``(quantities, table or function)``."""
         averages = self._averages
-        return {q: averages.table(q) for q in self.quantities if q in NU and averages._rate(q) and averages.table(q) is not None}
+        return [((q,), averages.table(q)) for q in self.quantities if q in NU and averages._rate(q) and averages.table(q) is not None]
 
     def _moved(self, quantity) -> list:
         """The parts of File 32 in a quantity: ``(region, derivatives, index)``."""
