@@ -261,9 +261,10 @@ def test_a_plot_closes_its_figure_and_leaves_the_others(ws):
     from matplotlib import pyplot as plt
 
     mine = plt.figure()
+    before = plt.get_fignums()              # other tests may have left theirs open
     png, summary = tools.plot(ws, [Curve(MN55, 102), Curve(FE56, 102)], difference=True)
     assert png.startswith(b"\x89PNG") and len(summary["curves"]) == 2
-    assert plt.get_fignums() == [mine.number]
+    assert plt.get_fignums() == before
     plt.close(mine)
 
 
