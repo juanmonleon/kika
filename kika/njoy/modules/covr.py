@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from ._base import Lines, resolve_mat, parse_card_values, parse_quoted_string
+from ._base import (
+    Lines, card_int, card_number, card_required_int, fmt_number, number_list, parse_card_values, parse_quoted_string,
+    quoted, resolve_mat,
+)
 
 
 def generate(p: dict) -> Lines:
-    nin = p["nin"]
-    nout = p.get("nout", 0)
+    nin = card_required_int(p, "nin")
+    nout = card_int(p, "nout", 0)
     cases = p.get("cases") or []
     ncase = len(cases)
 
@@ -20,9 +23,9 @@ def generate(p: dict) -> Lines:
 
     if nout > 0:
         # ── Library mode ──
-        matype = p.get("matype", 3)
-        hlibid = p.get("hlibid", "")
-        hdescr = p.get("hdescr", "")
+        matype = card_int(p, "matype", 3)
+        hlibid = p.get("hlibid")
+        hdescr = p.get("hdescr")
 
         # Auto-fill library ID and description from pipeline context
         if not hlibid:
@@ -47,20 +50,20 @@ def generate(p: dict) -> Lines:
             "covr",
             f"{nin} {nout} /",
             f"{matype} {ncase} /",
-            f"'{hlibid}'/",
-            f"'{hdescr}'/",
+            f"{quoted(hlibid, 6)}/",
+            f"{quoted(hdescr, 21)}/",
         ]
         for case in cases:
             lines.append(" ".join(str(v) for v in case) + " /")
     else:
         # ── Plot mode ──
-        nplot = p.get("nplot", 0)
-        icolor = p.get("icolor", 0)
-        epmin = p.get("epmin", 0.0)
-        irelco = p.get("irelco", 1)
-        noleg = p.get("noleg", 0)
-        nstart = p.get("nstart", 1)
-        ndiv = p.get("ndiv", 1)
+        nplot = card_int(p, "nplot", 0)
+        icolor = card_int(p, "icolor", 0)
+        epmin = card_number(p, "epmin", 0)
+        irelco = card_int(p, "irelco", 1)
+        noleg = card_int(p, "noleg", 0)
+        nstart = card_int(p, "nstart", 1)
+        ndiv = card_int(p, "ndiv", 1)
 
         lines = [
             "-- produce covariance plots",
@@ -71,10 +74,9 @@ def generate(p: dict) -> Lines:
 
         # Card 2b: custom colour boundaries (only when icolor=2)
         if icolor == 2:
-            tlev = p.get("tlev") or []
-            nlev = len(tlev)
-            vals = " ".join(str(v) for v in tlev)
-            lines.append(f"{nlev} {vals} /")
+            tlev = number_list(p.get("tlev"), "tlev")
+            vals = " ".join(fmt_number(v) for v in tlev) or "{TLEV}"
+            lines.append(f"{len(tlev) or '{NLEV}'} {vals} /")
 
         lines.append(f"{epmin} /")
         lines.append(f"{irelco} {ncase} {noleg} {nstart} {ndiv} /")

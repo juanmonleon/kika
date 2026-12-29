@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from ._base import Lines, parse_card_values
+from ._base import Lines, parse_card_values, card_required_int
 
 
 def generate(p: dict) -> Lines:
-    nendf = p.get("nendf", "")
-    nin = p.get("nin", "")
-    nout = p.get("nout", "")
+    nendf = card_required_int(p, "nendf")
+    nin = card_required_int(p, "nin")
+    nout = card_required_int(p, "nout")
     return [
         "-- calculate gas production",
         "gaspr",

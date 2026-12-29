@@ -2,51 +2,33 @@
 
 from __future__ import annotations
 
-from ._base import Lines, parse_card_values, parse_quoted_string
+from ._base import (
+    Lines, card_int, card_number, card_required_int, is_empty, material_name, parse_card_values,
+    parse_quoted_string, quoted, records, resolve_mat_value, text_lines,
+)
 
 
 def generate(p: dict) -> Lines:
-    from ..isotopes import get_mat_number
-
-    nout = p.get("nout", "")
-
-    materials = p.get("materials", [])
-    nmat = len(materials)
-    comments = p.get("comments", [])
-    nholl = len(comments)
-
-    maxt = int(p.get("maxt", 1))
-    efirst = p.get("efirst", 4.0)
-    elast = p.get("elast", 500.0)
-    eps = p.get("eps", 0.001)
-
-    huse = p.get("huse", "NJOY")
-    ivers = int(p.get("ivers", 0))
-
+    materials = records(p.get("materials"), "materials", ("name", "mat", "unit")) or [{}]
+    comments = text_lines(p.get("comments"))
     lines: Lines = [
         "-- generate resonance cross section file",
         "resxsr",
-        # Card 1
-        f"{nout} /",
-        # Card 2
-        f"{nmat} {maxt} {nholl} {efirst} {elast} {eps} /",
-        # Card 3
-        f"'{huse}' {ivers} /",
+        # Card 1: nout
+        f"{card_required_int(p, 'nout')} /",
+        # Card 2: nmat maxt nholl efirst elast eps
+        f"{len(materials)} {card_int(p, 'maxt', 1)} {len(comments)} {card_number(p, 'efirst', 4.0)} "
+        f"{card_number(p, 'elast', 500.0)} {card_number(p, 'eps', 0.001)} /",
+        # Card 3: 'huse' ivers
+        f"{quoted(p.get('huse') or 'NJOY')} {card_int(p, 'ivers', 0)} /",
+        # Card 4: comments
+        *(f"{quoted(comment, 72)}/" for comment in comments),
     ]
-
-    # Card 4: hollerith comment lines (nholl times)
-    for comment in comments:
-        lines.append(f"'{comment}'/")
-
-    # Card 5: material entries (nmat times)
-    for m in materials:
-        name = m.get("name", m.get("isotope", ""))
-        mat = m.get("mat")
-        if mat is None:
-            mat = get_mat_number(name)
-        unit = m.get("unit", "")
-        lines.append(f"'{name}' {mat} {unit} /")
-
+    # Card 5: hmat mat unit, once per material
+    for row in materials:
+        mat = row.get("name") if is_empty(row.get("mat")) else row["mat"]
+        name = row.get("name") or material_name(mat)
+        lines.append(f"{quoted(name, 8)} {resolve_mat_value(mat)} {card_required_int(row, 'unit')} /")
     return lines
 
 

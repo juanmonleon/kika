@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
-from ._base import Lines, resolve_mat, resolve_temps, fmt_float, parse_card_values
+from ._base import (
+    Lines, resolve_mat, resolve_temps, fmt_float, parse_card_values, _get, card_option, to_number,
+    card_required_int,
+)
+
+_NO_YES = ("no", "yes")
 
 
 def generate(p: dict) -> Lines:
-    nendf = p.get("nendf", "")
-    nin = p.get("nin", "")
-    nout = p.get("nout", "")
+    nendf = card_required_int(p, "nendf")
+    nin = card_required_int(p, "nin")
+    nout = card_required_int(p, "nout")
 
     mat_num = resolve_mat(p, "mat")
     temps, ntemp2 = resolve_temps(p, "temp2")
 
-    errthn = float(p.get("errthn", "0.001"))
+    errthn = float(to_number(_get(p, "errthn", 0.001), "errthn"))
     user_thnmax = p.get("thnmax")
     user_errmax = p.get("errmax")
     user_errint = p.get("errint")
@@ -23,20 +28,18 @@ def generate(p: dict) -> Lines:
     user_istrap = p.get("istrap")
     user_temp1 = p.get("temp1")
 
-    option_map = {"no": 0, "yes": 1}
-
     # Build Card 2 with positional dependencies
     card2_parts = [str(mat_num), str(ntemp2)]
     if user_temp1 is not None:
-        istart_val = option_map.get(user_istart, 0) if user_istart is not None else 0
-        istrap_val = option_map.get(user_istrap, 0) if user_istrap is not None else 0
+        istart_val = card_option(user_istart, _NO_YES)
+        istrap_val = card_option(user_istrap, _NO_YES)
         card2_parts.extend([str(istart_val), str(istrap_val), str(user_temp1)])
     elif user_istrap is not None:
-        istart_val = option_map.get(user_istart, 0) if user_istart is not None else 0
-        istrap_val = option_map[user_istrap]
+        istart_val = card_option(user_istart, _NO_YES)
+        istrap_val = card_option(user_istrap, _NO_YES)
         card2_parts.extend([str(istart_val), str(istrap_val)])
     elif user_istart is not None:
-        istart_val = option_map[user_istart]
+        istart_val = card_option(user_istart, _NO_YES)
         card2_parts.append(str(istart_val))
     card2_line = " ".join(card2_parts) + " /"
 

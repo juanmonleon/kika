@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-from ._base import Lines, resolve_mat, resolve_temps, parse_iprint
+from ._base import Lines, resolve_mat, resolve_temps, value_texts, parse_iprint, card_required_int
 
 
 def generate(p: dict) -> Lines:
-    nendf = p.get("nendf", "")
-    nin = p.get("nin", "")
-    nout = p.get("nout", "")
+    nendf = card_required_int(p, "nendf")
+    nin = card_required_int(p, "nin")
+    nout = card_required_int(p, "nout")
 
     mat_num = resolve_mat(p, "matd")
     temps, ntemp = resolve_temps(p, "temp")
 
-    sigz_str = str(p.get("sigz", ""))
-    sigz_values = sigz_str.split()
+    sigz_values = value_texts(p.get("sigz"))
     nsigz = len(sigz_values)
 
     iprint = parse_iprint(p.get("iprint"))

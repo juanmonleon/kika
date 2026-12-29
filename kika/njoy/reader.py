@@ -10,6 +10,7 @@ Public API
 
 from __future__ import annotations
 
+import re
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,20 +40,19 @@ class ParsedModule:
         The values of the cards, keyed by NJOY's field names (``nin``, ``err``),
         with a ``_line_map`` entry that gives, for each field, the indices of its
         card among the module's cards (comment lines and the name line not
-        counted). None when no values could be extracted: the module has no
-        parser (``mixr``) or its parser failed.
+        counted). None when its parser could not read the cards.
     """
 
     name: str              # Lowercase module name (e.g. "moder")
     raw_lines: list[str]   # Original lines (comments + name + cards)
-    params: dict | None = None  # Extracted parameters; None for unknown modules
+    params: dict | None = None  # Extracted parameters; None when not readable
 
 
 @dataclass
 class ParsedDeck:
     """An NJOY deck split into modules, as returned by ``read_deck``.
 
-    Only the cards of the modules with a parser are turned into values; all the
+    The cards are turned into values and all the
     text is kept, so ``render`` returns the deck as it was read, up to the
     ``stop`` line.
 
@@ -107,6 +107,13 @@ class ParsedDeck:
         return [mod for mod in self.modules if mod.name == name_lower]
 
 
+def _command(line: str) -> str:
+    """The first word of a line in lower case, as NJOY reads a module name: ENDF/B
+    writes some between quotes (``'leapr'``)."""
+    match = re.match(r"\s*(?:'\s*(\w+)\s*'|(\w+)(?=[\s/]|$))", line)
+    return (match.group(1) or match.group(2)).lower() if match else ""
+
+
 def read_deck(text: str) -> ParsedDeck:
     """Split an NJOY deck into modules and parse the cards of each one.
 
@@ -114,7 +121,7 @@ def read_deck(text: str) -> ParsedDeck:
     (``moder``, ``reconr``, ``mixr`` ...), in any case, and runs to the next one;
     the ``--`` comment lines directly above it belong to it. Every line is kept
     as text in ``ParsedModule.raw_lines``. The cards are parsed into
-    ``ParsedModule.params`` for the modules kika has a parser for.
+    ``ParsedModule.params``.
 
     Parameters
     ----------
@@ -124,8 +131,8 @@ def read_deck(text: str) -> ParsedDeck:
     Returns
     -------
     ParsedDeck
-        The preamble, the modules and the ``stop`` line. A module with no parser,
-        or whose cards the parser rejects, keeps ``params=None`` and a warning is
+        The preamble, the modules and the ``stop`` line. A module whose cards
+        the parser rejects keeps ``params=None`` and a warning is
         emitted.
     """
     from .modules import parse_module
@@ -137,11 +144,10 @@ def read_deck(text: str) -> ParsedDeck:
     stop_idx: int | None = None
 
     for i, line in enumerate(lines):
-        stripped = line.strip().lower()
-        first_word = stripped.split()[0] if stripped else ""
-        if first_word in NJOY_MODULE_NAMES:
-            module_indices.append((i, first_word))
-        elif first_word == "stop":
+        word = _command(line)
+        if word in NJOY_MODULE_NAMES:
+            module_indices.append((i, word))
+        elif word == "stop":
             stop_idx = i
 
     if not module_indices:
@@ -177,16 +183,8 @@ def read_deck(text: str) -> ParsedDeck:
     for start, end, name_idx, name in blocks:
         raw_lines = lines[start:end]
 
-        # Extract data card lines (skip comments and the module-name line)
-        card_lines: list[str] = []
-        for ln in raw_lines:
-            stripped = ln.strip()
-            if stripped.startswith("--"):
-                continue
-            first_word = stripped.lower().split()[0] if stripped else ""
-            if first_word == name:
-                continue
-            card_lines.append(ln)
+        # The data cards: what follows the module name, without the comments
+        card_lines = [ln for ln in lines[name_idx + 1:end] if not ln.strip().startswith("--")]
 
         params = parse_module(name, card_lines)
         modules.append(ParsedModule(name=name, raw_lines=raw_lines, params=params))

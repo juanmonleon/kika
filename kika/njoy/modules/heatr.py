@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-from ._base import Lines, resolve_mat, parse_iprint
+from ._base import Lines, resolve_mat, parse_iprint, card_option, value_texts, card_required_int
 
 
 def generate(p: dict) -> Lines:
-    nendf = p.get("nendf", "")
-    nin = p.get("nin", "")
-    nout = p.get("nout", "")
+    nendf = card_required_int(p, "nendf")
+    nin = card_required_int(p, "nin")
+    nout = card_required_int(p, "nout")
     nplot = p.get("nplot") or "0"
 
     mat_num = resolve_mat(p, "matd")
-    mtk_str = str(p.get("mtk", ""))
-    mtk_list = mtk_str.split()
+    mtk_list = value_texts(p.get("mtk"))
     npk = len(mtk_list)
 
     user_ed = p.get("ed")
@@ -21,12 +20,7 @@ def generate(p: dict) -> Lines:
     ntemp = p.get("ntemp", 0)
 
     user_local = p.get("local")
-    if user_local == "Transported":
-        local = 0
-    elif user_local == "Deposited":
-        local = 1
-    else:
-        local = None
+    local = None if user_local is None else card_option(user_local, ("Transported", "Deposited"))
 
     card2_parts = [str(mat_num), str(npk)]
 

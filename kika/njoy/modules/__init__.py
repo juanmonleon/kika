@@ -5,7 +5,8 @@ from __future__ import annotations
 import warnings
 from typing import Any, Callable
 
-from . import moder, reconr, broadr, heatr, thermr, purr, unresr, gaspr, groupr, gaminr, errorr, acer, viewr, covr, leapr, resxsr, ccccr, matxsr, wimsr, dtfr, powr, plotr
+from . import moder, reconr, broadr, heatr, thermr, purr, unresr, gaspr, groupr, gaminr, errorr, acer, viewr, covr, leapr, resxsr, ccccr, matxsr, wimsr, dtfr, powr, plotr, mixr
+from ._base import is_empty
 
 GENERATORS: dict[str, Callable[[dict], list[str]]] = {
     "MODER": moder.generate,
@@ -30,6 +31,7 @@ GENERATORS: dict[str, Callable[[dict], list[str]]] = {
     "DTFR": dtfr.generate,
     "POWR": powr.generate,
     "PLOTR": plotr.generate,
+    "MIXR": mixr.generate,
 }
 
 PARSERS: dict[str, Callable[[list[str]], dict]] = {
@@ -55,15 +57,20 @@ PARSERS: dict[str, Callable[[list[str]], dict]] = {
     "dtfr": dtfr.parse,
     "powr": powr.parse,
     "plotr": plotr.parse,
+    "mixr": mixr.parse,
 }
 
 
 def generate_module(name: str, params: dict[str, Any]) -> list[str]:
-    """Generate input lines for a single NJOY module by name."""
+    """Generate input lines for a single NJOY module by name.
+
+    A field left empty (``None``, blank text, an empty list) is a field not given:
+    it takes its default, or a placeholder such as ``{MAT}`` when it has none.
+    """
     gen = GENERATORS.get(name.upper())
     if gen is None:
         raise ValueError(f"Unknown NJOY module: {name!r}")
-    return gen(params)
+    return gen({key: value for key, value in params.items() if not is_empty(value)})
 
 
 def parse_module(name: str, card_lines: list[str]) -> dict | None:

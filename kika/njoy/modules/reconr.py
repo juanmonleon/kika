@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from ._base import Lines, resolve_mat, fmt_float, parse_card_values, parse_quoted_string
+from ._base import (
+    Lines, resolve_mat, fmt_float, parse_card_values, parse_quoted_string, _get, to_number, card_required_int,
+)
 
 
 # Alias for brevity
@@ -10,8 +12,8 @@ _fmt = fmt_float
 
 
 def generate(p: dict) -> Lines:
-    nendf = p.get("nendf", "")
-    npend = p.get("npend", "")
+    nendf = card_required_int(p, "nendf")
+    npend = card_required_int(p, "npend")
 
     isotope = p.get("mat", "")
     mat = resolve_mat(p, "mat")
@@ -23,7 +25,7 @@ def generate(p: dict) -> Lines:
 
     label = f"reconstructed data for {isotope or '{ISOTOPE}'} @ {_fmt(tempr)} K"
 
-    tolerance = float(p.get("err", "0.001"))
+    tolerance = float(to_number(_get(p, "err", 0.001), "err"))
     user_errmax = p.get("errmax")
     user_errint = p.get("errint")
 

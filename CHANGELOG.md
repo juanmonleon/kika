@@ -263,6 +263,7 @@
 
 ### Added
 
+- NJOY decks: `InputDeck.mixr`, and `read_deck` reads the MIXR cards.
 - `run.group_averages(structure, weight, temperature)` on a processed evaluation: averages over any group structure of its cross
   sections, neutrons per fission, spectra of every emitted particle and Legendre coefficients, with a flux
   chosen from a catalogue or given as a table (`kika.processing.groups.Weight`). Each integral has an error below 1e-9 and is checked as it is made.
@@ -331,6 +332,14 @@
   WIMSR card without a material has the `{MAT}` placeholder of the other modules.
 - `load_isotopes`: seven isomers whose ground state has no MAT in the table have their name (`Co62m`, `Ag106m`, `Ag118m`,
   `Te127m`, `Te129m`, `Ho166m`, `Ir194m`). They had that of the ground state.
+- NJOY decks (`InputDeck`, `read_deck`), whose cards NJOY 2016.78 now reads as they were meant:
+  - LEAPR: the comments of card 20 were not written, so NJOY stopped on every deck. `lat=1` was left out as if it were
+    NJOY's default, which is 0: alpha and beta were on another grid. A mixed moderator has its own spectrum per temperature.
+  - DTFR, CCCCR, MATXSR, RESXSR, WIMSR, POWR, PLOTR and VIEWR: cards missing, out of order or split in two, names
+    between asterisks, and counts that did not match their lists.
+  - A field left empty is a field not given. It was written as `None` or as a gap, which moved the numbers after it.
+  - Numbers keep all their digits, lists may be
+    lists or text, and options their name or their number. A deck that was read writes the same cards again.
 - The LEAPR card of a deck takes its options as text (`"1"`), as the other modules do.
 - `write_dosimetry_ace` no longer fails on evaluations whose File 8 takes a yield from File 6
   (LMF=6), which is most of JEFF-4.0 and JENDL-5. Those radionuclides are now in the table.

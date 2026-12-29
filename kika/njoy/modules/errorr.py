@@ -2,25 +2,28 @@
 
 from __future__ import annotations
 
-from ._base import Lines, resolve_mat, parse_iprint, fmt_float, parse_card_values, format_multiline_card, parse_multiline_card
+from ._base import (
+    Lines, resolve_mat, parse_iprint, fmt_float, parse_card_values, format_multiline_card,
+    parse_multiline_card, card_int, card_required_int,
+)
 
 
 def generate(p: dict) -> Lines:
-    nendf = p.get("nendf", "")
-    npend = p.get("npend", "")
+    nendf = card_required_int(p, "nendf")
+    npend = card_required_int(p, "npend")
     ngout = p.get("ngout", 0)
-    nout = p.get("nout", "")
+    nout = card_required_int(p, "nout")
 
     matd = resolve_mat(p, "matd")
 
-    ign = int(p.get("ign", 1))
-    iwt = int(p.get("iwt", 6))
-    irelco = int(p.get("irelco", 1))
+    ign = card_int(p, "ign", 1)
+    iwt = card_int(p, "iwt", 6)
+    irelco = card_int(p, "irelco", 1)
 
     iprint = parse_iprint(p.get("iprint"))
     iprint_val = iprint if iprint is not None else 1
 
-    mprint = int(p.get("mprint", 0))
+    mprint = card_int(p, "mprint", 0)
     raw_tempin = p.get("tempin")
     if raw_tempin is None or str(raw_tempin).strip() == "":
         tempin = "{TEMP}"
@@ -28,8 +31,8 @@ def generate(p: dict) -> Lines:
         tempin = fmt_float(raw_tempin)
 
     # Card 7 parameters
-    iread = int(p.get("iread", 0))
-    mfcov = int(p.get("mfcov", 33))
+    iread = card_int(p, "iread", 0)
+    mfcov = card_int(p, "mfcov", 33)
     irespr = p.get("irespr")
     legord = p.get("legord")
     ifissp = p.get("ifissp")

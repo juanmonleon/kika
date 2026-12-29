@@ -2,21 +2,24 @@
 
 from __future__ import annotations
 
-from ._base import Lines, _get, resolve_mat, resolve_temp, parse_iprint, parse_card_values, parse_quoted_string
+from ._base import (
+    Lines, _get, card_int, card_number, card_required_int, is_empty, parse_card_values, parse_iprint,
+    parse_quoted_string, quoted, records, resolve_mat, resolve_temp, text_names, to_number, wrap_card,
+)
 
 
 def generate(p: dict) -> Lines:
-    nendf = p.get("nendf", "")
-    npend = p.get("npend", "")
-    ngend = p.get("ngend", "")
-    nace = p.get("nace", "")
-    ndir = p.get("ndir", "")
+    nendf = card_required_int(p, "nendf")
+    npend = card_required_int(p, "npend")
+    ngend = card_int(p, "ngend", 0)
+    nace = card_required_int(p, "nace")
+    ndir = card_required_int(p, "ndir")
 
     iprint = parse_iprint(p.get("iprint"))
     if iprint is None:
         iprint = 1  # default
 
-    itype = _get(p, "itype", 1)
+    itype = card_int(p, "itype", 1)
 
     # Handle suff: may be a placeholder string like "{SUFF}"
     raw_suff = _get(p, "suff", 0.0)
@@ -38,8 +41,8 @@ def generate(p: dict) -> Lines:
     abs_iopt = abs(int(iopt))
 
     # nxtra iz,aw pairs
-    nxtra_pairs = p.get("nxtra", [])
-    nxtra_count = len(nxtra_pairs) if nxtra_pairs else 0
+    nxtra_pairs = records(p.get("nxtra"), "nxtra", ("iza", "awr"))
+    nxtra_count = len(nxtra_pairs)
 
     # Resolve isotope/MAT only for modes that need it
     if abs_iopt not in (7, 8):
@@ -71,11 +74,9 @@ def generate(p: dict) -> Lines:
 
     # Card 4: iz,aw pairs (when nxtra > 0)
     if nxtra_count > 0:
-        tokens = []
-        for pair in nxtra_pairs:
-            tokens.append(str(pair[0]))
-            tokens.append(str(pair[1]))
-        lines.append(" ".join(tokens) + " /")
+        lines.extend(wrap_card(
+            value for pair in nxtra_pairs for value in (card_required_int(pair, "iza"), card_number(pair, "awr"))
+        ))
 
     # Branch by abs_iopt
     if abs_iopt == 1:
@@ -102,9 +103,9 @@ def _emit_fast(lines: Lines, p: dict, mat_num: int, tempd) -> None:
     lines.append(f"{mat_num} {tempd} /")
 
     # Card 6: newfor iopp ismooth
-    newfor = _get(p, "newfor", 1)
-    iopp = _get(p, "iopp", 1)
-    ismooth = _get(p, "ismooth", 1)
+    newfor = card_int(p, "newfor", 1)
+    iopp = card_int(p, "iopp", 1)
+    ismooth = card_int(p, "ismooth", 1)
 
     lines.append(f"{newfor} {iopp} {ismooth} /")
 
@@ -125,42 +126,25 @@ def _emit_fast(lines: Lines, p: dict, mat_num: int, tempd) -> None:
 
 def _emit_thermal(lines: Lines, p: dict, mat_num: int, tempd) -> None:
     """Append Card 8, 8a, and 9 for thermal scattering (iopt=2)."""
-    tname = p.get("tname")
-    if tname is None:
-        raise ValueError("ACER iopt=2 requires 'tname' (thermal ZAID name)")
-
-    iza_raw = p.get("iza")
-    if iza_raw is None:
-        raise ValueError("ACER iopt=2 requires 'iza' (moderator ZA values)")
-
-    # Accept list, space-separated string, or single value
-    if isinstance(iza_raw, str):
-        iza_list = iza_raw.split()
-    elif isinstance(iza_raw, (list, tuple)):
-        iza_list = [str(v) for v in iza_raw]
-    else:
-        iza_list = [str(iza_raw)]
-
-    nza = len(iza_list)
-
-    mti = p.get("mti")
-    if mti is None:
-        raise ValueError("ACER iopt=2 requires 'mti' (inelastic MT number)")
+    iza = p.get("iza")
+    iza_list = text_names(iza if isinstance(iza, (str, list, tuple)) or iza is None else [iza]) or ["{IZA}"]
+    tname = "{TNAME}" if is_empty(p.get("tname")) else p["tname"]
+    mti = card_required_int(p, "mti")
 
     # Card 8: matd tempd tname nza
-    lines.append(f"{mat_num} {tempd} '{tname}' {nza} /")
+    lines.append(f"{mat_num} {tempd} {quoted(tname)} {len(iza_list)} /")
 
     # Card 8a: iza values
     lines.append(" ".join(iza_list) + " /")
 
     # Card 9: mti nbint mte ielas nmix emax iwt
     # Use positional cascade — only emit trailing params when non-default
-    nbint = _get(p, "nbint", 16)
-    mte = _get(p, "mte", 0)
-    ielas = _get(p, "ielas", 0)
-    nmix = _get(p, "nmix", 1)
-    emax = _get(p, "emax", 1000.0)
-    iwt = _get(p, "iwt", 2)
+    nbint = card_int(p, "nbint", 16)
+    mte = card_int(p, "mte", 0)
+    ielas = card_int(p, "ielas", 0)
+    nmix = card_int(p, "nmix", 1)
+    emax = to_number(_get(p, "emax", 1000.0), "emax")
+    iwt = card_int(p, "iwt", 2)
 
     card9_parts = [str(mti)]
 
@@ -214,10 +198,11 @@ def parse(card_lines: list[str]) -> dict:
         "ngend": int(c1[2]),
         "nace": int(c1[3]),
         "ndir": int(c1[4]),
+        # The fields a deck leaves off have NJOY's defaults
         "iopt": iopt,
-        "iprint": int(c2[1]),
-        "itype": int(c2[2]),
-        "suff": float(c2[3]),
+        "iprint": int(c2[1]) if len(c2) > 1 else 1,
+        "itype": int(c2[2]) if len(c2) > 2 else 1,
+        "suff": float(c2[3]) if len(c2) > 3 else 0.0,
         "hk": hk,
     }
 
@@ -233,7 +218,7 @@ def parse(card_lines: list[str]) -> dict:
         c4 = parse_card_values(card_lines[offset])
         pairs = []
         for i in range(0, nxtra * 2, 2):
-            pairs.append((int(c4[i]), float(c4[i + 1])))
+            pairs.append({"iza": int(c4[i]), "awr": float(c4[i + 1])})
         result["nxtra"] = pairs
         lm["nxtra"] = [offset]
         offset += 1
@@ -270,7 +255,7 @@ def _parse_fast(result: dict, card_lines: list[str], offset: int = 3) -> None:
     # Card 5: matd tempd
     c5 = parse_card_values(card_lines[offset])
     result["matd"] = int(c5[0])
-    result["tempd"] = float(c5[1])
+    result["tempd"] = float(c5[1]) if len(c5) > 1 else 300.0
 
     # Card 6: newfor iopp ismooth (may be defaulted "/")
     if offset + 1 < len(card_lines):
@@ -308,7 +293,7 @@ def _parse_thermal(result: dict, card_lines: list[str], offset: int = 3) -> None
     after_vals = after_quote.split() if after_quote else []
 
     result["matd"] = int(before_vals[0])
-    result["tempd"] = float(before_vals[1])
+    result["tempd"] = float(before_vals[1]) if len(before_vals) > 1 else 300.0
     result["tname"] = tname
     nza = int(after_vals[0]) if after_vals else 1
 
