@@ -386,7 +386,9 @@ def _written(suite, output: Path, fmt: str, inDirectory: bool) -> List[Path]:
         from kika.g4ndl.encode import isotopeFiles
         return isotopeFiles(suite, output.parent)
     covariances = output.parent / "Covariances" / f"{output.name.replace('.xml', '')}-covar.xml"
-    return [p for p in (output, covariances if fmt == "gnds" and suite.covarianceSuite is not None else None)
+    # A decay or fission-yield tape is a PoPs, which has no covariance suite.
+    hasCovariances = getattr(suite, "covarianceSuite", None) is not None
+    return [p for p in (output, covariances if fmt == "gnds" and hasCovariances else None)
             if p is not None and p.is_file()]
 
 

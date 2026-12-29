@@ -464,6 +464,17 @@ def test_a_real_tape_reports_each_stage_whole(tmp_path, library, name, lostWhen)
     assert entry["status"] == ("warning" if lostWhen else "note")
 
 
+@pytest.mark.parametrize("name", ["dec-055_Cs_137", "nfy-096_Cm_242", "sfy-100_Fm_254"])
+def test_a_decay_or_yield_tape_goes_to_gnds_and_back(tmp_path, name):
+    tape = H1.parents[1] / f"{name}.endf"
+    to_gnds, = kika.convert([tape], tmp_path / "gnds", format="gnds").files
+    assert to_gnds["error"] is None
+    gnds = tmp_path / "gnds" / f"{name}.gnds.xml"
+    assert to_gnds["target"]["output"] == str(gnds) and gnds.is_file()
+    back, = kika.convert([gnds], tmp_path / "endf", format="endf").files
+    assert back["error"] is None and (tmp_path / "endf" / f"{name}.endf").is_file()
+
+
 def test_a_record_built_by_hand_renders(tmp_path):
     read = ConversionReport()
     read.lost("MF33/MT42 is on the tape and could not be read")

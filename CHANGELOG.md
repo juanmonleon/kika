@@ -326,6 +326,7 @@
 
 ### Fixed
 
+- `kika.convert` of an ENDF decay or fission-yield tape to GNDS reported the file as not written after writing it.
 - `write_dosimetry_ace` no longer fails on evaluations whose File 8 takes a yield from File 6
   (LMF=6), which is most of JEFF-4.0 and JENDL-5. Those radionuclides are now in the table.
 - Dosimetry tables take a radionuclide in a level above the 98th. The writer refused the whole table.
