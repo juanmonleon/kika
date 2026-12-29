@@ -337,6 +337,8 @@
     NJOY's default, which is 0: alpha and beta were on another grid. A mixed moderator has its own spectrum per temperature.
   - DTFR, CCCCR, MATXSR, RESXSR, WIMSR, POWR, PLOTR and VIEWR: cards missing, out of order or split in two, names
     between asterisks, and counts that did not match their lists.
+  - GAMINR takes the name of an isotope as that of its element, whose photoatomic data have MAT 100 Z. It wrote the MAT
+    of the neutron evaluation, which is not in those files.
   - A field left empty is a field not given. It was written as `None` or as a gap, which moved the numbers after it.
   - Numbers keep all their digits, lists may be
     lists or text, and options their name or their number. A deck that was read writes the same cards again.

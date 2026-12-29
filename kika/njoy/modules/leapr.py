@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from itertools import zip_longest
 
 from ._base import (
     Lines, card_int, card_number, card_required_int, fmt_number, is_empty, is_placeholder, number_card, number_list,
@@ -60,13 +61,15 @@ def generate(p: dict) -> Lines:
     # one block per temperature
     if nss > 0 and b7 == 0:
         secondary = records(p.get("secondary_temperatures"), "secondary_temperatures")
-        if secondary and len(secondary) != max(len(temperatures), 1):
+        if len(secondary) > max(len(temperatures), 1):
             raise ValueError(
                 f"LEAPR: the secondary scatterer has {len(secondary)} temperature(s) and the "
                 f"principal one {len(temperatures)}; NJOY reads one of each per temperature"
             )
-        if not secondary:
-            secondary = [{"temp": t.get("temp")} for t in temperatures] or [{}]
+        # Its temperatures are those of the principal one unless they are given, and
+        # the ones it has no block for take the spectrum of its last
+        secondary = [{**row, "temp": t.get("temp") if is_empty(row.get("temp")) else row["temp"]}
+                     for t, row in zip_longest(temperatures or [{}], secondary, fillvalue={})]
         lines.extend(_temperature_blocks(secondary, 0, "secondary temperature"))
 
     # Card 20: comments, ended by an empty card. LEAPR reads on until it finds it.

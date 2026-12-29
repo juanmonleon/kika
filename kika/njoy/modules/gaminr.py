@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
+import re
+
+from ..._constants import SYMBOL_TO_ATOMIC_NUMBER
 from ._base import (
     Lines, card_int, card_required_int, parse_card_values, parse_iprint, parse_multiline_card,
     parse_quoted_string, quoted, resolve_mat,
 )
 from .groupr import boundary_cards, reaction_cards
+
+
+def _photoatomic_mat(p: dict) -> int | str:
+    """The MAT of the element. Photoatomic data are per element, with MAT = 100 Z,
+    so the name of an isotope is not its neutron MAT here."""
+    name = str(p.get("matb") or "").strip()
+    symbol = re.match(r"[A-Za-z]{0,2}", name).group().capitalize()
+    if symbol in SYMBOL_TO_ATOMIC_NUMBER:
+        return 100 * SYMBOL_TO_ATOMIC_NUMBER[symbol]
+    return resolve_mat(p, "matb")
 
 
 def generate(p: dict) -> Lines:
@@ -15,7 +28,7 @@ def generate(p: dict) -> Lines:
     ngam1 = p.get("ngam1", 0)
     ngam2 = card_required_int(p, "ngam2")
 
-    matb = resolve_mat(p, "matb")
+    matb = _photoatomic_mat(p)
     mat_str = p.get("matb") or matb
 
     igg = card_required_int(p, "igg")

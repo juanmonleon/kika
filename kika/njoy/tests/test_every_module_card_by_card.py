@@ -163,10 +163,8 @@ def test_leapr_reuses_a_spectrum_and_completes_the_weights():
         cards("LEAPR", {**base, "temperatures": [{**block, "energies": [0.2]}]})
 
 
-def test_a_secondary_scatterer_needs_a_block_per_temperature():
+def test_a_secondary_scatterer_is_not_read_when_it_is_a_free_gas():
     leapr = dict(DECKS[0][1])
-    with pytest.raises(ValueError, match="one of each per temperature"):
-        cards("LEAPR", {**leapr, "secondary_temperatures": [SPECTRUM]})
     assert len(cards("LEAPR", {**leapr, "b7": 1})) < len(cards("LEAPR", leapr))
 
 
@@ -324,3 +322,18 @@ def test_a_field_that_is_cleared_is_a_field_not_given(module, params):
 def test_a_missing_tape_is_a_placeholder_and_never_a_gap(module):
     cards = _cards_or_error(module, {"iwt": 3})
     assert not any(card != card.strip() or "  " in card for card in cards), cards
+
+
+def test_leapr_secondary_scatterer_takes_the_temperatures_of_the_principal_one():
+    spectrum = {"delta": 0.01, "rho": [0, 1, 2]}
+    deck = {**DECKS[0][1], "nss": 1, "b7": 0, "temperatures": [{"temp": 296, **spectrum}, {"temp": 350}]}
+    given = {**deck, "secondary_temperatures": [{"temp": 296, **spectrum}, {"temp": 350}]}
+    assert generate_module("LEAPR", {**deck, "secondary_temperatures": [spectrum]}) == generate_module("LEAPR", given)
+    with pytest.raises(ValueError, match="one of each per temperature"):
+        generate_module("LEAPR", {**deck, "secondary_temperatures": [spectrum] * 3})
+
+
+@pytest.mark.parametrize("matb, mat", [("U235", 9200), ("H1", 100), ("H", 100), (2600, 2600), ("2600", 2600)])
+def test_gaminr_takes_the_material_of_the_element(matb, mat):
+    deck = generate_module("GAMINR", {"nendf": 20, "npend": 21, "ngam2": 22, "igg": 7, "iwt": 3, "matb": matb})
+    assert deck[3].split()[0] == str(mat)
