@@ -204,7 +204,7 @@ is averaged against $\phi$ alone, since it already holds the cross-section.
   states it, and by unit base for the particles and residuals of MF 6, whose range follows
   the kinematics. Laws 12 and 22 are read by unit base, and 11 and 21 (corresponding points of histograms) as law 1. For cosines, whose range is the same at every energy, unit base is the linear law.
 - **The change of frame is relativistic.** In eleven evaluations of the three libraries, Newtonian kinematics moves a coefficient of
-  elastic scattering or of a level by up to $7\cdot10^{-4}$ below 20 MeV and $6\cdot10^{-3}$ up to 200 MeV. NJOY's GROUPR takes the Newtonian formula, and
+  elastic scattering or of a level by up to $10^{-3}$ below 20 MeV and $6\cdot10^{-3}$ up to 200 MeV. NJOY's GROUPR takes the Newtonian formula, and
   FUDGE's Merced has both, with the Newtonian one by default.
 - **The change of frame comes before the average.** Converting the average with the speed ratio of one
   energy is a different number: $a_2$ of MT 51 of Fe-56 (ENDF/B-VIII.1, flux $1/E$) in the group of its threshold is 0.139, and
