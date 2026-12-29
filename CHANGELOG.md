@@ -298,6 +298,9 @@
   an index of whether first order holds for it; MF33 is not added, and what the evaluation does not settle is not given, never zero.
 - `run.cross_section_covariance()` on a processed evaluation: the covariance of its cross sections and nu-bar, over any group
   structure or on the energies of the evaluation, with what MF31, MF32 and MF33 give added.
+- `run.write_multigroup(directory, structure, weight)` on a processed evaluation: per temperature, a table of the group
+  averages (CSV) and the relative covariance of MF31, MF32 and MF33 (COVERX). Where the evaluation gives no covariance the
+  file has a zero, and the write stage says for which reactions and energies.
 - `run.interval_covariance()` on a processed evaluation: the part of MF31 and MF33 alone, and the covariance of the
   productions of MF40. What the evaluation does not give is `nan`, never zero; of a reaction it does not have, only the
   relative matrix that it states is given, not recommended.

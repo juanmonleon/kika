@@ -781,6 +781,51 @@ class EndfProcessing:
         from .cross_section_covariance import cross_section_covariance
         return cross_section_covariance(self, self._temperature(temperature))
 
+    def write_multigroup(self, directory, structure, weight, *, temperatures=None, name=None,
+                         progress: Progress | None = None) -> list:
+        """Write the group averages of the cross sections and their covariance, a pair of files per temperature.
+
+        ``<name>_<T>K.coverx`` is a binary COVERX matrix of relative covariances, those of
+        :meth:`cross_section_covariance` (Files 31, 32 and 33) between every two reactions, with the
+        averages beside them. ``<name>_<T>K_averages.csv`` has the averages of every reaction and
+        of the neutrons per fission. An evaluation without covariances gives the second alone.
+
+        A matrix file cannot say that a covariance is unknown. Where the evaluation gives none it has a
+        zero, and the ``omitted`` of the ``write`` stage says for which reactions and energies. The
+        ``notes`` of that stage name the matrices that are not to be trusted. Each COVERX file is read back
+        and compared before it is put in place.
+
+        Parameters
+        ----------
+        directory
+            Where the files go; created if missing.
+        structure : str or array_like
+            As in :meth:`group_averages`.
+        weight : ~kika.processing.groups.Weight
+            The flux.
+        temperatures : sequence of float, optional
+            In K; every broadened temperature of the run without it, or 0 K when there is none.
+        name : str, optional
+            How the files are called; the nuclide without it.
+        progress
+            ``progress("write", fraction)``: ``None`` at the start, then floats up to 1.0.
+
+        Returns
+        -------
+        list of pathlib.Path
+            The files, in order of temperature.
+
+        Raises
+        ------
+        ProcessingOutputError
+            ``covariance-failed`` if File 2 or File 32 cannot be read whole, ``multigroup-failed``
+            otherwise. No file is written.
+        KeyError, ValueError, TypeError
+            As in :meth:`group_averages`.
+        """
+        from .multigroup_output import write_multigroup
+        return write_multigroup(self, directory, structure, weight, temperatures=temperatures, name=name, progress=progress)
+
     def interval_covariance(self, temperature=None):
         """The covariances that the evaluation states on intervals of energy (Files 31, 33 and 40), at one temperature.
 
