@@ -291,7 +291,7 @@ sampler's (`kika/sampling/tests/test_mf34_migration_equivalence.py::test_the_dra
 
 | Check | Agreement | Test |
 |---|---|---|
-| $T$ against an independent CM→LAB transform (256 points), A = 1.9, 11.9, 55.45, 236 | 10⁻¹³ absolute | `::test_the_transfer_matrix_agrees_with_the_collapse_transform` |
+| $T$ against an independent CM→LAB transform (256 points), A = 1.9, 11.9, 55.45, 236 | 10⁻¹³ absolute | `::test_the_transfer_matrix_is_the_change_of_variable` |
 | LAB←CM after CM→LAB is the identity, $\gamma$ = 1/236, 1/12, 0.4 | 10⁻¹⁰ absolute | `::test_the_two_directions_are_inverse` |
 | LAB orders 1-6 take exactly their factors, A = 11.9, 55.45, 236 | 10⁻¹² relative; orders ≥ 7 move < 10⁻¹¹; condition number < 2 | `::test_the_lab_coefficients_take_exactly_the_drawn_factors` |
 | LAB distribution, CM covariance, $\gamma$ = 1/30 | 10⁻¹¹ relative | `::test_the_other_direction_lab_distribution_cm_covariance` |

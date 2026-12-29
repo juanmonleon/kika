@@ -45,5 +45,5 @@ energy_grids.equal_lethargy_grid(1e-5, 2e7, 100)   # 101 boundaries, equal in ln
 ```
 
 `equal_lethargy_grid` takes its bounds in the unit you give it. The structures are used by
-the multigroup collapse ({doc}`../methods/covariance/multigroup-collapse`), the group
+the covariances on groups ({doc}`../methods/covariance/covariance-assembly`), the group
 averages ({doc}`../methods/processing/group-averaging`) and the sensitivity condensation.
