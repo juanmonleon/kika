@@ -188,7 +188,7 @@ Not given, with the reason in the report:
   a section with a record that cannot be read, and a File 40 subsection that is not one product;
 - the covariance of the averages of a reaction that the evaluation does not have, and that is not the sum of others it has: there is no average. The relative matrix that the file states of it is
   given as it is, on the energies of the evaluation only, and marked as not recommended. An absolute part (LB=0 or LB=8) is not in it, and a note says so;
-- a reaction stated as a sum, between the energies of that sum, if the evaluation gives the covariance of one of the terms and no cross-section of it (MT 4 of Cr-50 of JEFF-4.0, which needs MT 22). A note says that it is a defect
+- a reaction stated as a sum, at the energies of that sum where the evaluation gives a covariance of one of the terms that is not zero, and no cross-section of it (MT 4 of Cr-50 of JEFF-4.0 above 8.73 MeV, which needs MT 22). A note says that it is a defect
   of the evaluation. A term with neither of the two is left out of the sum, and a note names it;
 - a group that reaches beyond the energies of the cross-section, even if the file gives a covariance there, and a group where it gives none;
 - covariances with another material.
@@ -200,7 +200,7 @@ Refused:
 - a flux that is not a `Weight` (`TypeError`);
 - the relative matrix of a sum from `MF33MT.to_xs_covmat` without the cross-sections, and that of several reactions from `build_mf33_covariance` when the record of one of them does not reach all its energies:
   the matrix is zero there if the cross-section is zero, and `nan` if it is not or the evaluation does not give it (`MF33NeedsCrossSections`).
-  If the cross-sections are given and the evaluation has none for one of the reactions, only that reaction is left out, with a warning that says that it is a defect of the evaluation. The report of the run lists those reactions (*Every covariance has its cross section*);
+  If the cross-sections are given and the evaluation has none for one of the reactions, only that reaction is left out (and a sum that needs it, if nothing of the sum can be given), with a warning that says that it is a defect of the evaluation. The report of the run lists those reactions (*Every covariance has its cross section*);
 - a comparison of step 8 that fails (`ArithmeticError`).
 
 Limits:

@@ -1,6 +1,7 @@
 """The energies that the File 33 record of a reaction leaves out are ``nan`` where it has a cross section, and not zero."""
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 
 import numpy as np
@@ -192,6 +193,26 @@ def test_a_sum_with_a_term_that_has_no_cross_section_is_left_out_with_its_reason
     sigma = {**{mt: table for mt, table in _sigma().items() if mt != 51}, 4: _sigma()[2]}
     assert build_mf33_covariance(file, [2, 4, 102], sigma, defects=defects)[2] == [2, 102]
     assert "no cross section of MT51" in defects[4]
+
+
+@pytest.mark.parametrize("model", [False, True])
+def test_a_sum_is_given_at_the_energies_where_the_covariance_of_the_term_without_a_cross_section_is_zero(model, caplog):
+    from kika.endf.classes.mf33.mf33 import NCSubSubsection
+
+    def section(mt, **records):
+        return MF33MT(number=mt, _za=26056.0, _awr=55.4, _mat=2631, _subsections=[Subsection(mat1=0, mt1=mt, **records)])
+
+    total = NCSubSubsection(lty=0, e1=0.5, e2=5.0, nci=2, ci=[1.0, 1.0], xmti=[2.0, 51.0])
+    file = SimpleNamespace(sections={2: section(2, nc=0, ni=1, ni_records=[_record([0.5, 5.0], [0.04])]), 4: section(4, nc=1, ni=0, nc_records=[total]),
+                                     51: section(51, nc=0, ni=1, ni_records=[_record([0.5, 2.0, 5.0], [0.0, 0.09])])})
+    sigma = {2: _sigma()[2], 4: _sigma()[2]}
+    if model:
+        cov, _, present, _ = build_mf33_covariance_from_suite(_as_model(file), None, sigma, logger=logging.getLogger("kika"))
+    else:
+        cov, _, present = build_mf33_covariance(file, [2, 4, 51], sigma)
+    assert present == [2, 4, 51]
+    assert _variances(cov)[4] == pytest.approx([0.04, np.nan], nan_ok=True)
+    assert "It is a sum with MT51, with a covariance and no cross section, which is a defect of the evaluation" in caplog.text
 
 
 def test_the_perturbation_from_the_model_says_why_it_leaves_the_reaction_out(monkeypatch):

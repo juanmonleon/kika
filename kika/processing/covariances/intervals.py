@@ -133,6 +133,18 @@ class Stated:
         meshes = [c.rows for c in self.blocks.get((quantity, quantity), [])] + [s.mesh for s in self.short.get(quantity, [])]
         return _joined([(m[0], m[-1]) for m in meshes])
 
+    def not_zero(self, quantity) -> Intervals:
+        """Where the evaluation does not say that every covariance of a quantity is zero."""
+        if any(quantity in pair for pair in self.rejected):
+            return EVERYWHERE
+        out = [*_outside(EVERYWHERE, self.domain(quantity))]
+        for pair, components in self.blocks.items():
+            for c in (c if side == 0 else c.transposed for side in (0, 1) if pair[side] == quantity for c in components):
+                out += [(c.rows[i], c.rows[i + 1]) for i in np.flatnonzero(np.any(c.matrix != 0, axis=1))]
+        for s in self.short.get(quantity, []):
+            out += [(s.mesh[i], s.mesh[i + 1]) for i in np.flatnonzero(s.values)]
+        return _joined(out)
+
     def bounds(self, quantity) -> set:
         """The ends of the sums that a quantity depends on."""
         seen, todo, out = set(), [quantity], set()
@@ -283,13 +295,19 @@ class AverageCovariance:
         found = dict.fromkeys(q for _, _, found in self.segments(quantity) if found for q in found)
         return tuple(q for q in found if self.table(q) is not None)
 
-    def lacking(self, basis) -> list:
-        """The quantities of a sum that have a covariance and that the evaluation does not have."""
-        return [q for q in basis or () if self.table(q) is None and q in self.stated.quantities]
+    def lacking(self, quantity) -> Dict[Hashable, Intervals]:
+        """The terms of a sum that the evaluation does not have, and the energies where their covariance is not zero."""
+        out = {}
+        for low, high, basis in self.segments(quantity):
+            for q in basis or ():
+                if self.table(q) is None and q in self.stated.quantities:
+                    out[q] = _joined([*out.get(q, ()), *_common(self.stated.not_zero(q), np.array([[low, high]]))])
+        return {q: where for q, where in out.items() if where.size}
 
     def _unresolved(self, quantity) -> list:
         """The energies where a quantity is stated as a sum that cannot be calculated."""
-        return [(low, high) for low, high, basis in self.segments(quantity) if basis is None or self.lacking(basis)]
+        return [*((low, high) for low, high, basis in self.segments(quantity) if basis is None),
+                *(ends for where in self.lacking(quantity).values() for ends in where)]
 
     def absent(self, quantity) -> Intervals:
         """Where a quantity is not zero and the evaluation gives no covariance of it."""

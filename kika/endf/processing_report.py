@@ -171,9 +171,9 @@ CHECKS = (
           "covariance stated as a sum. A cross section that is left out because it is the sum of others is their sum.",
           {PASS: "None is missing.",
            WARN: "The evaluation gives the covariance of the reactions listed and not a cross section that it needs. This is "
-                 "a defect of the evaluation. These reactions are left out of a matrix of several reactions. In groups, one "
-                 "without its own cross section has no covariance, and one stated as a sum has none where it is that sum. "
-                 "The other reactions are not affected."}),
+                 "a defect of the evaluation. One without its own cross section has no covariance in groups and is left out "
+                 "of a matrix of several reactions. One stated as a sum has none, in groups or in that matrix, at the energies "
+                 "where the covariance of the missing reaction is not zero. The other reactions are not affected."}),
     Check("gas", "Gas production as the evaluation states it",
           "MT203-207 count the protons, deuterons, tritons, He-3 and alphas a collision makes. They "
           "are written as the sum over the evaluation's reactions, as NJOY's GASPR writes them. When "
