@@ -168,3 +168,12 @@ def test_processing_a_gnds_law_gives_what_its_tape_gives(tmp_path, monkeypatch):
     assert a[0].read_text().splitlines()[2:] == b[0].read_text().splitlines()[2:]
     _same(a[1], b[1], 0)
     assert any(p.name == "h_s_ch4.z" for p in a)
+
+
+def test_the_data_checks_of_a_report_read_gnds_as_gnds(tmp_path):
+    """They took it for a tape, and every report from GNDS said that MF1/MT451 was missing."""
+    from kika.endf.processing_report import _evaluation_check
+    gnds = tmp_path / "ch4.gnds.xml"
+    kika.convert(CH4, gnds)
+    status, _, items = _evaluation_check(gnds)
+    assert not [i for i in items if i.startswith("Defect")] and any("GNDS translation" in i for i in items)

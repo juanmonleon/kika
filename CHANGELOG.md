@@ -356,6 +356,8 @@
 
 ### Fixed
 
+- The processing report of a GNDS evaluation no longer says that it lacks MF1/MT451: its data checks read the GNDS file as an ENDF
+  tape. They are now those of `kika.check`.
 - An evaluation read from GNDS with resolved resonances, such as Al-27 of ENDF/B-VIII.0, can be processed to ACE and HDF5. It stopped with "a pointwise cross section is needed".
 - An OpenMC HDF5 file with a constant photon yield, such as that of H-2, can be written as ACE.
 - `kika.convert` of an ENDF decay or fission-yield tape to GNDS reported the file as not written after writing it.
