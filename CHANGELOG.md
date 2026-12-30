@@ -286,6 +286,12 @@
   one material for each temperature, with the probability tables of the unresolved range in MF2/153.
 - `kika.convert` takes ACE tables, OpenMC HDF5 files and the isotopes of a G4NDL library: neutron ACE to HDF5 and back without
   processing again, and all three to GNDS as processed data.
+- Processed thermal scattering tables go between ACE, OpenMC HDF5 and G4NDL in every direction with `kika.convert` and
+  `kika.write`, without processing again. The cross sections of a table of whole molecules (benzene, SiO2) are multiplied by its
+  atoms in G4NDL, where they are per principal atom, and divided on the way back. ACE takes the cross section at the incident
+  energies of the outgoing neutrons, and the report says how much that moves it between them.
+- `kika.process` takes a thermal scattering law from GNDS, as from its ENDF tape, and writes it to G4NDL too
+  (`write(folder, "g4ndl")`), with the files Geant4 looks up for each isotope.
 - `read_covfil`, `kika.read` and `kika.identify` take the activation covariances (MF40) that ERRORR writes. With `read_covfil`,
   `metadata['products']` names the nuclide and the state each reaction leaves.
 - NJOY decks: `InputDeck.mixr`, and `read_deck` reads the MIXR cards.
@@ -359,6 +365,8 @@
 
 ### Fixed
 
+- The processing report of a GNDS evaluation no longer says that it lacks MF1/MT451: its data checks read the GNDS file as an ENDF
+  tape. They are now those of `kika.check`.
 - An evaluation read from GNDS with resolved resonances, such as Al-27 of ENDF/B-VIII.0, can be processed to ACE and HDF5. It stopped with "a pointwise cross section is needed".
 - An OpenMC HDF5 file with a constant photon yield, such as that of H-2, can be written as ACE.
 - `kika.convert` of an ENDF decay or fission-yield tape to GNDS reported the file as not written after writing it.

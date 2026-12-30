@@ -259,7 +259,7 @@ def read_ace_thermal(paths: Union[str, Path, Sequence[Union[str, Path]]]) -> Pro
                  "extensions": [Path(p).suffix.lstrip(".") for p in paths],
                  # what the writer needs to give the table back: NXS(4), which a
                  # continuous table fills and nothing reads, and kT to all digits
-                 "nieb": int(first.nxs[4]), "kt": first.kt})
+                 "nieb": int(first.nxs[4]), "kt": first.kt, "izaw": first.izaw})
 
 
 def _zaid_nuclide(za: int) -> str:

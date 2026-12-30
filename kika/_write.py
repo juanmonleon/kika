@@ -89,7 +89,8 @@ def write(suite, path, format: str = "gnds", gnds: Optional[str] = None,
         into the library directory ``path``: the elastic channel (MT2) as
         ``Elastic/CrossSection/<name>`` and ``Elastic/FS/<name>``, and the
         inelastic channels as ``Inelastic/CrossSection/<name>`` and
-        ``Inelastic/Fxx/<name>`` (``kika.g4ndl.encode.writeSuite``); to
+        ``Inelastic/Fxx/<name>`` (``kika.g4ndl.encode.writeSuite``), and a processed
+        thermal scattering suite as ``ThermalScattering`` files (``kika.tsl.tables.write_g4ndl_suite``); to
         replace one isotope in a copy of a whole library use
         :func:`kika.g4ndl.patch_isotope`.
     gnds
@@ -220,6 +221,13 @@ def write(suite, path, format: str = "gnds", gnds: Optional[str] = None,
         # A decay evaluation: an ENDF decay sublibrary tape, or
         # a GNDS file whose root is PoPs.
         return _writePoPs(suite, Path(os.fspath(path)), format, mat=mat, tapeId=tapeId)
+    if format == "g4ndl" and suite.interaction == "thermalNeutronScatteringLaw":
+        from kika.nuclear_data.model import ConversionReport
+        from kika.tsl.tables import write_g4ndl_suite
+
+        report = ConversionReport()
+        write_g4ndl_suite(suite, Path(os.fspath(path)), overwrite=True, report=report)
+        return report
     if format == "g4ndl":
         # Imported here for the reason `_writeGnds` gives.
         from kika.g4ndl.encode import writeSuite

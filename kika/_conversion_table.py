@@ -47,15 +47,12 @@ _NEUTRON_REASONS = {
 _THERMAL = {
     ("endf", "gnds"): ("direct", "", ()),
     ("gnds", "endf"): ("direct", "", ()),
-    **{("endf", target): ("processed", "", _T) for target in ("ace", "hdf5")},
-    ("ace", "gnds"): ("direct", _PROCESSED, ()),
-    ("hdf5", "gnds"): ("direct", _PROCESSED, ()),
-    ("hdf5", "ace"): ("direct", "At one of the temperatures in the file", _T),
-    ("endf", "g4ndl"): ("planned", "", ()),
-    **{("gnds", target): ("planned", "", ()) for target in ("ace", "hdf5", "g4ndl")},
-    **{("ace", target): ("planned", "", ()) for target in ("hdf5", "g4ndl")},
-    ("hdf5", "g4ndl"): ("planned", "", ()),
-    **{("g4ndl", target): ("planned", "", ()) for target in ("gnds", "ace", "hdf5")},
+    **{(source, target): ("processed", "", _T) for source in ("endf", "gnds") for target in ("ace", "hdf5", "g4ndl")},
+    **{(source, "gnds"): ("direct", _PROCESSED, ()) for source in ("ace", "hdf5", "g4ndl")},
+    **{("ace", target): ("direct", "At the temperature of the table", ()) for target in ("hdf5", "g4ndl")},
+    **{(source, "ace"): ("direct", "At one of the temperatures in the file", _T) for source in ("hdf5", "g4ndl")},
+    ("hdf5", "g4ndl"): ("direct", "At every temperature in the file", ()),
+    ("g4ndl", "hdf5"): ("direct", "At every temperature in the file", ()),
 }
 _THERMAL_REASONS = {(source, "endf"): _NO_MAT for source in ("ace", "hdf5", "g4ndl")}
 
@@ -82,7 +79,7 @@ def conversion_table(kind: str = "neutron") -> List[dict]:
         chosen (``"temperature"``, ``"groups"``, ``"flux"``) or given (``"evaluation"``, the one
         a PENDF was made from). ``how`` is ``"direct"`` when
         :func:`kika.convert` rewrites the data as they are, ``"processed"`` when they are
-        computed first (:func:`kika.process`, or :func:`kika.convert` for G4NDL),
+        computed first (:func:`kika.process`, or :func:`kika.convert` for neutron G4NDL),
         ``"planned"`` when kika does not do it yet and ``"unavailable"`` when the source
         does not hold what the target needs.
 

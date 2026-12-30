@@ -69,9 +69,13 @@ def writeSuite(suite, directory, temperatures=None, *, report=None, index: bool 
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     if suite.interaction == "thermalNeutronScatteringLaw":
+        from kika.tsl.tables import table_suite
+
         from .thermal_encode import writeThermal
 
-        if not isProcessed(suite):
+        if isProcessed(suite):
+            suite = table_suite(suite, report)
+        else:
             # An evaluation (MF7): processed as OpenMC's from_njoy processes it,
             # by kika (H9c). The evaluation's tape and the OpenMC table name.
             from .thermal_processing import processThermal
