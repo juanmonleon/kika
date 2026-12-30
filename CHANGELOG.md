@@ -276,7 +276,7 @@
 - `kika.fudge.process_with_fudge` processes an incident-neutron evaluation (ENDF-6 or GNDS) with FUDGE, Livermore's code, and
   keeps its ACE tables and its processed GNDS file. FUDGE is not a dependency: `kika.fudge.find_fudge` starts the one of the Python
   or folder it is given. It also runs on Windows, where FUDGE alone does not start. The ACE tables of FUDGE have no photons and
-  their heating is zero.
+  their heating is zero. Its `log` holds the commands that ran and what they printed.
 - A PENDF, from NJOY or from kika, goes to ACE and OpenMC HDF5 (`kika.process(pendf, evaluation=...)`,
   `kika.endf.process_pendf`, `kika process --evaluation`) and to G4NDL (`kika.convert(..., evaluation=...)`). The cross sections
   are the PENDF's, at its temperatures, with every point kept, and its evaluation gives the angles, energies, photons and

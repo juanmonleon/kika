@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -25,6 +26,9 @@ _BOLTZMANN_MEV_PER_K = 8.617333262e-11
 _NEUTRON_SUBLIBRARY = 10
 #: The versions of the GNDS format that FUDGE writes.
 GNDS_VERSIONS = ("1.10", "2.0", "2.1", "2.2.rc1")
+
+#: The program of FUDGE that each step runs, as ``_launch.py`` finds it.
+_SCRIPTS = {"endf2gnds": "endf2gnds.py", "process": "processProtare.py", "toace": "toACE_multiTemperature.py"}
 
 #: What FUDGE prints with ``-v``, and the stage it opens.
 _STAGES = (
@@ -62,7 +66,10 @@ class FudgeInstall:
 
 @dataclass
 class FudgeResult:
-    """What a run wrote. ``ace`` goes from the lowest temperature to the highest, as ``temperatures``."""
+    """What a run wrote. ``ace`` goes from the lowest temperature to the highest, as ``temperatures``.
+
+    ``log`` holds the programs of FUDGE that ran, with their arguments, and what they printed.
+    """
 
     temperatures: List[float]
     gnds: Optional[Path] = None
@@ -338,7 +345,13 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
             if found:
                 tell(*stage(found))
 
+    def note(line: str) -> None:
+        # What was run is part of the record.
+        log.append(line)
+        on_line(line)
+
     def step(name: str, arguments: Sequence[str], cwd: Path, wrote: Path) -> List[str]:
+        note(f"$ {_SCRIPTS[name]} {shlex.join(a.replace(f'{cwd.parent}{os.sep}', '') for a in arguments)}")
         code, printed = _run_step(fudge, name, arguments, cwd, log, on_line, cancelled)
         # endf2gnds ends with the number of oddities it found, having written the file; the rest end with zero.
         if not wrote.is_file() or (code and name != "endf2gnds"):
@@ -346,6 +359,7 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
         return printed
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    note(f"FUDGE {fudge.version}: {source.name}")
     # Beside the result, not in the system's temporary folder: a processed file can take hundreds of MB, and moving it is free.
     with tempfile.TemporaryDirectory(prefix=".fudge-", dir=out_dir, ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)

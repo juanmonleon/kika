@@ -115,6 +115,9 @@ def test_a_run_writes_its_files_and_says_where_it_is(fudge, tmp_path):
     assert done.temperatures == [293.6, 600.0] and done.warnings == ["an oddity"]
     assert sorted(p.name for p in out.iterdir()) == ["ace", "micro_mn55_mf2.processed.gnds.xml"]
     assert done.log.splitlines() == lines
+    ran = [line.split()[1] for line in lines if line.startswith("$ ")]
+    assert ran == ["endf2gnds.py", "processProtare.py", "toACE_multiTemperature.py"]
+    assert ".fudge-" not in done.log
 
 
 def test_a_python_that_does_not_speak_utf8(home, tmp_path):
