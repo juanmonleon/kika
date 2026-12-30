@@ -228,7 +228,8 @@ PERMANENT_IMPORTERS = {
     # The ENDF door for a PENDF processed with its evaluation: it decodes both tapes
     # into the model, as `kika/endf/reconstruction.py` decodes one. Imported inside the
     # functions, so `import kika.endf` does not wake the model. Frozen build:
-    # `kika.endf.model_adapter` and `kika.endf.from_pendf` in kika-api.spec's hiddenimports.
+    # `kika.endf.model_adapter` is in kika-api.spec's hiddenimports, and `kika/endf/__init__.py`
+    # imports this module at module scope.
     "kika/endf/from_pendf.py",
     # G4NDL's photon bodies are ENDF's MF12-15 field for field, and they go
     # into the model through the ENDF photon adapter on
