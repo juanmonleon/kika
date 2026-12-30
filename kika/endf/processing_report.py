@@ -959,6 +959,7 @@ def _stage_line(sid, record, run, rd):
         return ((f"{_temps(given)} taken from the PENDF, already broadened; " if given else "")
                 + (f"To {_temps(made)}, up to {_energy(d.get('thnmax_eV'))}; " if made else "")
                 + ", ".join(f"{_count(n)} points at {float(T):g} K" for T, n in points.items()) + "."
+                + _openings_text(d.get("zero_kelvin_openings") or {})
                 + _sums_text(d.get("sums_below_threshold") or {}))
     if sid == "urr":
         rows = _urr_rows(run)
@@ -989,6 +990,16 @@ def _damage_choice(run):
 
 def _thresholds(n):
     return "1 threshold" if n == 1 else f"{n} thresholds"
+
+
+def _openings_text(by_temperature):
+    """The energies where the evaluation changes the reactions it states, around which the tables stay at 0 K."""
+    energies = sorted({e for found in by_temperature.values() for e in found})
+    if not energies:
+        return ""
+    return (f" At {' and '.join(_energy(e) for e in energies)} the evaluation replaces some reactions by another; "
+            "within six Doppler widths of it the cross sections are those at 0 K, so that the change stays at "
+            "one energy and the total has no gap.")
 
 
 def _sums_text(by_temperature):

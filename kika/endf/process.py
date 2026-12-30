@@ -329,6 +329,8 @@ class StageReport:
     - ``broaden``: ``temperatures`` (K, broadened), ``thnmax_eV``,
       ``n_points`` (``{T: union-grid points}``), ``zero_kelvin_above_thnmax``,
       ``thinning_check``, ``below_threshold_b``, ``sums_below_threshold``,
+      ``zero_kelvin_openings`` (``{T: [energy_eV]}``: where the evaluation hands its reactions over to
+      another, as to MT5 at 20 MeV, and the tables stay at 0 K a few Doppler widths around),
       ``verification``, ``short_steps``, and ``engine_category`` and ``error`` when rejected.
     - ``urr``: ``temperatures``, ``n_energies``, ``bins``, ``ladders``,
       ``range_eV``, ``ladders_drawn`` (``min``, ``median``, ``max``),
@@ -2371,6 +2373,8 @@ def _broaden(rec, plan, report, given=None):
                        dict(temperatures=list(temps), given=sorted(given), thnmax_eV=thnmax, n_points=points,
                             zero_kelvin_above_thnmax=above, thinning_check=thinned, below_threshold_b=below,
                             sums_below_threshold=short_sums,
+                            zero_kelvin_openings={f"{T:g}": list(getattr(broadened[T][0], "openings", ()))
+                                                  for T in temps},
                             verification=verification, short_steps=shortened)), \
         heated, thnmax, work, broadened
 

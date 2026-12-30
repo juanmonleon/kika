@@ -45,8 +45,9 @@ import numpy as np
 from kika import algebra
 from kika.nuclear_data.model.endf_conversion import reactionQI
 from kika.processing.gas_production import gasMultiplicities, gasState, requireProducts
-from kika.processing.heated_tables import (HEATED_FLOOR, _pieces, _shortSteps, _strictly, _thin, _thinningCheck,
-                                           dopplerOptions, dopplerSource, heatedTolerances, pointwise)
+from kika.processing.heated_tables import (HEATED_FLOOR, OPENING_REACH, _pieces, _shortSteps, _strictly, _thin,
+                                           _thinningCheck, dopplerOptions, dopplerSource, heatedTolerances,
+                                           keptAtZeroKelvin, kinematicLimit, openingSteps, pointwise)
 from kika.processing.photon_production import (SIGMA_GAMMA, noteDelayedPhotons, notePhotons, productionOf,
                                                requirePhotons)
 
@@ -356,12 +357,14 @@ class HeatedForms(dict):
     """``{reaction label: heated form}``, and the broadening's own check of them:
     ``verification``, ``{reaction label: worst error / tolerance}`` on the probes
     the Doppler table reserved (:func:`kika.processing.doppler.broaden_suite`'s
-    ``verification_ratios``; 1 is the tolerance). A dict, so every reader of the
-    forms is unchanged; it pickles with its attribute across the worker pool."""
+    ``verification_ratios``; 1 is the tolerance), and ``openings``, the energies (eV)
+    around which they are the 0 K forms (:func:`_sharpOpenings`). A dict, so every reader of the
+    forms is unchanged; it pickles with its attributes across the worker pool."""
 
     def __init__(self, forms=(), verification=None):
         super().__init__(forms)
         self.verification = dict(verification or {})
+        self.openings = []
 
 
 def _assembled(hi, tasks, results):
@@ -558,8 +561,31 @@ def _broadenAll(suite, temperatures, thnmax, options, workers, progress=None):
             for future in as_completed(futures):
                 results[futures[future]] = future.result()
                 finished(futures[future])
-    return {t: _assembled(hi, tasks, results[i * n:(i + 1) * n])
-            for i, t in enumerate(temperatures)}
+    heated = {t: _assembled(hi, tasks, results[i * n:(i + 1) * n]) for i, t in enumerate(temperatures)}
+    for t, (forms, _) in heated.items():
+        _sharpOpenings(suite, entries, leaves, forms, hi, awr, math.sqrt(K_BOLTZMANN * t / awr))
+    return heated
+
+
+def _sharpOpenings(suite, entries, leaves, forms, hi, awr, h):
+    """Put the 0 K values back in the heated ``forms`` around the energies where the evaluation hands
+    its reactions over to another (:func:`kika.processing.heated_tables.openingSteps`), above the resonances."""
+    leaves = [k for k in leaves if k.label in forms]
+    cold = {k: _flatten(entries[k].crossSection[RECON_LABEL]) for k in leaves}
+    limits = {k: kinematicLimit(entries[k], suite, awr) for k in leaves}
+    steps = [e for e in openingSteps(cold, limits, h, _resonancesEnd(suite)) if e < hi]
+    for k in leaves if steps else ():
+        forms[k.label] = _pieces(*keptAtZeroKelvin(_flatten(forms[k.label]), cold[k], steps, h, hi))
+    forms.openings = steps
+
+
+def _resonancesEnd(suite) -> float:
+    """The highest energy (eV) of the resonance ranges, 0 without them."""
+    resonances = suite.resonances
+    if resonances is None:
+        return 0.0
+    unresolved = [resonances.unresolved] if resonances.unresolved is not None else []
+    return max((float(r.domainMax) for r in [*(resonances.resolved or ()), *unresolved]), default=0.0)
 
 
 def processSuite(*args, **kwargs):
@@ -819,6 +845,11 @@ def _processSuite(suite, temperatures=None, *, report=None, thnmax=DEFAULT_THNMA
         T = temperatureName(kT)
         styleKT[T] = kT
         below, hi = broadened[temperature]
+        openings = getattr(below, "openings", ())
+        if openings:
+            report.approximated(f"{T}: 0 K cross sections within {OPENING_REACH:g} Doppler widths of "
+                                f"{', '.join(f'{e:g}' for e in openings)} eV, where the evaluation hands its "
+                                f"reactions over to another")
         reconForms = {leaf.reaction.label: leaf.reaction.crossSection[RECON_LABEL] for leaf in leaves}
         for leaf in leaves:
             for where, form in (("broadened", below[leaf.reaction.label]),
