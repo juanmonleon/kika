@@ -273,6 +273,10 @@
 
 ### Added
 
+- `kika.fudge.process_with_fudge` processes an incident-neutron evaluation (ENDF-6 or GNDS) with FUDGE, Livermore's code, and
+  keeps its ACE tables and its processed GNDS file. FUDGE is not a dependency: `kika.fudge.find_fudge` starts the one of the Python
+  or folder it is given. It also runs on Windows, where FUDGE alone does not start. The ACE tables of FUDGE have no photons and
+  their heating is zero.
 - `kika.conversion_table()`: which formats kika turns into which, for neutron data and thermal scattering laws, with what each
   pair asks for and why the others do not go. `kika.conversion_plan` refuses with it.
 - `kika.convert` takes ACE tables, OpenMC HDF5 files and the isotopes of a G4NDL library: neutron ACE to HDF5 and back without

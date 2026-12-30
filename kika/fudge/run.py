@@ -1,0 +1,358 @@
+"""Run FUDGE on an evaluation: ENDF-6 or GNDS in, processed GNDS and ACE out.
+
+FUDGE (https://github.com/LLNL/fudge) is Livermore's processing code. kika neither imports nor needs it:
+:func:`process_with_fudge` starts a Python that has it, once per step, through ``_launch.py``.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
+
+__all__ = ["FudgeCancelled", "FudgeError", "FudgeInstall", "FudgeResult", "find_fudge", "process_with_fudge"]
+
+_LAUNCHER = str(Path(__file__).with_name("_launch.py"))
+_BOLTZMANN_MEV_PER_K = 8.617333262e-11
+_NEUTRON_SUBLIBRARY = 10
+
+#: What FUDGE prints with ``-v``, and the stage it opens.
+_STAGES = (
+    (re.compile(r"^Reconstructing resonances"), lambda m: ("reconstruct", None)),
+    (re.compile(r"^Processing average product data"), lambda m: ("products", None)),
+    (re.compile(r"^Processing for temperature (\S+) K"), lambda m: ("heat", float(m.group(1)))),
+)
+
+
+class FudgeError(RuntimeError):
+    """FUDGE is missing, refused the file or stopped. ``log`` holds what it printed."""
+
+    def __init__(self, message: str, log: str = ""):
+        super().__init__(message)
+        self.log = log
+
+
+class FudgeCancelled(FudgeError):
+    """The caller asked to stop."""
+
+
+@dataclass(frozen=True)
+class FudgeInstall:
+    """A FUDGE that starts: the command of its Python, its folder if it is not installed there, and its version."""
+
+    command: Tuple[str, ...]
+    home: Optional[str]
+    version: str
+    python: str
+
+
+@dataclass
+class FudgeResult:
+    """What a run wrote. ``ace`` goes from the lowest temperature to the highest, as ``temperatures``."""
+
+    temperatures: List[float]
+    gnds: Optional[Path] = None
+    ace: List[Path] = field(default_factory=list)
+    xsdir: Optional[Path] = None
+    warnings: List[str] = field(default_factory=list)
+    log: str = ""
+    fudge_version: str = ""
+
+
+def _environment() -> Dict[str, str]:
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONUNBUFFERED="1", MPLBACKEND="Agg",
+               # It forks workers, and NumPy's threads do not survive a fork.
+               OPENBLAS_NUM_THREADS="1")
+    # kika's own path must not decide what the other Python imports.
+    env.pop("PYTHONHOME", None)
+    return env
+
+
+def _python_in(path: Union[str, os.PathLike]) -> str:
+    path = Path(path).expanduser()
+    if path.is_file():
+        return str(path)
+    for inside in ("Scripts/python.exe", "python.exe", "bin/python3", "bin/python", "python3", "python"):
+        if (path / inside).is_file():
+            return str(path / inside)
+    raise FudgeError(f"There is no Python in {path}. Choose the Python where FUDGE is installed, or its environment's folder.")
+
+
+def find_fudge(python: Union[str, os.PathLike, Sequence[str], None] = None,
+               home: Union[str, os.PathLike, None] = None, *, timeout: float = 120.0) -> FudgeInstall:
+    """Start FUDGE once and say which one it is.
+
+    Parameters
+    ----------
+    python
+        The Python that has FUDGE: the executable, or the folder of its environment. A sequence is a
+        command that takes the arguments of ``kika/fudge/_launch.py``, for programs that carry their own
+        Python. By default, the Python that runs kika.
+    home
+        A folder with FUDGE's packages, when they are not installed in that Python.
+    timeout
+        Seconds to wait for it.
+
+    Raises
+    ------
+    FudgeError
+        If it does not start, with the reason.
+    """
+    if python is None:
+        command: Tuple[str, ...] = (sys.executable, _LAUNCHER)
+    elif isinstance(python, (str, os.PathLike)):
+        command = (_python_in(python), _LAUNCHER)
+    else:
+        command = tuple(str(part) for part in python)
+    home = str(Path(home).resolve()) if home else None
+    try:
+        done = subprocess.run([*command, *(["--home", home] if home else []), "probe"], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout, env=_environment(),
+                              stdin=subprocess.DEVNULL, **_no_window())
+    except subprocess.TimeoutExpired:
+        raise FudgeError(f"FUDGE did not answer in {timeout:g} s") from None
+    except OSError as error:
+        raise FudgeError(f"{command[0]} does not start: {error}") from None
+    try:
+        found = json.loads(done.stdout.strip().splitlines()[-1])
+        return FudgeInstall(command, home, str(found["fudge"]), str(found["python"]))
+    except (IndexError, ValueError, KeyError, TypeError):
+        log = done.stderr.strip()
+        if re.search(r"No module named '(fudge|LUPY)'", log):
+            raise FudgeError("This Python does not have FUDGE installed", log) from None
+        raise FudgeError(f"FUDGE does not start: {log.splitlines()[-1] if log else 'it printed nothing'}", log) from None
+
+
+def _no_window() -> dict:
+    return {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+
+
+def _kill_tree(process: subprocess.Popen) -> None:
+    """FUDGE forks workers: stopping the parent alone leaves them running."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, **_no_window())
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.wait()
+
+
+def _run_step(install: FudgeInstall, step: str, arguments: Sequence[str], cwd: Path, log: List[str],
+              on_line: Callable[[str], None], cancelled: Optional[Callable[[], bool]]) -> Tuple[int, List[str]]:
+    command = [*install.command, *(["--home", install.home] if install.home else []), step, *arguments]
+    process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                               text=True, encoding="utf-8", errors="replace", env=_environment(),
+                               **(_no_window() or {"start_new_session": True}))
+    finished, stopped = threading.Event(), threading.Event()
+
+    def watch():
+        while not finished.wait(0.2):
+            if cancelled():
+                stopped.set()
+                _kill_tree(process)
+                return
+    watcher = threading.Thread(target=watch, daemon=True) if cancelled else None
+    if watcher:
+        watcher.start()
+    printed: List[str] = []
+    try:
+        for line in process.stdout:
+            line = line.rstrip()
+            printed.append(line)
+            log.append(line)
+            on_line(line)
+        process.wait()
+    except BaseException:
+        _kill_tree(process)
+        raise
+    finally:
+        finished.set()
+        if watcher:
+            watcher.join()
+        process.stdout.close()
+    if stopped.is_set():
+        raise FudgeCancelled("Cancelled", "\n".join(log))
+    return process.returncode, printed
+
+
+def _source_format(source: Path) -> str:
+    """``"endf"`` or ``"gnds"``, or the reason FUDGE cannot take this file here."""
+    from kika._identify import identify
+    from kika._read import UnknownFormatError
+    from kika.library_index import _endf_header
+
+    if not source.is_file():
+        raise FudgeError(f"There is no file {source}")
+    try:
+        kind = identify(source)
+    except UnknownFormatError:
+        kind = None
+    with open(source, encoding="utf-8", errors="replace") as f:
+        head = f.read(4096)
+    if kind == "endf":
+        header = _endf_header(head)
+        if header is None or header[4] != _NEUTRON_SUBLIBRARY:
+            raise FudgeError(f"{source.name} is not an incident-neutron evaluation")
+        return "endf"
+    if kind == "gnds":
+        root = re.search(r"<reactionSuite\b[^>]*>", head)
+        if not root or not re.search(r'\bprojectile="n"', root.group()) or "TNSL" in root.group():
+            raise FudgeError(f"{source.name} is not an incident-neutron evaluation")
+        return "gnds"
+    raise FudgeError(f"FUDGE processes ENDF-6 and GNDS evaluations; {source.name} is neither")
+
+
+def _ace_temperature(table: Path) -> float:
+    with open(table, encoding="utf-8", errors="replace") as f:
+        words = f.readline().split()
+        # The 2.0.0 header has its own first line; the temperature is on the second.
+        if words and words[0].startswith("2."):
+            words = f.readline().split()
+            return float(words[1]) / _BOLTZMANN_MEV_PER_K
+    return float(words[2]) / _BOLTZMANN_MEV_PER_K
+
+
+def _last_words(printed: Sequence[str]) -> str:
+    said = [line.strip() for line in printed if line.strip()]
+    return re.sub(r"^WARNING: ", "", said[-1]) if said else "it printed nothing"
+
+
+def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.PathLike], temperatures: Sequence[float],
+                       *, fudge: Optional[FudgeInstall] = None, outputs: Sequence[str] = ("ace",), accuracy: float = 1e-3,
+                       first_suffix: int = 0, skip_bad_data: bool = False,
+                       progress: Optional[Callable[[str, Optional[float]], None]] = None,
+                       log_line: Optional[Callable[[str], None]] = None,
+                       cancelled: Optional[Callable[[], bool]] = None) -> FudgeResult:
+    """Process an incident-neutron evaluation with FUDGE.
+
+    FUDGE reconstructs the resonances, broadens the cross sections to each temperature and prepares the
+    distributions of the products, all of it in one GNDS file; the ACE tables are written from there.
+
+    The ACE tables that FUDGE writes are for the transport of neutrons: they have no photon production and their
+    heating numbers are zero. They have no probability tables of the unresolved range either, which FUDGE computes in a
+    separate step that this function does not run.
+
+    Parameters
+    ----------
+    source
+        An evaluation of incident neutrons, ENDF-6 or GNDS. What a GNDS file already has processed is
+        discarded and computed again.
+    out_dir
+        Where the files go. It is created. Files of the same name are replaced.
+    temperatures
+        In kelvin, above zero.
+    fudge
+        The FUDGE to run, from :func:`find_fudge`. By default, the one in the Python that runs kika.
+    outputs
+        ``"ace"``, a table for each temperature and their ``xsdir`` in ``out_dir/ace``; ``"gnds"``, the processed
+        GNDS file, ``out_dir/<name>.processed.gnds.xml``. One or both.
+    accuracy
+        Relative accuracy of the reconstruction of the resonances.
+    first_suffix
+        ZAID suffix of the lowest temperature, 0 to 99; the next ones follow it.
+    skip_bad_data
+        Go on when the ENDF-6 file has data that FUDGE takes as wrong, and leave them out.
+    progress
+        Called as ``progress(stage, temperature)`` when a stage starts: ``"translate"``, ``"reconstruct"``,
+        ``"products"``, ``"heat"`` (with its temperature) and ``"ace"``.
+    log_line
+        Called with each line that FUDGE prints.
+    cancelled
+        Asked a few times per second; when it returns true FUDGE is stopped and :class:`FudgeCancelled` raised.
+
+    Returns
+    -------
+    FudgeResult
+
+    Raises
+    ------
+    FudgeError
+        If the file is not one that FUDGE processes, or FUDGE stops or does not write what was asked.
+    ValueError
+        If an argument is out of range.
+    """
+    source, out_dir = Path(source).resolve(), Path(out_dir).resolve()
+    temperatures = sorted({float(t) for t in temperatures})
+    if not temperatures or not all(0 < t < float("inf") for t in temperatures):
+        raise ValueError("temperatures: at least one, in kelvin and above zero")
+    if not outputs or set(outputs) - {"ace", "gnds"}:
+        raise ValueError(f"outputs must be 'ace', 'gnds' or both, got {outputs!r}")
+    if not 0 < accuracy < 1:
+        raise ValueError(f"accuracy must be between 0 and 1, got {accuracy!r}")
+    if not (0 <= first_suffix and first_suffix + len(temperatures) - 1 <= 99):
+        raise ValueError("the ZAID suffixes must stay between 0 and 99")
+    kind = _source_format(source)
+    fudge = fudge or find_fudge()
+
+    log: List[str] = []
+    result = FudgeResult(temperatures=temperatures, fudge_version=fudge.version)
+    tell = progress or (lambda stage, temperature: None)
+
+    def on_line(line: str) -> None:
+        if log_line:
+            log_line(line)
+        for pattern, stage in _STAGES:
+            found = pattern.match(line)
+            if found:
+                tell(*stage(found))
+
+    def step(name: str, arguments: Sequence[str], cwd: Path, wrote: Path) -> List[str]:
+        code, printed = _run_step(fudge, name, arguments, cwd, log, on_line, cancelled)
+        # endf2gnds ends with the number of oddities it found, having written the file; the rest end with zero.
+        if not wrote.is_file() or (code and name != "endf2gnds"):
+            raise FudgeError(f"FUDGE stopped: {_last_words(printed)}", "\n".join(log))
+        return printed
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # Beside the result, not in the system's temporary folder: a processed file can take hundreds of MB, and moving it is free.
+    with tempfile.TemporaryDirectory(prefix=".fudge-", dir=out_dir, ignore_cleanup_errors=True) as tmp:
+        work = Path(tmp)
+        # Its own names: FUDGE takes arguments that start with a dash for options, and puts the name of the source in the files.
+        gnds, processed = work / "evaluation.xml", work / "processed.xml"
+        if kind == "endf":
+            tell("translate", None)
+            shutil.copyfile(source, work / "evaluation.endf")
+            # Covariances take no part in what is written here.
+            said = step("endf2gnds", ["evaluation.endf", gnds.name, "--skipCovariances", *(["--skipBadData"] if skip_bad_data else [])],
+                        work, gnds)
+            result.warnings = [line.strip() for line in said if line.strip()]
+        else:
+            shutil.copyfile(source, gnds)
+        step("process", ["-mc", "-vv", *(part for t in temperatures for part in ("-t", repr(t))), "--temperatureUnit", "K",
+                         "--reconAccuracy", repr(accuracy), "--cullProcessedData", gnds.name, processed.name], work, processed)
+        if "ace" in outputs:
+            tell("ace", None)
+            ace = work / "ace"
+            ace.mkdir()
+            step("toace", [str(processed), "-o", ".", "-i", str(first_suffix)], ace, ace / "xsdir")
+            tables = sorted(ace.glob("*.ace"))
+            result.ace, result.xsdir = _keep_ace(tables, ace, out_dir / "ace", temperatures, log)
+        if "gnds" in outputs:
+            result.gnds = out_dir / f"{_plain_name(source)}.processed.gnds.xml"
+            os.replace(processed, result.gnds)
+    result.log = "\n".join(log)
+    return result
+
+
+def _keep_ace(tables: List[Path], made: Path, kept: Path, temperatures: Sequence[float], log: List[str]) -> Tuple[List[Path], Path]:
+    held = [_ace_temperature(table) for table in tables]
+    if len(held) != len(temperatures) or any(abs(a / t - 1) > 1e-3 for a, t in zip(held, temperatures)):
+        raise FudgeError(f"FUDGE wrote ACE tables at {held} K, not at {list(temperatures)} K", "\n".join(log))
+    kept.mkdir(exist_ok=True)
+    for file in [*tables, made / "xsdir"]:
+        os.replace(file, kept / file.name)
+    return [kept / table.name for table in tables], kept / "xsdir"
+
+
+def _plain_name(source: Path) -> str:
+    return re.sub(r"(\.gnds)?\.(xml|endf|dat|txt)$", "", source.name, flags=re.IGNORECASE)
