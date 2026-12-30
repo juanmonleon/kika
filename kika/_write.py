@@ -48,7 +48,7 @@ from typing import Optional
 __all__ = ["write"]
 
 #: Formats the door can write.
-WRITE_FORMATS = ("gnds", "endf", "g4ndl", "hdf5", "ace")
+WRITE_FORMATS = ("gnds", "endf", "g4ndl", "hdf5", "ace", "pendf")
 
 #: Where a covariance sibling goes, relative to the evaluation. The layout the
 #: ENDF/B-VIII.1 GNDS distribution uses, so a pair kika writes sits where a
@@ -79,7 +79,7 @@ def write(suite, path, format: str = "gnds", gnds: Optional[str] = None,
         it: ``Covariances/<name>-covar.xml`` beside it, with ``.xml`` taken out of
         ``<name>``.
     format
-        ``'gnds'``, ``'endf'``, ``'g4ndl'``, ``'hdf5'`` or ``'ace'``, in any case.
+        ``'gnds'``, ``'endf'``, ``'g4ndl'``, ``'hdf5'``, ``'ace'`` or ``'pendf'``, in any case.
         ENDF writes **one** file: §25.1.1's
         split into two documents is GNDS's, and an ENDF tape states the
         covariances in the same material. A ``PoPs`` is written as ``'endf'`` or
@@ -98,10 +98,10 @@ def write(suite, path, format: str = "gnds", gnds: Optional[str] = None,
         no GNDS origin (``kika.gnds.encode.chooseFormat`` decides). Ignored by
         the ENDF path.
     mat
-        ENDF only. The material number every record is stamped with. The
+        ENDF and PENDF. The material number every record is stamped with. The
         default is the one the suite's provenance recorded; a suite that never
         came from an ENDF tape has none, and is **refused**: kika does not
-        stamp a guessed number.
+        stamp a guessed number. A PENDF takes ENDF-6's own table for it.
     tapeId
         ENDF only. The 66 text columns of the tape identification record.
         By default the tape identification the suite was read with (``read_endf``
@@ -135,6 +135,9 @@ def write(suite, path, format: str = "gnds", gnds: Optional[str] = None,
         :meth:`~kika.endf.EndfProcessing.write_ace`). The remaining
         ``options`` (``zaid``, ``awr``, ``extension``) reach
         :func:`kika.ace.model_adapter.encodeAce`.
+        PENDF: the temperatures to write, one material each; all by default. The
+        suite must hold processed cross sections, as for ACE; an evaluation is
+        processed (:func:`kika.process`).
     resonance_extensions
         GNDS only. Preserve KPS, tabulated resonance backgrounds and the
         URR's cross-section INT in the versioned KIKA applicationData
@@ -166,9 +169,9 @@ def write(suite, path, format: str = "gnds", gnds: Optional[str] = None,
     Raises
     ------
     ValueError
-        If *format* is not one of the five above; if *resonance_extensions* is set
+        If *format* is not one of the six above; if *resonance_extensions* is set
         for a format other than ``'gnds'``; if *temperatures* or any option is
-        given for a format other than ``'hdf5'`` or ``'ace'``; if a
+        given for a format other than ``'hdf5'``, ``'ace'`` or ``'pendf'``; if a
         ``fissionFragmentData`` is written as ``'endf'`` or ``'g4ndl'``; or if a
         ``PoPs`` is written as ``'g4ndl'``. ``'hdf5'`` and ``'ace'`` return
         before those two checks and leave the object to their writers.
@@ -187,6 +190,11 @@ def write(suite, path, format: str = "gnds", gnds: Optional[str] = None,
 
         return _declareTapeOnly(suite, writeAceSuite(
             suite, Path(os.fspath(path)), temperature=temperatures, **options), "the ACE table")
+    if format == "pendf":
+        from kika.endf.writers.pointwise import writeProcessedPendf
+
+        return _declareTapeOnly(suite, writeProcessedPendf(
+            suite, Path(os.fspath(path)), temperatures, mat=mat, **options), "the PENDF")
     if (temperatures is not None or options) and format != "hdf5":
         raise ValueError("temperatures= and the processing options are for format='hdf5'")
     if format == "hdf5":

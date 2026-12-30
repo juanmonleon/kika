@@ -8,8 +8,8 @@ of object: its stages, ``write(directory, format)`` for the files and
 ==================  =================================  ==========================
 Evaluation          How kika knows                     Files ``write`` makes
 ==================  =================================  ==========================
-Incident neutron    MF1/451 NSUB = 10, or GNDS         ``ace``, ``hdf5``,
-                                                       ``pendf``, ``gnds``,
+Incident neutron    MF1/451 NSUB = 10, GNDS, or an     ``ace``, ``hdf5``,
+                    isotope of a G4NDL library         ``pendf``, ``gnds``,
                                                        ``dosimetry`` (``.y``)
 Thermal scattering  NSUB = 12                          ``ace`` (``.t``), ``hdf5``
 Photo-atomic        NSUB = 3, with its relaxation      ``ace`` (``.p``)
@@ -69,7 +69,9 @@ def process(source, *, kind: Optional[str] = None, temperatures: Optional[Sequen
     ----------
     source
         An ENDF-6 tape or a GNDS file. The route is read from its content. A GNDS
-        file is processed as a neutron evaluation only.
+        file is processed as a neutron evaluation only. An isotope of a G4NDL
+        library, ``"G4NDL4.7/Fe56"``, is broadened from its 0 K cross sections
+        (:func:`kika.g4ndl.process_g4ndl`).
     kind
         ``"neutron"``, ``"thermal"``, ``"photoatomic"``, ``"photonuclear"`` or
         ``"dosimetry"``, to override the route the header says. ``"dosimetry"``
@@ -154,7 +156,13 @@ def process(source, *, kind: Optional[str] = None, temperatures: Optional[Sequen
     """
     path = Path(os.fspath(source))
     if not path.exists():
-        raise FileNotFoundError(f"no such file: {path}")
+        from ._convert import _g4ndlIsotope
+        if not _g4ndlIsotope(path):
+            raise FileNotFoundError(f"no such file: {path}")
+        if kind not in (None, "neutron"):
+            raise ProcessingRouteError(f"{path.name} is an isotope of a G4NDL library, processed as a neutron "
+                                       f"evaluation only (kind={kind!r} was asked for)")
+        return _neutron(path, dict(format="g4ndl"), temperatures, heating, workers, progress, plan)
     route, header = _route(path, kind)
     if route == "neutron":
         return _neutron(path, header, temperatures, heating, workers, progress, plan)
@@ -420,6 +428,9 @@ def _neutron(path, header, temperatures, heating, workers, progress, plan):
     if header.get("format") == "gnds":
         from kika.gnds import process_gnds
         return NeutronProcessing(path, process_gnds(path, plan, progress))
+    if header.get("format") == "g4ndl":
+        from kika.g4ndl import process_g4ndl
+        return NeutronProcessing(path, process_g4ndl(path, plan, progress))
     return NeutronProcessing(path, process_endf(path, plan, progress))
 
 
