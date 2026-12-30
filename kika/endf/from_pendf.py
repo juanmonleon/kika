@@ -174,8 +174,31 @@ def _linlin(form):
     return to_linlin(x, y, interval_laws(len(x), pairs), tol=LINEARISATION_TOLERANCE)
 
 
-def _asPieces(form):
-    return _pieces_of(*_linlin(form))
+def _asPieces(form, opens=0.0):
+    x, y = _linlin(form)
+    i = _start_of(x, y, opens)
+    return _pieces_of(x[i:], y[i:])
+
+
+def _start_of(x, y, opens) -> int:
+    """Where a table starts once its zeros below *opens* are left out: a PENDF of kika states a threshold
+    reaction from 1e-5 eV, NJOY's from the threshold. The last zero before the reaction opens is kept."""
+    i = 0
+    while i + 2 < len(x) and y[i] == 0 == y[i + 1] and x[i + 1] <= opens:
+        i += 1
+    return i
+
+
+def _opening(reaction, suite, awr) -> float:
+    """The energy (eV) at which *reaction* opens: where the evaluation's table starts or its kinematic threshold."""
+    from kika.hdf5.processing import _evaluated
+    from kika.nuclear_data.model import Regions1d
+    from kika.nuclear_data.model.endf_conversion import reactionQI
+    form = _evaluated(reaction.crossSection)
+    whole = form if isinstance(form, Regions1d) else Regions1d(function1ds=[form])
+    q = reactionQI(reaction, suite) if reaction.outputChannel is not None else None
+    # Seven figures, as a tape states it, can round the threshold up.
+    return max(float(whole.toEndfRegions()[0][0]), -(q or 0.0) * (awr + 1) / awr) * (1 + 1e-6)
 
 
 def _pieces_of(x, y):
@@ -229,7 +252,9 @@ def _differences(leaves, entries, material, above) -> list:
         x, y, _ = (form if isinstance(form, Regions1d) else Regions1d(function1ds=[form])).toEndfRegions()
         x, y = np.asarray(x, float), np.asarray(y, float)
         given = np.interp(x, *_linlin(material.forms[mt]))
-        step = np.isin(x, x[1:][np.diff(x) == 0])
+        # A step is one energy twice or, as in many tapes, two a last figure apart; broadening rounds both.
+        jump = (np.diff(x) <= 1.0e-4 * x[1:]) & (np.abs(np.diff(y)) > _DIFFERENT * np.maximum(y[1:], y[:-1]))
+        step = np.append(jump, False) | np.insert(jump, 0, False)
         usable = (x >= above) & (y > 0) & ~step
         panel = usable[1:] & usable[:-1]
         a, b = (float(np.sum((0.5 * (v[1:] + v[:-1]) * np.diff(x))[panel])) for v in (y, given))
@@ -303,7 +328,8 @@ def _zero_kelvin(path, evaluationPath, read, material, options, report, workers)
     entries = _entries(pointwise)
     graph = _match(suite, material, path)[1]
     # What the PENDF leaves out and is no reaction of its own (MT251-253) stays the evaluation's.
-    forms = {key: _asPieces(material.forms.get(r.ENDF_MT) or _evaluated(r.crossSection))
+    forms = {key: _asPieces(material.forms.get(r.ENDF_MT) or _evaluated(r.crossSection),
+                            _opening(r, pointwise, material.awr))
              for key, r in entries.items() if r.ENDF_MT in material.forms or key not in graph}
     for key in graph:
         if key not in forms:  # RECONR drops MT3 and the sums it does not use
@@ -430,8 +456,9 @@ def process_pendf(path, evaluation, plan=None, progress=None):
         rec = reconstruct_endf(evaluation, options=plan.reconstruction, progress=report, workers=plan.workers)
     if fmt == "endf":
         _require_products(rec)
+    entries = _entries(read[0])
     for T, material in taken.items():
         source.heated[T] = HeatedForms({
-            key.label: _asPieces(material.forms[mt]) if mt in material.forms else rec.result.forms[key]
+            key.label: _asPieces(material.forms[mt], _opening(entries[key], read[0], material.awr)) if mt in material.forms else rec.result.forms[key]
             for key, mt in leaves.items()})
     return _finish(rec, plan, report, fmt, dict(source_format=fmt) if fmt == "gnds" else None, aside, pendf=source)

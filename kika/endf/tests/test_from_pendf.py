@@ -7,7 +7,7 @@ import pytest
 import kika
 from kika._process import ProcessingRouteError
 from kika.endf import ProcessingPlan, process_endf, process_pendf
-from kika.endf.from_pendf import pendf_temperatures
+from kika.endf.from_pendf import _differences, _start_of, pendf_temperatures
 from kika.endf.read_endf import read_endf
 
 DATA = Path(__file__).parent / "data"
@@ -143,3 +143,50 @@ def test_the_evaluation_can_be_gnds(h1, tmp_path):
     run = kika.process(h1, evaluation=tmp_path / "h1.gnds.xml", temperatures=[293.6], workers=1)
     table, = run.write(tmp_path / "ace", "ace")
     assert table.is_file()
+
+
+def test_a_pendf_of_kika_is_processed_again(tmp_path, monkeypatch):
+    """Its threshold reactions are stated from 1e-5 eV, with a zero at the threshold of each other reaction below."""
+    from kika.endf import from_pendf
+    from kika.nuclear_data.model import XYs1d, crossSectionAxes
+    n14 = DATA / "micro_n14_photons.endf"
+    whole = process_endf(n14, ProcessingPlan(temperatures=(293.6,), workers=1))
+    whole.write_pendf(tmp_path / "N14.pendf")
+    read = from_pendf._materials
+
+    def of_many_reactions(path):
+        """The tape as an evaluation with 40 more thresholds below MT4's (2.48 MeV) would have it."""
+        materials = read(path)
+        for material in materials:
+            x, y = from_pendf._linlin(material.forms[4])
+            assert x[0] == 1e-5 and y[0] == y[1] == 0
+            more = np.setdiff1d(np.linspace(2.0e6, 2.4e6, 40), x)
+            grid = np.insert(x, 1, more)[np.argsort(np.insert(x, 1, more), kind="stable")]
+            material.forms[4] = XYs1d(xs=grid, ys=np.interp(grid, x, y), axes=crossSectionAxes())
+        return materials
+
+    monkeypatch.setattr(from_pendf, "_materials", of_many_reactions)
+    again = process_pendf(tmp_path / "N14.pendf", n14, ProcessingPlan(temperatures=(293.6,), workers=1))
+    assert again.pendf.notes == []
+    for T in (0.0, 293.6):
+        (x, y), reference = again.cross_sections(T)[4], whole.cross_sections(T)[4]
+        got, expected = _on_nodes((x, y), reference)
+        assert np.max(np.abs(got - expected)) < 3e-3 * np.max(expected)
+    assert x[0] == pytest.approx(reference[0][0], rel=1e-5)  # no zeros below the threshold
+
+
+@pytest.mark.parametrize("opens, start", [(0.0, 0), (3.0, 2), (9.0, 3)])
+def test_only_the_zeros_before_a_reaction_opens_are_left_out(opens, start):
+    x, y = np.array([1.0, 2.0, 3.0, 4.0, 5.0]), np.array([0.0, 0.0, 0.0, 0.0, 1.0])
+    assert _start_of(x, y, opens) == start
+
+
+def test_a_step_that_broadening_rounds_is_no_difference():
+    """Al-27 MT108 goes to 0 b at 20 MeV, one last figure above its last value; broadened it is half there."""
+    from types import SimpleNamespace as NS
+    from kika.nuclear_data.model import XYs1d
+    x = [1.0e7, 1.5e7, 2.0e7, 2.000001e7]
+    evaluated = NS(crossSection=NS(forms={"eval": XYs1d(xs=x, ys=[1.0, 1.0, 1.0, 0.0])}))
+    heated = lambda scale: NS(forms={108: XYs1d(xs=[1.0e7, 1.9998e7, 2.0e7, 2.0002e7], ys=[scale, scale, 0.5 * scale, 0.0])})
+    assert _differences({"r": 108}, {"r": evaluated}, heated(1.0), 0.0) == []
+    assert [mt for mt, _ in _differences({"r": 108}, {"r": evaluated}, heated(1.1), 0.0)] == [108]
