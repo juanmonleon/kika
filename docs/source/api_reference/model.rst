@@ -19,6 +19,12 @@ The doors
 
 .. autofunction:: kika.sniff_format
 
+.. autofunction:: kika.convert
+
+.. autofunction:: kika.conversion_plan
+
+.. autofunction:: kika.conversion_table
+
 The compiled extensions
 -----------------------
 

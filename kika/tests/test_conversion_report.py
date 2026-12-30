@@ -191,7 +191,7 @@ def test_the_plan_tells_from_the_headers_what_a_conversion_would_refuse(tmp_path
     plan = kika.conversion_plan([H1, gnds, warm, data / "dec-026_Fe_056.endf", text], "g4ndl")
     assert [p["output"] for p in plan] == ["1_1_Hydrogen", "1_1_Hydrogen", None, None, None]
     assert [p["refused"] and p["refused"][:20] for p in plan] == [
-        None, None, "it is at 293.6 K, an"[:20], "not an incident-neut", "not an ENDF-6 or GND"]
+        None, None, "it is at 293.6 K, an"[:20], "not an incident-neut", "not an evaluation or"]
     assert [p["refused"] for p in kika.conversion_plan([H1, gnds], "endf")] == ["already ENDF-6", None]
     assert kika.conversion_plan([H1], "gnds")[0]["output"] == "micro_h1_b81_clean.gnds.xml"
 

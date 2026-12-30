@@ -16,7 +16,7 @@ _EXTENSION = {"gnds": ".gnds.xml", "endf": ".endf", "ace": ".ace", "hdf5": ".h5"
 #: Formats that hold no covariances: they are not read, and the report says so.
 _NO_COVARIANCES = ("g4ndl", "hdf5", "ace")
 
-_SOURCE_SUFFIXES = (".gnds.xml", ".xml", ".endf", ".endf6", ".jeff", ".dat", ".txt", ".tendl", ".ace", ".h5")
+_SOURCE_SUFFIXES = (".gnds.xml", ".xml", ".endf", ".endf6", ".pendf", ".jeff", ".dat", ".txt", ".tendl", ".ace", ".h5")
 
 
 def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str] = None,
@@ -36,14 +36,14 @@ def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str]
     Parameters
     ----------
     source
-        A file, or a list of files. For a list, *target* is a directory: each file
-        is written there under its own name with the format's extension (G4NDL
-        writes every isotope into the library directory *target*), and a file
+        A file, or a list of files. An isotope of a G4NDL library is the library's
+        directory with the isotope in it, ``"G4NDL4.7/Fe56"``. For a list, *target* is a directory: each file
+        is written there under its own name with the format's extension (G4NDL and HDF5
+        name their files by the nuclide), and a file
         that cannot be read or written is a row of the report, with the reason.
         A single file that cannot be converted raises.
     target
-        The file written; a directory for a list, for G4NDL, and for HDF5 with
-        ``temperatures``.
+        The file written; a directory for a list, for G4NDL and for HDF5.
     format
         As in :func:`kika.write`.
     sourceFormat
@@ -57,7 +57,7 @@ def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str]
         files being converted are never written over, nor what this same call wrote.
     workers
         How many files of a list are converted at once, each in its own process of about
-        1 GB; by default ``KIKA_WORKERS``, else 1. The result does not depend on it. On
+        1 GB; by default ``KIKA_WORKERS``, else 1. HDF5 files are written one by one. The result does not depend on it. On
         Windows and macOS the calling script needs ``if __name__ == "__main__":``.
     on_result
         ``on_result(done, total, entry)`` as each file of a list ends, with its entry
@@ -66,7 +66,8 @@ def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str]
         Asked before each file of a list: once true, no other file starts, and the
         report says how many were left.
     options
-        Passed to :func:`kika.write`.
+        Passed to :func:`kika.write`: ``temperatures``, the one temperature of an ACE table
+        written from an HDF5 file that holds several.
 
     Returns
     -------
@@ -91,7 +92,8 @@ def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str]
 
     stop = should_stop or (lambda: False)
     groups, rest = _groups(job)
-    count = _workers(workers, len(groups))
+    # Every HDF5 file adds its line to the directory's one cross_sections.xml.
+    count = 1 if job.fmt == "hdf5" else _workers(workers, len(groups))
     if count > 1:
         _inProcesses(job, groups, count, add, stop)
     else:
@@ -195,10 +197,20 @@ def _gndsHeader(path) -> str:
 
 
 def _header(path) -> dict:
-    """What the first lines of an ENDF-6 or GNDS file say of it, without parsing it."""
+    """What the first lines of a file say of it, without parsing it."""
     from kika._identify import identify
+    from kika._read import UnknownFormatError, sniff_format
     from kika.library_index import _endf_header, _head, target_name
-    fmt = identify(path)
+    if _g4ndlIsotope(Path(path)):
+        return dict(format="g4ndl", nuclide=Path(path).name, projectile="n", thermalLaw=False, temperature=0.0)
+    try:
+        fmt = identify(path)
+    except UnknownFormatError:  # it leaves OpenMC's HDF5 and the thermal ACE tables to kika.read
+        fmt = sniff_format(path)
+    if fmt == "ace":
+        return _aceHeader(path)
+    if fmt == "hdf5":
+        return _hdf5Header(path)
     if fmt == "gnds":
         text = _gndsHeader(path)
         suite = re.search(r"<reactionSuite\b[^>]*>", text)
@@ -220,6 +232,31 @@ def _header(path) -> dict:
                 pendf=nsub == 10 and endf_header(path, materials=False)["lrp"] == 2, temperature=temperature or 0.0)
 
 
+def _aceHeader(path) -> dict:
+    from kika.library_index import _ace_header, _head, _zaid_nuclide, target_name
+    found = _ace_header(_head(Path(path)))
+    if found is None:
+        return dict(format="ace")
+    zaid, awr, _ = found
+    nuclide = _zaid_nuclide(zaid, awr) if zaid.endswith("c") else None
+    return dict(format="ace", nuclide=None if nuclide is None else target_name(*nuclide),
+                projectile="n" if zaid[-1:] in ("c", "t") else None, thermalLaw=zaid.endswith("t"))
+
+
+def _hdf5Header(path) -> dict:
+    """An OpenMC file: its nuclide or thermal table, and its temperatures in kelvin."""
+    import h5py
+    from kika.hdf5.names import K_BOLTZMANN
+    with h5py.File(path, "r") as handle:
+        kind = handle.attrs.get("filetype", b"")
+        kind = kind.decode() if isinstance(kind, bytes) else str(kind)
+        name = next((key for key, group in handle.items() if "kTs" in group), None)
+        if kind not in ("data_neutron", "data_thermal") or name is None:
+            return dict(format="hdf5", nuclide=None, projectile=None, thermalLaw=False)
+        kelvin = sorted(float(f"{float(kT[()]) / K_BOLTZMANN:.6g}") for kT in handle[name]["kTs"].values())
+    return dict(format="hdf5", nuclide=name, projectile="n", thermalLaw=kind == "data_thermal", temperatures=kelvin)
+
+
 def _headerNuclide(path):
     """The nuclide of a neutron evaluation, or ``None`` when its header does not tell it."""
     try:
@@ -237,50 +274,77 @@ def _isotope(name: Optional[str]):
 def conversion_plan(sources, format: str) -> List[dict]:
     """What :func:`convert` would do with each file, from its header: nothing is converted.
 
-    One entry per file, in order: its ``format``; ``refused``, why kika does not convert
-    it to *format* (``None`` when it does); ``output``, what the target directory names it
-    by (two files with the same one cannot both go); and ``zeroKelvin``, whether a GNDS
-    file already holds the 0 K cross sections G4NDL needs. A file that passes here can
-    still fail when it is read whole.
+    One entry per file, in order: its ``format`` (a PENDF is ``"pendf"``); ``refused``, why kika
+    does not convert it to *format* (``None`` when it does); ``output``, what the target directory
+    names it by (two files with the same one cannot both go); ``zeroKelvin``, whether a GNDS
+    file already holds the 0 K cross sections G4NDL needs; and ``temperatures``, those of an
+    OpenMC HDF5 file, one of which an ACE table is written at. A file that passes here can
+    still fail when it is read whole. :func:`kika.conversion_table` gives every pair.
     """
     fmt = format.lower()
-    if fmt not in ("endf", "gnds", "g4ndl"):
-        raise ValueError(f"conversion_plan is for ENDF-6, GNDS and G4NDL, not {format!r}")
+    if fmt not in _PLANNED:
+        raise ValueError(f"conversion_plan is for {', '.join(FORMAT_NAMES[f] for f in _PLANNED)}, not {format!r}")
     return [_plan(Path(source), fmt) for source in sources]
 
 
+_PLANNED = ("endf", "gnds", "g4ndl", "ace", "hdf5")
+
+
 def _plan(source: Path, fmt: str) -> dict:
-    from kika.g4ndl.names import file_name
-    entry = dict(source=str(source), format=None, refused=None, output=None, zeroKelvin=False)
+    entry = dict(source=str(source), format=None, refused=None, output=None, zeroKelvin=False, temperatures=[])
     try:
         header = _header(source)
     except OSError as exc:
         return entry | dict(refused=f"could not be read: {exc}")
     except ValueError:
         header = dict(format=None)
-    entry.update(format=header["format"], zeroKelvin=bool(header.get("zeroKelvin")))
+    held = "pendf" if header.get("pendf") else header["format"]
+    entry.update(format=held, zeroKelvin=bool(header.get("zeroKelvin")), temperatures=header.get("temperatures", []))
     if "nuclide" not in header:
-        return entry | dict(refused="not an ENDF-6 or GNDS evaluation")
-    if header["format"] == fmt:
+        return entry | dict(refused="not an evaluation or a table kika converts")
+    if held == fmt:
         return entry | dict(refused=f"already {FORMAT_NAMES[fmt]}")
-    if fmt != "g4ndl":
-        return entry | dict(output=_name(source, fmt))
-    if header["thermalLaw"]:
-        reason = "a thermal scattering law, which G4NDL holds processed at its temperatures"
-    elif header["nuclide"] in ("n", "Z01"):
-        reason = "the target is the free neutron, which G4NDL does not hold"
-    elif header["projectile"] != "n":
-        reason = "not an incident-neutron evaluation"
-    elif header["pendf"]:
-        reason = "a PENDF: its resonances are already in the cross sections, so it cannot be reconstructed at 0 K"
-    elif header["temperature"] > 0 and not header["zeroKelvin"]:
-        reason = f"it is at {header['temperature']:g} K, and G4NDL holds cross sections at 0 K"
-    else:
+    refused = _refusal(header, held, fmt)
+    if refused:
+        return entry | dict(refused=refused)
+    if fmt == "g4ndl":
+        from kika.g4ndl.names import file_name
         try:
             return entry | dict(output=file_name(_isotope(header["nuclide"])))
         except ValueError as exc:
-            reason = str(exc)
-    return entry | dict(refused=reason)
+            return entry | dict(refused=str(exc))
+    return entry | dict(output=f"{header['nuclide']}.h5" if fmt == "hdf5" else _name(source, fmt))
+
+
+def _refusal(header: dict, held: str, fmt: str) -> Optional[str]:
+    """Why kika does not convert the file to *fmt*, or ``None``."""
+    from kika._conversion_table import _pair
+    thermal, evaluation = header["thermalLaw"], held in ("endf", "gnds")
+    if evaluation and fmt in ("endf", "gnds"):
+        return None  # any evaluation, not only those the table is about
+    if fmt == "g4ndl" and evaluation or held == "pendf" and fmt == "g4ndl":
+        if thermal:
+            return "a thermal scattering law, which G4NDL holds processed at its temperatures"
+        if header["nuclide"] in ("n", "Z01"):
+            return "the target is the free neutron, which G4NDL does not hold"
+        if header["projectile"] != "n":
+            return "not an incident-neutron evaluation"
+        if header["pendf"]:
+            return "a PENDF: its resonances are already in the cross sections, so it cannot be reconstructed at 0 K"
+        if header["temperature"] > 0 and not header["zeroKelvin"]:
+            return f"it is at {header['temperature']:g} K, and G4NDL holds cross sections at 0 K"
+        return None
+    if header["projectile"] != "n":
+        return "neither incident-neutron data nor a thermal scattering law"
+    pair = _pair("thermal" if thermal else "neutron", held, fmt)
+    if pair["how"] == "direct":
+        return None
+    if pair["how"] == "processed":
+        return f"an evaluation, which is processed to give {FORMAT_NAMES[fmt]}: kika.process"
+    if pair["how"] == "planned":
+        return f"kika does not write {FORMAT_NAMES[fmt]} from it yet"
+    note = pair["note"]
+    return note[:1].lower() + note[1:] if note[1:2].islower() or note[1:2] == " " else note
 
 
 class _Outputs:
@@ -319,7 +383,7 @@ def _perNuclide(suite, target: Path, fmt: str):
 
 
 def _intoDirectory(fmt, options) -> bool:
-    return fmt == "g4ndl" or (fmt == "hdf5" and options.get("temperatures") is not None)
+    return fmt in ("g4ndl", "hdf5")
 
 
 def _name(source: Path, fmt: str) -> str:
@@ -331,11 +395,28 @@ def _name(source: Path, fmt: str) -> str:
         name = name[:-len(suffix)]
 
 
+def _g4ndlIsotope(source: Path) -> bool:
+    """Whether *source* is ``<G4NDL library>/<isotope>``, which is not a file."""
+    from kika._read import UnknownFormatError, sniff_format
+    if source.exists() or not source.parent.is_dir():
+        return False
+    try:
+        return sniff_format(source.parent) == "g4ndl"
+    except UnknownFormatError:
+        return False
+
+
+def _read(source: Path, sourceFormat, **how):
+    import kika
+    if _g4ndlIsotope(source):
+        return kika.read(source.parent, format="g4ndl", target=source.name, **how)
+    return kika.read(source, format=sourceFormat, **how)
+
+
 def _readWithoutCovariances(source: Path, sourceFormat):
     """``(suite, where the source's covariances are)``. Reading them can add sums MF3 does not state."""
-    import kika
     from kika._read import COVARIANCE_MF, _dropRedirectsWeActedOn
-    suite = kika.read(source, format=sourceFormat, covariances=False)
+    suite = _read(source, sourceFormat, covariances=False)
     report = getattr(suite, "report", None)
     if report is None:
         return suite, []
@@ -411,7 +492,7 @@ def _convertFile(source: Path, target: Path, fmt: str, sourceFormat, options, *,
         if fmt in _NO_COVARIANCES:
             suite, covariances = _readWithoutCovariances(source, sourceFormat)
         else:
-            suite = kika.read(source, format=sourceFormat, covarianceChecks=False)
+            suite = _read(source, sourceFormat, covarianceChecks=False)
     except Exception as exc:
         if raises:
             raise
