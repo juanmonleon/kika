@@ -225,6 +225,11 @@ PERMANENT_IMPORTERS = {
     # imports `.mf1_header` itself, and `kika.endf.writers.pointwise` is in
     # kika-api.spec's hiddenimports.
     "kika/endf/writers/pointwise.py",
+    # The ENDF door for a PENDF processed with its evaluation: it decodes both tapes
+    # into the model, as `kika/endf/reconstruction.py` decodes one. Imported inside the
+    # functions, so `import kika.endf` does not wake the model. Frozen build:
+    # `kika.endf.model_adapter` and `kika.endf.from_pendf` in kika-api.spec's hiddenimports.
+    "kika/endf/from_pendf.py",
     # G4NDL's photon bodies are ENDF's MF12-15 field for field, and they go
     # into the model through the ENDF photon adapter on
     # purpose: one path for photons into the model, not two. Imported inside the
