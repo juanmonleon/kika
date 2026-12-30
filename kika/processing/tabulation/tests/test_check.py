@@ -6,7 +6,8 @@ import pytest
 
 from kika.nuclear_data import model as m
 from kika.processing.tabulation import TabulationContext, TabulationOptions, tabulateDistribution
-from kika.processing.tabulation.check import TableCheckError, TableChecks, checkJoint, checkTables
+from kika.processing.tabulation.angular import muTable
+from kika.processing.tabulation.check import TableCheckError, TableChecks, checkJoint, checkTables, seriesDistance
 from kika.processing.tabulation.two_frames import TwoFrames, tabulateJoint
 
 OPTIONS = TabulationOptions()
@@ -42,6 +43,24 @@ def test_the_tables_of_a_series_are_counted_and_pass():
     _, checks = tabulated(m.AngularTwoBody(angular=elastic(), productFrame=m.Frame.centerOfMass))
     count, largest = checks["cosine"]
     assert count == 2 and 0 < largest < 1e-3
+
+
+def test_a_series_that_rises_from_a_zero_passes():
+    # protons of Fe-56(n,2p) at 130 MeV, E' = 112.31 MeV, ENDF/B-VIII.0: between two nodes beside a zero the density
+    # grows nine times over, and the chord was off by 1.07e-3 at an eighth of the panel
+    coefficients = np.array([
+        1.0, 0.87103713, 0.66299348, 0.44353698, 0.26264117, 0.13872039, 0.065867645, 0.028316384, 0.011085774,
+        0.0039832655, 0.0013289073, 0.00040731322, 0.00011275329, 3.2004402e-05, 1.2552497e-05, 2.5687143e-06,
+        2.2376782e-06, -5.8191311e-07, -2.3477099e-06, 1.0570766e-06, 1.2941258e-06, 2.0247959e-07, 3.1213394e-07,
+        2.1981309e-06, -1.703846e-07, -1.9549741e-07, -3.3534519e-07, -9.4355459e-07, 3.7711734e-08, -3.4865244e-06,
+        -1.3993925e-06, 3.4418568e-06, 1.0191529e-06, -2.262566e-06, -6.954799e-07, 1.0803587e-06, 1.964314e-06,
+        1.8444525e-06, -1.3776096e-06, -1.3014614e-06, -8.4739631e-07, 4.169194e-07, -2.5801444e-07, -4.6350701e-07,
+        -1.9174852e-07, 5.3749758e-07, 3.9890429e-07, -9.9748777e-07, 6.9192857e-08, 7.6986495e-07, 6.2483577e-07,
+        5.6724052e-08, 7.3424663e-07, 1.0908539e-07, 1.4101993e-07, -3.7122871e-07, -1.3479119e-06, -1.12952e-06,
+        7.4225304e-07, 1.0845192e-06, -1.9978796e-07,
+    ])
+    table, _ = muTable(m.Legendre(coefficients=coefficients), OPTIONS)
+    assert seriesDistance(coefficients, table) < 0.9 * OPTIONS.rtol
 
 
 @pytest.mark.parametrize("second", [0.1, 0.6])
