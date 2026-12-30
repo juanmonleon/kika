@@ -285,6 +285,7 @@
   pairs each PENDF with the evaluation of its nuclide.
 - `kika.conversion_table()`: which formats kika turns into which, for neutron data and thermal scattering laws, with what each
   pair asks for and why the others do not go. `kika.conversion_plan` refuses with it.
+  Covariances in energy groups (`covariance`) and the group library deterministic codes take (`multigroup`, not made yet) are two formats.
 - `kika.process("G4NDL4.7/Fe56")` (`kika.g4ndl.process_g4ndl`): an isotope of a G4NDL library is broadened from its 0 K cross
   sections and written as ACE, OpenMC HDF5 or PENDF. G4NDL holds no resonance parameters, so there are no probability tables.
 - `format="pendf"` in `kika.write` and `kika.convert`: a PENDF with the cross sections of an ACE table or of an OpenMC HDF5 file,
