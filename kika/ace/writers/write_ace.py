@@ -222,7 +222,7 @@ def write_ace_ascii(ace: Ace, filepath: str = None, overwrite: bool = False) -> 
     return write_ace(ace, filepath, overwrite)
 
 
-def write_ace_checked(ace: Ace, filepath) -> None:
+def write_ace_checked(ace: Ace, filepath) -> Ace:
     """Write ``ace`` at ``filepath`` through a temporary file, read back in strict
     mode and compared word for word before it replaces ``filepath``: NXS, JXS
     and the integer words equal, the reals to the 12 digits E20.11 keeps.
@@ -242,6 +242,11 @@ def write_ace_checked(ace: Ace, filepath) -> None:
         The table to write; see :func:`write_ace`.
     filepath : str or path-like
         The destination. An existing file is replaced without asking.
+
+    Returns
+    -------
+    Ace
+        The table as read back from the file.
 
     Raises
     ------
@@ -278,3 +283,4 @@ def write_ace_checked(ace: Ace, filepath) -> None:
         temporary.unlink(missing_ok=True)
         raise
     os.replace(temporary, target)
+    return again

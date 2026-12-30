@@ -60,7 +60,7 @@ def test_a_reaction_can_be_removed_and_the_total_follows(ace, tmp_path):
     total = np.array(ace.esz_block.total_xs)
     new = _through_a_file(remove_reaction(ace, 51), tmp_path)
     assert [int(m) for m in new.reaction_mt_data.incident_neutron] == [16, 102]
-    np.testing.assert_allclose(new.esz_block.total_xs, total - [0.2, 0.2, 0.2])
+    np.testing.assert_allclose(new.esz_block.total_xs, total - [0.0, 0.2, 0.2])
     assert 51 not in new.angular_distributions.incident_neutron
     assert check(new) == []
 

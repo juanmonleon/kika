@@ -410,7 +410,7 @@ CHECKS = (
            FAIL: "The file is not within the tolerance; it is not kept (the destination is only "
                  "replaced when this check passes).",
            SKIP: "No PENDF was written in this run; only the tables were produced."}),
-    Check("source_sums", "The evaluation's totals equal the sum of their parts",
+    Check("source_sums", "The evaluation's totals against the sum of their parts",
           "Where the evaluation stores a total (such as MT1 total or MT4 inelastic) together with the "
           "reactions it is made of, the stored total is compared with the sum of those reactions. kika "
           "always rebuilds totals from their parts, so this checks the evaluation, not the reconstruction.",
@@ -424,14 +424,14 @@ CHECKS = (
                  "part is wrong, or the total counts a reaction the file does not state on its own. The "
                  "output uses the sum of the parts.",
            SKIP: "The evaluation stores no total alongside its parts."}),
-    Check("negatives", "No negative cross sections",
+    Check("negatives", "Sign of the cross sections",
           "Every value of every table is checked for sign.",
           {PASS: "All values are zero or positive.",
            WARN: "Some values are negative. This comes from the evaluation (some resonance formalisms, "
                  "such as SLBW or MLBW, or a negative background in MF3 can produce it). The values are "
                  "kept as computed, not clipped, so the table stays faithful to the evaluation; "
                  "transport and processing codes may set them to zero."}),
-    Check("grid", "Tables are well formed",
+    Check("grid", "Order of the energies in the tables",
           "Every table must have ascending energies. An energy may appear twice only where the cross "
           "section genuinely jumps, typically at the boundary between two resonance ranges; both values "
           "are then kept.",
@@ -445,13 +445,13 @@ CHECKS = (
           {PASS: "Every relative difference is within the relative tolerance.",
            NOTE: "A larger relative difference, in a reaction small enough for the absolute part of "
                  "the tolerance to dominate. Each point is still within the tolerance."}),
-    Check("parameters", "Resonance parameters used as stated",
+    Check("parameters", "Adjustments to the resonance parameters",
           "Preparing the resonance parameters may need small, documented adjustments, such as a width "
           "that comes out slightly negative only because of rounding in the file.",
           {PASS: "No adjustment was needed.",
            NOTE: "Some parameters were adjusted within rounding, or a block uses its own declared mass "
                  "ratio; each case is listed. None changes the cross section beyond the file's precision."}),
-    Check("tables", "Cross-section tables used as stated",
+    Check("tables", "Thresholds and ends of the evaluation's tables",
           "The evaluation's tables (MF3) are used as stated, with two exceptions. A reaction whose table "
           "opens below its kinematic threshold, -Q(A+1)/A, has its first energy raised to the threshold "
           "rounded to seven figures; the values are kept. A table that runs past the end of the evaluated "
@@ -463,7 +463,7 @@ CHECKS = (
            WARN: "A threshold was below the kinematic one by more than rounding, or a table that is not zero "
                  "past the end of the evaluated domain was cut there. The evaluation contradicts itself there "
                  "(its Q value and its table, or its domain and its table); each case is listed."}),
-    Check("conversion", "The evaluation was read completely",
+    Check("conversion", "Reading of the evaluation",
           "Reading the ENDF file into kika's data model declares anything it cannot represent exactly. "
           "Only the resonance parameters (MF2) and the tabulated cross sections (MF3) matter here.",
           {PASS: "Nothing was lost or approximated in the data the reconstruction uses. Messages about "

@@ -116,9 +116,9 @@ can stop on a defective evaluation.
 ## Checks when processing
 
 {py:func}`kika.process` runs the static data checks on the evaluation it processes, and its
-report lists their defects and warnings under *Reading the evaluation* (see
-{doc}`processing-an-evaluation`). The processing still runs and verifies every file it
-writes; the check says what in the evaluation a result may inherit.
+report lists what they find under *The evaluation*, by whether kika corrects it in the files or
+leaves it as stated (see {doc}`processing-an-evaluation`). The processing still runs and verifies
+every file it writes.
 
 ## Covariances alone
 

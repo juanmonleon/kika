@@ -175,5 +175,5 @@ def test_the_data_checks_of_a_report_read_gnds_as_gnds(tmp_path):
     from kika.endf.processing_report import _evaluation_check
     gnds = tmp_path / "ch4.gnds.xml"
     kika.convert(CH4, gnds)
-    status, _, items = _evaluation_check(gnds)
+    _, _, items, _ = _evaluation_check(gnds)
     assert not [i for i in items if i.startswith("Defect")] and any("GNDS translation" in i for i in items)

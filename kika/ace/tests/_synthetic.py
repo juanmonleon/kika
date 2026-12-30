@@ -43,9 +43,14 @@ def build_table(secondaries: bool = True, particles: bool = False):
     mts = [16, 51, 102] if secondaries else [102]
     n_sec = 2 if secondaries else 0
 
-    # ESZ: E, total, absorption, elastic, heating (Table 5)
+    # The cross sections: MT51 opens at 0.86 MeV, so it is zero at the first energy
+    xs = [[0.1 * (k + 1)] * 3 for k in range(len(mts))]
+    if secondaries:
+        xs[1][0] = 0.0
+
+    # ESZ: E, total (elastic and the reactions), absorption, elastic, heating (Table 5)
     jxs[1] = here()
-    xss += ENERGIES + [5.0, 4.0, 3.0] + [1.0, 0.5, 0.1] + [4.0, 3.5, 2.9] + [0.0, 0.0, 0.0]
+    xss += ENERGIES + [e + sum(x) for e, *x in zip([4.0, 3.5, 2.9], *xs)] + [1.0, 0.5, 0.1] + [4.0, 3.5, 2.9] + [0.0, 0.0, 0.0]
 
     jxs[3] = here()
     xss += mts                                          # MTR (Table 10)
@@ -55,7 +60,7 @@ def build_table(secondaries: bool = True, particles: bool = False):
     xss += [{16: -2, 51: -1, 102: 0}[m] for m in mts]   # TYR (Table 12)
 
     # LSIG/SIG: every reaction on the full grid (Tables 13-15)
-    sig = [_xs_block([0.1 * (k + 1)] * 3) for k in range(len(mts))]
+    sig = [_xs_block(x) for x in xs]
     jxs[6] = here()
     loca, pos = [], 1
     for block in sig:
