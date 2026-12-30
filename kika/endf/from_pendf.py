@@ -215,21 +215,26 @@ def _match(suite, material, path) -> tuple:
 
 
 def _differences(leaves, entries, material, above) -> list:
-    """The reactions whose integral over the energies above the resonances is not the evaluation's."""
+    """The reactions whose integral over the energies above the resonances is not the evaluation's.
+
+    Both are read at the evaluation's own energies, so its interpolation laws do not count. The panels at a
+    step or a threshold are left out: codes read those in different ways, and NJOY moves a step's faces apart."""
     from kika.nuclear_data.model import Regions1d
     from kika.hdf5.processing import _evaluated
     out = []
     for key, mt in leaves.items():
         if mt not in material.forms:
             continue
-        integrals = []
-        for form in (_evaluated(entries[key].crossSection), material.forms[mt]):
-            x, y = _linlin(form)
-            grid = np.concatenate([[max(above, x[0])], x[x > above]]) if x[-1] > above else np.zeros(1)
-            integrals.append(float(np.trapezoid(np.interp(grid, x, y), grid)))
-        a, b = integrals
-        if max(abs(a), abs(b)) > 0 and abs(b - a) > _DIFFERENT * max(abs(a), abs(b)):
-            out.append((mt, (b - a) / a if a else float("inf")))
+        form = _evaluated(entries[key].crossSection)
+        x, y, _ = (form if isinstance(form, Regions1d) else Regions1d(function1ds=[form])).toEndfRegions()
+        x, y = np.asarray(x, float), np.asarray(y, float)
+        given = np.interp(x, *_linlin(material.forms[mt]))
+        step = np.isin(x, x[1:][np.diff(x) == 0])
+        usable = (x >= above) & (y > 0) & ~step
+        panel = usable[1:] & usable[:-1]
+        a, b = (float(np.sum((0.5 * (v[1:] + v[:-1]) * np.diff(x))[panel])) for v in (y, given))
+        if a > 0 and abs(b - a) > _DIFFERENT * a:
+            out.append((mt, (b - a) / a))
     return out
 
 
