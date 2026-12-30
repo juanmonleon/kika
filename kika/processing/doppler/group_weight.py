@@ -78,7 +78,8 @@ def group_weights(grid, edges, flux: Callable, *, temperature: float, atomic_wei
     edges : array_like
         The groups, in eV, increasing.
     flux : callable
-        The weighting flux, a function of an array of energies.
+        The weighting flux, a function of an array of energies. With one more axis in what it returns, one flux per
+        column: the rows of the matrix are then the groups of the first, those of the second, and so on.
     temperature : float
         In K. Zero is no broadening.
     atomic_weight_ratio : float
@@ -111,22 +112,25 @@ def group_weights(grid, edges, flux: Callable, *, temperature: float, atomic_wei
     longest = _CELL / beta if temperature else np.inf
     cells, _ = _split(inside, longest, _RATIO)
     u, du = _gauss(cells, _INNER)
-    du = du * flux(u * u)
+    values = flux(u * u)
+    several = values.shape[2:]
+    du = (du[..., None] if several else du) * values
+    rows = groups * (several[0] if several else 1)
     group_of = np.searchsorted(edges, .5 * (cells[:-1] ** 2 + cells[1:] ** 2), side="right") - 1
     if temperature:
-        return _broadened(grid, u, du, cells[:-1], cells[1:], group_of, groups, beta, continued, workers)
+        return _broadened(grid, u, du, cells[:-1], cells[1:], group_of, groups, beta, continued, workers, rows)
 
     def row_and_value(points):
         row = np.searchsorted(edges, points, side="right") - 1
         point = np.flatnonzero((row >= 0) & (row < groups))
-        return row[point], point, flux(points[point])
+        return _by_flux(row[point], point, flux(points[point]), groups)
 
     speeds = np.sqrt(grid)
     cuts = np.unique(np.r_[speeds, inside[(inside > speeds[0]) & (inside < speeds[-1])]])
     ends, owner = _split(cuts, np.inf, 1.1)
     panel = np.searchsorted(speeds, cuts[:-1], side="right")[owner] - 1
     near = np.flatnonzero((ends[1:] > cells[0]) & (ends[:-1] < cells[-1]))
-    return _over_panels(grid, ends, panel, near, lambda v, points: row_and_value(points), groups, workers)
+    return _over_panels(grid, ends, panel, near, lambda v, points: row_and_value(points), rows, workers)
 
 
 def point_weights(grid, energies, *, temperature: float, atomic_weight_ratio: float, continued: bool = False,
@@ -158,14 +162,23 @@ def point_weights(grid, energies, *, temperature: float, atomic_weight_ratio: fl
     return _broadened(grid, u[:, None], .5 / u[:, None], u, u, order, len(u), beta, continued, workers)
 
 
-def _broadened(grid, u, du, starts, stops, row_of, rows, beta, continued, workers):
+def _by_flux(row, point, value, groups):
+    """What one flux adds, or each of several: the rows of the second go after those of the first."""
+    if value.ndim == 1:
+        return row, point, value
+    count = value.shape[1]
+    return (row + groups * np.arange(count)[:, None]).ravel(), np.tile(point, count), value.T.ravel()
+
+
+def _broadened(grid, u, du, starts, stops, row_of, groups, beta, continued, workers, rows=None):
     """The weights of the integrals over the speeds *u*, by cells in increasing order, of a broadened function."""
+    rows = groups if rows is None else rows
     ends, panel = _split(np.sqrt(grid), _PIECE / beta, _RATIO)
     reach = REACH / beta
     near = np.flatnonzero((ends[1:] > starts[0] - reach) & (ends[:-1] < stops[-1] + reach))
 
     def kernel(v, points):
-        return _kernel_by_parts(v, u, du, starts, stops, row_of, beta, reach)
+        return _kernel_by_parts(v, u, du, starts, stops, row_of, beta, reach, groups)
     energies, weights = _over_panels(grid, ends, panel, near, kernel, rows, workers)
     if continued and starts[0] - reach < ends[0]:
         weights = weights + _below(grid, kernel, rows, beta)
@@ -210,7 +223,7 @@ def _kernel_by_parts(v, *args):
     return np.concatenate(rows), np.concatenate([p + s for p, s in zip(points, starts)]), np.concatenate(values)
 
 
-def _kernel(v, u, du, starts, stops, row_of, beta, reach):
+def _kernel(v, u, du, starts, stops, row_of, beta, reach, groups):
     """``(row, point, K(v))`` for the cells within reach of every speed."""
     first = np.searchsorted(stops, v - reach, side="right")
     last = np.searchsorted(starts, v + reach, side="left")
@@ -220,5 +233,11 @@ def _kernel(v, u, du, starts, stops, row_of, beta, reach):
     at, speed = u[cell], v[point, None]
     # The difference of the two gaussians, without cancellation at low speed.
     inner = np.exp(-(beta * (speed - at)) ** 2) * -np.expm1(-4 * beta * beta * speed * at)
+    if du.ndim == 3:
+        value = (beta / np.sqrt(np.pi)) * v[point, None] * np.einsum("ij,ijk->ik", inner / at, du[cell])
+        # The cells of a group go together, and the energies are fewer than the cells within reach of them.
+        row = row_of[cell]
+        first = np.flatnonzero(np.r_[True, (np.diff(row) != 0) | (np.diff(point) != 0)][:row.size])
+        return _by_flux(row[first], point[first], np.add.reduceat(value, first) if first.size else value, groups)
     value = (beta / np.sqrt(np.pi)) * v[point] * np.einsum("ij,ij->i", inner, du[cell] / at)
     return row_of[cell], point, value

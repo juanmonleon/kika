@@ -1773,7 +1773,8 @@ def compute_correlation(
     clip : bool
         Whether to clip correlations to [-1, 1] range
     force_diagonal : bool
-        Whether to force diagonal elements to 1.0
+        Whether to set the diagonal to 1.0, also where the variance is zero. It stays
+        ``nan`` where the variance is ``nan`` (not given).
         
     Returns
     -------
@@ -1792,8 +1793,7 @@ def compute_correlation(
     corr[~np.isfinite(corr)] = np.nan
 
     if force_diagonal:
-        # put ones on the diagonal, even if variance was zero
-        np.fill_diagonal(corr, 1.0)
+        np.fill_diagonal(corr, np.where(np.isnan(np.diag(cov)), np.nan, 1.0))
 
     if clip:
         # clip into [-1,1], leaving nan alone

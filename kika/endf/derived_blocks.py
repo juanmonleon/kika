@@ -6,7 +6,7 @@ from typing import List, Mapping, Optional, Tuple
 import numpy as np
 
 from ..algebra import LINLIN
-from ..cov.group_arithmetic import tabulated
+from ..cov.group_arithmetic import LOWEST_ENERGY, tabulated
 from ..processing.covariances import NEGLIGIBLE, NU, AverageCovariance, IntervalCovariance, IntervalState, Stated
 from ..processing.groups import Weight
 from ..processing.resonances.grid import field_neighbours
@@ -14,9 +14,6 @@ from .classes.mf33.mf33 import MF33NeedsCrossSections, cross_section_or_sum
 from .interval_statements import statements_of_sections
 
 __all__ = ["derived_block", "statements_for", "written_table"]
-
-#: Where the incident neutrons of an evaluation start, in eV.
-LOWEST_ENERGY = 1.0e-5
 
 
 def from_threshold(x, y, laws) -> tuple:
@@ -56,8 +53,8 @@ def derived_block(stated: Stated, cross_sections: Optional[Mapping[int, object]]
                   logger=None, checked: Optional[dict] = None) -> Optional[Tuple[np.ndarray, List[float], bool]]:
     """``(matrix, energies, True)`` of a pair on the energies where something is stated of it, or None.
 
-    An entry is zero where the cross section is, and ``nan`` where the evaluation does not give the covariance,
-    which is logged. *cross_sections* maps MT to a table (:func:`kika.cov.group_arithmetic.tabulated`).
+    An entry is zero where the cross section is, and ``nan`` where the evaluation does not give the covariance or
+    has that of a term and not its cross section, which is logged. *cross_sections* maps MT to a table (:func:`kika.cov.group_arithmetic.tabulated`).
     *checked* keeps the checks of the file between the blocks of one evaluation with the same cross sections.
     """
     if not cross_sections:
@@ -78,15 +75,20 @@ def derived_block(stated: Stated, cross_sections: Optional[Mapping[int, object]]
     except KeyError:
         return None
     averages = AverageCovariance(stated, source.table, given.edges, Weight.constant(), negligible=NEGLIGIBLE, checked=checked)
-    without = [q for q in _terms(stated, (mt, mt1)) if averages.table(q) is None and q in stated.quantities]
-    if without or averages.table(mt) is None or averages.table(mt1) is None:
-        raise MF33NeedsCrossSections(
-            f"MT{mt} is stated as a sum of other reactions, and there is no cross section of "
-            f"{', '.join(f'MT{q}' for q in without or (mt, mt1))} to resolve it with")
+    without = {q: averages.lacking(q) for q in (mt, mt1)}
+
+    def refused(names):
+        return MF33NeedsCrossSections(f"MT{mt} is stated as a sum of other reactions, and there is no cross section of "
+                                      f"{', '.join(f'MT{q}' for q in names)} to resolve it with")
+
+    if averages.table(mt) is None or averages.table(mt1) is None:
+        raise refused(dict.fromkeys(q for found in without.values() for q in found) or (mt, mt1))
     matrix, empty = averages.covariance(mt, mt1)[0], []
     for axis, quantity in enumerate((mt, mt1)):
         mean = averages.average(quantity).average
         lost = (averages.state(quantity) != IntervalState.GIVEN) & (mean != 0)
+        if without[quantity] and np.all(lost | (mean == 0)):
+            raise refused(without[quantity])
         with np.errstate(invalid="ignore", divide="ignore"):
             matrix = matrix / (mean[:, None] if axis == 0 else mean)
         matrix[(slice(None),) * axis + (lost,)] = np.nan
@@ -99,7 +101,9 @@ def derived_block(stated: Stated, cross_sections: Optional[Mapping[int, object]]
                         f"and is left out (at most {overlooked.max():.2g} of the sum of the terms)")
         if lost.any():
             logger.warning(f"MT{quantity}: the evaluation does not give the covariance in {lost.sum()} "
-                           f"intervals between {given.edges[:-1][lost][0]:.4g} and {given.edges[1:][lost][-1]:.4g} eV")
+                           f"intervals between {given.edges[:-1][lost][0]:.4g} and {given.edges[1:][lost][-1]:.4g} eV"
+                           + (f". It is a sum with {', '.join(f'MT{q}' for q in without[quantity])}, with a covariance and no "
+                              "cross section, which is a defect of the evaluation" if without[quantity] else ""))
     matrix[empty[0]], matrix[:, empty[1]] = 0.0, 0.0
     return matrix, [float(e) for e in given.edges], True
 

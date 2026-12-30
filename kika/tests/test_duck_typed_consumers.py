@@ -12,10 +12,7 @@ a rename on ``CrossSection`` breaks the desktop app with no grep hit anywhere.
 The GNDS migration rewrites this layer. These are the seams it must not move.
 
 **What is measured here, not assumed.** Every equality below was run against
-the committed micro-tapes before it was written down. One of the three sites
-turns out **not** to accept both types, which is recorded as a strict xfail
-rather than quietly smoothed over — see
-``test_mf34_to_mg_accepts_the_pendf_its_own_docstring_recommends``.
+the committed micro-tapes before it was written down.
 """
 from __future__ import annotations
 
@@ -147,73 +144,5 @@ def test_the_two_shapes_expose_different_sigma_attributes(pair):
     assert hasattr(xs, "values")
     assert not hasattr(mf3mt, "values")
 
-    # collapse.py reaches past the public names into these two.
     assert hasattr(mf3mt, "_energies") and hasattr(mf3mt, "_cross_sections")
     assert not hasattr(xs, "_energies") and not hasattr(xs, "_cross_sections")
-
-
-#: Two bins is enough to exercise the collapse, and the sigma below is the raw
-#: MF3 section rather than a reconstruction: these two tests are about the
-#: *shape* of ``pendf``, not about the physics of the weight. Reconstructing
-#: properly costs ~40 s and would buy nothing here.
-MG_GRID_EV = np.array([1e5, 1e6, 2e7])
-
-
-@pytest.fixture(scope="module")
-def endf_for_collapse(micro_tape):
-    return read_endf(str(micro_tape))
-
-
-def test_mf34_to_mg_gives_the_same_answer_for_both_pendf_shapes(endf_for_collapse):
-    """Both ``pendf`` shapes, same numbers — not merely "neither crashes".
-
-    This was a real defect. ``MF34_to_MG``'s docstring tells the caller to
-    write ``endf.pendf = kika.processing.njoy_reconstruct(...)``, which yields
-    ``Dict[int, CrossSection]``, while ``collapse.py`` read ``_energies`` and
-    ``_cross_sections`` — names only ``MF3MT`` has. The documented recipe
-    raised ``AttributeError``, and the golden never noticed because it feeds
-    ``MF3MT`` from ``kika.endf.processing.reconstruct`` instead. Fixed by
-    ``collapse._pendf_grid``.
-
-    Equality is the assertion that matters: reading sigma off a different
-    attribute of the same data must not move the collapsed matrix.
-    """
-    from kika.cov.multigroup.collapse import MF34_to_MG
-
-    endf = endf_for_collapse
-    raw = endf.mf[3].mt[2]
-
-    endf.pendf = {2: raw}
-    from_mf3mt = MF34_to_MG(endf, energy_grid=MG_GRID_EV, mt=2)
-
-    endf.pendf = {2: CrossSection.from_endf(raw)}
-    from_cross_section = MF34_to_MG(endf, energy_grid=MG_GRID_EV, mt=2)
-
-    np.testing.assert_array_equal(
-        np.asarray(from_mf3mt.energy_grid, dtype=float),
-        np.asarray(from_cross_section.energy_grid, dtype=float),
-    )
-    for attr in ("relative_matrices", "absolute_matrices"):
-        left = getattr(from_mf3mt, attr)
-        right = getattr(from_cross_section, attr)
-        assert len(left) == len(right) and left, f"{attr} is empty"
-        for i, (a, b) in enumerate(zip(left, right)):
-            np.testing.assert_array_equal(
-                np.asarray(a, dtype=float),
-                np.asarray(b, dtype=float),
-                err_msg=f"{attr}[{i}] moved with the pendf shape",
-            )
-
-
-def test_a_pendf_section_of_an_unknown_shape_is_refused(endf_for_collapse):
-    """Silence here would mean an unweighted collapse reported as a weighted one."""
-    from kika.cov.multigroup.collapse import MF34_to_MG
-
-    class _Nothing:
-        pass
-
-    endf = endf_for_collapse
-    endf.pendf = {2: _Nothing()}
-
-    with pytest.raises(TypeError, match="exposes neither"):
-        MF34_to_MG(endf, energy_grid=MG_GRID_EV, mt=2)

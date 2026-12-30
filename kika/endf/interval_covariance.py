@@ -10,7 +10,7 @@ from ..cov.group_arithmetic import tabulated
 from ..processing.covariances import NU, IntervalCovariance
 from ..processing.productions import heated_productions
 from .classes.mf33.mf33 import cross_section_or_sum
-from .derived_blocks import from_threshold
+from .derived_blocks import _terms, from_threshold
 from .group_averages import _factor as function_table, nu_form
 from .interval_statements import statements_of_suite, statements_of_tape
 
@@ -23,6 +23,25 @@ def interval_covariance(run, temperature: float) -> IntervalCovariance:
     notes = ["the evaluation has a covariance of its resonance parameters (File 32) too, which is not in these values: "
              "run.cross_section_covariance() gives the two added"] if resonances else []
     return IntervalCovariance(stated, table, temperature, notes)
+
+
+def reactions_with_a_covariance(run) -> dict:
+    """``{MT: [MT, ...]}`` of those with a covariance: the reactions it needs whose cross section the evaluation does not have."""
+    stated, table, _ = stated_and_tables(run, 0.0)
+
+    def there(mt):
+        if stated.members.get(mt):
+            return all(there(m) for m in stated.members[mt])
+        try:
+            table(mt)
+        except KeyError:
+            return False
+        return True
+
+    def lacks(mt):
+        return [mt] if not there(mt) else [q for q in _terms(stated, [mt]) if q in stated.quantities and not there(q)]
+
+    return {mt: lacks(mt) for mt in stated.quantities if isinstance(mt, int)}
 
 
 def stated_and_tables(run, temperature):

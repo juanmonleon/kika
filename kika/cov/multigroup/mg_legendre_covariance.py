@@ -28,7 +28,7 @@ class MultigroupLegendreCovariance:
     Every block is ``(G, G)`` on the one group grid ``energy_grid``; the rows are
     the groups of ``a_L`` of ``(isotope_rows, reaction_rows, l_rows)`` and the
     columns those of ``(isotope_cols, reaction_cols, l_cols)``. It is returned by
-    :func:`~kika.cov.multigroup.MF34_to_MG`; ``MGMF34CovMat`` is another name for
+    :meth:`~kika.endf.angular_covariance.AngularContribution.to_multigroup`; ``MGMF34CovMat`` is another name for
     this class. Each block is stored twice, as a relative and as an absolute matrix.
 
     Attributes
@@ -57,10 +57,6 @@ class MultigroupLegendreCovariance:
         List of reference frames for each matrix
     weighting_function : str
         Description of weighting function used (e.g., "constant", "flux-weighted")
-    relative_normalization : str
-        ``"mf34_cell"`` or ``"mg_cell"``: which group means of ``a_L`` convert
-        the relative matrices to absolute ones (see
-        :func:`~kika.cov.multigroup.MF34_to_MG`).
     legendre_coefficients : Dict[Tuple[int, int, int], np.ndarray]
         Dictionary mapping (isotope, mt, l) to multigroup Legendre coefficients
     energy_unit : str
@@ -79,7 +75,6 @@ class MultigroupLegendreCovariance:
     _mg_means_col: List[np.ndarray] = field(default_factory=list)
     frame: List[str] = field(default_factory=list)
     weighting_function: str = "constant"
-    relative_normalization: str = "mf34_cell"
     legendre_coefficients: Dict[Tuple[int, int, int], np.ndarray] = field(default_factory=dict)
     energy_unit: str = 'eV'  # Energy unit: 'eV' or 'MeV'
 
@@ -359,7 +354,7 @@ class MultigroupLegendreCovariance:
     def correlation_matrix(self) -> np.ndarray:
         """
         Return the correlation matrix computed from the covariance matrix.
-        Diagonal elements are forced to 1.0, undefined entries become NaN.
+        The diagonal is 1.0 wherever the variance is given, and undefined entries are NaN.
         """
         cov_matrix = self.covariance_matrix
         if cov_matrix.size == 0:
@@ -381,7 +376,7 @@ class MultigroupLegendreCovariance:
             corr_matrix[valid_mask] = (cov_matrix[valid_mask] / diag_outer[valid_mask])
             
             # Set diagonal to 1.0 for valid elements
-            np.fill_diagonal(corr_matrix, 1.0)
+            np.fill_diagonal(corr_matrix, np.where(np.isnan(np.diag(cov_matrix)), np.nan, 1.0))
         
         return corr_matrix
 
@@ -1255,8 +1250,7 @@ class MultigroupLegendreCovariance:
                 f"- {len(self.isotopes)} unique isotopes\n"
                 f"- {len(self.reactions)} unique reaction types\n"
                 f"- {len(self.legendre_indices)} unique Legendre indices\n"
-                f"- Weighting: {self.weighting_function}\n"
-                f"- Normalization: {self.relative_normalization}")
+                f"- Weighting: {self.weighting_function}")
 
     def __repr__(self) -> str:
         """Detailed string representation."""
@@ -1298,9 +1292,6 @@ class MultigroupLegendreCovariance:
             width1=property_col_width, width2=value_col_width)
         info_table += "{:<{width1}} {:<{width2}}\n".format(
             "Weighting Function", self.weighting_function, 
-            width1=property_col_width, width2=value_col_width)
-        info_table += "{:<{width1}} {:<{width2}}\n".format(
-            "Relative Normalization", self.relative_normalization, 
             width1=property_col_width, width2=value_col_width)
         
         info_table += "-" * header_width + "\n\n"

@@ -8,6 +8,14 @@
   where the first one was taken at all of them (Li-7 of ENDF/B-VIII.1, MT1 at 8.75 MeV: 77 % to 0.65 %), and a small
   cross section no longer sets it to zero. Where a reaction of the sum has a cross section and no covariance, the matrix
   is `nan`; `perturb_PENDF_files` and `perturb_nubar_files` do not perturb those energies and list them in their summary.
+- The matrix of several MF33 reactions (`load_mf33_covariance`, `build_mf33_covariance`) is `nan`, no longer zero, at energies
+  that the record of a reaction leaves out and where its cross section is not zero (MT51 of C-12 of ENDF/B-VIII.1 above 6.455 MeV;
+  many reactions of JEFF-4.0 above 29 MeV). Sampling draws the same factors and now lists those energies as not perturbed.
+- Where neither the record nor the cross section of a reaction reaches, that matrix is `nan` too (U-235 of ENDF/B-VIII.1 above 30 MeV; H-1
+  and B-10 below 1e-5 eV). Telling this needs σ(E): `load_mf33_covariance` reconstructs it, and `build_mf33_covariance` raises `MF33NeedsCrossSections` without it.
+- A reaction with a covariance and no cross section in the evaluation (MT11 of Cl-35 of JEFF-4.0) no longer stops the matrix of the
+  others: it is left out, and the warning, the report of a processing run and the summary of a perturbation say that it is a
+  defect of the evaluation. A sum that needs it (MT4 of Cr-50) is `nan` where the covariance of the missing reaction is not zero.
 - Li-7 of ENDF/B-VIII.1 and JEFF-4.0 states the covariance of MT2 with MT1 again between the energies where MT2 is a sum.
   It is no longer added to that of the sum: the uncertainty of MT2 goes from 3.7 to 2.0 % above 0.1 MeV.
 - MF33 blocks that need cross sections take kika's own (`kika.processing.pointwise_cross_sections`) in
@@ -17,12 +25,14 @@
   other reactions and those that add absolute and relative parts: the average has a constant weight, where it was 1/E.
   It moves intervals that are wide next to the structure of the cross section (Si-28 of JEFF-4.0, MT1 near thermal: 2.1 %
   to 1.0 %). `elastic_prior` and the covariance checks take the same average.
+- The group covariances of Legendre coefficients (`run.angular_covariance()`, in place of `MF34_to_MG`): the uncertainty of the
+  cross section that weighs the averages counts too, and matrices are given as the evaluation states them, with no projection. In the
+  laboratory, the covariance that a file gives in the center of mass is transformed with the coefficients: the deviation of the
+  first order of Ne-20 of ENDF/B-VIII.1 falls by 8 % (median of 175 groups).
 - `kika.energy_grids`: boundaries that were in error between 3.9 and 8.3 keV in SHEM-295, SHEM-361 (four) and
   SHEM-315 (eight) are corrected; the width of those groups changes by up to 40 %. Sixteen structures, XMAS-172
   and ECCO-1968 among them, had their boundaries rounded to five digits and now have all of them.
-- `MF34_to_MG`: the group means of the Legendre coefficients are integrated with an error below 1e-9, and taken to
-  the LAB frame at each energy. In six evaluations and 175 groups the means move by up to 1e-3.
-- The `"maxwellian"` weight of `MF34_to_MG` and `WeightingFunction` is now the flux, `E exp(-E/kT)`, and no
+- The `"maxwellian"` weight of `WeightingFunction` is now the flux, `E exp(-E/kT)`, and no
   longer the density. The average of a 1/v cross section below 0.1 eV drops by 1 to 12 %.
 - `kika.algebra.group_integrals` and the group averages built on it: each group is summed on its own. A
   group much smaller than those below it had relative errors up to 1e-2 or more, and now has 1e-11 or less.
@@ -305,6 +315,10 @@
 - `run.interval_covariance()` on a processed evaluation: the part of MF31 and MF33 alone, and the covariance of the
   productions of MF40. What the evaluation does not give is `nan`, never zero; of a reaction it does not have, only the
   relative matrix that it states is given, not recommended.
+- `run.angular_covariance()` on a processed evaluation: the covariance of its Legendre coefficients (MF34) over any group structure, in
+  the frame of the evaluation or the other. `groups(...).to_multigroup()` gives it to the plots and to `kika.UQ`.
+- `run.spectrum_covariance()` on a processed evaluation: the covariance of the group probabilities of the fission neutrons (MF35), as
+  the evaluation gives it for each range of incident energies or over any groups. It says which matrices a spectrum cannot have.
 - `kika.algebra.chebyshev_points` and `chebyshev_basis`, for interpolating smooth functions.
 - `kika.algebra.parabola_weights`: the weights on the nodes and midpoints of a grid that integrate any function read as a
   parabola on each panel.
@@ -347,6 +361,7 @@
   - Numbers keep all their digits, lists may be
     lists or text, and options their name or their number. A deck that was read writes the same cards again.
 - The LEAPR card of a deck takes its options as text (`"1"`), as the other modules do.
+- The log of a perturbation run is written in UTF-8, so a line with a symbol such as σ is no longer lost on Windows.
 - `write_dosimetry_ace` no longer fails on evaluations whose File 8 takes a yield from File 6
   (LMF=6), which is most of JEFF-4.0 and JENDL-5. Those radionuclides are now in the table.
 - Dosimetry tables take a radionuclide in a level above the 98th. The writer refused the whole table.
@@ -373,9 +388,19 @@
 - `write_covfil` and `write_boxer` write the MAT number of the evaluation where the covariance has it: that of an isomer cannot
   be told from its ZA.
 - An EXFOR column of angle widths or errors no longer replaces the angles.
+- A group whose covariance the evaluation does not give (`nan`) stays `nan` in the uncertainties of
+  `CrossSectionCovariance.to_plot_data` and of Legendre heat maps, where it came out as 0, and on the diagonal of a
+  correlation matrix, where it came out as 1.
+- Two MF33 records of a reaction with energies between them stay apart in the model and in GNDS, where one matrix stated a zero there
+  (MT2 of C-12). The covariance of MT4 of C-12 from the model or from GNDS is now that of the tape.
+- `to_boxer` and `to_covfil` refuse a covariance with `nan` before writing. BOXER never finished and COVFIL left half a file.
+- Uncertainty propagation and similarity accept a covariance with `nan` where every sensitivity is zero, and say so in the
+  alignment report. Where a sensitivity is not zero they name the reaction.
 
 ### Removed
 
+- `MF34_to_MG` and its other name `collapse_to_multigroup`: use `run.angular_covariance().groups(...)`, and `to_multigroup()` for the
+  `MultigroupLegendreCovariance` that it returned.
 - `CrossSectionCovariance.project_to_grid`, which took the cross section at the middle of each interval;
   `MF33MT.resolve_nc_lty0`, which is now part of `to_xs_covmat`; and `resolve_derived_covariance`: use
   `run.interval_covariance()`, or `to_xs_covmat` with cross sections of your own.

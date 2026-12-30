@@ -8,7 +8,7 @@ i.e. a PENDF — the smooth-only MF3 in the original ENDF file is not enough.
 
 This module provides:
 
-  - ``mf33_needs_pendf``        — sentinel: True iff a section's MF33 needs σ(E).
+  - ``mf33_needs_pendf``        — whether the MF33 of one or several reactions needs σ(E).
   - ``get_or_create_pendf``     — returns the cached tape22 path, running NJOY
                                   only on cache miss. SHA256(ENDF) keyed.
   - ``read_pendf_mf3_sections`` — parse the cached tape22 into MT → MF3MT.
@@ -29,7 +29,7 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Iterable, Optional, Union
 
 # LB types in MF33 NI sub-subsections that store *relative* covariances.
 # Anything outside this set is absolute and needs σ(E) for diagonal use.
@@ -58,8 +58,8 @@ def _readTape(path, mfNumbers):
     return read_endf(str(path), mf_numbers=list(mfNumbers))
 
 
-def mf33_needs_pendf(mf33_file, mt: int) -> bool:
-    """True if MF33 for ``mt`` needs σ(E) (NC sum-rule or absolute NI LB).
+def mf33_needs_pendf(mf33_file, mt: Union[int, Iterable[int]]) -> bool:
+    """Whether the MF33 covariance of a reaction, or the matrix of several, needs σ(E).
 
     Parameters
     ----------
@@ -67,26 +67,40 @@ def mf33_needs_pendf(mf33_file, mt: int) -> bool:
         The MF33 file of a parsed tape (it has a ``sections`` mapping by MT), or
         None.
     mt
-        The reaction whose covariance section is inspected.
+        The reaction, or the reactions that go into one matrix.
 
     Returns
     -------
     bool
-        True if any subsection of the MT has NC records, or any NI record has an
-        LB that is missing or not one of 1 to 6 (the relative types). False
-        otherwise, and False when *mf33_file* is None or has no section for *mt*.
+        True if one of the reactions is a sum of others (NC, LTY=0), has an NI
+        record with an LB that is missing or not one of 1 to 6 (the relative
+        types), or does not reach with its own records all the energies of the
+        matrix, where σ(E) tells if its covariance is missing. False otherwise,
+        and for reactions without a section or a *mf33_file* that is None.
     """
-    if mf33_file is None or mt not in mf33_file.sections:
+    from kika.cov.group_arithmetic import merged_ranges
+    from kika.endf.classes.mf33.mf33 import record_ranges
+
+    if mf33_file is None:
         return False
-    sec = mf33_file.sections[mt]
-    for sub in sec.subsections:
-        if getattr(sub, "nc", False) and (sub.nc_records or []):
-            return True
-        for ni in (sub.ni_records or []):
-            lb = getattr(ni, "lb", None) or getattr(ni, "LB", None)
-            if lb is None or lb not in _RELATIVE_LB_TYPES:
+    wanted = {int(m) for m in mt} if isinstance(mt, Iterable) else {int(mt)}
+    own, every = [], []
+    for number in sorted(wanted.intersection(mf33_file.sections)):
+        section = mf33_file.sections[number]
+        for sub in section.subsections:
+            records = sub.ni_records or []
+            if any(nc.lty == 0 for nc in sub.nc_records or []) or any(r.lb not in _RELATIVE_LB_TYPES for r in records):
                 return True
-    return False
+            if int(sub.mt1) not in wanted:
+                continue
+            for r in records:
+                every += [(float(g[0]), float(g[-1])) for g in (r.energies, r.row_energies, r.col_energies, r.e_table_k, r.e_table_l) if len(g)]
+            if int(sub.mt1) == number and int(sub.mat1 or 0) in (0, int(section._mat or 0)):
+                own.append(merged_ranges(record_ranges(records)))
+    if not every:
+        return False
+    whole = min(low for low, _ in every), max(high for _, high in every)
+    return any(ranges != [whole] for ranges in own if ranges)
 
 
 def _sha256_of_file(path: Path, chunk: int = 1 << 20) -> str:

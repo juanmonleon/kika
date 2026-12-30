@@ -166,6 +166,9 @@ $(0.04 \cdot 1 \cdot 1 + 0.04 \cdot 1 \cdot 1)/2^2 = 0.02$ b²: twice the width,
   unless it comes from a sum, or some of its matrices are absolute (LB=0 and LB=8).
 - **A cross-section is zero below its first energy**, also when its first value is not zero: a threshold given as a step stays a step. That of a lumped reaction is the sum of its members.
 - **Neutrons per fission are averaged over the fission rate if the evaluation has MT 18**, the total, the delayed and the prompt ones alike. Without it the flux is the weight.
+  A group makes $\int\phi\sigma_f\bar\nu\,dE$ neutrons in $\int\phi\sigma_f\,dE$ fissions, and $\bar\nu$ of the group is their ratio. ERRORR weighs with the fission rate
+  only inside the intervals between the energies of the covariances and the limits of the groups, and joins those intervals into a group with the flux alone, so the two codes differ wherever $\sigma_f$ changes
+  from one interval of a group to the next.
 - **What is not given is not zero.** ENDF-6 §33.3.2 says that the absence of a covariance does not mean a perfectly known cross-section. A zero would be used as one.
   On the energies of the evaluation, a term of a sum without a covariance is left out if it is at most $10^{-8}$ of the sum of the terms without signs, and the report counts
   those intervals. It happens just above thresholds, where a reaction of a negligible size would leave the elastic cross-section without an uncertainty.
@@ -185,6 +188,8 @@ Not given, with the reason in the report:
   a section with a record that cannot be read, and a File 40 subsection that is not one product;
 - the covariance of the averages of a reaction that the evaluation does not have, and that is not the sum of others it has: there is no average. The relative matrix that the file states of it is
   given as it is, on the energies of the evaluation only, and marked as not recommended. An absolute part (LB=0 or LB=8) is not in it, and a note says so;
+- a reaction stated as a sum, at the energies of that sum where the evaluation gives a covariance of one of the terms that is not zero, and no cross-section of it (MT 4 of Cr-50 of JEFF-4.0 above 8.73 MeV, which needs MT 22). A note says that it is a defect
+  of the evaluation. A term with neither of the two is left out of the sum, and a note names it;
 - a group that reaches beyond the energies of the cross-section, even if the file gives a covariance there, and a group where it gives none;
 - covariances with another material.
 
@@ -193,7 +198,9 @@ Refused:
 - a quantity of which the evaluation states no covariance (`KeyError`). A reaction that shares the covariance of a lumped one (MT 851 to 870) is in that case: only the lumped reaction has it;
 - a group structure that does not increase, has a negative or infinite edge or has fewer than two; a flux $1/E$, Watt or fission over one that starts at 0; and a tabulated flux that does not cover it (`ValueError`);
 - a flux that is not a `Weight` (`TypeError`);
-- the relative matrix of a sum from `MF33MT.to_xs_covmat` without the cross-sections (`MF33NeedsCrossSections`);
+- the relative matrix of a sum from `MF33MT.to_xs_covmat` without the cross-sections, and that of several reactions from `build_mf33_covariance` when the record of one of them does not reach all its energies:
+  the matrix is zero there if the cross-section is zero, and `nan` if it is not or the evaluation does not give it (`MF33NeedsCrossSections`).
+  If the cross-sections are given and the evaluation has none for one of the reactions, only that reaction is left out (and a sum that needs it, if nothing of the sum can be given), with a warning that says that it is a defect of the evaluation. The report of the run lists those reactions (*Every covariance has its cross section*);
 - a comparison of step 8 that fails (`ArithmeticError`).
 
 Limits:
@@ -220,13 +227,37 @@ Limits:
   cross-sections (kika's, thinned to $10^{-3}$; ERRORR takes no tolerance as input), for ENDF/B-VIII.1, JEFF-4.0 and JENDL-5. The metric is the largest difference over the entries of a pair of reactions, divided by
   the sum of the contributions to the entry without signs. Of 49 309 pairs in 898 tapes, 84 % differ by less than $10^{-3}$. The other 7689 were calculated again at their worst entry by an independent program that
   reads the records of the tape and integrates the same cross-sections exactly. kika's value is the nearer one in all of them, at $4\times10^{-4}$ or less, and below $10^{-6}$ in 99 % of the LB=8 ones and in every sum.
-  ERRORR gives less than half of the value in 5909, and in 4999 of those a cross-section starts inside the group. Not compared: 21 tapes (ERRORR stops in 12, and in 9 writes no matrix that kika can read), 1909
-  pairs that ERRORR does not write, File 31 and File 40.
+  Most of the difference is one step of ERRORR: it divides the covariance by the product of the two averages, or by $10^{-20}$ b² if the product is smaller. That is the case in 5920 of the pairs
+  (for a reaction with itself, an average below $10^{-10}$ b), and in 5873 of them ERRORR gives, to 1 %, the value of the independent program after that step. Not compared: 21 tapes (ERRORR stops in 12, and in 9 writes no matrix that kika can
+  read) and 1909 pairs that ERRORR does not write. NJOY 2016.79 with later corrections of ERRORR (a local build, not a release;
+  measured 2026-12-28) gives the same numbers in the 6450 matrices of a sample of 85 tapes.
 - **The files of `write_multigroup` against ERRORR** (2026-12-29, NJOY 2016.78, each code with its own cross-sections, LANL 30 groups, $1/E$, 293.6 K): Al-27, Zr-90, Mn-55, Pu-241 and B-10 of
   ENDF/B-VIII.0 and Fe-56 of JEFF-3.3. The largest difference of a pair, over the product of the two deviations, has a median of $10^{-5}$ to $10^{-4}$. The large ones are a correlation that B-10 states between MT800 and MT801,
   which ERRORR leaves out of MT107 (without it kika gives its value to $4\times10^{-5}$), and the groups where a reaction starts: MT22 of Fe-56,
   where kika gives the value of the only interval that covers it, and MT4 of B-10, not settled. ERRORR must read the PENDF and not a GENDF (`ngout` = 0): with one it takes the
   cross-section as constant in each group, and the same six differ by tens of per cent. File 31 needs the GENDF, so its result depends on the groups of GROUPR.
+- **Against ERRORR, neutrons per fission and productions** (File 31 and File 40; the same local build, measured 2026-12-28), with the flux, the temperature, the metric and the cross-sections of the previous
+  comparison, on two group structures: ECCO-33, and ECCO-33 with every energy of the covariances added. For these files ERRORR starts from group averages that
+  another NJOY module, GROUPR, prepares, here on the second structure. It reads one production per reaction and
+  tape, so each of the others was given to it on a tape of its own. The 7181 pairs that differ by more than $10^{-4}$, counting both structures, were calculated again at their worst entry by an independent program of
+  the same kind. For neutrons per fission kika's value is the first term of {eq}`eq-covariance-assembly-nubar`, the only one that ERRORR has. kika agrees with it to $8\times10^{-6}$ in all of them, and is the nearer one in all.
+  - *Neutrons per fission*, 1131 pairs of 222 tapes. With the energies of the covariances as groups, 99 % agree to $10^{-3}$. The other 8 are in groups above 20 MeV of three tapes, where ERRORR gives zero.
+    On ECCO-33, 16 % agree to $10^{-3}$: the rest is the weight described above, and the independent program gives ERRORR's value to $5\times10^{-4}$ when it takes that weight. In the group of each
+    tape where it changes most, that weight moves the standard deviation of the total $\bar\nu$ by 1.6 % in the median of 210 tapes, and by a factor of 3 in the worst.
+    In 7 pairs ERRORR gives a value for a group that the file covers only in part, which kika says is not given.
+  - *Productions*, 5942 pairs of 456 tapes on ECCO-33. 69 % agree to $10^{-3}$, and 98.6 % when kika's covariance is divided as ERRORR divides it.
+    With the energies of the covariances as groups, 6737 pairs, there are more groups with a very small average: 36 %, and 91 % with that division.
+- **Against FUDGE** 6.14.0 (Mattoon et al. 2023; revision `5e66a75`, measured 2026-12-28), where the two define the same thing. FUDGE is the reference code of the GNDS format. It groups by width, without a flux, so kika was given a constant one, and the same cross-sections. Of the 923
+  tapes with one of these files, FUDGE reads 918, and 907 have a matrix to compare. The metric is that of the comparison with ERRORR.
+  - *Relative matrices on the energies of the evaluation*: 52 620, equal to $3\times10^{-14}$, neutrons per fission included.
+  - *Absolute covariances over groups made of whole intervals of the file*: 45 799 of File 33, to $10^{-9}$, and 6644 of File 40, to $10^{-5}$ (FUDGE reads those productions from a tape with seven figures).
+    In File 33, 15 753 of them also have an LB=8 part, which FUDGE leaves out of a mixed matrix. It was taken out of kika's too.
+  - *Matrix of a sum with itself*: 224, to $10^{-10}$. In another 9 the sum has a single term. FUDGE takes the relative matrix of that term to absolute with the cross-section of the sum, and two of them differ by $10^{-6}$ and one, MT 3
+    of Ni-58, by $2\times10^{-3}$. For Ni-58 the independent calculation with the cross-section of the term gives kika's value.
+  - *A sum with another reaction*: 260 pairs. FUDGE gives only the numbers that the file has for the pair, without the part that follows from the sum, and 135 pairs of Li-7, Pb-204, Pb-206, Pb-207 and Pb-208 differ for that reason.
+    ERRORR gives 134 of them, and agrees with kika to $3\times10^{-4}$.
+  - *Not compared*, since the definitions differ: averages with a flux, groups that cut an interval of the file (FUDGE takes the cross-section as flat inside it), sums of terms with a covariance between them (FUDGE
+    leaves it out), and neutrons per fission in groups or stated as the sum of the delayed and the prompt ones, which kika weighs by the fission rate.
 
 ## Diagnostics
 
@@ -258,3 +289,5 @@ No part is taken from another program.
 - R. E. MacFarlane, D. W. Muir, R. M. Boicourt, A. C. Kahler and J. L. Conlin, *The NJOY
   Nuclear Data Processing System, Version 2016*, Los Alamos National Laboratory (2017),
   doi:10.2172/1338791: ERRORR.
+- C. Mattoon, B. Beck and G. Gert, "Managing and processing nuclear data libraries with FUDGE", *EPJ Web of
+  Conferences* 284, 14010 (2023), doi:10.1051/epjconf/202328414010.

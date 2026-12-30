@@ -133,6 +133,18 @@ class Stated:
         meshes = [c.rows for c in self.blocks.get((quantity, quantity), [])] + [s.mesh for s in self.short.get(quantity, [])]
         return _joined([(m[0], m[-1]) for m in meshes])
 
+    def not_zero(self, quantity) -> Intervals:
+        """Where the evaluation does not say that every covariance of a quantity is zero."""
+        if any(quantity in pair for pair in self.rejected):
+            return EVERYWHERE
+        out = [*_outside(EVERYWHERE, self.domain(quantity))]
+        for pair, components in self.blocks.items():
+            for c in (c if side == 0 else c.transposed for side in (0, 1) if pair[side] == quantity for c in components):
+                out += [(c.rows[i], c.rows[i + 1]) for i in np.flatnonzero(np.any(c.matrix != 0, axis=1))]
+        for s in self.short.get(quantity, []):
+            out += [(s.mesh[i], s.mesh[i + 1]) for i in np.flatnonzero(s.values)]
+        return _joined(out)
+
     def bounds(self, quantity) -> set:
         """The ends of the sums that a quantity depends on."""
         seen, todo, out = set(), [quantity], set()
@@ -283,6 +295,20 @@ class AverageCovariance:
         found = dict.fromkeys(q for _, _, found in self.segments(quantity) if found for q in found)
         return tuple(q for q in found if self.table(q) is not None)
 
+    def lacking(self, quantity) -> Dict[Hashable, Intervals]:
+        """The terms of a sum that the evaluation does not have, and the energies where their covariance is not zero."""
+        out = {}
+        for low, high, basis in self.segments(quantity):
+            for q in basis or ():
+                if self.table(q) is None and q in self.stated.quantities:
+                    out[q] = _joined([*out.get(q, ()), *_common(self.stated.not_zero(q), np.array([[low, high]]))])
+        return {q: where for q, where in out.items() if where.size}
+
+    def _unresolved(self, quantity) -> list:
+        """The energies where a quantity is stated as a sum that cannot be calculated."""
+        return [*((low, high) for low, high, basis in self.segments(quantity) if basis is None),
+                *(ends for where in self.lacking(quantity).values() for ends in where)]
+
     def absent(self, quantity) -> Intervals:
         """Where a quantity is not zero and the evaluation gives no covariance of it."""
         return self._once(("absent", quantity), lambda: self._absent(quantity, ()))
@@ -297,7 +323,7 @@ class AverageCovariance:
         for rule in rules:
             for _, term in rule.terms:
                 found += [*_common(self._absent(term, (*path, quantity)), np.array([[rule.low, rule.high]]))]
-        found += [(low, high) for low, high, basis in self.segments(quantity) if basis is None]
+        found += self._unresolved(quantity)
         given, unknown = self.beside.get(quantity, ((), ()))
         found += [*unknown]
         own = _joined([*((r.low, r.high) for r in rules), *self.stated.domain(quantity), *given])
@@ -326,10 +352,10 @@ class AverageCovariance:
             return grid[(grid >= self.edges[0]) & (grid <= self.edges[-1])]
         return self._once(("cells", quantity), make)
 
-    def _integral(self, cells, tables, times=1):
-        """The integral over cells of the flux to a power times some tables, and of its absolute value."""
+    def _integral(self, cells, names, times=1):
+        """The integral over cells of the flux to a power times the tables of some quantities, and of its absolute value."""
         shapes, functions, marks = self.weight.factors(cells[0], cells[-1])
-        return Measure([*tables, *shapes * times], [*functions] * times, np.concatenate([cells, marks]),
+        return Measure([*map(self.table, names), *shapes * times], [*functions] * times, np.concatenate([cells, marks]),
                        cells[0], cells[-1]).integrals(cells)
 
     def _over_cells(self, quantity, names, times=1):
@@ -338,9 +364,9 @@ class AverageCovariance:
 
         def make():
             cells = self._cells(quantity)
-            value, size = self._integral(cells, [self.table(n) for n in names], times)
+            value, size = self._integral(cells, names, times)
             group = np.searchsorted(self.edges, cells[:-1], side="right") - 1
-            whole = self._whole(quantity, names) if times == 1 else self._integral(self.edges, [self.table(n) for n in names], times)[0]
+            whole = self._whole(quantity, names) if times == 1 else self._integral(self.edges, names, times)[0]
             self._record(verified(f"cells of {quantity} add up to the group", abs(np.bincount(group, value, whole.size) - whole),
                                   0.1 * PROMISE * np.bincount(group, size, whole.size), self.edges))
             return value, size
@@ -456,7 +482,7 @@ class AverageCovariance:
         for q in names:
             if [n for n in names if n != q] == [n for n in (self._rate(q),) if n is not None]:
                 return self.average(q).integral
-        return self._integral(self.edges, [self.table(n) for n in names])[0]
+        return self._integral(self.edges, names)[0]
 
     def _check_by_cell(self, out, size, a, b, parts):
         """Some entries against a plain double sum over the cells of their two groups."""
@@ -542,8 +568,12 @@ class AverageCovariance:
             stated = self.stated
             meshes = [m for q in {*stated.short, *(q for pair in stated.blocks for q in pair)} for m in stated.meshes(q)]
             everywhere = np.unique(np.concatenate([grid, *meshes, *([] if found is None else [found.edges])]))
-            found = self._checked["energies"] = AverageCovariance(Stated(), self._table, everywhere, Weight.constant())
+            found = self._checked["energies"] = self._alone(everywhere)
         return found
+
+    def _alone(self, edges) -> "AverageCovariance":
+        """The averages of the same quantities over other groups, under a constant flux."""
+        return AverageCovariance(Stated(), self._table, edges, Weight.constant())
 
     def _record(self, found):
         for name, ratio in found.items():
@@ -565,7 +595,7 @@ class AverageCovariance:
             return np.zeros(groups), self.average(quantity).size
         cells = np.unique(np.concatenate([self.edges, absent.ravel()]))
         rate = self._rate(quantity)
-        size = self._integral(cells, [self.table(q) for q in (quantity, rate) if q is not None])[1]
+        size = self._integral(cells, [q for q in (quantity, rate) if q is not None])[1]
         lost = (np.searchsorted(absent[:, 0], cells[:-1], side="right")
                 > np.searchsorted(absent[:, 1], cells[:-1], side="right"))
         group = np.searchsorted(self.edges, cells[:-1], side="right") - 1
@@ -576,7 +606,7 @@ class AverageCovariance:
         lost, size = map(np.array, self._uncovered(quantity))
         for rule in self.stated.sums.get(quantity, []):
             inside = where & (self.edges[:-1] >= rule.low) & (self.edges[1:] <= rule.high)
-            inside &= ~_covers([(low, high) for low, high, found in self.segments(quantity) if found is None], self.edges)
+            inside &= ~_covers(self._unresolved(quantity), self.edges)
             if inside.any():
                 parts = [(abs(c), *self._without(q, inside)) for c, q in rule.terms if self.table(q) is not None]
                 lost[inside] = sum((c * gone for c, gone, _ in parts), np.zeros(lost.size))[inside]

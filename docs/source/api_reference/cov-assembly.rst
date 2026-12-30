@@ -1,5 +1,5 @@
-kika.cov: conditioning and multigroup collapse
-==============================================
+kika.cov: conditioning and covariances on groups
+================================================
 
 The covariance containers, :class:`kika.cov.CrossSectionCovariance` and
 :class:`kika.cov.LegendreCovariance`, are in :doc:`/api_reference/cov`.
@@ -22,8 +22,8 @@ Effect of a correction
 .. automodule:: kika.cov.impact
    :members:
 
-Multigroup collapse
--------------------
+Covariances of Legendre coefficients on groups
+----------------------------------------------
 
 .. automodule:: kika.cov.multigroup
    :members:

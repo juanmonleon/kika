@@ -231,8 +231,7 @@ class ENDF:
         """Reconstructed pointwise cross sections, or *None*.
 
         Set this to give the resonance-reconstructed sigma(E) to whatever needs
-        it — plotting, MF33 NC LTY=0 resolution, the sigma-weighted MF34
-        multigroup collapse::
+        it — plotting, MF33 NC LTY=0 resolution::
 
             endf.pendf = njoy_reconstruct(path, njoy_executable=njoy)
 
@@ -250,10 +249,8 @@ class ENDF:
         The asymmetry is load-bearing, because producers disagree — the
         tape's own MF3 is ``MF3MT``, ``kika.processing.njoy_reconstruct``
         yields ``CrossSection``. A
-        consumer that reads one spelling silently rejects half its callers,
-        which is what ``MF34_to_MG`` did until
-        ``kika.cov.multigroup.collapse._pendf_grid`` was written. Read sigma
-        through that helper, or handle both names explicitly.
+        consumer that reads one spelling silently rejects half its callers:
+        handle both names.
         """
         return self._pendf
 

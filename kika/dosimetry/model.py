@@ -48,7 +48,7 @@ def _diagonal_form(suite, mf: int, mt: int, label: Optional[str] = None):
         where = f"the MF{mf} section {section.label!r}"
         form = section.form
         return require_single_matrix(
-            matrix_form(form, where) if getattr(form, "components", None) is not None else form, where)
+            matrix_form(form, where, with_itself=True) if getattr(form, "components", None) is not None else form, where)
     return None
 
 

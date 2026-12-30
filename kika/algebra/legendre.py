@@ -13,7 +13,7 @@ except ImportError:
 if getattr(_native, "API_VERSION", None) != 1:
     _native = None
 
-__all__ = ["legendre_cumulative", "legendre_rows", "legendre_values", "legendre_zeros", "legendre_lobes"]
+__all__ = ["legendre_cumulative", "legendre_projection", "legendre_rows", "legendre_values", "legendre_zeros", "legendre_lobes"]
 
 
 def legendre_values(c, x) -> np.ndarray:
@@ -38,6 +38,31 @@ def legendre_values(c, x) -> np.ndarray:
         if _native.legendre_values(np.ascontiguousarray(c), points, out):
             return out.reshape(x.shape)[()]
     return legendre.legval(x, c)
+
+
+def legendre_projection(weights, left, right, rows: int, columns: int) -> np.ndarray:
+    """``(2m+1)/2 int P_l(left) P_m(right)``: what multiplies the coefficient ``m`` of a series to make ``l`` of the series in another variable.
+
+    With ``right`` the variable of the first series and ``left`` that of the second at the same points, the coefficients
+    ``a_l = int P_l f`` of a density follow from those of the same density in the first variable.
+
+    Parameters
+    ----------
+    weights : array_like
+        The weights of a quadrature, along the last axis: those of the first variable.
+    left, right : array_like
+        Both variables at its points; the three shapes broadcast.
+    rows, columns : int
+        The highest ``l`` and ``m``.
+
+    Returns
+    -------
+    numpy.ndarray
+        With ``l`` and ``m`` along the last two axes.
+    """
+    P, Q = legendre.legvander(np.asarray(left, dtype=float), rows), legendre.legvander(np.asarray(right, dtype=float), columns)
+    first = np.moveaxis(P * np.asarray(weights, dtype=float)[..., None], -1, -2)
+    return np.matmul(first, Q) * (np.arange(columns + 1) + 0.5)
 
 
 def legendre_rows(c, x) -> np.ndarray:

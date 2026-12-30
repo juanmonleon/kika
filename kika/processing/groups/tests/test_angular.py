@@ -1,4 +1,7 @@
 """Legendre coefficients per group, in both frames, against quadrature that shares no code with them."""
+from decimal import Decimal, localcontext
+from functools import lru_cache
+
 import numpy as np
 import pytest
 from scipy import integrate
@@ -6,6 +9,7 @@ from scipy.special import eval_legendre
 
 from kika.processing.groups import GroupState, ReactionRate, Weight
 from kika.processing.groups.angular import Cosines, CosineTable, TwoBody, legendre_groups
+from kika.processing.kinematics import NEUTRON_REST_ENERGY
 
 EDGES = [1.0, 2.0, 3.5, 5.0]
 ORDERS = [0, 1, 2, 5]
@@ -64,54 +68,57 @@ def test_in_the_frame_of_the_file(nodes, law):
     assert got.frame == "centerOfMass"
 
 
-def lab(reaction):
+def lab(reaction, scale=1.0):
+    """The cosine from the momenta of both products, with 40 digits, at ``scale`` times the energy given."""
+    unit = Decimal(NEUTRON_REST_ENERGY)
+
+    @lru_cache(None)
+    def momenta(e):
+        with localcontext() as context:
+            context.prec = 40
+            e = Decimal(float(e)) * Decimal(scale)
+            m, target, light = (unit * Decimal(x) for x in (reaction.projectile, reaction.target, reaction.product))
+            heavy, whole = m + target - light - Decimal(reaction.q), e + m + target
+            s = whole ** 2 - e * (e + 2 * m)
+            p = ((s - (heavy + light) ** 2) * (s - (heavy - light) ** 2) / (4 * s)).sqrt()
+            return float(p), float(whole / s.sqrt()), float(((e * (e + 2 * m) / s) * (p * p + light ** 2)).sqrt())
+
     def cosine(mu, e):
-        ratio = reaction.projectile * reaction.product / (reaction.target * (reaction.projectile + reaction.target - reaction.product))
-        gamma = np.sqrt(ratio * e / (e - reaction.threshold))
-        return (mu + gamma) / np.sqrt(1 + 2 * gamma * mu + gamma ** 2)
+        p, gamma, forward = momenta(e)
+        along = gamma * p * mu + forward
+        return along / np.sqrt(along ** 2 + p * p * (1 - mu) * (1 + mu))
     return cosine
 
 
-@pytest.mark.parametrize("reaction", [TwoBody(1, 11.9, 1), TwoBody(1, 0.99917, 1), TwoBody(1, 6.0, 1, -0.5), TwoBody(1, 3.0, 2, 1.0)],
-                         ids=["elastic", "hydrogen", "level", "exothermic"])
-def test_in_the_laboratory(reaction):
-    got = legendre_groups(rate(), Cosines([(2, ENERGIES, SERIES)], "centerOfMass"), ORDERS, to_lab=reaction)
-    np.testing.assert_allclose(got.integral, reference(SERIES, 2, lab(reaction)), rtol=2e-8, atol=2e-8)
+@pytest.mark.parametrize("reaction, scale", [
+    (TwoBody(1, 11.9, 1), 1.0), (TwoBody(1, 11.9, 1), 3e7), (TwoBody(1, 0.99917, 1), 1.0), (TwoBody(1, 0.99917, 1), 3e7),
+    (TwoBody(1, 6.0, 1, -0.5), 1.0), (TwoBody(1, 6.0, 1, -5e6), 1e7), (TwoBody(1, 3.0, 2, 1.0), 1.0)],
+    ids=["elastic", "elastic to 150 MeV", "hydrogen", "hydrogen to 150 MeV", "level", "level to 50 MeV", "exothermic"])
+def test_in_the_laboratory(reaction, scale):
+    e = scale * np.array([1.0, 5.0])
+    moved = ReactionRate(e, [2.0, 6.0], scale * np.array(EDGES), Weight.slowing_down())
+    got = legendre_groups(moved, Cosines([(2, scale * ENERGIES, SERIES)], "centerOfMass"), ORDERS, to_lab=reaction)
+    np.testing.assert_allclose(got.integral, reference(SERIES, 2, lab(reaction, scale)), rtol=2e-8, atol=2e-8)
     assert got.frame == "lab"
 
 
 def test_a_photon_as_projectile():
-    q, unit, target = -1.6654e6, 939.56542052e6, 8.93478
-    reaction = TwoBody(0.0, target, 1.0, q, unit)
+    q, target = -1.6654e6, 8.93478
+    reaction = TwoBody(0.0, target, 1.0, q)
     mu = np.linspace(-1, 1, 9)
-    whole, light = target * unit, unit
-    heavy = whole - q - light
-
-    def lab_cosine(e):
-        """From the momenta, with relativistic kinematics."""
-        s = whole ** 2 + 2 * e * whole
-        inside = s - (heavy + light) ** 2
-        p = np.sqrt(inside * (s - (heavy - light) ** 2) / (4 * s))
-        gamma, beta = (e + whole) / np.sqrt(s), e / (e + whole)
-        along = gamma * (p * mu + beta * np.sqrt(p * p + light ** 2))
-        return along / np.sqrt(along ** 2 + p * p * (1 - mu ** 2))
-
     for e in (1.7e6, 2.5e6, 1e7, 2e7):
-        s = reaction.slowness(e)
-        np.testing.assert_allclose((1 + s * mu) / np.sqrt(1 + 2 * s * mu + s * s), lab_cosine(e), atol=2e-3)
+        np.testing.assert_allclose(reaction.lab_cosine(mu, e), lab(reaction)(mu, e), atol=1e-12)
     assert reaction.slowness(reaction.threshold) == 0 and reaction.slowness(reaction.equal) == pytest.approx(1.0, rel=1e-9)
-    assert reaction.threshold == pytest.approx(-q * (1 - q / (2 * target * unit)), rel=1e-6)
+    assert reaction.threshold == pytest.approx(-q * (1 - q / (2 * target * NEUTRON_REST_ENERGY)), rel=1e-12)
 
     edges = [1.0e6, 2.0e6, 2.0e7]
     flat = Cosines([(2, [1.0e6, 2.0e7], [np.array([1.0])] * 2)], "centerOfMass")
     got = legendre_groups(ReactionRate([reaction.threshold, 2e7], [0.0, 1.0], edges, Weight.constant()), flat, [1], to_lab=reaction)
-    x, w = np.polynomial.legendre.leggauss(400)
+    x, w = np.polynomial.legendre.leggauss(300)
     for g, (lo, hi) in enumerate(((reaction.threshold, 2e6), (2e6, 2e7))):
         e = lo + (hi - lo) * (0.5 * (x + 1)) ** 2
-        s, sigma = reaction.slowness(e), e - reaction.threshold
-        with np.errstate(divide="ignore"):
-            mean = np.where(s > 1, 2 / (3 * s), 1 - s * s / 3)
-        over = w * 0.5 * (x + 1) * sigma
+        mean = [0.5 * w @ lab(reaction)(x, one) for one in e]
+        over = w * 0.5 * (x + 1) * (e - reaction.threshold)
         assert got.average[g, 0] == pytest.approx(over @ mean / over.sum(), rel=1e-6)
 
 
@@ -122,7 +129,7 @@ def test_a_photon_as_product_stays_in_its_frame():
 
 def test_where_both_speeds_are_equal():
     reaction = TwoBody(1, 2.0, 1, -1.0)
-    assert reaction.threshold == 1.5 and reaction.equal == pytest.approx(2.0)
+    assert reaction.threshold == pytest.approx(1.5) and reaction.equal == pytest.approx(2.0)
     flat = [np.array([1.0])] * 3
     got = legendre_groups(ReactionRate([1.5, 5.0], [0.0, 3.5], EDGES, Weight.constant()), Cosines([(2, [1.5, 2.5, 5.0], flat)],
                           "centerOfMass"), [1], to_lab=reaction)
@@ -132,7 +139,7 @@ def test_where_both_speeds_are_equal():
         return 2 * g / 3 if g < 1 else 1 - 1 / (3 * g * g)
 
     for g, (a, b) in enumerate(((1.5, 2.0), (2.0, 3.5), (3.5, 5.0))):
-        assert got.integral[g, 0] == pytest.approx(integrate.quad(lambda e: (e - 1.5) * mean(e), a, b, epsrel=1e-12)[0], rel=1e-9)
+        assert got.integral[g, 0] == pytest.approx(integrate.quad(lambda e: (e - 1.5) * mean(e), a, b, epsrel=1e-12)[0], rel=3e-9)
 
 
 def test_a_series_that_gives_way_to_tables():

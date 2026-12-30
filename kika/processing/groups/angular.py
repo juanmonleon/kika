@@ -15,6 +15,7 @@ import numpy as np
 from numpy.polynomial.legendre import leggauss, legvander
 
 from ...algebra import HISTOGRAM, LINLIN, evaluate, interpolation_integrals, smooth_integrals
+from ..kinematics import NEUTRON_REST_ENERGY, Boost
 from .integrals import CLOSURE, PROMISE, GroupIntegrals, ReactionRate, verified
 
 __all__ = ["CosineTable", "Cosines", "LegendreIntegrals", "TwoBody", "legendre_groups"]
@@ -62,73 +63,64 @@ class Cosines:
 
 @dataclass(frozen=True)
 class TwoBody:
-    """The masses and the energy of a reaction with two products, in units of one mass and eV.
+    """The relativistic kinematics of a reaction with two products on a target at rest.
 
     Parameters
     ----------
     projectile, target, product : float
-        Their masses; the residual has what is left. A photon as projectile has mass 0.
+        Their masses, in neutron masses; the residual has what is left. A photon has 0.
     q : float
-        The energy released, minus that of the level.
-    unit : float
-        The rest energy of the unit of mass, in eV. Only a photon as projectile needs it.
-
-    Raises
-    ------
-    ValueError
-        If the projectile has neither mass nor *unit*.
+        The energy released, in eV, minus that of the level.
     """
 
     projectile: float
     target: float
     product: float
     q: float = 0.0
-    unit: float = np.nan
-
-    def __post_init__(self):
-        if self.projectile == 0 and not self.unit > 0:
-            raise ValueError("a projectile without mass needs the rest energy of the unit of mass")
-
-    def _at_rest(self, factor):
-        """The photon energy at which *factor* times the square of the speed of the centre of mass is that of the product."""
-        rest = self.target * self.unit
-        return -2.0 * rest * self.q / (rest + np.sqrt(rest * rest + 2.0 * rest * self.q * (1.0 + factor)))
-
-    @property
-    def constant(self) -> bool:
-        """Whether the ratio of the speeds is the same at every energy."""
-        return self.projectile > 0 and self.threshold == 0
 
     @property
     def threshold(self) -> float:
         """The incident energy, in eV, at which the products are left at rest in the centre of mass."""
-        if self.projectile == 0:
-            return self._at_rest(0.0)
-        return -self.q * (self.projectile + self.target) / self.target
-
-    @property
-    def _ratio(self):
-        residual = self.projectile + self.target - self.product
-        return self.projectile * self.product / (self.target * residual)
-
-    def slowness(self, energies) -> np.ndarray:
-        """The speed of the product in the centre of mass over that of the centre of mass."""
-        e, start = np.asarray(energies, dtype=float), self.threshold
-        with np.errstate(divide="ignore", invalid="ignore"):
-            if self.projectile == 0:
-                # The momentum of the photon moves the centre of mass: v = E / (M c).
-                left = (e - start) * (2.0 * self.target * self.unit - start - e)
-                return np.sqrt(np.maximum(left, 0.0) * (self.target - self.product) / self.product) / e
-            return np.sqrt(np.maximum(1.0 - start / e, 0.0) / self._ratio)
+        rest = self.target * NEUTRON_REST_ENERGY
+        return -self.q * (2.0 * (self.projectile * NEUTRON_REST_ENERGY + rest) - self.q) / (2.0 * rest)
 
     @property
     def equal(self) -> float:
-        """The incident energy, in eV, at which both speeds are the same (``nan`` if there is none)."""
-        if self.projectile == 0:
-            at = self._at_rest(self.product / (self.target - self.product))
-        else:
-            at = self.threshold / (1.0 - self._ratio) if self._ratio != 1 else 0.0
+        """The incident energy, in eV, that can leave the product at rest in the laboratory (``nan`` if there is none)."""
+        if self.q == 0 or self.target == self.product:
+            return np.nan
+        rest = (self.projectile + self.target - self.product) * NEUTRON_REST_ENERGY
+        at = -self.q * (2.0 * rest - self.q) / (2.0 * (self.target - self.product) * NEUTRON_REST_ENERGY)
         return at if at > 0 else np.nan
+
+    def slowness(self, energies) -> np.ndarray:
+        """The speed of the product in the centre of mass over that of the centre of mass."""
+        return self._speeds(np.asarray(energies, dtype=float))[0]
+
+    def lab_cosine(self, mu, energies) -> np.ndarray:
+        """The cosine in the laboratory of what leaves with the cosine *mu* in the centre of mass, at each incident energy."""
+        s, contraction = self._speeds(np.asarray(energies, dtype=float))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            along = (1.0 - s) + s * (1.0 + mu)
+            out = along / np.sqrt(along * along + s * s * (1.0 - mu) * (1.0 + mu) * contraction)
+        return np.clip(np.where(np.isfinite(out), out, 0.0), -1.0, 1.0)
+
+    def lab_slope(self, mu, energies) -> np.ndarray:
+        """How fast :meth:`lab_cosine` grows with *mu*: positive for every *mu* where :meth:`slowness` is above 1."""
+        s, contraction = self._speeds(np.asarray(energies, dtype=float))
+        along = 1.0 + s * mu
+        return s * s * contraction * (s + mu) / (along * along + s * s * (1.0 - mu) * (1.0 + mu) * contraction) ** 1.5
+
+    def _speeds(self, e):
+        """The slowness, and the inverse square of the Lorentz factor of the centre of mass."""
+        target, light = self.target * NEUTRON_REST_ENERGY, self.product * NEUTRON_REST_ENERGY
+        moving = Boost(e, self.target, self.projectile * NEUTRON_REST_ENERGY)
+        products = moving.masses - self.q
+        # Written with the distance to the threshold, which is a cut of the integrals.
+        kinetic = 2.0 * target * np.maximum(e - self.threshold, 0.0) / (moving.rootS + products)
+        own = kinetic * (kinetic + 2.0 * (products - light)) / (2.0 * moving.rootS)
+        whole = e + moving.masses
+        return (np.sqrt(own * (own + 2.0 * light)) / (own + light) * whole / moving.P, (moving.rootS / whole) ** 2)
 
 
 def legendre_groups(rate: ReactionRate, cosines: Cosines, orders: Sequence[int], to_lab: TwoBody = None) -> LegendreIntegrals:
@@ -168,11 +160,10 @@ def legendre_groups(rate: ReactionRate, cosines: Cosines, orders: Sequence[int],
     for law, e, nodes in cosines.regions:
         e = np.asarray(e, dtype=float)
         covered += rate.between((), e[0], e[-1])
-        if convert and not to_lab.constant:
+        if convert:
             values, errors = _converted(rate, law, e, nodes, every, to_lab)
         else:
-            constant = float(to_lab.slowness(1.0)) if convert else None
-            values = interpolation_integrals(rate.times(), e, law, rate.edges) @ _coefficients(nodes, every, constant)
+            values = interpolation_integrals(rate.times(), e, law, rate.edges) @ _coefficients(nodes, every)
             errors = 1e-11 * np.abs(values)
         integral += values
         error += errors
@@ -189,13 +180,13 @@ def legendre_groups(rate: ReactionRate, cosines: Cosines, orders: Sequence[int],
                              frame="lab" if convert else cosines.frame)
 
 
-def _coefficients(nodes, orders, slowness=None):
-    """The coefficients at every node, in the laboratory when the constant *slowness* is given."""
+def _coefficients(nodes, orders):
+    """The coefficients at every node."""
     out = np.zeros((len(nodes), orders.size))
     for row, node in zip(out, nodes):
-        if slowness is not None or isinstance(node, CosineTable):
+        if isinstance(node, CosineTable):
             mu, w = _quadrature((node,), orders[-1])
-            row[:] = w[0] @ legvander(mu if slowness is None else _lab_cosine(mu, slowness), orders[-1])[:, orders]
+            row[:] = w[0] @ legvander(mu, orders[-1])[:, orders]
         else:
             a = np.asarray(node, dtype=float)
             some = orders < a.size
@@ -204,13 +195,18 @@ def _coefficients(nodes, orders, slowness=None):
 
 
 def _converted(rate, law, e, nodes, orders, kinematics):
+    cuts, function = _in_laboratory(law, np.asarray(e, dtype=float), nodes, orders, kinematics)
+    return smooth_integrals(rate.times(), cuts, function, orders.size, rate.edges, bounded=True)
+
+
+def _in_laboratory(law, e, nodes, orders, kinematics):
+    """The coefficients in the laboratory of distributions in the centre of mass, and the energies between which they are smooth."""
     wide = np.flatnonzero(np.diff(e) > 0)
     known = {}
 
     def function(k, start, past):
         x = start[:, None] + past
         i = np.searchsorted(e, start, side="right") - 1
-        speed = kinematics.slowness(x)
         out = np.empty(x.shape + (orders.size,))
         for j in np.unique(i):
             if j not in known:
@@ -226,13 +222,12 @@ def _converted(rate, law, e, nodes, orders, kinematics):
             w = low + t[..., None] * (high - low)
             for q in range(0, mu.size, 256):
                 part = slice(q, q + 256)
-                P = legvander(_lab_cosine(mu[part], speed[here][..., None]), orders[-1])[..., orders]
+                P = legvander(kinematics.lab_cosine(mu[part], x[here][..., None]), orders[-1])[..., orders]
                 add = np.einsum("epq,epql->epl", w[..., part], P)
                 out[here] = add if q == 0 else out[here] + add
         return out
 
-    cuts = np.unique(np.r_[e[wide], e[-1], [c for c in (kinematics.threshold, kinematics.equal) if e[0] < c < e[-1]]])
-    return smooth_integrals(rate.times(), cuts, function, orders.size, rate.edges, bounded=True)
+    return np.unique(np.r_[e[wide], e[-1], [c for c in (kinematics.threshold, kinematics.equal) if e[0] < c < e[-1]]]), function
 
 
 def _quadrature(nodes, order):
@@ -251,10 +246,3 @@ def _quadrature(nodes, order):
             f = np.polynomial.legendre.legval(mu, a * (np.arange(a.size) + 0.5))
         out.append(f * w / np.dot(f, w))
     return mu, np.array(out)
-
-
-def _lab_cosine(mu, slowness):
-    s = np.asarray(slowness, dtype=float)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        out = (1.0 + s * mu) / np.sqrt((1.0 - s) ** 2 + 2.0 * s * (1.0 + mu))
-    return np.clip(np.where(np.isfinite(out), out, np.where(np.isinf(s), mu, 0.0)), -1.0, 1.0)

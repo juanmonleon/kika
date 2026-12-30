@@ -176,6 +176,14 @@ def _keepsComponents(ni_records) -> bool:
     return bool({int(r.lb) for r in ni_records} & {8, 9}) or mixesAbsoluteAndRelative(ni_records)
 
 
+def _leavesEnergiesOut(ni_records) -> bool:
+    """Whether there are energies between two records that neither covers: one matrix would state a zero there."""
+    from kika.cov.group_arithmetic import merged_ranges
+    from kika.endf.classes.mf33.mf33 import record_ranges
+
+    return len(merged_ranges(record_ranges(ni_records))) > 1
+
+
 def _recordForm(record):
     """One NI sub-subsection as the §25 form GNDS gives it: a matrix, or a short-range variance for LB=8/9."""
     from kika.endf.classes.mf33.mf33 import MF33MT
@@ -244,7 +252,8 @@ def decodeMF33MT(mf33mt, report: Optional[ConversionReport] = None,
 
     own = int(mf33mt._mat or 0)
     kept = [sub for sub in mf33mt.subsections
-            if int(sub.mat1 or 0) in (0, own) and _keepsComponents(sub.ni_records)]
+            if int(sub.mat1 or 0) in (0, own) and (_keepsComponents(sub.ni_records) or (
+                int(sub.mt1) == int(mf33mt.number) and _leavesEnergiesOut(sub.ni_records)))]
     rest = [sub for sub in mf33mt.subsections if not any(sub is k for k in kept)]
     covmat = replace(mf33mt, _subsections=rest, _nl=len(rest)).to_xs_covmat(mf3_sections=xsSections)
 

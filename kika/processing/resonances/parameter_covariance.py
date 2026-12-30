@@ -267,7 +267,7 @@ class GroupDerivatives:
 
     ``averages[mt]`` is ``[group, parameter]`` and ``panel_error[mt]`` the error found of the
     integration between the energies of the grid, as a share of the standard deviation.
-    ``beside`` has one such dictionary per table given to :func:`group_derivatives`.
+    ``beside`` has one such dictionary per table, or column of a function, given to :func:`group_derivatives`.
     """
     edges: np.ndarray
     averages: dict
@@ -299,7 +299,8 @@ def group_derivatives(derivatives, linked, grid, edges, weight, *, temperature, 
     workers : int
         Threads.
     beside : sequence of tuple
-        Tables ``(x, y, laws)``. The derivatives of the averages of each times the cross sections are given too.
+        Tables ``(x, y, laws)``, or functions ``(function, marks)`` of the energy with one column each for several numbers,
+        smooth between the marks. The derivatives of the averages of each number times the cross sections are given too.
 
     Returns
     -------
@@ -314,23 +315,23 @@ def group_derivatives(derivatives, linked, grid, edges, weight, *, temperature, 
     grid, continued = _within(derivatives, grid, window)
     tables, functions, marks = checked_weight(weight).factors(edges[0], edges[-1])
 
-    def weights_of(tables):
+    def weights_of(tables, beside=None):
         def flux(energies):
             out = np.ones(np.shape(energies))
             for table in tables:
                 out = out * evaluate(*table, np.ravel(energies)).reshape(out.shape)
             for function in functions:
                 out = out * function(energies)
-            return out
+            return out if beside is None else out[..., None] * beside[0](energies)
         return group_weights(grid, edges, flux, temperature=temperature, atomic_weight_ratio=atomic_weight_ratio,
-                             marks=np.concatenate([marks, *(t[0] for t in tables)]), continued=continued, workers=workers)
+                             marks=np.concatenate([marks, *(t[0] for t in tables), *(() if beside is None else beside[1:])]), continued=continued, workers=workers)
     energies, weights = weights_of(tables)
     sums, error = _integrated(derivatives, linked, grid, energies, weights, workers,
-                              [weights_of([*tables, table])[1] for table in beside])
+                              [(weights_of(tables, one) if callable(one[0]) else weights_of([*tables, one]))[1] for one in beside])
     integrals, groups = flux_groups(edges, weight), len(edges) - 1
     with np.errstate(divide="ignore", invalid="ignore"):
         first, *others = ({mt: s[k:k + groups] / integrals[:, None] for mt, s in sums.items()}
-                          for k in range(0, groups * (len(beside) + 1), groups))
+                          for k in range(0, len(next(iter(sums.values()))), groups))
     return GroupDerivatives(edges, first, error, tuple(others))
 
 

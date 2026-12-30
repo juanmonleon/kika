@@ -137,8 +137,7 @@ def load_joint_mf33_mf34(
         raise ValueError(f"{endf_path}: MF33 has no MT{mt} self block")
     c33 = np.asarray(cov33.matrices[idx33], dtype=float)
     if np.isnan(c33).any():
-        raise ValueError(f"{endf_path}: the evaluation does not give the whole covariance of MF33/MT{mt}, "
-                         f"a sum of reactions of which one has none")
+        raise ValueError(f"{endf_path}: the evaluation does not give the whole covariance of MF33/MT{mt}")
     if not bool(cov33.is_relative[idx33]):
         raise ValueError(
             f"{endf_path}: MF33/MT{mt} came back absolute. The shape half and "

@@ -212,9 +212,7 @@ class LegendreCovariance:
                               energy_unit: str = 'eV') -> "LegendreCovariance":
         """Every MF34 section of a GNDS ``covarianceSuite``, as one carrier.
 
-        The covariance half of driving the multigroup collapse from the model
-        (the coefficients ``a_l`` come from ``legendre_source_from_model``). It takes
-        a whole suite, where
+        It takes a whole suite, where
         :meth:`CrossSectionCovariance.from_covariance_section` takes one section: the
         key here is ``(isotope, MT, l)``, and every MF34 section carries a distinct
         one, so a whole file assembles without collision.
@@ -418,6 +416,12 @@ class LegendreCovariance:
         temperature : float, optional
             Temperature in K for MF1 MT451 CONT record. ``None`` (default)
             keeps the one :func:`read_covfil` stored in ``metadata``, else 0.
+
+        Raises
+        ------
+        ValueError
+            If a covariance is not given (``nan``) in some group, or for the
+            other limits of :func:`~kika.cov.parse_covmat.write_covfil`. No file is written.
         """
         from kika.cov.parse_covmat import write_covfil
         write_covfil(self, str(file_path), tape_label=tape_label, temperature=temperature)
@@ -766,7 +770,10 @@ class LegendreCovariance:
             # lift Σ to (union_r × union_c)
             Ar = self._lift_matrix(np.asarray(grid), unions[tr])
             Ac = self._lift_matrix(np.asarray(grid), unions[tc])
-            Sigma = Ar @ matrix @ Ac.T
+            missing = np.isnan(matrix)
+            Sigma = Ar @ np.where(missing, 0.0, matrix) @ Ac.T
+            if missing.any():
+                Sigma[Ar @ missing.astype(float) @ Ac.T > 0] = np.nan
 
             Gr, Gc = Gmap[tr], Gmap[tc]
             r0, r1 = i*max_G, i*max_G + Gr
@@ -781,7 +788,7 @@ class LegendreCovariance:
     def correlation_matrix(self) -> np.ndarray:
         """
         Return the correlation matrix computed from the covariance matrix.
-        Diagonal elements are forced to 1.0, undefined entries become NaN.
+        The diagonal is 1.0 wherever the variance is given, and undefined entries are NaN.
         """
         from kika.cov.decomposition import compute_correlation
         return compute_correlation(self, clip=False, force_diagonal=True)
@@ -790,7 +797,7 @@ class LegendreCovariance:
     def clipped_correlation_matrix(self) -> np.ndarray:
         """
         Return the correlation matrix clipped to [-1, 1] range.
-        Diagonal elements are forced to 1.0, undefined entries become NaN.
+        The diagonal is 1.0 wherever the variance is given, and undefined entries are NaN.
         """
         from kika.cov.decomposition import compute_correlation
         return compute_correlation(self, clip=True, force_diagonal=True)
@@ -1240,7 +1247,7 @@ class LegendreCovariance:
             diag_variance = np.diag(cov_full[base: base + g_len, base: base + g_len])
             with np.errstate(divide='ignore', invalid='ignore'):
                 sigma = np.sqrt(np.abs(diag_variance))
-                sigma = np.nan_to_num(sigma, nan=0.0, posinf=0.0, neginf=0.0)
+                sigma = np.where(np.isfinite(sigma) | np.isnan(diag_variance), sigma, 0.0)
             if not filtered_mf34._diagonal_is_relative(*t):
                 try:
                     sigma = filtered_mf34._absolute_over_coefficient(*t, sigma)

@@ -163,21 +163,35 @@ class CombinedContribution(IntervalContribution):
         """The part of File 32 and, by region, its derivatives with those of the sums and of the neutrons per fission."""
         if self._kept is None:
             averages, weight = self._averages, self._averages.weight
-            numbers = [q for q in self.quantities if q in NU and averages._rate(q) and averages.table(q) is not None]
-            found, weighed = self._source.resonances._over_groups(self.edges, weight, self.temperature, [averages.table(q) for q in numbers])
+            weighing = self._weighed()
+            numbers = [q for names, _ in weighing for q in names]
+            found, weighed = self._source.resonances._over_groups(self.edges, weight, self.temperature, [by for _, by in weighing])
             shares = {id(r): s for r, s in zip(self._source.resonances.regions, self._source._parts)}
             tables = []
             for region, given, index in found._parts:
                 own = {q: [given[p] for p in parts if p in given] for q, parts in shares[id(region)].items() if parts}
                 own = {q: sum(t[1:], t[0]) for q, t in own.items() if t}
-                for q, times in zip(numbers, weighed[id(region)] if 18 in given else ()):
-                    # An average over the fission rate moves with it by the number less its own average.
+                for q, times in zip(numbers, weighed[id(region)]):
+                    # An average over a reaction rate moves with it by the number less its own average.
+                    rate = averages._rate(q)
+                    parts = [p for p in shares[id(region)].get(rate) or () if p in given]
+                    if not parts:
+                        continue
                     number = averages.average(q)
                     scale = np.divide(flux_groups(self.edges, weight), number.divisor, out=np.zeros(number.divisor.size), where=number.divisor != 0)
-                    own[q] = scale[:, None] * (times[18] - np.nan_to_num(number.average)[:, None] * given[18])
+                    own[q] = scale[:, None] * (sum((times[p] for p in parts[1:]), times[parts[0]]) - np.nan_to_num(number.average)[:, None] * own[rate])
                 tables.append((region, own, index))
             self._kept = found, tables
         return self._kept
+
+    def _weighed(self) -> list:
+        """The quantities averaged over a reaction rate, ``(quantities, table or function)``."""
+        averages = self._averages
+        return [((q,), averages.table(q)) for q in self.quantities if q in NU and averages._rate(q) and averages.table(q) is not None]
+
+    def _moved(self, quantity) -> list:
+        """The parts of File 32 in a quantity: ``(region, derivatives, index)``."""
+        return self._resonances[1] if self._moves(quantity, None) else []
 
     def _moves(self, quantity, part) -> bool:
         """Whether a part of the deviation of a quantity comes from the cross sections."""
@@ -206,7 +220,7 @@ class CombinedContribution(IntervalContribution):
         ProcessingOutputError
             If the derivatives do not pass their checks (``covariance-failed``).
         """
-        self._known(quantity)
+        quantity = self._known(quantity)
         other = quantity if other is None else self._known(other)
         if any(self._averages.table(q) is None for q in (quantity, other)):
             return np.full((self.edges.size - 1,) * 2, np.nan)
@@ -255,7 +269,8 @@ class CombinedContribution(IntervalContribution):
         ndarray
             Per group; zero where the resonance parameters give nothing, ``nan`` where there is no covariance.
         """
-        value = combined_index(self._resonances[1], self._known(quantity), self.edges.size - 1)
+        quantity = self._known(quantity)
+        value = combined_index(self._moved(quantity), quantity, self.edges.size - 1)
         return np.where(self.state(quantity) == IntervalState.GIVEN, value, np.nan)
 
     def reliable(self, quantity: Hashable) -> np.ndarray:
@@ -285,7 +300,8 @@ class CombinedContribution(IntervalContribution):
         -------
         bool
         """
-        return super().recommended(quantity) and all(r.recommended for r, tables, _ in self._resonances[1] if quantity in tables)
+        quantity = self._known(quantity)
+        return super().recommended(quantity) and all(r.recommended for r, tables, _ in self._moved(quantity) if quantity in tables)
 
     def notes(self, quantity: Hashable) -> tuple:
         """What a user should know of the covariance of one cross section.
@@ -300,12 +316,12 @@ class CombinedContribution(IntervalContribution):
         tuple of str
             As :meth:`~kika.processing.covariances.IntervalContribution.notes`, and what the part of File 32 has to say.
         """
+        quantity = self._known(quantity)
         source, out = self._source, [*super().notes(quantity)]
         moved = self._averages._rate(quantity) or quantity
         for low, high in source._silent.get(moved, ()):
             out.append(f"{low:.6g} to {high:.6g} eV: File 33 states nothing of {'it' if moved == quantity else 'the fission'}, "
                        "and the covariance is that of File 32 alone")
-        found, tables = self._resonances
         for region, shares in zip(source.resonances.regions, source._parts):
             if moved in shares and region.low < self.edges[-1] and region.high > self.edges[0]:
                 where = f"{region.low:.6g} to {region.high:.6g} eV"
@@ -317,8 +333,8 @@ class CombinedContribution(IntervalContribution):
                 out += [f"{where}: {text}" for text in (*region.reasons, *region.notes)]
                 if not region.recommended:
                     out.append(f"{where}: the covariance of File 32 is wrong in itself: not recommended")
-        if any(quantity in t for _, t, _ in tables):
-            out += [n for n in found.notes if "File 33" not in n]
+        if any(quantity in t for _, t, _ in self._moved(quantity)):
+            out += [n for n in self._resonances[0].notes if "File 33" not in n]
         bad = int(np.sum(self.index(quantity) > RELIABLE))
         if bad:
             out.append(f"{bad} group{'s are' if bad > 1 else ' is'} not to be trusted: first order does not hold there "

@@ -165,6 +165,15 @@ CHECKS = (
            NOTE: "Notes only: things true of the evaluation and worth knowing, none a fault.",
            WARN: "The evaluation has defects or warnings (listed). The output carries them as the "
                  "evaluation states them."}),
+    Check("covariance_quantity", "Every covariance has its cross section",
+          "A covariance needs the quantity it belongs to. For every reaction with a covariance in File 31 or 33, this "
+          "looks for its neutrons per fission or its cross section in the evaluation, and for those of the terms of a "
+          "covariance stated as a sum. A cross section that is left out because it is the sum of others is their sum.",
+          {PASS: "None is missing.",
+           WARN: "The evaluation gives the covariance of the reactions listed and not a cross section that it needs. This is "
+                 "a defect of the evaluation. One without its own cross section has no covariance in groups and is left out "
+                 "of a matrix of several reactions. One stated as a sum has none, in groups or in that matrix, at the energies "
+                 "where the covariance of the missing reaction is not zero. The other reactions are not affected."}),
     Check("gas", "Gas production as the evaluation states it",
           "MT203-207 count the protons, deuterons, tritons, He-3 and alphas a collision makes. They "
           "are written as the sum over the evaluation's reactions, as NJOY's GASPR writes them. When "
@@ -224,6 +233,7 @@ def build(run) -> dict:
         stages.append(_stage(sid, title, record, run, rd, recon_checks))
 
     _add_evaluation_check(stages, rd["evaluation"].get("path"))
+    _add_covariance_quantity_check(stages, run)
     pendf_notes = (recon_checks.get("pendf") or {}).get("items") or []
     stages, outputs, checks, summary = _finish(stages, by_stage.get("write", []), pendf_notes)
     summary["detail"] = _detail(rd, run, outputs, summary["counts"])
@@ -442,6 +452,31 @@ def _add_evaluation_check(stages, path):
     if stage is None:
         return
     stage["checks"].append(_check("evaluation", status, result, items, stage=stage["id"]))
+
+
+def _covariance_quantity_check(run):
+    """``(status, result, items)`` of the covariances of an evaluation against its cross sections, or ``None`` if it has none."""
+    from .interval_covariance import reactions_with_a_covariance
+    try:
+        reactions = reactions_with_a_covariance(run)
+    except Exception as error:  # noqa: BLE001 - as the data checks, it must not cost the report
+        return NOTE, f"The covariances could not be read ({type(error).__name__}: {error}).", []
+    if not reactions:
+        return None
+    missing = {mt: lacks for mt, lacks in sorted(reactions.items()) if lacks}
+    if not missing:
+        return PASS, f"Reactions with a covariance: {len(reactions)}. None lacks its cross section.", []
+    return (WARN, f"Defect of the evaluation: {len(missing)} of the {len(reactions)} reactions with a covariance "
+                  f"{'needs' if len(missing) == 1 else 'need'} a cross section that is not there.",
+            [f"MT{mt}: the evaluation gives its covariance and no cross section." if lacks == [mt] else
+             f"MT{mt}: its covariance is stated as a sum of other reactions, and there is no cross section of "
+             f"{', '.join(f'MT{q}' for q in lacks)}." for mt, lacks in missing.items()])
+
+
+def _add_covariance_quantity_check(stages, run):
+    found, stage = _covariance_quantity_check(run), next((st for st in stages if st["id"] == "read"), None)
+    if found and stage is not None:
+        stage["checks"].append(_check("covariance_quantity", *found, stage="read"))
 
 
 def _sha256(path):

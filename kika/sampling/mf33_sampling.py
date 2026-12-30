@@ -18,6 +18,7 @@ Public API
 from __future__ import annotations
 
 import dataclasses
+import logging
 import shutil
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -33,9 +34,9 @@ from kika.endf.classes.mf3.mf3mt import MF3MT
 from kika.endf.writers.endf_writer import ENDFWriter
 from kika.cov.cross_section_covariance import CrossSectionCovariance
 from kika.processing.multigroup import compute_rebin_operator, collapse_covariance
-from kika.endf.classes.mf33.mf33 import bin_average_xs as _bin_average_xs
+from kika.endf.classes.mf33.mf33 import MF33NeedsCrossSections, bin_average_xs as _bin_average_xs, cross_section_or_sum, lump_members, own_cross_section
 from kika.algebra import interval_laws
-from kika.cov.group_arithmetic import table_bin_average
+from kika.cov.group_arithmetic import merged_ranges, not_known_to_be_zero, table_bin_average
 from kika.processing.njoy_pendf_cache import (
     mf33_needs_pendf,
     pointwise_cross_sections,
@@ -62,13 +63,14 @@ def load_mf33_covariance(
     energy_unit: str = "eV",
     logger=None,
     endf_obj=None,
+    defects: Optional[Dict[int, str]] = None,
 ) -> Tuple[CrossSectionCovariance, Dict[int, MF3MT], List[float], List[int]]:
     """Build a CrossSectionCovariance on the MF33 native union grid.
 
     Steps:
       1. Parse MF33 from the ENDF tape.
-      2. Read σ(E) from the PENDF. Without one, and if a requested MT needs
-         it (it is stated as a sum, or has an absolute component), it is
+      2. Read σ(E) from the PENDF. Without one, and if the covariance needs
+         it (:func:`~kika.processing.mf33_needs_pendf`), it is
          ``kika.processing.pointwise_cross_sections`` of the tape.
       3. Call ``MF33MT.to_xs_covmat`` for each requested MT — yields per-block
          matrices on individual native grids, with each block flagged
@@ -84,16 +86,20 @@ def load_mf33_covariance(
     cov : CrossSectionCovariance
         Unified covariance, all blocks relative, on the shared union grid;
         ``nan`` where the evaluation does not give the covariance of a reaction
-        it states as a sum (:func:`hold_not_given`).
+        that has a cross section (:func:`hold_not_given`).
     mf3_sections : Dict[int, MF3MT]
         Pointwise σ(E) per MT; empty if there is no PENDF and none was needed.
     union_grid : List[float]
         The MF33 native union grid in ``energy_unit``.
     mts_present : List[int]
-        Subset of ``mt_list`` for which MF33 data was available (sorted).
+        Subset of ``mt_list`` that the matrix has (sorted).
 
     Notes
     -----
+    ``defects`` is a dict to fill with the reactions that are left out because
+    the evaluation lacks a cross section, and the reason (see
+    :func:`build_mf33_covariance`).
+
     ``endf_obj`` is an already-parsed tape to read MF33 out of instead of
     parsing ``endf_path`` again. It changes nothing about the result and
     defaults to ``None``, i.e. today's behaviour. It exists because the joint
@@ -111,15 +117,14 @@ def load_mf33_covariance(
     mf3_sections: Dict[int, MF3MT] = {}
     if pendf_path is not None:
         mf3_sections = read_pendf_mf3_sections(pendf_path)
-    elif needing := [mt for mt in sorted({int(m) for m in mt_list}) if mf33_needs_pendf(mf33_file, mt)]:
+    elif mf33_needs_pendf(mf33_file, mt_list):
         endf_obj.source_path = getattr(endf_obj, "source_path", None) or str(endf_path)
-        mf3_sections, source = pointwise_cross_sections(
-            endf_obj, why=f"MF33 MT{needing} of {Path(endf_path).name}")
+        mf3_sections, source = pointwise_cross_sections(endf_obj, why=f"the MF33 covariance of {Path(endf_path).name}")
         if logger is not None:
-            logger.info(f"[MF33] MT{needing}: σ(E) from {source}")
+            logger.info(f"[MF33] σ(E) from {source}")
 
     unified, union_grid, mts_present = build_mf33_covariance(
-        mf33_file, mt_list, mf3_sections, energy_unit=energy_unit, logger=logger,
+        mf33_file, mt_list, mf3_sections, energy_unit=energy_unit, logger=logger, defects=defects,
     )
     return unified, mf3_sections, union_grid, mts_present
 
@@ -131,8 +136,17 @@ def build_mf33_covariance(
     *,
     energy_unit: str = "eV",
     logger=None,
+    defects: Optional[Dict[int, str]] = None,
 ) -> Tuple[CrossSectionCovariance, List[float], List[int]]:
-    """Steps 3-6 of :func:`load_mf33_covariance`; an absolute block with no σ in ``mf3_sections`` is dropped."""
+    """Steps 3-6 of :func:`load_mf33_covariance`, with the σ(E) of *mf3_sections*.
+
+    An absolute block with no σ(E) is dropped. The other covariances that need one
+    (:func:`~kika.processing.mf33_needs_pendf`) raise
+    :class:`~kika.endf.classes.mf33.MF33NeedsCrossSections` without *mf3_sections*, which
+    has to hold all the cross sections of the evaluation. A reaction that needs one and is not
+    there is a defect of the evaluation: it is left out, with a warning and its reason in
+    *defects*, and the others are given. The error is raised only if none is left.
+    """
     mf3_sections = mf3_sections or {}
     sibling_sections = dict(mf33_file.sections)
 
@@ -146,19 +160,76 @@ def build_mf33_covariance(
     if not mts_present:
         raise RuntimeError(f"None of MTs {requested_mts} are present in MF33")
 
-    per_mt_covs: Dict[int, CrossSectionCovariance] = {}
-    for mt in mts_present:
-        mf33mt = mf33_file.sections[mt]
-        per_mt_covs[mt] = mf33mt.to_xs_covmat(
-            energy_unit=energy_unit,
-            sibling_sections=sibling_sections,
-            mf3_sections=mf3_sections if mf3_sections else None,
-        )
+    lumped = {mt: lump_members(sibling_sections, mt) for mt in mts_present}
 
+    per_mt_covs: Dict[int, CrossSectionCovariance] = {}
+    reasons: Dict[int, Exception] = {}
+    for mt in mts_present:
+        try:
+            per_mt_covs[mt] = mf33_file.sections[mt].to_xs_covmat(
+                energy_unit=energy_unit,
+                sibling_sections=sibling_sections,
+                mf3_sections=mf3_sections if mf3_sections else None,
+            )
+        except MF33NeedsCrossSections as why:
+            if not mf3_sections:
+                raise
+            reasons[mt] = why
+    reasons.update(_without_a_cross_section(per_mt_covs, mf3_sections, lumped))
+    reasons = {mt: _defect(mt, why, mf3_sections, lumped.get(mt, ())) for mt, why in reasons.items()}
+    mts_present = [mt for mt in mts_present if mt not in reasons]
+    _say_defects(reasons, bool(mts_present), "MF33", logger)
+    if defects is not None:
+        defects.update(reasons)
+    per_mt_covs = {mt: per_mt_covs[mt] for mt in mts_present}
     unified, union_grid = combine_mf33_covariances(
-        per_mt_covs, mts_present, mf3_sections, energy_unit=energy_unit, logger=logger,
+        per_mt_covs, mts_present, mf3_sections, energy_unit=energy_unit, logger=logger, lumped=lumped,
     )
     return unified, union_grid, mts_present
+
+
+def _without_a_cross_section(per_mt_covs: Dict[int, CrossSectionCovariance], cross_sections, lumped) -> Dict[int, Exception]:
+    """The reactions whose covariance is absolute, or ends before the matrix does, and that have no σ(E) among those given, and why."""
+    if not cross_sections:
+        return {}
+    grid, out = _build_union_grid(per_mt_covs, list(per_mt_covs)), {}
+    for mt, cov in per_mt_covs.items():
+        for za_row, za_col, mt_col, own, relative in zip(cov.isotope_rows, cov.isotope_cols, cov.reaction_cols,
+                                                         cov.energy_grids, cov.is_relative):
+            if (za_row, mt) == (za_col, int(mt_col)) and own and (not relative or own[0] > grid[0] or own[-1] < grid[-1]):
+                try:
+                    own_cross_section(cross_sections, mt, lumped.get(mt, ()))
+                except MF33NeedsCrossSections as why:
+                    out[mt] = why
+    return out
+
+
+def _defect(mt: int, why: Exception, cross_sections, members) -> str:
+    """What the evaluation lacks to give the covariance of *mt*."""
+    if cross_section_or_sum(cross_sections, mt, members) is None:
+        return "the evaluation gives the covariance and no cross section"
+    return str(why).removeprefix(f"MT{mt}").lstrip(": ").removeprefix("is ")
+
+
+def left_out_by_a_defect(defects: Dict[int, str]) -> List[str]:
+    """The *defects* of :func:`build_mf33_covariance` as sentences for a user, one per reason."""
+    return [f"{text}: {'they are' if ',' in text.split(':')[0] else 'it is'} left out, and the other reactions are not affected."
+            for text in _defects_by_reason(defects)]
+
+
+def _defects_by_reason(defects: Dict[int, str]) -> List[str]:
+    by_reason: Dict[str, List[int]] = {}
+    for mt in sorted(defects):
+        by_reason.setdefault(defects[mt], []).append(mt)
+    return [f"{', '.join(f'MT{mt}' for mt in mts)}: {why}. This is a defect of the evaluation" for why, mts in by_reason.items()]
+
+
+def _say_defects(defects: Dict[int, str], others: bool, where: str, logger) -> None:
+    """Warn of the reactions left out, or raise if there are no *others*."""
+    if defects and not others:
+        raise MF33NeedsCrossSections(". ".join(_defects_by_reason(defects)) + ".")
+    for text in left_out_by_a_defect(defects):
+        (logger or logging.getLogger(__name__)).warning(f"[{where}] {text}")
 
 
 def combine_mf33_covariances(
@@ -168,6 +239,7 @@ def combine_mf33_covariances(
     *,
     energy_unit: str = "eV",
     logger=None,
+    lumped: Optional[Dict[int, Sequence[int]]] = None,
 ) -> Tuple[CrossSectionCovariance, List[float]]:
     """Steps 4-6 of :func:`load_mf33_covariance`: per-MT blocks → one relative covariance on their union grid.
 
@@ -175,6 +247,12 @@ def combine_mf33_covariances(
     (``MF33MT.to_xs_covmat``) or from a covariance suite
     (:func:`per_mt_covariances_from_suite`). An absolute block whose row or column
     σ(E) is not in *mf3_sections* is dropped with a warning.
+
+    At the energies of the union grid that the covariance of a reaction with
+    itself does not reach, its row and column are zero where its cross section
+    is zero and ``nan`` where it is not, or where the evaluation does not give it. That of a lumped reaction (MT 851-870) is
+    the sum of its members, *lumped*. Without a σ(E) in *mf3_sections* to tell, it raises
+    :class:`~kika.endf.classes.mf33.MF33NeedsCrossSections`.
     """
     mf3_sections = mf3_sections or {}
     union_grid = _build_union_grid(per_mt_covs, mts_present)
@@ -195,6 +273,7 @@ def combine_mf33_covariances(
         energy_grid=list(union_grid),
         energy_unit=energy_unit,
     )
+    missing = {}
 
     for mt_row in mts_present:
         cov_src = per_mt_covs[mt_row]
@@ -231,6 +310,9 @@ def combine_mf33_covariances(
                 mat_proj = _absolute_to_relative(
                     mat_proj, bin_xs[mt_row], bin_xs[mt_col]
                 )
+            if (iso_row, mt_row) == (iso_col, mt_col):
+                beyond = _beyond_its_record(mt_row, native_grid, union_grid, mf3_sections, logger, (lumped or {}).get(mt_row, ()))
+                missing[iso_row, mt_row] = beyond | np.isnan(np.diag(mat_proj))
 
             unified.add_matrix(
                 iso_row, mt_row, iso_col, mt_col,
@@ -239,11 +321,16 @@ def combine_mf33_covariances(
                 is_relative=True,
             )
 
+    for i, matrix in enumerate(unified.matrices):
+        matrix[missing.get((unified.isotope_rows[i], unified.reaction_rows[i]), slice(0))] = np.nan
+        matrix[:, missing.get((unified.isotope_cols[i], unified.reaction_cols[i]), slice(0))] = np.nan
     return unified, list(union_grid)
 
 
 #: Why a row MT was left out: its blocks need σ(E) and none was given.
 NEEDS_CROSS_SECTIONS = "needs_cross_sections"
+#: Why a row MT was left out: the evaluation lacks a cross section that its blocks need, a defect of the evaluation.
+NO_CROSS_SECTION = "no_cross_section"
 #: Why a row MT was left out: none of its blocks resolves to a matrix.
 NO_MATRIX = "no_matrix"
 
@@ -284,8 +371,8 @@ def per_mt_covariances_from_suite(
     is read only for a block that mixes absolute and relative components, and a
     summation MT it lacks is summed from its partials as on the tape path. A row
     MT whose blocks need σ(E) (:func:`suite_needs_cross_sections`) when none is
-    given, or that resolve to no matrix, is left out whole and named in
-    ``declined``. *suite* is a covariance suite or the whole ``ReactionSuite``,
+    given or the evaluation lacks one of them, or that resolve to no matrix, is
+    left out whole and named in ``declined``. *suite* is a covariance suite or the whole ``ReactionSuite``,
     the only one of the two that says which reactions a lumped one (MT 851-870)
     holds: a sum that names a lumped one with no σ(E) of its own needs it.
     """
@@ -321,7 +408,13 @@ def per_mt_covariances_from_suite(
         cov = CrossSectionCovariance(energy_unit=energy_unit)
         try:
             for mt1, section in rows[mt].items():
-                block = resolver.block(mt, mt1)
+                try:
+                    block = resolver.block(mt, mt1)
+                except MixedKindsNeedCrossSections as why:
+                    if not cross_sections or mt1 == mt:
+                        raise
+                    (logger or logging.getLogger(__name__)).warning(f"[MF{mf}] MT{mt}: its covariance with MT{mt1} is left out. {why}")
+                    continue
                 if block is None:
                     continue
                 matrix, grid, is_relative = block
@@ -329,9 +422,8 @@ def per_mt_covariances_from_suite(
                 cov.add_matrix(za, mt, za, mt1, matrix, energy_grid=grid,
                                is_relative=bool(is_relative))
         except MixedKindsNeedCrossSections as why:
-            declined[mt] = Declined(NEEDS_CROSS_SECTIONS, str(why))
-            if logger is not None:
-                logger.warning(f"[MF{mf}] MT{mt} left out: {why}")
+            declined[mt] = (Declined(NO_CROSS_SECTION, _defect(mt, why, cross_sections, members.get(mt, ()))) if cross_sections
+                            else Declined(NEEDS_CROSS_SECTIONS, str(why)))
             continue
         if cov.matrices:
             per_mt[mt] = cov
@@ -361,8 +453,9 @@ def _blocks_need_cross_sections(sections) -> bool:
 def suite_needs_cross_sections(suite, mt_list: Optional[Sequence[int]] = None, mf: int = 33) -> bool:
     """Whether the MF33 (or MF31) blocks of *mt_list* (default: all) need σ(E) to be assembled.
 
-    The model's form of the tape path's rule: a stated sum (ENDF NC LTY=0), an
-    absolute matrix (LB=0) or a short-range variance (LB=8/9).
+    The model's form of :func:`~kika.processing.mf33_needs_pendf`: a stated sum (ENDF NC LTY=0), an
+    absolute matrix (LB=0), a short-range variance (LB=8/9), or a reaction whose
+    own covariance does not reach all the energies of the matrix.
     """
     from kika.sampling.model_blocks import _endf_mfmt
 
@@ -372,7 +465,25 @@ def suite_needs_cross_sections(suite, mt_list: Optional[Sequence[int]] = None, m
                 if (m := _endf_mfmt(s.rowData)) is not None and m[0] == mf
                 and (wanted is None or m[1] in wanted)
                 and getattr(s.columnData, "otherEvaluation", None) is None]
-    return _blocks_need_cross_sections(sections)
+    if _blocks_need_cross_sections(sections):
+        return True
+    reactions = {_endf_mfmt(s.rowData)[1] for s in sections}
+    own, every = [], []
+    for section in sections:
+        row = _endf_mfmt(section.rowData)[1]
+        column = _endf_mfmt(section.columnData)[1] if section.columnData is not None else row
+        if column not in reactions:
+            continue
+        parts = getattr(section.form, "components", None)
+        parts = [section.form] if parts is None else parts
+        rows = [(p.rowGrid[0], p.rowGrid[-1]) for p in parts]
+        every += rows + [(p.columnGrid[0], p.columnGrid[-1]) for p in parts if p.columnGrid is not None]
+        if column == row:
+            own.append(merged_ranges(rows))
+    if not every:
+        return False
+    whole = float(min(low for low, _ in every)), float(max(high for _, high in every))
+    return any(ranges != [whole] for ranges in own)
 
 
 class _SuiteBlocks:
@@ -386,13 +497,13 @@ class _SuiteBlocks:
         from types import SimpleNamespace
 
         from kika.cov.group_arithmetic import collapse_form
-        from kika.endf.classes.mf33.mf33 import cross_section_or_sum
 
         return collapse_form(
             SimpleNamespace(components=components),
-            xs_row=cross_section_or_sum(self.xs, mt),
-            xs_col=cross_section_or_sum(self.xs, mt1),
+            xs_row=cross_section_or_sum(self.xs, mt, self.members.get(mt, ())),
+            xs_col=cross_section_or_sum(self.xs, mt1, self.members.get(mt1, ())),
             label=f"MT{mt}→MT{mt1}", logger=self.logger,
+            own_xs=(lambda: own_cross_section(self.xs, mt, self.members.get(mt, ()))) if mt == mt1 else None,
         )
 
     def _derived(self, mt, mt1):
@@ -439,14 +550,20 @@ def build_mf33_covariance_from_suite(
     """
     blocks = per_mt_covariances_from_suite(suite, mf, cross_sections,
                                            energy_unit=energy_unit, logger=logger)
-    requested = (sorted(blocks.per_mt) if mt_list is None
+    requested = (sorted({*blocks.per_mt, *blocks.declined}) if mt_list is None
                  else sorted({int(mt) for mt in mt_list}))
     present = [mt for mt in requested if mt in blocks.per_mt]
+    lumped = _lump_members(suite)
+    for mt, why in _without_a_cross_section({mt: blocks.per_mt[mt] for mt in present}, cross_sections, lumped).items():
+        blocks.declined[mt] = Declined(NO_CROSS_SECTION, _defect(mt, why, cross_sections, lumped.get(mt, ())))
+        present.remove(mt)
+    _say_defects({mt: blocks.declined[mt].message for mt in requested
+                  if mt in blocks.declined and blocks.declined[mt].code == NO_CROSS_SECTION}, bool(present), f"MF{mf}", logger)
     if not present:
         raise RuntimeError(f"None of MTs {requested} have MF{mf} blocks in the suite")
     unified, grid = combine_mf33_covariances(
         {mt: blocks.per_mt[mt] for mt in present}, present, cross_sections,
-        energy_unit=energy_unit, logger=logger,
+        energy_unit=energy_unit, logger=logger, lumped=lumped,
     )
     return unified, grid, present, blocks
 
@@ -1150,6 +1267,20 @@ def _build_union_grid(
                 continue
             pts.update(float(e) for e in grid)
     return sorted(pts)
+
+
+def _beyond_its_record(mt: int, native_grid: Sequence[float], union_grid: Sequence[float], mf3_sections, logger=None,
+                       members: Sequence[int] = ()) -> np.ndarray:
+    """The intervals of the union grid that the covariance of *mt* with itself does not reach and where its cross section is not zero, or not given."""
+    low, high = np.asarray(union_grid[:-1], dtype=float), np.asarray(union_grid[1:], dtype=float)
+    out = (low < native_grid[0]) | (high > native_grid[-1])
+    if not out.any():
+        return out
+    out &= not_known_to_be_zero(own_cross_section(mf3_sections, mt, members), union_grid)
+    if out.any() and logger is not None:
+        logger.warning(f"MT{mt}: the evaluation does not give the covariance in {out.sum()} intervals between "
+                       f"{low[out][0]:.4g} and {high[out][-1]:.4g}")
+    return out
 
 
 def _project_matrix(
