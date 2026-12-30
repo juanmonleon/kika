@@ -27,7 +27,7 @@ SCRIPTS = {
         print("an oddity"); sys.exit(1)
     """,
     "processProtare.py": """
-        import multiprocessing, os, subprocess, sys, pathlib, time
+        import getpass, multiprocessing, os, socket, subprocess, sys, pathlib, time
         multiprocessing.set_start_method("fork")
         from LUPY import locateFudgeBin
         locateFudgeBin.locateMerced(exceptionIfNotFound=True)
@@ -37,6 +37,7 @@ SCRIPTS = {
         if os.environ.get("FAKE_FUDGE") == "stop":
             raise ValueError("no resonances today")
         a = sys.argv
+        print("signed by", getpass.getuser(), "on", socket.gethostname())
         print("Reconstructing resonances"); print("Processing average product data")
         ts = [a[i + 1] for i, x in enumerate(a) if x == "-t"]
         for i, t in enumerate(ts): print("Processing for temperature %s K (%d of %d)" % (t, i + 1, len(ts)))
@@ -134,6 +135,13 @@ def test_the_choices_reach_fudge(fudge, tmp_path):
     assert said() == "choices"
     assert said(broaden_thresholds=True, lowest_energy=2.0, gnds_version="2.1") == (
         "choices --heatBelowThreshold --heatingEnergyMinimum --formatVersion 2e-06 2.1")
+
+
+def test_the_user_and_the_computer_stay_out(fudge, tmp_path, monkeypatch):
+    # FUDGE writes both in its files, and stops where one is not ASCII.
+    monkeypatch.setenv("LOGNAME", "Jos\u00e9")
+    done = process_with_fudge(TAPE, tmp_path / "out", [300], fudge=fudge)
+    assert "signed by KIKA on unnamed" in done.log.splitlines()
 
 
 def test_only_what_was_asked_is_left(fudge, tmp_path):

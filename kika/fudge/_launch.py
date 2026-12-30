@@ -10,13 +10,18 @@ FUDGE 6.14 is written for Linux and macOS. What it asks for and Windows does not
 answered here, and none of its files is touched: the ``fork`` start method (it stops on import;
 without it FUDGE runs in one process), the ``ls`` command (for its log), and ``merced``, whose path
 it also writes in the log and which only its multigroup route runs.
+
+FUDGE signs its files with the names of the user and of the computer, and stops if they are not
+ASCII. Here it gets neither, so they do not reach the results.
 """
 import builtins
+import getpass
 import io
 import json
 import multiprocessing
 import os
 import runpy
+import socket
 import subprocess
 import sys
 
@@ -68,6 +73,9 @@ def _speak_utf8():
 
 
 def _adapt():
+    getpass.getuser = lambda: "KIKA"
+    socket.gethostname = lambda: "unnamed"
+
     if "fork" in multiprocessing.get_all_start_methods():
         serial = False
         # A frozen program or an earlier import may have chosen already.
