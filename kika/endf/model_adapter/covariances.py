@@ -178,8 +178,7 @@ def _keepsComponents(ni_records) -> bool:
 
 def _leavesEnergiesOut(ni_records) -> bool:
     """Whether there are energies between two records that neither covers: one matrix would state a zero there."""
-    from kika.cov.group_arithmetic import merged_ranges
-    from kika.endf.classes.mf33.mf33 import record_ranges
+    from kika.cov.group_arithmetic import merged_ranges, record_ranges
 
     return len(merged_ranges(record_ranges(ni_records))) > 1
 

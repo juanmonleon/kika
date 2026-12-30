@@ -114,14 +114,6 @@ def lump_members(sections: Optional[Dict[int, object]], mt: int) -> List[int]:
     return [int(m) for m, s in (sections or {}).items() if s.is_lumped_component and int(s.lumped_mt) == mt]
 
 
-def record_ranges(ni_records) -> List[Tuple[float, float]]:
-    """The first and the last energy of each NI record that has them."""
-    grids = [r.energies or r.row_energies or r.e_table_k for r in ni_records]
-    return [(float(g[0]), float(g[-1])) for g in grids if len(g)]
-
-
-
-
 @dataclass
 class NISubSubsectionRecord:
     """NI-type LIST record within a subsection (LB=0-9)."""

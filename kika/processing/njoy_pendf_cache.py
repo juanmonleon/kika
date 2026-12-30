@@ -78,8 +78,7 @@ def mf33_needs_pendf(mf33_file, mt: Union[int, Iterable[int]]) -> bool:
         matrix, where σ(E) tells if its covariance is missing. False otherwise,
         and for reactions without a section or a *mf33_file* that is None.
     """
-    from kika.cov.group_arithmetic import merged_ranges
-    from kika.endf.classes.mf33.mf33 import record_ranges
+    from kika.cov.group_arithmetic import merged_ranges, record_ranges
 
     if mf33_file is None:
         return False

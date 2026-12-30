@@ -39,6 +39,12 @@ GIVE_THE_CROSS_SECTIONS = (
     "`kika.sampling.mf33_sampling.load_mf33_covariance` calculates it from the tape.")
 
 
+def record_ranges(ni_records) -> List[Tuple[float, float]]:
+    """The first and the last energy of each NI record that has them."""
+    grids = [r.energies or r.row_energies or r.e_table_k for r in ni_records]
+    return [(float(g[0]), float(g[-1])) for g in grids if len(g)]
+
+
 def merged_ranges(ranges) -> List[Tuple[float, float]]:
     """The ``(low, high)`` ranges that touch or overlap joined, in order: more than one if there are energies between them."""
     out: List[Tuple[float, float]] = []

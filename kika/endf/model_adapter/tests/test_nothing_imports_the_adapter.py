@@ -200,6 +200,11 @@ PERMANENT_IMPORTERS = {
     # `kika.nuclear_data.model` are already in kika-api.spec's hiddenimports
     # (lines 198-200), and the desktop app does not call this module at all.
     "kika/sampling/model_perturbation.py",
+    # `run.angular_covariance()` tells the form of the records of File 34 as the
+    # adapter does when it puts them into the model. Imported inside the function.
+    # Frozen build: `kika.endf.model_adapter`, in kika-api.spec's hiddenimports,
+    # imports `.covariances` itself.
+    "kika/endf/angular_covariance.py",
     # The elastic adjustment's tape: it patches MF3/MT1-2 and MF4/MT2 of the
     # adjusted model into the source tape, as `_emitEndfDelta` above does, so it
     # decodes the tape and encodes those sections with the adapter. Frozen build:
