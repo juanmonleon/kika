@@ -64,8 +64,9 @@ def g4ndl_thermal_root(path: Union[str, Path]) -> Optional[Path]:
     # A G4NDL root has Inelastic/CrossSection too (the neutron data), so the
     # child is tried first and a folder counts only with Coherent or Incoherent.
     for candidate in (path / "ThermalScattering", path):
-        if candidate.is_dir() and any((candidate / p / "CrossSection").is_dir()
-                                      for p in ("Coherent", "Incoherent")):
+        # A library of liquids has Inelastic alone; its folder's name tells it.
+        processes = G4NDL_PROCESSES if candidate.name == "ThermalScattering" else ("Coherent", "Incoherent")
+        if candidate.is_dir() and any((candidate / p / "CrossSection").is_dir() for p in processes):
             return candidate
     return None
 
@@ -81,6 +82,18 @@ def list_g4ndl_thermal(root: Union[str, Path]) -> Dict[str, Dict[str, Path]]:
         for item in sorted(folder.glob("*.z")):
             found.setdefault(item.stem, {})[process] = item
     return found
+
+
+def thermal_files(root: Union[str, Path], name: str) -> List[Path]:
+    """The six files the material *name* can have in the G4NDL library *root*, there or not."""
+    root = Path(root)
+    folder = root if root.name == "ThermalScattering" else root / "ThermalScattering"
+    return [folder / process / kind / f"{name}.z" for process in G4NDL_PROCESSES for kind in ("CrossSection", "FS")]
+
+
+def thermal_temperatures(files: Dict[str, Path]) -> List[float]:
+    """The temperatures (K) of a material, from its cross-section files (an item of :func:`list_g4ndl_thermal`)."""
+    return sorted({block[0] for path in files.values() for block in _pairs_blocks(path)[2]})
 
 
 def _tokens(path: Path) -> Tuple[Optional[str], List[str]]:

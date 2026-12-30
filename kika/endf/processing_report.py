@@ -431,11 +431,13 @@ def _evaluation_check(path):
     key = (os.path.abspath(path), st.st_size, st.st_mtime_ns)
     if key not in _EVALUATION_CHECKS:
         from .checks.data import check_data
+        from kika._check import _check_gnds, _is_gnds
         from .checks.findings import DEFECT, NOTE as C_NOTE, WARN as C_WARN
         from .checks.suites import described
 
         try:
-            report = check_data(path)
+            # A GNDS file is checked as the tape kika writes from it, as kika.check does.
+            report = _check_gnds(Path(path), ("data",), None, False) if _is_gnds(Path(path)) else check_data(path)
         except Exception as error:  # noqa: BLE001 - a checker failure must not cost the processing report
             _EVALUATION_CHECKS[key] = (NOTE, f"The data checks could not run ({type(error).__name__}: {error}).", [])
             return _EVALUATION_CHECKS[key]

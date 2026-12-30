@@ -14,6 +14,12 @@ Running THERMR
 .. automodule:: kika.tsl.thermr
    :members:
 
+Between ACE, OpenMC HDF5 and G4NDL
+----------------------------------
+
+.. automodule:: kika.tsl.tables
+   :members: table_suite, write_g4ndl_suite
+
 Writing ACE thermal tables
 --------------------------
 

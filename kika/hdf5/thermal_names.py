@@ -4,13 +4,15 @@
 ``make_ace_thermal`` hands ACER for each table -- the ACE name, the ZAIDs the
 table applies to (ACER's ``iza`` list) and ``nmix``, the number of atom types
 mixed in it. The writer uses it to build the same NJOY deck OpenMC builds.
+``ACE_NAMES`` are the names other libraries give the same tables in ACE, from
+``openmc/data/thermal.py`` (v0.13.2) ``_THERMAL_NAMES``.
 OpenMC is MIT-licensed; its notice is in ``NOTICE``.
 """
 from __future__ import annotations
 
-from typing import NamedTuple, Tuple
+from typing import NamedTuple, Optional, Tuple
 
-__all__ = ["ThermalTuple", "THERMAL_DATA"]
+__all__ = ["ThermalTuple", "THERMAL_DATA", "ACE_NAMES", "table_of_ace_name"]
 
 
 class ThermalTuple(NamedTuple):
@@ -239,3 +241,52 @@ THERMAL_DATA = {
     'c_Zr_in_ZrH2': ThermalTuple('zrzrh2', [40000, 40090, 40091, 40092, 40094, 40096], 1),
     'c_Zr_in_ZrHx': ThermalTuple('zrzrhx', [40000, 40090, 40091, 40092, 40094, 40096], 1),
 }
+
+#: Other ACE names of a table, beside the registry's own.
+ACE_NAMES = {
+    'c_Al27': ('al', 'al-27',),
+    'c_Al_in_Al2O3': ('asap',),
+    'c_Be': ('be-metal', 'be-met', 'be00', '4-be',),
+    'c_Be_in_BeO': ('be-beo', 'be-o', 'be/o', 'bbeo00',),
+    'c_C6H6': ('c6h6', 'benzine',),
+    'c_C_in_SiC': ('c-sic',),
+    'c_Ca_in_CaH2': ('cah', 'cah00',),
+    'c_D_in_D2O': ('d-d2o', 'hwtr', 'hw', 'dhw00',),
+    'c_Fe56': ('fe', 'fe-56',),
+    'c_Graphite': ('grph', 'gr', 'gr00', 'graphite',),
+    'c_H_in_C5O2H8': ('c5o2h8', 'h-luci',),
+    'c_H_in_CaH2': ('hca00',),
+    'c_H_in_CH2': ('poly', 'pol', 'h-poly', 'pol00',),
+    'c_H_in_CH4_liquid': ('lmeth', 'l-ch4',),
+    'c_H_in_CH4_solid': ('smeth', 's-ch4',),
+    'c_H_in_H2O': ('h-h2o', 'lwtr', 'lw', 'lw00',),
+    'c_H_in_H2O_solid': ('h-ice', 'ice00',),
+    'c_H_in_Mesitylene': ('mesi', 'mesi-phii',),
+    'c_H_in_Toluene': ('tol', 'tolue-phii',),
+    'c_H_in_YH2': ('h-yh2',),
+    'c_H_in_ZrH': ('h-zrh', 'h-zr', 'h/zr', 'hzr', 'hzr00',),
+    'c_Mg24': ('mg', 'mg00', '24-mg',),
+    'c_O_in_Al2O3': ('osap',),
+    'c_O_in_BeO': ('o-beo', 'o-be', 'o/be', 'obeo00',),
+    'c_O_in_D2O': ('o-d2o', 'ohw00',),
+    'c_O_in_H2O_solid': ('o-ice',),
+    'c_O_in_UO2': ('o-uo2', 'o2-u', 'o2/u',),
+    'c_ortho_D': ('dortho', 'od200', 'ortod', 'ortho-d',),
+    'c_ortho_H': ('hortho', 'oh200', 'ortoh', 'ortho-h',),
+    'c_para_D': ('dpara', 'pd200', 'para-d',),
+    'c_para_H': ('hpara', 'ph200', 'para-h',),
+    'c_Si28': ('sili', 'si',),
+    'c_Si_in_SiC': ('si-sic',),
+    'c_SiO2_alpha': ('sio2', 'sio2a', 'sio2alpha',),
+    'c_SiO2_beta': ('sio2b', 'sio2beta',),
+    'c_U_in_UO2': ('u-uo2', 'u-o2', 'u/o2', 'uuo200',),
+    'c_Y_in_YH2': ('y-yh2',),
+    'c_Zr_in_ZrH': ('zr-zrh', 'zr-h', 'zr/h',),
+}
+
+
+def table_of_ace_name(stem: str) -> Optional[str]:
+    """The registry's table of an ACE name without its extension (``lwtr``: ``c_H_in_H2O``), or ``None``."""
+    stem = stem.lower()
+    return next((table for table, entry in THERMAL_DATA.items() if entry.name == stem), None) or next(
+        (table for table, names in ACE_NAMES.items() if stem in names), None)

@@ -170,7 +170,8 @@ from .decay import (AVERAGE_ENERGY_LABELS, ELECTROMAGNETIC, SPECTRUM_LABELS,
 from .provenance import (AceProvenance, EndfProvenance, G4NDLCaptureProvenance,
                          G4NDLFissionProvenance,
                          G4NDLInelasticProvenance,
-                         G4NDLProvenance, GndsProvenance, Hdf5Provenance, Provenance)
+                         G4NDLProvenance, GndsProvenance, Hdf5Provenance, Provenance,
+                         ThermalTablesProvenance)
 from .quantities import PhysicalQuantity, RangeQuantity
 from .quantities import Uncertainty as ScalarUncertainty
 from .reaction_id import ReactionId
@@ -325,6 +326,7 @@ __all__ = [
     "G4NDLInelasticProvenance",
     "G4NDLProvenance",
     "Hdf5Provenance",
+    "ThermalTablesProvenance",
     # §25 covariances
     "CovarianceSuite", "CovarianceSection", "DataLink", "CovarianceMatrix",
     "Mixed", "Sum", "Summand", "ShortRangeSelfScalingVariance",
