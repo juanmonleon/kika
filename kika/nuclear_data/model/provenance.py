@@ -27,6 +27,7 @@ from typing import Dict, Iterator, List, Optional, Tuple
 __all__ = ["Provenance", "EndfProvenance", "AceProvenance",
            "GndsProvenance", "G4NDLProvenance", "G4NDLInelasticProvenance",
            "G4NDLCaptureProvenance", "G4NDLFissionProvenance", "Hdf5Provenance",
+           "ThermalTablesProvenance",
            "provenanceNodes"]
 
 
@@ -389,6 +390,18 @@ class Hdf5Provenance(Provenance):
     path: Optional[str] = None
     node: Optional[str] = None
     attributes: Dict[str, object] = field(default_factory=dict)
+
+
+@dataclass
+class ThermalTablesProvenance(Provenance):
+    """The processed thermal tables a suite was read from (ACE, G4NDL).
+
+    ``tables`` is the :class:`kika.tsl.processed.ProcessedTSL`: it holds the
+    outgoing-neutron tables, which the model has no node for and every
+    processed format needs.
+    """
+
+    tables: object = None
 
 
 _LEAVES = (str, bytes, int, float, complex, bool, type(None))

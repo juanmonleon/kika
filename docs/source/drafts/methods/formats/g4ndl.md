@@ -37,7 +37,7 @@ Geant4 is not a dependency of kika.
 | `Inelastic/CrossSection`, `F01`-`F36`, `Gammas` | read and written; `kika.g4ndl.inelastic_decode` states what reaches the model |
 | `Capture/CrossSection`, `Capture/FS` or `FSMF6` (MT 102) | read and written |
 | `Fission/CrossSection`, `FS`, chances `FC` to `LC`, fragment yields `FF` (MT 18, 19-21, 38) | read and written |
-| `ThermalScattering` (`Coherent`, `Incoherent`, `Inelastic`) | read one material at a time, as a processed thermal-scattering suite (σ(E) and the Bragg table enter the model; the outgoing-neutron sampling tables stay beside it); not written. A neutron read of the same root leaves the folder out, and its report says so |
+| `ThermalScattering` (`Coherent`, `Incoherent`, `Inelastic`) | read one material at a time, as a processed thermal-scattering suite (σ(E) and the Bragg table enter the model; the outgoing-neutron sampling tables stay beside it), and written from the processed tables of any format. A neutron read of the same root leaves the folder out, and its report says so |
 
 ## Reading
 
@@ -136,8 +136,11 @@ so the procedure is the same on Windows, Linux and macOS.
 ## What the round trip keeps and loses
 
 Read and write gives the same records, array for array; tokens with no model slot come
-back from the provenance. Thermal scattering data is read only as a suite of its own,
-and is not written.
+back from the provenance. Thermal scattering data is read and written as a suite of its own
+(`kika/tsl/tables.py`). Its cross sections are per principal atom, those of ACE and OpenMC per
+scattering atom of the table, so a table of whole molecules (benzene, SiO2) changes by that
+number. The format holds no cumulative distribution of the outgoing energies: Geant4 integrates
+the density by trapezoids, and the report says when that moves it by more than 1e-3.
 The distributed libraries print 7 significant figures, kika writes up to 17, so a file
 written by kika is not byte-identical to the one it was read from.
 
@@ -161,6 +164,10 @@ name as `target`).
 - The `ThermalScattering` folder: a folder of materials is indexed, its Bragg table and
   outgoing tables are read per temperature, and `kika.read` returns its suite
   (`kika/tsl/tests/test_tsl_formats.py::test_a_g4ndl_thermal_folder_is_a_library_of_materials`).
+- Thermal tables: materials of G4NDL 4.7.1 taken to an OpenMC file and back give the same cross
+  sections and distributions, and Geant4 11.4.3 samples from them the same neutrons as from the
+  originals (H in ZrH, U in UO2). Those kika processes from ENDF/B-VIII.0 for U in UO2 have
+  cross sections within 0.2 % of the distributed ones (2026-12-30).
 - Agreement with Geant4 itself is checked outside this repository, against a compiled
   Geant4.
 

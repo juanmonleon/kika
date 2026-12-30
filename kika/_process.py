@@ -11,7 +11,8 @@ Evaluation          How kika knows                     Files ``write`` makes
 Incident neutron    MF1/451 NSUB = 10, or GNDS         ``ace``, ``hdf5``,
                                                        ``pendf``, ``gnds``,
                                                        ``dosimetry`` (``.y``)
-Thermal scattering  NSUB = 12                          ``ace`` (``.t``), ``hdf5``
+Thermal scattering  NSUB = 12, or GNDS                 ``ace`` (``.t``), ``hdf5``,
+                                                       ``g4ndl``
 Photo-atomic        NSUB = 3, with its relaxation      ``ace`` (``.p``)
                     (NSUB = 6) and electron
                     (NSUB = 113) tapes found beside it
@@ -69,7 +70,7 @@ def process(source, *, kind: Optional[str] = None, temperatures: Optional[Sequen
     ----------
     source
         An ENDF-6 tape or a GNDS file. The route is read from its content. A GNDS
-        file is processed as a neutron evaluation only.
+        file is processed as a neutron evaluation or a thermal scattering law.
     kind
         ``"neutron"``, ``"thermal"``, ``"photoatomic"``, ``"photonuclear"`` or
         ``"dosimetry"``, to override the route the header says. ``"dosimetry"``
@@ -126,7 +127,7 @@ def process(source, *, kind: Optional[str] = None, temperatures: Optional[Sequen
         recorded as a rejected stage and the call still returns.
         ``write(directory, format)`` writes the files and returns their paths;
         ``formats`` lists what it accepts: ``ace``, ``hdf5``, ``pendf``, ``gnds``
-        and ``dosimetry`` for a neutron evaluation, ``ace`` and ``hdf5`` for a
+        and ``dosimetry`` for a neutron evaluation, ``ace``, ``hdf5`` and ``g4ndl`` for a
         thermal one, ``ace`` for the others. ``report_document()`` returns the
         report, which gives ``to_html()``, ``to_text()``, ``to_json()`` and
         ``save(path)``. For a neutron evaluation every attribute of the underlying
@@ -187,11 +188,12 @@ def _route(path, kind):
     except UnknownFormatError as error:
         raise ProcessingRouteError(f"{path.name} is not an evaluation to process: {error}") from error
     if found == "gnds":
-        header = dict(format="gnds")
-        if kind not in (None, "neutron"):
-            raise ProcessingRouteError(f"{path.name} is a GNDS evaluation; kika processes GNDS neutron "
-                                       f"evaluations only (kind={kind!r} was asked for)")
-        return "neutron", header
+        from .tsl.headers import is_gnds_tsl
+        header, route = dict(format="gnds"), "thermal" if is_gnds_tsl(path) else "neutron"
+        if kind not in (None, route):
+            raise ProcessingRouteError(f"{path.name} is a GNDS {route} evaluation (kind={kind!r} was asked for); "
+                                       f"kika processes neutron and thermal evaluations from GNDS")
+        return route, header
     if found != "endf":
         raise ProcessingRouteError(f"{path.name} is {found!r}, not an evaluation to process "
                                    f"(an ENDF-6 tape or a GNDS file)")
@@ -295,7 +297,7 @@ class Processing:
             One of :attr:`formats` or a list of them; None is ``"ace"``.
         replace
             Lets an ACE table replace one the directory's ``xsdir`` already
-            names. The ``hdf5``, ``pendf`` and ``gnds`` files do not use it.
+            names, and a G4NDL material the one there. The other formats do not use it.
 
         Returns
         -------
@@ -430,7 +432,7 @@ class ThermalProcessing(Processing):
     (:func:`kika.hdf5.thermal_processing.processThermal`)."""
 
     kind = "thermal"
-    formats = ("ace", "hdf5")
+    formats = ("ace", "hdf5", "g4ndl")
 
     def __init__(self, source, name):
         super().__init__(source)
@@ -442,20 +444,13 @@ class ThermalProcessing(Processing):
         t0 = time.perf_counter()
         try:
             if fmt == "ace":
-                from kika._utils import ace_temperature_suffix
                 from kika.ace.xsdir import XsdirEntryExists, add_xsdir_entry, build_xsdir_line
                 from kika.endf.process import ProcessingOutputError
                 from kika.tsl.ace import read_ace_thermal_header
-                from kika.tsl.ace_writer import write_thermal_suite
+                from kika.tsl.ace_writer import thermal_extensions, write_thermal_suite
                 directory.mkdir(parents=True, exist_ok=True)
-                paths, extra = [], 40
-                for T in self.temperatures:
-                    try:
-                        extension = ace_temperature_suffix(T) + "t"
-                    except ValueError:
-                        # A scattering law tabulates temperatures the standard suffixes
-                        # do not name; they are numbered from .40t up, in order.
-                        extension, extra = f"{extra}t", extra + 1
+                paths = []
+                for T, extension in thermal_extensions(self.temperatures).items():
                     path = write_thermal_suite(self.suite, directory / f"{self.name}_{T:g}K.t", T,
                                                extension=extension)
                     # Its xsdir line, as for the neutron tables: the file relative to
@@ -467,6 +462,9 @@ class ThermalProcessing(Processing):
                     except XsdirEntryExists as error:
                         raise ProcessingOutputError("ace-table-exists", str(error)) from error
                     paths.append(path)
+            elif fmt == "g4ndl":
+                from kika.tsl.tables import write_g4ndl_suite
+                paths = write_g4ndl_suite(self.suite, directory, overwrite=replace, report=getattr(self.suite, "report", None))
             else:
                 import kika
                 kika.write(self.suite, directory, format="hdf5")
@@ -524,7 +522,8 @@ def thermal_table_name(path) -> str:
     import difflib
     from kika.hdf5.thermal_names import THERMAL_DATA
     from kika.tsl import read_tsl_header
-    header = read_tsl_header(str(path))
+    from kika.tsl.headers import gnds_tsl_header, is_gnds_tsl
+    header = gnds_tsl_header(path) if is_gnds_tsl(path) else read_tsl_header(str(path))
     norm = lambda s: re.sub(r"[^a-z0-9]", "", s.lower().replace("c_", "", 1).replace("_in_", "in"))
     wanted = norm(header.name or Path(path).stem.replace("tsl-", ""))
     exact = [n for n in THERMAL_DATA if norm(n) == wanted]

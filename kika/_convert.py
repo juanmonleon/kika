@@ -36,8 +36,8 @@ def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str]
     Parameters
     ----------
     source
-        A file, or a list of files. An isotope of a G4NDL library is the library's
-        directory with the isotope in it, ``"G4NDL4.7/Fe56"``. For a list, *target* is a directory: each file
+        A file, or a list of files. An isotope or a thermal material of a G4NDL library is
+        the directory with its name in it: ``"G4NDL4.7/Fe56"``, ``"G4NDL4.7/ThermalScattering/h_water"``. For a list, *target* is a directory: each file
         is written there under its own name with the format's extension (G4NDL and HDF5
         name their files by the nuclide), and a file
         that cannot be read or written is a row of the report, with the reason.
@@ -67,7 +67,7 @@ def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str]
         report says how many were left.
     options
         Passed to :func:`kika.write`: ``temperatures``, the one temperature of an ACE table
-        written from an HDF5 file that holds several.
+        written from an HDF5 file or a G4NDL thermal material that holds several.
 
     Returns
     -------
@@ -201,6 +201,12 @@ def _header(path) -> dict:
     from kika._identify import identify
     from kika._read import UnknownFormatError, sniff_format
     from kika.library_index import _endf_header, _head, target_name
+    thermal = _g4ndlThermal(Path(path))
+    if thermal is not None:
+        from kika.tsl.g4ndl import thermal_temperatures
+        from kika.tsl.tables import g4ndl_table_name
+        return dict(format="g4ndl", nuclide=g4ndl_table_name(Path(path).name), projectile="n", thermalLaw=True,
+                    temperatures=thermal_temperatures(thermal))
     if _g4ndlIsotope(Path(path)):
         return dict(format="g4ndl", nuclide=Path(path).name, projectile="n", thermalLaw=False, temperature=0.0)
     try:
@@ -238,9 +244,14 @@ def _aceHeader(path) -> dict:
     if found is None:
         return dict(format="ace")
     zaid, awr, _ = found
+    if zaid.endswith("t"):
+        from kika.tsl.ace import read_ace_thermal_header
+        from kika.tsl.tables import ace_table_name
+        name = ace_table_name(zaid.partition(".")[0], read_ace_thermal_header(path).title)
+        return dict(format="ace", nuclide=name, projectile="n", thermalLaw=True)
     nuclide = _zaid_nuclide(zaid, awr) if zaid.endswith("c") else None
     return dict(format="ace", nuclide=None if nuclide is None else target_name(*nuclide),
-                projectile="n" if zaid[-1:] in ("c", "t") else None, thermalLaw=zaid.endswith("t"))
+                projectile="n" if zaid.endswith("c") else None, thermalLaw=False)
 
 
 def _hdf5Header(path) -> dict:
@@ -278,7 +289,7 @@ def conversion_plan(sources, format: str) -> List[dict]:
     does not convert it to *format* (``None`` when it does); ``output``, what the target directory
     names it by (two files with the same one cannot both go); ``zeroKelvin``, whether a GNDS
     file already holds the 0 K cross sections G4NDL needs; and ``temperatures``, those of an
-    OpenMC HDF5 file, one of which an ACE table is written at. A file that passes here can
+    OpenMC HDF5 file or a G4NDL thermal material, one of which an ACE table is written at. A file that passes here can
     still fail when it is read whole. :func:`kika.conversion_table` gives every pair.
     """
     fmt = format.lower()
@@ -307,6 +318,9 @@ def _plan(source: Path, fmt: str) -> dict:
     refused = _refusal(header, held, fmt)
     if refused:
         return entry | dict(refused=refused)
+    if fmt == "g4ndl" and header["thermalLaw"]:
+        from kika.tsl.tables import g4ndl_stems
+        return entry | dict(output=g4ndl_stems(header["nuclide"])[0])
     if fmt == "g4ndl":
         from kika.g4ndl.names import file_name
         try:
@@ -322,9 +336,7 @@ def _refusal(header: dict, held: str, fmt: str) -> Optional[str]:
     thermal, evaluation = header["thermalLaw"], held in ("endf", "gnds")
     if evaluation and fmt in ("endf", "gnds"):
         return None  # any evaluation, not only those the table is about
-    if fmt == "g4ndl" and evaluation or held == "pendf" and fmt == "g4ndl":
-        if thermal:
-            return "a thermal scattering law, which G4NDL holds processed at its temperatures"
+    if fmt == "g4ndl" and held in ("endf", "gnds", "pendf") and not thermal:
         if header["nuclide"] in ("n", "Z01"):
             return "the target is the free neutron, which G4NDL does not hold"
         if header["projectile"] != "n":
@@ -374,12 +386,26 @@ class _Outputs:
 
 def _perNuclide(suite, target: Path, fmt: str):
     """``(what names the nuclide's files in the directory target, whether they exist)``."""
+    if fmt == "g4ndl" and _isThermal(suite):
+        files = _thermalFiles(suite, target)
+        return files[0].parents[2] / files[0].stem, any(path.exists() for path in files)
     if fmt == "g4ndl":
         from kika.g4ndl.encode import isotopeFiles, targetKey
         from kika.g4ndl.names import file_name
         return target / file_name(targetKey(suite)), bool(isotopeFiles(suite, target))
     path = target / f"{suite.target}.h5"
     return path, path.exists()
+
+
+def _isThermal(suite) -> bool:
+    return getattr(suite, "interaction", None) == "thermalNeutronScatteringLaw"
+
+
+def _thermalFiles(suite, target: Path) -> List[Path]:
+    """The ``ThermalScattering`` files a thermal suite can have in the G4NDL library *target*."""
+    from kika.tsl.g4ndl import thermal_files
+    from kika.tsl.tables import g4ndl_stems
+    return [path for stem in g4ndl_stems(suite.target) for path in thermal_files(target, stem)]
 
 
 def _intoDirectory(fmt, options) -> bool:
@@ -393,6 +419,15 @@ def _name(source: Path, fmt: str) -> str:
         if suffix is None:
             return name + _EXTENSION.get(fmt, "")
         name = name[:-len(suffix)]
+
+
+def _g4ndlThermal(source: Path) -> Optional[dict]:
+    """The files of ``<G4NDL library>/<thermal material>`` (``ThermalScattering/h_water``), or ``None``."""
+    from kika.tsl.g4ndl import g4ndl_thermal_root, list_g4ndl_thermal
+    if source.exists() or not source.parent.is_dir():
+        return None
+    root = g4ndl_thermal_root(source.parent)
+    return None if root is None else list_g4ndl_thermal(root).get(source.name)
 
 
 def _g4ndlIsotope(source: Path) -> bool:
@@ -463,6 +498,8 @@ def _one(source: Path, target: Path, fmt: str, sourceFormat, options, **how) -> 
 
 
 def _written(suite, output: Path, fmt: str, inDirectory: bool) -> List[Path]:
+    if fmt == "g4ndl" and _isThermal(suite):
+        return [path for path in _thermalFiles(suite, output.parent) if path.is_file()]
     if fmt == "g4ndl":
         from kika.g4ndl.encode import isotopeFiles
         return isotopeFiles(suite, output.parent)
@@ -509,11 +546,20 @@ def _convertFile(source: Path, target: Path, fmt: str, sourceFormat, options, *,
         target=getattr(suite, "target", None), projectile=getattr(suite, "projectile", None),
         evaluation=getattr(suite, "evaluation", None), mat=getattr(provenance, "mat", None)).items()
         if value is not None}
+    if (inDirectory or fmt == "ace") and _isThermal(suite):
+        from kika.nuclear_data.model import ConversionReport
+        from kika.tsl.tables import table_suite
+        record.read = ConversionReport()  # what the reader says it lost is what GNDS has no node for
+        try:
+            suite = table_suite(suite, record.read)
+        except Exception as exc:
+            if raises:
+                raise
+            record.error, record.target = f"not converted: {exc}", None
+            return record
+        record.material["target"] = suite.target
     if inDirectory and isinstance(suite, ReactionSuite):
         try:
-            if fmt == "g4ndl" and suite.interaction == "thermalNeutronScatteringLaw":
-                raise ValueError("a thermal scattering law is processed at its temperatures for G4NDL: "
-                                 "kika.tsl.write_g4ndl_thermal")
             output, exists = _perNuclide(suite, target, fmt)
             outputs.check(output, exists)
         except Exception as exc:

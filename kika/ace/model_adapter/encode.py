@@ -1572,8 +1572,9 @@ def writeAceSuite(suite, path, temperature=None, **options) -> ConversionReport:
         from kika.nuclear_data.model import ConversionReport as Report
         from kika.tsl.ace_writer import write_thermal_suite
 
-        write_thermal_suite(suite, path, temperature, **options)
-        return Report()
+        report = Report()
+        write_thermal_suite(suite, path, temperature, report=report, **options)
+        return report
     if not isProcessed(suite):
         raise AceEncodeError("ace-needs-processed-suite: an ACE table is a processed suite at one "
                              "temperature; process the evaluation first: "

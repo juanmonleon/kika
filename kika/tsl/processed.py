@@ -220,7 +220,8 @@ def processed_suite(data: ProcessedTSL):
                                          ConversionReport, DoubleDifferentialCrossSection,
                                          Evaluated, Frame, Heated, IncoherentElastic,
                                          IncoherentInelastic, PhysicalQuantity, PoPs, Reaction,
-                                         ReactionSuite, ThermalNeutronScatteringLaw1d, Unorthodox)
+                                         ReactionSuite, ThermalNeutronScatteringLaw1d,
+                                         ThermalTablesProvenance, Unorthodox)
     from kika.nuclear_data.model.reaction_id import ReactionId
 
     report = ConversionReport()
@@ -283,6 +284,8 @@ def processed_suite(data: ProcessedTSL):
             f"{data.format}'s outgoing-neutron tables (equiprobable cosines and outgoing "
             "energies) have no GNDS node; they are kept beside the model, read on demand",
             unaffectedScopes=("cross-sections",))
+    suite.provenance = ThermalTablesProvenance(sourceFormat={"openmc": "hdf5"}.get(data.format, data.format),
+                                               tables=data)
     suite.report = report
     return suite, report
 

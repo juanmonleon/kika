@@ -202,7 +202,8 @@ OpenMC
 Source: https://github.com/openmc-dev/openmc (version 0.16.0)
 
 - kika/hdf5/thermal_names.py: the thermal-scattering registry of
-  openmc/data/njoy.py (_THERMAL_DATA), copied.
+  openmc/data/njoy.py (_THERMAL_DATA), copied, and the ACE names of
+  openmc/data/thermal.py (_THERMAL_NAMES), copied in part.
 - kika/hdf5/names.py: the name tables of openmc/data/reaction.py, neutron.py,
   photon.py and __init__.py, copied.
 - kika/hdf5/ace_thermal.py: the thermal ACE reader of openmc/data/thermal.py
