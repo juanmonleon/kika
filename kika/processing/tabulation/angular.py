@@ -82,8 +82,9 @@ def _linlinXY(function, tol=1e-4):
 SERIES_SHARE = 0.6
 #: Below this part of its integral a density is held to an absolute error.
 SERIES_FLOOR = 5.0e-9
-#: Where a panel is probed when the series has zeros: beside one, the relative error is largest at the zero.
-ZERO_FRACTIONS = np.array([1 / 64, 0.25, 0.5, 0.75, 63 / 64])
+#: Where a panel is probed when the series has zeros. Beside one the relative error is largest at the zero, or, where
+#: the density grows several times over in the panel and its curvature changes sign, near an eighth of it.
+ZERO_FRACTIONS = np.array([1 / 64, 1 / 8, 0.25, 0.5, 0.75, 7 / 8, 63 / 64])
 
 
 def _seriesTable(function, options, outer, what):
