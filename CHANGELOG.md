@@ -277,8 +277,17 @@
   keeps its ACE tables and its processed GNDS file. FUDGE is not a dependency: `kika.fudge.find_fudge` starts the one of the Python
   or folder it is given. It also runs on Windows, where FUDGE alone does not start. The ACE tables of FUDGE have no photons and
   their heating is zero.
+- A PENDF, from NJOY or from kika, goes to ACE and OpenMC HDF5 (`kika.process(pendf, evaluation=...)`,
+  `kika.endf.process_pendf`, `kika process --evaluation`) and to G4NDL (`kika.convert(..., evaluation=...)`). The cross sections
+  are the PENDF's, at its temperatures, with every point kept, and its evaluation gives the angles, energies, photons and
+  unresolved parameters. The report warns when the two are not of the same data. `kika.conversion_plan(..., evaluation=...)`
+  pairs each PENDF with the evaluation of its nuclide.
 - `kika.conversion_table()`: which formats kika turns into which, for neutron data and thermal scattering laws, with what each
   pair asks for and why the others do not go. `kika.conversion_plan` refuses with it.
+- `kika.process("G4NDL4.7/Fe56")` (`kika.g4ndl.process_g4ndl`): an isotope of a G4NDL library is broadened from its 0 K cross
+  sections and written as ACE, OpenMC HDF5 or PENDF. G4NDL holds no resonance parameters, so there are no probability tables.
+- `format="pendf"` in `kika.write` and `kika.convert`: a PENDF with the cross sections of an ACE table or of an OpenMC HDF5 file,
+  one material for each temperature, with the probability tables of the unresolved range in MF2/153.
 - `kika.convert` takes ACE tables, OpenMC HDF5 files and the isotopes of a G4NDL library: neutron ACE to HDF5 and back without
   processing again, and all three to GNDS as processed data.
 - `read_covfil`, `kika.read` and `kika.identify` take the activation covariances (MF40) that ERRORR writes. With `read_covfil`,

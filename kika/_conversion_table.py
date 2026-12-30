@@ -16,9 +16,7 @@ THERMAL_FORMATS = ("endf", "gnds", "ace", "hdf5", "g4ndl")
 _NO_MAT = "The processed file does not hold what an ENDF-6 evaluation needs"
 _NEEDS_EVALUATION = "Needs its evaluation too, for the angles and energies"
 _NO_COVARIANCES = "Averages only: it holds no covariances"
-_ONLY_CROSS_SECTIONS = "Cross sections only"
-_ZERO_KELVIN = "Only from data at 0 K"
-_FROM_ZERO_KELVIN = "Broadening it from 0 K"
+_ZERO_KELVIN = "G4NDL holds cross sections at 0 K, and Doppler broadening cannot be undone; start from the evaluation"
 _NOT_A_SOURCE = "Group averages cannot be turned back into point data"
 _PROCESSED = "The processed data, as they are"
 
@@ -32,17 +30,18 @@ _NEUTRON = {
     **{(source, "g4ndl"): ("processed", "Reconstructed at 0 K", ()) for source in ("endf", "gnds")},
     **{(source, "multigroup"): ("processed", "", _GROUPS) for source in ("endf", "gnds")},
     **{(source, "gnds"): ("direct", _PROCESSED, ()) for source in ("pendf", "ace", "hdf5", "g4ndl")},
+    **{("g4ndl", target): ("processed", "Broadened from 0 K", _T) for target in ("pendf", "ace", "hdf5")},
+    **{(source, "pendf"): ("direct", "The cross sections only", ()) for source in ("ace", "hdf5")},
     ("ace", "hdf5"): ("direct", "At the temperature of the table", ()),
     ("hdf5", "ace"): ("direct", "At one of the temperatures in the file", _T),
-    **{("pendf", target): ("planned", _NEEDS_EVALUATION, ()) for target in ("ace", "hdf5", "g4ndl")},
+    **{("pendf", target): ("processed", _NEEDS_EVALUATION, ("evaluation", *_T)) for target in ("ace", "hdf5")},
+    ("pendf", "g4ndl"): ("processed", _NEEDS_EVALUATION, ("evaluation",)),
     **{(source, "multigroup"): ("planned", _NO_COVARIANCES, ()) for source in ("pendf", "ace", "hdf5", "g4ndl")},
-    **{(source, "pendf"): ("planned", _ONLY_CROSS_SECTIONS, ()) for source in ("ace", "hdf5", "g4ndl")},
-    **{(source, "g4ndl"): ("planned", _ZERO_KELVIN, ()) for source in ("ace", "hdf5")},
-    **{("g4ndl", target): ("planned", _FROM_ZERO_KELVIN, ()) for target in ("ace", "hdf5")},
 }
 _NEUTRON_REASONS = {
     **{(source, "endf"): _NO_MAT for source in ("ace", "hdf5", "g4ndl")},
     ("pendf", "endf"): "A PENDF is an ENDF-6 tape already, with its resonances reconstructed",
+    **{(source, "g4ndl"): _ZERO_KELVIN for source in ("ace", "hdf5")},
     **{("multigroup", target): _NOT_A_SOURCE for target in NEUTRON_FORMATS},
 }
 _THERMAL = {
@@ -80,7 +79,8 @@ def conversion_table(kind: str = "neutron") -> List[dict]:
         of the columns in the same order: ``source`` and ``target`` (``"endf"``, ``"gnds"``,
         ``"pendf"``, ``"ace"``, ``"hdf5"``, ``"g4ndl"``, ``"multigroup"``); ``how``;
         ``note``, one line about the pair, often empty; and ``asks``, what has to be
-        chosen (``"temperature"``, ``"groups"``, ``"flux"``). ``how`` is ``"direct"`` when
+        chosen (``"temperature"``, ``"groups"``, ``"flux"``) or given (``"evaluation"``, the one
+        a PENDF was made from). ``how`` is ``"direct"`` when
         :func:`kika.convert` rewrites the data as they are, ``"processed"`` when they are
         computed first (:func:`kika.process`, or :func:`kika.convert` for G4NDL),
         ``"planned"`` when kika does not do it yet and ``"unavailable"`` when the source

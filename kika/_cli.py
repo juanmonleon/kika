@@ -49,6 +49,8 @@ def main(argv=None) -> int:
                    help="temperatures in kelvin (default: 293.6 K; thermal: the evaluation's)")
     p.add_argument("--kind", choices=("neutron", "thermal", "photoatomic", "photonuclear", "dosimetry"),
                    help="the kind of evaluation, when the header should not decide it")
+    p.add_argument("--evaluation", nargs="+", metavar="FILE",
+                   help="PENDF: the evaluation it was made from, or folders with those of several")
     p.add_argument("--heating", action="store_true", help="neutron: also keep KERMA and damage in the PENDF")
     p.add_argument("--workers", type=int, help="processes or threads (default: the machine's)")
     p.add_argument("--replace", action="store_true", help="replace tables the output xsdir already names")
@@ -104,6 +106,7 @@ def _process(args) -> int:
         t0 = time.perf_counter()
         try:
             run = kika.process(path, kind=args.kind, temperatures=args.temperatures,
+                               evaluation=args.evaluation,
                                heating=True if args.heating else None, workers=args.workers)
         except (ProcessingRouteError, FileNotFoundError) as error:
             if from_folder:

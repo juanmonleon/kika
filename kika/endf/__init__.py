@@ -24,6 +24,7 @@ from .reconstruction import EndfReconstruction, ReconstructedTable, reconstruct_
 from .process import (PROCESSING_REJECTION_CATEGORIES, EndfProcessing, ProcessingOutputError, ProcessingPlan,
                       StageReport, dosimetry_ace, inspect_endf_processing, photonuclear_ace, process_endf,
                       process_gnds)
+from .from_pendf import process_pendf
 from kika.ace.processing.photoatomic.process import PhotoatomicProcessing, process_photoatomic
 from .remote import (
     fetch_endf,
@@ -64,6 +65,7 @@ __all__ = [
     "process_photoatomic",
     "PhotoatomicProcessing",
     "process_gnds",
+    "process_pendf",
     "inspect_endf_processing",
     "ProcessingPlan",
     "EndfProcessing",
