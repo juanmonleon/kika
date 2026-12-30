@@ -2,123 +2,88 @@
 
 from __future__ import annotations
 
-import re
+from ._base import (
+    Lines, card_int, card_number, card_required_int, is_empty, material_name, number_card, number_list,
+    parse_card_values, parse_multiline_card, quoted, quoted_strings, records, resolve_mat_value,
+    without_strings,
+)
 
-from ._base import Lines, parse_card_values, parse_multiline_card
-
-
-def _parse_star_string(line: str) -> str:
-    """Extract text between ``*`` delimiters from a Hollerith field."""
-    m = re.search(r"\*([^*]*)\*", line)
-    return m.group(1) if m else ""
-
-
-def _parse_all_star_strings(line: str) -> list[str]:
-    """Extract all ``*...*`` delimited strings from a line."""
-    return re.findall(r"\*([^*]*)\*", line)
+_ISOTXS_KEYS = ("kbr", "amass", "efiss", "ecapt", "temp", "sigpot", "adens")
 
 
 def generate(p: dict) -> Lines:
-    nin = p["nin"]
-    nisot = int(p.get("nisot", 0))
-    nbrks = int(p.get("nbrks", 0))
-    ndlay = int(p.get("ndlay", 0))
+    """Cards of CCCCR. Each isotope may carry its ISOTXS values in its own row, or
+    apart, in the row of ``isotxs_params`` with the same index."""
+    nisot = card_int(p, "nisot", 0)
+    nbrks = card_int(p, "nbrks", 0)
+    ngroup = card_required_int(p, "ngroup")
 
-    lprint = int(p.get("lprint", 0))
-    ivers = int(p.get("ivers", 0))
-    huse = str(p.get("huse", ""))
-    hsetid = str(p.get("hsetid", ""))
+    isotopes = records(p.get("isotopes"), "isotopes") or [{}]
+    apart = records(p.get("isotxs_params"), "isotxs_params")
+    if apart and len(apart) != len(isotopes):
+        raise ValueError(f"CCCCR: {len(isotopes)} isotope(s) and {len(apart)} row(s) of isotxs_params")
 
-    ngroup = int(p["ngroup"])
-    nggrup = int(p.get("nggrup", 0))
-    maxord = int(p.get("maxord", 0))
-    ifopt = int(p.get("ifopt", 1))
-
-    isotopes = p.get("isotopes") or []
-    niso = len(isotopes)
-
+    huse = p.get("huse")
+    hsetid = p.get("hsetid")
     lines: Lines = [
         "-- produce CCCC interface files",
         "ccccr",
+        # Card 1: nin nisot nbrks ndlay
+        f"{card_required_int(p, 'nin')} {nisot} {nbrks} {card_int(p, 'ndlay', 0)}",
+        # Card 2: lprint ivers 'huse'
+        f"{card_int(p, 'lprint', 0)} {card_int(p, 'ivers', 0)}" + (" /" if is_empty(huse) else f" {quoted(huse, 12)}/"),
+        # Card 3: 'hsetid'
+        "/" if is_empty(hsetid) else f"{quoted(hsetid, 72)}/",
+        # Card 4: ngroup nggrup niso maxord ifopt
+        f"{ngroup} {card_int(p, 'nggrup', 0)} {len(isotopes)} {card_int(p, 'maxord', 0)} {card_int(p, 'ifopt', 1)}",
     ]
 
-    # Card 1: nin nisot nbrks ndlay
-    lines.append(f"{nin} {nisot} {nbrks} {ndlay}")
-
-    # Card 2: lprint ivers *huse*/
-    if huse:
-        lines.append(f"{lprint} {ivers} *{huse}*/")
-    else:
-        lines.append(f"{lprint} {ivers} /")
-
-    # Card 3: *hsetid*/
-    if hsetid:
-        lines.append(f"*{hsetid}*/")
-    else:
-        lines.append("/")
-
-    # Card 4: ngroup nggrup niso maxord ifopt
-    lines.append(f"{ngroup} {nggrup} {niso} {maxord} {ifopt}")
-
-    # Card 5 (niso times): *hisnm* *habsid* *hident* *hmat* imat xspo
+    # Card 5 (niso times): 'hisnm' 'habsid' 'hident' 'hmat' imat xspo
     for iso in isotopes:
-        hisnm = iso["hisnm"]
-        habsid = iso["habsid"]
-        hident = iso["hident"]
-        hmat = iso["hmat"]
-        imat = int(iso["imat"])
-        xspo = iso["xspo"]
-        lines.append(f"*{hisnm}* *{habsid}* *{hident}* *{hmat}* {imat} {xspo}")
+        imat = resolve_mat_value(iso.get("imat"))
+        name = iso.get("hisnm") or material_name(iso.get("imat"))
+        texts = (name, iso.get("habsid") or name, iso.get("hident") or "endf", iso.get("hmat") or imat)
+        lines.append(" ".join(quoted(t, 8) for t in texts) + f" {imat} {card_number(iso, 'xspo', 0)}")
 
-    # CISOTX cards (if nisot > 0)
+    # CISOTX cards
     if nisot > 0:
-        nsblok = int(p.get("nsblok", 1))
-        maxup = int(p.get("maxup", 0))
-        maxdn = int(p.get("maxdn", ngroup))
-        ichix = int(p.get("ichix", -1))
-
-        # CISOTX Card 1: nsblok maxup maxdn ichix
-        lines.append(f"{nsblok} {maxup} {maxdn} {ichix}")
-
-        # CISOTX Card 2 (ichix=1): spec(1..ngroup) — fission spectrum
-        # CISOTX Card 3 (ichix>1): spec(1..ngroup) — spectrum assignment
+        ichix = card_int(p, "ichix", -1)
+        # Card 1: nsblok maxup maxdn ichix
+        lines.append(f"{card_int(p, 'nsblok', 1)} {card_int(p, 'maxup', 0)} "
+                     f"{card_int(p, 'maxdn', ngroup)} {ichix}")
+        # Card 2 (ichix=1, the spectrum) or 3 (ichix>1, the spectrum of each group)
         if ichix >= 1:
-            spec = p.get("spec", [])
-            lines.append(" ".join(str(v) for v in spec) + " /")
+            spec = number_list(p.get("spec"), "spec")
+            if spec and not isinstance(ngroup, str) and len(spec) != ngroup:
+                raise ValueError(f"CCCCR: the fission spectrum has {len(spec)} values for {ngroup} groups")
+            lines.extend(number_card(spec, "spec"))
+        # Card 4 (niso times): kbr amass efiss ecapt temp sigpot adens
+        for iso, extra in zip(isotopes, apart or isotopes):
+            row = {**iso, **extra}
+            lines.append(f"{card_int(row, 'kbr', 0)} {card_number(row, 'amass')} {card_number(row, 'efiss', 0)} "
+                         f"{card_number(row, 'ecapt', 0)} {card_number(row, 'temp')} "
+                         f"{card_number(row, 'sigpot', _first(iso.get('xspo'), 0))} {card_number(row, 'adens', 0)}")
 
-        # CISOTX Card 4 (niso times): kbr amass efiss ecapt temp sigpot adens
-        isotxs_params = p.get("isotxs_params", [])
-        for ip in isotxs_params:
-            kbr = int(ip["kbr"])
-            amass = ip["amass"]
-            efiss = ip["efiss"]
-            ecapt = ip["ecapt"]
-            temp = ip["temp"]
-            sigpot = ip["sigpot"]
-            adens = ip["adens"]
-            lines.append(f"{kbr} {amass} {efiss} {ecapt} {temp} {sigpot} {adens}")
-
-    # CBRKOXS cards (if nbrks > 0)
+    # CBRKOXS cards
     if nbrks > 0:
-        nti = int(p.get("nti", 0))
-        nzi = int(p.get("nzi", 0))
-
-        # CBRKOXS Card 1: nti nzi
+        atem = number_list(p.get("atem"), "atem")
+        asig = number_list(p.get("asig"), "asig")
+        # Card 1: nti nzi. A list gives its own count; without one, -n takes the first n of the tape.
+        nti = len(atem) or card_int(p, "nti", -1)
+        nzi = len(asig) or card_int(p, "nzi", -1)
         lines.append(f"{nti} {nzi}")
-
-        # CBRKOXS Card 2 (if nti > 0): atem(1..nti)
         if nti > 0:
-            atem = p.get("atem", [])
-            lines.append(" ".join(str(v) for v in atem) + " /")
-
-        # CBRKOXS Card 3 (if nzi > 0): asig(1..nzi)
+            lines.extend(number_card(atem, "atem"))   # Card 2
         if nzi > 0:
-            asig = p.get("asig", [])
-            lines.append(" ".join(str(v) for v in asig) + " /")
+            lines.extend(number_card(asig, "asig"))   # Card 3
 
     # CDLAYXS: no additional input required
 
     return lines
+
+
+def _first(value, default):
+    return default if is_empty(value) else value
 
 
 def parse(card_lines: list[str]) -> dict:
@@ -132,16 +97,11 @@ def parse(card_lines: list[str]) -> dict:
     }
     idx += 1
 
-    # Card 2: lprint ivers *huse*/
+    # Card 2: lprint ivers 'huse'/
     line2 = card_lines[idx]
-    huse = ""
-    if "*" in line2:
-        huse = _parse_star_string(line2)
-        cleaned = re.sub(r"\*[^*]*\*/?\s*$", "", line2).strip()
-        c2 = cleaned.split()
-    else:
-        c2 = parse_card_values(line2)
-    lprint = int(c2[0])
+    huse = "".join(quoted_strings(line2)[:1])
+    c2 = parse_card_values(without_strings(line2))
+    lprint = int(c2[0]) if c2 else 0
     ivers = int(c2[1]) if len(c2) > 1 else 0
     lm["lprint"] = [idx]; lm["ivers"] = [idx]; lm["huse"] = [idx]
     idx += 1
@@ -151,11 +111,8 @@ def parse(card_lines: list[str]) -> dict:
     nbrks = int(c1[2])
     ndlay = int(c1[3])
 
-    # Card 3: *hsetid*/
-    line3 = card_lines[idx]
-    hsetid = ""
-    if "*" in line3:
-        hsetid = _parse_star_string(line3)
+    # Card 3: 'hsetid'/
+    hsetid = "".join(quoted_strings(card_lines[idx])[:1])
     lm["hsetid"] = [idx]
     idx += 1
 
@@ -184,14 +141,13 @@ def parse(card_lines: list[str]) -> dict:
         "ifopt": ifopt,
     }
 
-    # Card 5 (niso times): *hisnm* *habsid* *hident* *hmat* imat xspo
+    # Card 5 (niso times): 'hisnm' 'habsid' 'hident' 'hmat' imat xspo
     iso_start = idx
     isotopes = []
     for _ in range(niso):
         line = card_lines[idx]; idx += 1
-        stars = _parse_all_star_strings(line)
-        cleaned = re.sub(r"\*[^*]*\*", "", line).strip()
-        nums = cleaned.split()
+        stars = [t.strip() for t in quoted_strings(line)]
+        nums = parse_card_values(without_strings(line))
         isotopes.append({
             "hisnm": stars[0] if len(stars) > 0 else "",
             "habsid": stars[1] if len(stars) > 1 else "",
@@ -224,22 +180,12 @@ def parse(card_lines: list[str]) -> dict:
             lm["spec"] = list(range(idx, idx + spec_lines))
             idx += spec_lines
 
-        isotxs_start = idx
-        isotxs_params = []
-        for _ in range(niso):
-            c_ip = parse_card_values(card_lines[idx]); idx += 1
-            isotxs_params.append({
-                "kbr": int(c_ip[0]),
-                "amass": float(c_ip[1]),
-                "efiss": float(c_ip[2]),
-                "ecapt": float(c_ip[3]),
-                "temp": float(c_ip[4]),
-                "sigpot": float(c_ip[5]),
-                "adens": float(c_ip[6]),
-            })
-        result["isotxs_params"] = isotxs_params
-        if niso > 0:
-            lm["isotxs_params"] = list(range(isotxs_start, idx))
+        # Card 4: the ISOTXS values of each isotope, kept in its row
+        for isotope in isotopes:
+            values = [float(v) for v in parse_card_values(card_lines[idx])]
+            isotope.update(zip(_ISOTXS_KEYS, values), kbr=int(values[0]))
+            lm["isotopes"].append(idx)
+            idx += 1
 
     # CBRKOXS cards (if nbrks > 0)
     if nbrks > 0:

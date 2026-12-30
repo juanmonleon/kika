@@ -131,8 +131,7 @@ class InputDeck:
             Later steps take it as their PENDF tape.
         isotope
             Isotope name as ``load_isotopes`` spells it (``"U235"``), turned into
-            its MAT number. An unknown name gives the MAT of U-235 without an
-            error.
+            its MAT number. An unknown name raises a ``ValueError``.
         err
             Reconstruction tolerance, as a fraction.
         tempr
@@ -203,7 +202,7 @@ class InputDeck:
             Later steps take it as their PENDF tape.
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         temperatures
             Final temperatures in K: a list, or a string of values separated by
             spaces. They are written as ``str`` gives them.
@@ -299,7 +298,7 @@ class InputDeck:
             Plot tape unit, always written (0 for none).
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         mtk
             MT numbers of the partial heating reactions: a list, or a string of
             numbers separated by spaces. Their count is written as ``npk``.
@@ -393,8 +392,8 @@ class InputDeck:
             MAT number of the scatterer on *nendf*; 0 for a free gas.
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into the MAT number
-            of the material on the PENDF tape (an unknown name gives the MAT of
-            U-235).
+            of the material on the PENDF tape (an unknown name is an
+            error).
         nbin
             Number of equiprobable angles.
         iin, icoh
@@ -485,7 +484,7 @@ class InputDeck:
             Later steps take it as their PENDF tape.
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         temperatures
             Temperatures in K: a list, or a string of values separated by spaces.
         sigz
@@ -563,7 +562,7 @@ class InputDeck:
             Later steps take it as their PENDF tape.
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         temperatures
             Temperatures in K: a list, or a string of values separated by spaces.
         sigz
@@ -685,7 +684,7 @@ class InputDeck:
             as their input.
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         ign, igg
             NJOY's neutron and photon group structures. With ``ign`` 1 the
             boundaries come from ``egn``, and with ``igg`` 1 from ``egg``.
@@ -810,7 +809,7 @@ class InputDeck:
             it as their input.
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         igg
             NJOY's photon group structure. With 1 the boundaries come from ``egg``.
         iwt
@@ -900,7 +899,7 @@ class InputDeck:
             Output tape. None allocates the next free unit (see ``moder``).
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         ign
             NJOY's neutron group structure. With 1 or 19 the boundaries come from
             ``egn``.
@@ -1018,7 +1017,7 @@ class InputDeck:
             Output ACE tape and output xsdir tape (units 40 and 41 by default).
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235). Not used for ``iopt`` 7 and 8.
+            (an unknown name is an error). Not used for ``iopt`` 7 and 8.
         tempd
             Temperature in K, written as it is. Not used for ``iopt`` 7 and 8.
         suff
@@ -1070,6 +1069,10 @@ class InputDeck:
             is None.
         """
         abs_iopt = abs(iopt)
+        if abs_iopt == 2:
+            for name, value in (("tname", tname), ("iza", iza), ("mti", mti)):
+                if value is None:
+                    raise ValueError(f"acer() with iopt=2 requires '{name}'")
         # iopt 7/8 read existing ACE files — no ENDF/PENDF needed
         if abs_iopt in (7, 8):
             if nendf is None:
@@ -1246,10 +1249,9 @@ class InputDeck:
     ) -> InputDeck:
         """Add a LEAPR step, which builds a thermal scattering law from a spectrum.
 
-        The fields of the cards from ``npr`` on follow NJOY's order and an optional
-        one is written only when it or a later one differs from its default
-        (written as the signature shows), so NJOY applies the same default
-        otherwise. The material, ZA and grids have no default.
+        Every field is written, with the value the signature shows when it is not
+        given: NJOY's own defaults are not always these (its ``lat`` is 0). The
+        material, ZA and grids have no default.
 
         Parameters
         ----------
@@ -1266,11 +1268,13 @@ class InputDeck:
             are written as ``nalpha`` and ``nbeta``.
         temperatures
             One dict per temperature of the principal scatterer, in order. The
-            keys are ``temp`` (K; a negative value reuses the previous spectrum and
-            ends the dict), ``delta``, ``ni``, ``rho`` (a list), ``twt``, ``c``,
-            ``tbeta``; optionally ``nd`` with ``energies`` and ``weights`` when
-            ``nd`` is above 0; and, when ``nsk`` is not 0, ``nka``, ``dka``,
-            ``kappas`` (when ``nka`` is above 0) and, for ``nsk`` 2, ``cfrac``.
+            keys are ``temp`` (K), ``delta`` (eV), ``rho`` (a list), ``twt`` and
+            ``c`` (0 when missing) and ``tbeta`` (when missing, what ``twt`` and the
+            oscillators leave of 1); optionally ``energies`` and ``weights`` of the
+            discrete oscillators; and, when ``nsk`` is not 0, ``dka``, ``kappas``
+            and, for ``nsk`` 2, ``cfrac``. NJOY's counts (``ni``, ``nd``, ``nka``)
+            are the lengths of the lists. After the first temperature, one with no
+            ``rho``, or with a negative ``temp``, reuses the previous spectrum.
         nout
             Output tape. None allocates the next free unit (see ``moder``). A later
             ``thermr`` step takes it as its thermal tape.
@@ -1289,9 +1293,11 @@ class InputDeck:
             writes 0.
         secondary_temperatures
             Same dicts as *temperatures*, for the secondary scatterer. Written
-            only when ``nss`` is above 0 and ``b7`` is 0.
+            only when ``nss`` is above 0 and ``b7`` is 0, one per temperature.
         comments
-            Accepted and not written.
+            Lines of text for the description section of the ENDF tape (card 20).
+            NJOY keeps 66 characters of each, and a longer one is continued on the
+            next.
 
         Returns
         -------
@@ -1357,7 +1363,7 @@ class InputDeck:
         materials
             One dict per material, with the keys ``isotope`` (a name as
             ``load_isotopes`` spells it, used as the name on the card and turned
-            into the MAT number; an unknown name gives the MAT of U-235) and
+            into the MAT number; an unknown name is an error) and
             ``unit`` (the PENDF tape of that material, written as given).
         maxt
             NJOY's maximum number of temperatures per material.
@@ -1459,13 +1465,15 @@ class InputDeck:
             ``ichix`` is 1 or more.
         isotxs_params
             ISOTXS only: one dict per isotope with the keys ``kbr``, ``amass``,
-            ``efiss``, ``ecapt``, ``temp``, ``sigpot`` and ``adens``. None writes
-            none.
+            ``efiss``, ``ecapt``, ``temp``, ``sigpot`` and ``adens``. They may be
+            given in the dicts of *isotopes* instead; ``amass`` and ``temp`` have no
+            default and are written as placeholders when missing.
         nti, nzi
             BRKOXS only: the numbers of temperatures and of sigma-zero values.
         atem, asig
             BRKOXS only: the temperatures and the sigma-zero values, written when
-            ``nti`` or ``nzi`` is above 0.
+            given. Their lengths replace ``nti`` and ``nzi``, whose negative
+            values take the first ones of the tape.
 
         Returns
         -------
@@ -1502,8 +1510,6 @@ class InputDeck:
                 p["spec"] = spec
             if isotxs_params is not None:
                 p["isotxs_params"] = isotxs_params
-            else:
-                p["isotxs_params"] = []
         if nbrks > 0:
             p["nti"] = nti
             p["nzi"] = nzi
@@ -1556,8 +1562,8 @@ class InputDeck:
             ``joutp``. Required.
         materials
             One dict per material, with the keys ``hmat``, ``matno`` (a MAT number,
-            or an isotope name as ``load_isotopes`` spells it; an unknown name gives
-            the MAT of U-235) and, optionally, ``matgg``. Required.
+            or an isotope name as ``load_isotopes`` spells it; an unknown name is
+            an error) and, optionally, ``matgg``. Required.
 
         Returns
         -------
@@ -1645,7 +1651,7 @@ class InputDeck:
             Output tape. None allocates the next free unit (see ``moder``).
         isotope
             Isotope name as ``load_isotopes`` spells it, turned into its MAT number
-            (an unknown name gives the MAT of U-235).
+            (an unknown name is an error).
         rdfid
             NJOY's ``rdfid``. None writes the MAT number.
         iverw, igroup
@@ -1655,15 +1661,17 @@ class InputDeck:
             NJOY's fields of the material card, always written.
         lambdas
             The Goldstein lambdas: a list, or a string of values separated by
-            spaces. None writes 13 zeros.
+            spaces. None writes zeros, one per resonance group (13 in the 69-group
+            structure, ``nrg`` in a custom one).
         iprint
             ``"min"``, ``"max"`` or ``"check"`` (0, 1, 2), or an integer. None
             writes 0.
         burnup
             A dict that turns on the burnup cards (NJOY's ``iburn`` is written
-            as 1). Keys: ``ntis``, ``efiss``, and optionally ``capture`` and
-            ``decay`` (each a pair of numbers) and ``fission_products`` (a list of
-            such pairs).
+            as 1). Keys, all optional: ``efiss``; ``capture`` and ``decay``, each a
+            pair of the product's identifier and its yield or decay constant (0 0
+            when missing); and ``fission_products``, a list of pairs of identifier
+            and yield. NJOY's ``ntis`` is counted from them.
         p1flx
             The current spectrum values: a list, or a string of values separated
             by spaces. Required when ``jp1`` is above 0.
@@ -1682,6 +1690,10 @@ class InputDeck:
             if ``igroup`` is 9 and ``ngnd``, ``nfg`` or ``nrg`` is None; or if
             ``jp1`` is above 0 and ``p1flx`` is None.
         """
+        if igroup == 9 and None in (ngnd, nfg, nrg):
+            raise ValueError("wimsr() with igroup=9 requires 'ngnd', 'nfg' and 'nrg'")
+        if jp1 > 0 and p1flx is None:
+            raise ValueError("wimsr() with jp1>0 requires 'p1flx' (current spectrum values)")
         ngendf = self._resolve_input(ngendf, '_gendf_tape', 'GENDF')
         nout = nout if nout is not None else self._alloc_tape()
         p: dict[str, Any] = {
@@ -1778,12 +1790,15 @@ class InputDeck:
             NJOY's Legendre order and number of groups.
         iptotl, ipingp, itabl
             DTF-table cards (``iedit`` 0 only). None writes ``len(edit_names) +
-            3``, ``iptotl + 1`` and ``iptotl + nlmax * ng``.
+            3``, ``iptotl + 1`` and ``ipingp + ng - 1`` (a table that ends at the
+            last downscatter position).
         edit_names
             The names of the edits (``iedit`` 0 only), written between quotes. Their
             count must be ``iptotl - 3``.
         edits
-            One ``[jpos, mt, mult]`` list per edit (``iedit`` 0 only).
+            One ``[jpos, mt, mult]`` list per edit (``iedit`` 0 only). ``jpos`` is
+            the position of its name, from 1 to ``iptotl - 3``: absorption,
+            nu*fission and total come after.
         ntherm, mti, mtc, nlc
             Thermal fields (``iedit`` 0 only). ``mti`` is required when ``ntherm``
             is above 0; ``mtc`` and ``nlc`` are then written too.
@@ -1871,9 +1886,11 @@ class InputDeck:
         iopt: int = 0,
         mode: int = 0,
         if5: int = 0,
-        if4: int = 0,
+        if4: int = 1,
         mat_list: list[str] | None = None,
         nuclides: list[dict] | None = None,
+        fissionable: list[int] | None = None,
+        burnup_nuclides: list[dict] | None = None,
         burnup_data: list | None = None,
     ) -> InputDeck:
         """Add a POWR step, which writes an EPRI-CELL or EPRI-CPM library.
@@ -1902,14 +1919,20 @@ class InputDeck:
         nlib, idat, iopt, mode, if5, if4
             ``lib`` 3 only: NJOY's fields of those names.
         mat_list
-            ``lib`` 3 only: isotope names, written when ``iopt`` is 0.
+            ``lib`` 3 only: isotope names, written when ``iopt`` is 0. None takes
+            the ``mat`` of each nuclide.
         nuclides
-            ``lib`` 3 only: one dict per nuclide, with the optional keys ``nina``,
-            ``ntemp``, ``nsigz``, ``sgref``, ``ires``, ``sigp``, ``mti``, ``mtc``,
-            ``ip1opt``, ``inorf``, ``pos``, ``posr`` and ``lambdas``.
+            ``lib`` 3 only: one dict per material, with ``mat`` when there is no
+            *mat_list* and the optional keys ``nina`` (0 or 1), ``ntemp``,
+            ``nsigz``, ``sgref``, ``ires``, ``sigp``, ``mti``, ``mtc``, ``ip1opt``,
+            ``inorf``, ``pos``, ``posr`` and ``lambdas``.
+        fissionable, burnup_nuclides
+            ``lib`` 3 with ``if5`` above 0: the identifiers of the fissionable
+            nuclides, and one dict per time-dependent nuclide with ``ident``,
+            ``decay`` and ``yields`` (one per fissionable nuclide); with ``if5`` 2
+            also ``aw``, ``indfis`` and ``ntemp``.
         burnup_data
-            ``lib`` 3 only: the lines of the burnup cards, written when ``if5`` is
-            above 0.
+            The lines of the burnup cards as they are, instead of the two above.
 
         Returns
         -------
@@ -1920,8 +1943,8 @@ class InputDeck:
         ------
         ValueError
             If *ngendf* is None and no ``groupr`` or ``gaminr`` step comes before;
-            if ``lib`` is not 1, 2 or 3; or if a material of ``lib`` 1 or 2 has no
-            ``matd``.
+            if ``lib`` is not 1, 2 or 3; or if a MAT number is negative, which ends
+            POWR in NJOY 2016.
         """
         ngendf = self._resolve_input(ngendf, '_gendf_tape', 'GENDF')
         nout = nout if nout is not None else self._alloc_tape()
@@ -1947,6 +1970,10 @@ class InputDeck:
                 p["mat_list"] = mat_list
             if nuclides is not None:
                 p["nuclides"] = nuclides
+            if fissionable is not None:
+                p["fissionable"] = fissionable
+            if burnup_nuclides is not None:
+                p["burnup_nuclides"] = burnup_nuclides
             if burnup_data is not None:
                 p["burnup_data"] = burnup_data
         self._append("POWR", p)
@@ -1996,6 +2023,9 @@ class InputDeck:
     ) -> InputDeck:
         """Add a VIEWR step, which turns plot commands into a PostScript file.
 
+        NJOY 2016 rewinds the unit VIEWR reads, which fails on standard input, so
+        the usual way is a ``plotr`` step that writes the commands to a tape.
+
         Parameters
         ----------
         infile
@@ -2029,6 +2059,57 @@ class InputDeck:
     # ------------------------------------------------------------------
     # Output helpers
     # ------------------------------------------------------------------
+
+    def mixr(
+        self,
+        *,
+        materials: list[dict],
+        mtn: list[int],
+        matd: int,
+        za: float,
+        awr: float,
+        nout: int | None = None,
+        temp: float = 0.0,
+        des: str = "mixed with kika",
+    ) -> InputDeck:
+        """Add a MIXR step, which mixes cross sections of several materials.
+
+        Parameters
+        ----------
+        materials
+            One dict per component, up to 10, with the keys ``tape`` (the ENDF or
+            PENDF unit it is read from; repeat the unit for two materials of one
+            tape), ``mat`` (an isotope name as ``load_isotopes`` spells it, or a MAT
+            number) and ``weight``.
+        mtn
+            MT numbers of the reactions to mix, up to 20.
+        matd, za, awr
+            MAT number, ZA and atomic weight ratio of the mixed material.
+        nout
+            Output tape. None allocates the next free unit (see ``moder``). Later
+            steps take it as their PENDF tape.
+        temp
+            Temperature in K, which must be on the PENDF tapes. 0 for ENDF tapes.
+        des
+            Description, 66 characters.
+
+        Returns
+        -------
+        InputDeck
+            The deck itself, so that calls chain.
+
+        Raises
+        ------
+        ValueError
+            If there are more than 10 materials or 20 reactions.
+        """
+        nout = nout if nout is not None else self._alloc_tape()
+        self._append("MIXR", {
+            "nout": nout, "materials": materials, "mtn": mtn, "temp": temp,
+            "matd": matd, "za": za, "awr": awr, "des": des,
+        })
+        self._pendf_tape = nout
+        return self
 
     def _append(self, name: str, params: dict[str, Any]) -> None:
         for key, value in params.items():

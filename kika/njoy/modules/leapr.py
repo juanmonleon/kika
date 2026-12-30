@@ -3,193 +3,144 @@
 from __future__ import annotations
 
 import re
+from itertools import zip_longest
 
-from ._base import Lines, parse_iprint, parse_card_values, parse_quoted_string, parse_multiline_card
+from ._base import (
+    Lines, card_int, card_number, card_required_int, fmt_number, is_empty, is_placeholder, number_card, number_list,
+    parse_card_values, parse_iprint, parse_quoted_string, quoted, quoted_strings, records, text_lines, to_number,
+)
+
+# NJOY copies this many characters of a card 20 into the ENDF tape.
+_COMMENT_WIDTH = 66
 
 
 def generate(p: dict) -> Lines:
-    """Generate LEAPR input lines from parameter dict."""
-    nout = p.get("nout", 24)
-    title = p.get("title", "thermal scattering law via leapr")
+    """Generate LEAPR input lines from parameter dict.
 
-    # Derive counts from list lengths
-    alphas = p.get("alphas") or []
-    betas = p.get("betas") or []
-    temperatures = p.get("temperatures") or []
-    nalpha = len(alphas)
-    nbeta = len(betas)
-    ntempr = len(temperatures)
+    Every field of cards 3 to 7 is written, default or not: NJOY's own defaults
+    are not kika's (its ``lat`` is 0), so a field left out changes the grid.
+    """
+    alphas = number_list(p.get("alphas"), "alpha")
+    betas = number_list(p.get("betas"), "beta")
+    temperatures = records(p.get("temperatures"), "temperatures")
 
-    iprint = parse_iprint(p.get("iprint"))
-    if iprint is None:
-        iprint = 0
-    nphon = p.get("nphon", 100)
-    nsk = p.get("nsk", 0)
-    nss = p.get("nss", 0)
-    b7 = p.get("b7", 0)
-    lat = p.get("lat", 1)
+    iprint = parse_iprint(p.get("iprint")) or 0
+    nsk = card_int(p, "nsk", 0)
+    nss = card_int(p, "nss", 0)
+    b7 = card_int(p, "b7", 0)
 
     lines: Lines = [
         "-- prepare thermal scattering law",
         "leapr",
-        f"{nout} /",
-        f"'{title}'/",
+        f"{card_int(p, 'nout', 24)} /",                                    # Card 1
+        quoted(p.get("title") or "thermal scattering law via leapr") + "/",  # Card 2
+        f"{max(len(temperatures), 1)} {iprint} {card_int(p, 'nphon', 100)} /",  # Card 3
     ]
 
-    # Card 3: ntempr, iprint, nphon (positional cascade)
-    lines.append(_card3(ntempr, iprint, nphon))
-    # Card 4: mat, za, isabt, ilog, smin
-    lines.append(_card4(p))
-    # Card 5: awr, spr, npr, iel, ncold, nsk
-    lines.append(_card5(p))
-    # Card 6: nss, b7, aws, sps, mss
-    lines.append(_card6(p))
-    # Card 7: nalpha, nbeta, lat
-    lines.append(_card7(nalpha, nbeta, lat))
-    # Card 8: alphas
-    lines.append(_float_list(alphas) + " /")
-    # Card 9: betas
-    lines.append(_float_list(betas) + " /")
+    # Card 4: mat za isabt ilog [smin]
+    card4 = [card_required_int(p, "mat"), card_required_int(p, "za"),
+             card_int(p, "isabt", 0), card_int(p, "ilog", 0)]
+    if not is_empty(p.get("smin")):
+        card4.append(fmt_number(p["smin"], "smin"))
+    lines.append(_card(*card4))
+    # Card 5: awr spr npr iel ncold nsk
+    lines.append(_card(card_number(p, "awr"), card_number(p, "spr"), card_int(p, "npr", 1),
+                       card_int(p, "iel", 0), card_int(p, "ncold", 0), nsk))
+    # Card 6: nss b7 aws sps mss
+    lines.append(_card(nss, b7, card_number(p, "aws", 0), card_number(p, "sps", 0),
+                       card_int(p, "mss", 0)) if nss else "0 /")
+    # Card 7: nalpha nbeta lat
+    lines.append(_card(len(alphas) or "{NALPHA}", len(betas) or "{NBETA}", card_int(p, "lat", 1)))
+    lines.extend(number_card(alphas, "alpha"))   # Card 8
+    lines.extend(number_card(betas, "beta"))     # Card 9
 
-    # Temperature blocks for principal scatterer
-    for t_block in temperatures:
-        _emit_temperature_block(lines, t_block, nsk)
+    # Cards 10-19, principal scatterer
+    lines.extend(_temperature_blocks(temperatures or [{}], nsk, "temperature"))
 
-    # Secondary scatterer temperature blocks (nss > 0 and b7 == 0)
+    # Cards 10-16 again for a secondary scatterer with its own S(alpha,beta),
+    # one block per temperature
     if nss > 0 and b7 == 0:
-        for t_block in p.get("secondary_temperatures", []):
-            _emit_temperature_block(lines, t_block, 0)
+        secondary = records(p.get("secondary_temperatures"), "secondary_temperatures")
+        if len(secondary) > max(len(temperatures), 1):
+            raise ValueError(
+                f"LEAPR: the secondary scatterer has {len(secondary)} temperature(s) and the "
+                f"principal one {len(temperatures)}; NJOY reads one of each per temperature"
+            )
+        # Its temperatures are those of the principal one unless they are given, and
+        # the ones it has no block for take the spectrum of its last
+        secondary = [{**row, "temp": t.get("temp") if is_empty(row.get("temp")) else row["temp"]}
+                     for t, row in zip_longest(temperatures or [{}], secondary, fillvalue={})]
+        lines.extend(_temperature_blocks(secondary, 0, "secondary temperature"))
+
+    # Card 20: comments, ended by an empty card. LEAPR reads on until it finds it.
+    for text in text_lines(p.get("comments")):
+        pieces = [text[i:i + _COMMENT_WIDTH] for i in range(0, len(text), _COMMENT_WIDTH)] or [" "]
+        lines.extend(quoted(piece) + "/" for piece in pieces)
+    lines.append("/")
 
     return lines
 
 
+def _card(*fields) -> str:
+    return " ".join(str(f) for f in fields) + " /"
+
+
 # ------------------------------------------------------------------
-# Card builders
+# Temperature blocks
 # ------------------------------------------------------------------
 
 
-def _card3(ntempr: int, iprint: int, nphon: int) -> str:
-    """Card 3: ntempr, iprint, nphon (positional cascade)."""
-    parts = [str(ntempr)]
-    if nphon != 100:
-        parts.extend([str(iprint), str(nphon)])
-    elif iprint != 0:
-        parts.append(str(iprint))
-    return " ".join(parts) + " /"
+def _temperature_blocks(blocks: list[dict], nsk: int, what: str) -> Lines:
+    """Cards 10-19 of every temperature.
+
+    A block without a spectrum takes the one of the temperature before it, which
+    NJOY is told with a negative temperature.
+    """
+    lines: Lines = []
+    has_spectrum = False
+    for number, block in enumerate(blocks, start=1):
+        label = f"LEAPR {what} {number}"
+        temp = block.get("temp")
+        reuse = is_empty(block.get("rho"))
+        if not is_empty(temp) and not is_placeholder(temp):
+            temp = to_number(temp, f"{label}: temp")
+            reuse = reuse or temp < 0
+            temp = abs(temp)
+        if reuse and has_spectrum:
+            lines.append(f"-{card_number({'temp': temp}, 'temp')} /")
+            continue
+        lines.append(f"{card_number({'temp': temp}, 'temp')} /")   # Card 10
+        lines.extend(_spectrum_cards(block, nsk, label))
+        has_spectrum = True
+    return lines
 
 
-def _card4(p: dict) -> str:
-    """Card 4: mat, za, isabt, ilog, smin (positional cascade)."""
-    mat = p["mat"]
-    za = p["za"]
-    isabt = p.get("isabt", 0)
-    ilog = p.get("ilog", 0)
-    smin = p.get("smin")
+def _spectrum_cards(t: dict, nsk: int, label: str) -> Lines:
+    """Cards 11-19 of one temperature. The counts are those of the lists."""
+    rho = number_list(t.get("rho"), f"{label}: rho")
+    energies = number_list(t.get("energies"), f"{label}: energies")
+    weights = number_list(t.get("weights"), f"{label}: weights")
+    if len(energies) != len(weights):
+        raise ValueError(f"{label}: {len(energies)} oscillator energies and {len(weights)} weights")
 
-    parts = [str(mat), str(za)]
-    if smin is not None:
-        parts.extend([str(isabt), str(ilog), str(smin)])
-    elif ilog != 0:
-        parts.extend([str(isabt), str(ilog)])
-    elif isabt != 0:
-        parts.append(str(isabt))
-    return " ".join(parts) + " /"
-
-
-def _card5(p: dict) -> str:
-    """Card 5: awr, spr, npr, iel, ncold, nsk (positional cascade)."""
-    awr = p["awr"]
-    spr = p["spr"]
-    npr = p.get("npr", 1)
-    iel = p.get("iel", 0)
-    ncold = p.get("ncold", 0)
-    nsk = p.get("nsk", 0)
-
-    parts = [str(awr), str(spr)]
+    lines: Lines = [_card(card_number(t, "delta"), len(rho) or "{NI}")]   # Card 11
+    lines.extend(number_card(rho, "rho"))                                 # Card 12
+    # Card 13. The weights of the translational, continuous and discrete parts add up to 1.
+    twt = to_number(t["twt"], f"{label}: twt") if not is_empty(t.get("twt")) else 0
+    rest = round(1 - twt - sum(weights), 10)
+    lines.append(_card(fmt_number(twt), card_number(t, "c", 0), card_number(t, "tbeta", rest)))
+    lines.append(_card(len(energies)))                                    # Card 14
+    if energies:
+        lines.extend(number_card(energies, "energies"))                   # Card 15
+        lines.extend(number_card(weights, "weights"))                     # Card 16
     if nsk != 0:
-        parts.extend([str(npr), str(iel), str(ncold), str(nsk)])
-    elif ncold != 0:
-        parts.extend([str(npr), str(iel), str(ncold)])
-    elif iel != 0:
-        parts.extend([str(npr), str(iel)])
-    elif npr != 1:
-        parts.append(str(npr))
-    return " ".join(parts) + " /"
-
-
-def _card6(p: dict) -> str:
-    """Card 6: nss, b7, aws, sps, mss (positional cascade)."""
-    nss = p.get("nss", 0)
-    b7 = p.get("b7", 0)
-    aws = p.get("aws", 0.0)
-    sps = p.get("sps", 0.0)
-    mss = p.get("mss", 0)
-
-    parts = [str(nss)]
-    if mss != 0:
-        parts.extend([str(b7), str(aws), str(sps), str(mss)])
-    elif sps != 0.0:
-        parts.extend([str(b7), str(aws), str(sps)])
-    elif aws != 0.0:
-        parts.extend([str(b7), str(aws)])
-    elif b7 != 0:
-        parts.append(str(b7))
-    return " ".join(parts) + " /"
-
-
-def _card7(nalpha: int, nbeta: int, lat: int) -> str:
-    """Card 7: nalpha, nbeta, lat."""
-    parts = [str(nalpha), str(nbeta)]
-    if lat != 1:
-        parts.append(str(lat))
-    return " ".join(parts) + " /"
-
-
-# ------------------------------------------------------------------
-# Temperature block
-# ------------------------------------------------------------------
-
-
-def _emit_temperature_block(lines: Lines, t: dict, nsk: int) -> None:
-    """Emit cards 10–19 for one temperature point."""
-    temp = t["temp"]
-    lines.append(f"{temp} /")  # Card 10
-
-    if temp < 0:
-        return  # negative → reuse previous spectrum
-
-    # Card 11: delta, ni
-    lines.append(f"{t['delta']} {t['ni']} /")
-
-    # Card 12: rho values
-    lines.append(_float_list(t["rho"]) + " /")
-
-    # Card 13: twt, c, tbeta
-    lines.append(f"{t['twt']} {t['c']} {t['tbeta']} /")
-
-    # Card 14: nd
-    nd = t.get("nd", 0)
-    lines.append(f"{nd} /")
-
-    # Cards 15–16: discrete oscillator energies and weights
-    if nd > 0:
-        lines.append(_float_list(t["energies"]) + " /")  # Card 15
-        lines.append(_float_list(t["weights"]) + " /")   # Card 16
-
-    # Cards 17–19: pair correlation (principal scatterer only)
-    if nsk != 0:
-        nka = t.get("nka", 0)
-        dka = t.get("dka", 0.0)
-        lines.append(f"{nka} {dka} /")  # Card 17
-        if nka > 0:
-            lines.append(_float_list(t["kappas"]) + " /")  # Card 18
+        kappas = number_list(t.get("kappas"), f"{label}: kappas")
+        lines.append(_card(len(kappas), card_number(t, "dka", 0)))        # Card 17
+        if kappas:
+            lines.extend(number_card(kappas, "kappas"))                   # Card 18
         if nsk == 2:
-            lines.append(f"{t.get('cfrac', 0.0)} /")  # Card 19
-
-
-def _float_list(values: list) -> str:
-    """Format a list of numbers as a space-separated string."""
-    return " ".join(str(v) for v in values)
+            lines.append(_card(card_number(t, "cfrac", 0)))               # Card 19
+    return lines
 
 
 # ------------------------------------------------------------------
@@ -308,25 +259,25 @@ def parse(card_lines: list[str]) -> dict:
     idx += 1
     nalpha = _int(c7[0])
     nbeta = _int(c7[1])
-    lat = _int(c7[2]) if len(c7) > 2 else 1
+    lat = _int(c7[2]) if len(c7) > 2 else 0
 
     # Card 8: alphas (may span multiple lines)
-    alpha_vals, alpha_lines = parse_multiline_card(card_lines, idx)
-    alphas = [_float(v) for v in alpha_vals]
-    lm["alphas"] = list(range(idx, idx + alpha_lines))
-    idx += alpha_lines
+    start = idx
+    alphas, idx = _read_values(card_lines, idx, nalpha)
+    lm["alphas"] = list(range(start, idx))
 
     # Card 9: betas (may span multiple lines)
-    beta_vals, beta_lines = parse_multiline_card(card_lines, idx)
-    betas = [_float(v) for v in beta_vals]
-    lm["betas"] = list(range(idx, idx + beta_lines))
-    idx += beta_lines
+    start = idx
+    betas, idx = _read_values(card_lines, idx, nbeta)
+    lm["betas"] = list(range(start, idx))
 
     # Temperature blocks for principal scatterer
+    start = idx
     temperatures = []
     for _ in range(ntempr):
         t_block, idx = _parse_temperature_block(card_lines, idx, nsk)
         temperatures.append(t_block)
+    lm["temperatures"] = list(range(start, idx))
 
     result: dict = {
         "nout": nout,
@@ -363,6 +314,7 @@ def parse(card_lines: list[str]) -> dict:
     if nss > 0 and b7 == 0:
         # One block per temperature, as for the principal: the comment cards
         # (card 20) follow, and are not temperatures.
+        start = idx
         sec_temps = []
         for _ in range(ntempr):
             if idx >= len(card_lines):
@@ -371,6 +323,21 @@ def parse(card_lines: list[str]) -> dict:
             sec_temps.append(t_block)
         if sec_temps:
             result["secondary_temperatures"] = sec_temps
+            lm["secondary_temperatures"] = list(range(start, idx))
+
+    # Card 20: comments, up to the empty card
+    start = idx
+    comments = []
+    while idx < len(card_lines):
+        line = card_lines[idx]
+        texts = quoted_strings(line)
+        if not texts and not line.split("/")[0].strip():
+            break
+        comments.append((texts[0] if texts else line.split("/")[0]).rstrip())
+        idx += 1
+    if comments:
+        result["comments"] = comments
+        lm["comments"] = list(range(start, idx))
 
     result["_line_map"] = lm
     return result

@@ -2,132 +2,81 @@
 
 from __future__ import annotations
 
-from ._base import Lines, parse_iprint, parse_card_values, parse_multiline_card
+from ._base import (
+    Lines, card_int, card_number, card_required_int, fmt_number, number_card, number_list, parse_card_values,
+    parse_iprint, parse_multiline_card, records, resolve_mat, wrap_card,
+)
+
+_CAPTURE = ("capture_id", "capture_yield")
+_DECAY = ("decay_id", "decay_constant")
+_RESONANCE_GROUPS = 13  # of the 69-group WIMS structure
 
 
 def generate(p: dict) -> Lines:
-    from ..isotopes import get_mat_number
-
-    ngendf = p.get("ngendf", "")
-    nout = p.get("nout", "")
-
-    iprint = parse_iprint(p.get("iprint"))
-    iverw = int(p.get("iverw", 4))
-    igroup = int(p.get("igroup", 0))
-
-    mat_str = p.get("mat", "U235")
-    mat = get_mat_number(mat_str)
-
-    rdfid = p.get("rdfid")
-    if rdfid is None:
-        rdfid = float(mat)
-
-    iburn = int(p.get("iburn", 0))
-
-    # Card 4 parameters
-    ntemp = int(p.get("ntemp", 0))
-    nsigz = int(p.get("nsigz", 0))
-    sgref = p.get("sgref", 1e10)
-    ires = int(p.get("ires", 0))
-    sigp = p.get("sigp", 0.0)
-    mti = int(p.get("mti", 0))
-    mtc = int(p.get("mtc", 0))
-    ip1opt = int(p.get("ip1opt", 1))
-    inorf = int(p.get("inorf", 0))
-    isof = int(p.get("isof", 0))
-    ifprod = int(p.get("ifprod", 0))
-    jp1 = int(p.get("jp1", 0))
+    igroup = card_int(p, "igroup", 0)
+    iburn = card_int(p, "iburn", 0)
+    jp1 = card_int(p, "jp1", 0)
+    mat = resolve_mat(p, "mat")
 
     lines: Lines = [
         "-- prepare WIMS library data",
         "wimsr",
+        f"{card_required_int(p, 'ngendf')} {card_required_int(p, 'nout')}",                                      # Card 1
+        f"{parse_iprint(p.get('iprint')) or 0} {card_int(p, 'iverw', 4)} {igroup} /",      # Card 2
     ]
-
-    # Card 1: ngendf nout
-    lines.append(f"{ngendf} {nout}")
-
-    # Card 2: iprint iverw igroup
-    card2_parts = []
-    if iprint is not None:
-        card2_parts.append(str(iprint))
-    else:
-        card2_parts.append("0")
-    card2_parts.append(str(iverw))
-    card2_parts.append(str(igroup))
-    lines.append(" ".join(card2_parts) + " /")
 
     # Card 2a: ngnd nfg nrg [igref] (only when igroup=9)
+    nrg = _RESONANCE_GROUPS
     if igroup == 9:
-        ngnd = p.get("ngnd")
-        nfg = p.get("nfg")
-        nrg = p.get("nrg")
-        igref = p.get("igref")
-        if ngnd is None or nfg is None or nrg is None:
-            raise ValueError(
-                "igroup=9 requires custom group parameters: ngnd, nfg, nrg."
-            )
-        card2a_parts = [str(ngnd), str(nfg), str(nrg)]
-        if igref is not None:
-            card2a_parts.append(str(igref))
-        lines.append(" ".join(card2a_parts) + " /")
+        nrg = card_required_int(p, "nrg")
+        igref = card_int(p, "igref")
+        lines.append(f"{card_required_int(p, 'ngnd')} {card_required_int(p, 'nfg')} {nrg}"
+                     + (" /" if igref is None else f" {igref} /"))
 
     # Card 3: mat nfid(=0) rdfid iburn
-    lines.append(f"{mat} 0 {rdfid} {iburn} /")
+    lines.append(f"{mat} 0 {card_number(p, 'rdfid', mat)} {iburn} /")
 
     # Card 4: ntemp nsigz sgref ires sigp mti mtc ip1opt inorf isof ifprod jp1
-    card4_parts = [
-        str(ntemp), str(nsigz), str(sgref), str(ires), str(sigp),
-        str(mti), str(mtc), str(ip1opt), str(inorf), str(isof),
-        str(ifprod), str(jp1),
-    ]
-    lines.append(" ".join(card4_parts) + " /")
+    lines.append(" ".join(str(v) for v in (
+        card_int(p, "ntemp", 0), card_int(p, "nsigz", 0), card_number(p, "sgref", 1e10), card_int(p, "ires", 0),
+        card_number(p, "sigp", 0), card_int(p, "mti", 0), card_int(p, "mtc", 0), card_int(p, "ip1opt", 1),
+        card_int(p, "inorf", 0), card_int(p, "isof", 0), card_int(p, "ifprod", 0), jp1,
+    )) + " /")
 
-    # Card 5: ntis efiss (only when iburn > 0)
     if iburn > 0:
-        burnup = p.get("burnup", {})
-        ntis = int(burnup.get("ntis", 0))
-        efiss = burnup.get("efiss", 0.0)
-        lines.append(f"{ntis} {efiss} /")
+        lines.extend(_burnup_cards(p))
 
-        # Card 6a: capture product (identa, yield)
-        capture = burnup.get("capture")
-        if capture is not None:
-            lines.append(f"{capture[0]} {capture[1]} /")
-
-        # Card 6b: decay product (identa, lambda)
-        decay = burnup.get("decay")
-        if decay is not None:
-            lines.append(f"{decay[0]} {decay[1]} /")
-
-        # Card 6c: fission products (repeated ntis-2 times)
-        fission_products = burnup.get("fission_products", [])
-        for fp in fission_products:
-            lines.append(f"{fp[0]} {fp[1]} /")
-
-    # Card 7: Goldstein lambdas
-    lambdas = p.get("lambdas")
-    if lambdas is not None:
-        if isinstance(lambdas, list):
-            lambda_strs = [str(v) for v in lambdas]
-        else:
-            lambda_strs = str(lambdas).split()
-        lines.append(" ".join(lambda_strs) + " /")
-    else:
-        # Default: 13 values of 0.0 for 69-group structure
-        lines.append(" ".join(["0.0"] * 13) + " /")
+    # Card 7: Goldstein lambdas, one per resonance group; 0 when not given
+    lambdas = number_list(p.get("lambdas"), "lambdas")
+    if not lambdas and not isinstance(nrg, str):
+        lambdas = [0] * nrg
+    if lambdas and not isinstance(nrg, str) and len(lambdas) != nrg:
+        raise ValueError(f"WIMSR: {len(lambdas)} lambdas for {nrg} resonance groups")
+    lines.extend(wrap_card(fmt_number(v) for v in lambdas) if lambdas or nrg == 0 else ["{LAMBDAS} /"])
 
     # Card 8: current spectrum values (only when jp1 > 0)
     if jp1 > 0:
-        p1flx = p.get("p1flx")
-        if p1flx is None:
-            raise ValueError("jp1 > 0 requires 'p1flx' (current spectrum values).")
-        if isinstance(p1flx, list):
-            p1flx_strs = [str(v) for v in p1flx]
-        else:
-            p1flx_strs = str(p1flx).split()
-        lines.append(" ".join(p1flx_strs) + " /")
+        lines.extend(number_card(p.get("p1flx"), "p1flx"))
 
     return lines
+
+
+def _burnup_cards(p: dict) -> Lines:
+    """Cards 5 and 6. The values come as fields (``efiss``, ``capture_id`` ...) or in
+    the ``burnup`` dict of ``InputDeck.wimsr``. NJOY reads the capture and the decay
+    card always, and one card per fission product: ``ntis`` counts them all."""
+    values = dict(p)
+    given = p.get("burnup") or {}
+    values.update({key: value for key, value in given.items() if key in ("efiss", "fission_products")})
+    for keys, pair in ((_CAPTURE, given.get("capture")), (_DECAY, given.get("decay"))):
+        if pair is not None:
+            values.update(zip(keys, pair))
+    products = records(values.get("fission_products"), "fission_products", ("ident", "yield"))
+    return [
+        f"{len(products) + 2} {card_number(values, 'efiss', 0)} /",
+        *(f"{card_int(values, ident, 0)} {card_number(values, value, 0)} /" for ident, value in (_CAPTURE, _DECAY)),
+        *(f"{card_required_int(row, 'ident')} {card_number(row, 'yield')} /" for row in products),
+    ]
 
 
 # ------------------------------------------------------------------
@@ -206,40 +155,21 @@ def parse(card_lines: list[str]) -> dict:
     # Card 5: ntis efiss (only when iburn > 0)
     if iburn > 0:
         c5 = parse_card_values(card_lines[idx])
-        burnup: dict = {
-            "ntis": int(c5[0]),
-            "efiss": float(c5[1]),
-        }
         ntis = int(c5[0])
-        lm["burnup"] = [idx]
+        result["efiss"] = float(c5[1]) if len(c5) > 1 else 0.0
+        lm["efiss"] = [idx]
         idx += 1
-
-        # Card 6a: capture product
-        if idx < len(card_lines):
-            c6a = parse_card_values(card_lines[idx])
-            burnup["capture"] = (int(c6a[0]), float(c6a[1]))
-            lm["burnup"].append(idx)
+        # Cards 6a and 6b: capture and decay products
+        for ident, value in (_CAPTURE, _DECAY):
+            c6 = parse_card_values(card_lines[idx])
+            result[ident], result[value] = int(c6[0]), float(c6[1]) if len(c6) > 1 else 0.0
+            lm[ident] = lm[value] = [idx]
             idx += 1
-
-        # Card 6b: decay product
-        if idx < len(card_lines):
-            c6b = parse_card_values(card_lines[idx])
-            burnup["decay"] = (int(c6b[0]), float(c6b[1]))
-            lm["burnup"].append(idx)
-            idx += 1
-
-        # Card 6c: fission products (ntis - 2 entries)
-        fission_products = []
-        for _ in range(ntis - 2):
-            if idx < len(card_lines):
-                c6c = parse_card_values(card_lines[idx])
-                fission_products.append((int(c6c[0]), float(c6c[1])))
-                lm["burnup"].append(idx)
-                idx += 1
-        if fission_products:
-            burnup["fission_products"] = fission_products
-
-        result["burnup"] = burnup
+        # Card 6c: fission products
+        products = [parse_card_values(line) for line in card_lines[idx:idx + ntis - 2]]
+        result["fission_products"] = [{"ident": int(c[0]), "yield": float(c[1])} for c in products]
+        lm["fission_products"] = list(range(idx, idx + len(products)))
+        idx += len(products)
 
     # Card 7: lambdas (may span multiple lines)
     if idx < len(card_lines):

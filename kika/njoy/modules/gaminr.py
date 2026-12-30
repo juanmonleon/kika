@@ -2,23 +2,38 @@
 
 from __future__ import annotations
 
-from ._base import Lines, parse_iprint, parse_card_values, parse_quoted_string, parse_multiline_card
+import re
+
+from ..._constants import SYMBOL_TO_ATOMIC_NUMBER
+from ._base import (
+    Lines, card_int, card_required_int, parse_card_values, parse_iprint, parse_multiline_card,
+    parse_quoted_string, quoted, resolve_mat,
+)
+from .groupr import boundary_cards, reaction_cards
+
+
+def _photoatomic_mat(p: dict) -> int | str:
+    """The MAT of the element. Photoatomic data are per element, with MAT = 100 Z,
+    so the name of an isotope is not its neutron MAT here."""
+    name = str(p.get("matb") or "").strip()
+    symbol = re.match(r"[A-Za-z]{0,2}", name).group().capitalize()
+    if symbol in SYMBOL_TO_ATOMIC_NUMBER:
+        return 100 * SYMBOL_TO_ATOMIC_NUMBER[symbol]
+    return resolve_mat(p, "matb")
 
 
 def generate(p: dict) -> Lines:
-    from ..isotopes import get_mat_number
-
-    nendf = p.get("nendf", "")
-    npend = p.get("npend", "")
+    nendf = card_required_int(p, "nendf")
+    npend = card_required_int(p, "npend")
     ngam1 = p.get("ngam1", 0)
-    ngam2 = p.get("ngam2", "")
+    ngam2 = card_required_int(p, "ngam2")
 
-    mat_str = p.get("matb", "U235")
-    matb = get_mat_number(mat_str)
+    matb = _photoatomic_mat(p)
+    mat_str = p.get("matb") or matb
 
-    igg = int(p["igg"])
-    iwt = int(p["iwt"])
-    lord = int(p.get("lord", 0))
+    igg = card_required_int(p, "igg")
+    iwt = card_required_int(p, "iwt")
+    lord = card_int(p, "lord", 0)
 
     # Validate unsupported iwt values
     if iwt == 1:
@@ -27,7 +42,7 @@ def generate(p: dict) -> Lines:
             "Use iwt=2 (constant) or iwt=3 (1/E + roll-offs)."
         )
 
-    title = p.get("title", f"photoatomic data for {mat_str}")
+    title = p.get("title") or f"photoatomic data for {mat_str}"
 
     # Card 2: matb igg iwt lord [iprint]
     iprint = parse_iprint(p.get("iprint"))
@@ -41,41 +56,16 @@ def generate(p: dict) -> Lines:
         "gaminr",
         f"{nendf} {npend} {ngam1} {ngam2}",
         " ".join(card2_parts) + " /",
-        f"'{title}'/",
+        f"{quoted(title)}/",
     ]
 
     # Card 4: custom gamma group boundaries (only when igg=1)
     if igg == 1:
-        egg = p.get("egg")
-        if egg is None:
-            raise ValueError(
-                "igg=1 requires custom gamma group boundaries ('egg')."
-            )
-        if isinstance(egg, list):
-            egg_values = [str(e) for e in egg]
-        else:
-            egg_values = str(egg).split()
-        ngg = len(egg_values) - 1
-        lines.append(f"{ngg} /")
-        lines.append(" ".join(egg_values) + " /")
+        lines.extend(boundary_cards(p, "egg", "ngg"))
 
-    # Card 6: reaction list
-    reactions = p.get("reactions")
-    if reactions:
-        for rxn in reactions:
-            mfd = rxn[0]
-            parts = [str(mfd)]
-            if len(rxn) > 1:
-                mtd = rxn[1]
-                parts.append(str(mtd))
-                if len(rxn) > 2:
-                    mtname = rxn[2]
-                    parts.append(f"'{mtname}'")
-            lines.append(" ".join(parts) + " /")
-        lines.append("0 /")
-    else:
-        # Auto: process all reactions
-        lines.append("-1 /")
+    # Card 6: reaction list, or -1 for all of them
+    reactions = reaction_cards(p.get("reactions"))
+    lines.extend([*reactions, "0 /"] if reactions else ["-1 /"])
 
     # Card 7: material terminator
     lines.append("0 /")
@@ -128,7 +118,7 @@ def parse(card_lines: list[str]) -> dict:
         idx += egg_lines
 
     # Card 6: reactions (terminated by 0 / or -1 / for auto)
-    reactions: list[list] = []
+    reactions: list[dict] = []
     while idx < len(card_lines):
         vals = parse_card_values(card_lines[idx])
         mfd = int(vals[0])
@@ -147,7 +137,7 @@ def parse(card_lines: list[str]) -> dict:
             if "'" in line_stripped:
                 mtname = parse_quoted_string(line_stripped)
                 rxn.append(mtname)
-        reactions.append(rxn)
+        reactions.append(dict(zip(("mfd", "mtd", "mtname"), rxn)))
 
     if reactions:
         result["reactions"] = reactions

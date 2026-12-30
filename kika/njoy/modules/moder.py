@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from ._base import Lines, parse_card_values
+from ._base import Lines, parse_card_values, card_required_int
 
 
 def generate(p: dict) -> Lines:
-    nin = p.get("nin", "")
-    nout = p.get("nout", "")
+    nin = card_required_int(p, "nin")
+    nout = card_required_int(p, "nout")
     return [
         "moder",
         f"{nin} {nout}",

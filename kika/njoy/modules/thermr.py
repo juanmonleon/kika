@@ -2,23 +2,23 @@
 
 from __future__ import annotations
 
-from ._base import Lines, resolve_mat, resolve_temps, parse_iprint
+from ._base import Lines, resolve_mat, resolve_temps, parse_iprint, card_int, card_required_int
 
 
 def generate(p: dict) -> Lines:
-    nendf = p.get("nendf", "")
-    nin = p.get("nin", "")
-    nout = p.get("nout", "")
+    nendf = card_required_int(p, "nendf")
+    nin = card_required_int(p, "nin")
+    nout = card_required_int(p, "nout")
 
-    matde = int(p.get("matde", 0))
+    matde = card_int(p, "matde", 0)
     matdp = resolve_mat(p, "matdp")
 
-    nbin = int(p.get("nbin", 8))
+    nbin = card_int(p, "nbin", 8)
 
     temps, ntemp = resolve_temps(p, "temperatures")
 
-    iin = int(p.get("iin", 2))
-    icoh = int(p.get("icoh", 0))
+    iin = card_int(p, "iin", 2)
+    icoh = card_int(p, "icoh", 0)
 
     user_iprint = parse_iprint(p.get("iprint"))
 

@@ -2,21 +2,28 @@
 
 from __future__ import annotations
 
-from ._base import Lines, resolve_mat, resolve_temps, parse_iprint, fmt_float, parse_card_values, parse_quoted_string, format_multiline_card, parse_multiline_card
+from ._base import (
+    Lines, card_int, card_number, card_required_int, fmt_number, format_multiline_card, number_list,
+    parse_card_values, parse_iprint, parse_multiline_card, parse_quoted_string, quoted, records, resolve_mat,
+    resolve_temps,
+)
 
 
 def generate(p: dict) -> Lines:
-    nendf = p.get("nendf", "")
-    npend = p.get("npend", "")
+    nendf = card_required_int(p, "nendf")
+    npend = card_required_int(p, "npend")
     ngout1 = p.get("ngout1", 0)
-    ngout2 = p.get("ngout2", "")
+    ngout2 = card_required_int(p, "ngout2")
 
     matb = resolve_mat(p, "matb")
 
-    ign = int(p["ign"])
-    igg = int(p.get("igg", 0))
-    iwt = int(p["iwt"])
-    lord = int(p.get("lord", 0))
+    ign = card_int(p, "ign", 0) or card_required_int(p, "ign")
+    igg = card_int(p, "igg", 0)
+    iwt = card_int(p, "iwt")
+    lord = card_int(p, "lord", 0)
+
+    if iwt is None:
+        raise ValueError("GROUPR needs a weight function (iwt)")
 
     # Validate unsupported iwt values
     if iwt == 0:
@@ -36,12 +43,11 @@ def generate(p: dict) -> Lines:
     # Temperatures and sigma-zero values
     temps, ntemp = resolve_temps(p, "temperatures")
 
-    sigz_str = str(p.get("sigz", "1e10"))
-    sigz_values = sigz_str.split()
+    sigz_values = [fmt_number(v) for v in number_list(p.get("sigz"), "sigz") or [1e10]]
     nsigz = len(sigz_values)
 
     mat_label = p.get("matb", "") or "{ISOTOPE}"
-    title = p.get("title", f"multigroup data for {mat_label}")
+    title = p.get("title") or f"multigroup data for {mat_label}"
 
     # Card 2: matb ign igg iwt lord ntemp nsigz [iprint] [ismooth]
     iprint = parse_iprint(p.get("iprint"))
@@ -60,7 +66,7 @@ def generate(p: dict) -> Lines:
         "groupr",
         f"{nendf} {npend} {ngout1} {ngout2}",
         " ".join(card2_parts) + " /",
-        f"'{title}'/",
+        f"{quoted(title)}/",
     ]
 
     # Card 4: temperatures
@@ -71,72 +77,47 @@ def generate(p: dict) -> Lines:
 
     # Card 6a/6b: custom neutron group boundaries (only when ign=1)
     if ign == 1:
-        egn = p.get("egn")
-        if egn is None or (isinstance(egn, str) and not egn.strip()):
-            lines.append("{NGN} /")
-            lines.append("{EGN} /")
-        else:
-            if isinstance(egn, list):
-                egn_values = [str(e) for e in egn]
-            else:
-                egn_values = str(egn).split()
-            ngn = len(egn_values) - 1
-            lines.append(f"{ngn} /")
-            lines.extend(format_multiline_card(egn_values))
+        lines.extend(boundary_cards(p, "egn", "ngn"))
 
     # Card 7a/7b: custom photon group boundaries (only when igg=1)
     if igg == 1:
-        egg = p.get("egg")
-        if egg is None:
-            raise ValueError(
-                "igg=1 requires custom photon group boundaries ('egg')."
-            )
-        if isinstance(egg, list):
-            egg_values = [str(e) for e in egg]
-        else:
-            egg_values = str(egg).split()
-        ngg = len(egg_values) - 1
-        lines.append(f"{ngg} /")
-        lines.extend(format_multiline_card(egg_values))
+        lines.extend(boundary_cards(p, "egg", "ngg"))
 
     # Card 8c: analytic flux params (only when |iwt|=4)
     if abs(iwt) == 4:
-        eb = p.get("eb")
-        tb = p.get("tb")
-        ec = p.get("ec")
-        tc = p.get("tc")
-        if any(v is None for v in (eb, tb, ec, tc)):
-            raise ValueError(
-                "iwt=4 requires analytic flux parameters: eb, tb, ec, tc."
-            )
-        lines.append(f"{fmt_float(eb)} {fmt_float(tb)} {fmt_float(ec)} {fmt_float(tc)} /")
+        lines.append(" ".join(card_number(p, key) for key in ("eb", "tb", "ec", "tc")) + " /")
 
     # Card 9: reaction list — repeated for each temperature.
     # GROUPR reads reaction cards inside its temperature loop
     # (do itemp=1,ntemp), so we must output one set per temperature.
-    def _append_reactions(lines: Lines, reactions) -> None:
-        if reactions:
-            for rxn in reactions:
-                mfd = rxn[0]
-                mtd = rxn[1] if len(rxn) > 1 else 0
-                mtname = rxn[2] if len(rxn) > 2 else None
-                if mtname is not None:
-                    lines.append(f"{mfd} {mtd} '{mtname}' /")
-                elif mtd:
-                    lines.append(f"{mfd} {mtd} /")
-                else:
-                    lines.append(f"{mfd} /")
-        else:
-            lines.append("3 /")
-        lines.append("0 /")
-
-    reactions = p.get("reactions")
+    reactions = reaction_cards(p.get("reactions")) or ["3 /"]
     for _ in range(ntemp):
-        _append_reactions(lines, reactions)
+        lines.extend([*reactions, "0 /"])
 
     # Card 10: material terminator
     lines.append("0 /")
 
+    return lines
+
+
+def boundary_cards(p: dict, key: str, count_key: str) -> Lines:
+    """The two cards of a custom group structure: how many groups, and their limits."""
+    limits = number_list(p.get(key), key)
+    if not limits:
+        return ["{" + count_key.upper() + "} /", "{" + key.upper() + "} /"]
+    return [f"{len(limits) - 1} /", *format_multiline_card([str(v) for v in limits])]
+
+
+def reaction_cards(reactions) -> Lines:
+    """One card ``mfd [mtd ['mtname']]`` per reaction."""
+    lines: Lines = []
+    for row in records(reactions, "reactions", ("mfd", "mtd", "mtname")):
+        card = str(card_required_int(row, "mfd"))
+        if card_int(row, "mtd", 0):
+            card += f" {card_int(row, 'mtd')}"
+            if row.get("mtname"):
+                card += f" {quoted(row['mtname'])}"
+        lines.append(card + " /")
     return lines
 
 
@@ -226,7 +207,7 @@ def parse(card_lines: list[str]) -> dict:
         idx += 1
 
     # Card 9: reactions (terminated by 0 /)
-    reactions: list[list] = []
+    reactions: list[dict] = []
     while idx < len(card_lines):
         vals = parse_card_values(card_lines[idx])
         idx += 1
@@ -242,7 +223,7 @@ def parse(card_lines: list[str]) -> dict:
         if "'" in line_stripped:
             mtname = parse_quoted_string(line_stripped)
             rxn.append(mtname)
-        reactions.append(rxn)
+        reactions.append(dict(zip(("mfd", "mtd", "mtname"), rxn)))
 
     if reactions:
         result["reactions"] = reactions

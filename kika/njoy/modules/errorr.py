@@ -2,25 +2,28 @@
 
 from __future__ import annotations
 
-from ._base import Lines, resolve_mat, parse_iprint, fmt_float, parse_card_values, format_multiline_card, parse_multiline_card
+from ._base import (
+    Lines, resolve_mat, parse_iprint, fmt_float, parse_card_values, format_multiline_card,
+    parse_multiline_card, card_int, card_number, card_required_int, records, resolve_mat_value, value_texts,
+)
 
 
 def generate(p: dict) -> Lines:
-    nendf = p.get("nendf", "")
-    npend = p.get("npend", "")
+    nendf = card_required_int(p, "nendf")
+    npend = card_required_int(p, "npend")
     ngout = p.get("ngout", 0)
-    nout = p.get("nout", "")
+    nout = card_required_int(p, "nout")
 
     matd = resolve_mat(p, "matd")
 
-    ign = int(p.get("ign", 1))
-    iwt = int(p.get("iwt", 6))
-    irelco = int(p.get("irelco", 1))
+    ign = card_int(p, "ign", 1)
+    iwt = card_int(p, "iwt", 6)
+    irelco = card_int(p, "irelco", 1)
 
     iprint = parse_iprint(p.get("iprint"))
     iprint_val = iprint if iprint is not None else 1
 
-    mprint = int(p.get("mprint", 0))
+    mprint = card_int(p, "mprint", 0)
     raw_tempin = p.get("tempin")
     if raw_tempin is None or str(raw_tempin).strip() == "":
         tempin = "{TEMP}"
@@ -28,8 +31,8 @@ def generate(p: dict) -> Lines:
         tempin = fmt_float(raw_tempin)
 
     # Card 7 parameters
-    iread = int(p.get("iread", 0))
-    mfcov = int(p.get("mfcov", 33))
+    iread = card_int(p, "iread", 0)
+    mfcov = card_int(p, "mfcov", 33)
     irespr = p.get("irespr")
     legord = p.get("legord")
     ifissp = p.get("ifissp")
@@ -82,15 +85,7 @@ def generate(p: dict) -> Lines:
 
     # Card 5a: analytic flux params (only when |iwt|=4)
     if abs(iwt) == 4:
-        eb = p.get("eb")
-        tb = p.get("tb")
-        ec = p.get("ec")
-        tc = p.get("tc")
-        if any(v is None for v in (eb, tb, ec, tc)):
-            raise ValueError(
-                "iwt=4 requires analytic flux parameters: eb, tb, ec, tc."
-            )
-        lines.append(f"{fmt_float(eb)} {fmt_float(tb)} {fmt_float(ec)} {fmt_float(tc)} /")
+        lines.append(" ".join(card_number(p, key) for key in ("eb", "tb", "ec", "tc")) + " /")
 
     lines.append(" ".join(card7_parts) + " /")
 
@@ -98,31 +93,13 @@ def generate(p: dict) -> Lines:
     # nek=0 is hardcoded — the energy-dependent xsec correlation matrix
     # (Cards 8b/9) is not exposed.
     if iread == 1:
-        mts_raw = p.get("mts")
-        if mts_raw is None or (isinstance(mts_raw, str) and not mts_raw.strip()):
-            mts_list: list[str] = []
-        elif isinstance(mts_raw, list):
-            mts_list = [str(int(v)) for v in mts_raw]
-        else:
-            mts_list = str(mts_raw).split()
-        if not mts_list:
-            raise ValueError(
-                "ERRORR iread=1 requires a non-empty 'mts' list of MT numbers."
-            )
-        nmt = len(mts_list)
-        lines.append(f"{nmt} 0 /")
-        lines.append(" ".join(mts_list) + " /")
+        mts = value_texts(p.get("mts"))
+        lines.append(f"{len(mts) or '{NMT}'} 0 /")
+        lines.append(" ".join(mts or ["{MTS}"]) + " /")
     elif iread == 2:
-        pairs = p.get("mat1mt1_pairs") or []
-        for entry in pairs:
-            if isinstance(entry, (list, tuple)):
-                m1, t1 = entry[0], entry[1]
-            else:
-                parts = str(entry).split()
-                if len(parts) < 2:
-                    continue
-                m1, t1 = parts[0], parts[1]
-            lines.append(f"{int(m1)} {int(t1)} /")
+        pairs = [entry.split() if isinstance(entry, str) else entry for entry in p.get("mat1mt1_pairs") or []]
+        for row in records(pairs, "mat1mt1_pairs", ("mat1", "mt1")):
+            lines.append(f"{resolve_mat_value(row.get('mat1'))} {card_required_int(row, 'mt1')} /")
         lines.append("0 0 /")
 
     # Card 12a/12b: custom energy group boundaries (only when ign=1 or 19)
@@ -239,7 +216,7 @@ def parse(card_lines: list[str]) -> dict:
                 idx += row_consumed
             result["_iread1_nek_skipped"] = True
     elif iread_val == 2 and idx < len(card_lines):
-        pairs: list[list[int]] = []
+        pairs: list[dict] = []
         pair_lines: list[int] = []
         while idx < len(card_lines):
             toks = parse_card_values(card_lines[idx])
@@ -251,7 +228,7 @@ def parse(card_lines: list[str]) -> dict:
             idx += 1
             if m1 == 0:
                 break
-            pairs.append([m1, t1])
+            pairs.append({"mat1": m1, "mt1": t1})
         if pairs:
             result["mat1mt1_pairs"] = pairs
             lm["mat1mt1_pairs"] = pair_lines

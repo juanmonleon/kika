@@ -2,194 +2,128 @@
 
 from __future__ import annotations
 
-from ._base import Lines, parse_iprint, parse_card_values
+from ._base import (
+    Lines, card_int, card_number, card_required_int, fmt_number, material_name, number_card, number_list,
+    parse_card_values, parse_iprint, parse_multiline_card, quoted, quoted_strings, records, resolve_mat_value,
+    wrap_card,
+)
+
+_CARD5_THERMAL = ("xi", "alpha", "mubar", "nu", "kf", "kc", "lambda", "sigma_s")
 
 
 def generate(p: dict) -> Lines:
-    from ..isotopes import get_mat_number
-
-    ngendf = p.get("ngendf", "")
-    nout = p.get("nout", "")
-
-    lib = int(p.get("lib", 1))
-    iprint = parse_iprint(p.get("iprint"))
-    if iprint is None:
-        iprint = 0
-    iclaps = int(p.get("iclaps", 0))
-
+    lib = card_int(p, "lib", 1)
     lines: Lines = [
         "-- format data for EPRI codes",
         "powr",
-        f"{ngendf} {nout}",
-        f"{lib} {iprint} {iclaps} /",
+        f"{card_required_int(p, 'ngendf')} {card_required_int(p, 'nout')}",                                        # Card 1
+        f"{lib} {parse_iprint(p.get('iprint')) or 0} {card_int(p, 'iclaps', 0)} /",          # Card 2
     ]
-
     if lib == 1:
-        _emit_fast(lines, p, get_mat_number)
+        lines.extend(_fast_cards(p))
     elif lib == 2:
-        _emit_thermal(lines, p, get_mat_number)
+        lines.extend(_thermal_cards(p))
     elif lib == 3:
-        _emit_cpm(lines, p, get_mat_number)
+        lines.extend(_cpm_cards(p))
     else:
         raise ValueError(f"POWR lib={lib} is not valid (expected 1, 2, or 3)")
-
     return lines
 
 
-# ------------------------------------------------------------------
-# lib=1  Fast library
-# ------------------------------------------------------------------
-
-def _emit_fast(lines: Lines, p: dict, get_mat: callable) -> None:
-    materials = p.get("materials", [])
-    for mat in materials:
-        matd_raw = mat.get("matd")
-        if matd_raw is None:
-            raise ValueError("Each fast material requires 'matd'")
-        matd = get_mat(matd_raw)
-
-        rtemp = mat.get("rtemp", "")
-        iff = mat.get("iff", "")
-        nsgz = mat.get("nsgz", "")
-        izref = mat.get("izref", "")
-
-        # Card 3: matd [rtemp] [iff] [nsgz] [izref]
-        card3_parts = [str(matd)]
-        if rtemp != "":
-            card3_parts.append(str(rtemp))
-        if iff != "":
-            card3_parts.append(str(iff))
-        if nsgz != "":
-            card3_parts.append(str(nsgz))
-        if izref != "":
-            card3_parts.append(str(izref))
-        lines.append(" ".join(card3_parts) + " /")
-
-        # Card 4: nuclide description (only when matd > 0)
-        if matd > 0:
-            word = mat.get("word", "")
-            lines.append(f"*{word}*/")
-
-        # Card 5: fission spectrum title (only when matd > 0)
-        if matd > 0:
-            fsn = mat.get("fsn", "")
-            lines.append(f"*{fsn}*/")
-
-    # Terminator
-    lines.append("0 /")
+def _material(row: dict, key: str = "matd") -> int | str:
+    mat = resolve_mat_value(row.get(key))
+    if isinstance(mat, int) and mat < 0:
+        raise ValueError("POWR: NJOY 2016 ends the module at a negative MAT, so absorption-only materials "
+                         "cannot be written")
+    return mat
 
 
-# ------------------------------------------------------------------
-# lib=2  Thermal library
-# ------------------------------------------------------------------
-
-def _emit_thermal(lines: Lines, p: dict, get_mat: callable) -> None:
-    materials = p.get("materials", [])
-    for mat in materials:
-        matd_raw = mat.get("matd")
-        if matd_raw is None:
-            raise ValueError("Each thermal material requires 'matd'")
-        matd = get_mat(matd_raw)
-
-        idtemp = mat.get("idtemp", "")
-        name = mat.get("name", "")
-
-        # Card 3: matd [idtemp] *name*/
-        card3_parts = [str(matd)]
-        if idtemp != "":
-            card3_parts.append(str(idtemp))
-        card3_str = " ".join(card3_parts) + f" *{name}*/"
-        lines.append(card3_str)
-
-        if matd > 0:
-            # Card 4: itrc mti mtc
-            itrc = mat.get("itrc", 0)
-            mti = mat.get("mti", 0)
-            mtc = mat.get("mtc", 0)
-            lines.append(f"{itrc} {mti} {mtc} /")
-
-            # Card 5: xi alpha mubar nu kf kc lambda sigma_s
-            xi = mat.get("xi", 0.0)
-            alpha = mat.get("alpha", 0.0)
-            mubar = mat.get("mubar", 0.0)
-            nu = mat.get("nu", 0.0)
-            kf = mat.get("kf", 0)
-            kc = mat.get("kc", 0)
-            lam = mat.get("lambda", 0.0)
-            sigma_s = mat.get("sigma_s", 0.0)
-            lines.append(
-                f"{xi} {alpha} {mubar} {nu} {kf} {kc} {lam} {sigma_s} /"
-            )
-
-    # Terminator
-    lines.append("0 /")
+def _fast_cards(p: dict) -> Lines:
+    lines: Lines = []
+    for row in records(p.get("materials"), "materials") or [{}]:
+        # Card 3: matd rtemp iff nsgz izref
+        lines.append(f"{_material(row)} {card_number(row, 'rtemp', 300)} {card_int(row, 'iff', 1)} "
+                     f"{card_int(row, 'nsgz', 0)} {card_int(row, 'izref', 1)} /")
+        lines.append(f"{quoted(row.get('word') or material_name(row.get('matd')), 16)}/")    # Card 4
+        lines.append(f"{quoted(row.get('fsn') or ' ', 40)}/")                                # Card 5
+    return [*lines, "0 /"]
 
 
-# ------------------------------------------------------------------
-# lib=3  CPM library
-# ------------------------------------------------------------------
+def _thermal_cards(p: dict) -> Lines:
+    lines: Lines = []
+    for row in records(p.get("materials"), "materials") or [{}]:
+        # Card 3: matd idtemp 'name'
+        lines.append(f"{_material(row)} {card_int(row, 'idtemp', 300)} "
+                     f"{quoted(row.get('name') or material_name(row.get('matd')), 10)}/")
+        # Card 4: itrc mti mtc
+        lines.append(f"{card_int(row, 'itrc', 0)} {card_int(row, 'mti', 0)} {card_int(row, 'mtc', 0)} /")
+        # Card 5: xi alpha mubar nu kappa-fission kappa-capture lambda sigma-s
+        lines.append(" ".join(card_number(row, key, 0) for key in _CARD5_THERMAL) + " /")
+    return [*lines, "0 /"]
 
-def _emit_cpm(lines: Lines, p: dict, get_mat: callable) -> None:
-    nlib = int(p.get("nlib", 1))
-    idat = int(p.get("idat", 0))
-    newmat = int(p.get("newmat", 1))
-    iopt = int(p.get("iopt", 0))
-    mode = int(p.get("mode", 0))
-    if5 = int(p.get("if5", 0))
-    if4 = int(p.get("if4", 0))
+
+def _cpm_cards(p: dict) -> Lines:
+    """Cards of the CPM library: the nuclides, then the burnup, then the lambdas."""
+    iopt = card_int(p, "iopt", 0)
+    if5 = card_int(p, "if5", 0)
+    nuclides = records(p.get("nuclides"), "nuclides") or [{}]
+    mats = p.get("mat_list") or [row.get("mat") for row in nuclides]
+    if isinstance(mats, str):
+        mats = mats.split()
+    newmat = len(mats) if iopt == 0 else card_int(p, "newmat", len(nuclides))
+    if len(nuclides) != newmat:
+        raise ValueError(f"POWR: {newmat} material(s) and {len(nuclides)} nuclide row(s)")
 
     # Card 3: nlib idat newmat iopt mode if5 if4
-    lines.append(f"{nlib} {idat} {newmat} {iopt} {mode} {if5} {if4} /")
-
-    # Card 4: MAT numbers (only when iopt=0)
+    lines: Lines = [f"{card_int(p, 'nlib', 1)} {card_int(p, 'idat', 0)} {newmat} {iopt} "
+                    f"{card_int(p, 'mode', 0)} {if5} {card_int(p, 'if4', 1)} /"]
+    # Card 4: the MAT numbers
     if iopt == 0:
-        mat_list = p.get("mat_list", [])
-        mat_nums = [str(get_mat(m)) for m in mat_list]
-        if mat_nums:
-            lines.append(" ".join(mat_nums) + " /")
-        else:
-            lines.append("/")
+        lines.extend(wrap_card(_material({"mat": mat}, "mat") for mat in mats))
 
-    # Card 5: nuclide parameters (repeated per nuclide)
-    nuclides = p.get("nuclides", [])
-    for nuc in nuclides:
-        nina = int(nuc.get("nina", 0))
-        ntemp = int(nuc.get("ntemp", 0))
-        nsigz = int(nuc.get("nsigz", 0))
-        sgref = nuc.get("sgref", 1e10)
-        ires = nuc.get("ires", 0)
-        sigp = nuc.get("sigp", 0.0)
-        mti = nuc.get("mti", 0)
-        mtc = nuc.get("mtc", 0)
-        ip1opt = nuc.get("ip1opt", 0)
-        inorf = nuc.get("inorf", 0)
-        pos = nuc.get("pos", 0.0)
-        posr = nuc.get("posr", 0.0)
+    # Card 5, once per nuclide
+    for row in nuclides:
+        nina = card_int(row, "nina", 0)
+        if nina in (2, 3):
+            raise ValueError(f"POWR: nina={nina}, cross sections given in the deck, is not supported")
+        lines.append(
+            f"{nina} {card_int(row, 'ntemp', 0)} {card_int(row, 'nsigz', 0)} {card_number(row, 'sgref', 1e10)} "
+            f"{card_int(row, 'ires', 0)} {card_number(row, 'sigp', 0)} {card_int(row, 'mti', 0)} "
+            f"{card_int(row, 'mtc', 0)} {card_int(row, 'ip1opt', 0)} {card_int(row, 'inorf', 0)} "
+            f"{card_int(row, 'pos', 0)} {card_int(row, 'posr', 0)} /"
+        )
 
-        card5_parts = [
-            str(nina), str(ntemp), str(nsigz), str(sgref),
-            str(ires), str(sigp), str(mti), str(mtc),
-            str(ip1opt), str(inorf), str(pos), str(posr),
-        ]
-        lines.append(" ".join(card5_parts) + " /")
-
-        # Card 10: lambda values (required when nina=0/3 or ires=1)
-        if nina in (0, 3) or ires == 1:
-            lambdas = nuc.get("lambdas", [])
-            if isinstance(lambdas, list):
-                lam_strs = [str(v) for v in lambdas]
-            else:
-                lam_strs = str(lambdas).split()
-            if lam_strs:
-                lines.append(" ".join(lam_strs) + " /")
-            else:
-                lines.append("/")
-
-    # Cards 6-9: burnup data (only when if5 > 0)
     if if5 > 0:
-        burnup_data = p.get("burnup_data", [])
-        for bd in burnup_data:
-            lines.append(str(bd) + " /")
+        lines.extend(_cpm_burnup_cards(p, if5))
+
+    # Card 10: the Goldstein lambdas of each nuclide with resonance data
+    for row in nuclides:
+        if card_int(row, "nina", 0) == 0:
+            lambdas = number_list(row.get("lambdas"), "lambdas") or [0] * 13
+            lines.extend(wrap_card(fmt_number(v) for v in lambdas))
+    return lines
+
+
+def _cpm_burnup_cards(p: dict, if5: int) -> Lines:
+    """Cards 6 to 9, from the rows of ``burnup_nuclides`` or, as they are, from the
+    lines of ``burnup_data``."""
+    given = p.get("burnup_data")
+    if given:
+        return [str(line).rstrip(" /") + " /" for line in given]
+    fissionable = number_list(p.get("fissionable"), "fissionable")
+    rows = records(p.get("burnup_nuclides"), "burnup_nuclides") or [{}]
+    lines: Lines = [f"{len(rows)} {len(fissionable) or '{NFIS}'} /"]             # Card 6: ntis nfis
+    lines.extend(number_card(fissionable, "ident"))                              # Card 7
+    for row in rows:                                                             # Card 8: ident decay yields
+        yields = number_list(row.get("yields"), "yields")
+        if len(yields) > len(fissionable):
+            raise ValueError(f"POWR: {len(yields)} yields for {len(fissionable)} fissionable nuclide(s)")
+        lines.extend(wrap_card([card_required_int(row, "ident"), card_number(row, "decay", 0),
+                                *(fmt_number(v) for v in yields)]))
+    if if5 == 2:                                                                 # Card 9: aw indfis ntemp
+        lines.extend(f"{card_number(row, 'aw')} {card_int(row, 'indfis', 0)} {card_int(row, 'ntemp', 1)} /"
+                     for row in rows)
+    return lines
 
 
 # ------------------------------------------------------------------
@@ -251,10 +185,10 @@ def _parse_fast(result: dict, card_lines: list[str], offset: int, lm: dict[str, 
 
         if matd > 0:
             # Card 4: *word*/
-            mat["word"] = _parse_star_string(card_lines[idx])
+            mat["word"] = "".join(quoted_strings(card_lines[idx])[:1]).strip()
             idx += 1
             # Card 5: *fsn*/
-            mat["fsn"] = _parse_star_string(card_lines[idx])
+            mat["fsn"] = "".join(quoted_strings(card_lines[idx])[:1]).strip()
             idx += 1
 
         materials.append(mat)
@@ -280,11 +214,11 @@ def _parse_thermal(result: dict, card_lines: list[str], offset: int, lm: dict[st
         matd = int(c[0])
 
         # Parse idtemp from numeric values before the star-delimited string
-        if len(c) > 1 and "*" not in c[1]:
+        if len(c) > 1 and not c[1].startswith(("*", "'")):
             mat["idtemp"] = int(c[1])
 
         # Extract the star-delimited name
-        mat["name"] = _parse_star_string(line)
+        mat["name"] = "".join(quoted_strings(line)[:1]).strip()
         idx += 1
 
         if matd > 0:
@@ -308,9 +242,9 @@ def _parse_thermal(result: dict, card_lines: list[str], offset: int, lm: dict[st
             if len(c5) > 3:
                 mat["nu"] = float(c5[3])
             if len(c5) > 4:
-                mat["kf"] = int(c5[4])
+                mat["kf"] = float(c5[4])
             if len(c5) > 5:
-                mat["kc"] = int(c5[5])
+                mat["kc"] = float(c5[5])
             if len(c5) > 6:
                 mat["lambda"] = float(c5[6])
             if len(c5) > 7:
@@ -343,67 +277,52 @@ def _parse_cpm(result: dict, card_lines: list[str], offset: int, lm: dict[str, l
 
     idx = offset + 1
 
-    # Card 4: MAT numbers (only when iopt=0)
-    if iopt == 0 and idx < len(card_lines):
-        c4 = parse_card_values(card_lines[idx])
-        result["mat_list"] = [int(v) for v in c4] if c4 else []
-        lm["mat_list"] = [idx]
-        idx += 1
+    # Card 4: MAT numbers (only when iopt=0), kept in the row of each nuclide
+    mats: list[int] = []
+    if iopt == 0:
+        c4, used = parse_multiline_card(card_lines, idx)
+        mats = [int(v) for v in c4]
+        lm["nuclides"] = list(range(idx, idx + used))
+        idx += used
+    else:
+        lm["nuclides"] = []
 
-    # Card 5: nuclide parameters (repeated)
-    nuclides_start = idx
+    # Card 5, once per nuclide
     nuclides: list[dict] = []
-    nmat = len(result.get("mat_list", []))
-    for _ in range(nmat):
-        if idx >= len(card_lines):
-            break
-        c5 = parse_card_values(card_lines[idx])
-        nuc: dict = {}
-        if len(c5) > 0:
-            nuc["nina"] = int(c5[0])
-        if len(c5) > 1:
-            nuc["ntemp"] = int(c5[1])
-        if len(c5) > 2:
-            nuc["nsigz"] = int(c5[2])
-        if len(c5) > 3:
-            nuc["sgref"] = float(c5[3])
-        if len(c5) > 4:
-            nuc["ires"] = int(c5[4])
-        if len(c5) > 5:
-            nuc["sigp"] = float(c5[5])
-        if len(c5) > 6:
-            nuc["mti"] = int(c5[6])
-        if len(c5) > 7:
-            nuc["mtc"] = int(c5[7])
-        if len(c5) > 8:
-            nuc["ip1opt"] = int(c5[8])
-        if len(c5) > 9:
-            nuc["inorf"] = int(c5[9])
-        if len(c5) > 10:
-            nuc["pos"] = float(c5[10])
-        if len(c5) > 11:
-            nuc["posr"] = float(c5[11])
+    keys = ("nina", "ntemp", "nsigz", "sgref", "ires", "sigp", "mti", "mtc", "ip1opt", "inorf", "pos", "posr")
+    for number in range(result["newmat"]):
+        row: dict = {"mat": mats[number]} if number < len(mats) else {}
+        for key, token in zip(keys, parse_card_values(card_lines[idx])):
+            row[key] = float(token) if key in ("sgref", "sigp") else int(float(token))
+        nuclides.append(row)
+        lm["nuclides"].append(idx)
         idx += 1
+    result["nuclides"] = nuclides
 
-        nina = nuc.get("nina", 0)
-        ires = nuc.get("ires", 0)
+    # Cards 6 to 9: burnup
+    if if5 > 0:
+        start = idx
+        ntis, nfis = (int(v) for v in parse_card_values(card_lines[idx])[:2])
+        c7, used = parse_multiline_card(card_lines, idx + 1)
+        result["fissionable"] = [int(v) for v in c7[:nfis]]
+        idx += 1 + used
+        rows = []
+        for _ in range(ntis):
+            c8, used = parse_multiline_card(card_lines, idx)
+            rows.append({"ident": int(c8[0]), "decay": float(c8[1]) if len(c8) > 1 else 0.0,
+                         "yields": [float(v) for v in c8[2:]]})
+            idx += used
+        for row in rows if if5 == 2 else []:
+            c9 = parse_card_values(card_lines[idx]); idx += 1
+            row.update(zip(("aw", "indfis", "ntemp"), (float(c9[0]), *(int(v) for v in c9[1:3]))))
+        result["burnup_nuclides"] = rows
+        lm["fissionable"] = [start, start + 1]
+        lm["burnup_nuclides"] = list(range(start, idx))
 
-        # Card 10: lambda values (for nina=0/3 or ires=1)
-        if (nina in (0, 3) or ires == 1) and idx < len(card_lines):
-            lam_vals = parse_card_values(card_lines[idx])
-            nuc["lambdas"] = [float(v) for v in lam_vals]
-            idx += 1
-
-        nuclides.append(nuc)
-
-    if nuclides:
-        result["nuclides"] = nuclides
-        lm["nuclides"] = list(range(nuclides_start, idx))
-
-
-def _parse_star_string(line: str) -> str:
-    """Extract text between ``*`` delimiters from a ``*text*/`` card."""
-    line = line.strip()
-    start = line.index("*") + 1
-    end = line.index("*", start)
-    return line[start:end]
+    # Card 10: lambdas
+    for row in nuclides:
+        if row.get("nina", 0) in (0, 3) and idx < len(card_lines):
+            c10, used = parse_multiline_card(card_lines, idx)
+            row["lambdas"] = [float(v) for v in c10]
+            lm["nuclides"].extend(range(idx, idx + used))
+            idx += used

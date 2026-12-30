@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from ._base import Lines, parse_card_values, parse_quoted_string
+from ._base import (
+    Lines, card_int, card_required_int, material_name, parse_card_values, parse_quoted_string, quoted,
+    quoted_strings, records, resolve_mat_value, text_lines, without_strings, wrap_card,
+)
 
 
 def _parse_word_list(line: str) -> list[str]:
@@ -14,81 +17,44 @@ def _parse_word_list(line: str) -> list[str]:
 
 
 def generate(p: dict) -> Lines:
-    from ..isotopes import get_mat_number
-
-    ngen1 = p["ngen1"]
-    ngen2 = int(p.get("ngen2", 0))
-    nmatx = p["nmatx"]
-    ngen3 = int(p.get("ngen3", 0))
-    ngen4 = int(p.get("ngen4", 0))
-    ngen5 = int(p.get("ngen5", 0))
-    ngen6 = int(p.get("ngen6", 0))
-    ngen7 = int(p.get("ngen7", 0))
-    ngen8 = int(p.get("ngen8", 0))
-
-    ivers = int(p.get("ivers", 0))
-    huse = p.get("huse", "")
-
-    hsetid = p.get("hsetid") or ["matxs library"]
-    particles = p.get("particles") or []
-    data_types = p.get("data_types") or []
-    materials = p.get("materials") or []
-
-    npart = len(particles)
-    ntype = len(data_types)
-    nholl = len(hsetid)
-    nmat = len(materials)
+    hsetid = text_lines(p.get("hsetid")) or ["matxs library"]
+    particles = records(p.get("particles"), "particles", ("name", "ngrp")) or [{}]
+    data_types = records(p.get("data_types"), "data_types", ("name", "jinp", "joutp")) or [{}]
+    materials = records(p.get("materials"), "materials", ("hmat", "matno", "matgg")) or [{}]
+    for row in data_types:
+        for key in ("jinp", "joutp"):
+            number = card_int(row, key, 1)
+            if number > len(particles):
+                raise ValueError(f"MATXSR: {key} {number} of data type {row.get('name')!r} is not one of the "
+                                 f"{len(particles)} particle(s)")
 
     # Card 1: tape units with trailing zeros trimmed
-    tapes = [ngen1, ngen2, nmatx, ngen3, ngen4, ngen5, ngen6, ngen7, ngen8]
+    tapes = [card_required_int(p, "ngen1"), card_int(p, "ngen2", 0), card_required_int(p, "nmatx"),
+             *(card_int(p, f"ngen{n}", 0) for n in range(3, 9))]
     while len(tapes) > 3 and tapes[-1] == 0:
         tapes.pop()
-    card1 = " ".join(str(t) for t in tapes) + " /"
-
-    # Card 2: ivers 'huse'/
-    card2 = f"{ivers} '{huse}'/"
-
-    # Card 3: npart ntype nholl nmat /
-    card3 = f"{npart} {ntype} {nholl} {nmat} /"
 
     lines: Lines = [
         "-- format multigroup cross sections into matxs library",
         "matxsr",
-        card1,
-        card2,
-        card3,
+        " ".join(str(t) for t in tapes) + " /",
+        f"{card_int(p, 'ivers', 0)} {quoted(p.get('huse'))}/",                          # Card 2
+        f"{len(particles)} {len(data_types)} {len(hsetid)} {len(materials)} /",         # Card 3
+        *(f"{quoted(line, 72)}/" for line in hsetid),                                   # Card 4
+        *wrap_card(row.get("name") or "{PARTICLE}" for row in particles),               # Card 5
+        *wrap_card(card_required_int(row, "ngrp") for row in particles),                # Card 6
+        *wrap_card(row.get("name") or "{TYPE}" for row in data_types),                  # Card 7
+        *wrap_card(card_int(row, "jinp", 1) for row in data_types),                     # Card 8
+        *wrap_card(card_int(row, "joutp", 1) for row in data_types),                    # Card 9
     ]
 
-    # Card 4: 'hsetid'/ — repeated nholl times
-    for h in hsetid:
-        lines.append(f"'{h}'/")
-
-    # Card 5: particle names (unquoted)
-    lines.append(" ".join(pt["name"] for pt in particles) + " /")
-
-    # Card 6: ngrp per particle
-    lines.append(" ".join(str(pt["ngrp"]) for pt in particles) + " /")
-
-    # Card 7: data type names (unquoted)
-    lines.append(" ".join(dt["name"] for dt in data_types) + " /")
-
-    # Card 8: jinp per data type
-    lines.append(" ".join(str(dt["jinp"]) for dt in data_types) + " /")
-
-    # Card 9: joutp per data type
-    lines.append(" ".join(str(dt["joutp"]) for dt in data_types) + " /")
-
-    # Card 10: hmat matno [matgg] / — repeated nmat times
-    for mat in materials:
-        hmat = mat["hmat"]
-        matno = mat["matno"]
-        if isinstance(matno, str):
-            matno = get_mat_number(matno)
-        matgg = mat.get("matgg", 0)
-        if matgg:
-            lines.append(f"{hmat} {matno} {matgg} /")
-        else:
-            lines.append(f"{hmat} {matno} /")
+    # Card 10: hmat matno [matgg], once per material
+    for row in materials:
+        matno = row.get("matno")
+        parts = [row.get("hmat") or material_name(matno), resolve_mat_value(matno)]
+        if card_int(row, "matgg", 0):
+            parts.append(card_int(row, "matgg"))
+        lines.append(" ".join(str(v) for v in parts) + " /")
 
     return lines
 
@@ -116,11 +82,9 @@ def parse(card_lines: list[str]) -> dict:
     idx = 1
 
     # Card 2: ivers 'huse'/
-    card2_line = card_lines[idx].strip()
-    quote_pos = card2_line.index("'")
-    ivers_str = card2_line[:quote_pos].strip()
-    result["ivers"] = int(ivers_str) if ivers_str else 0
-    result["huse"] = parse_quoted_string(card2_line)
+    c2 = parse_card_values(without_strings(card_lines[idx]))
+    result["ivers"] = int(c2[0]) if c2 else 0
+    result["huse"] = "".join(quoted_strings(card_lines[idx])[:1])
     lm["ivers"] = [idx]; lm["huse"] = [idx]
     idx += 1
 

@@ -2,113 +2,66 @@
 
 from __future__ import annotations
 
-from ._base import Lines, parse_iprint, parse_card_values, parse_quoted_string
-
-
-def _extract_quoted_strings(line: str) -> list[str]:
-    """Extract all single-quoted strings from a line."""
-    strings: list[str] = []
-    start = 0
-    while True:
-        try:
-            q1 = line.index("'", start)
-            q2 = line.index("'", q1 + 1)
-            strings.append(line[q1 + 1 : q2])
-            start = q2 + 1
-        except ValueError:
-            break
-    return strings
+from ._base import (
+    Lines, card_int, card_number, card_required_int, is_empty, material_name, parse_card_values, parse_iprint,
+    quoted, quoted_strings, records, resolve_mat_value, text_names, without_strings, wrap_card,
+)
 
 
 def generate(p: dict) -> Lines:
-    from ..isotopes import get_mat_number
-
-    # Card 1: nin nout npend nplot
-    nin = p.get("nin", "")
-    nout = p.get("nout", "")
-    npend = p.get("npend", 0)
-    nplot = p.get("nplot", 0)
-
-    # Card 2: iprint ifilm iedit
-    iprint = parse_iprint(p.get("iprint")) or 0
-    ifilm = int(p.get("ifilm", 0))
-    iedit = int(p.get("iedit", 0))
+    iedit = card_int(p, "iedit", 0)
+    nlmax = card_required_int(p, "nlmax")
+    ng = card_required_int(p, "ng")
 
     lines: Lines = [
         "-- prepare DTF transport tables",
         "dtfr",
-        f"{nin} {nout} {npend} {nplot}",
-        f"{iprint} {ifilm} {iedit} /",
+        # Card 1: nin nout npend nplot
+        f"{card_required_int(p, 'nin')} {card_required_int(p, 'nout')} {card_int(p, 'npend', 0)} {card_int(p, 'nplot', 0)}",
+        # Card 2: iprint ifilm iedit
+        f"{parse_iprint(p.get('iprint')) or 0} {card_int(p, 'ifilm', 0)} {iedit} /",
     ]
-
-    nlmax = int(p["nlmax"])
-    ng = int(p["ng"])
 
     if iedit == 0:
         # Card 3: nlmax ng iptotl ipingp itabl ned ntherm
-        edit_names: list[str] = p.get("edit_names") or []
-        edits: list[list] = p.get("edits") or []
-        ned = len(edits)
-
-        # iptotl: derive from edit_names if not explicit
-        if "iptotl" in p:
-            iptotl = int(p["iptotl"])
-        else:
-            iptotl = len(edit_names) + 3
-
-        # Validate edit_names count
-        expected = iptotl - 3
-        if len(edit_names) != expected:
+        names = text_names(p.get("edit_names"))
+        edits = records(p.get("edits"), "edits", ("jpos", "mt", "mult"))
+        # The edits go in the positions before absorption, nu*fission and total.
+        iptotl = card_int(p, "iptotl", len(names) + 3)
+        if len(names) != iptotl - 3:
             raise ValueError(
-                f"Expected {expected} edit names (iptotl - 3), "
-                f"got {len(edit_names)}"
+                f"DTFR: the total in position {iptotl} (iptotl) needs {iptotl - 3} edit name(s), "
+                f"one per position before the last three, and there are {len(names)}"
             )
+        ipingp = card_int(p, "ipingp", iptotl + 1)
+        # The table ends at the last downscatter position, ng - 1 after the in-group one.
+        itabl = card_int(p, "itabl", "{ITABL}" if isinstance(ng, str) else ipingp + ng - 1)
+        ntherm = card_int(p, "ntherm", 0)
+        lines.append(f"{nlmax} {ng} {iptotl} {ipingp} {itabl} {len(edits)} {ntherm} /")
 
-        ipingp = int(p.get("ipingp", iptotl + 1))
-        itabl = int(p.get("itabl", iptotl + nlmax * ng))
-        ntherm = int(p.get("ntherm", 0))
-
-        lines.append(
-            f"{nlmax} {ng} {iptotl} {ipingp} {itabl} {ned} {ntherm} /"
-        )
-
-        # Card 3a (if ntherm > 0): mti mtc nlc
+        # Card 3a: mti mtc nlc
         if ntherm > 0:
-            mti = int(p["mti"])
-            mtc = int(p.get("mtc", 0))
-            nlc = int(p.get("nlc", 0))
-            lines.append(f"{mti} {mtc} {nlc} /")
-
-        # Card 4: iptotl-3 edit names (quoted strings)
-        if edit_names:
-            names_str = " ".join(f"'{n}'" for n in edit_names)
-            lines.append(f"{names_str} /")
-
-        # Card 5: ned triplets of jpos mt mult
-        for triplet in edits:
-            jpos, mt, mult = int(triplet[0]), int(triplet[1]), int(triplet[2])
-            lines.append(f"{jpos} {mt} {mult} /")
+            lines.append(f"{card_required_int(p, 'mti')} {card_int(p, 'mtc', 0)} {card_int(p, 'nlc', 0)} /")
+        # Card 4: the names of the edits, six characters each
+        if names:
+            lines.append(" ".join(quoted(n, 6) for n in names) + " /")
+        # Card 5: jpos mt mult of every edit. It is a single card: a "/" after the
+        # first edit would end it.
+        if edits:
+            lines.extend(wrap_card(v for edit in edits for v in (
+                card_required_int(edit, "jpos"), card_required_int(edit, "mt"), card_int(edit, "mult", 1))))
     else:
         # Card 6 (iedit=1, CLAW): nlmax ng
         lines.append(f"{nlmax} {ng} /")
 
     # Card 7: nptabl ngp (gamma tables)
-    nptabl = int(p.get("nptabl", 0))
-    ngp = int(p.get("ngp", 0))
-    lines.append(f"{nptabl} {ngp} /")
+    lines.append(f"{card_int(p, 'nptabl', 0)} {card_int(p, 'ngp', 0)} /")
 
-    # Card 8: materials (repeating, terminated by /)
-    materials: list[dict] = p.get("materials") or []
-    for mat_entry in materials:
-        name = mat_entry.get("name", "")
-        isotope = mat_entry.get("isotope", mat_entry.get("mat", ""))
-        if isinstance(isotope, str) and not isotope.isdigit():
-            mat_num = get_mat_number(isotope)
-        else:
-            mat_num = int(isotope)
-        jsigz = int(mat_entry.get("jsigz", 1))
-        dtemp = mat_entry.get("dtemp", 293.6)
-        lines.append(f"'{name}' {mat_num} {jsigz} {dtemp} /")
+    # Card 8: hisnam mat jsigz dtemp, ended by an empty card
+    for row in records(p.get("materials"), "materials") or [{"dtemp": "{TEMP}"}]:
+        isotope = row["mat"] if is_empty(row.get("isotope")) and "mat" in row else row.get("isotope")
+        lines.append(f"{quoted(row.get('name') or material_name(isotope), 6)} {resolve_mat_value(isotope)} "
+                     f"{card_int(row, 'jsigz', 1)} {card_number(row, 'dtemp', 293.6)} /")
     lines.append("/")
 
     return lines
@@ -175,17 +128,17 @@ def parse(card_lines: list[str]) -> dict:
         # Card 4: iptotl-3 edit names
         num_names = iptotl - 3
         if num_names > 0:
-            result["edit_names"] = _extract_quoted_strings(card_lines[idx])
+            result["edit_names"] = quoted_strings(card_lines[idx])
             lm["edit_names"] = [idx]
             idx += 1
 
-        # Card 5: ned triplets of jpos mt mult
+        # Card 5: ned triplets of jpos mt mult, on as many lines as they take
         edits_start = idx
-        edits: list[list[int]] = []
-        for _ in range(ned):
-            c5 = parse_card_values(card_lines[idx])
+        numbers: list[int] = []
+        while len(numbers) < 3 * ned and idx < len(card_lines):
+            numbers.extend(int(v) for v in parse_card_values(card_lines[idx]))
             idx += 1
-            edits.append([int(c5[0]), int(c5[1]), int(c5[2])])
+        edits = [dict(zip(("jpos", "mt", "mult"), numbers[i:i + 3])) for i in range(0, 3 * ned, 3)]
         if edits:
             result["edits"] = edits
             lm["edits"] = list(range(edits_start, idx))
@@ -213,17 +166,10 @@ def parse(card_lines: list[str]) -> dict:
         # Bare / terminates material list
         if line == "/":
             break
-        # Parse: 'hisnam' mat jsigz dtemp /
-        name = parse_quoted_string(line) if "'" in line else ""
-        # Remove quoted portion and trailing /
-        rest = line
-        if "'" in rest:
-            last_quote = rest.rindex("'")
-            rest = rest[last_quote + 1 :]
-        if rest.strip().endswith("/"):
-            rest = rest.strip()[:-1]
-        vals = rest.split()
-        mat_entry: dict = {"name": name}
+        # hisnam mat jsigz dtemp
+        names = quoted_strings(line)
+        vals = parse_card_values(without_strings(line))
+        mat_entry: dict = {"name": names[0].strip() if names else ""}
         if len(vals) > 0:
             mat_entry["mat"] = int(vals[0])
         if len(vals) > 1:

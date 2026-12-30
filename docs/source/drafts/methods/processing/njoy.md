@@ -158,7 +158,7 @@ uses it; a covariance that needs the cross sections takes kika's own reconstruct
 - NJOY misread its input on every attempt: `NjoyDecimalLocaleError`
   (`NjoyDecimalLocaleReconstructError` for RECONR alone).
 - RECONR fails at 10 % tolerance: the NJOY error, with the tail of its listing.
-- The deck builder (`InputDeck`, for the 22 NJOY modules) writes cards from the
+- The deck builder (`InputDeck`, for the 23 NJOY modules) writes cards from the
   arguments given and does not check them against NJOY's rules.
 
 ## Validation
