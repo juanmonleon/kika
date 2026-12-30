@@ -21,3 +21,5 @@ FUDGE is not a dependency of kika: it runs in the Python that has it.
 .. autoexception:: FudgeCancelled
 
 .. autoexception:: FudgeFileExists
+
+.. autodata:: GNDS_VERSIONS

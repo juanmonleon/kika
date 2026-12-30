@@ -40,6 +40,7 @@ SCRIPTS = {
         print("Reconstructing resonances"); print("Processing average product data")
         ts = [a[i + 1] for i, x in enumerate(a) if x == "-t"]
         for i, t in enumerate(ts): print("Processing for temperature %s K (%d of %d)" % (t, i + 1, len(ts)))
+        print("choices", *[x for x in a if x.startswith("--heat") or x == "--formatVersion"], *[a[i + 1] for i, x in enumerate(a) if x in ("--heatingEnergyMinimum", "--formatVersion")])
         pathlib.Path(a[-1]).write_text(" ".join(ts))
     """,
 }
@@ -123,6 +124,15 @@ def test_a_python_that_does_not_speak_utf8(home, tmp_path):
     process_with_fudge(TAPE, tmp_path / "out", [293.6], fudge=fudge)
 
 
+def test_the_choices_reach_fudge(fudge, tmp_path):
+    def said(**choices):
+        done = process_with_fudge(TAPE, tmp_path / "out", [293.6], fudge=fudge, replace=True, **choices)
+        return next(line for line in done.log.splitlines() if line.startswith("choices"))
+    assert said() == "choices"
+    assert said(broaden_thresholds=True, lowest_energy=2.0, gnds_version="2.1") == (
+        "choices --heatBelowThreshold --heatingEnergyMinimum --formatVersion 2e-06 2.1")
+
+
 def test_only_what_was_asked_is_left(fudge, tmp_path):
     process_with_fudge(TAPE, tmp_path / "out", [293.6], fudge=fudge, outputs=("gnds",))
     assert [p.name for p in (tmp_path / "out").iterdir()] == ["micro_mn55_mf2.processed.gnds.xml"]
@@ -168,7 +178,8 @@ def test_a_second_run_adds_to_the_xsdir_and_does_not_write_over(fudge, tmp_path)
 
 
 @pytest.mark.parametrize("change", [dict(temperatures=[]), dict(temperatures=[0]), dict(outputs=("hdf5",)), dict(outputs=()),
-                                    dict(accuracy=0), dict(first_suffix=99, temperatures=[300, 600])])
+                                    dict(accuracy=0), dict(lowest_energy=1.0),
+                                    dict(broaden_thresholds=True, lowest_energy=0), dict(gnds_version="3"), dict(first_suffix=99, temperatures=[300, 600])])
 def test_arguments_out_of_range(fudge, tmp_path, change):
     with pytest.raises(ValueError):
         process_with_fudge(TAPE, tmp_path, **{"temperatures": [293.6], "fudge": fudge, **change})

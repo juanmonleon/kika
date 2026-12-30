@@ -18,11 +18,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
-__all__ = ["FudgeCancelled", "FudgeError", "FudgeFileExists", "FudgeInstall", "FudgeResult", "check_source", "find_fudge", "process_with_fudge"]
+__all__ = ["GNDS_VERSIONS", "FudgeCancelled", "FudgeError", "FudgeFileExists", "FudgeInstall", "FudgeResult", "check_source", "find_fudge", "process_with_fudge"]
 
 _LAUNCHER = str(Path(__file__).with_name("_launch.py"))
 _BOLTZMANN_MEV_PER_K = 8.617333262e-11
 _NEUTRON_SUBLIBRARY = 10
+#: The versions of the GNDS format that FUDGE writes.
+GNDS_VERSIONS = ("1.10", "2.0", "2.1", "2.2.rc1")
 
 #: What FUDGE prints with ``-v``, and the stage it opens.
 _STAGES = (
@@ -243,7 +245,8 @@ def _last_words(printed: Sequence[str]) -> str:
 
 def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.PathLike], temperatures: Sequence[float],
                        *, fudge: Optional[FudgeInstall] = None, outputs: Sequence[str] = ("ace",), accuracy: float = 1e-3,
-                       first_suffix: int = 0, skip_bad_data: bool = False, replace: bool = False,
+                       first_suffix: int = 0, broaden_thresholds: bool = False, lowest_energy: Optional[float] = None,
+                       gnds_version: Optional[str] = None, skip_bad_data: bool = False, replace: bool = False,
                        progress: Optional[Callable[[str, Optional[float]], None]] = None,
                        log_line: Optional[Callable[[str], None]] = None,
                        cancelled: Optional[Callable[[], bool]] = None) -> FudgeResult:
@@ -274,6 +277,12 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
         Relative accuracy of the reconstruction of the resonances.
     first_suffix
         ZAID suffix of the lowest temperature, 0 to 99; the next ones follow it.
+    broaden_thresholds
+        Let the Doppler broadening take a threshold reaction below its threshold. FUDGE keeps the threshold by default.
+    lowest_energy
+        With ``broaden_thresholds``, the energy it may go down to, in eV. By default, that of the evaluation.
+    gnds_version
+        Version of the GNDS format of the processed file, one of :data:`GNDS_VERSIONS`. By default, FUDGE's own.
     skip_bad_data
         Go on when the ENDF-6 file has data that FUDGE takes as wrong, and leave them out.
     replace
@@ -310,6 +319,10 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
         raise ValueError(f"accuracy must be between 0 and 1, got {accuracy!r}")
     if not (0 <= first_suffix and first_suffix + len(temperatures) - 1 <= 99):
         raise ValueError("the ZAID suffixes must stay between 0 and 99")
+    if lowest_energy is not None and not (broaden_thresholds and 0 < lowest_energy < float("inf")):
+        raise ValueError("lowest_energy goes with broaden_thresholds, in eV and above zero")
+    if gnds_version is not None and gnds_version not in GNDS_VERSIONS:
+        raise ValueError(f"gnds_version must be one of {', '.join(GNDS_VERSIONS)}, got {gnds_version!r}")
     kind = check_source(source)
     fudge = fudge or find_fudge()
 
@@ -354,8 +367,12 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
             for file in (tables if "ace" in outputs else []) + ([kept_gnds] if "gnds" in outputs else []):
                 if file.exists():
                     raise FudgeFileExists(f"{file.parent} already has {file.name}")
+        # FUDGE works in MeV.
+        choices = [*(["--heatBelowThreshold"] if broaden_thresholds else []),
+                   *(["--heatingEnergyMinimum", repr(lowest_energy * 1e-6)] if lowest_energy is not None else []),
+                   *(["--formatVersion", gnds_version] if gnds_version else [])]
         step("process", ["-mc", "-vv", *(part for t in temperatures for part in ("-t", repr(t))), "--temperatureUnit", "K",
-                         "--reconAccuracy", repr(accuracy), "--cullProcessedData", gnds.name, processed.name], work, processed)
+                         "--reconAccuracy", repr(accuracy), "--cullProcessedData", *choices, gnds.name, processed.name], work, processed)
         if "ace" in outputs:
             tell("ace", None)
             ace = work / "ace"
