@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from kika.fudge import FudgeCancelled, FudgeError, find_fudge, process_with_fudge
+from kika.fudge import FudgeCancelled, FudgeError, FudgeFileExists, find_fudge, process_with_fudge
 
 DATA = Path(__file__).parents[2] / "endf" / "tests" / "data"
 TAPE = DATA / "micro_mn55_mf2.endf"
@@ -20,7 +20,7 @@ SCRIPTS = {
         import sys, pathlib
         if pathlib.Path("evaluation.endf").read_text().startswith("BAD"):
             sys.stderr.write("WARNING: read ENDF error: MF6 is broken\\n"); sys.exit(1)
-        pathlib.Path(sys.argv[2]).write_text("gnds " + " ".join(sys.argv[3:]))
+        pathlib.Path(sys.argv[2]).write_text('<reactionSuite projectile="n" target="Mn55" interaction="nuclear">')
         with open("accents", "w") as f: f.write("\u03c3")
         if pathlib.Path("accents").read_bytes() != b"\\xcf\\x83": sys.exit("not UTF-8")
         if "\u03c3" != pathlib.Path("accents").read_text(): sys.exit("not UTF-8")
@@ -49,7 +49,8 @@ TO_ACE = """
     for i, t in enumerate(pathlib.Path(sys.argv[1]).read_text().split()):
         if os.environ.get("FAKE_FUDGE") == "cold": t = 1
         pathlib.Path("n-Mn55.%02d.ace" % (first + i)).write_text("25055.%02dc 54.4 %.6E 01/01/26" % (first + i, float(t) * 8.617333e-11))
-    pathlib.Path("xsdir").write_text("lines")
+    pathlib.Path("xsdir").write_text(chr(10).join(
+        " 25055.%02dc  54.4 n-Mn55.%02d.ace 0 1 1 10 0 0 2.5E-08" % (first + i, first + i) for i in range(len(pathlib.Path(sys.argv[1]).read_text().split()))))
 """
 
 
@@ -150,6 +151,20 @@ def test_cancel_stops_it_at_once(fudge, tmp_path, monkeypatch):
                            cancelled=lambda: ("reconstruct", None) in running)
     assert time.monotonic() - start < 30
     assert list((tmp_path / "out").iterdir()) == []
+
+
+def test_a_second_run_adds_to_the_xsdir_and_does_not_write_over(fudge, tmp_path):
+    out, stages = tmp_path / "out", []
+    process_with_fudge(TAPE, out, [293.6], fudge=fudge, first_suffix=70)
+    process_with_fudge(TAPE, out, [600], fudge=fudge, first_suffix=71)
+    names = [line.split()[0] for line in (out / "ace" / "xsdir").read_text().splitlines() if line.split()[0] != "directory"]
+    assert names == ["25055.70c", "25055.71c"]
+    with pytest.raises(FudgeFileExists, match="already has n-Mn55.71.ace"):
+        process_with_fudge(TAPE, out, [900], fudge=fudge, first_suffix=71, progress=lambda *s: stages.append(s))
+    assert stages == [("translate", None)]
+    done = process_with_fudge(TAPE, out, [900], fudge=fudge, first_suffix=71, replace=True)
+    assert done.ace[0].read_text().split()[2].startswith("7.75")
+    assert (out / "ace" / "xsdir").read_text().count("25055.71c") == 1
 
 
 @pytest.mark.parametrize("change", [dict(temperatures=[]), dict(temperatures=[0]), dict(outputs=("hdf5",)), dict(outputs=()),

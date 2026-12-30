@@ -149,6 +149,8 @@ APP_NAMES = (
     ("kika.mcnp.pert_generator", "perturb_material"),
     ("kika.fudge", "FudgeCancelled"),
     ("kika.fudge", "FudgeError"),
+    ("kika.fudge", "FudgeFileExists"),
+    ("kika.fudge", "check_source"),
     ("kika.fudge", "find_fudge"),
     ("kika.fudge", "process_with_fudge"),
     ("kika.njoy", "read_deck"),

@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
-__all__ = ["FudgeCancelled", "FudgeError", "FudgeInstall", "FudgeResult", "find_fudge", "process_with_fudge"]
+__all__ = ["FudgeCancelled", "FudgeError", "FudgeFileExists", "FudgeInstall", "FudgeResult", "check_source", "find_fudge", "process_with_fudge"]
 
 _LAUNCHER = str(Path(__file__).with_name("_launch.py"))
 _BOLTZMANN_MEV_PER_K = 8.617333262e-11
@@ -42,6 +42,10 @@ class FudgeError(RuntimeError):
 
 class FudgeCancelled(FudgeError):
     """The caller asked to stop."""
+
+
+class FudgeFileExists(FudgeError):
+    """A file to write is there already, and ``replace`` was not asked for."""
 
 
 @dataclass(frozen=True)
@@ -186,12 +190,21 @@ def _run_step(install: FudgeInstall, step: str, arguments: Sequence[str], cwd: P
     return process.returncode, printed
 
 
-def _source_format(source: Path) -> str:
-    """``"endf"`` or ``"gnds"``, or the reason FUDGE cannot take this file here."""
+def check_source(source: Union[str, os.PathLike]) -> str:
+    """Whether :func:`process_with_fudge` takes a file, from its header alone.
+
+    Returns ``"endf"`` or ``"gnds"``, its format.
+
+    Raises
+    ------
+    FudgeError
+        With the reason, if it is not an evaluation of incident neutrons in one of the two.
+    """
     from kika._identify import identify
     from kika._read import UnknownFormatError
     from kika.library_index import _endf_header
 
+    source = Path(source)
     if not source.is_file():
         raise FudgeError(f"There is no file {source}")
     try:
@@ -230,7 +243,7 @@ def _last_words(printed: Sequence[str]) -> str:
 
 def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.PathLike], temperatures: Sequence[float],
                        *, fudge: Optional[FudgeInstall] = None, outputs: Sequence[str] = ("ace",), accuracy: float = 1e-3,
-                       first_suffix: int = 0, skip_bad_data: bool = False,
+                       first_suffix: int = 0, skip_bad_data: bool = False, replace: bool = False,
                        progress: Optional[Callable[[str, Optional[float]], None]] = None,
                        log_line: Optional[Callable[[str], None]] = None,
                        cancelled: Optional[Callable[[], bool]] = None) -> FudgeResult:
@@ -249,13 +262,13 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
         An evaluation of incident neutrons, ENDF-6 or GNDS. What a GNDS file already has processed is
         discarded and computed again.
     out_dir
-        Where the files go. It is created. Files of the same name are replaced.
+        Where the files go. It is created.
     temperatures
         In kelvin, above zero.
     fudge
         The FUDGE to run, from :func:`find_fudge`. By default, the one in the Python that runs kika.
     outputs
-        ``"ace"``, a table for each temperature and their ``xsdir`` in ``out_dir/ace``; ``"gnds"``, the processed
+        ``"ace"``, a table for each temperature in ``out_dir/ace``, added to the ``xsdir`` there; ``"gnds"``, the processed
         GNDS file, ``out_dir/<name>.processed.gnds.xml``. One or both.
     accuracy
         Relative accuracy of the reconstruction of the resonances.
@@ -263,6 +276,9 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
         ZAID suffix of the lowest temperature, 0 to 99; the next ones follow it.
     skip_bad_data
         Go on when the ENDF-6 file has data that FUDGE takes as wrong, and leave them out.
+    replace
+        Write over the files and the ``xsdir`` entries that are there already. Without it, one in the way
+        stops the run before FUDGE starts to process.
     progress
         Called as ``progress(stage, temperature)`` when a stage starts: ``"translate"``, ``"reconstruct"``,
         ``"products"``, ``"heat"`` (with its temperature) and ``"ace"``.
@@ -279,6 +295,8 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
     ------
     FudgeError
         If the file is not one that FUDGE processes, or FUDGE stops or does not write what was asked.
+    FudgeFileExists
+        If a file or an ``xsdir`` entry is in the way and ``replace`` is false.
     ValueError
         If an argument is out of range.
     """
@@ -292,7 +310,7 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
         raise ValueError(f"accuracy must be between 0 and 1, got {accuracy!r}")
     if not (0 <= first_suffix and first_suffix + len(temperatures) - 1 <= 99):
         raise ValueError("the ZAID suffixes must stay between 0 and 99")
-    kind = _source_format(source)
+    kind = check_source(source)
     fudge = fudge or find_fudge()
 
     log: List[str] = []
@@ -329,6 +347,13 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
             result.warnings = [line.strip() for line in said if line.strip()]
         else:
             shutil.copyfile(source, gnds)
+        kept_gnds = out_dir / f"{_plain_name(source)}.processed.gnds.xml"
+        if not replace:
+            target = _gnds_root(gnds, "target")
+            tables = [out_dir / "ace" / f"n-{target}.{first_suffix + i:02d}.ace" for i in range(len(temperatures))]
+            for file in (tables if "ace" in outputs else []) + ([kept_gnds] if "gnds" in outputs else []):
+                if file.exists():
+                    raise FudgeFileExists(f"{file.parent} already has {file.name}")
         step("process", ["-mc", "-vv", *(part for t in temperatures for part in ("-t", repr(t))), "--temperatureUnit", "K",
                          "--reconAccuracy", repr(accuracy), "--cullProcessedData", gnds.name, processed.name], work, processed)
         if "ace" in outputs:
@@ -337,22 +362,37 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
             ace.mkdir()
             step("toace", [str(processed), "-o", ".", "-i", str(first_suffix)], ace, ace / "xsdir")
             tables = sorted(ace.glob("*.ace"))
-            result.ace, result.xsdir = _keep_ace(tables, ace, out_dir / "ace", temperatures, log)
+            result.ace, result.xsdir = _keep_ace(tables, ace, out_dir / "ace", temperatures, replace, log)
         if "gnds" in outputs:
-            result.gnds = out_dir / f"{_plain_name(source)}.processed.gnds.xml"
-            os.replace(processed, result.gnds)
+            os.replace(processed, kept_gnds)
+            result.gnds = kept_gnds
     result.log = "\n".join(log)
     return result
 
 
-def _keep_ace(tables: List[Path], made: Path, kept: Path, temperatures: Sequence[float], log: List[str]) -> Tuple[List[Path], Path]:
+def _keep_ace(tables: List[Path], made: Path, kept: Path, temperatures: Sequence[float], replace: bool,
+              log: List[str]) -> Tuple[List[Path], Path]:
+    from kika.ace.xsdir import XsdirEntryExists, add_xsdir_entry
+
     held = [_ace_temperature(table) for table in tables]
     if len(held) != len(temperatures) or any(abs(a / t - 1) > 1e-3 for a, t in zip(held, temperatures)):
         raise FudgeError(f"FUDGE wrote ACE tables at {held} K, not at {list(temperatures)} K", "\n".join(log))
     kept.mkdir(exist_ok=True)
-    for file in [*tables, made / "xsdir"]:
-        os.replace(file, kept / file.name)
+    try:
+        for line in (made / "xsdir").read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                add_xsdir_entry(kept / "xsdir", " ".join(line.split()), replace=replace)
+    except XsdirEntryExists as error:
+        raise FudgeFileExists(str(error)) from None
+    for table in tables:
+        os.replace(table, kept / table.name)
     return [kept / table.name for table in tables], kept / "xsdir"
+
+
+def _gnds_root(gnds: Path, attribute: str) -> str:
+    with open(gnds, encoding="utf-8", errors="replace") as f:
+        found = re.search(rf'<reactionSuite\b[^>]*\b{attribute}="([^"]*)"', f.read(4096))
+    return found.group(1) if found else ""
 
 
 def _plain_name(source: Path) -> str:
