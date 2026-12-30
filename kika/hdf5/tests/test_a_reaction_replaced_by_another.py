@@ -72,6 +72,9 @@ def test_only_a_step_above_the_resonances_is_an_opening():
     assert openingSteps(tables, free, H, above=STEP) == []
     slow = {**tables, 5: (np.array([1e-5, STEP, TOP]), np.array([0.0, 0.0, 0.7]))}
     assert openingSteps(slow, free, H) == []
+    # A capture given only above the resonances, which the file leaves out, replaces nothing.
+    alone = {2: tables[2], 5: tables[5]}
+    assert openingSteps(alone, free, H) == []
     # The elastic begins with the evaluation, not with a step.
     assert openingSteps({2: tables[2]}, {2: 0.0}, H) == []
     assert OPENING_REACH >= 5.0

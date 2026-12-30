@@ -121,7 +121,8 @@ def openingSteps(tables, limits, h, above=0.0):
     (or over a few eV) they fall to zero and MT5 opens with a good part of the total. That is how the file
     is laid out, not a feature of the cross section, which goes on through it. ``tables`` are the 0 K
     ``{reaction: (E, sigma)}`` that add up to the total and ``limits`` the energy (eV) under which the
-    kinematics close each (:func:`kinematicLimit`): a threshold is not such an opening."""
+    kinematics close each (:func:`kinematicLimit`): a threshold is not such an opening, nor is a reaction
+    that opens without the others losing at least half as much."""
     above = max(above, min((float(x[0]) for x, _ in tables.values()), default=0.0))
     found = set()
     for key, (x, y) in tables.items():
@@ -135,8 +136,8 @@ def openingSteps(tables, limits, h, above=0.0):
         if low < limits[key] or high > x[-1]:
             continue
         opened = np.interp(high, x, y)
-        total = sum(float(np.interp(high, *table, left=0.0, right=0.0)) for table in tables.values())
-        if opened > OPENING_STEP_SHARE * total + HEATED_FLOOR:
+        before, after = sum(np.interp([low, high], *table, left=0.0, right=0.0) for table in tables.values())
+        if opened > OPENING_STEP_SHARE * after + HEATED_FLOOR and before - (after - opened) >= 0.5 * opened:
             found.add(at)
     return sorted(found)
 
