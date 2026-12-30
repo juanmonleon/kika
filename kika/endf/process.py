@@ -552,6 +552,9 @@ class EndfProcessing:
         self._broadened = broadened or {}
         #: ``"endf"`` or ``"gnds"``: what the evaluation was read from.
         self.source_format = source_format
+        #: What the tape was made from, when it was not the user's: ``{path, name, format, notes}``.
+        self.origin = None
+        self.originFolder = None         # the temporary directory of that tape
         self._aside = {}                 # GNDS: containers set aside for the reconstruction
         self._heating = {}               # {T: {301: (E, h), 444: (E, d)}}, 0.0 for 0 K
         self._displacements = {}         # {T: {"nrt": (E, n), "arc-dpa": (E, n)}}
@@ -564,7 +567,7 @@ class EndfProcessing:
         # The processed suite is a cache of write_ace/write_hdf5, rebuilt on demand:
         # it does not travel with the result.
         state = dict(self.__dict__)
-        state["_processed"] = state["_decoded"] = state["_covariance"] = None
+        state["_processed"] = state["_decoded"] = state["_covariance"] = state["originFolder"] = None
         return state
 
     def _written(self, fmt, t0, path, error=None, summary="", **details):

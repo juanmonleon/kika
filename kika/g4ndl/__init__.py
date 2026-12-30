@@ -52,4 +52,39 @@ __all__ = ["G4NDLError", "G4NDLFormatError", "G4NDLLibrary", "G4NDLUnsupportedEr
            "IsotopeKey", "IsotopeNotFoundError", "OverlayResult", "PatchResult", "angularBulk",
            "angularMTs", "applied_overlay", "apply_overlay", "crossSections", "fissionSummary",
            "inelasticTotal", "isotopeSummary", "open", "patch_elastic", "patch_isotope",
-           "prepare_workspace", "reset_workspace", "write_overlay"]
+           "prepare_workspace", "process_g4ndl", "reset_workspace", "write_overlay"]
+
+
+def process_g4ndl(path, plan=None, progress=None):
+    """Broaden an isotope of a G4NDL library from its 0 K cross sections, stage by stage.
+
+    The stages, the progress calls and the outputs are those of :func:`kika.endf.process_endf`:
+    ``write_ace``, ``write_hdf5``, ``write_pendf``. G4NDL holds no resonance
+    parameters, so the 0 K cross sections are taken as they are and there are no
+    probability tables for the unresolved range.
+
+    Parameters
+    ----------
+    path
+        ``<G4NDL library>/<isotope>``, for example ``"G4NDL4.7/Fe56"``.
+    plan
+        What to compute. None is a default :class:`~kika.endf.ProcessingPlan`.
+    progress
+        Called as ``progress(stage, fraction)``.
+
+    Returns
+    -------
+    kika.endf.EndfProcessing
+        The stage reports and the results. ``origin`` says what the library does not
+        hold and the outputs therefore lack.
+
+    Raises
+    ------
+    IsotopeNotFoundError
+        If the library does not hold the isotope.
+    G4NDLUnsupportedError
+        If it is a natural element, which is not one nucleus to broaden, or holds
+        a distribution kika does not write.
+    """
+    from kika.g4ndl.endf_tape import process_g4ndl as run
+    return run(path, plan, progress)

@@ -215,6 +215,8 @@ _HEADLINE = {PASS: ("Processed and verified", "pass"),
 def build(run) -> dict:
     """The report's data, plain types only, from an :class:`~kika.endf.EndfProcessing`."""
     rd = run.reconstruction.report_document().to_dict()
+    if run.origin is not None:
+        rd["evaluation"].update(library=run.origin["format"], nlib=None, nver=None, lrel=None)
     plan = run.plan
     raw = [asdict(s) for s in run.stages]
     by_stage = {}
@@ -255,7 +257,18 @@ def build(run) -> dict:
         urr=_urr_rows(run), doppler=_doppler_rows(run), heating=_heating_rows(run),
         reconstruction=rd, processing_stages=_jsonable(raw),
     )
+    if run.origin is not None:
+        _from_origin(data, run.origin)
     return _jsonable(data)
+
+
+def _from_origin(data, origin):
+    """The report names what the user gave, not the tape kika made of it to process it."""
+    data["header"].update(file=origin["name"], path=origin["path"], sha256=None)
+    data["evaluation"] = dict(data["evaluation"], file=origin["name"], path=origin["path"], sha256=None)
+    data["choices"].insert(0, dict(
+        topic="Source", choice=f"The 0 K cross sections of {origin['format']}, taken as they are.",
+        why=" ".join(note[:1].upper() + note[1:] + "." for note in origin["notes"])))
 
 
 #: The gas check: a difference below this share of the stated peak is the

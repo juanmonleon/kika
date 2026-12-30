@@ -11,10 +11,10 @@ from kika.conversion_report import FORMAT_NAMES, ConversionRecord, ConversionRun
 
 __all__ = ["convert", "conversion_plan"]
 
-_EXTENSION = {"gnds": ".gnds.xml", "endf": ".endf", "ace": ".ace", "hdf5": ".h5"}
+_EXTENSION = {"gnds": ".gnds.xml", "endf": ".endf", "ace": ".ace", "hdf5": ".h5", "pendf": ".pendf"}
 
 #: Formats that hold no covariances: they are not read, and the report says so.
-_NO_COVARIANCES = ("g4ndl", "hdf5", "ace")
+_NO_COVARIANCES = ("g4ndl", "hdf5", "ace", "pendf")
 
 _SOURCE_SUFFIXES = (".gnds.xml", ".xml", ".endf", ".endf6", ".pendf", ".jeff", ".dat", ".txt", ".tendl", ".ace", ".h5")
 
@@ -67,7 +67,7 @@ def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str]
         report says how many were left.
     options
         Passed to :func:`kika.write`: ``temperatures``, the one temperature of an ACE table
-        written from an HDF5 file that holds several.
+        written from an HDF5 file that holds several, or those of a PENDF (all by default).
 
     Returns
     -------
@@ -287,7 +287,7 @@ def conversion_plan(sources, format: str) -> List[dict]:
     return [_plan(Path(source), fmt) for source in sources]
 
 
-_PLANNED = ("endf", "gnds", "g4ndl", "ace", "hdf5")
+_PLANNED = ("endf", "gnds", "g4ndl", "ace", "hdf5", "pendf")
 
 
 def _plan(source: Path, fmt: str) -> dict:
@@ -340,10 +340,10 @@ def _refusal(header: dict, held: str, fmt: str) -> Optional[str]:
     if pair["how"] == "direct":
         return None
     if pair["how"] == "processed":
-        return f"an evaluation, which is processed to give {FORMAT_NAMES[fmt]}: kika.process"
+        return f"{'an evaluation' if evaluation else FORMAT_NAMES[held]}, which is processed to give {FORMAT_NAMES[fmt]}: kika.process"
     if pair["how"] == "planned":
         return f"kika does not write {FORMAT_NAMES[fmt]} from it yet"
-    note = pair["note"]
+    note = pair["note"] or f"{'a thermal scattering law' if thermal else 'data'} that {FORMAT_NAMES[fmt]} does not hold"
     return note[:1].lower() + note[1:] if note[1:2].islower() or note[1:2] == " " else note
 
 
