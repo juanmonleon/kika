@@ -310,7 +310,7 @@ MF 34, which `LegendreCovariance.from_covfil` reads.
   (`ValueError`): the number does not fit its field, and the file would be corrupt.
 - `kika.identify` refuses, by name, an NJOY group tape with no MF 33 or MF 34 (a groupr
   GENDF), and ERRORR output carrying MF 35: kika has no reader for them, and
-  `read_covfil` reads MF 33 and MF 34 only.
+  `read_covfil` reads MF 33, MF 34 and MF 40 only.
 
 ## Writing
 
