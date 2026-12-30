@@ -77,7 +77,8 @@ def _environment() -> Dict[str, str]:
 
 
 def _python_in(path: Union[str, os.PathLike]) -> str:
-    path = Path(path).expanduser()
+    # Absolute, because each step runs in a folder of its own; not resolved, because the link is what names an environment.
+    path = Path(path).expanduser().absolute()
     if path.is_file():
         return str(path)
     for inside in ("Scripts/python.exe", "python.exe", "bin/python3", "bin/python", "python3", "python"):

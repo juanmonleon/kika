@@ -11,6 +11,8 @@ answered here, and none of its files is touched: the ``fork`` start method (it s
 without it FUDGE runs in one process), the ``ls`` command (for its log), and ``merced``, whose path
 it also writes in the log and which only its multigroup route runs.
 """
+import builtins
+import io
 import json
 import multiprocessing
 import os
@@ -47,6 +49,22 @@ def _script(step, home):
 
 def _user_scheme():
     return {"nt": "nt_user"}.get(os.name, "posix_user")
+
+
+def _speak_utf8():
+    """A program with its own Python ignores PYTHONUTF8 and PYTHONUNBUFFERED, so both are said here too."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+    if sys.flags.utf8_mode:
+        return
+    plain = io.open
+
+    def utf8_open(file, mode="r", buffering=-1, encoding=None, *args, **kwargs):
+        if "b" not in mode and encoding in (None, "locale"):
+            encoding = "utf-8"
+        return plain(file, mode, buffering, encoding, *args, **kwargs)
+    builtins.open = io.open = utf8_open
 
 
 def _adapt():
@@ -89,6 +107,7 @@ def _probe(home):
 
 
 def main(argv):
+    _speak_utf8()
     home = None
     if argv[:1] == ["--home"]:
         home, argv = argv[1], argv[2:]

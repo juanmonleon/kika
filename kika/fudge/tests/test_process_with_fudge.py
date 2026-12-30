@@ -21,6 +21,9 @@ SCRIPTS = {
         if pathlib.Path("evaluation.endf").read_text().startswith("BAD"):
             sys.stderr.write("WARNING: read ENDF error: MF6 is broken\\n"); sys.exit(1)
         pathlib.Path(sys.argv[2]).write_text("gnds " + " ".join(sys.argv[3:]))
+        with open("accents", "w") as f: f.write("\u03c3")
+        if pathlib.Path("accents").read_bytes() != b"\\xcf\\x83": sys.exit("not UTF-8")
+        if "\u03c3" != pathlib.Path("accents").read_text(): sys.exit("not UTF-8")
         print("an oddity"); sys.exit(1)
     """,
     "processProtare.py": """
@@ -110,6 +113,13 @@ def test_a_run_writes_its_files_and_says_where_it_is(fudge, tmp_path):
     assert done.temperatures == [293.6, 600.0] and done.warnings == ["an oddity"]
     assert sorted(p.name for p in out.iterdir()) == ["ace", "micro_mn55_mf2.processed.gnds.xml"]
     assert done.log.splitlines() == lines
+
+
+def test_a_python_that_does_not_speak_utf8(home, tmp_path):
+    """The Python inside a packaged program ignores PYTHONUTF8."""
+    launcher = str(Path(process_with_fudge.__code__.co_filename).with_name("_launch.py"))
+    fudge = find_fudge((sys.executable, "-X", "utf8=0", launcher), home)
+    process_with_fudge(TAPE, tmp_path / "out", [293.6], fudge=fudge)
 
 
 def test_only_what_was_asked_is_left(fudge, tmp_path):
