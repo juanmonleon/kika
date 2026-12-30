@@ -413,8 +413,11 @@ def _evaluation_summary(checks):
     flagged = [c for c in found if c["status"] == WARN]
     if flagged:
         headline = "The evaluation has something to review"
-        detail = ("It is about the data you started from, and did not stop the processing: "
-                  + "; ".join(c["title"][:1].lower() + c["title"][1:] for c in flagged) + ".")
+        # The data checks say in a sentence what they found; the others are named.
+        others = [c["title"][:1].lower() + c["title"][1:] for c in flagged if c["id"] != "evaluation"]
+        detail = " ".join(["It is about the data you started from, and did not stop the processing.",
+                           *(c["result"] for c in flagged if c["id"] == "evaluation"),
+                           *([f"To look at: {'; '.join(others)}."] if others else [])])
     else:
         headline = "Nothing in the evaluation needs a review"
         detail = "Only notes, listed below." if status == NOTE else "No finding."
