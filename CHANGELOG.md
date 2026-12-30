@@ -277,6 +277,8 @@
   pair asks for and why the others do not go. `kika.conversion_plan` refuses with it.
 - `kika.convert` takes ACE tables, OpenMC HDF5 files and the isotopes of a G4NDL library: neutron ACE to HDF5 and back without
   processing again, and all three to GNDS as processed data.
+- `read_covfil`, `kika.read` and `kika.identify` take the activation covariances (MF40) that ERRORR writes. With `read_covfil`,
+  `metadata['products']` names the nuclide and the state each reaction leaves.
 - NJOY decks: `InputDeck.mixr`, and `read_deck` reads the MIXR cards.
 - `run.group_averages(structure, weight, temperature)` on a processed evaluation: averages over any group structure of its cross
   sections, neutrons per fission, spectra of every emitted particle and Legendre coefficients, with a flux

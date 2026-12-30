@@ -2115,10 +2115,13 @@ def _parse_covfil_mf3(
 
 def _parse_covfil_mf33(
     lines: List[str], cursor: int, ngrp: int, mat: int, diagnostics: Optional[list] = None,
-    zaid: Optional[int] = None,
+    zaid: Optional[int] = None, products: Optional[Dict[int, Tuple[int, int]]] = None,
 ) -> Tuple[List[Tuple[int, int, int, int, np.ndarray]], int]:
     """
     Parse all MF33 covariance sections until FEND.
+
+    MF40 has the same layout, except that C2 of each HEAD holds 10*ZA + LFS of
+    the product instead of AWR; it goes to *products* as ``{mt: (za, lfs)}``.
 
     Returns
     -------
@@ -2144,9 +2147,13 @@ def _parse_covfil_mf33(
         head = parse_line(lines[cursor])
         nmt1 = int(head['C6'] or 0)
         mt_row = mt
+        section = f"MF{mf} MT{mt}"
+        mf_section = mf
+        if mf == 40 and products is not None:
+            products[mt] = divmod(int(round(head['C2'] or 0)), 10)
         cursor += 1
-        _note(diagnostics, "declared", f"MF33 MT{mt}: HEAD (ZA, AWR, L1, L2, N1, NMT1)",
-              {"mat": rmat, "mf": 33, "mt": mt}, format="covfil",
+        _note(diagnostics, "declared", f"{section}: HEAD (ZA, AWR, L1, L2, N1, NMT1)",
+              {"mat": rmat, "mf": mf_section, "mt": mt}, format="covfil",
               head=[head[k] for k in ("C1", "C2", "C3", "C4", "C5", "C6")])
 
         # Loop over NMT1 reaction pairs
@@ -2156,12 +2163,12 @@ def _parse_covfil_mf33(
             mat1 = int(cont['C3'] or 0)
             mt1 = int(cont['C4'] or 0)
             ng = int(cont['C6'] or ngrp)
-            where = {"mat": rmat, "mf": 33, "mt": mt_row, "mat1": mat1, "mt1": mt1}
+            where = {"mat": rmat, "mf": mf_section, "mt": mt_row, "mat1": mat1, "mt1": mt1}
             if diagnostics is not None:
                 if parse_endf_id(lines[cursor])[2] == 0:
                     _note(diagnostics, "count_mismatch",
-                          f"MF33 MT{mt_row}: NMT1={nmt1} but the section ends at line {cursor + 1}",
-                          {"mat": rmat, "mf": 33, "mt": mt_row}, declared=nmt1, line=cursor + 1)
+                          f"{section}: NMT1={nmt1} but the section ends at line {cursor + 1}",
+                          {"mat": rmat, "mf": mf_section, "mt": mt_row}, declared=nmt1, line=cursor + 1)
                 if not int(cont['C6'] or 0):
                     _note(diagnostics, "count_defaulted",
                           f"NG of the pair is blank or zero; the file's {ngrp} groups are used",
@@ -2222,7 +2229,7 @@ def _parse_covfil_mf33(
             else:
                 _note(diagnostics, "dropped_block", "the matrix is all zero and is skipped",
                       where, reason="zero")
-        _note_pair_count(diagnostics, lines, cursor, nmt1, {"mat": rmat, "mf": 33, "mt": mt_row})
+        _note_pair_count(diagnostics, lines, cursor, nmt1, {"mat": rmat, "mf": mf_section, "mt": mt_row})
 
     return blocks, cursor
 
@@ -2339,10 +2346,13 @@ def read_covfil(file_path: str, energy_unit: str = 'eV',
     """
     Parse an NJOY-generated COVFIL/GENDF covariance file.
 
-    Returns a :class:`~kika.cov.CrossSectionCovariance` for MF33 files (cross-section covariances) or an
+    Returns a :class:`~kika.cov.CrossSectionCovariance` for MF33 files (cross-section covariances) and MF40
+    files (production of one nuclide in one state per reaction, as ERRORR writes them), or an
     :class:`~kika.cov.LegendreCovariance` for MF34 files (angular-distribution covariances).
 
-    MF3 cross sections are stored in ``CrossSectionCovariance.cross_sections`` (MF33 case only).
+    MF3 cross sections are stored in ``CrossSectionCovariance.cross_sections`` (MF33 and MF40).
+    For MF40 they are the production cross sections, and ``metadata['products']`` names the
+    product of each reaction, ``{mt: (za, lfs)}``.
 
     The file is one material and holds its group boundaries in eV; the grid is
     kept in the order of the file (no reordering). The material's isotope is
@@ -2375,7 +2385,7 @@ def read_covfil(file_path: str, energy_unit: str = 'eV',
     Returns
     -------
     CrossSectionCovariance or LegendreCovariance
-        :class:`~kika.cov.CrossSectionCovariance` if the covariance data is MF33 (grid in
+        :class:`~kika.cov.CrossSectionCovariance` if the covariance data is MF33 or MF40 (grid in
         ``energy_grid``; ``metadata`` holds ``'awr'`` and ``'temperature'``), or
         :class:`~kika.cov.LegendreCovariance` if it is MF34 (grid in every entry of
         ``energy_grids``; same ``metadata``).
@@ -2384,7 +2394,7 @@ def read_covfil(file_path: str, energy_unit: str = 'eV',
     ------
     EmptyParsingError
         If no valid covariance matrices were found, or the covariance section
-        of the file is neither MF33 nor MF34.
+        of the file is none of MF33, MF34 and MF40.
     ValueError
         If *energy_unit* is not ``'eV'`` or ``'MeV'``, or an MF34 file holds
         Legendre coefficients and blocks of more than one reaction.
@@ -2424,19 +2434,22 @@ def read_covfil(file_path: str, energy_unit: str = 'eV',
             f"No covariance data found in file: {file_path}"
         )
 
-    if peek_mf == 33:
-        blocks, cursor = _parse_covfil_mf33(lines, cursor, ngrp, mat, diagnostics, own_zaid)
+    if peek_mf in (33, 40):
+        products: Dict[int, Tuple[int, int]] = {}
+        blocks, cursor = _parse_covfil_mf33(lines, cursor, ngrp, mat, diagnostics, own_zaid, products)
         covmat = CrossSectionCovariance(num_groups=ngrp, energy_unit=energy_unit)
         covmat.energy_grid = energy_grid
         covmat.metadata['awr'] = awr
         covmat.metadata['temperature'] = temperature
+        if products:
+            covmat.metadata['products'] = products
         for iso_row, mt_row, iso_col, mt_col, matrix in blocks:
             covmat.add_matrix(iso_row, mt_row, iso_col, mt_col, matrix, is_relative=True)
         covmat.cross_sections.update(xs_dict)
         _note(diagnostics, "unit_assumed",
-              "COVFIL MF33 does not say whether its covariances are relative (ERRORR's irelco is "
+              f"COVFIL MF{peek_mf} does not say whether its covariances are relative (ERRORR's irelco is "
               "not written); every matrix is flagged relative, ERRORR's default",
-              {"mat": mat, "mf": 33}, is_relative=True)
+              {"mat": mat, "mf": peek_mf}, is_relative=True)
         _note_repeated_blocks(covmat, diagnostics)
         if covmat.num_matrices == 0:
             raise EmptyParsingError(
@@ -2479,7 +2492,7 @@ def read_covfil(file_path: str, energy_unit: str = 'eV',
 
     else:
         raise EmptyParsingError(
-            f"Expected MF33 or MF34 covariance data, found MF={peek_mf} in: {file_path}"
+            f"Expected MF33, MF34 or MF40 covariance data, found MF={peek_mf} in: {file_path}"
         )
 
 

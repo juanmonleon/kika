@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from kika._identify import identify
 from kika._nuclear_data import nuclear_data
 
 from kika.cov import (
@@ -215,6 +216,29 @@ def test_covfil_gendf_reader_roundtrip_and_metadata(tmp_path):
     assert parsed.metadata["awr"] == pytest.approx(55.45443)
     assert parsed.metadata["temperature"] == pytest.approx(293.6)
     assert parsed.is_relative == [True, True]
+
+
+def test_covfil_reads_errorrs_activation_covariances(tmp_path):
+    """ERRORR writes MF40 as MF33, with 10*ZA + LFS of the product where the HEAD has AWR."""
+    source = make_covariance()
+    path = tmp_path / "mf40.gendf"
+    write_covfil(source, path)
+    lines, head = [], True
+    for line in path.read_text().splitlines():
+        if line[70:72] == "33":
+            starts = line[72:75] != "  0" and head
+            head = line[72:75] == "  0"
+            line = line[:70] + "40" + line[72:]
+            if starts:
+                line = line[:11] + " 2.505410+5" + line[22:]
+        lines.append(line)
+    path.write_text("\n".join(lines) + "\n")
+
+    assert identify(path) == "covfil"
+    parsed = read_covfil(path)
+    assert_covariance_equal(source, parsed)
+    assert set(parsed.metadata["products"].values()) == {(25054, 1)}
+    assert set(parsed.metadata["products"]) <= set(source.reaction_rows)
 
 
 def test_covfil_coverx_boxer_cross_format_chain(tmp_path):
