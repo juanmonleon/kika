@@ -35,7 +35,7 @@ Reading, checking and writing each format.
 Processing
 ----------
 
-Reconstruction, broadening and the files a transport code reads, by kika or through NJOY.
+Reconstruction, broadening and the files a transport code reads, by kika or through NJOY or FUDGE.
 
 .. toctree::
    :maxdepth: 2
@@ -44,6 +44,7 @@ Reconstruction, broadening and the files a transport code reads, by kika or thro
    processing-resonances
    processing-doppler
    njoy
+   fudge
 
 Covariances, sampling and uncertainty
 -------------------------------------
