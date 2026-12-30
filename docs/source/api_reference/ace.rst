@@ -80,3 +80,9 @@ What the readers return and raise
    :no-members:
 
 .. autoexception:: kika.ace.classes.read_report.AceReadError
+
+kika.ace.physics
+----------------
+
+.. automodule:: kika.ace.physics
+   :members: examine, Answer

@@ -367,6 +367,17 @@ def _notes_of(*reports) -> list:
     return list(dict.fromkeys(m for r in reports for m in (*r.losses, *r.approximations, *r.warnings)))
 
 
+def _examined(ace) -> list:
+    """What :func:`kika.ace.physics.examine` answers for a table just written, as plain data."""
+    from kika.ace.physics import examine
+
+    try:
+        return [asdict(answer) | {"level": answer.level} for answer in examine(ace)]
+    except Exception as error:  # noqa: BLE001 - the file is written and verified: a look at it must not lose it
+        return [dict(id="numbers", checked=0, level="doubtful", issues=[dict(
+            block="", where="", message=f"the values could not be examined ({type(error).__name__}: {error})")])]
+
+
 def _today() -> str:
     from datetime import date
 
@@ -1439,8 +1450,11 @@ class EndfProcessing:
         the legacy header, the KERMA with the photons carried away as ESZ's heating
         number. Each table is ``<ZAID><suffix>`` (``8016.02c``); it is read
         back in strict mode and compared word for word before it replaces a
-        file. The light charged particles are written (PTYPE, NTRO, IXS), as
-        ACER writes them. Each call appends its own ``write`` stage, whose
+        file. The numbers read back are then examined on their own
+        (:func:`kika.ace.physics.examine`: no negative cross section or probability,
+        a total equal to its parts, ...); what it finds is in the stage's
+        ``physics`` and in the report, and does not stop the writing. The light
+        charged particles are written (PTYPE, NTRO, IXS), as ACER writes them. Each call appends its own ``write`` stage, whose
         ``omitted`` lists what the tables leave out (URR tables the URR stage
         did not produce, the heating when the plan has ``heating=False``, and
         what the encoder does not support).
@@ -1498,7 +1512,7 @@ class EndfProcessing:
         if progress:
             progress("write", None)
         temps = list(self.temperatures)
-        written, omitted = [], []
+        written, omitted, physics = [], [], {}
         try:
             self._refuse_without_urr_tables()
             if not temps or not self._broadened:
@@ -1531,7 +1545,7 @@ class EndfProcessing:
                     ace, _ = encodeAce(processed, T, extension=extension, report=report)
                     name = f"{ace.header.zaid}{ace.header.extension}"
                     target = directory / name
-                    write_ace_checked(ace, target)
+                    physics[name] = _examined(write_ace_checked(ace, target))
                 except ProcessingOutputError:
                     raise
                 except Exception as error:
@@ -1554,7 +1568,7 @@ class EndfProcessing:
                    + ("; omitted: " + "; ".join(omitted) if omitted else ""))
         self._written("ace", t0, directory, summary=summary, temperatures=temps,
                       files=[str(p) for p in written], omitted=omitted,
-                      gas=list(getattr(processed, "gasReplaced", None) or []),
+                      gas=list(getattr(processed, "gasReplaced", None) or []), physics=physics,
                       tables=dict(processing_report.tableChecks), notes=_notes_of(processing_report, report))
         return written
 

@@ -1,10 +1,15 @@
 """The report of a processing run (:meth:`kika.endf.EndfProcessing.report_document`).
 
-It answers two questions, in this order, for anyone who opens it:
+It answers three questions, in this order, for anyone who opens it:
 
-1. **Did it go well?** One line at the top, the worst status of every stage and
-   every file written, and one sentence of what was obtained.
-2. **What exactly was done?** The checks of each stage, the findings behind any
+1. **Did it go well?** One line at the top, the worst status of what kika did
+   (every stage and every file written), and one sentence of what was obtained.
+2. **What is there to know of the evaluation?** What kika found in the data it
+   was given, apart from the verdict: an evaluation with a defect can be processed
+   without a fault. Each finding says whether kika corrects it in the files or
+   leaves it as the evaluation states it. A check's ``about`` says which of the
+   two it belongs to, ``"run"`` or ``"evaluation"``.
+3. **What exactly was done?** The checks of each stage, the findings behind any
    note or warning, the files written and how each was verified, the choices
    kika made for the user, and the steps in order. Tables of numbers sit folded
    under *Details*; the run's provenance and the meaning of every check close
@@ -86,14 +91,14 @@ CHECKS = (
           "grid the rest, so the three cannot add up beyond the tolerance the tables are stated to.",
           {PASS: "Every reaction at every temperature is within its share.",
            FAIL: "A table is outside its share; the engine refuses it rather than publish it."}),
-    Check("pendf_source", "The PENDF is of this evaluation",
+    Check("pendf_source", "The PENDF against the evaluation",
           "The cross sections come from the PENDF and everything else from the evaluation, so the two "
           "must be of the same data. The nuclide and the reactions are compared, and above the resonances, "
           "where a PENDF repeats the evaluation, the integral of every cross section.",
           {PASS: "The same nuclide and reactions, and integrals within 1 %.",
            WARN: "Some integrals differ by more than 1 %: the PENDF is perturbed, or was made from another "
                  "evaluation. Its angles and energies are then those of an evaluation that is not its own."}),
-    Check("urr_statistics", "Probability tables reach their statistical target",
+    Check("urr_statistics", "Statistical error of the probability tables",
           "The tables average over random resonance ladders. Ladders are drawn until the statistical "
           "error of every band's share and of every self-shielding factor is below the target "
           "(0.5 %), with at least 16 and at most 4096 ladders per energy. The error is estimated by "
@@ -101,7 +106,7 @@ CHECKS = (
           {PASS: "Every energy reached the target.",
            WARN: "Some energies stopped at the ladder limit before reaching the target. Their tables "
                  "are usable but less precise than the rest, by the amount shown."}),
-    Check("urr_background", "Probability tables use the MF3 backgrounds as stated",
+    Check("urr_background", "MF3 backgrounds in the probability tables",
           "With absolute tables (LSSF=0) each sample adds the evaluation's smooth MF3 background to the "
           "resonance cross sections, with its sign. A negative background can take samples below zero; "
           "they are used as they are. If it makes a band impossible (a partial below zero, a total not "
@@ -110,12 +115,12 @@ CHECKS = (
            WARN: "A negative MF3 background takes some sampled cross sections below zero. No band is "
                  "negative, and the tables keep the evaluation's values; the background itself is "
                  "worth reporting to the evaluators."}),
-    Check("heating_fission", "The heat of fission is known",
+    Check("heating_fission", "Heat of fission",
           "The heat of a fission is the kinetic energy of its fragments, which only MF1/MT458 states.",
           {PASS: "The evaluation states it, or the material does not fission.",
            WARN: "The evaluation has a fission and no MF1/MT458: no file carries KERMA (MT301, MT901), and an "
                  "ACE table's heating numbers are 0. The damage (MT444) does not need it and is given."}),
-    Check("heating_sign", "Heating is not negative",
+    Check("heating_sign", "Sign of the heating",
           "KERMA (MT301) is the energy left locally per reaction. A negative value means the "
           "evaluation gives the outgoing particles more energy than the reaction makes available.",
           {PASS: "No negative heating at any temperature.",
@@ -125,14 +130,14 @@ CHECKS = (
                  "energy balance: the reaction named gives its outgoing particles and photons more energy "
                  "than it makes available. It is kept as computed, as NJOY keeps it; energy-deposition "
                  "tallies there inherit it."}),
-    Check("covariance_given", "Resonance parameters give a covariance where they should",
+    Check("covariance_given", "Covariance from the resonance parameters",
           "The covariance of the resonance parameters (File 32) is taken to the cross sections with their exact "
           "derivatives. Where the evaluation does not let it be known (parameters with no counterpart in File 2, an "
           "uncertainty with no definite meaning, no covariance in the unresolved range), the result is not given: it is never "
           "a zero.",
           {PASS: "Every range and reaction with resonance parameters has one.",
            WARN: "Some ranges or reactions have none, for the reasons listed. The rest are given."}),
-    Check("covariance_matrix", "The matrix of File 32 is a covariance",
+    Check("covariance_matrix", "The matrix of File 32",
           "A covariance has no negative variance, no correlation above one and no negative eigenvalue. kika uses the "
           "evaluation's matrix as it is, without repairing it.",
           {PASS: "Nothing wrong was found in the matrices used.",
@@ -158,21 +163,21 @@ CHECKS = (
           "An index below that is no guarantee.",
           {PASS: "Every value asked for is below 0.3.",
            NOTE: "Some values are above 0.3, or have no standard deviation because their variance is negative."}),
-    Check("notes", "What the processing reports",
+    Check("notes", "Decisions made while building the tables",
           "Building a table can decide things a user should know: shells joined or dropped, transitions "
           "with no energy, data the table approximates. Each is listed.",
           {PASS: "Nothing to report.",
            NOTE: "Listed; none stops the table from being used."}),
-    Check("evaluation", "The evaluation passes kika's data checks",
-          "Before it is processed, the evaluation's data (every file but the covariances) are checked "
-          "against the format, mathematics and physics: the static checks of kika.check, which read the "
-          "tape and nothing else. kika processes the evaluation either way; a finding says what in it a "
-          "result may inherit. kika.check gives the full report.",
+    Check("evaluation", "Data checks of the evaluation",
+          "The evaluation's data (every file but the covariances) are checked against the format, "
+          "mathematics and physics: the static checks of kika.check, which read the tape and nothing else, "
+          "neither the results nor the files written. kika processes the evaluation either way. "
+          "kika.check gives the full report.",
           {PASS: "No defect, warning or note.",
            NOTE: "Notes only: things true of the evaluation and worth knowing, none a fault.",
-           WARN: "The evaluation has defects or warnings (listed). The output carries them as the "
-                 "evaluation states them."}),
-    Check("covariance_quantity", "Every covariance has its cross section",
+           WARN: "The evaluation has defects or warnings. They are listed by what kika does with them: "
+                 "corrected in the files, or left as the evaluation states them."}),
+    Check("covariance_quantity", "The cross section of every covariance",
           "A covariance needs the quantity it belongs to. For every reaction with a covariance in File 31 or 33, this "
           "looks for its neutrons per fission or its cross section in the evaluation, and for those of the terms of a "
           "covariance stated as a sum. A cross section that is left out because it is the sum of others is their sum.",
@@ -193,7 +198,19 @@ CHECKS = (
                  "particles its reactions do not emit, or misses some they do. The files carry the sum, "
                  "as NJOY's do; a gas-production tally there differs from the evaluation's own total "
                  "where shown."}),
-    Check("tables", "Tables of the emitted particles against the evaluation",
+    Check("physics", "Values in the ACE file",
+          "Once written, the table is read back and its numbers are examined on their own: every value finite, "
+          "energies that ascend, no negative cross section or yield, a total equal to the sum of its "
+          "reactions, no level excited below its threshold, a positive number of neutrons per fission, heating "
+          "that is not negative, and every table of cosines, outgoing energies and unresolved-range cross "
+          "sections a probability: nowhere negative, a cumulative that grows from 0 to 1 and is the integral "
+          "of its density. An outgoing energy the reaction cannot give is not looked for here: the data checks "
+          "look for it in the evaluation.",
+          {PASS: "Nothing wrong was found.",
+           WARN: "Some values can be used and are not physical, usually because the evaluation has them; each is "
+                 "listed.",
+           FAIL: "Some values cannot be used by a transport code. The file should not be used."}),
+    Check("emission", "Tables of the emitted particles against the evaluation",
           "Every finished table of cosines and outgoing energies that approximates the evaluation is read "
           "again as a transport code reads it, at four positions of every interval that its construction "
           "did not use, and compared with the evaluation. The largest distance seen is given for each kind "
@@ -211,8 +228,23 @@ CHECKS = (
 )
 _CHECK = {c.id: c for c in CHECKS}
 
+#: The checks that judge the data kika was given, and not what kika did with them.
+_OF_THE_EVALUATION = frozenset((
+    "evaluation", "covariance_quantity", "source_sums", "tables", "negatives", "parameters", "pendf_source",
+    "urr_background", "heating_sign", "heating_fission", "gas", "covariance_matrix"))
+
+#: Findings of the data checks that kika corrects when it writes an ACE or HDF5 table, and how.
+_CORRECTED = {
+    "legendre_negative": "An angular distribution that goes below zero (not a cross section): the tables of cosines "
+                         "are its positive part, scaled so that its integral is 1.",
+    "distribution_negative": "A distribution of cosines or energies that goes below zero: the tables are its positive "
+                             "part, scaled so that its integral is 1.",
+    "distribution_normalisation": "A distribution whose integral is not 1: the tables are scaled so that it is.",
+    "xs_sum": "A total that is not the sum of its parts: the files have the sum.",
+}
+
 _HEADLINE = {PASS: ("Processed and verified", "pass"),
-             NOTE: ("Processed and verified, with notes", "pass"),
+             NOTE: ("Processed and verified", "pass"),
              WARN: ("Processed, with warnings to review", "warn"),
              FAIL: ("Verification failed", "fail")}
 
@@ -245,7 +277,7 @@ def build(run) -> dict:
     _add_covariance_quantity_check(stages, run)
     pendf_notes = (recon_checks.get("pendf") or {}).get("items") or []
     stages, outputs, checks, summary = _finish(stages, by_stage.get("write", []), pendf_notes)
-    summary["detail"] = _detail(rd, run, outputs, summary["counts"])
+    summary["detail"] = _detail(rd, run, outputs, checks)
     ev = rd["evaluation"]
     data = dict(
         schema=SCHEMA, kind="neutron",
@@ -319,7 +351,7 @@ def _tables_check(writes):
         return None
     items = [f"{count} {_TABLES[kind][0]}: the largest distance is {100 * distance:.2g} % {_TABLES[kind][1]}"
              for kind, (count, distance) in sorted(found.items())]
-    return _check("tables", PASS, "; ".join(items) + ".", stage="write")
+    return _check("emission", PASS, "; ".join(items) + ".", stage="write")
 
 
 def _notes_check(writes):
@@ -338,6 +370,9 @@ def _finish(stages, writes, pendf_notes=()):
     outputs = [_output(s, pendf_notes) for s in writes]
     write_checks = [_check("output", o["status_check"], f"{o['name']}: {o['result']}", o["items"], stage="write")
                     for o in outputs]
+    physics = _physics_check(writes)
+    if physics is not None:
+        write_checks.append(physics)
     gas = _gas_check(writes)
     if gas is not None:
         write_checks.append(gas)
@@ -354,12 +389,72 @@ def _finish(stages, writes, pendf_notes=()):
                        seconds=sum(o["seconds"] or 0.0 for o in outputs) or None,
                        summary=_outputs_line(outputs), checks=write_checks))
     checks = [c for st in stages for c in st["checks"]]
-    status = max((c["status"] for c in checks), key=_RANK.get, default=PASS)
-    status = PASS if status == SKIP else status
+    for c in checks:
+        c["about"] = "evaluation" if c["id"] in _OF_THE_EVALUATION and c["status"] != FAIL else "run"
+    status = _worst(c for c in checks if c["about"] == "run")
     incomplete = any(st["state"] == "rejected" for st in stages)
     headline = "Processing incomplete" if incomplete else _HEADLINE[status][0]
     counts = {lv: sum(1 for c in checks if c["status"] == lv) for lv in (FAIL, WARN, NOTE, PASS)}
-    return stages, outputs, checks, dict(status=status, headline=headline, incomplete=incomplete, counts=counts)
+    return stages, outputs, checks, dict(status=status, headline=headline, incomplete=incomplete, counts=counts,
+                                         evaluation=_evaluation_summary(checks))
+
+
+def _worst(checks):
+    status = max((c["status"] for c in checks), key=_RANK.get, default=PASS)
+    return PASS if status == SKIP else status
+
+
+def _evaluation_summary(checks):
+    """The verdict on the data kika was given, apart from the run's; ``None`` when nothing judged them."""
+    found = [c for c in checks if c["about"] == "evaluation"]
+    if not found:
+        return None
+    status = _worst(found)
+    flagged = [c for c in found if c["status"] == WARN]
+    if flagged:
+        headline = "The evaluation has something to review"
+        detail = ("It is about the data you started from, and did not stop the processing: "
+                  + "; ".join(c["title"][:1].lower() + c["title"][1:] for c in flagged) + ".")
+    else:
+        headline = "Nothing in the evaluation needs a review"
+        detail = "Only notes, listed below." if status == NOTE else "No finding."
+    return dict(status=status, headline=headline, detail=detail,
+                counts={lv: sum(1 for c in found if c["status"] == lv) for lv in (FAIL, WARN, NOTE, PASS)})
+
+
+def _tally(checks):
+    """``1 warning, 2 notes``: the run's own checks, for the sentence under the verdict."""
+    n = {lv: sum(1 for c in checks if c["about"] == "run" and c["status"] == lv) for lv in (FAIL, WARN, NOTE)}
+    parts = [f"{n[FAIL]} failed" if n[FAIL] else "",
+             f"{n[WARN]} warning{'s' if n[WARN] != 1 else ''}" if n[WARN] else "no warnings",
+             f"{n[NOTE]} note{'s' if n[NOTE] != 1 else ''}" if n[NOTE] else ""]
+    return ", ".join(p for p in parts if p).capitalize() + "."
+
+
+def _physics_check(writes):
+    """What the numbers of the ACE tables look like once written; ``None`` when no neutron table was."""
+    from kika.ace.physics import BROKEN, QUESTIONS
+    tables = {name: answers for w in writes if w.get("status") == "done"
+              for name, answers in ((w.get("details") or {}).get("physics") or {}).items()}
+    if not tables:
+        return None
+    wrong = [(name, a) for name, answers in tables.items() for a in answers if a["issues"]]
+    if not wrong:
+        asked = [k for k in QUESTIONS if any(a["id"] == k for answers in tables.values() for a in answers)]
+        n = sum(a["checked"] for answers in tables.values() for a in answers if a["id"] == "probabilities")
+        text = "; ".join(QUESTIONS[k][0] for k in asked)
+        return _check("physics", PASS, f"{text[:1].upper()}{text[1:]}" + (f" ({n:,} tables)" if n else "") + ".",
+                      stage="write")
+    items = [f"{name}, {_place(i)}{i['message']}." for name, a in wrong for i in a["issues"]]
+    broken = any(a["level"] == BROKEN for _, a in wrong)
+    failed = list(dict.fromkeys(a["id"] for _, a in wrong))
+    return _check("physics", FAIL if broken else WARN,
+                  "Does not hold: " + "; ".join(QUESTIONS[k][0] for k in failed) + ".", items, stage="write")
+
+
+def _place(issue):
+    text = " ".join(x for x in (issue["block"], issue["where"]) if x)
+    return f"{text}: " if text else ""
 
 
 #: Stage titles of the routes other than the neutron one.
@@ -397,11 +492,7 @@ def build_generic(proc) -> dict:
     done = [o for o in outputs if o["written"]]
     files = (" Files written and read back: " + ", ".join(
         f"{o['name']} ({', '.join(Path(f).name for f in o['files'])})" for o in done) + ".") if done         else " No file written."
-    counts = summary["counts"]
-    tally = [f"{counts[FAIL]} failed" if counts[FAIL] else "",
-             f"{counts[WARN]} warning{'s' if counts[WARN] != 1 else ''}" if counts[WARN] else "no warnings",
-             f"{counts[NOTE]} note{'s' if counts[NOTE] != 1 else ''}" if counts[NOTE] else ""]
-    summary["detail"] = f"{what}.{files} " + ", ".join(t for t in tally if t).capitalize() + "."
+    summary["detail"] = f"{what}.{files} {_tally(checks)}"
     steps = list(parts.get("steps") or []) + ["Checked every stage (the checks above)."] + [
         f"Wrote {o['name']}: {', '.join(Path(f).name for f in o['files'])}; {o['verification']}." if o["written"]
         else f"Tried to write {o['name']}, which was refused." for o in outputs]
@@ -423,8 +514,17 @@ _EVALUATION_CHECKS = {}
 _EVALUATION_ITEMS = 60
 
 
+#: What kika does with a finding of the data checks: the title and the sentence of each group.
+_DISPOSITIONS = (
+    ("Corrected in the ACE and HDF5 files", "The evaluation has these, and the ACE and HDF5 files do not."),
+    ("Left as the evaluation states it", "kika does not change these data: a result that uses them inherits them."),
+    ("Notes", "Worth knowing; none is a fault."),
+)
+
+
 def _evaluation_check(path):
-    """``(status, result, items)`` of the static data checks on *path*, or ``None``."""
+    """``(status, result, items, groups)`` of the static data checks on *path*, or ``None``; *groups* is
+    ``[(title, sentence, items)]``: the same items, by what kika does with each."""
     if not path or not os.path.isfile(path):
         return None
     st = os.stat(path)
@@ -439,7 +539,7 @@ def _evaluation_check(path):
             # A GNDS file is checked as the tape kika writes from it, as kika.check does.
             report = _check_gnds(Path(path), ("data",), None, False) if _is_gnds(Path(path)) else check_data(path)
         except Exception as error:  # noqa: BLE001 - a checker failure must not cost the processing report
-            _EVALUATION_CHECKS[key] = (NOTE, f"The data checks could not run ({type(error).__name__}: {error}).", [])
+            _EVALUATION_CHECKS[key] = (NOTE, f"The data checks could not run ({type(error).__name__}: {error}).", [], [])
             return _EVALUATION_CHECKS[key]
         n = {lv: sum(1 for f in report if f.level == lv) for lv in (DEFECT, C_WARN, C_NOTE)}
         status = WARN if n[DEFECT] or n[C_WARN] else NOTE if n[C_NOTE] else PASS
@@ -454,13 +554,23 @@ def _evaluation_check(path):
         worst = [f for f in report if f.level in order]
         worst.sort(key=lambda f: (order[f.level], f.location.mf or 0, f.location.mt or 0))
         word = {DEFECT: "Defect", C_WARN: "Warning", C_NOTE: "Note"}
+        groups = [(title, what, []) for title, what in _DISPOSITIONS]
         items = []
         for f in worst[:_EVALUATION_ITEMS]:
             d = described(f.check)
             items.append(f"{word[f.level]}, {d.title if d else f.check} ({f.location}): {f.summary}")
+            groups[0 if f.check in _CORRECTED else 2 if f.level == C_NOTE else 1][2].append(items[-1])
         if len(worst) > _EVALUATION_ITEMS:
             items.append(f"... and {len(worst) - _EVALUATION_ITEMS} more; kika.check gives them all.")
-        _EVALUATION_CHECKS[key] = (status, result, items)
+            groups[2][2].append(items[-1])
+        how = [_CORRECTED[k] for k in _CORRECTED if any(f.check == k for f in worst[:_EVALUATION_ITEMS])]
+        groups[0] = (groups[0][0], " ".join([groups[0][1], *how]), groups[0][2])
+        n = {k: sum(1 for f in worst if f.level != C_NOTE and (f.check in _CORRECTED) == k) for k in (True, False)}
+        if n[True] or n[False]:
+            result += " Of the defects and warnings, " + " and ".join(
+                t for t in (f"{n[True]} corrected in the ACE and HDF5 files" if n[True] else "",
+                            f"{n[False]} left as the evaluation states {'it' if n[False] == 1 else 'them'}" if n[False] else "") if t) + "."
+        _EVALUATION_CHECKS[key] = (status, result, items, [g for g in groups if g[2]])
     return _EVALUATION_CHECKS[key]
 
 
@@ -469,11 +579,12 @@ def _add_evaluation_check(stages, path):
     found = _evaluation_check(path)
     if found is None:
         return
-    status, result, items = found
+    status, result, items, groups = found
     stage = next((st for st in stages if st["id"] == "read"), stages[0] if stages else None)
     if stage is None:
         return
-    stage["checks"].append(_check("evaluation", status, result, items, stage=stage["id"]))
+    stage["checks"].append(_check("evaluation", status, result, items, stage=stage["id"])
+                           | dict(groups=[dict(title=t, what=w, items=i) for t, w, i in groups]))
 
 
 def _covariance_quantity_check(run):
@@ -894,7 +1005,7 @@ def _sums_text(by_temperature):
                         for mt, (T, row) in sorted(worst.items(), key=lambda x: int(x[0]))) + ".")
 
 
-def _detail(rd, run, outputs, counts):
+def _detail(rd, run, outputs, checks):
     temps = run.temperatures
     what = f"{_nuclide(rd)} ({_library(rd['evaluation'])})" + (f" at {_temps(temps)}" if temps else " at 0 K")
     done = [o for o in outputs if o["written"]]
@@ -904,10 +1015,7 @@ def _detail(rd, run, outputs, counts):
     failed = [o["name"] for o in outputs if not o["written"]]
     if failed:
         files += f" Not written: {', '.join(failed)}."
-    tally = [f"{counts[FAIL]} failed" if counts[FAIL] else "",
-             f"{counts[WARN]} warning{'s' if counts[WARN] != 1 else ''}" if counts[WARN] else "no warnings",
-             f"{counts[NOTE]} note{'s' if counts[NOTE] != 1 else ''}" if counts[NOTE] else ""]
-    return f"{what}.{files} " + ", ".join(t for t in tally if t).capitalize() + "."
+    return f"{what}.{files} {_tally(checks)}"
 
 
 def _choices(run, rd, outputs):
@@ -1143,12 +1251,12 @@ _STATE_MARK = {"done": PASS, "rejected": FAIL, "skipped": SKIP, "not requested":
 
 
 def _stage_status(st):
-    """The badge status of a stage: its worst check when it ran."""
+    """The badge status of a stage: its worst check when it ran, those of the evaluation's own data aside."""
     if st["state"] == "rejected":
         return FAIL
     if st["status"] != "done":
         return SKIP
-    return max((c["status"] for c in st["checks"]), key=_RANK.get, default=PASS)
+    return _worst(c for c in st["checks"] if c["about"] == "run")
 
 
 def _title(d):
@@ -1245,6 +1353,13 @@ def _legend(d):
 
 # --------------------------------------------------------------------------- text
 
+def _verdict_mark(summary):
+    """The mark beside the headline: a run with notes went as well as one without."""
+    if summary["incomplete"]:
+        return FAIL
+    return PASS if summary["status"] == NOTE else summary["status"]
+
+
 def _glance(d):
     """``(rows, total)``: each stage with what it did and how long it took, and the run's total."""
     rows = [(st["title"], _stage_status(st), st.get("summary") or "", st.get("seconds")) for st in d["stages"]]
@@ -1262,8 +1377,11 @@ def _render_text(d, width=100):
     out, s, rd = [], d["summary"], d["reconstruction"]
     bar = "=" * width
     out += [bar, f" kika processing report  -  {_title(d)}", bar, "",
-            f" {_TEXT_MARK[s['status']] if not s['incomplete'] else _TEXT_MARK[FAIL]} {s['headline'].upper()}"]
+            f" {_TEXT_MARK[_verdict_mark(s)]} {s['headline'].upper()}"]
     out += _wrap(s["detail"], width, "   ")
+    ev = s["evaluation"]
+    if ev and ev["status"] == WARN:
+        out += ["", f" {_TEXT_MARK[WARN]} {ev['headline'].upper()}"] + _wrap(ev["detail"], width, "   ")
 
     def section(title):
         out.extend(["", f" {title.upper()}", " " + "-" * len(title)])
@@ -1283,26 +1401,6 @@ def _render_text(d, width=100):
           [(_TEXT_MARK[status], title, _seconds(sec), summary) for title, status, summary, sec in glance]
           + [("", "Total", _seconds(total), "")])
 
-    section("Checks")
-    for st in d["stages"]:
-        if not st["checks"] and st["status"] != "done":
-            out.append(f"   {st['title']}: {st['summary']}")
-            continue
-        out.append(f"   {st['title']}" + (f"  ({st['seconds']:.1f} s)" if st.get("seconds") else ""))
-        for c in st["checks"]:
-            out += _wrap(c["result"], width, "            ", first=f"     {_TEXT_MARK[c['status']]} {c['title']}: ")
-
-    flagged = [c for c in d["checks"] if c["items"]]
-    if flagged:
-        section("Findings")
-        for c in flagged:
-            out.append(f"   {_TEXT_MARK[c['status']]} {c['title']}")
-            meaning = (_CHECK.get(c["id"]) or _RECON_CHECK[c["id"]]).levels.get(c["status"])
-            if meaning:
-                out += _wrap(meaning, width, "          ")
-            for item in c["items"]:
-                out += _wrap(item, width, "          ", first="        - ")
-
     section("Files written")
     if d["outputs"]:
         folders = sorted({str(Path(f).parent) for o in d["outputs"] for f in o["files"]})
@@ -1314,6 +1412,44 @@ def _render_text(d, width=100):
             out += _wrap(f"In {folder}", width, "     ", first="   * ")
     else:
         out.append("   No file was written in this run.")
+
+    def finding(c):
+        out.append(f"   {_TEXT_MARK[c['status']]} {c['title']}")
+        meaning = (_CHECK.get(c["id"]) or _RECON_CHECK[c["id"]]).levels.get(c["status"])
+        if meaning:
+            out.extend(_wrap(meaning, width, "          "))
+        for title, what, items in _groups(c):
+            if title:
+                out.extend(["", f"        {title.upper()}"] + _wrap(what, width, "        "))
+            for item in items:
+                out.extend(_wrap(item, width, "          ", first="        - "))
+
+    section("Checks")
+    out += _wrap("What kika did, stage by stage.", width, "   ")
+    for st in d["stages"]:
+        own = [c for c in st["checks"] if c["about"] == "run"]
+        if not own and st["status"] != "done":
+            out.append(f"   {st['title']}: {st['summary']}")
+            continue
+        out.append(f"   {st['title']}" + (f"  ({st['seconds']:.1f} s)" if st.get("seconds") else ""))
+        for c in own:
+            out += _wrap(c["result"], width, "            ", first=f"     {_TEXT_MARK[c['status']]} {c['title']}: ")
+    flagged = [c for c in d["checks"] if c["about"] == "run" and c["items"]]
+    if flagged:
+        section("Findings")
+        for c in flagged:
+            finding(c)
+
+    judged = [c for c in d["checks"] if c["about"] == "evaluation"]
+    if judged:
+        section("The evaluation")
+        out += _wrap(_ABOUT_THE_EVALUATION, width, "   ")
+        for c in judged:
+            out += _wrap(c["result"], width, "            ", first=f"     {_TEXT_MARK[c['status']]} {c['title']}: ")
+        for c in judged:
+            if c["items"]:
+                out.append("")
+                finding(c)
 
     section("Choices made for you")
     for c in d["choices"]:
@@ -1372,23 +1508,50 @@ text-transform:uppercase;letter-spacing:.04em}
 .kika-report .choices dt{font-weight:700;margin-top:10px}.kika-report .choices dd{margin:2px 0 0}
 .kika-report .choices dd.why{color:var(--muted);font-size:14px}
 .kika-report table.glance{margin:10px 0 4px}.kika-report table.glance td.nw{white-space:nowrap}
+.kika-report .aside{border-left:3px solid var(--warn);padding:2px 14px;margin:14px 0 18px}
+.kika-report .aside p{margin:4px 0}.kika-report .group h4{margin:16px 0 2px;font-size:15px}
 .kika-report table.glance tr.total td{font-weight:700;border-top:2px solid var(--line)}
 """
 
 
+_ABOUT_THE_EVALUATION = ("What kika found in the data it was given. It is apart from the verdict on the processing: an "
+                         "evaluation can have a defect and be processed without a fault.")
+
+
+def _groups(check):
+    """``[(title, sentence, items)]`` of a check's cases; one group with no title unless the check has its own."""
+    groups = check.get("groups")
+    return [(g["title"], g["what"], g["items"]) for g in groups] if groups else [("", "", check["items"])]
+
+
+def _check_row(c):
+    # A check with cases links to them: the count alone says nothing about which.
+    cases = (f' <a href="#kp-find-{c["id"]}">{len(c["items"])} case{"s" if len(c["items"]) != 1 else ""} '
+             f'&rarr;</a>' if c["items"] else "")
+    return (f'<tr><td>{_badge(c["status"])}</td><td><a class="ttl" href="#kp-check-{c["id"]}">'
+            f'{_e(c["title"])}</a></td><td>{_e(c["result"])}{cases}</td></tr>')
+
+
+def _checks_html(rows):
+    return ('<div class="wrap"><table class="checks"><thead><tr><th>Status</th><th>Check</th><th>Result</th>'
+            "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>")
+
+
 def _finding_html(check, anchor, meaning=None):
     """The cases behind one check, the first eight in view."""
-    items = check["items"]
     out = [f'<div class="group" id="{anchor}"><div class="ghead">{_badge(check["status"])}<span class="ttl">'
-           f'{_e(check["title"])}</span><span class="muted">{len(items)} case(s)</span></div>']
+           f'{_e(check["title"])}</span><span class="muted">{len(check["items"])} case(s)</span></div>']
     if meaning:
         out.append(f'<p class="muted">{_e(meaning)}</p>')
-    shown = items[:8]
-    out.append('<ul class="items">' + "".join(f"<li>{_e(x)}</li>" for x in shown) + "</ul>")
-    if len(items) > len(shown):
-        out.append(f'<details><summary>Show the other {len(items) - len(shown)}</summary>'
-                   '<ul class="items">' + "".join(f"<li>{_e(x)}</li>" for x in items[8:])
-                   + "</ul></details>")
+    for title, what, items in _groups(check):
+        if title:
+            out.append(f'<h4>{_e(title)}</h4><p class="muted">{_e(what)}</p>')
+        shown = items[:8]
+        out.append('<ul class="items">' + "".join(f"<li>{_e(x)}</li>" for x in shown) + "</ul>")
+        if len(items) > len(shown):
+            out.append(f'<details><summary>Show the other {len(items) - len(shown)}</summary>'
+                       '<ul class="items">' + "".join(f"<li>{_e(x)}</li>" for x in items[8:])
+                       + "</ul></details>")
     out.append("</div>")
     return out
 
@@ -1423,8 +1586,12 @@ def _render_html(d, fragment=False):
            f'<p class="sub">' + (f'{_e(h["library"])} · ' if h.get("library") else "") + f'{_e(h.get("file"))} · '
            f'kika {_e(d["software"]["kika_version"])} · '
            f'{_e(d["generated_utc"].replace("T", " ").replace("+00:00", " UTC"))}</p>',
-           f'<div class="verdict {css_class}"><span class="mark">{_MARK[status]}</span>'
+           f'<div class="verdict {css_class}"><span class="mark">{_MARK[_verdict_mark(s)]}</span>'
            f'<div><p class="big">{_e(s["headline"])}</p><p>{_e(s["detail"])}</p></div></div>']
+    ev = s["evaluation"]
+    if ev and ev["status"] == WARN:
+        out.append(f'<div class="aside"><p><strong>{_e(ev["headline"])}.</strong> {_e(ev["detail"])} '
+                   '<a href="#kp-evaluation">What kika did with each &rarr;</a></p></div>')
     glance, total = _glance(d)
     out.append('<div class="wrap"><table class="glance"><thead><tr><th>Stage</th><th>What was done</th>'
                '<th class="num">Time</th></tr></thead><tbody>'
@@ -1432,37 +1599,13 @@ def _render_html(d, fragment=False):
                          f'<td class="num nw">{_e(_seconds(sec))}</td></tr>' for title, status, summary, sec in glance)
                + f'<tr class="total"><td colspan="2">Total</td><td class="num nw">{_e(_seconds(total))}</td></tr>'
                + "</tbody></table></div>")
-    flagged = [c for c in d["checks"] if c["items"]]
-    toc = [("checks", "Checks")] + ([("findings", "Findings")] if flagged else []) + [
-        ("files", "Files"), ("choices", "Choices made for you"), ("done", "What was done"),
+    flagged = [c for c in d["checks"] if c["about"] == "run" and c["items"]]
+    judged = [c for c in d["checks"] if c["about"] == "evaluation"]
+    toc = [("files", "Files"), ("checks", "Checks")] + ([("findings", "Findings")] if flagged else []) + (
+        [("evaluation", "The evaluation")] if judged else []) + [
+        ("choices", "Choices made for you"), ("done", "What was done"),
         ("details", "Details"), ("run", "Run details"), ("about", "About the checks")]
     out.append('<nav class="toc">' + "".join(f'<a href="#kp-{a}">{_e(t)}</a>' for a, t in toc) + "</nav>")
-
-    out.append('<h2 id="kp-checks">Checks</h2>')
-    out.append('<p class="lead">What was verified, stage by stage. Each check is explained under '
-               '<a href="#kp-about">About the checks</a>.</p>')
-    rows = []
-    for st in d["stages"]:
-        when = f"{st['seconds']:.1f} s" if st.get("seconds") else ""
-        rows.append(f'<tr class="grp"><td colspan="3">{_e(st["title"])}<span>{_e(when)}</span></td></tr>')
-        if not st["checks"]:
-            rows.append(f'<tr><td>{_badge(SKIP if st["status"] != "done" else PASS)}</td>'
-                        f'<td colspan="2" class="muted">{_e(st["summary"])}</td></tr>')
-        for c in st["checks"]:
-            # A check with cases links to them: the count alone says nothing about which.
-            cases = (f' <a href="#kp-find-{c["id"]}">{len(c["items"])} case{"s" if len(c["items"]) != 1 else ""} '
-                     f'&rarr;</a>' if c["items"] else "")
-            rows.append(f'<tr><td>{_badge(c["status"])}</td><td><a class="ttl" href="#kp-check-{c["id"]}">'
-                        f'{_e(c["title"])}</a></td><td>{_e(c["result"])}{cases}</td></tr>')
-    out.append('<div class="wrap"><table class="checks"><thead><tr><th>Status</th><th>Check</th><th>Result</th>'
-               "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>")
-
-    if flagged:
-        out.append('<h2 id="kp-findings">Findings</h2>')
-        out.append('<p class="lead">The cases behind each note, warning or failure, and what they mean.</p>')
-        for c in flagged:
-            out += _finding_html(c, f"kp-find-{c['id']}",
-                                 (_CHECK.get(c["id"]) or _RECON_CHECK[c["id"]]).levels.get(c["status"]))
 
     out.append('<h2 id="kp-files">Files written</h2>')
     if d["outputs"]:
@@ -1476,6 +1619,37 @@ def _render_html(d, fragment=False):
                                numeric=(3,), nowrap=(0, 2)))
     else:
         out.append('<p class="muted">No file was written in this run.</p>')
+
+    out.append('<h2 id="kp-checks">Checks</h2>')
+    out.append('<p class="lead">What was verified of what kika did, stage by stage. Each check is explained under '
+               '<a href="#kp-about">About the checks</a>.</p>')
+    rows = []
+    for st in d["stages"]:
+        own = [c for c in st["checks"] if c["about"] == "run"]
+        when = f"{st['seconds']:.1f} s" if st.get("seconds") else ""
+        rows.append(f'<tr class="grp"><td colspan="3">{_e(st["title"])}<span>{_e(when)}</span></td></tr>')
+        if not own:
+            rows.append(f'<tr><td>{_badge(SKIP if st["status"] != "done" else PASS)}</td>'
+                        f'<td colspan="2" class="muted">{_e(st["summary"])}</td></tr>')
+        rows += [_check_row(c) for c in own]
+    out.append(_checks_html(rows))
+
+    def meaning(c):
+        return (_CHECK.get(c["id"]) or _RECON_CHECK[c["id"]]).levels.get(c["status"])
+
+    if flagged:
+        out.append('<h2 id="kp-findings">Findings</h2>')
+        out.append('<p class="lead">The cases behind each note, warning or failure, and what they mean.</p>')
+        for c in flagged:
+            out += _finding_html(c, f"kp-find-{c['id']}", meaning(c))
+
+    if judged:
+        out.append('<h2 id="kp-evaluation">The evaluation</h2>')
+        out.append(f'<p class="lead">{_e(_ABOUT_THE_EVALUATION)}</p>')
+        out.append(_checks_html([_check_row(c) for c in judged]))
+        for c in judged:
+            if c["items"]:
+                out += _finding_html(c, f"kp-find-{c['id']}", meaning(c))
 
     out.append('<h2 id="kp-choices">Choices made for you</h2>')
     out.append('<p class="lead">What kika decided so that nobody has to write an input deck, and why.</p>')

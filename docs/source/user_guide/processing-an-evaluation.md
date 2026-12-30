@@ -216,18 +216,45 @@ doc = run.report_document()
 doc.save("fe56-report.html")  # the verdict first, then the checks stage by stage
 ```
 
-The verdict is the worst outcome of every stage and every file written. A **failed**
-check is a result not to use, or a file not written. A **warning** is something that can
-change a result and needs your judgement (a material disagreement in the evaluation,
-negative heating, a probability table that stopped short of its statistical target). A
+The verdict is the worst outcome of what kika did: every stage and every file written. A
+**failed** check is a result not to use, or a file not written. A **warning** is something
+that can change a result and needs your judgement (a probability table that stopped short of
+its statistical target, a value in the ACE file that is not physical). A
 **note** is something of the evaluation that kika resolved in a fixed, documented way,
 with no effect on the output. The numbers behind the checks are folded under *Details*.
 
-The first stage, *Reading the evaluation*, carries the static data checks of the
-evaluation itself ({doc}`checking-evaluations`): their defects and warnings are listed
-there as one **warning**, because the processing still runs and verifies its outputs, and
-what it lists is what a result may inherit from the evaluation. An evaluation with notes
-only gives a **note**.
+What kika finds in the evaluation itself is apart, under *The evaluation*, and does not change the
+verdict: totals that are not the sum of their parts, thresholds below the kinematic one, negative
+heating, and the static data checks ({doc}`checking-evaluations`). The findings of the data checks
+are listed by what kika does with them:
+
+- *Corrected in the ACE and HDF5 files*: an angular or energy distribution that goes below zero (the
+  tables are its positive part, normalised), one whose integral is not 1, and a total that is not
+  the sum of its parts.
+- *Left as the evaluation states it*: everything else. A result that uses those data inherits them.
+
+In `to_dict()`, `summary["status"]` is the verdict, `summary["evaluation"]` that of the evaluation, and
+each check's `about` says which of the two it belongs to, `"run"` or `"evaluation"`.
+
+### The values in an ACE file
+
+Every ACE table is read back and compared word for word before it replaces a file. That says that it was
+written as meant. Its numbers are then examined on their own, and the check *Values in the ACE file* gives
+the result: every value finite, energies that ascend, no negative cross section or yield, a total equal to
+the sum of its reactions, no level excited below its threshold, a positive number of neutrons per fission, heating that
+is not negative, and every table of cosines, outgoing energies and unresolved-range cross sections a
+probability. {py:func}`kika.ace.physics.examine` asks the same of any neutron table, from NJOY or from kika:
+
+```python
+from kika.ace import read_ace
+from kika.ace.physics import examine
+
+for answer in examine(read_ace("26056.02c")):
+    print(answer.id, answer.checked, [str(issue) for issue in answer.issues])
+```
+
+It compares the table with itself, not with the evaluation. An outgoing energy the reaction cannot give is
+a finding of the data checks, and the table inherits it.
 
 ## From GNDS
 

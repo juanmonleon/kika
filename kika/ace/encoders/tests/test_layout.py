@@ -78,7 +78,7 @@ def _drop_reaction(ace, mt):
     rmt.secondary_neutron_mt = rmt.secondary_neutron_mt[rmt.secondary_neutron_mt != mt]
     ace.q_values.q_values = ace.q_values.q_values[keep]
     ace.particle_release.incident_neutron = ace.particle_release.incident_neutron[keep]
-    ace.cross_section.reaction.pop(mt)
+    ace.esz_block.total_xs[:] -= ace.cross_section.reaction.pop(mt)._xs_entries     # every reaction is on the full grid
     ace.angular_distributions.incident_neutron.pop(mt, None)
     ace.energy_distributions.incident_neutron.pop(mt, None)
 

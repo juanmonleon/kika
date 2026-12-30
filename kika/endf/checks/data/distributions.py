@@ -248,7 +248,7 @@ def _legendre(nodes: Out, coeffs, energies, mf: int, mt: int, what: str, **where
     for i in np.flatnonzero(area > NEG_AREA_NOTE):
         lv = DEFECT if area[i] > NEG_AREA_DEFECT else WARN if area[i] > NEG_AREA_WARN else NOTE
         nodes.add("legendre_negative", lv,
-                  f"{what}: the Legendre series is negative {_at(e[i])}: negative area {area[i]:.2g}, "
+                  f"{what}: the angular distribution, a Legendre series, is negative {_at(e[i])}: negative area {area[i]:.2g}, "
                   f"minimum {fmin[i]:.3g}", mf=mf, mt=mt, at=float(e[i]), area=float(area[i]),
                   f_min=float(fmin[i]), **where)
 

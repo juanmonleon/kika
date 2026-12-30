@@ -9,8 +9,8 @@ Two kinds of check, each returning a list of :class:`Issue` (empty = fine):
   particle production entry with its cross section, angle and energy law;
   SIG records inside the energy grid (IE + NE - 1 <= NES).
 * :func:`physics_issues`: what the numbers must look like, which ACEtk does
-  not check: ascending grids, non-negative cross sections, CDFs from 0 to 1,
-  cosines in [-1, 1], law probabilities in [0, 1].
+  not check: the questions of :mod:`kika.ace.physics` (ascending grids, non-negative
+  cross sections, a total equal to its parts, tables that are probabilities).
 
 ``encode_xss`` refuses a table with structure issues (:class:`AceContractError`
 lists them); physics issues are reported, since NJOY itself writes a few
@@ -20,8 +20,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import List
-
-import numpy as np
 
 from kika.ace.classes.ixs_keys import ixs_keys
 
@@ -109,67 +107,11 @@ def structure_issues(ace) -> List[Issue]:
     return out
 
 
-def _ascending(x, strict=True) -> bool:
-    d = np.diff(np.asarray(x, dtype=float))
-    return bool(np.all(d > 0) if strict else np.all(d >= 0))
-
-
 def physics_issues(ace) -> List[Issue]:
-    out: List[Issue] = []
-    add = lambda b, w, m: out.append(Issue(b, w, m))  # noqa: E731
-    esz = ace.esz_block
-    if not _ascending(esz.energies, strict=False):
-        add("ESZ", "", "energy grid not ascending")
-    for name in ("total_xs", "absorption_xs", "elastic_xs"):
-        a = np.asarray(getattr(esz, name))
-        if a.size and a.min() < 0:
-            add("ESZ", name, f"negative values (min {a.min():.3g})")
-    for mt, r in (ace.cross_section.reaction.items() if ace.cross_section else ()):
-        a = np.asarray(r._xs_entries)
-        if a.size and a.min() < 0:
-            add("SIG", f"MT={mt}", f"negative cross section (min {a.min():.3g})")
-    ad = ace.angular_distributions
-    if ad is not None:
-        dists = [("AND", "elastic", ad.elastic)] + [("AND", f"MT={m}", d) for m, d in ad.incident_neutron.items()]
-        dists += [("ANDP", f"MT={m}", d) for m, d in ad.photon_production.items()]
-        for i, p in enumerate(ad.particle_production or []):
-            dists += [("ANDH", f"particle {i + 1} MT={m}", d) for m, d in p.items()]
-        for block, where, d in dists:
-            for k, form in enumerate(getattr(d, "energy_forms", []) or []):
-                if form == "tabulated":
-                    mu, cdf = np.asarray(d._cosine_grid[k]), np.asarray(d._cdf[k])
-                    if mu[0] < -1 - 1e-9 or mu[-1] > 1 + 1e-9 or not _ascending(mu, strict=False):
-                        add(block, f"{where} E#{k + 1}", "cosines not ascending in [-1, 1]")
-                    if abs(cdf[0]) > 1e-6 or abs(cdf[-1] - 1) > 1e-6:
-                        add(block, f"{where} E#{k + 1}", f"CDF from {cdf[0]:.6g} to {cdf[-1]:.6g}, not 0 to 1")
-                elif form == "equiprobable":
-                    mu = np.asarray(_bins(d, k))
-                    if mu[0] < -1 - 1e-9 or mu[-1] > 1 + 1e-9 or not _ascending(mu, strict=False):
-                        add(block, f"{where} E#{k + 1}", "equiprobable cosines not ascending in [-1, 1]")
-    ed = ace.energy_distributions
-    if ed is not None:
-        chains = [("DLW", f"MT={m}", c) for m, c in ed.incident_neutron.items()]
-        chains += [("DLWP", f"MT={m}", c) for m, c in ed.photon_production.items()]
-        for i, p in enumerate(ed.particle_production or []):
-            chains += [("DLWH", f"particle {i + 1} MT={m}", c) for m, c in p.items()]
-        chains += [("DNED", f"group {g + 1}", c) for g, c in enumerate(ed.delayed_neutron)]
-        for block, where, chain in chains:
-            for law in chain:
-                p = np.asarray(law.applicability_probabilities, dtype=float)
-                if p.size and (p.min() < 0 or p.max() > 1 + 1e-9):
-                    add(block, where, f"LAW={law.law} probability outside [0, 1]")
-                for t in getattr(law, "distributions", None) or []:
-                    if not isinstance(t, dict) or "cdf" not in t:
-                        continue
-                    cdf = np.asarray(t["cdf"], dtype=float)
-                    if cdf.size and abs(cdf[-1] - 1) > 1e-6:
-                        add(block, where, f"LAW={law.law} outgoing CDF ends at {cdf[-1]:.6g}")
-                        break
-    return out
+    """Every problem :func:`kika.ace.physics.examine` finds in the table's numbers, as one list."""
+    from kika.ace.physics import examine
 
-
-def _bins(d, k):
-    return d._cosine_bins[k] if hasattr(d, "_cosine_bins") and d._cosine_bins else d._cosine_grid[k]
+    return [issue for answer in examine(ace) for issue in answer.issues]
 
 
 def check(ace) -> List[Issue]:

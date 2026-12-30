@@ -85,37 +85,42 @@ instance:
 ```text
      [ OK ] Tables reproduce the reference cross sections: 77 reactions; worst difference 45.4 % of
             the tolerance (MT102 (n,g) at 671.2 keV).
-     [ OK ] The evaluation's totals equal the sum of their parts: MT1, MT4 checked; worst 4.9 % of
-            the tolerance (MT4).
      [ OK ] Integrals over energy are preserved: 77 reactions; worst relative difference 0.00325 %
             (MT102 (n,g)).
 ```
 
 The tolerance is 0.1 % of the cross-section (five times tighter below 0.5 eV), from the
 evaluation to the file; *45.4 % of the tolerance* means the worst table is within 0.045 %.
-kika rebuilds every total from its parts, as NJOY does, and only compares the evaluation's: here
-the MT 1 and MT 4 that Fe-56 states are the sums of their parts.
+kika rebuilds every total from its parts, as NJOY does; the section *The evaluation* compares them with those it states.
 
 ## What the warning is
 
-The warning comes from the data checks run on the evaluation as it is read, and the
-*Findings* section lists them:
+The verdict at the top is about the processing. What kika finds in the evaluation itself comes
+apart, and does not change it: the section *The evaluation* lists it, by what kika does with it:
 
 ```text
-   [WARN] The evaluation passes kika's data checks
-          The evaluation has defects or warnings (listed). The output carries them as the evaluation
-          states them.
-        - Warning, Negative Legendre distribution (MF4 MT2): MT2: the Legendre series is negative at
-          E = 1.557 MeV: negative area 0.0023, minimum -0.0181 (and at 1 other incident energy of
-          3960)
+   [WARN] Data checks of the evaluation
+          The evaluation has defects or warnings. They are listed by what kika does with them:
+          corrected in the files, or left as the evaluation states them.
+
+        CORRECTED IN THE ACE AND HDF5 FILES
+        The evaluation has these, and the ACE and HDF5 files do not. An angular distribution that
+        goes below zero (not a cross section): the tables of cosines are its positive part, scaled
+        so that its integral is 1.
+        - Warning, Negative Legendre distribution (MF4 MT2): MT2: the angular distribution, a
+          Legendre series, is negative at E = 1.557 MeV: negative area 0.0023, minimum -0.0181 (and
+          at 1 other incident energy of 3960)
+
+        NOTES
+        Worth knowing; none is a fault.
         - Note, Negative cross section (MF3 MT2): MT2: negative background at 15 points inside the
           resolved range (down to -3.156 mb at 801 keV); the resonances of MF2 are added to it
         ...
 ```
 
 These are properties of the evaluation, not of the processing: the elastic angular
-distribution of ENDF/B-VIII.1 Fe-56 goes slightly negative near 1.56 MeV, and the files
-carry it as stated. Whether it matters is a judgement about the application.
+distribution of ENDF/B-VIII.1 Fe-56 goes slightly negative near 1.56 MeV, and the ACE and HDF5
+files hold its positive part. Whether it matters is a judgement about the application.
 {doc}`/user_guide/checking-evaluations` explains every check.
 
 ## The choices kika made

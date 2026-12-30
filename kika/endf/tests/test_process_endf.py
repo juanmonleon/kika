@@ -335,9 +335,13 @@ def test_report_answers_first_whether_it_went_well(run):
     report = result.report_document()
     d = report.to_dict()
     assert d["schema"] == "kika-processing-report/1"
-    # The micro tape is a cut: its stored MT1 still holds the reactions that were removed.
-    assert d["summary"]["status"] == "warning" and not d["summary"]["incomplete"]
-    assert d["summary"]["headline"] == "Processed, with warnings to review"
+    assert d["summary"]["status"] == "passed" and not d["summary"]["incomplete"]
+    assert d["summary"]["headline"] == "Processed and verified"
+    # The micro tape is a cut: its stored MT1 still holds the reactions that were removed. That is of the
+    # evaluation, and does not change how the run went.
+    assert {c["id"]: (c["about"], c["status"]) for c in d["checks"]}["source_sums"] == ("evaluation", "warning")
+    assert d["summary"]["evaluation"]["status"] == "warning"
+    assert d["summary"]["evaluation"]["detail"].startswith("It is about the data you started from")
     assert [s["id"] for s in d["stages"]] == ["read", "reconstruct", "broaden", "urr", "heating", "write"]
     stage = {s["id"]: s for s in d["stages"]}
     assert stage["urr"]["status"] == "skipped" and stage["heating"]["status"] == "not requested"
@@ -353,7 +357,8 @@ def test_report_answers_first_whether_it_went_well(run):
 
     text = report.to_text()
     assert text.isascii()
-    order = ["CHECKS", "FINDINGS", "FILES WRITTEN", "CHOICES MADE FOR YOU", "WHAT WAS DONE", "DETAILS",
+    order = ["PROCESSED AND VERIFIED", "THE EVALUATION HAS SOMETHING TO REVIEW", "FILES WRITTEN\n", "CHECKS\n", "THE EVALUATION\n",
+             "CHOICES MADE FOR YOU", "WHAT WAS DONE", "DETAILS",
              "RUN DETAILS", "ABOUT THE CHECKS"]
     assert [text.index(h) for h in order] == sorted(text.index(h) for h in order)
     assert "No file was written in this run." in text
@@ -362,6 +367,56 @@ def test_report_answers_first_whether_it_went_well(run):
     html = report.to_html()
     assert html.startswith("<!doctype html>") and "<script" not in html.lower()
     assert "<title>Processing of Fe-56</title>" in html and 'id="kp-check-doppler"' in html
+
+
+def _with_a_table(run, issues=()):
+    """The report of *run* with an ACE table written, whose values were examined and have *issues*."""
+    import copy
+    result = copy.copy(run[0])
+    answers = [dict(id="numbers", checked=10, level="broken", issues=[]),
+               dict(id="cross_sections", checked=10, level="doubtful", issues=[]),
+               dict(id="probabilities", checked=1200, level="broken", issues=[])]
+    for k, issue in issues:
+        next(a for a in answers if a["id"] == k)["issues"].append(issue)
+    result.stages = list(run[0].stages) + [staged.StageReport("write", "done", 0.5, None, "ACE 26056.02c", dict(
+        format="ace", path="out", temperatures=[293.6], files=["out/26056.02c"], physics={"26056.02c": answers}))]
+    report = result.report_document()
+    return report, {c["id"]: c for c in report.to_dict()["checks"]}["physics"]
+
+
+def test_report_says_what_the_values_of_an_ace_file_look_like(run):
+    report, check = _with_a_table(run)
+    assert check["status"] == "passed" and check["about"] == "run" and "(1,200 tables)" in check["result"]
+    assert "no cross section or yield is negative" in check["result"]
+
+    negative = dict(block="SIG", where="MT=102", message="negative cross section (min -0.1)")
+    report, check = _with_a_table(run, [("cross_sections", negative)])
+    assert check["status"] == "warning" and check["items"] == ["26056.02c, SIG MT=102: negative cross section (min -0.1)."]
+    assert report.to_dict()["summary"]["headline"] == "Processed, with warnings to review"
+
+    broken = dict(block="AND", where="elastic", message="a probability of -0.2")
+    report, check = _with_a_table(run, [("cross_sections", negative), ("probabilities", broken)])
+    assert check["status"] == "failed" and len(check["items"]) == 2
+    assert report.to_dict()["summary"]["headline"] == "Verification failed"
+
+
+def test_report_lists_the_data_findings_by_what_kika_does_with_them(monkeypatch, tmp_path):
+    import kika.endf.checks.data as data
+    from kika.endf import processing_report as pr
+    from kika.endf.checks.findings import DEFECT, NOTE, WARN
+    from types import SimpleNamespace as NS
+
+    finding = lambda check, level: NS(check=check, level=level, location=NS(mf=4, mt=2), summary=check)
+    monkeypatch.setattr(data, "check_data", lambda path: [
+        finding("kinematic_limit", DEFECT), finding("legendre_negative", WARN), finding("q_mass", NOTE)])
+    tape = tmp_path / "a.endf"
+    tape.write_text("a tape")
+    status, result, items, groups = pr._evaluation_check(str(tape))
+    assert status == "warning" and len(items) == 3
+    assert result.endswith("1 corrected in the ACE and HDF5 files and 1 left as the evaluation states it.")
+    assert [(title, len(cases)) for title, _, cases in groups] == [
+        ("Corrected in the ACE and HDF5 files", 1), ("Left as the evaluation states it", 1), ("Notes", 1)]
+    assert "not a cross section" in groups[0][1]
 
 
 def test_report_a_file_not_written_makes_the_run_incomplete(run):
