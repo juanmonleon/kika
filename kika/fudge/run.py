@@ -27,6 +27,9 @@ _NEUTRON_SUBLIBRARY = 10
 #: The versions of the GNDS format that FUDGE writes.
 GNDS_VERSIONS = ("1.10", "2.0", "2.1", "2.2.rc1")
 
+#: What FUDGE prints besides, where ``_launch.py`` sets its debug mode to keep it in one process.
+_DEBUG = re.compile(r"\s*(Iteration #\d+: adding|Working egrid:)")
+
 #: The program of FUDGE that each step runs, as ``_launch.py`` finds it.
 _SCRIPTS = {"endf2gnds": "endf2gnds.py", "process": "processProtare.py", "toace": "toACE_multiTemperature.py"}
 
@@ -371,7 +374,7 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
             # Covariances take no part in what is written here.
             said = step("endf2gnds", ["evaluation.endf", gnds.name, "--skipCovariances", *(["--skipBadData"] if skip_bad_data else [])],
                         work, gnds)
-            result.warnings = [line.strip() for line in said if line.strip()]
+            result.warnings = [line.strip() for line in said if line.strip() and not _DEBUG.match(line)]
         else:
             shutil.copyfile(source, gnds)
         kept_gnds = out_dir / f"{_plain_name(source)}.processed.gnds.xml"

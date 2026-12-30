@@ -24,7 +24,7 @@ SCRIPTS = {
         with open("accents", "w") as f: f.write("\u03c3")
         if pathlib.Path("accents").read_bytes() != b"\\xcf\\x83": sys.exit("not UTF-8")
         if "\u03c3" != pathlib.Path("accents").read_text(): sys.exit("not UTF-8")
-        print("an oddity"); sys.exit(1)
+        print("Iteration #1: adding 5011 points to interpolation grid"); print("an oddity"); sys.exit(1)
     """,
     "processProtare.py": """
         import getpass, multiprocessing, os, socket, subprocess, sys, pathlib, time
