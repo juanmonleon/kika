@@ -1324,7 +1324,11 @@ def _evaluated(component):
     three regions joined in one ``regions1d`` (what an ENDF tape's MF3 states)."""
     if component is None or not component.forms:
         return None
-    form = component.forms.get(EVAL_LABEL) or next(iter(component.forms.values()))
+    return _asStated(component.forms.get(EVAL_LABEL) or next(iter(component.forms.values())))
+
+
+def _asStated(form):
+    """``form``, or the one function a ``resonancesWithBackground`` states (:func:`_evaluated`)."""
     m = _m()
     if isinstance(form, m.ResonancesWithBackground) and form.background is not None:
         background = form.background
@@ -2037,7 +2041,7 @@ def _endsEarly(formsOf):
         return tuple(float(v[-1]) for v in _flatten(form))
 
     top = max((end(forms[RECON_LABEL])[0] for forms in formsOf.values()), default=0.0)
-    ends = {mt: end(forms.get(EVAL_LABEL, forms[RECON_LABEL])) for mt, forms in formsOf.items()}
+    ends = {mt: end(_asStated(forms.get(EVAL_LABEL, forms[RECON_LABEL]))) for mt, forms in formsOf.items()}
     return [(mt, e, y) for mt, (e, y) in sorted(ends.items()) if y > 0 and e < top * (1.0 - 1.0e-9)]
 
 

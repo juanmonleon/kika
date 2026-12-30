@@ -273,6 +273,10 @@
 
 ### Added
 
+- `kika.conversion_table()`: which formats kika turns into which, for neutron data and thermal scattering laws, with what each
+  pair asks for and why the others do not go. `kika.conversion_plan` refuses with it.
+- `kika.convert` takes ACE tables, OpenMC HDF5 files and the isotopes of a G4NDL library: neutron ACE to HDF5 and back without
+  processing again, and all three to GNDS as processed data.
 - NJOY decks: `InputDeck.mixr`, and `read_deck` reads the MIXR cards.
 - `run.group_averages(structure, weight, temperature)` on a processed evaluation: averages over any group structure of its cross
   sections, neutrons per fission, spectra of every emitted particle and Legendre coefficients, with a flux
@@ -344,6 +348,8 @@
 
 ### Fixed
 
+- An evaluation read from GNDS with resolved resonances, such as Al-27 of ENDF/B-VIII.0, can be processed to ACE and HDF5. It stopped with "a pointwise cross section is needed".
+- An OpenMC HDF5 file with a constant photon yield, such as that of H-2, can be written as ACE.
 - `kika.convert` of an ENDF decay or fission-yield tape to GNDS reported the file as not written after writing it.
 - An NJOY deck takes a MAT number wherever it takes an isotope name (`get_mat_number`, `InputDeck`). It wrote 9228, the MAT
   of U-235, in its place. A name kika does not know is now a `ValueError`, where it also became U-235, and a GAMINR or

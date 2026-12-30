@@ -1155,6 +1155,11 @@ class _Encoder:
             mtrps.append(mtrp)
             mftype = _photonType(product) or (13 if id(node) in orphans else 16)
             multiplicity = _multiplicityForm(product.multiplicity)
+            if isinstance(multiplicity, self.m.Polynomial1d) and len(multiplicity.coefficients) == 1:
+                # OpenMC's HDF5 holds a constant yield as a polynomial, which has no range: it is the reaction's.
+                energies = self.xs(node, f"MT{mt}").xs
+                multiplicity = self.m.Constant1d(constant=float(multiplicity.coefficients[0]),
+                                                 domainMin_=float(energies[0]), domainMax_=float(energies[-1]))
             if mftype in (12, 16):
                 x, y, nbt, interp = _regions(multiplicity)
                 sigp[mtrp] = NS(mt=mtrp, mftype=mftype, mtmult=mt, interpolation_bounds=nbt,
