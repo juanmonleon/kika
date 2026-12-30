@@ -8,8 +8,8 @@ of object: its stages, ``write(directory, format)`` for the files and
 ==================  =================================  ==========================
 Evaluation          How kika knows                     Files ``write`` makes
 ==================  =================================  ==========================
-Incident neutron    MF1/451 NSUB = 10, or GNDS         ``ace``, ``hdf5``,
-                                                       ``pendf``, ``gnds``,
+Incident neutron    MF1/451 NSUB = 10, GNDS, or an     ``ace``, ``hdf5``,
+                    isotope of a G4NDL library         ``pendf``, ``gnds``,
                                                        ``dosimetry`` (``.y``)
 Thermal scattering  NSUB = 12, or GNDS                 ``ace`` (``.t``), ``hdf5``,
                                                        ``g4ndl``
@@ -54,7 +54,7 @@ class ProcessingRouteError(ValueError):
 
 def process(source, *, kind: Optional[str] = None, temperatures: Optional[Sequence[float]] = None,
             heating: Optional[bool] = None, name: Optional[str] = None,
-            nuclides: Optional[Sequence[str]] = None, neutron=None,
+            nuclides: Optional[Sequence[str]] = None, neutron=None, evaluation=None,
             relaxation=None, electrons=None, workers: Optional[int] = None, progress=None, plan=None):
     """Process the evaluation at ``source`` and return a :class:`~kika._process.Processing`.
 
@@ -70,13 +70,16 @@ def process(source, *, kind: Optional[str] = None, temperatures: Optional[Sequen
     ----------
     source
         An ENDF-6 tape or a GNDS file. The route is read from its content. A GNDS
-        file is processed as a neutron evaluation or a thermal scattering law.
+        file is processed as a neutron evaluation or a thermal scattering law. An isotope of a G4NDL
+        library, ``"G4NDL4.7/Fe56"``, is broadened from its 0 K cross sections
+        (:func:`kika.g4ndl.process_g4ndl`).
+        A PENDF (``LRP = 2``) needs its *evaluation*.
     kind
         ``"neutron"``, ``"thermal"``, ``"photoatomic"``, ``"photonuclear"`` or
         ``"dosimetry"``, to override the route the header says. ``"dosimetry"``
         is never inferred: a dosimetry tape looks like any neutron tape.
     temperatures
-        Kelvin. Neutron: default 293.6 K. Dosimetry: default the tape's own, each
+        Kelvin. Neutron: default 293.6 K; of a PENDF, the temperatures it has. Dosimetry: default the tape's own, each
         table as stated; above it, each broadened on its own. Thermal: default every
         temperature the evaluation tabulates. A photonuclear table is at 0 K and
         refuses it; a photo-atomic one does not use it.
@@ -98,6 +101,11 @@ def process(source, *, kind: Optional[str] = None, temperatures: Optional[Sequen
         Thermal only: the principal nuclide's neutron tape, whose mass ratio ACER
         writes in the table's header (otherwise the scattering law's). Ignored on
         the neutron route.
+    evaluation
+        PENDF only: the ENDF-6 or GNDS evaluation it was made from, which gives the angles,
+        energies, photons and unresolved parameters that a PENDF does not have
+        (:func:`kika.endf.process_pendf`). A folder or a list of files too: the
+        evaluation of the same nuclide is taken.
     relaxation, electrons
         Photo-atomic only: the element's atomic-relaxation and electro-atomic
         tapes, when they are not beside the photo-atomic one. Ignored on the
@@ -155,8 +163,25 @@ def process(source, *, kind: Optional[str] = None, temperatures: Optional[Sequen
     """
     path = Path(os.fspath(source))
     if not path.exists():
-        raise FileNotFoundError(f"no such file: {path}")
+        from ._convert import _g4ndlIsotope
+        if not _g4ndlIsotope(path):
+            raise FileNotFoundError(f"no such file: {path}")
+        if kind not in (None, "neutron"):
+            raise ProcessingRouteError(f"{path.name} is an isotope of a G4NDL library, processed as a neutron "
+                                       f"evaluation only (kind={kind!r} was asked for)")
+        if evaluation is not None:
+            raise ProcessingRouteError(f"evaluation= is for a PENDF; {path.name} is an isotope of a G4NDL library")
+        return _neutron(path, dict(format="g4ndl"), temperatures, heating, workers, progress, plan)
     route, header = _route(path, kind)
+    pendf = route == "neutron" and header.get("lrp") == 2
+    if evaluation is not None and not pendf:
+        raise ProcessingRouteError(f"evaluation= is for a PENDF; {path.name} is not one")
+    if pendf:
+        if evaluation is None:
+            raise ProcessingRouteError(
+                f"{path.name} is a PENDF: it has the cross sections and not the angles, energies and photons. Pass the "
+                f"evaluation it was made from: kika.process(path, evaluation=...)")
+        return _pendf(path, evaluation, temperatures, heating, workers, progress, plan)
     if route == "neutron":
         return _neutron(path, header, temperatures, heating, workers, progress, plan)
     if plan is not None:
@@ -403,9 +428,9 @@ class NeutronProcessing(Processing):
         return self.run.report_document()
 
 
-def _neutron(path, header, temperatures, heating, workers, progress, plan):
+def _plan_of(temperatures, heating, workers, plan):
     import dataclasses
-    from kika.endf import ProcessingPlan, process_endf
+    from kika.endf import ProcessingPlan
     if plan is None:
         options = {}
         if temperatures is not None:
@@ -419,9 +444,33 @@ def _neutron(path, header, temperatures, heating, workers, progress, plan):
         plan = dataclasses.replace(plan, **{k: v for k, v in dict(
             temperatures=None if temperatures is None else tuple(temperatures), heating=heating,
             workers=workers).items() if v is not None})
+    return plan
+
+
+def _pendf(path, evaluation, temperatures, heating, workers, progress, plan):
+    from kika.endf import process_pendf
+    from kika.endf.from_pendf import Evaluations, PendfInputError, pendf_temperatures
+    if temperatures is None and plan is None:
+        temperatures = [T for T in pendf_temperatures(path) if T > 0] or None
+    try:
+        run = process_pendf(path, Evaluations(evaluation).of(path), _plan_of(temperatures, heating, workers, plan),
+                            progress)
+    except PendfInputError as error:
+        raise ProcessingRouteError(str(error)) from error
+    result = NeutronProcessing(path, run)
+    result.formats = ("ace", "hdf5", "gnds")
+    return result
+
+
+def _neutron(path, header, temperatures, heating, workers, progress, plan):
+    from kika.endf import process_endf
+    plan = _plan_of(temperatures, heating, workers, plan)
     if header.get("format") == "gnds":
         from kika.gnds import process_gnds
         return NeutronProcessing(path, process_gnds(path, plan, progress))
+    if header.get("format") == "g4ndl":
+        from kika.g4ndl import process_g4ndl
+        return NeutronProcessing(path, process_g4ndl(path, plan, progress))
     return NeutronProcessing(path, process_endf(path, plan, progress))
 
 

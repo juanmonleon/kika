@@ -11,16 +11,16 @@ from kika.conversion_report import FORMAT_NAMES, ConversionRecord, ConversionRun
 
 __all__ = ["convert", "conversion_plan"]
 
-_EXTENSION = {"gnds": ".gnds.xml", "endf": ".endf", "ace": ".ace", "hdf5": ".h5"}
+_EXTENSION = {"gnds": ".gnds.xml", "endf": ".endf", "ace": ".ace", "hdf5": ".h5", "pendf": ".pendf"}
 
 #: Formats that hold no covariances: they are not read, and the report says so.
-_NO_COVARIANCES = ("g4ndl", "hdf5", "ace")
+_NO_COVARIANCES = ("g4ndl", "hdf5", "ace", "pendf")
 
 _SOURCE_SUFFIXES = (".gnds.xml", ".xml", ".endf", ".endf6", ".pendf", ".jeff", ".dat", ".txt", ".tendl", ".ace", ".h5")
 
 
 def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str] = None,
-            redoReconstruction: bool = False, replace: bool = False, workers: Optional[int] = None,
+            redoReconstruction: bool = False, evaluation=None, replace: bool = False, workers: Optional[int] = None,
             on_result: Optional[Callable[[int, int, dict], None]] = None,
             should_stop: Optional[Callable[[], bool]] = None, **options) -> ConversionRunReport:
     """Read *source*, write it to *target* as *format*, and report what each stage lost or changed.
@@ -30,6 +30,7 @@ def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str]
     carries that reconstruction's checks; 0 K cross sections already in a GNDS
     file (a ``recon`` style) are written as they are, unless *redoReconstruction*.
     An evaluation stated above 0 K is refused, and negative values are written as 0.
+    From a PENDF, G4NDL takes its 0 K cross sections and the rest from *evaluation*.
     G4NDL, OpenMC HDF5 and ACE hold no covariances, and the report says so when the
     source has them.
 
@@ -51,6 +52,9 @@ def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str]
     redoReconstruction
         G4NDL only. Replace the 0 K cross sections a GNDS file already holds with
         kika's own reconstruction of its resonance parameters.
+    evaluation
+        PENDF to G4NDL only, which needs it: the ENDF-6 or GNDS evaluation the PENDF was made from. For
+        several, a list of files or a folder: each PENDF takes the one of its nuclide.
     replace
         Write over what is already at *target* (for G4NDL, the files of the same
         isotope). Without it that file is not converted, and the reason says so. The
@@ -67,7 +71,8 @@ def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str]
         report says how many were left.
     options
         Passed to :func:`kika.write`: ``temperatures``, the one temperature of an ACE table
-        written from an HDF5 file or a G4NDL thermal material that holds several.
+        written from an HDF5 file or a G4NDL thermal material that holds several, or those of a
+        PENDF (all by default).
 
     Returns
     -------
@@ -77,11 +82,17 @@ def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str]
     fmt = format.lower()
     if redoReconstruction and fmt != "g4ndl":
         raise ValueError("redoReconstruction is for format='g4ndl'")
+    if evaluation is not None:
+        if fmt != "g4ndl":
+            raise ValueError("evaluation is for a PENDF to format='g4ndl'; ACE and HDF5: kika.process(path, evaluation=...)")
+        from kika.endf.from_pendf import Evaluations
+        evaluation = Evaluations(evaluation)
     if isinstance(source, (str, Path)):
         return ConversionRunReport.build([_one(Path(source), Path(target), fmt, sourceFormat, options, raises=True,
+                                               evaluations=evaluation,
                                                redo=redoReconstruction, outputs=_Outputs([source], replace))])
     sources = [Path(s) for s in source]
-    job = _Job(sources, Path(target), fmt, sourceFormat, options, redoReconstruction, replace)
+    job = _Job(sources, Path(target), fmt, sourceFormat, options, redoReconstruction, replace, evaluation)
     entries, total = {}, len(sources)
 
     def add(done):
@@ -111,15 +122,16 @@ def convert(source, target, format: str = "gnds", *, sourceFormat: Optional[str]
 class _Job:
     """The files of a run and how they are converted; it is sent to the worker processes."""
 
-    def __init__(self, sources, directory: Path, fmt: str, sourceFormat, options, redo: bool, replace: bool):
+    def __init__(self, sources, directory: Path, fmt: str, sourceFormat, options, redo: bool, replace: bool,
+                 evaluations=None):
         self.sources, self.directory, self.fmt, self.sourceFormat = sources, directory, fmt, sourceFormat
-        self.options, self.redo, self.replace = options, redo, replace
+        self.options, self.redo, self.replace, self.evaluations = options, redo, replace, evaluations
 
     def convert(self, index: int, outputs: "_Outputs") -> dict:
         source = self.sources[index]
         target = self.directory if _intoDirectory(self.fmt, self.options) else self.directory / _name(source, self.fmt)
         return fileEntry(_one(source, target, self.fmt, self.sourceFormat, self.options, raises=False,
-                              redo=self.redo, outputs=outputs))
+                              redo=self.redo, outputs=outputs, evaluations=self.evaluations))
 
     def lost(self, index: int) -> dict:
         return fileEntry(ConversionRecord(
@@ -233,9 +245,15 @@ def _header(path) -> dict:
     if found is None:
         return dict(format=fmt)
     za, _, _, liso, nsub, temperature = found
+    pendf = nsub == 10 and endf_header(path, materials=False)["lrp"] == 2
+    more = {}
+    if pendf:
+        from kika.endf.from_pendf import pendf_temperatures
+        more["temperatures"] = pendf_temperatures(path)
+        temperature = min(more["temperatures"], default=temperature)
     return dict(format=fmt, nuclide=target_name(za // 1000, za % 1000 or None, liso),
                 projectile="n" if nsub in (10, 12) else None, thermalLaw=nsub == 12, zeroKelvin=False,
-                pendf=nsub == 10 and endf_header(path, materials=False)["lrp"] == 2, temperature=temperature or 0.0)
+                pendf=pendf, temperature=temperature or 0.0, **more)
 
 
 def _aceHeader(path) -> dict:
@@ -282,23 +300,46 @@ def _isotope(name: Optional[str]):
     return None if name is None else parse_target(name.replace("_", ""))
 
 
-def conversion_plan(sources, format: str) -> List[dict]:
+def conversion_plan(sources, format: str, *, evaluation=None) -> List[dict]:
     """What :func:`convert` would do with each file, from its header: nothing is converted.
 
     One entry per file, in order: its ``format`` (a PENDF is ``"pendf"``); ``refused``, why kika
     does not convert it to *format* (``None`` when it does); ``output``, what the target directory
     names it by (two files with the same one cannot both go); ``zeroKelvin``, whether a GNDS
-    file already holds the 0 K cross sections G4NDL needs; and ``temperatures``, those of an
-    OpenMC HDF5 file or a G4NDL thermal material, one of which an ACE table is written at. A file that passes here can
+    file already holds the 0 K cross sections G4NDL needs; ``temperatures``, those of an
+    OpenMC HDF5 file or a G4NDL thermal material, one of which an ACE table is written at, or of
+    a PENDF; and ``evaluation``, the file of *evaluation* (as in :func:`convert`) that a PENDF is
+    processed with for ACE, HDF5 or G4NDL, or ``None``, with the reason in ``evaluationRefused``.
+    A file that passes here can
     still fail when it is read whole. :func:`kika.conversion_table` gives every pair.
     """
     fmt = format.lower()
     if fmt not in _PLANNED:
         raise ValueError(f"conversion_plan is for {', '.join(FORMAT_NAMES[f] for f in _PLANNED)}, not {format!r}")
-    return [_plan(Path(source), fmt) for source in sources]
+    if evaluation is not None:
+        from kika.endf.from_pendf import Evaluations
+        evaluation = Evaluations(evaluation)
+    return [_plan(Path(source), fmt) | _evaluationOf(Path(source), fmt, evaluation) for source in sources]
 
 
-_PLANNED = ("endf", "gnds", "g4ndl", "ace", "hdf5")
+def _evaluationOf(source: Path, fmt: str, evaluations) -> dict:
+    """``evaluation`` and ``evaluationRefused`` of a plan's entry."""
+    from kika._conversion_table import _pair
+    from kika.endf.from_pendf import PendfInputError
+    entry = dict(evaluation=None, evaluationRefused=None)
+    try:
+        if not _header(source).get("pendf") or "evaluation" not in _pair("neutron", "pendf", fmt)["asks"]:
+            return entry
+        if evaluations is None:
+            return entry | dict(evaluationRefused="it needs the evaluation it was made from")
+        return entry | dict(evaluation=str(evaluations.of(source)))
+    except PendfInputError as exc:
+        return entry | dict(evaluationRefused=str(exc))
+    except (OSError, ValueError):
+        return entry  # the plan of the file says why
+
+
+_PLANNED = ("endf", "gnds", "g4ndl", "ace", "hdf5", "pendf")
 
 
 def _plan(source: Path, fmt: str) -> dict:
@@ -341,8 +382,6 @@ def _refusal(header: dict, held: str, fmt: str) -> Optional[str]:
             return "the target is the free neutron, which G4NDL does not hold"
         if header["projectile"] != "n":
             return "not an incident-neutron evaluation"
-        if header["pendf"]:
-            return "a PENDF: its resonances are already in the cross sections, so it cannot be reconstructed at 0 K"
         if header["temperature"] > 0 and not header["zeroKelvin"]:
             return f"it is at {header['temperature']:g} K, and G4NDL holds cross sections at 0 K"
         return None
@@ -351,11 +390,13 @@ def _refusal(header: dict, held: str, fmt: str) -> Optional[str]:
     pair = _pair("thermal" if thermal else "neutron", held, fmt)
     if pair["how"] == "direct":
         return None
+    if pair["how"] == "processed" and held == "pendf":
+        return f"processed with its evaluation to give {FORMAT_NAMES[fmt]}: kika.process(path, evaluation=...)"
     if pair["how"] == "processed":
-        return f"an evaluation, which is processed to give {FORMAT_NAMES[fmt]}: kika.process"
+        return f"{'an evaluation' if evaluation else FORMAT_NAMES[held]}, which is processed to give {FORMAT_NAMES[fmt]}: kika.process"
     if pair["how"] == "planned":
         return f"kika does not write {FORMAT_NAMES[fmt]} from it yet"
-    note = pair["note"]
+    note = pair["note"] or f"{'a thermal scattering law' if thermal else 'data'} that {FORMAT_NAMES[fmt]} does not hold"
     return note[:1].lower() + note[1:] if note[1:2].islower() or note[1:2] == " " else note
 
 
@@ -448,6 +489,13 @@ def _read(source: Path, sourceFormat, **how):
     return kika.read(source, format=sourceFormat, **how)
 
 
+def _isPendf(source: Path) -> bool:
+    try:
+        return bool(_header(source).get("pendf"))
+    except (OSError, ValueError):
+        return False
+
+
 def _readWithoutCovariances(source: Path, sourceFormat):
     """``(suite, where the source's covariances are)``. Reading them can add sums MF3 does not state."""
     from kika._read import COVARIANCE_MF, _dropRedirectsWeActedOn
@@ -463,6 +511,18 @@ def _readWithoutCovariances(source: Path, sourceFormat):
     unread = tuple(f"MF{mf}/" for mf in COVARIANCE_MF)
     report.losses[:] = [m for m in report.losses if not m.startswith(unread)]
     return suite, files
+
+
+def _zeroKelvinOfPendf(suite, pendf: Path, evaluation: Path) -> dict:
+    """Give *suite*, read from *evaluation*, the 0 K cross sections of *pendf*."""
+    from kika.endf.from_pendf import reconstruction_from_pendf
+    from kika.endf.process import _add_zero_kelvin_forms, _set_aside_processed
+    rec, found = reconstruction_from_pendf(pendf, evaluation)
+    _set_aside_processed(suite)
+    _add_zero_kelvin_forms(rec, suite)
+    for note in found.notes:
+        suite.report.warn(note)
+    return dict(by="file", style="recon", evaluation=evaluation.name)
 
 
 def _zeroKelvin(suite, source: Path, redo: bool) -> Optional[dict]:
@@ -511,7 +571,7 @@ def _written(suite, output: Path, fmt: str, inDirectory: bool) -> List[Path]:
 
 
 def _convertFile(source: Path, target: Path, fmt: str, sourceFormat, options, *, raises: bool,
-                 redo: bool, outputs: _Outputs) -> ConversionRecord:
+                 redo: bool, outputs: _Outputs, evaluations=None) -> ConversionRecord:
     import kika
     from kika.nuclear_data.model import ReactionSuite
     record = ConversionRecord(source=str(source), target=str(target), format=fmt, sourceFormat=sourceFormat)
@@ -525,8 +585,15 @@ def _convertFile(source: Path, target: Path, fmt: str, sourceFormat, options, *,
                 raise
             record.error, record.target = f"not converted: {exc}", None
             return record
+    evaluation = None
     try:
-        if fmt in _NO_COVARIANCES:
+        if fmt == "g4ndl" and _isPendf(source):
+            if evaluations is None:
+                raise ValueError("a PENDF has the cross sections and not the angles and energies: pass the evaluation "
+                                 "it was made from, evaluation=...")
+            evaluation = evaluations.of(source)
+            suite, covariances = _readWithoutCovariances(evaluation, None)
+        elif fmt in _NO_COVARIANCES:
             suite, covariances = _readWithoutCovariances(source, sourceFormat)
         else:
             suite = _read(source, sourceFormat, covarianceChecks=False)
@@ -541,7 +608,7 @@ def _convertFile(source: Path, target: Path, fmt: str, sourceFormat, options, *,
         # A G4NDL section states LR itself, so what a GNDS file has no node for is not lost here.
         record.read.routine.extend(m for m in record.read.losses if ": LR=" in m and "kika's own block" in m)
     provenance = getattr(suite, "provenance", None)
-    record.sourceFormat = sourceFormat or getattr(provenance, "sourceFormat", None)
+    record.sourceFormat = "pendf" if evaluation else sourceFormat or getattr(provenance, "sourceFormat", None)
     record.material = {key: value for key, value in dict(
         target=getattr(suite, "target", None), projectile=getattr(suite, "projectile", None),
         evaluation=getattr(suite, "evaluation", None), mat=getattr(provenance, "mat", None)).items()
@@ -569,7 +636,8 @@ def _convertFile(source: Path, target: Path, fmt: str, sourceFormat, options, *,
             return record
     if fmt == "g4ndl":
         try:
-            record.reconstruction = _zeroKelvin(suite, source, redo)
+            record.reconstruction = (_zeroKelvinOfPendf(suite, source, evaluation) if evaluation else
+                                     _zeroKelvin(suite, source, redo))
         except Exception as exc:
             if raises:
                 raise

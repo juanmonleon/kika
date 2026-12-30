@@ -11,7 +11,7 @@ DATA = Path(kika.__file__).parent
 H1 = DATA / "endf" / "tests" / "data" / "data_checks" / "micro_h1_b81_clean.endf"
 CH4 = DATA / "endf" / "tests" / "data" / "micro_tsl_sch4.endf"
 H2, GRAPHITE = (DATA / "hdf5" / "tests" / "data" / name for name in ("H2.h5", "c_Graphite.h5"))
-PLANNED = ("endf", "gnds", "ace", "hdf5", "g4ndl")
+PLANNED = ("endf", "gnds", "ace", "hdf5", "g4ndl", "pendf")
 
 
 def _files(kind, tmp_path):
@@ -48,7 +48,8 @@ def test_every_pair_does_what_the_table_says(tmp_path, kind):
             ran.add((source, target))
     assert ran >= ({("hdf5", "ace"), ("ace", "gnds"), ("ace", "hdf5"), ("ace", "g4ndl"), ("g4ndl", "hdf5"), ("g4ndl", "ace"),
                     ("hdf5", "g4ndl")} if kind == "thermal" else
-                   {("ace", "hdf5"), ("hdf5", "ace"), ("g4ndl", "gnds"), ("gnds", "g4ndl")})
+                   {("ace", "hdf5"), ("hdf5", "ace"), ("g4ndl", "gnds"), ("gnds", "g4ndl"), ("ace", "pendf"),
+                    ("hdf5", "pendf")})
 
 
 @pytest.mark.parametrize("kind", ["neutron", "thermal"])

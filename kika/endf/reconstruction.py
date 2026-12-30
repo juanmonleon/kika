@@ -175,6 +175,8 @@ class EndfReconstruction:
     publication: dict | None = None
     #: The ``workers`` the reconstruction was asked for; :meth:`write_pendf`'s default.
     workers: int | None = None
+    #: The PENDF the 0 K cross sections were taken from, instead of being reconstructed.
+    pendf: str | None = None
     _attached: bool = field(default=False, repr=False)
 
     @property
