@@ -34,7 +34,8 @@ _NEUTRON = {
     **{(source, "pendf"): ("direct", "The cross sections only", ()) for source in ("ace", "hdf5")},
     ("ace", "hdf5"): ("direct", "At the temperature of the table", ()),
     ("hdf5", "ace"): ("direct", "At one of the temperatures in the file", _T),
-    **{("pendf", target): ("planned", _NEEDS_EVALUATION, ()) for target in ("ace", "hdf5", "g4ndl")},
+    **{("pendf", target): ("processed", _NEEDS_EVALUATION, ("evaluation", *_T)) for target in ("ace", "hdf5")},
+    ("pendf", "g4ndl"): ("processed", _NEEDS_EVALUATION, ("evaluation",)),
     **{(source, "multigroup"): ("planned", _NO_COVARIANCES, ()) for source in ("pendf", "ace", "hdf5", "g4ndl")},
 }
 _NEUTRON_REASONS = {
@@ -78,7 +79,8 @@ def conversion_table(kind: str = "neutron") -> List[dict]:
         of the columns in the same order: ``source`` and ``target`` (``"endf"``, ``"gnds"``,
         ``"pendf"``, ``"ace"``, ``"hdf5"``, ``"g4ndl"``, ``"multigroup"``); ``how``;
         ``note``, one line about the pair, often empty; and ``asks``, what has to be
-        chosen (``"temperature"``, ``"groups"``, ``"flux"``). ``how`` is ``"direct"`` when
+        chosen (``"temperature"``, ``"groups"``, ``"flux"``) or given (``"evaluation"``, the one
+        a PENDF was made from). ``how`` is ``"direct"`` when
         :func:`kika.convert` rewrites the data as they are, ``"processed"`` when they are
         computed first (:func:`kika.process`, or :func:`kika.convert` for G4NDL),
         ``"planned"`` when kika does not do it yet and ``"unavailable"`` when the source

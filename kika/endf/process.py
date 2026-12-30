@@ -552,6 +552,8 @@ class EndfProcessing:
         self._broadened = broadened or {}
         #: ``"endf"`` or ``"gnds"``: what the evaluation was read from.
         self.source_format = source_format
+        #: What the run took from a PENDF (:func:`kika.endf.process_pendf`), or ``None``.
+        self.pendf = None
         #: What the tape was made from, when it was not the user's: ``{path, name, format, notes}``.
         self.origin = None
         self.originFolder = None         # the temporary directory of that tape
@@ -2285,10 +2287,11 @@ def _add_zero_kelvin_forms(rec, work):
     return label
 
 
-def _broaden(rec, plan, report):
+def _broaden(rec, plan, report, given=None):
     """``(StageReport, {T: tables}, thnmax, work, raw)``; raises only a dead worker pool. ``work`` is
     the suite with its 0 K forms and ``raw`` the broadened forms
-    (``{T: (forms, ceiling)}``), both ``None`` on a rejection."""
+    (``{T: (forms, ceiling)}``), both ``None`` on a rejection. *given* is ``{T: forms}`` already
+    broadened (a PENDF's), taken as they are."""
     from kika.hdf5 import processing as hp
     from kika.processing.doppler import UnsupportedDopplerError
     temps = plan.temperatures
@@ -2306,9 +2309,13 @@ def _broaden(rec, plan, report):
         work, label = _working_suite(rec)
         if hp.RECON_LABEL != label:
             raise RuntimeError(f"the reconstruction label {label!r} is not the broadening's {hp.RECON_LABEL!r}")
-        broadened = hp._broadenAll(work, list(temps), hp._ceiling(work, plan.thnmax),
+        given = given or {}
+        missing = [T for T in temps if T not in given]
+        broadened = hp._broadenAll(work, missing, hp._ceiling(work, plan.thnmax),
                                    hp.dopplerOptions(plan.thinning), plan.workers,
-                                   progress=lambda i, f: report(f"broaden:{temps[i]:g}", float(f)))
+                                   progress=lambda i, f: report(f"broaden:{missing[i]:g}", float(f))) if missing else {}
+        for T, forms in given.items():
+            broadened[T] = forms, max(float(hp._flatten(form)[0][-1]) for form in forms.values())
         heated, shortened, thinned, below, short_sums = {}, {}, {}, {}, {}
         for T in temps:
             forms, hi = broadened[T]
@@ -2329,7 +2336,8 @@ def _broaden(rec, plan, report):
                                 error="".join(traceback.format_exception_only(type(error), error)).strip())), \
             {}, thnmax, None, None
     points ={T: int(max(len(x) for x, _ in t.values())) for T, t in heated.items()}
-    summary = (f"broadened to {', '.join(f'{T:g}' for T in temps)} K up to {thnmax:g} eV; "
+    summary = ((f"broadened to {', '.join(f'{T:g}' for T in missing)} K up to {thnmax:g} eV; " if missing else "")
+               + (f"{', '.join(f'{T:g}' for T in sorted(given))} K taken from the PENDF; " if given else "")
                + ", ".join(f"{n:,} points at {T:g} K" for T, n in points.items()))
     if above:
         summary += (f"; thnmax set: {len(above)} reactions keep their 0 K values above {thnmax:g} eV "
@@ -2346,7 +2354,7 @@ def _broaden(rec, plan, report):
                                 for label, ratio in getattr(broadened[T][0], "verification", {}).items()}
                     for T in temps}
     return StageReport("broaden", "done", time.perf_counter() - t0, None, summary,
-                       dict(temperatures=list(temps), thnmax_eV=thnmax, n_points=points,
+                       dict(temperatures=list(temps), given=sorted(given), thnmax_eV=thnmax, n_points=points,
                             zero_kelvin_above_thnmax=above, thinning_check=thinned, below_threshold_b=below,
                             sums_below_threshold=short_sums,
                             verification=verification, short_steps=shortened)), \
@@ -2874,8 +2882,8 @@ def _start(plan, progress):
     return plan, report
 
 
-def _finish(rec, plan, report, source_format, decode_details=None, aside=None):
-    """Every stage after the reconstruction, the same for ENDF and GNDS."""
+def _finish(rec, plan, report, source_format, decode_details=None, aside=None, pendf=None):
+    """Every stage after the reconstruction, the same for ENDF, GNDS and a PENDF (*pendf*, its ``PendfSource``)."""
     ev = rec.evaluation or {}
     resolved, unresolved = _ranges(ev)
     stats = rec.report
@@ -2903,7 +2911,7 @@ def _finish(rec, plan, report, source_format, decode_details=None, aside=None):
     ]
     heated, thnmax, work, raw = {}, None, None, None
     if plan.temperatures and plan.broaden:
-        stage, heated, thnmax, work, raw = _broaden(rec, plan, report)
+        stage, heated, thnmax, work, raw = _broaden(rec, plan, report, given=pendf.heated if pendf else None)
     else:
         stage = StageReport("broaden", "skipped", summary="not requested" + (
             "" if plan.temperatures else " (0 K only)"))
@@ -2913,6 +2921,7 @@ def _finish(rec, plan, report, source_format, decode_details=None, aside=None):
     run = EndfProcessing(rec, plan, stages, heated, thnmax, urr_tables, broadened=raw,
                          source_format=source_format)
     run._aside = aside or {}
+    run.pendf = pendf
     if not plan.heating:
         stages.append(StageReport("heating", "skipped", summary="not requested"))
     elif plan.temperatures and plan.broaden and not heated:

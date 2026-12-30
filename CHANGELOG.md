@@ -273,6 +273,11 @@
 
 ### Added
 
+- A PENDF, from NJOY or from kika, goes to ACE and OpenMC HDF5 (`kika.process(pendf, evaluation=...)`,
+  `kika.endf.process_pendf`, `kika process --evaluation`) and to G4NDL (`kika.convert(..., evaluation=...)`). The cross sections
+  are the PENDF's, at its temperatures, with every point kept, and its evaluation gives the angles, energies, photons and
+  unresolved parameters. The report warns when the two are not of the same data. `kika.conversion_plan(..., evaluation=...)`
+  pairs each PENDF with the evaluation of its nuclide.
 - `kika.conversion_table()`: which formats kika turns into which, for neutron data and thermal scattering laws, with what each
   pair asks for and why the others do not go. `kika.conversion_plan` refuses with it.
 - `kika.process("G4NDL4.7/Fe56")` (`kika.g4ndl.process_g4ndl`): an isotope of a G4NDL library is broadened from its 0 K cross

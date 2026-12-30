@@ -86,6 +86,13 @@ CHECKS = (
           "grid the rest, so the three cannot add up beyond the tolerance the tables are stated to.",
           {PASS: "Every reaction at every temperature is within its share.",
            FAIL: "A table is outside its share; the engine refuses it rather than publish it."}),
+    Check("pendf_source", "The PENDF is of this evaluation",
+          "The cross sections come from the PENDF and everything else from the evaluation, so the two "
+          "must be of the same data. The nuclide and the reactions are compared, and above the resonances, "
+          "where a PENDF repeats the evaluation, the integral of every cross section.",
+          {PASS: "The same nuclide and reactions, and integrals within 1 %.",
+           WARN: "Some integrals differ by more than 1 %: the PENDF is perturbed, or was made from another "
+                 "evaluation. Its angles and energies are then those of an evaluation that is not its own."}),
     Check("urr_statistics", "Probability tables reach their statistical target",
           "The tables average over random resonance ladders. Ladders are drawn until the statistical "
           "error of every band's share and of every self-shielding factor is below the target "
@@ -521,6 +528,12 @@ def _stage(sid, title, record, run, rd, recon_checks):
         checks.insert(0, _check("stage", FAIL, record.get("summary") or "Refused.", stage=sid))
     elif status == "done":
         checks += _stage_checks(sid, run, record)
+    source = getattr(run, "pendf", None)
+    if sid == "read" and source is not None:
+        checks.append(_check("pendf_source", WARN if source.notes else PASS,
+                             f"{source.path.name} and the evaluation "
+                             + ("differ above the resonances." if source.notes else "agree."),
+                             [n[:1].upper() + n[1:] + "." for n in source.notes], stage=sid))
     view = dict(id=sid, title=title, status=status, seconds=record.get("seconds"),
                 summary=_stage_line(sid, record, run, rd), checks=checks,
                 state="rejected" if status == "rejected" else status)
@@ -532,7 +545,11 @@ def _stage(sid, title, record, run, rd, recon_checks):
 
 def _stage_checks(sid, run, record):
     if sid == "broaden":
-        ratios = record.get("details", {}).get("verification") or {}
+        details = record.get("details", {})
+        ratios = {T: r for T, r in (details.get("verification") or {}).items()
+                  if float(T) not in [float(f"{g:g}") for g in details.get("given") or []]}
+        if details.get("given") and not ratios:
+            return []  # nothing was broadened: the tables are the PENDF's
         temps = _temps(list(ratios) or run.temperatures)
         worst = max((r for per in ratios.values() for r in per.values()), default=None)
         share = _doppler_share(run.plan)
@@ -806,6 +823,8 @@ def _stage_line(sid, record, run, rd):
         ev = rd["evaluation"]
         return (f"{_library(ev)} evaluation of {_nuclide(rd)} (MAT {_s(rd['material'].get('mat'))}), "
                 f"{len(rd['reactions'])} reactions.")
+    if sid == "reconstruct" and rd.get("pendf"):
+        return f"Those of {rd['pendf']}; {_count(rd['points']['stored'])} points in all."
     if sid == "reconstruct":
         parts = []
         res = [r for r in rd["resonance_ranges"] if r["lru"] == 1]
@@ -819,8 +838,10 @@ def _stage_line(sid, record, run, rd):
         parts.append(f"{_count(rd['points']['stored'])} points in all")
         return "; ".join(parts) + "."
     if sid == "broaden":
-        points = d.get("n_points") or {}
-        return (f"To {_temps(d.get('temperatures') or run.temperatures)}, up to {_energy(d.get('thnmax_eV'))}; "
+        points, given = d.get("n_points") or {}, d.get("given") or []
+        made = [T for T in d.get("temperatures") or run.temperatures if T not in given]
+        return ((f"{_temps(given)} taken from the PENDF, already broadened; " if given else "")
+                + (f"To {_temps(made)}, up to {_energy(d.get('thnmax_eV'))}; " if made else "")
                 + ", ".join(f"{_count(n)} points at {float(T):g} K" for T, n in points.items()) + "."
                 + _sums_text(d.get("sums_below_threshold") or {}))
     if sid == "urr":
@@ -896,8 +917,26 @@ def _choices(run, rd, outputs):
     out.append(dict(topic="Temperatures", choice=_temps(temps) if temps else "0 K only",
                     why="Room temperature, as the official libraries state it (293.6 K), unless others "
                         "were asked for." if tuple(temps) == DEFAULT_TEMPERATURES else "As asked for."))
+    source = getattr(run, "pendf", None)
+    given = sorted(source.heated) if source is not None else []
+    if source is not None:
+        cold = "0 K" if source.zeroKelvin else ""
+        out.append(dict(
+            topic="Source of the data",
+            choice=f"The cross sections at {' and '.join(x for x in (cold, _temps(given) if given else '') if x)} of "
+                   f"{source.path.name}; the angles, energies, photons and unresolved parameters of "
+                   f"{rd['evaluation'].get('file')}."
+                   + ("" if source.zeroKelvin else " The PENDF has no 0 K, which kika reconstructed from the evaluation "
+                                                   "for the heating and the resonance scattering."),
+            why="A PENDF only holds cross sections. The probability tables and the heating it may hold are not "
+                "used: kika computes its own."))
+    if given:
+        out.append(dict(topic="Accuracy", choice="That of the PENDF: every point of its tables is kept.",
+                        why="Thinning them again would add an error to the one they were made with."))
     tol = _tolerance_text(rd)
-    if "broaden" in ran and plan.thinning:
+    if given:
+        pass
+    elif "broaden" in ran and plan.thinning:
         share = _doppler_share(plan)
         out.append(dict(
             topic="Accuracy",
@@ -910,7 +949,7 @@ def _choices(run, rd, outputs):
         out.append(dict(topic="Accuracy", choice=f"The 0 K tables within {tol}.",
                         why="Half of it is used to build the grid; the other half is left for rounding the "
                             "values when a file is written."))
-    if "broaden" in ran:
+    if "broaden" in ran and set(run.temperatures) - set(given):
         if run.plan.thnmax is None:
             out.append(dict(topic="Broadening range",
                             choice=f"The whole range of the evaluation, up to {_energy(run.thnmax)}.",
@@ -956,10 +995,13 @@ def _choices(run, rd, outputs):
 def _all_steps(run, rd, stages, outputs):
     steps = [s for s in _steps(rd) if not s.startswith(("Checked the tables", "Wrote "))]
     st = {s["id"]: s for s in stages}
-    if st["broaden"]["status"] == "done":
-        steps.append(f"Broadened every reaction to {_temps(run.temperatures)} with the free-gas model, up to "
-                     f"{_energy(run.thnmax)}, and thinned each temperature's grid to the points the "
-                     "accuracy needs.")
+    given = sorted(run.pendf.heated) if getattr(run, "pendf", None) else []
+    made = [T for T in run.temperatures if T not in given]
+    if st["broaden"]["status"] == "done" and given:
+        steps.append(f"Took the cross sections at {_temps(given)} from {run.pendf.path.name}, already broadened.")
+    if st["broaden"]["status"] == "done" and made:
+        steps.append(f"Broadened every reaction to {_temps(made)} with the free-gas model, up to {_energy(run.thnmax)}"
+                     + ("." if given else ", and thinned each temperature's grid to the points the accuracy needs."))
     if st["urr"]["status"] == "done":
         steps.append(f"Computed the probability tables of the unresolved range at {_temps(run.temperatures)}.")
     if st["heating"]["status"] == "done":

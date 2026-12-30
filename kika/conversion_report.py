@@ -73,6 +73,10 @@ def _reconstruction(given: Optional[dict]) -> Optional[dict]:
     """The 0 K stage: its sentence, its checks and the reconstruction report they come from."""
     if given is None:
         return None
+    if given.get("evaluation"):
+        return dict(by="file", style=given["style"], seconds=None, checks=[], report=None,
+                    summary=f"The 0 K cross sections are those of the PENDF, without kika's checks. Its evaluation, "
+                            f"{given['evaluation']}, gives the angles, energies and photons.")
     if given["by"] != "kika":
         return dict(by="file", style=given["style"], seconds=None, checks=[], report=None,
                     summary=f"The file already holds its 0 K cross sections (style {given['style']}); "

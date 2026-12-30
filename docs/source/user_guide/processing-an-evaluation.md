@@ -242,6 +242,29 @@ The stages, the result and the outputs are those of `process_endf`. A reconstruc
 heated style the file carries is set aside and kika reconstructs from the evaluated
 resonance parameters, so that every table has kika's tolerance and verification.
 
+## From a PENDF
+
+A PENDF, from NJOY or from kika, holds cross sections and nothing on what a reaction emits. With the
+evaluation it was made from, which gives the angles, energies, photons and unresolved parameters, it
+goes to the same files:
+
+```python
+import kika
+
+run = kika.process("Al27.pendf", evaluation="n-013_Al_027.endf")   # the temperatures of the PENDF
+run.write("out/", ["ace", "hdf5"])
+kika.convert("Al27_0K.pendf", "g4ndl/", format="g4ndl", evaluation="n-013_Al_027.endf")
+```
+
+- The cross sections at the temperatures of the PENDF are taken as they are, with every point.
+- Another temperature is broadened from the 0 K of the PENDF, and refused when it has none.
+- kika computes the probability tables and the heating. Those the PENDF may hold are not used.
+- G4NDL needs a PENDF at 0 K.
+
+`evaluation=` also takes a folder, and each PENDF gets the evaluation of its nuclide. The report warns when the
+cross sections above the resonances are not those of the evaluation: the PENDF is perturbed, or
+was made from another one.
+
 ## Dosimetry tables
 
 A run writes a dosimetry table (`.NNy`) beside its continuous-energy one: every

@@ -158,7 +158,9 @@ def build(rec) -> dict:
     for row in ranges:
         match = next((r for r in prepared if _close(r.low, row["el_eV"]) and _close(r.high, row["eh_eV"])), None)
         row["engine_approximation"] = getattr(match, "approximation", None)
-        if row["lru"] == 1:
+        if getattr(rec, "pendf", None):
+            row["treatment"] = "in the cross sections of the PENDF, which are used as they are"
+        elif row["lru"] == 1:
             row["treatment"] = "computed point by point at 0 K from the resonance parameters"
         elif row["lru"] == 2:
             data = getattr(match, "unresolved", None)
@@ -331,7 +333,7 @@ def build(rec) -> dict:
 
     low, high = report.get("domain", (None, None))
     data = _jsonable(dict(
-        schema=SCHEMA,
+        schema=SCHEMA, pendf=Path(rec.pendf).name if getattr(rec, "pendf", None) else None,
         generated_utc=_dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat(),
         material=material, evaluation=identification,
         software=dict(kika_version=__version__, engine_version=rec.engine_version or report.get("engine"),
@@ -790,7 +792,9 @@ def _steps(d):
     m, ev, s = d["material"], d["evaluation"], d["summary"]
     steps = [f"Read {ev.get('file') or 'the evaluation'}: {_library(ev)} evaluation of {_nuclide(d)} "
              f"(MAT {_s(m.get('mat'))}), its resonance parameters (MF2) and cross sections (MF3)."]
-    if d["resonance_ranges"]:
+    if d.get("pendf"):
+        steps.append(f"Took the 0 K cross sections from {d['pendf']}: nothing is reconstructed from the parameters.")
+    elif d["resonance_ranges"]:
         steps.append(f"Computed the cross sections in {len(d['resonance_ranges'])} resonance range(s) "
                      "(below) from the parameters, at 0 K, without Doppler broadening.")
     else:
