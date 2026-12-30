@@ -376,3 +376,56 @@ def test_a_written_covfil_carries_errorrs_tape_flag(tmp_path):
     assert head[70:75] == " 1451"
     assert [int(head[22 + 11 * i:33 + 11 * i]) for i in range(4)] == [6, 0, -11, 0]
     assert read_covfil(path).num_matrices == make_covariance().num_matrices
+
+
+# ---------------------------------------------------------------------------
+# Defects found on complete evaluations (29-dec-2026)
+# ---------------------------------------------------------------------------
+
+def _dense(groups, mts=(2, 102)):
+    """Blocks whose numbers are all different, so that BOXER cannot shorten them."""
+    rng = np.random.default_rng(1)
+    source = CrossSectionCovariance(num_groups=groups, energy_grid=np.geomspace(1e-5, 2e7, groups + 1).tolist())
+    half = rng.normal(size=(groups, groups))
+    source.add_matrix(FE56, mts[0], FE56, mts[0], half @ half.T, is_relative=True)
+    source.add_matrix(FE56, mts[0], FE56, mts[1], half, is_relative=True)
+    return source
+
+
+@pytest.mark.parametrize("groups", [29, 30, 175])
+def test_a_boxer_matrix_that_does_not_fit_in_a_header_goes_in_pages(tmp_path, groups):
+    source, path = _dense(groups), tmp_path / "large.boxer"
+    write_boxer(source, str(path), nvf=14)
+    events = []
+    back = read_boxer(str(path), diagnostics=events)
+    assert not [e for e in events if e.kind in ("count_mismatch", "dropped_block")]
+    for wrote, read in zip(source.matrices, back.matrices):
+        np.testing.assert_allclose(read, wrote, rtol=1e-7)
+
+
+def test_a_boxer_page_takes_nothing_from_the_one_before(tmp_path):
+    source, path = _dense(60), tmp_path / "same.boxer"
+    source.matrices[1] = np.tile(np.arange(1.0, 61.0), (60, 1))
+    source.matrices[1][:40] = _dense(60).matrices[1][:40]
+    write_boxer(source, str(path), nvf=14)
+    np.testing.assert_allclose(read_boxer(str(path)).matrices[1], source.matrices[1], rtol=1e-7)
+
+
+@pytest.mark.parametrize("fmt", ["binary", "text"])
+def test_coverx_reads_back_lumped_and_level_reactions(tmp_path, fmt):
+    source, path = _dense(5, (851, 600)), tmp_path / "lumped.coverx"
+    write_coverx(source, str(path), fmt=fmt)
+    assert read_coverx(str(path)).num_matrices == 2
+
+
+@pytest.mark.parametrize("fmt", ["boxer", "covfil"])
+def test_the_mat_of_an_isomer_is_the_one_stated(tmp_path, fmt):
+    source, path = CrossSectionCovariance(num_groups=2, energy_grid=[1.0, 2.0, 3.0]), tmp_path / f"am242m.{fmt}"
+    source.add_matrix(1095242, 18, 1095242, 18, np.eye(2), is_relative=True)
+    source.metadata["mat"] = {1095242: 9547}
+    if fmt == "boxer":
+        write_boxer(source, str(path), nvf=14)
+        assert " 9547  18 9547  18" in path.read_text()
+    else:
+        write_covfil(source, str(path))
+        assert path.read_text().splitlines()[1][66:70] == "9547"
