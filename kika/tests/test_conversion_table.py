@@ -63,6 +63,12 @@ def test_rows_and_columns_have_one_order_and_nothing_goes_unexplained(kind):
         kika.conversion_table("photon")
 
 
+def test_covariances_and_multigroup_libraries_are_told_apart():
+    how = {(p["source"], p["target"]): p["how"] for p in kika.conversion_table()}
+    assert [how["endf", t] for t in ("covariance", "multigroup")] == ["processed", "planned"]
+    assert [how["ace", t] for t in ("covariance", "multigroup")] == ["unavailable", "planned"]
+
+
 def test_a_library_of_g4ndl_is_converted_by_isotope(tmp_path):
     kika.convert(H1, tmp_path / "g4", format="g4ndl")
     entry, = kika.convert([tmp_path / "g4" / "H1"], tmp_path / "out", format="gnds").files
