@@ -41,6 +41,11 @@ Many realisations of one isotope
 
 .. autofunction:: applied_overlay
 
+Processing an isotope
+---------------------
+
+.. autofunction:: process_g4ndl
+
 Summaries of a suite
 --------------------
 

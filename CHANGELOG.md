@@ -280,6 +280,10 @@
   pairs each PENDF with the evaluation of its nuclide.
 - `kika.conversion_table()`: which formats kika turns into which, for neutron data and thermal scattering laws, with what each
   pair asks for and why the others do not go. `kika.conversion_plan` refuses with it.
+- `kika.process("G4NDL4.7/Fe56")` (`kika.g4ndl.process_g4ndl`): an isotope of a G4NDL library is broadened from its 0 K cross
+  sections and written as ACE, OpenMC HDF5 or PENDF. G4NDL holds no resonance parameters, so there are no probability tables.
+- `format="pendf"` in `kika.write` and `kika.convert`: a PENDF with the cross sections of an ACE table or of an OpenMC HDF5 file,
+  one material for each temperature, with the probability tables of the unresolved range in MF2/153.
 - `kika.convert` takes ACE tables, OpenMC HDF5 files and the isotopes of a G4NDL library: neutron ACE to HDF5 and back without
   processing again, and all three to GNDS as processed data.
 - `read_covfil`, `kika.read` and `kika.identify` take the activation covariances (MF40) that ERRORR writes. With `read_covfil`,

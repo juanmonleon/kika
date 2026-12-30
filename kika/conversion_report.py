@@ -22,7 +22,8 @@ __all__ = ["SCHEMA", "ConversionRecord", "ConversionRunReport"]
 SCHEMA = "kika-conversion-report/1"
 
 #: The format names as people write them.
-FORMAT_NAMES = {"endf": "ENDF-6", "gnds": "GNDS", "g4ndl": "G4NDL", "hdf5": "OpenMC HDF5", "ace": "ACE", "pendf": "PENDF"}
+FORMAT_NAMES = {"endf": "ENDF-6", "gnds": "GNDS", "g4ndl": "G4NDL", "hdf5": "OpenMC HDF5", "ace": "ACE",
+                "pendf": "PENDF"}
 
 #: The reconstruction report's checks this one shows. Its "conversion" check is the reading stage's
 #: entries, and its PENDF is not written here.
