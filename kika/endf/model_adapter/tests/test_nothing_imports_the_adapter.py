@@ -219,6 +219,12 @@ PERMANENT_IMPORTERS = {
     # `kika.endf.model_adapter.decay_sublibrary` and `.fission_yields` in its
     # hiddenimports.
     "kika/endf/writers/sublibrary.py",
+    # The PENDF of processed data, which `kika.write` reaches as it reaches
+    # `assemble`: it takes the number of a library (NLIB) from the adapter, so that
+    # the two writers of MF1/451 share one table. Frozen build: the adapter package
+    # imports `.mf1_header` itself, and `kika.endf.writers.pointwise` is in
+    # kika-api.spec's hiddenimports.
+    "kika/endf/writers/pointwise.py",
     # G4NDL's photon bodies are ENDF's MF12-15 field for field, and they go
     # into the model through the ENDF photon adapter on
     # purpose: one path for photons into the model, not two. Imported inside the
