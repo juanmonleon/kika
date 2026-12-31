@@ -809,10 +809,10 @@ class EndfProcessing:
         of the neutrons per fission. An evaluation without covariances gives the second alone.
 
         A matrix file cannot say that a covariance is unknown: where the evaluation gives none it has a
-        zero. ``<name>_<T>K_covariance_gaps.csv``, written with the matrices, has a row for each
-        reaction, pair of reactions and range of energies that the evaluation does not give, and for each
-        matrix that is not to be used, with the reason. The ``omitted`` and the ``notes`` of the ``write``
-        stage sum it up. Each matrix file is read back and compared before it is put in place.
+        zero. ``<name>_covariance.html``, one page for all the temperatures, shows what each reaction
+        and pair of reactions has, and first of all what is wrong: energies without a covariance, and
+        matrices that are not to be used. If there is any, a ``UserWarning`` names the reactions and the
+        page. Each matrix file is read back and compared before it is put in place.
 
         Parameters
         ----------
@@ -835,7 +835,7 @@ class EndfProcessing:
         Returns
         -------
         list of pathlib.Path
-            The files, in order of temperature: the averages, the matrix in each format, and what is not given in it.
+            For each temperature the averages and the matrix in each format; last, the page.
 
         Raises
         ------

@@ -1,0 +1,283 @@
+"""The page that goes with the covariance files of a run: what the evaluation does not give in them, and what is not to be used."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
+
+import numpy as np
+
+from .._constants import MT_TO_REACTION
+from .reconstruction_report import (
+    _CSS, _MARK, NOTE, PASS, WARN, _count, _e, _energy, _html_table, _ranges_text, _Raw, _span, reaction_name,
+)
+
+__all__ = ["Contents", "Finding", "covariance_page", "groups_of", "in_short"]
+
+#: What a group of a reaction, or a pair of reactions, has in the files.
+CLOSED, GIVEN, MISSING, DOUBTFUL, PARTLY, ZERO = "closed", "given", "missing", "doubtful", "partly", "zero"
+
+_GROUP_WORDS = {GIVEN: "given", DOUBTFUL: "in the file, not to be trusted", MISSING: "not given: zero in the file"}
+_PAIR_WORDS = {GIVEN: "given", PARTLY: "not given by File 33: the file has what the resonance parameters (File 32) give",
+               ZERO: "given, and zero", MISSING: "not given: zero in the file"}
+_PAIR_SIGNS = {GIVEN: "●", PARTLY: "◐", ZERO: "0", MISSING: "×"}
+
+_EXTRA_CSS = """
+.kika-report svg.plot{display:block;margin:4px 0}
+.kika-report svg.plot text{font-size:11px;fill:var(--muted)}
+.kika-report svg.plot .axis{stroke:var(--line)}
+.kika-report svg.plot .closed{fill:none}
+.kika-report svg.plot .given,.kika-report .key .given{fill:var(--accent)}
+.kika-report svg.plot .doubtful,.kika-report .key .doubtful{fill:var(--warn)}
+.kika-report svg.plot .missing,.kika-report .key .missing{fill:var(--fail)}
+.kika-report svg.map .cell{stroke:var(--bg);stroke-width:2;fill:var(--panel)}
+.kika-report svg.map .cell.given{fill:var(--note-bg)}.kika-report svg.map .cell.partly{fill:var(--warn-bg)}
+.kika-report svg.map .sign{text-anchor:middle;fill:var(--faint)}
+.kika-report svg.map .sign.given{fill:var(--accent)}.kika-report svg.map .sign.partly{fill:var(--warn)}
+.kika-report .key{display:flex;flex-wrap:wrap;gap:4px 18px;margin:6px 0;font-size:13px;color:var(--muted)}
+.kika-report .key b{color:var(--fg)}.kika-report .key svg{vertical-align:-1px;margin-right:6px}
+.kika-report .wrap.figure{padding:8px 10px}
+"""
+
+
+class Finding(NamedTuple):
+    """Something to look at before the matrices are used."""
+
+    reaction: int
+    low: float
+    high: float
+    title: str
+    text: str
+
+
+@dataclass
+class Contents:
+    """What the matrix files of one temperature have, and what they do not.
+
+    Attributes
+    ----------
+    temperature : float
+        In K.
+    edges : ndarray
+        The groups, in eV.
+    groups : dict
+        ``{mt: [state of each group]}`` of the reactions in the files.
+    pairs : dict
+        ``{(mt, mt): state}``.
+    absent : list
+        The reactions of the table of averages that the files do not have.
+    findings : list of Finding
+    notes : list of str
+    """
+
+    temperature: float
+    edges: np.ndarray
+    groups: Dict[int, List[str]] = field(default_factory=dict)
+    pairs: Dict[Tuple[int, int], str] = field(default_factory=dict)
+    absent: List[int] = field(default_factory=list)
+    findings: List[Finding] = field(default_factory=list)
+    notes: List[str] = field(default_factory=list)
+
+
+def groups_of(edges, states: Sequence[str], wanted: str) -> List[Tuple[float, float]]:
+    """The bounds of each run of neighbouring groups in one state."""
+    where = np.array([s == wanted for s in states], dtype=int)
+    ends = np.flatnonzero(np.diff(np.r_[0, where, 0]))
+    return [(float(edges[a]), float(edges[b])) for a, b in zip(ends[::2], ends[1::2])]
+
+
+def _many(count: int, thing: str) -> str:
+    return f"{_count(count)} {thing}{'' if count == 1 else 's'}"
+
+
+def _name(mt: int) -> str:
+    label = reaction_name(mt, MT_TO_REACTION)
+    return f"MT{mt} {label}" if label else f"MT{mt}"
+
+
+def in_short(contents: Sequence[Contents]) -> Optional[str]:
+    """What is serious, in one sentence for the screen; None if nothing is."""
+    by_title: Dict[str, set] = {}
+    for one in contents:
+        for found in one.findings:
+            by_title.setdefault(found.title, set()).add(found.reaction)
+    return "; ".join(f"{title[0].lower()}{title[1:]}: {_ranges_text(mts).replace(' + ', ', ')}" for title, mts in by_title.items()) or None
+
+
+def _temperatures(values) -> str:
+    return ", ".join(f"{T:g}" for T in values) + " K"
+
+
+def _alike(contents, what) -> list:
+    """The temperatures grouped by the same value of *what*: ``[(temperatures, first of them)]``."""
+    out: list = []
+    for one in contents:
+        for temperatures, first in out:
+            if what(first) == what(one):
+                temperatures.append(one.temperature)
+                break
+        else:
+            out.append(([one.temperature], one))
+    return out
+
+
+def _energies(ranges) -> str:
+    if len(ranges) > 4:
+        return f"{len(ranges)} ranges between {_span(ranges[0][0], ranges[-1][1])}"
+    return ", ".join(_span(low, high) for low, high in ranges)
+
+
+def _findings_table(contents) -> str:
+    rows: Dict[tuple, list] = {}
+    for one in contents:
+        ranges: Dict[tuple, list] = {}
+        for found in one.findings:
+            ranges.setdefault((found.reaction, found.title, found.text), []).append((found.low, found.high))
+        for (mt, title, text), where in ranges.items():
+            rows.setdefault((mt, tuple(where), title, text), []).append(one.temperature)
+    several = len(contents) > 1
+    head = ("Reaction", "Energies", "What", "Why") + (("Temperatures",) if several else ())
+    return _html_table(head, [(_name(mt), _energies(where), _Raw(f"<b>{_e(title)}</b>"), text) + ((_temperatures(Ts),) if several else ())
+                              for (mt, where, title, text), Ts in rows.items()], nowrap=(0,))
+
+
+def _swatch(css: str) -> str:
+    return f'<svg width="12" height="12"><rect class="{css}" width="12" height="12" rx="2"/></svg>'
+
+
+def _strips(one: Contents) -> str:
+    """A line per reaction over the energy, coloured by what the files have."""
+    left, width, row, top = 150, 1080, 18, 6
+    ends = np.log10(np.maximum(one.edges, 1e-5))
+    first, span = ends[0], ends[-1] - ends[0]
+
+    def x(e):
+        return left + (np.log10(max(e, 1e-5)) - first) / span * (width - left - 10)
+
+    bottom = top + row * len(one.groups)
+    out = []
+    for k in range(int(np.ceil(first)), int(np.floor(ends[-1])) + 1, 2 if span > 7 else 1):
+        out.append(f'<line class="axis" x1="{x(10.0 ** k):.1f}" x2="{x(10.0 ** k):.1f}" y1="{top}" y2="{bottom}"/>'
+                   f'<text x="{x(10.0 ** k):.1f}" y="{bottom + 14}" text-anchor="middle">{_e(_energy(10.0 ** k))}</text>')
+    for i, (mt, states) in enumerate(one.groups.items()):
+        y = top + i * row
+        out.append(f'<text x="{left - 8}" y="{y + 13}" text-anchor="end">{_e(_name(mt))}</text>')
+        for state in _GROUP_WORDS:
+            for low, high in groups_of(one.edges, states, state):
+                out.append(f'<rect class="{state}" x="{x(low):.1f}" y="{y + 4}" width="{max(x(high) - x(low), 2):.1f}" height="{row - 8}" rx="2">'
+                           f"<title>{_e(_name(mt))}, {_e(_span(low, high))}: {_e(_GROUP_WORDS[state])}</title></rect>")
+    key = "".join(f"<span>{_swatch(state)}{_e(words)}</span>" for state, words in _GROUP_WORDS.items()
+                  if any(state in states for states in one.groups.values()))
+    return (f'<div class="key">{key}<span>blank: the group average is zero</span></div><div class="wrap figure">'
+            f'<svg class="plot" width="{width}" height="{bottom + 22}" role="img" aria-label="What each reaction has over the energy">'
+            + "".join(out) + "</svg></div>")
+
+
+def _map(one: Contents) -> str:
+    """A cell per pair of reactions."""
+    names = list(one.groups)
+    size = 24 if len(names) <= 25 else 16
+    left, top = 150, 56
+    out = []
+    for i, mt in enumerate(names):
+        y, across = top + i * size, left + i * size + size / 2
+        out.append(f'<text x="{left - 8}" y="{y + size / 2 + 4:.0f}" text-anchor="end">{_e(_name(mt))}</text>'
+                   f'<text transform="translate({across + 4:.0f} {top - 6}) rotate(-90)">MT{mt}</text>')
+        for j, other in enumerate(names):
+            state = one.pairs[(mt, other) if i <= j else (other, mt)]
+            at = left + j * size
+            out.append(f'<g><title>{_e(_name(mt))} and {_e(_name(other))}: {_e(_PAIR_WORDS[state])}</title>'
+                       f'<rect class="cell {state}" x="{at}" y="{y}" width="{size}" height="{size}" rx="4"/>'
+                       f'<text class="sign {state}" x="{at + size / 2:.0f}" y="{y + size / 2 + 4:.0f}">{_PAIR_SIGNS[state]}</text></g>')
+    there = set(one.pairs.values())
+    key = "".join(f"<span><b>{_PAIR_SIGNS[s]}</b> {_e(words)}</span>" for s, words in _PAIR_WORDS.items() if s in there)
+    return (f'<div class="key">{key}</div><div class="wrap figure"><svg class="plot map" width="{left + size * len(names) + 10}" '
+            f'height="{top + size * len(names) + 6}" role="img" aria-label="The pairs of reactions">' + "".join(out) + "</svg></div>")
+
+
+def _pairs_text(one: Contents) -> str:
+    across = {pair: state for pair, state in one.pairs.items() if pair[0] != pair[1]}
+    if not across:
+        return ""
+    lost = {s: [p for p, state in across.items() if state == s] for s in (MISSING, PARTLY)}
+    count = len(lost[MISSING]) + len(lost[PARTLY])
+    if not count:
+        return "<p>The evaluation gives the covariance between every two of these reactions.</p>"
+    out = [f"<p>Of the {_many(len(across), 'pair')} of different reactions, the evaluation does not give {'any' if count == len(across) else _count(count)}. "
+           "Without them the reactions are taken as independent, which can make the uncertainty of a result larger or smaller.</p>"]
+    for state, pairs in lost.items():
+        if pairs:
+            rows = [(_name(mt), _ranges_text([q for p, q in pairs if p == mt]).replace(" + ", ", ")) for mt in dict.fromkeys(p for p, _ in pairs)]
+            out.append(f"<details><summary>{_many(len(pairs), 'pair')} {_e(_PAIR_WORDS[state])}</summary>"
+                       + _html_table(("Reaction", "With"), rows, nowrap=(0,)) + "</details>")
+    return "".join(out)
+
+
+def _sections(contents, what, draw) -> List[str]:
+    alike = _alike(contents, what)
+    return [(f"<h3>{_e(_temperatures(Ts))}</h3>" if len(alike) > 1 else "") + draw(one) for Ts, one in alike]
+
+
+def covariance_page(contents: Sequence[Contents], *, name: str, subtitle: str, files: Sequence[Tuple[str, float]]) -> str:
+    """The page as one HTML document.
+
+    Parameters
+    ----------
+    contents : sequence of Contents
+        One per temperature.
+    name : str
+        The nuclide.
+    subtitle : str
+        The evaluation, the groups and the flux.
+    files : sequence of (str, float)
+        Each matrix file and its temperature.
+
+    Returns
+    -------
+    str
+    """
+    from .. import __version__
+
+    short = in_short(contents)
+    pairs = {pair for one in contents for pair, state in one.pairs.items() if state in (MISSING, PARTLY)}
+    absent = sorted({mt for one in contents for mt in one.absent})
+    notes = list(dict.fromkeys(line for one in contents for line in one.notes))
+    if short:
+        status, headline = WARN, "Read this before you use the matrices"
+        detail = f"{short[0].upper()}{short[1:]}."
+    elif pairs or absent:
+        status, headline = NOTE, "The evaluation does not give every covariance"
+        detail = " ".join([f"No covariance is given between the reactions of {_many(len(pairs), 'pair')}."] * bool(pairs)
+                          + [f"Not in the files: {_many(len(absent), 'reaction')}."] * bool(absent))
+    else:
+        status, headline, detail = PASS, "The evaluation gives every covariance of these reactions", ""
+    toc = [("findings", "What to look at")] * bool(short) + [("energies", "Over the energy"), ("pairs", "Between reactions")] \
+        + [("absent", "Not in the files")] + [("notes", "Notes")] * bool(notes) + [("files", "Files")]
+    out = ['<p class="eyebrow">kika · covariance of the group averages</p>', f"<h1>{_e(name)}</h1>",
+           f'<p class="sub">{_e(subtitle)} · {_e(_temperatures(one.temperature for one in contents))} · kika {_e(__version__)} · '
+           f"{datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC</p>",
+           f'<div class="verdict {"pass" if status == PASS else "warn" if status == WARN else ""} {"note" if status == NOTE else ""}">'
+           f'<span class="mark">{_MARK[status]}</span><div><p class="big">{_e(headline)}</p><p>{_e(detail)}</p></div></div>',
+           "<p>A matrix file cannot say that a covariance is unknown. Where the evaluation gives none, the file has a <b>zero</b>. "
+           "It does not mean that the uncertainty is small.</p>",
+           '<nav class="toc">' + "".join(f'<a href="#kc-{a}">{_e(t)}</a>' for a, t in toc) + "</nav>"]
+    if short:
+        out += ['<h2 id="kc-findings">What to look at</h2>', _findings_table(contents)]
+    out += ['<h2 id="kc-energies">Over the energy</h2>', '<p class="lead">The variance of each reaction in the files.</p>',
+            *_sections(contents, lambda one: one.groups, _strips),
+            '<h2 id="kc-pairs">Between reactions</h2>',
+            *_sections(contents, lambda one: one.pairs, lambda one: _pairs_text(one) + _map(one)),
+            '<h2 id="kc-absent">Not in the files</h2>']
+    if absent:
+        out.append(f"<p>The evaluation gives no covariance of {_e(_ranges_text(absent).replace(' + ', ', '))}, so the matrices do not have "
+                   f"{'them' if len(absent) > 1 else 'it'}. The table of averages does.</p>")
+    out.append("<p>The files have cross sections and neutrons per fission (MF 31, 32 and 33). Covariances of angular distributions (MF 34), "
+               "of energy distributions (MF 35), of the production of nuclides (MF 40) and with other materials are not in them.</p>")
+    if notes:
+        out.append('<h2 id="kc-notes">Notes</h2><ul class="notes">' + "".join(f"<li>{_e(line)}</li>" for line in notes) + "</ul>")
+    out += ['<h2 id="kc-files">Files</h2>',
+            _html_table(("File", "Temperature"), [(_Raw(f"<code>{_e(f)}</code>"), f"{T:g} K") for f, T in files])]
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<meta name="color-scheme" content="light dark"><title>{_e(name)}: covariance of the group averages</title></head>'
+            f'<body style="margin:0;background:Canvas"><style>{_CSS}{_EXTRA_CSS}</style><div class="kika-report">'
+            + "\n".join(out) + "</div></body></html>\n")

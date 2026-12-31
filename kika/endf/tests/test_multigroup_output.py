@@ -1,6 +1,8 @@
 """The files of group averages and covariances that a run writes, and what they say is not in them."""
 import csv
+import warnings
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -9,8 +11,10 @@ from kika.cov.parse_covmat import read_boxer, read_covfil, read_coverx
 from kika.endf import ProcessingOutputError, ProcessingPlan, process_endf
 from kika.endf import multigroup_output
 from kika.endf.multigroup_output import matrix_of_contribution
+from kika.endf.multigroup_report import DOUBTFUL, GIVEN, MISSING, PARTLY, ZERO, Contents, covariance_page, in_short
 from kika.endf.tests.test_cross_section_covariance import EDGES, both, matrix, parts  # noqa: F401 - fixture
 from kika.endf.tests.test_resonance_covariance import run, tapes  # noqa: F401 - fixtures
+from kika.processing.covariances import IntervalState
 from kika.processing.groups import Weight
 
 pytestmark = pytest.mark.filterwarnings("ignore:MF")
@@ -29,26 +33,20 @@ def rows(path):
         return first, list(csv.DictReader(file))
 
 
-def gaps(path):
-    with open(path, encoding="utf-8", newline="") as file:
-        lines = file.readlines()
-    return "".join(lines[:2]), list(csv.DictReader(lines[2:]))
-
-
 def test_a_pair_of_files_per_temperature(fluorine, tmp_path):
     seen = []
     paths = fluorine.write_multigroup(tmp_path / "out", "ECCO33", FLUX, progress=lambda *a: seen.append(a))
-    assert [p.name for p in paths] == ["F19_293.6K_averages.csv", "F19_293.6K.coverx", "F19_293.6K_covariance_gaps.csv",
-                                       "F19_600K_averages.csv", "F19_600K.coverx", "F19_600K_covariance_gaps.csv"]
+    assert [p.name for p in paths] == ["F19_293.6K_averages.csv", "F19_293.6K.coverx", "F19_600K_averages.csv", "F19_600K.coverx",
+                                       "F19_covariance.html"]
     assert sorted(p.name for p in (tmp_path / "out").iterdir()) == sorted(p.name for p in paths)
     assert seen == [("write", None), ("write", .5), ("write", 1.)]
     found = fluorine.cross_section_covariance(600.).groups("ECCO33", FLUX)
-    back = read_coverx(str(paths[4]))
+    back = read_coverx(str(paths[3]))
     assert back.reactions_by_isotope() == {9019: [28]}
     np.testing.assert_allclose(back.energy_grid, found.edges, rtol=1e-6)
     np.testing.assert_allclose(back.matrices[0], np.nan_to_num(found.relative_covariance(28)), rtol=1e-6)
     np.testing.assert_allclose(back.cross_sections[(9019, 28)], found.average(28), rtol=1e-6)
-    first, table = rows(paths[3])
+    first, table = rows(paths[2])
     assert "600 K" in first and "ECCO33" in first and "1/E" in first
     np.testing.assert_allclose([float(r["MT28 (b)"]) for r in table], found.average(28), rtol=1e-9)
     stage = fluorine.stages[-1]
@@ -58,20 +56,22 @@ def test_a_pair_of_files_per_temperature(fluorine, tmp_path):
 
 def test_the_groups_without_a_covariance_are_zero_and_named(tmp_path):
     result = process_endf(DATA / "micro_fe56_xs_and_angular.endf", ProcessingPlan(temperatures=(), urr=False, heating=False, workers=2))
-    paths = result.write_multigroup(tmp_path, "ECCO33", FLUX, name="iron")
+    with pytest.warns(UserWarning, match=r"no covariance, zero in the file: MT2.*iron_covariance\.html"):
+        paths = result.write_multigroup(tmp_path, "ECCO33", FLUX, name="iron")
     found = result.cross_section_covariance().groups("ECCO33", FLUX)
     lost = np.isnan(found.deviation(2))
     assert lost.any() and not lost.all()
-    assert [p.name for p in paths] == ["iron_0K_averages.csv", "iron_0K.coverx", "iron_0K_covariance_gaps.csv"]
+    assert [p.name for p in paths] == ["iron_0K_averages.csv", "iron_0K.coverx", "iron_covariance.html"]
     omitted = result.stages[-1].details["omitted"]
     assert any(line.startswith("the covariance of MT2 ") and "zero in the file" in line for line in omitted)
     back = read_coverx(str(paths[1])).matrices[0]
     assert not back[lost].any() and not back[:, lost].any() and np.diag(back)[~lost].all()
     said = np.zeros(lost.size, dtype=bool)
-    for gap in gaps(paths[2])[1]:
-        if (gap["reaction"], gap["with"], gap["in the file"]) == ("MT2", "", "zero"):
-            assert gap["state"] == "not given" and gap["reason"]
-            said |= (found.edges[:-1] >= float(gap["from (eV)"])) & (found.edges[1:] <= float(gap["to (eV)"]))
+    _, _, contents = multigroup_output._matrix_and_contents(found, 26056)
+    multigroup_output._add_findings(contents, result, found)
+    for gap in contents.findings:
+        if gap.reaction == 2 and gap.title == "No covariance, zero in the file":
+            said |= (found.edges[:-1] >= gap.low) & (found.edges[1:] <= gap.high)
     np.testing.assert_array_equal(said, lost & (found.average(2) != 0))
 
 
@@ -104,39 +104,52 @@ def test_between_reactions_file_33_does_not_join_what_file_32_gives_stays(parts)
 
 
 def test_each_pair_that_is_not_given_is_told_from_one_that_is_zero(parts):  # noqa: F811
-    _, whole, _, _ = both(parts, {**{(q, q): matrix(.01, .01) for q in (1, 2, 18, 102)}, (1, 2): matrix(0., 0.)})
-    made, _, found = multigroup_output._matrix_and_gaps(whole, 11023)
-    pairs = {(g.reaction, g.other): g for g in found if g.other}
-    assert ("MT1", "MT2") not in pairs and all(g.state == "not given" for g in pairs.values())
-    blocks = {(f"MT{p}", f"MT{q}"): b for p, q, b in zip(made.reaction_rows, made.reaction_cols, made.matrices)}
-    assert pairs["MT2", "MT102"].in_the_file == "the part of File 32"
-    for pair, gap in pairs.items():
-        assert (gap.in_the_file == "zero") == (pair not in blocks)
+    resonances, tables = parts
+    _, whole, _, _ = both((resonances, {**tables, 4: tables[2]}), {**{(q, q): matrix(.01, .01) for q in (1, 2, 4, 102)}, (1, 2): matrix(0., 0.),
+                                                                  (1, 4): matrix(0., 0.)})
+    made, _, found = multigroup_output._matrix_and_contents(whole, 11023)
+    assert (found.pairs[1, 2], found.pairs[1, 4]) == (GIVEN, ZERO) and set(found.pairs) == {(p, q) for p in found.groups for q in found.groups if p <= q}
+    blocks = {*zip(made.reaction_rows, made.reaction_cols)}
+    assert (found.pairs[2, 102], found.pairs[2, 4]) == (PARTLY, MISSING)
+    for pair, state in found.pairs.items():
+        assert (state in (GIVEN, PARTLY)) == (pair in blocks)
 
 
-def test_what_is_not_to_be_used_is_in_the_file(parts, tmp_path):  # noqa: F811
+def test_what_is_not_to_be_used_is_said_first(parts):  # noqa: F811
     wrong = matrix(.01, .01)
     wrong.matrix[0, 1] = wrong.matrix[1, 0] = 4e-4
-    _, whole, _, _ = both(parts, {(2, 2): wrong, (102, 102): matrix(.02, .01)})
-    multigroup_output._write_gaps(tmp_path / "gaps.csv", multigroup_output._faults(whole, [2, 102]), "sodium")
-    first, table = gaps(tmp_path / "gaps.csv")
-    assert first.startswith("# sodium") and "nothing is missing" not in first
-    noted = [n for mt in (2, 102) for n in whole.notes(mt) if "not recommended" in n or "not positive semidefinite" in n]
-    assert [g["reason"] for g in table if g["state"] in ("not recommended", "as it is")] == noted
-    assert any(g["state"] == "not recommended" and g["reaction"] == "MT2" for g in table)
-    for mt in (2, 102):
-        poor = np.zeros(len(EDGES) - 1, dtype=bool)
-        for gap in table:
-            if gap["state"] == "not reliable" and gap["reaction"] == f"MT{mt}":
-                poor |= (EDGES[:-1] >= float(gap["from (eV)"])) & (EDGES[1:] <= float(gap["to (eV)"]))
-        assert poor.any()
-        np.testing.assert_array_equal(poor, ~whole.reliable(mt) & np.isfinite(whole.index(mt)))
+    result, whole, _, _ = both(parts, {(2, 2): wrong, (102, 102): matrix(.02, .01)})
+    _, _, found = multigroup_output._matrix_and_contents(whole, 11023)
+    for mt, states in found.groups.items():
+        poor = np.array([s == DOUBTFUL for s in states])
+        np.testing.assert_array_equal(poor, ~whole.reliable(mt) & np.isfinite(whole.index(mt)) & (whole.state(mt) == IntervalState.GIVEN))
+    multigroup_output._add_findings(found, SimpleNamespace(cross_sections=lambda T: {1: None, 2: None, 102: None}), whole)
+    assert [f.reaction for f in found.findings if "not recommended" in f.title] == [2]
+    assert {f.reaction for f in found.findings if f.title == "Uncertainty not to be trusted"} == {mt for mt, s in found.groups.items() if DOUBTFUL in s}
+    assert "not recommended: MT2" in in_short([found])
+    page = covariance_page([found], name="Na23", subtitle="", files=[("Na23_0K.coverx", 0.)])
+    assert page.index("Read this before you use the matrices") < page.index("not recommended: MT2") < page.index("What to look at")
 
 
-def test_when_nothing_is_missing_the_file_says_so(tmp_path):
-    multigroup_output._write_gaps(tmp_path / "gaps.csv", [], "F19")
-    first, table = gaps(tmp_path / "gaps.csv")
-    assert "nothing is missing" in first and table == []
+def test_only_what_is_serious_is_said_on_the_screen(fluorine, tmp_path):
+    edges = np.array([1., 10., 100.])
+    fine = Contents(0., edges, groups={2: [GIVEN, GIVEN]}, pairs={(2, 2): GIVEN})
+    assert in_short([fine]) is None
+    assert "gives every covariance" in covariance_page([fine], name="X", subtitle="", files=[])
+    lacking = Contents(0., edges, groups={2: [GIVEN] * 2, 102: [GIVEN] * 2}, pairs={(2, 2): GIVEN, (2, 102): MISSING, (102, 102): GIVEN})
+    assert in_short([lacking]) is None
+    page = covariance_page([lacking], name="X", subtitle="", files=[])
+    assert "does not give every covariance" in page and "1 pairs" not in page
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fluorine.write_multigroup(tmp_path, [1.4e7, 2e7], FLUX, temperatures=(600.,))
+
+
+def test_equal_temperatures_are_drawn_once():
+    edges = np.array([1., 10., 100.])
+    cold, warm, hot = (Contents(T, edges, groups={2: [GIVEN, state]}, pairs={(2, 2): GIVEN}) for T, state in ((0., GIVEN), (300., GIVEN), (600., DOUBTFUL)))
+    page = covariance_page([cold, warm, hot], name="X", subtitle="", files=[])
+    assert page.count("What each reaction has over the energy") == 2 and "<h3>0, 300 K</h3>" in page
 
 
 def test_a_reaction_without_any_covariance_is_left_out(parts):  # noqa: F811
@@ -181,7 +194,7 @@ def test_the_file_goes_into_the_uncertainty_of_a_response(fluorine, tmp_path):
 
 def test_every_format_has_the_same_matrix(fluorine, tmp_path):
     paths = fluorine.write_multigroup(tmp_path, "ECCO33", FLUX, temperatures=[293.6], formats=("coverx", "covfil", "boxer"))
-    assert [p.suffix for p in paths] == [".csv", ".coverx", ".gendf", ".boxer", ".csv"]
+    assert [p.suffix for p in paths] == [".csv", ".coverx", ".gendf", ".boxer", ".html"]
     one, two, three = read_coverx(str(paths[1])), read_covfil(str(paths[2])), read_boxer(str(paths[3]))
     for other in (two, three):
         assert (other.reaction_rows, other.reaction_cols, other.isotope_rows) == (one.reaction_rows, one.reaction_cols, one.isotope_rows)

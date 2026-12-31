@@ -6,7 +6,7 @@ import tempfile
 import time
 import warnings
 from pathlib import Path
-from typing import List, NamedTuple, Optional
+from typing import List, Optional
 
 import numpy as np
 
@@ -14,6 +14,10 @@ from ..cov.cross_section_covariance import CrossSectionCovariance
 from ..processing.covariances import NU, IntervalState
 from ..processing.groups import checked_structure
 from ..processing.groups.integrals import checked_weight
+from .multigroup_report import (
+    CLOSED, DOUBTFUL, GIVEN, MISSING, PARTLY, ZERO, Contents, Finding, covariance_page, groups_of, in_short,
+)
+from .reconstruction_report import _library
 from .resonance_covariance import RELIABLE
 
 __all__ = ["matrix_of_contribution", "write_multigroup"]
@@ -23,19 +27,6 @@ LARGEST = 4.0e9
 #: Each format of the matrix: the ending of its file and what it keeps of a number. COVERX has single
 #: precision, BOXER eight digits, and COVFIL six or seven, for an ENDF field of eleven characters.
 FORMATS = {"coverx": (".coverx", 1.0e-6), "covfil": (".gendf", 1.0e-5), "boxer": (".boxer", 1.0e-7)}
-
-
-class Gap(NamedTuple):
-    """One row of the file that goes with the matrices: what is not given in them, or not to be used."""
-
-    reaction: str = ""
-    other: str = ""
-    low: object = ""
-    high: object = ""
-    in_the_file: str = ""
-    state: str = ""
-    reason: str = ""
-
 
 _NU_NAME = {452: "nu total", 455: "nu delayed", 456: "nu prompt"}
 
@@ -63,15 +54,16 @@ def matrix_of_contribution(found, zaid: int):
     ValueError
         If the matrices would take more than 4 GB.
     """
-    return _matrix_and_gaps(found, zaid)[:2]
+    return _matrix_and_contents(found, zaid)[:2]
 
 
-def _matrix_and_gaps(found, zaid: int):
-    """What :func:`matrix_of_contribution` gives, and a :class:`Gap` for each part of it that is not given."""
+def _matrix_and_contents(found, zaid: int):
+    """What :func:`matrix_of_contribution` gives, and the :class:`~kika.endf.multigroup_report.Contents` of the matrices."""
     edges, size = np.asarray(found.edges, dtype=float), len(found.edges) - 1
     out = CrossSectionCovariance(num_groups=size, energy_grid=[float(e) for e in edges], energy_unit="eV",
                                  metadata={"temperature": found.temperature})
-    given, missing, absent, gaps = {}, {}, [], []
+    given, missing, absent = {}, {}, []
+    contents = Contents(float(found.temperature), edges, absent=absent)
     for q in found.quantities:
         if not isinstance(q, int):
             continue
@@ -79,13 +71,12 @@ def _matrix_and_gaps(found, zaid: int):
         has = (found.state(q) == IntervalState.GIVEN) & np.isfinite(average)
         if not np.any(has & (average != 0)):
             absent.append(q)
-            gaps.append(Gap(f"MT{q}", "", edges[0], edges[-1], "left out", "not given", "no covariance in any group"))
             continue
         given[q] = has, np.where(np.isfinite(average), average, 0.0)
+        contents.groups[q] = _states(found, q, has, average)
         where = _ranges(edges, ~has & (average != 0))
         if where:
             missing.setdefault(where, []).append(q)
-            gaps += _group_gaps(found, q, ~has & (average != 0))
     apart, joined, taken = 0, False, 0.0
     names = list(given)
     for i, p in enumerate(names):
@@ -94,9 +85,7 @@ def _matrix_and_gaps(found, zaid: int):
             block, unknown = _relative(found, p, q, given)
             apart += unknown
             joined |= unknown and bool(block.any())
-            if unknown:
-                gaps.append(Gap(f"MT{p}", f"MT{q}", edges[0], edges[-1], "the part of File 32" if block.any() else "zero",
-                                "not given", "File 33 does not state the covariance between the two"))
+            contents.pairs[p, q] = (PARTLY if block.any() else MISSING) if unknown else GIVEN if block.any() else ZERO
             if p != q and not block.any():
                 continue
             taken += block.nbytes
@@ -111,17 +100,16 @@ def _matrix_and_gaps(found, zaid: int):
     if apart:
         left.append(f"the covariance between {apart} pair{'s' if apart > 1 else ''} of reactions, not stated by File 33: "
                     + ("in the file it is what the resonance parameters give" if joined else "zero in the file"))
-    return out, left, gaps
+    return out, left, contents
 
 
-def _group_gaps(found, q, where):
-    """The energies of one reaction that are zero in the file because the evaluation does not give the covariance."""
-    average, state = found.average(q), found.state(q)
-    for reason, groups in (("the evaluation does not have the reaction over all of each group", np.isnan(average)),
-                           ("the evaluation gives it for only a part of each group", state == IntervalState.PARTIAL),
-                           ("the evaluation gives no covariance", np.ones(where.size, dtype=bool))):
-        yield from (Gap(f"MT{q}", "", low, high, "zero", "not given", reason) for low, high in _runs(found.edges, where & groups))
-        where = where & ~groups
+def _states(found, q, has, average) -> list:
+    """What the files have in each group of one reaction."""
+    poor = np.zeros(has.size, dtype=bool)
+    if hasattr(found, "index"):
+        with np.errstate(invalid="ignore"):
+            poor = found.index(q) > RELIABLE
+    return [CLOSED if a == 0 else MISSING if not h else DOUBTFUL if p else GIVEN for a, h, p in zip(average, has, poor)]
 
 
 def _relative(found, p, q, given):
@@ -141,15 +129,9 @@ def _relative(found, p, q, given):
     return out, unknown
 
 
-def _runs(edges, where) -> list:
-    """The bounds of each run of neighbouring groups."""
-    ends = np.flatnonzero(np.diff(np.r_[False, where, False].astype(int)))
-    return [(edges[a], edges[b]) for a, b in zip(ends[::2], ends[1::2])]
-
-
 def _ranges(edges, where) -> str:
     """The energies of some groups, neighbours joined: ``"from 1 to 10 and from 100 to 1000 eV"``."""
-    pairs = _runs(edges, where)
+    pairs = groups_of(edges, where, True)
     if len(pairs) > 4:
         return f"in {int(np.sum(where))} of its groups, between {pairs[0][0]:g} and {pairs[-1][1]:g} eV"
     return " and ".join(f"from {a:g} to {b:g}" for a, b in pairs) + " eV" if pairs else ""
@@ -186,7 +168,7 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
     zaid = 1 if suite.target == "n" else 1_000_000 * metastableIndex(suite) + 1000 * int(target.Z) + int(target.A)
     name = name or str(suite.target)
     evaluation = run.reconstruction.evaluation or {}
-    paths, omitted, notes, reactions = [], [], [], {}
+    paths, omitted, notes, reactions, contents, matrices = [], [], [], {}, [], []
     if progress:
         progress("write", None)
     try:
@@ -199,17 +181,16 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
                 table = Path(scratch) / f"{stem}_averages.csv"
                 _write_averages(table, run, found, T, label, weight)
                 made.append(table)
-                matrix, left, gaps = _matrix_and_gaps(found, zaid)
+                matrix, left, has = _matrix_and_contents(found, zaid)
                 if matrix.num_matrices:
                     if evaluation.get("mat"):
                         matrix.metadata["mat"] = {zaid: int(evaluation["mat"])}
                     matrix.metadata["awr"] = float(evaluation.get("awr") or 0.0)
                     for kind in formats:
                         made.append(_write_checked(matrix, Path(scratch) / f"{stem}{FORMATS[kind][0]}", kind, f"{name} {T:g}K kika"))
-                    gaps += _without_covariance(run, found, T) + _faults(found, sorted({*matrix.reaction_rows}))
-                    beside = Path(scratch) / f"{stem}_covariance_gaps.csv"
-                    _write_gaps(beside, gaps, f"{suite.target}, {T:g} K, {label}, weight {weight.name}")
-                    made.append(beside)
+                        matrices.append((made[-1].name, T))
+                    _add_findings(has, run, found)
+                    contents.append(has)
                 else:
                     left.append(f"a covariance file at {T:g} K: the evaluation gives no covariance of a cross section")
                 reactions[T] = sorted({*matrix.reaction_rows, *matrix.reaction_cols})
@@ -217,6 +198,10 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
                 notes += [line for line in _warnings(found, reactions[T]) if line not in notes]
                 if progress:
                     progress("write", (i + 1) / len(temps))
+            if contents:
+                made.append(Path(scratch) / f"{name}_covariance.html")
+                made[-1].write_text(covariance_page(contents, name=name, files=matrices, subtitle=" · ".join(
+                    filter(None, (_library(evaluation).strip("-"), f"{label}, {edges.size - 1} groups", f"weight {weight.name}")))), encoding="utf-8")
             for path in made:
                 paths.append(path.replace(directory / path.name))
     except Exception as error:
@@ -229,6 +214,9 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
                  + (f" and the covariance of {count} reaction{'s' if count > 1 else ''}" if count else ", no covariance to write"),
                  temperatures=temps, groups=int(edges.size - 1), structure=label, weight=weight.name, matrix_formats=list(formats),
                  reactions={f"{T:g}": mts for T, mts in reactions.items()}, omitted=omitted, notes=notes)
+    serious = in_short(contents)
+    if serious:
+        warnings.warn(f"{name}, covariance files: {serious}. Read {paths[-1]} before you use them", stacklevel=3)
     return paths
 
 
@@ -239,37 +227,33 @@ def _warnings(found, mts) -> list:
     return out + list(getattr(found._source, "notes", ()))
 
 
-def _without_covariance(run, found, T) -> list:
-    """The quantities of the table of averages of which the evaluation gives no covariance at all."""
+def _add_findings(contents, run, found) -> None:
+    """What the evaluation has and the matrices do not, what is wrong in them, and what a user should know."""
+    T, edges = found.temperature, found.edges
     has = [mt for mt in sorted(run.cross_sections(T)) if np.any(found.average(mt) > 0)] + [q for q in NU if np.isfinite(found.average(q)).any()]
-    return [Gap(f"MT{q}", "", found.edges[0], found.edges[-1], "left out", "not given", "the evaluation gives no covariance")
-            for q in has if q not in found.quantities]
-
-
-def _faults(found, mts) -> list:
-    """What is in the file and is not to be used, or has something a user must know."""
-    out = []
-    for mt in mts:
+    contents.absent[:] = [q for q in has if q not in contents.groups]
+    for mt, states in contents.groups.items():
+        _add_missing(contents, found, mt)
+        for low, high in groups_of(edges, states, DOUBTFUL):
+            contents.findings.append(Finding(mt, low, high, "Uncertainty not to be trusted", "The resonance parameters are so uncertain here "
+                                             f"that the linear propagation does not hold (an index above {RELIABLE:g})"))
         for note in found.notes(mt):
-            state = "not recommended" if "not recommended" in note else "as it is" if "not positive semidefinite" in note else None
-            if state:
-                out.append(Gap(f"MT{mt}", "", found.edges[0], found.edges[-1], "the value", state, note))
-        if hasattr(found, "index"):
-            with np.errstate(invalid="ignore"):
-                poor = found.index(mt) > RELIABLE
-            out += [Gap(f"MT{mt}", "", low, high, "the value", "not reliable", f"first order does not hold (an index above {RELIABLE:g})")
-                    for low, high in _runs(found.edges, poor)]
-    return out + [Gap(state="note", reason=line) for line in getattr(found._source, "notes", ())]
+            if "not recommended" in note:
+                contents.findings.append(Finding(mt, float(edges[0]), float(edges[-1]), "Wrong in the evaluation, not recommended", note))
+            elif "not positive semidefinite" in note:
+                contents.notes.append(f"MT{mt}: {note}")
+    contents.notes += getattr(found._source, "notes", ())
 
 
-def _write_gaps(path, gaps, what) -> None:
-    with open(path, "w", encoding="utf-8", newline="") as file:
-        file.write(f"# {what}; what the covariance files do not give, and what is not to be used\n")
-        file.write("# a row with one reaction holds for every covariance of it" + ("" if gaps else "; nothing is missing") + "\n")
-        out = csv.writer(file)
-        out.writerow(["reaction", "with", "from (eV)", "to (eV)", "in the file", "state", "reason"])
-        for gap in gaps:
-            out.writerow([repr(float(v)) if isinstance(v, float) else v for v in gap])
+def _add_missing(contents, found, mt) -> None:
+    """A finding for each range of energies where the variance of a reaction is zero because it is not given."""
+    average, state = found.average(mt), found.state(mt)
+    why = ["" if s != MISSING else "The evaluation does not have the reaction over the whole of each group" if np.isnan(a)
+           else "The evaluation gives the covariance of only a part of each group" if k == IntervalState.PARTIAL
+           else "The evaluation gives no covariance" for s, a, k in zip(contents.groups[mt], average, state)]
+    for reason in dict.fromkeys(filter(None, why)):
+        for low, high in groups_of(found.edges, why, reason):
+            contents.findings.append(Finding(mt, low, high, "No covariance, zero in the file", reason))
 
 
 def _write_checked(matrix, path, kind, title) -> Path:
