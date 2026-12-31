@@ -2,6 +2,7 @@
 
 ``KIKA_FUDGE_HOME`` names a folder with FUDGE's packages (the one the KIKA app ships) and turns the last tests on.
 """
+import hashlib
 import os
 import sys
 import textwrap
@@ -20,7 +21,12 @@ SCRIPTS = {
         import sys, pathlib
         if pathlib.Path("evaluation.endf").read_text().startswith("BAD"):
             sys.stderr.write("WARNING: read ENDF error: MF6 is broken\\n"); sys.exit(1)
-        pathlib.Path(sys.argv[2]).write_text('<reactionSuite projectile="n" target="Mn55" interaction="nuclear">')
+        suite = '<reactionSuite projectile="n" target="Mn55" interaction="nuclear">'
+        if "--skipCovariances" not in sys.argv:
+            pathlib.Path("Covariances").mkdir()
+            pathlib.Path("Covariances/evaluation-covar.xml").write_text('<externalFile label="reactions" path="../evaluation.xml"/>')
+            suite += '<externalFile label="covariances" path="Covariances/evaluation-covar.xml" checksum="0" algorithm="sha1"/>'
+        pathlib.Path(sys.argv[2]).write_text(suite)
         with open("accents", "w") as f: f.write("\u03c3")
         if pathlib.Path("accents").read_bytes() != b"\\xcf\\x83": sys.exit("not UTF-8")
         if "\u03c3" != pathlib.Path("accents").read_text(): sys.exit("not UTF-8")
@@ -155,6 +161,28 @@ def test_the_reason_fudge_stops_reaches_the_caller(fudge, tmp_path, monkeypatch)
         process_with_fudge(TAPE, tmp_path / "out", [293.6], fudge=fudge)
     assert "Traceback" in stopped.value.log
     assert list((tmp_path / "out").iterdir()) == []
+
+
+def test_an_evaluation_is_translated_with_its_covariances(fudge, tmp_path):
+    source, out, stages = tmp_path / "Mn & co.endf", tmp_path / "out", []
+    source.write_bytes(TAPE.read_bytes())
+    done = process_with_fudge(source, out, [], fudge=fudge, outputs=("evaluation",), progress=lambda *s: stages.append(s))
+    assert stages == [("translate", None)] and not done.ace
+    assert done.evaluation == out / "Mn & co.gnds.xml"
+    covariances = out / "Covariances" / "Mn & co.gnds-covar.xml"
+    assert sorted(p for p in out.rglob("*") if p.is_file()) == sorted([done.evaluation, covariances])
+    assert 'path="../Mn &amp; co.gnds.xml"' in covariances.read_text()
+    checksum = hashlib.sha1(covariances.read_bytes()).hexdigest()
+    assert f'path="Covariances/Mn &amp; co.gnds-covar.xml" checksum="{checksum}"' in done.evaluation.read_text()
+    with pytest.raises(FudgeFileExists, match="already has Mn & co.gnds.xml"):
+        process_with_fudge(source, out, [], fudge=fudge, outputs=("evaluation",))
+    with pytest.raises(FudgeError, match="is a GNDS file already"):
+        process_with_fudge(done.evaluation, out, [], fudge=fudge, outputs=("evaluation",))
+
+
+def test_the_evaluation_and_the_tables_in_one_run(fudge, tmp_path):
+    done = process_with_fudge(TAPE, tmp_path / "out", [300], fudge=fudge, outputs=("evaluation", "ace"))
+    assert done.evaluation.is_file() and len(done.ace) == 1 and done.gnds is None
 
 
 def test_a_table_at_another_temperature_is_an_error(fudge, tmp_path, monkeypatch):

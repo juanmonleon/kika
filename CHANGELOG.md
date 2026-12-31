@@ -274,7 +274,7 @@
 ### Added
 
 - `kika.fudge.process_with_fudge` processes an incident-neutron evaluation (ENDF-6 or GNDS) with FUDGE, Livermore's code, and
-  keeps its ACE tables and its processed GNDS file. FUDGE is not a dependency: `kika.fudge.find_fudge` starts the one of the Python
+  keeps its ACE tables and its processed GNDS file, or translates it from ENDF-6 to GNDS with its covariances. FUDGE is not a dependency: `kika.fudge.find_fudge` starts the one of the Python
   or folder it is given. It also runs on Windows, where FUDGE alone does not start. The ACE tables of FUDGE have no photons and
   their heating is zero. Its `log` holds the commands that ran and what they printed.
   Neither the name of the user nor that of the computer reaches its files, where FUDGE alone writes both and stops if one has an accent.
