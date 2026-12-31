@@ -8,6 +8,7 @@ over the energy, as eq. 35.3 of the ENDF-6 manual has it.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Callable, Dict, Optional, Sequence, Tuple
 
 import numpy as np
@@ -87,7 +88,7 @@ class SpectrumRange:
         rows = np.abs(self.covariance.sum(axis=1))
         return bool(np.all(rows < FORMAT * self.average) or np.all(rows <= half_digit(self.covariance).sum(axis=1)))
 
-    @property
+    @cached_property
     def defects(self) -> tuple:
         """Why the matrix is not recommended; empty if it is."""
         out, variance = [], np.diag(self.covariance)
@@ -113,7 +114,7 @@ class SpectrumRange:
         """Whether the matrix has no defect that makes its numbers impossible."""
         return not self.defects
 
-    @property
+    @cached_property
     def notes(self) -> tuple:
         """What there is to know of the matrix, in sentences."""
         where = f"from {self.low:g} to {self.high:g} eV"
