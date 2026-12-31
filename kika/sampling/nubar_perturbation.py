@@ -410,7 +410,9 @@ def _process_one_isotope(
     cov, nubar_sections, union_grid, mts_present = build_mf31_covariance(
         endf_obj, mt_list=mts_req, energy_unit="eV", logger=log,
     )
-    cov, not_perturbed = hold_not_given(cov, logger=log)
+    derived_used = _derived_family_mt(derived_mt, nubar_sections)
+    others = {NUBAR_TOTAL_MT, *NUBAR_COMPONENT_MTS} - {derived_used}
+    cov, not_perturbed = hold_not_given(cov, logger=log, derived=(derived_used,) if others <= set(mts_present) else ())
     log.info(
         f"  [INFO] [NUBAR] zaid={zaid}: MF31 cov assembled — "
         f"MTs={mts_present}, native bins={len(union_grid) - 1}, "
@@ -467,7 +469,6 @@ def _process_one_isotope(
     # never gets its own block applied. It is still sampled (MF31 gives it a
     # covariance and the flatten order has to match), so its columns sit in the
     # parquet looking like free parameters. Say so, here and in the metadata.
-    derived_used = _derived_family_mt(derived_mt, nubar_sections)
     mts_applied = [mt for mt in mts_present if mt != derived_used]
     if derived_used is not None and derived_used in mts_present:
         log.info(

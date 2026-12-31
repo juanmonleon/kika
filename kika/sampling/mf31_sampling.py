@@ -35,10 +35,8 @@ from kika.endf.parsers.parse_endf import parse_endf_file
 from kika.cov.cross_section_covariance import CrossSectionCovariance
 from kika.sampling.mf33_sampling import (
     extract_mt_param_blocks,  # re-exported; identical flatten order
+    combine_mf33_covariances,
     perturb_pointwise_xs,
-    _build_union_grid,
-    _project_matrix,
-    _absolute_to_relative,
     _bin_average_xs,
 )
 
@@ -236,7 +234,9 @@ def build_mf31_covariance(
     Identical to :func:`load_mf31_covariance` but accepts a parsed ``endf_obj``,
     avoiding a re-parse when the caller already holds one (e.g. the kika-app
     ENDF endpoints). Returns the same 4-tuple
-    ``(cov, nubar_sections, union_grid, mts_present)``.
+    ``(cov, nubar_sections, union_grid, mts_present)``. Where the evaluation does not
+    give the covariance of a nu-bar, *cov* is ``nan``, as in
+    :func:`~kika.sampling.mf33_sampling.combine_mf33_covariances`.
     """
     mf31_file = endf_obj.get_file(31)
     if mf31_file is None or not getattr(mf31_file, "sections", None):
@@ -270,72 +270,9 @@ def build_mf31_covariance(
             mf3_sections=nubar_central if nubar_central else None,
         )
 
-    union_grid = _build_union_grid(per_mt_covs, mts_present)
-    if len(union_grid) < 2:
-        raise RuntimeError(
-            "MF31 union grid has fewer than 2 boundaries; cannot build covariance"
-        )
-
-    # Bin-averaged nu-bar per MT on the union grid (for absolute→relative).
-    bin_nu: Dict[int, np.ndarray] = {}
-    for mt in mts_present:
-        if mt in nubar_central:
-            bin_nu[mt] = _bin_average_xs(
-                nubar_central[mt].energies,
-                nubar_central[mt].cross_sections,
-                union_grid,
-            )
-
-    unified = CrossSectionCovariance(
-        num_groups=len(union_grid) - 1,
-        energy_grid=list(union_grid),
-        energy_unit=energy_unit,
-    )
-
-    for mt_row in mts_present:
-        cov_src = per_mt_covs[mt_row]
-        for i in range(len(cov_src.matrices)):
-            mt_col = int(cov_src.reaction_cols[i])
-            if mt_col not in mts_present:
-                continue
-            iso_row = int(cov_src.isotope_rows[i])
-            iso_col = int(cov_src.isotope_cols[i])
-            native_grid = (
-                cov_src.energy_grids[i]
-                if i < len(cov_src.energy_grids) and cov_src.energy_grids[i]
-                else None
-            )
-            if native_grid is None or len(native_grid) < 2:
-                continue
-            mat = np.asarray(cov_src.matrices[i], dtype=float)
-            is_rel = (
-                bool(cov_src.is_relative[i])
-                if i < len(cov_src.is_relative)
-                else False
-            )
-
-            mat_proj = _project_matrix(mat, list(native_grid), union_grid)
-            if not is_rel:
-                if mt_row not in bin_nu or mt_col not in bin_nu:
-                    if logger is not None:
-                        logger.warning(
-                            f"[MF31] Cannot convert absolute block "
-                            f"({mt_row}↔{mt_col}) to relative — MF1 nu-bar missing; "
-                            f"skipping block."
-                        )
-                    continue
-                mat_proj = _absolute_to_relative(
-                    mat_proj, bin_nu[mt_row], bin_nu[mt_col]
-                )
-
-            unified.add_matrix(
-                iso_row, mt_row, iso_col, mt_col,
-                mat_proj,
-                energy_grid=list(union_grid),
-                is_relative=True,
-            )
-
-    return (unified, _nubar_sections(mf1_file), list(union_grid), mts_present)
+    unified, union_grid = combine_mf33_covariances(
+        per_mt_covs, mts_present, nubar_central, energy_unit=energy_unit, logger=logger)
+    return unified, _nubar_sections(mf1_file), union_grid, mts_present
 
 
 # ---------------------------------------------------------------------------
@@ -1112,7 +1049,7 @@ def build_mf31_covariance_from_suite(
     Returns ``(cov, nubar_central, union_grid, mts_present, blocks)``, with the
     :class:`~kika.sampling.mf33_sampling.SuiteBlocks` the MF31 blocks came from.
     """
-    from kika.sampling.mf33_sampling import combine_mf33_covariances, per_mt_covariances_from_suite
+    from kika.sampling.mf33_sampling import per_mt_covariances_from_suite
 
     covariances = covariance_suite if covariance_suite is not None else suite.covarianceSuite
     nubar_central = nubar_central_values_from_suite(suite)
