@@ -38,6 +38,8 @@ _X, _W = _gauss(_POINTS)
 _P = np.polynomial.legendre.legvander(_X, _POINTS - 1)
 _FROM_MOMENTS = (np.arange(_POINTS) + 0.5)[:, None] * _P.T * _W
 _TAIL = _FROM_MOMENTS[-2:]
+#: Panels worked out at once, so that the arrays stay in the cache.
+_ROWS = 512
 
 
 def _middle(a, b):
@@ -53,12 +55,20 @@ def _past(lo, hi, nodes=_X):
 
 def _moments(past, weight, lo, hi):
     """Moments of the points ``lo + past`` with *weight*, against the Legendre polynomials of ``[lo, hi]``."""
-    u = 2.0 * past / (hi - lo)[:, None] - 1.0
     out = np.empty((past.shape[0], _POINTS))
-    before, now = np.zeros_like(u), np.ones_like(u)
-    for k in range(_POINTS):
-        out[:, k] = np.einsum("ij,ij->i", weight, now)
-        before, now = now, ((2 * k + 1) * u * now - k * before) / (k + 1)
+    for start in range(0, past.shape[0], _ROWS):
+        rows = slice(start, start + _ROWS)
+        u, w = 2.0 * past[rows] / (hi[rows] - lo[rows])[:, None] - 1.0, weight[rows]
+        before, now, after = np.zeros_like(u), np.ones_like(u), np.empty_like(u)
+        for k in range(_POINTS):
+            out[rows, k] = np.einsum("ij,ij->i", w, now)
+            # ((2 k + 1) u now - k before) / (k + 1)
+            np.multiply(2 * k + 1, u, out=after)
+            after *= now
+            before *= k
+            after -= before
+            after /= k + 1
+            before, now, after = now, after, before
     return out
 
 
@@ -136,6 +146,15 @@ class Measure:
 
     def _values(self, rows, a, b, rule):
         """The product at the nodes of *rule* on every ``[a, b]``, times the weights."""
+        if a.size <= _ROWS:
+            return self._product(rows, a, b, rule)
+        out = np.empty((a.size, rule[0].size))
+        for start in range(0, a.size, _ROWS):
+            at = slice(start, start + _ROWS)
+            out[at] = self._product([r[at] for r in rows], a[at], b[at], rule)
+        return out
+
+    def _product(self, rows, a, b, rule):
         nodes, weights = rule
         s = 0.5 * (nodes + 1.0)
         width = (b - a)[:, None]
