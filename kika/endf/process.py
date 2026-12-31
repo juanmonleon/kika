@@ -799,6 +799,38 @@ class EndfProcessing:
         from .cross_section_covariance import cross_section_covariance
         return cross_section_covariance(self, self._temperature(temperature))
 
+    def nuclide_covariance(self, temperature=None):
+        """Every covariance that the evaluation gives of this nuclide, at one temperature, as one matrix.
+
+        Its quantities are the cross sections and the neutrons per fission (Files 31, 32 and 33), the productions of
+        radioactive nuclides (File 40) and the Legendre coefficients of the angular distributions (File 34), with the
+        covariances between any two of them. Each block is computed when it is asked for.
+
+        Parameters
+        ----------
+        temperature : float, optional
+            Temperature in K, as in :meth:`cross_sections`; 0 is the reconstruction.
+            It can be left out when the run has one broadened temperature, or none. Matrices at two
+            temperatures come from the same data: they are not independent, and their covariance is not given.
+
+        Returns
+        -------
+        ~kika.endf.nuclide_covariance.NuclideCovariance
+            Asked for groups (``groups(structure, weight)``), it gives the averages of every quantity, the covariance
+            between each two and whether the evaluation gives all of it.
+
+        Raises
+        ------
+        KeyError
+            If *temperature* was not broadened in this run.
+        ValueError
+            If the run has several temperatures and none is given.
+        ProcessingOutputError
+            If File 2 or File 32 cannot be read whole (``covariance-failed``).
+        """
+        from .nuclide_covariance import nuclide_covariance
+        return nuclide_covariance(self, self._temperature(temperature))
+
     def write_multigroup(self, directory, structure, weight, *, temperatures=None, name=None, formats=("coverx",),
                          progress: Progress | None = None) -> list:
         """Write the group averages of the cross sections and their covariance as files, for each temperature.

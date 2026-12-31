@@ -97,12 +97,19 @@ Covariances given on energy intervals
 These are what :meth:`kika.endf.EndfProcessing.interval_covariance` returns.
 
 .. automodule:: kika.processing.covariances
-   :members: IntervalCovariance, IntervalContribution, IntervalState
+   :members: IntervalCovariance, IntervalContribution, IntervalState, PairState
    :exclude-members: Stated, SpectrumCovariance, SpectrumContribution, SpectrumRange
    :imported-members:
 
 .. autoclass:: kika.processing.covariances.Stated
    :no-members:
+
+Every covariance of a nuclide
+-----------------------------
+
+.. automodule:: kika.endf.nuclide_covariance
+   :members: NuclideCovariance, NuclideContribution
+   :inherited-members:
 
 Covariance of the cross sections, resonance parameters included
 ---------------------------------------------------------------

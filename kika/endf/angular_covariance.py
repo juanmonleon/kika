@@ -143,7 +143,7 @@ class AngularCovariance(CombinedCovariance):
         super().__init__(stated, lambda q: angular.table(q) if isinstance(q, tuple) else table(q), temperature, resonances)
         self.cross_sections = self.quantities
         self.angular, self.notes, self.zaid, self._joint = angular, tuple(notes), zaid, {}
-        self.quantities = tuple((mt, l) for mt, d in angular.distributions.items() for l in d.orders)
+        self.quantities = self.coefficients = tuple((mt, l) for mt, d in angular.distributions.items() for l in d.orders)
         self.frames = {mt: d.stated for mt, d in angular.distributions.items()}
 
     def _inside(self, quantity, frame=None):
@@ -182,7 +182,7 @@ class AngularCovariance(CombinedCovariance):
             for mt, distribution in self.angular.distributions.items():
                 if frame not in distribution.frames:
                     raise ValueError(f"the coefficients of MT{mt} cannot be given in the frame {frame!r}: only in {distribution.frames}")
-        out = AngularContribution(self, self._averages(edges, weight, self._weighing, by_rate=True))
+        out = self._answer(self._averages(edges, weight, self._weighing, by_rate=True))
         out.frame = frame
         return out
 
@@ -330,7 +330,7 @@ class AngularContribution(CombinedContribution):
         if not averages._by_rate:
             return []
         by_reaction = {}
-        for q in map(self._inside, self.quantities):
+        for q in map(self._inside, self._source.coefficients):
             if averages.table(q[0]) is not None:
                 by_reaction.setdefault(q[0], []).append(q)
         return super()._weighed() + [(names, averages.angular.together(names)) for names in by_reaction.values()]
@@ -401,9 +401,10 @@ class AngularContribution(CombinedContribution):
             Values not given are ``nan``. Covariances with a cross section have no place in it.
         """
         out = MultigroupLegendreCovariance(energy_grid=self.edges.copy(), weighting_function=f"{self._averages.weight.name} (sigma-weighted)")
-        frames = {q: _SHORT[self._inside(q)[2]] for q in self.quantities}
-        for i, one in enumerate(self.quantities):
-            for other in self.quantities[i:]:
+        coefficients = self._source.coefficients
+        frames = {q: _SHORT[self._inside(q)[2]] for q in coefficients}
+        for i, one in enumerate(coefficients):
+            for other in coefficients[i:]:
                 if self.stated_between(one, other):
                     out.add_matrix(self._source.zaid, *one, self._source.zaid, *other, self.relative_covariance(one, other),
                                    self.covariance(one, other), self.average(one), self.average(other), frames[one])
