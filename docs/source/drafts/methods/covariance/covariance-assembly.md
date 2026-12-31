@@ -144,52 +144,60 @@ $(0.04 \cdot 1 \cdot 1 + 0.04 \cdot 1 \cdot 1)/2^2 = 0.02$ b²: twice the width,
 
 ## Conventions and choices
 
+Two codes do the same job, and each choice below says where they agree with kika and where they do not: ERRORR, the covariance module of the nuclear data processing code NJOY (MacFarlane et al. 2017), and FUDGE (Mattoon et al. 2023), the
+reference code of the GNDS format. What is said of them was read in their sources (`errorr.f90` of NJOY 2016.78 and `fudge/covariances` of FUDGE 6.14.0) and seen in the comparisons of *Validation*. The three read the laws LB=0, 1, 2, 5 and 6 alike: constant inside each rectangle.
+
 - **The matrix of the evaluation is the default result, and groups are given when asked for.** A group structure and a flux are choices of a calculation.
-  The intervals are those of the evaluator, and a matrix on them loses nothing.
+  The intervals are those of the evaluator, and a matrix on them loses nothing. FUDGE also starts from them, and ERRORR always gives groups.
 - **An interval counts by its reaction rate.** A relative number multiplies the cross-section at each energy, so inside a group the interval that holds
-  a resonance decides. ERRORR, the covariance module of the nuclear data processing code NJOY (MacFarlane et al. 2017), reaches the same through the multigroup cross-section on the union of the group structure and
-  the intervals of the file. The choice does nothing where the relative numbers are the same over the group.
+  a resonance decides. ERRORR reaches the same through the multigroup cross-section on the union of the group structure and
+  the intervals of the file. FUDGE counts each interval by its width in energy. In a group from 1 to 100 eV with one resonance at 6.67 eV, two intervals that meet at 6.9 eV, on its flank, and a closed solution of 2.33 %, the reaction rate gives that value, the flux $1/E$ gives 11.6 % and the width in energy 18.8 % (measured 2026-12-27). The choice does nothing where the relative numbers are the same over the group.
 - **A sum applies only between its energies**, and a reaction may have several, or a sum on some energies and a matrix on the others. ENDF-6 §33.2.2.1 describes the sum as valid over the whole
-  range of the file, but gives it its two energies, and evaluations use them. The coefficients are those of the file, also when the cross-sections of the evaluation do not add up to what the sum says. The report then tells by how much.
+  range of the file, but gives it its two energies, and evaluations use them. The coefficients are those of the file, also when the cross-sections of the evaluation do not add up to what the sum says. The report then tells by how much. ERRORR and FUDGE respect the two energies too.
+- **A sum includes the covariances between its terms, and gives those of the sum with the other reactions.** Both follow from the sum. ERRORR does the same. FUDGE adds the matrix of each term with itself only, and between the sum and
+  another reaction it gives what the file writes. A term that is itself a sum is replaced by its own terms, in kika and in FUDGE. ERRORR does not resolve it.
 - **A matrix of its own inside a sum is added.** ENDF-6 §33.3.3 asks for zeros there. In a file that has other numbers, the sum gives the covariance of the terms, and the numbers
-  can only be an uncertainty that the terms do not have. Dropping them would lose part of what the file states.
+  can only be an uncertainty that the terms do not have. Dropping them would lose part of what the file states. FUDGE adds them, and ERRORR does not use them.
 - **A covariance stated twice is counted once.** A file may give numbers between a reaction and another one at energies where the first is a sum, with no covariance of its own there. The sum already
   fixes that covariance, so those numbers are left out and the report says so. Li-7 of ENDF/B-VIII.1 and JEFF-4.0 is the only case in the 385 sums of File 33 of
   ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 (measured 2026-12-27). Between 0.1 and 0.5 MeV its elastic cross-section is the total but for a capture of $2.5\times10^{-5}$ b or less, and so is its standard
   deviation (2.0 % from 111 to 183 keV). With both it would be 3.7 %, and the largest correlation 1.19.
 - **LB=8 is uncorrelated from one energy to another.** That is what a variance inverse to the width means, and it fixes how it goes through any flux: by
   $\int \phi^2$, {eq}`eq-covariance-assembly-short`. A formula with the widths alone, as in the manual of the format, is the case of a constant flux.
-  ERRORR uses it inside each interval of the union of the group structure and the intervals of the file, and then weighs with the flux.
+  ERRORR uses it inside each interval of the union of the group structure and the intervals of the file, and then weighs with the flux, so its result depends on the limits that the other reactions add to the union.
+  FUDGE does not take it to groups: a matrix with an LB=8 part among others loses it.
 - **The variance of LB=8 is absolute, whatever its size.** Just above a threshold the cross-section goes to zero and the variance does not, so the relative standard deviation can be
-  far above 100 %. It is what the file says.
+  far above 100 %. It is what the file says. No floor is put under the average that divides. ERRORR divides by the product of the two averages or by $10^{-20}$ b², whichever is larger, and writes zero if the product is not positive. FUDGE replaces a product of zero by $10^{-8}$.
 - **The cross-sections are kika's**, reconstructed and Doppler-broadened to the temperature asked for. A relative covariance on the intervals of the file does not depend on them
-  unless it comes from a sum, or some of its matrices are absolute (LB=0 and LB=8).
-- **A cross-section is zero below its first energy**, also when its first value is not zero: a threshold given as a step stays a step. That of a lumped reaction is the sum of its members.
+  unless it comes from a sum, or some of its matrices are absolute (LB=0 and LB=8). ERRORR takes them from the tape it is given (the PENDF), at its temperature, and FUDGE from the evaluation.
+- **A cross-section is zero below its first energy**, also when its first value is not zero: a threshold given as a step stays a step. That of a lumped reaction is the sum of its members, as in ERRORR. A reaction with a covariance and no cross-section is a defect that kika names, and ERRORR stops, or goes on with a cross-section of zero and a message: 10 of the 12 tapes where it stops in the comparison of *Validation* are for this.
+- **Every product of a reaction has its covariance.** File 40 gives one for each final state of the residual nucleus. FUDGE treats each one too. ERRORR reads the first of each section, 3375 of the 6797 of the three libraries.
 - **Neutrons per fission are averaged over the fission rate if the evaluation has MT 18**, the total, the delayed and the prompt ones alike. Without it the flux is the weight.
   A group makes $\int\phi\sigma_f\bar\nu\,dE$ neutrons in $\int\phi\sigma_f\,dE$ fissions, and $\bar\nu$ of the group is their ratio. ERRORR weighs with the fission rate
   only inside the intervals between the energies of the covariances and the limits of the groups, and joins those intervals into a group with the flux alone, so the two codes differ wherever $\sigma_f$ changes
-  from one interval of a group to the next.
-- **What is not given is not zero.** ENDF-6 §33.3.2 says that the absence of a covariance does not mean a perfectly known cross-section. A zero would be used as one.
+  from one interval of a group to the next. FUDGE weighs by the width. Neither of them has the second term of {eq}`eq-covariance-assembly-nubar`.
+- **What is not given is not zero.** ENDF-6 §33.3.2 says that the absence of a covariance does not mean a perfectly known cross-section. A zero would be used as one. ERRORR writes zero, and FUDGE gives no matrix.
   On the energies of the evaluation, a term of a sum without a covariance is left out if it is at most $10^{-8}$ of the sum of the terms without signs, and the report counts
   those intervals. It happens just above thresholds, where a reaction of a negligible size would leave the elastic cross-section without an uncertainty.
 - **A group is all or nothing.** The covariance of an average over a group needs the covariance over all of it. Neither zero for the rest nor the average over the covered part is
-  the covariance of that average. The share covered is reported.
-- **The matrix is delivered as the file gives it.** A matrix that is not positive semi-definite, or that has a covariance larger than its variances allow, is not corrected. The first is
+  the covariance of that average. The share covered is reported. ERRORR takes zero for the part that is not covered, and FUDGE does the same.
+- **The matrix is delivered as the file gives it.** A matrix that is not positive semi-definite, or that has a covariance larger than its variances allow, is not corrected. ERRORR and FUDGE do not correct it when they take it to groups either. The first is
   reported with its extreme eigenvalues when the lowest is below $-5\times10^{-7}$ of the highest (the rounding of a file with six figures), the second also marks the reaction as not recommended. {doc}`conditioning-and-psd` describes the repairs that a
   calculation may choose.
 - **Two reactions with no covariance between them are uncorrelated inside a sum**, and the report says how many pairs of terms are in that case. Asked for on its own, the covariance of such a pair is not given.
+- **Every request is checked** (step 8). ERRORR and FUDGE make no comparison of this kind. What it costs is in *Validation*.
 
 ## Limits and failure modes
 
 Not given, with the reason in the report:
 
-- a covariance stated as a ratio to a standard (NC with LTY=1, 2 or 3), or a sum that names something that is not a reaction, between the energies of that statement;
+- a covariance stated as a ratio to a standard (NC with LTY=1, 2 or 3), or a sum that names something that is not a reaction, between the energies of that statement. ERRORR calculates the ratios if it is given the tape of the standard;
 - a pair with a matrix that is not read, at all its energies: the laws LB=3, 4, 7 and 9, an LB=8 that is relative, not diagonal or between two reactions, a sum between two reactions that is not that of the first one,
-  a section with a record that cannot be read, and a File 40 subsection that is not one product;
+  a section with a record that cannot be read, and a File 40 subsection that is not one product. ERRORR reads LB=3 and 4. Neither these laws nor the ratios to a standard are used in ENDF/B-VIII.1, JEFF-4.0 or JENDL-5;
 - the covariance of the averages of a reaction that the evaluation does not have, and that is not the sum of others it has: there is no average. The relative matrix that the file states of it is
   given as it is, on the energies of the evaluation only, and marked as not recommended. An absolute part (LB=0 or LB=8) is not in it, and a note says so;
 - a reaction stated as a sum, at the energies of that sum where the evaluation gives a covariance of one of the terms that is not zero, and no cross-section of it (MT 4 of Cr-50 of JEFF-4.0 above 8.73 MeV, which needs MT 22). A note says that it is a defect
-  of the evaluation. A term with neither of the two is left out of the sum, and a note names it;
+  of the evaluation. A term with neither of the two is left out of the sum, and a note names it. ERRORR stops at a sum with a reaction that has no section in the covariance file;
 - a group that reaches beyond the energies of the cross-section, even if the file gives a covariance there, and a group where it gives none;
 - covariances with another material.
 
@@ -200,7 +208,7 @@ Refused:
 - a flux that is not a `Weight` (`TypeError`);
 - the relative matrix of a sum from `MF33MT.to_xs_covmat` without the cross-sections, and that of several reactions from `build_mf33_covariance` when the record of one of them does not reach all its energies:
   the matrix is zero there if the cross-section is zero, and `nan` if it is not or the evaluation does not give it (`MF33NeedsCrossSections`).
-  If the cross-sections are given and the evaluation has none for one of the reactions, only that reaction is left out (and a sum that needs it, if nothing of the sum can be given), with a warning that says that it is a defect of the evaluation. The report of the run lists those reactions (*Every covariance has its cross section*);
+  If the cross-sections are given and the evaluation has none for one of the reactions, only that reaction is left out (and a sum that needs it, if nothing of the sum can be given), with a warning that says that it is a defect of the evaluation. The report of the run lists those reactions (*The cross section of every covariance*);
 - a comparison of step 8 that fails (`ArithmeticError`).
 
 Limits:
@@ -247,7 +255,7 @@ Limits:
     In 7 pairs ERRORR gives a value for a group that the file covers only in part, which kika says is not given.
   - *Productions*, 5942 pairs of 456 tapes on ECCO-33. 69 % agree to $10^{-3}$, and 98.6 % when kika's covariance is divided as ERRORR divides it.
     With the energies of the covariances as groups, 6737 pairs, there are more groups with a very small average: 36 %, and 91 % with that division.
-- **Against FUDGE** 6.14.0 (Mattoon et al. 2023; revision `5e66a75`, measured 2026-12-28), where the two define the same thing. FUDGE is the reference code of the GNDS format. It groups by width, without a flux, so kika was given a constant one, and the same cross-sections. Of the 923
+- **Against FUDGE** 6.14.0 (measured 2026-12-28), where the two define the same thing. FUDGE groups by width, without a flux, so kika was given a constant one, and the same cross-sections. Of the 923
   tapes with one of these files, FUDGE reads 918, and 907 have a matrix to compare. The metric is that of the comparison with ERRORR.
   - *Relative matrices on the energies of the evaluation*: 52 620, equal to $3\times10^{-14}$, neutrons per fission included.
   - *Absolute covariances over groups made of whole intervals of the file*: 45 799 of File 33, to $10^{-9}$, and 6644 of File 40, to $10^{-5}$ (FUDGE reads those productions from a tape with seven figures).
@@ -258,6 +266,21 @@ Limits:
     ERRORR gives 134 of them, and agrees with kika to $3\times10^{-4}$.
   - *Not compared*, since the definitions differ: averages with a flux, groups that cut an interval of the file (FUDGE takes the cross-section as flat inside it), sums of terms with a covariance between them (FUDGE
     leaves it out), and neutrons per fission in groups or stated as the sum of the delayed and the prompt ones, which kika weighs by the fission rate.
+- **Time** (CPU seconds on one thread of an Intel i9-11900K, median of 2 or 3 alternated runs of each code, measured 2026-12-31 with other calculations on the machine). The three codes start from the same tape and the same cross-sections at 293.6 K, and making those (the productions of File 40 among them) is not counted: kika broadens those productions as it goes, and that time was measured apart and taken off.
+  Neither is starting Python and importing kika (3 to 4 s) or FUDGE. kika counts reading, every matrix, every comparison of step 8 and, for File 33 against NJOY, writing. NJOY is version 2016.79 with later corrections (the local build above, compiled with gfortran), and counts what it needs
+  after the cross-sections: MODER to read the tapes, GROUPR for Files 31 and 40, and ERRORR.
+
+  | Job | Tapes | kika | The other code | kika is faster in |
+  |---|---|---|---|---|
+  | File 33, ECCO-33, a sample of the lighter tapes | 20 | 29 s | NJOY 19 s | 6 of 20 |
+  | File 33, ECCO-33, the heaviest tapes of the three libraries | 10 | 73 s | NJOY 220 s | 7 of 10 |
+  | File 31, ECCO-33 | 10 | 6.9 s | NJOY 5.0 s | none of 10 |
+  | File 40, ECCO-33 | 8 | 4.7 s | NJOY 9.5 s | 6 of 8 |
+  | File 33, on the energies of the evaluation | 7 | 14 s | FUDGE 31 s | 7 of 7 |
+
+  The sample stands for the 898 tapes with a File 33: about 1400 s in kika and 1100 s in NJOY for all of them. A typical tape takes about a second in both, and 1.3 times as long in kika (median). kika falls behind where the cross-sections have many points (13 s against 3.3 s in Pt-192 of JEFF-4.0),
+  because it integrates them with the weight (more than 80 % of the time in the two tapes profiled, Pt-192 and Pu-239 of ENDF/B-VIII.1), between the energies of the covariances and again for the comparisons of step 8. It is ahead where the matrices are large or many
+  (O-16 of ENDF/B-VIII.1, 6.5 s against 55 s; Ni-59 of JEFF-4.0, with 642 pairs, 5.2 s against 69 s). The same NJOY compiled with LLVM flang takes 47 s for the 20 tapes. Nearly all the time of FUDGE is reading the tape into its model.
 
 ## Diagnostics
 
