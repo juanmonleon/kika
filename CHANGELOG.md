@@ -273,6 +273,10 @@
 
 ### Added
 
+- `kika.frendy.process_with_frendy` processes an ENDF-6 evaluation with FRENDY, the code of the Japan Atomic Energy Agency:
+  incident neutrons to ACE, PENDF and multigroup files (GENDF, MATXS), and thermal scattering laws to ACE, for which it needs no other file.
+  Each temperature is a run of its own, several at once. FRENDY is not a dependency: `kika.frendy.find_frendy` starts the one it is given. Its ACE
+  tables have photons and probability tables, and their heating is zero. The four evaluations of ENDF/B-VIII.1 that its own notes say it processes wrongly are refused.
 - `kika.fudge.process_with_fudge` processes an incident-neutron evaluation (ENDF-6 or GNDS) with FUDGE, Livermore's code, and
   keeps its ACE tables and its processed GNDS file, or translates it from ENDF-6 to GNDS with its covariances. FUDGE is not a dependency: `kika.fudge.find_fudge` starts the one of the Python
   or folder it is given. It also runs on Windows, where FUDGE alone does not start. The ACE tables of FUDGE have no photons and
