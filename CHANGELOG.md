@@ -427,6 +427,7 @@
   correlation matrix, where it came out as 1.
 - Two MF33 records of a reaction with energies between them stay apart in the model and in GNDS, where one matrix stated a zero there
   (MT2 of C-12). The covariance of MT4 of C-12 from the model or from GNDS is now that of the tape.
+- `to_covfil` writes the pairs of reactions without a covariance as zeros, as ERRORR does, so that COVR can read the whole material.
 - `to_boxer` and `to_covfil` refuse a covariance with `nan` before writing. BOXER never finished and COVFIL left half a file.
 - Uncertainty propagation and similarity accept a covariance with `nan` where every sensitivity is zero, and say so in the
   alignment report. Where a sensitivity is not zero they name the reaction.
