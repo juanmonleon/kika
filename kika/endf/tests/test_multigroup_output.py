@@ -142,6 +142,15 @@ def test_every_format_has_the_same_matrix(fluorine, tmp_path):
     assert fluorine.stages[-1].details["matrix_formats"] == ["coverx", "covfil", "boxer"]
 
 
+@pytest.mark.parametrize("kind", ["coverx", "covfil", "boxer"])
+def test_a_reaction_with_a_covariance_of_zero_does_not_stop_the_file(parts, tmp_path, kind):  # noqa: F811
+    resonances, tables = parts
+    _, whole, _, _ = both((resonances, {**tables, 4: tables[2]}), {(2, 2): matrix(.01, .02), (4, 4): matrix(0., 0.)})
+    made, _ = matrix_of_contribution(whole, 94241)
+    assert not made.matrices[made.reaction_rows.index(4)].any()
+    assert multigroup_output._write_checked(made, tmp_path / "file", kind, "zero").exists()
+
+
 @pytest.mark.parametrize("formats", ["gendf", (), ("coverx", "scale")])
 def test_a_format_that_is_not_one_is_refused(fluorine, tmp_path, formats):
     with pytest.raises(ValueError, match="coverx, covfil, boxer"):

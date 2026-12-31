@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import warnings
+from dataclasses import replace
 
 import numpy as np
 
 from ..algebra import LINLIN
 from ..cov.group_arithmetic import tabulated
-from ..processing.covariances import NU, IntervalCovariance
+from ..processing.covariances import NU, IntervalCovariance, Stated
 from ..processing.productions import heated_productions
 from .classes.mf33.mf33 import cross_section_or_sum
 from .derived_blocks import _terms, from_threshold
@@ -19,7 +20,7 @@ _KINDS = {452: "total", 455: "delayed", 456: "prompt"}
 
 def interval_covariance(run, temperature: float) -> IntervalCovariance:
     """What :meth:`~kika.endf.EndfProcessing.interval_covariance` gives."""
-    stated, table, resonances = stated_and_tables(run, temperature)
+    stated, table, resonances = stated_and_tables(run, temperature, productions=True)
     notes = ["the evaluation has a covariance of its resonance parameters (File 32) too, which is not in these values: "
              "run.cross_section_covariance() gives the two added"] if resonances else []
     return IntervalCovariance(stated, table, temperature, notes)
@@ -44,8 +45,19 @@ def reactions_with_a_covariance(run) -> dict:
     return {mt: lacks(mt) for mt in stated.quantities if isinstance(mt, int)}
 
 
-def stated_and_tables(run, temperature):
-    """What an :class:`IntervalCovariance` of a run takes, and whether the evaluation has a File 32."""
+def _without_productions(stated: Stated) -> Stated:
+    """The covariances of the reactions and of the neutrons per fission alone (Files 31 and 33)."""
+    def own(name):
+        return not any(isinstance(q, str) for q in (name if isinstance(name, tuple) else (name,)))
+    kept = {f: {q: v for q, v in getattr(stated, f).items() if own(q)} for f in ("blocks", "short", "sums", "rejected", "members")}
+    return replace(stated, other_materials=[m for m in stated.other_materials if own(m[0])], **kept)
+
+
+def stated_and_tables(run, temperature, productions=False):
+    """What an :class:`IntervalCovariance` of a run takes, and whether the evaluation has a File 32.
+
+    The productions (File 40) come only if asked for: their cross sections have to be broadened.
+    """
     path = str(run.reconstruction.path)
     if run.source_format == "gnds":
         import kika
@@ -58,6 +70,8 @@ def stated_and_tables(run, temperature):
             tape = read_endf(path, mf_numbers=[1, 31, 33, 40])
         stated, evaluation = statements_of_tape(tape), run.reconstruction.suite
         resonances = bool((tape.mf[1].mt[451].directory["MF"] == 32).any())
+    if not productions:
+        stated = _without_productions(stated)
     sections, made = run.cross_sections(temperature), {}
     tables = {mt: t[:2] for mt, t in sections.items()}
 

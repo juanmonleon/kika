@@ -213,10 +213,12 @@ def _write_checked(matrix, path, kind, title) -> Path:
             files.write_boxer(matrix, str(path), hlibid="kik", hdescr=title, nvf=14)
             back = files.read_boxer(str(path))
     blocks = {(p, q): b for p, q, b in zip(back.reaction_rows, back.reaction_cols, back.matrices)}
+    # read_covfil leaves out the matrices that are zero
+    zero = {(p, q) for p, q, b in zip(matrix.reaction_rows, matrix.reaction_cols, matrix.matrices) if not np.any(b)}
     same = back.num_groups == matrix.num_groups and np.allclose(back.energy_grid, matrix.energy_grid, rtol=precision, atol=0) \
-        and np.all(np.diff(back.energy_grid) > 0) and len(blocks) == matrix.num_matrices
+        and np.all(np.diff(back.energy_grid) > 0) and set(blocks) | zero == {*zip(matrix.reaction_rows, matrix.reaction_cols)}
     for p, q, b in zip(matrix.reaction_rows, matrix.reaction_cols, matrix.matrices):
-        same = same and (p, q) in blocks and np.allclose(blocks[p, q], b, rtol=precision, atol=1e-29)
+        same = same and np.allclose(blocks.get((p, q), 0.0), b, rtol=precision, atol=1e-29)
     if not same:
         raise ValueError(f"{path.name} did not read back as it was written")
     return path
