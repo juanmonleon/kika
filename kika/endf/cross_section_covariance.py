@@ -184,10 +184,15 @@ class CombinedContribution(IntervalContribution):
             self._kept = found, tables
         return self._kept
 
+    @property
+    def _sections(self) -> tuple:
+        """The quantities of Files 31 and 33."""
+        return self.quantities
+
     def _weighed(self) -> list:
         """The quantities averaged over a reaction rate, ``(quantities, table or function)``."""
         averages = self._averages
-        return [((q,), averages.table(q)) for q in self.quantities if q in NU and averages._rate(q) and averages.table(q) is not None]
+        return [((q,), averages.table(q)) for q in self._sections if q in NU and averages._rate(q) and averages.table(q) is not None]
 
     def _moved(self, quantity) -> list:
         """The parts of File 32 in a quantity: ``(region, derivatives, index)``."""

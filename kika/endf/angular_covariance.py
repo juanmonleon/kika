@@ -182,12 +182,12 @@ class AngularCovariance(CombinedCovariance):
             for mt, distribution in self.angular.distributions.items():
                 if frame not in distribution.frames:
                     raise ValueError(f"the coefficients of MT{mt} cannot be given in the frame {frame!r}: only in {distribution.frames}")
-        out = AngularContribution(self, self._averages(edges, weight, by_rate=True))
+        out = AngularContribution(self, self._averages(edges, weight, self._weighing, by_rate=True))
         out.frame = frame
         return out
 
-    def _averages(self, edges, weight, rate=None, negligible=0.0, by_rate=False):
-        return AngularAverages(self.stated, self.table, edges, weight, self.angular, by_rate, negligible, self._beside, self._checked)
+    def _averages(self, edges, weight, rate=lambda quantity: None, negligible=0.0, by_rate=False):
+        return AngularAverages(self.stated, self.table, edges, weight, self.angular, by_rate, negligible, self._beside, self._checked, rate)
 
     def _answer(self, averages) -> "AngularContribution":
         return AngularContribution(self, averages)
@@ -333,7 +333,11 @@ class AngularContribution(CombinedContribution):
         for q in map(self._inside, self.quantities):
             if averages.table(q[0]) is not None:
                 by_reaction.setdefault(q[0], []).append(q)
-        return [(names, averages.angular.together(names)) for names in by_reaction.values()]
+        return super()._weighed() + [(names, averages.angular.together(names)) for names in by_reaction.values()]
+
+    @property
+    def _sections(self):
+        return self._source.cross_sections
 
     def _moves(self, quantity, part):
         if isinstance(quantity, tuple) and not self._averages._by_rate:

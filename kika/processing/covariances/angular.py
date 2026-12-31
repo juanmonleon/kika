@@ -238,10 +238,10 @@ class AngularAverages(AverageCovariance):
     """
 
     def __init__(self, stated: Stated, table: Callable, edges, weight: Weight, angular: AngularTables, by_rate: bool = True,
-                 negligible: float = 0.0, beside=None, checked=None):
+                 negligible: float = 0.0, beside=None, checked=None, rate: Callable = lambda quantity: None):
         self.angular, self._by_rate, self._sections = angular, by_rate, table
         super().__init__(stated, lambda q: angular.table(q) if isinstance(q, tuple) else table(q), edges, weight,
-                         lambda q: q[0] if by_rate and isinstance(q, tuple) else None, negligible, beside, checked)
+                         lambda q: rate(q) if not isinstance(q, tuple) else q[0] if by_rate else None, negligible, beside, checked)
 
     def _alone(self, edges):
         return AngularAverages(Stated(), self._sections, edges, Weight.constant(), self.angular, by_rate=False)

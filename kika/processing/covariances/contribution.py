@@ -105,7 +105,11 @@ class IntervalCovariance:
         IntervalContribution
             The averages and their covariances, each computed when it is asked for.
         """
-        return self._answer(self._averages(edges, weight, lambda q: 18 if q in NU and self._has(18) else None))
+        return self._answer(self._averages(edges, weight, self._weighing))
+
+    def _weighing(self, quantity):
+        """The reaction whose rate weighs the average of a quantity that is not a cross section."""
+        return 18 if quantity in NU and self._has(18) else None
 
     def _averages(self, edges, weight, rate=lambda quantity: None, negligible=0.0) -> AverageCovariance:
         return AverageCovariance(self.stated, self.table, edges, weight, rate, negligible, self._beside, self._checked)

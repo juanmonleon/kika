@@ -11,6 +11,7 @@ from kika.endf import StageReport, read_endf
 from kika.endf import resonance_covariance as rc
 from kika.endf.interval_covariance import stated_and_tables
 from kika.endf.angular_covariance import AngularCovariance, _read, _zaid
+from kika.endf.cross_section_covariance import CombinedCovariance
 from kika.endf.tests.test_cross_section_covariance import EDGES, FLUX, matrix, parts_of
 from kika.endf.tests.test_resonance_covariance import run, run_of, tapes  # noqa: F401 - fixtures
 from kika.processing.covariances import Stated
@@ -144,6 +145,24 @@ def test_the_resonance_parameters_move_the_average_through_the_cross_section(run
             np.testing.assert_allclose(whole - own, region.covariance.covariance(moved[quantity]), atol=1e-9 * np.abs(whole).max())
     # On the energies of the evaluation nothing weighs a coefficient.
     np.testing.assert_allclose(source.intervals((2, 1)).relative_deviation((2, 1)), .1, rtol=1e-9)
+
+
+def test_the_neutrons_per_fission_are_those_of_the_cross_sections(tapes):  # noqa: F811
+    resonances, tables = parts_of(run_of(tapes, "cm244"))
+    number = (np.array([1e-5, 10., 400., 2e7]), np.array([2., 2.5, 3.5, 6.]), LINLIN)
+    table = {**tables, 452: number}.__getitem__
+    given = {(q, q): [matrix(.01, .02)] for q in (1, 2, 18, 102)} | {(452, 452): [matrix(.003, .004)], (18, 452): []}
+    nodes = [np.array([1, .1, .02]), np.array([1, .4, .1])]
+    distribution = AngularDistribution(Cosines([(LINLIN, np.array([1e-5, 2e7]), nodes)], LAB), None, LAB, (1,))
+    edges = np.array([1e-3, .5, 20., 150., 500., 900.])
+    wanted = CombinedCovariance(Stated(dict(given)), table, 0., resonances).groups(edges, FLUX)
+    stated = Stated({**given, ((2, 1, LAB),) * 2: [matrix(.1, .1)]})
+    found = AngularCovariance(stated, table, 0., resonances, AngularTables({2: distribution})).groups(edges, FLUX)
+    np.testing.assert_array_equal(found.average(452), wanted.average(452))
+    for part in (None, "own", "weight"):
+        np.testing.assert_allclose(found.covariance(452, part=part), wanted.covariance(452, part=part), rtol=1e-13)
+    np.testing.assert_allclose(found.covariance(452, 18), wanted.covariance(452, 18), rtol=1e-13)
+    assert np.isfinite(found.covariance(452, 18)).all() and np.any(found.covariance(452, 18))
 
 
 def test_of_a_run_without_file_34(run):  # noqa: F811
