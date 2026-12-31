@@ -522,25 +522,26 @@ variance of a group goes with the square of the weight, and ERRORR takes the rat
 1/E and half a unit of lethargy. Inside the unresolved ranges that MF 33 covers, 4129 of 4370 pairs agree within 2 %. Of the others, 110 are of the reactions
 to which ERRORR also adds a part of MF 32 (total, elastic, fission and capture), and 131 of other reactions, all but one with the 2 % of LB=8.
 
-**Time against ERRORR.** Each code starts from the evaluation and from cross-sections of kika at 293.6 K, and leaves on disk the relative covariances between the
+**Time against ERRORR.** Each code starts from the evaluation and from cross-sections of kika at 293.6 K (thinned to $10^{-3}$ for ERRORR), and leaves on disk the relative covariances between the
 reactions of MF 32 and MF 33, in ECCO-33 with a $1/E$ flux. The work is the same but for the choices above: ERRORR differentiates at 0 K, leaves out the
-radius with LCOMP=0 and the total with R-Matrix Limited parameters, and has nothing of MF 32 in some pairs. kika also writes the averages of every reaction and a page that says what is not given.
-The sample is 24 evaluations at the quantiles of the time of ERRORR in the comparison above, and five slow ones chosen by hand.
+radius with LCOMP=0, gives no total in Cu-63 of ENDF/B-VIII.1, and has nothing of MF 32 in some pairs. kika also writes the averages of every reaction and a page that says what is not given.
+The sample is 24 evaluations at the quantiles of the time of ERRORR in the comparison above, without Zn-64 of JEFF-4.0, where kika does not give the part of MF 32
+(18 records of correlations are outside the matrix), and five slow ones chosen by hand.
 
 | Evaluations | ERRORR | kika | ERRORR over kika | kika takes less in |
 |---|---|---|---|---|
 | ERRORR takes less than 10 s (10) | 36 s | 61 s | 0.07 to 2.7 | 3 of 10 |
-| ERRORR takes more than 10 s (14) | 490 s | 120 s | 1.2 to 10 | 14 of 14 |
-| five slow ones | 1800 s | 320 s | 2.7 to 8.8 | 5 of 5 |
+| ERRORR takes more than 10 s (13) | 460 s | 117 s | 1.2 to 10.5 | 13 of 13 |
+| five slow ones | 1810 s | 320 s | 2.7 to 8.8 | 5 of 5 |
 
 They are CPU seconds on one thread of an Intel i9-11900K (measured 2026-12-31). The machine was shared with other calculations: between 31 and 100 % of its
-processors were busy. The two codes ran in turns, three times each, and the table has the median (one run where ERRORR takes over 150 s, as in the five slow ones). In the 24 the longest
-run of an evaluation is 1.05 times the shortest for ERRORR and 1.11 for kika (medians), and 1.3 and 1.6 at most, and in none do the runs change
+processors were busy. The two codes ran in turns, three times each, and the table has the median (one run where ERRORR takes over 150 s, as in the five slow ones). In the 23 the longest
+run of an evaluation is 1.04 times the shortest for ERRORR and 1.11 for kika (medians), and 1.3 and 1.6 at most, and in none do the runs change
 which code takes less. ERRORR is compiled here with gfortran, the faster of two builds of the version above, and its time includes the conversion of its tapes to binary. A run that misread
-its tapes, an effect of the decimal comma of the system, is not counted (52 of 129). The time of
+its tapes, an effect of the decimal comma of the system, is not counted (47 of 121). The time of
 kika includes the reading of MF 2, MF 32 and MF 33, the checks of every run, the derivatives at 293.6 K and the file read back.
 
-Making the cross-sections is not counted. kika takes 190 s for those of the 24, as much as for their covariances. Starting Python and importing kika are not counted either.
+Making the cross-sections is not counted. kika takes 174 s for those of the 23, as much as for their covariances. Starting Python and importing kika are not counted either.
 
 kika takes longer in seven light evaluations: Cf-251, Cf-252, Np-238 and Am-243 of JENDL-5, and Cs-135, Hg-200 and Ni-64 of JEFF-4.0. In a separate run of each, the covariances of
 all the pairs take it about 1 to 4 s, even with four resonances (Cf-251), and the derivatives from 0.2 s to most of the time (Am-243). The largest difference is Am-243, 13 s against 0.9 s.
