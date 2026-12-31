@@ -30,7 +30,7 @@ $$ (eq-multigroup-collapse-rebin)
 
 ## Method
 
-**1. The operator.** For every pair of bins, the integral of $w$ over the part they share is the difference of its antiderivative at the two ends, divided by that over $g$. A bin whose integral is below $10^{-15}$ (in the units of $w$ times energy) gets a row of zeros. `WeightingFunction` has the constant weight, which is
+**1. The operator.** For every pair of bins, the integral of $w$ over the part they share is the difference of its antiderivative at the two ends, divided by that over $g$. A bin whose integral is below $10^{-15}$ (in the units of $w$ times energy) has no average, and is refused. `WeightingFunction` has the constant weight, which is
 the default, $1/E$, a Maxwellian flux $E\,e^{-E/kT}$ with $kT = 0.0253$ eV, and $\sqrt{E}\,e^{-E/\theta}$ with $\theta = 1.29\times10^{6}$ eV.
 
 **2. The matrix** is {eq}`eq-multigroup-collapse-rebin`. If every bin $g$ is inside one bin $h$, each row of $M$ has a single 1 and $C$ is copied to the finer bins.
@@ -53,8 +53,8 @@ NJOY and FUDGE do this step inside their own processing of covariances. What is 
 
 ## Limits and failure modes
 
-- No input is checked: the meshes have to increase, and the antiderivative has to be that of the weight.
-- A bin where the weight has nearly vanished gets a row of zeros, that is, a covariance of zero, with no warning. With the Maxwellian flux it happens in every bin above about 1 eV. The constant weight, the one of the samplers, never has it.
+- The meshes have to increase (`ValueError`), and the antiderivative has to be that of the weight, which is not checked.
+- A bin where the weight has nearly vanished is refused, and the whole request with it (`ValueError`, which names the first one). With the Maxwellian flux these are all the bins above about 1 eV. Just above the limit of $10^{-15}$ the rounding moves a share by up to $2\times10^{-5}$ with that flux (measured 2026-12-31).
 - The weight $1/E$ replaces an energy below $10^{-30}$ eV by that one, so a mesh that starts at 0 is accepted and its first bin depends on that number.
 - A bin partly outside the first mesh has a variance that is too small, since the part outside counts as zero.
 - A `nan` anywhere in $C$ makes the whole result `nan`. The samplers carry those bins apart.
@@ -72,7 +72,7 @@ None. The rows of the operator add up to 1 for the bins inside the first mesh, a
 
 ## Implementation
 
-- `kika.processing.multigroup`: everything on this page. `kika.sampling.mf33_sampling` uses it, and through it `kika.sampling.mf31_sampling`.
+- `kika.processing.multigroup`: everything on this page. The shares are those of `kika.algebra.overlap_fractions`, taken over the integral of the weight. `kika.sampling.mf33_sampling` uses it, and through it `kika.sampling.mf31_sampling`.
 
 No part is taken from another program.
 

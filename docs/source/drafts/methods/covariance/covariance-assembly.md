@@ -105,7 +105,7 @@ $$
 $$ (eq-covariance-assembly-nubar)
 
 Both terms go through steps 3 to 5, with $R_g$ in the place of $\Phi_g$, and with $\phi\,\sigma_f$ and $\phi\,(\bar\nu - \bar\nu_g)$ in the place of $\phi$. The result can be asked for whole, or each term alone. The second also gives a covariance between $\bar\nu_g$ and the cross-sections.
-On the energies of the evaluation the flux alone is the weight, and the second term does not exist.
+On the energies of the evaluation the flux alone is the weight, and the second term does not exist. A $\bar\nu$ that the evaluation gives as a constant or a straight line is used from $10^{-5}$ eV to the last energy of the cross-sections, and one given as a polynomial of a higher degree is refused (`ValueError`).
 
 **7. What is given.** The energies where $\sigma_a$ is not zero and the file states no covariance are collected, for a sum also those of its terms. A group
 that they do not touch is given; one that they fill has nothing; one that they touch is given for a part, with the share of
@@ -170,7 +170,7 @@ reference code of the GNDS format. What is said of them was read in their source
   far above 100 %. It is what the file says. No floor is put under the average that divides. ERRORR divides by the product of the two averages or by $10^{-20}$ b², whichever is larger, and writes zero if the product is not positive. FUDGE replaces a product of zero by $10^{-8}$.
 - **The cross-sections are kika's**, reconstructed and Doppler-broadened to the temperature asked for. A relative covariance on the intervals of the file does not depend on them
   unless it comes from a sum, or some of its matrices are absolute (LB=0 and LB=8). ERRORR takes them from the tape it is given (the PENDF), at its temperature, and FUDGE from the evaluation.
-- **A cross-section is zero below its first energy**, also when its first value is not zero: a threshold given as a step stays a step. That of a lumped reaction is the sum of its members, as in ERRORR. A reaction with a covariance and no cross-section is a defect that kika names, and ERRORR stops, or goes on with a cross-section of zero and a message: 10 of the 12 tapes where it stops in the comparison of *Validation* are for this.
+- **A cross-section is zero below its first energy**, also when its first value is not zero: a threshold given as a step stays a step. That of a lumped reaction is the sum of its members, as in ERRORR. A reaction with a covariance and no cross-section is a defect that kika names, and ERRORR stops, or goes on with a cross-section of zero and a message: 9 of the 12 tapes where it stops in the comparison of *Validation* are for this.
 - **Every product of a reaction has its covariance.** File 40 gives one for each final state of the residual nucleus. FUDGE treats each one too. ERRORR reads the first of each section, 3375 of the 6797 of the three libraries.
 - **Neutrons per fission are averaged over the fission rate if the evaluation has MT 18**, the total, the delayed and the prompt ones alike. Without it the flux is the weight.
   A group makes $\int\phi\sigma_f\bar\nu\,dE$ neutrons in $\int\phi\sigma_f\,dE$ fissions, and $\bar\nu$ of the group is their ratio. ERRORR weighs with the fission rate
