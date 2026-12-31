@@ -2,6 +2,7 @@
 
 import warnings
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
@@ -38,6 +39,22 @@ def test_the_multigroup_heatmap_band_is_the_relative_uncertainty_in_percent():
     heatmap = _multigroup().to_heatmap_data(FE56, 2, 1, matrix_type="cov")
 
     assert np.allclose(heatmap.uncertainty_data[1], [10.0, 20.0, 30.0])
+
+
+def test_the_heatmap_of_the_object_draws_the_orders_that_are_asked():
+    covariance = _multigroup()
+    covariance.add_matrix(FE56, 2, 2, FE56, 2, 2, 2 * VARIANCE, 2 * VARIANCE, A1, A1, "cm")
+
+    def shown(**options):
+        figure = covariance.plot_covariance_heatmap(FE56, 2, **options)
+        drawn = next(np.asarray(m.get_array(), dtype=float) for ax in figure.axes for m in (*ax.images, *ax.collections)
+                     if m.get_array() is not None and np.size(m.get_array()) > 1)
+        plt.close(figure)
+        return drawn.size
+
+    assert shown() == shown(orders=[1, 2], matrix_type="corr", colormap="viridis") == 4 * shown(orders=1)
+    with pytest.raises(ValueError, match="L=3 not available"):
+        covariance.plot_covariance_heatmap(FE56, 2, orders=3)
 
 
 def test_the_heatmap_band_of_an_absolute_block_is_divided_by_the_coefficient():

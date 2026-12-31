@@ -1080,88 +1080,58 @@ class MultigroupLegendreCovariance:
         self,
         nuclide: Union[int, str],
         mt: int,
-        orders: Optional[Union[int, List[int]]] = None,
+        orders: Optional[Union[int, List[int], Tuple[int, int]]] = None,
         matrix_type: str = 'cov',
         covariance_type: str = 'rel',
-        style: str = 'default',
         figsize: Tuple[float, float] = (10, 8),
         colormap: Optional[str] = None,
-        show_colorbar: bool = True,
-        annotate: bool = False,
-        vmin: Optional[float] = None,
-        vmax: Optional[float] = None,
-        symmetric_scale: bool = True,
-        use_log_scale: bool = None,
         **kwargs
     ) -> plt.Figure:
         """
-        Plot a heatmap of the covariance or correlation matrix for specific isotope, MT, and Legendre orders.
-        
-        This is a convenience method that calls the standalone heatmap plotting function
-        with this object as input.
-        
+        Draw the covariance or the correlation of the Legendre orders of a reaction.
+
         Parameters
         ----------
         nuclide : int or str
-            Isotope identifier. Can be either:
-            - Integer ZAID (e.g., 92235 for U-235)
-            - Element-mass string (e.g., 'U235', 'Fe56')
+            ZAID or symbol such as ``'U235'``.
         mt : int
-            Reaction MT number to plot
-        orders : int or list of int, optional
-            Legendre orders to include. If None, includes all available orders
-        matrix_type : str, default 'cov'
-            Type of matrix to plot: 'cov' for covariance, 'corr' for correlation
-        covariance_type : str, default 'rel'
-            Type of covariance matrix: 'rel' for relative, 'abs' for absolute
-        style : str
-            Plot style from _plot_settings
-        figsize : tuple
-            Figure size
+            Reaction MT number.
+        orders : int, list of int or tuple of (int, int), optional
+            The orders whose own blocks are drawn side by side, or a pair ``(row, column)``
+            for the block between two. None draws every order stored for the reaction.
+        matrix_type : {'cov', 'corr'}
+            Covariance or correlation.
+        covariance_type : {'rel', 'abs'}
+            Relative or absolute, for a covariance.
+        figsize : tuple of float
+            Figure size in inches, ``(width, height)``.
         colormap : str, optional
-            Matplotlib colormap name. If None, uses 'RdYlGn' for correlation and 'viridis' for covariance
-        show_colorbar : bool
-            Whether to show the colorbar
-        annotate : bool
-            Whether to annotate matrix values on the heatmap
-        vmin : float, optional
-            Minimum value for color scaling
-        vmax : float, optional
-            Maximum value for color scaling  
-        symmetric_scale : bool
-            Whether to use symmetric color scale around zero (for correlation matrices)
-        use_log_scale : bool, optional
-            Whether to use logarithmic color scale. If None, uses linear for correlation and log for covariance
+            Name of a Matplotlib colormap.
         **kwargs
-            Additional plotting arguments
-        
+            Passed on to :func:`kika.plotting.multigroup_covariance.plot_mg_covariance_heatmap`
+            (``dpi``, ``font_family``, ``show_uncertainties``, ``show_energy_ticks``, ``scale``,
+            ``energy_range`` or ``title``).
+
         Returns
         -------
-        plt.Figure
-            The matplotlib figure containing the heatmap
-        
-        Notes
-        -----
-        This method now uses the modern PlotBuilder-based implementation from
-        kika.plotting.multigroup_covariance for cleaner, more maintainable code.
+        matplotlib.figure.Figure
+            The figure.
+
+        Raises
+        ------
+        ValueError
+            If an order is not stored for the reaction, or an option is not one of those above.
         """
         from kika.plotting.multigroup_covariance import plot_mg_covariance_heatmap
         return plot_mg_covariance_heatmap(
             mg_covmat=self,
             nuclide=nuclide,
             mt=mt,
-            orders=orders,
+            legendre_coeffs=[] if orders is None else orders,
             matrix_type=matrix_type,
             covariance_type=covariance_type,
-            style=style,
             figsize=figsize,
-            colormap=colormap,
-            show_colorbar=show_colorbar,
-            annotate=annotate,
-            vmin=vmin,
-            vmax=vmax,
-            symmetric_scale=symmetric_scale,
-            use_log_scale=use_log_scale,
+            cmap=colormap,
             **kwargs
         )
 
