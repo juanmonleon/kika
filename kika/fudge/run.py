@@ -11,15 +11,15 @@ import os
 import re
 import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
-import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 from xml.sax.saxutils import escape, unescape
+
+from kika._programs import no_window, run_printing
 
 __all__ = ["GNDS_VERSIONS", "FudgeCancelled", "FudgeError", "FudgeFileExists", "FudgeInstall", "FudgeResult", "check_source", "find_fudge", "process_with_fudge"]
 
@@ -136,7 +136,7 @@ def find_fudge(python: Union[str, os.PathLike, Sequence[str], None] = None,
     try:
         done = subprocess.run([*command, *(["--home", home] if home else []), "probe"], capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=timeout, env=_environment(),
-                              stdin=subprocess.DEVNULL, **_no_window())
+                              stdin=subprocess.DEVNULL, **no_window())
     except subprocess.TimeoutExpired:
         raise FudgeError(f"FUDGE did not answer in {timeout:g} s") from None
     except OSError as error:
@@ -151,58 +151,16 @@ def find_fudge(python: Union[str, os.PathLike, Sequence[str], None] = None,
         raise FudgeError(f"FUDGE does not start: {log.splitlines()[-1] if log else 'it printed nothing'}", log) from None
 
 
-def _no_window() -> dict:
-    return {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
-
-
-def _kill_tree(process: subprocess.Popen) -> None:
-    """FUDGE forks workers: stopping the parent alone leaves them running."""
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, **_no_window())
-    else:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    process.wait()
-
-
 def _run_step(install: FudgeInstall, step: str, arguments: Sequence[str], cwd: Path, log: List[str],
               on_line: Callable[[str], None], cancelled: Optional[Callable[[], bool]]) -> Tuple[int, List[str]]:
+    def keep(line: str) -> None:
+        log.append(line)
+        on_line(line)
     command = [*install.command, *(["--home", install.home] if install.home else []), step, *arguments]
-    process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                               text=True, encoding="utf-8", errors="replace", env=_environment(),
-                               **(_no_window() or {"start_new_session": True}))
-    finished, stopped = threading.Event(), threading.Event()
-
-    def watch():
-        while not finished.wait(0.2):
-            if cancelled():
-                stopped.set()
-                _kill_tree(process)
-                return
-    watcher = threading.Thread(target=watch, daemon=True) if cancelled else None
-    if watcher:
-        watcher.start()
-    printed: List[str] = []
-    try:
-        for line in process.stdout:
-            line = line.rstrip()
-            printed.append(line)
-            log.append(line)
-            on_line(line)
-        process.wait()
-    except BaseException:
-        _kill_tree(process)
-        raise
-    finally:
-        finished.set()
-        if watcher:
-            watcher.join()
-        process.stdout.close()
-    if stopped.is_set():
+    code, printed = run_printing(command, cwd, keep, cancelled, _environment())
+    if code is None:
         raise FudgeCancelled("Cancelled", "\n".join(log))
-    return process.returncode, printed
+    return code, printed
 
 
 def check_source(source: Union[str, os.PathLike]) -> str:
