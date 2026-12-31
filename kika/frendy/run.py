@@ -226,7 +226,8 @@ def process_with_frendy(source: Union[str, os.PathLike], out_dir: Union[str, os.
     """Process an ENDF-6 evaluation with FRENDY: of incident neutrons, or a thermal scattering law.
 
     Its ACE tables have the production of photons and, on request, the probability tables of the unresolved range.
-    Their heating numbers are zero: FRENDY does not compute them.
+    Their heating numbers are zero: FRENDY does not compute them. In nuclides without resonances (H-1, O-16), the 2.05 that
+    JAEA publishes also loses part of the cross section in the last keV of the evaluation, half of it at the last energy.
 
     Parameters
     ----------
