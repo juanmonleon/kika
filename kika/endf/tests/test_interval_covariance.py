@@ -9,7 +9,7 @@ import kika
 from kika._nuclear_data import nuclear_data
 from kika.algebra import LINLIN
 from kika.endf import ProcessingPlan, process_endf, read_endf
-from kika.endf.interval_covariance import interval_covariance
+from kika.endf.interval_covariance import interval_covariance, stated_and_tables
 from kika.endf.interval_statements import statements_of_covariances, statements_of_sections, statements_of_suite, statements_of_tape
 from kika.processing.covariances import Component, IntervalCovariance, IntervalState, ShortRange, Stated, SumRule
 from kika.processing.groups import Weight
@@ -306,6 +306,16 @@ def test_a_heated_production_is_zero_below_its_threshold(monkeypatch):
                           cross_sections=lambda t: {102: (np.array([1.0e-5, 2 * high]), np.ones(2))}, plan=SimpleNamespace(thnmax=None, thinning=None))
     given = interval_covariance(run, 293.6).groups([low, high], Weight.constant())
     assert given.average(label) == pytest.approx([0.25], rel=1e-9)
+
+
+def test_the_productions_are_not_read_where_they_are_not_asked_for():
+    path = DATA / "micro_mn54_b81_mf40.endf"
+    run = SimpleNamespace(source_format="endf", reconstruction=SimpleNamespace(path=path, suite=kika.read(str(path))),
+                          cross_sections=lambda t: {102: (np.array([1.0e-5, 2.0e7]), np.ones(2))})
+    every, without = (stated_and_tables(run, 0.0, productions=p)[0] for p in (True, False))
+    assert any(isinstance(q, str) for q in every.quantities)
+    assert without.quantities == tuple(q for q in every.quantities if not isinstance(q, str))
+    assert not any(isinstance(q, str) for pair in without.blocks for q in pair)
 
 
 def test_prompt_neutrons_of_a_fission_given_as_a_sum(tmp_path):
