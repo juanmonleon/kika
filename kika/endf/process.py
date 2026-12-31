@@ -809,7 +809,8 @@ class EndfProcessing:
         of the neutrons per fission. An evaluation without covariances gives the second alone.
 
         A matrix file cannot say that a covariance is unknown. Where the evaluation gives none it has a
-        zero, and the ``omitted`` of the ``write`` stage says for which reactions and energies. The
+        zero (between two reactions, what File 32 alone gives), and the ``omitted`` of the ``write`` stage
+        says for which reactions and energies. The
         ``notes`` of that stage name the matrices that are not to be trusted. Each matrix file is read back
         and compared before it is put in place.
 
