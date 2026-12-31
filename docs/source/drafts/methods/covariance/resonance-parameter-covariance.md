@@ -266,19 +266,59 @@ which the derivatives were evaluated for the cross-sections.
 
 ## Conventions and choices
 
+Four codes that read MF 32 were compared with kika in their sources: NJOY 2016.78 (`errorr.f90` and `samm.f90`), FUDGE 6.14.0,
+FRENDY (2024-10-30) and OpenMC 0.16.0. Only ERRORR, the covariance module of NJOY, gives a covariance of the cross-sections from that of the parameters.
+FUDGE stores the matrix and checks its size, uncertainties, correlations and eigenvalues. FRENDY reads and writes it. OpenMC
+draws sets of Breit-Wigner and Reich-Moore parameters from it, and can reconstruct each set. No covariance of the cross-sections was found in these
+three, so the comparison at each point is with ERRORR. With its default options it has two routes: a normal one, for Breit-Wigner and Reich-Moore,
+and one for the R-Matrix Limited formalism that uses the routines of the fitting code SAMMY (Larson 2008). In the build of *Validation* four errors of the second are corrected: in
+the derivatives, in the order of the groups between two reactions, in the count of resonances of the compact format and in the
+Coulomb functions.
+
+MF 32 has three formats: one matrix for each resonance (LCOMP=0), matrices for sets of resonances (LCOMP=1), and a compact one with
+uncertainties and rounded correlations (LCOMP=2).
+
+| Point | kika | ERRORR, normal route | ERRORR, SAMMY route |
+|---|---|---|---|
+| Propagation | first order | the same | the same |
+| Derivatives | closed formulas | differences with a fixed step, $10^{-4}$ of the energy and 1 % of a width: to both sides, or to one with LCOMP=0 | closed formulas |
+| Resonances in a derivative | all | all; with LCOMP=0, that resonance alone | all |
+| R-matrix next to a narrow level | the level is taken out of the sum and returned | the channel matrix is inverted | the channel matrix is inverted |
+| R-matrix capture | sum over levels of what is absorbed | the total minus the rest | the absorption minus the other channels |
+| Scattering radius | a derivative for each $\ell$; in R-Matrix Limited, not given, with the reason | one step of the whole uncertainty, for every $\ell$ at once; with LCOMP=0, left out, with a message | left out, with a message |
+| The uncertainty of a width of zero | in Breit-Wigner, used; in the R-matrix formalisms, left out, with a note of its size | left out, with no message | left out, with no message |
+| Pairing with MF 2 | energy within $10^{-5}$, $J$ and widths; without a pair, the range is not given | energy within $10^{-6}$ and $J$; without a pair it stops. With LCOMP=0 there is no pairing | by position |
+| Values of the parameters | MF 2 | MF 2, but the penetrability at the resonance energy takes NAPS from MF 32, and its radius if MF 2 gives none for that $\ell$; with LCOMP=0, all from MF 32 | MF 2 |
+| Digits of a compact correlation | center of the interval, with a note of what is lost | the same center | the same center |
+| Temperature | in the weight of the group | derivatives at 0 K | derivatives at 0 K, scaled by the cross-section of the group over that of the resonance formulas |
+| Integral over a group | parabolas, checked | fixed steps in energy | mesh refined on the cross-section |
+| Total (MT 1) | sum of the derivatives of its parts | its own derivatives | only if MF 33 defines it as a sum |
+| Non-elastic (MT 3) | sum of the derivatives of its parts | nothing added | only if MF 33 defines it as a sum |
+| Unresolved range with MF 33 | MF 33 alone | MF 33 plus MF 32 | MF 33 alone |
+| Derivatives of the unresolved averages | closed, at the values of MF 2 | a step of 1 %, at those of MF 32 | computed as in the normal route, and not added |
+| Checks in each run | those of *Diagnostics* | none of the derivatives or of the integral | none of the derivatives or of the integral |
+| Where first order holds | an index for each value | not said | not said |
+
+The reasons, and the size of the differences that were measured, follow.
+
 **First order.** MF 32 gives a mean and a covariance and no distribution, and ENDF-6 does not say how
-to take them to the cross-section. kika takes the first-order term, as NJOY2016's ERRORR
+to take them to the cross-section. kika takes the first-order term, as ERRORR
 (MacFarlane et al. 2017) does. Around a narrow resonance it can be far from the spread of the
 cross-section ({numref}`fig-resonance-parameter-covariance`). In ENDF/B-VIII.1, JEFF-4.0 and JENDL-5
 the uncertainty of the energy exceeds the total width in 49 % of the resonances with a covariance (measured
 2026-12-27). The covariance is always given, and the index says where it is not that spread.
 
-**Closed formulas for the derivatives.** ERRORR (version 2016.78) differentiates the
-Breit-Wigner and Reich-Moore cross-sections numerically, with a step in the resonance energy of
-$10^{-4} E_\lambda$. For a narrow resonance at a high energy that step is wider than the
-resonance. Its R-Matrix Limited path uses SAMMY's analytic derivatives (Larson 2008).
+**Closed formulas for the derivatives.** They have no step to choose, and one evaluation of the sums over levels at an energy serves every
+parameter. The step of the normal route of ERRORR in the resonance energy is wider than a narrow resonance at a
+high energy. In nine of eleven evaluations the derivatives with that step differ by 35 to 100 % from those of a calculation with 60 digits, next to
+the resonance (median), and those with respect to the widths by $2\cdot10^{-4}$ at most (median; measured 2026-12-26). The SAMMY route has analytic
+derivatives, the same idea as in kika.
 
-**All the resonances in every derivative.** For the oldest format of MF 32 (LCOMP=0) ERRORR differentiates the cross-section of
+**The digits next to a narrow level.** The inversion of the channel matrix with that level in it loses digits in proportion to its condition
+number, and the capture as a difference loses those of the total. With two coupled channels and a condition number of $1.6\cdot10^{9}$, a trial of both
+ways with invented parameters gives errors of $10^{-7}$ for the direct inversion and $2\cdot10^{-14}$ without the level (measured 2026-12-26).
+
+**All the resonances in every derivative.** With LCOMP=0 ERRORR differentiates the cross-section of
 one resonance at a time, without the interference between levels, also where MF 2 is multi-level. kika differentiates the
 cross-section of the whole range. In the elastic of Cm-243 (JEFF-4.0), from 0.1 to 0.54 eV, the variance of ERRORR is 2.0 times that of kika
 (measured 2026-12-28).
@@ -286,7 +326,7 @@ cross-section of the whole range. In the elastic of Cm-243 (JEFF-4.0), from 0.1 
 **The mesh of the integral.** A mesh made for the cross-section does not integrate a derivative that changes
 sign on a resonance, so kika adds the midpoint of every panel and checks the parabola (*Integration and first
 order*). ERRORR sums on a mesh of its own for each resonance, with fixed steps that go from $2\cdot10^{-5}$ of the
-energy near it ($10^{-6}$ with LCOMP=0) to at most 5 %, below 0.1 eV. Its R-Matrix Limited path refines the mesh until the cross-section, and not the derivatives, is a
+energy near it ($10^{-6}$ with LCOMP=0) to at most 5 %, below 0.1 eV. Its SAMMY route refines the mesh until the cross-section, and not the derivatives, is a
 line within 1 %. In Cu-63 (JEFF-4.0), from 749 to 1234 eV, it gives a relative deviation of 0.0370 for the
 capture. The derivatives of kika summed on that mesh give 0.0370 too, and integrated to convergence 0.0065 (measured 2026-12-28).
 
@@ -302,8 +342,8 @@ of the range.
 
 **The values of MF 2.** MF 32 repeats the parameters, the scattering radius and NAPS of MF 2, and the two do not
 always agree. kika takes only the covariance from MF 32. The cross-section and its derivatives come from
-MF 2, and in the unresolved range the relative covariance is applied to the averages of MF 2. ERRORR takes the
-radius and NAPS from MF 32, and builds the unresolved cross-section with the average widths listed there. Of the 682
+MF 2, and in the unresolved range the relative covariance is applied to the averages of MF 2. ERRORR takes from MF 32
+what the table says, and builds the unresolved cross-section with the average widths listed there. Of the 682
 resolved ranges, NAPS differs in three and the radius in four (in one only by rounding). The ratio of the
 reduced neutron width to the spacing is in MF 32 about a tenth (0.05 to 0.15) of that of MF 2, in every state, in 400 of the
 436 unresolved ranges of JEFF-4.0 and in 42 of the 44 of ENDF/B-VIII.1 (measured 2026-12-28).
@@ -314,7 +354,7 @@ no correlations between them, and kika takes them as independent. A note says by
 standard deviation would change at most if they moved together. ERRORR moves all of them together.
 
 **The unresolved range.** If MF 33 covers a reaction there, kika gives nothing from MF 32
-(state `FILE_33`), as ENDF-6 §32.3 says; ERRORR adds the two. If MF 33 has no covariance for it,
+(state `FILE_33`), as ENDF-6 §32.3 says. The normal route of ERRORR adds the two. If MF 33 has no covariance for it,
 or a covariance of zero, what counts is where the cross-section comes from:
 
 - the average parameters give it (LSSF=0): their covariance is used, with a note;
@@ -334,8 +374,9 @@ without a section in MF 33 (the total of K-41) and stops on an evaluation withou
 between them, the whole is not given: ENDF-6 §33.3.2 lets a covariance of zero be left out, and says as well
 that what is missing is not a zero, so the file does not tell which of the two it is. Where the variance of
 one is zero their covariance is zero too, and the whole is that of MF 32. The rule is applied entry by
-entry. ERRORR takes the missing covariance as zero. In its normal route (the other is that of
-SAMMY, for the R-Matrix Limited formalism) it does not add the part of MF 32 to the covariance of the total with another reaction either.
+entry. The part of MF 32 is known there, and `resonance_part` of the result gives it by itself. The files of
+`run.write_multigroup()` cannot mark a value as unknown: they carry that part, and the HTML page beside them says that it is all they have.
+ERRORR takes the missing covariance as zero. In its normal route it does not add the part of MF 32 to the covariance of the total with another reaction either.
 
 **Non-elastic covariance.** MF 33 has zero for MT 3 in 314 of the 494 resolved ranges where it states something of it. In Cr-52 of
 ENDF/B-VIII.1 MF 33 alone gives less than half of the standard deviation in 119 of the 120 groups of VITAMIN-J
@@ -429,7 +470,7 @@ with the change of its group average when the fission moves with a parameter
 
 **The sum against ERRORR.** Standard deviations, and covariances between reactions, of the 683 evaluations of
 ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 that have MF 32, in ECCO-33 groups with a 1/E weight at 293.6 K. The reference
-is NJOY 2016.79 with later corrections of ERRORR, among them that of the derivatives of its R-Matrix Limited path (a
+is NJOY 2016.79 with later corrections of ERRORR (its output says 2016.81), among them that of the derivatives of its SAMMY route (a
 local build, not a release). It takes no tolerance as input. It reads the cross-sections of kika (thinned to $10^{-3}$) and MF 1, 2, 32 and 33 of each evaluation. A reaction of the resonances without a section in MF 33 was given an empty one, because ERRORR adds
 MF 32 only to the reactions of MF 33 (measured 2026-12-29).
 
@@ -451,8 +492,8 @@ covariances is the largest of the pair of reactions, measured against the produc
 unresolved ranges apart, MF 32 takes part in 11395 pairs of reactions. Of them, 3116 agree within 2 % as delivered and 8038 more with
 one combination, or with one for each element (18 pairs). These are the choices:
 
-- some pairs have nothing of MF 32 in ERRORR (4860): the total with another reaction, in its normal route, and, in all but 15 of the rest, those of the
-  nonelastic (MT 3), to which it does not add the parts of the reactions that it contains;
+- some pairs have nothing of MF 32 in ERRORR (4860): the total with another reaction, in the normal route, and, in all but 15 of the rest, those of the
+  non-elastic (MT 3), to which it does not add the parts of the reactions that it contains;
 - the scattering radius moves by its whole uncertainty, to one side. In 26 evaluations, Hf-174 of JEFF-4.0 and Pu-239 of JENDL-5
   among them, its result is that of kika without the radius: from 0.1 to 0.54 eV their elastic deviations
   are 0.74 and 0.40 of those of kika, and 1.000 of those without the radius;
@@ -462,7 +503,7 @@ one combination, or with one for each element (18 pairs). These are the choices:
 - with LCOMP=0, each resonance is differentiated alone, on a mesh of its own and without the radius. In the 67 evaluations with that format, 293 of
   750 pairs differ by more than 2 %, and none by more than 0.7 % with those choices together;
 - the group that starts at $10^{-5}$ eV loses its first energy. The deviation of a $1/v$ capture is 2 % low there (Ti-48 of ENDF/B-VIII.1);
-- in the R-Matrix Limited path the derivatives are also scaled by the cross-section of the group over that of the resonances. In the first
+- in the SAMMY route the derivatives are also scaled by the cross-section of the group over that of the resonances. In the first
   group of W-184 of ENDF/B-VIII.1 the variance of the total is 1.33 times that of kika, and 1.000 with that scaling and that mesh.
 
 In another 97 pairs the mesh takes away at least four fifths of the difference. The 144 that remain are in 61 evaluations.
@@ -480,6 +521,32 @@ Where only MF 33 counts, outside the ranges of MF 32, 6538 of 6808 pairs agree w
 variance of a group goes with the square of the weight, and ERRORR takes the ratio of the widths, 0.979 of the exact value for
 1/E and half a unit of lethargy. Inside the unresolved ranges that MF 33 covers, 4129 of 4370 pairs agree within 2 %. Of the others, 110 are of the reactions
 to which ERRORR also adds a part of MF 32 (total, elastic, fission and capture), and 131 of other reactions, all but one with the 2 % of LB=8.
+
+**Time against ERRORR.** Each code starts from the evaluation and from cross-sections of kika at 293.6 K (thinned to $10^{-3}$ for ERRORR), and leaves on disk the relative covariances between the
+reactions of MF 32 and MF 33, in ECCO-33 with a $1/E$ flux. The work is the same but for the choices above: ERRORR differentiates at 0 K, leaves out the
+radius with LCOMP=0, gives no total in Cu-63 of ENDF/B-VIII.1, and has nothing of MF 32 in some pairs. kika also writes the averages of every reaction and a page that says what is not given.
+The sample is 24 evaluations at the quantiles of the time of ERRORR in the comparison above, without Zn-64 of JEFF-4.0, where kika does not give the part of MF 32
+(18 records of correlations are outside the matrix), and five slow ones chosen by hand.
+
+| Evaluations | ERRORR | kika | ERRORR over kika | kika takes less in |
+|---|---|---|---|---|
+| ERRORR takes less than 10 s (10) | 36 s | 61 s | 0.07 to 2.7 | 3 of 10 |
+| ERRORR takes more than 10 s (13) | 460 s | 117 s | 1.2 to 10.5 | 13 of 13 |
+| five slow ones | 1810 s | 320 s | 2.7 to 8.8 | 5 of 5 |
+
+They are CPU seconds on one thread of an Intel i9-11900K (measured 2026-12-31). The machine was shared with other calculations: between 31 and 100 % of its
+processors were busy. The two codes ran in turns, three times each, and the table has the median (one run where ERRORR takes over 150 s, as in the five slow ones). In the 23 the longest
+run of an evaluation is 1.04 times the shortest for ERRORR and 1.11 for kika (medians), and 1.3 and 1.6 at most, and in none do the runs change
+which code takes less. ERRORR is compiled here with gfortran, the faster of two builds of the version above, and its time includes the conversion of its tapes to binary. A run that misread
+its tapes, an effect of the decimal comma of the system, is not counted (47 of 121). The time of
+kika includes the reading of MF 2, MF 32 and MF 33, the checks of every run, the derivatives at 293.6 K and the file read back.
+
+Making the cross-sections is not counted. kika takes 174 s for those of the 23, as much as for their covariances. Starting Python and importing kika are not counted either.
+
+kika takes longer in seven light evaluations: Cf-251, Cf-252, Np-238 and Am-243 of JENDL-5, and Cs-135, Hg-200 and Ni-64 of JEFF-4.0. In a separate run of each, the covariances of
+all the pairs take it about 1 to 4 s, even with four resonances (Cf-251), and the derivatives from 0.2 s to most of the time (Am-243). The largest difference is Am-243, 13 s against 0.9 s.
+Its format is LCOMP=0, as in the two of Cf, where ERRORR differentiates each resonance alone and at 0 K. With LCOMP=1 and 2 its normal route
+reconstructs the whole range twice for each parameter (read in its source; its time was not broken down).
 
 **First order against drawn parameters.** Around the two resonances of
 {numref}`fig-resonance-parameter-covariance`, at 0 K, a test compares the first order with the
