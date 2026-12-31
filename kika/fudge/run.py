@@ -1,10 +1,11 @@
-"""Run FUDGE on an evaluation: ENDF-6 or GNDS in, processed GNDS and ACE out.
+"""Run FUDGE on an evaluation: ENDF-6 or GNDS in, GNDS and ACE out.
 
 FUDGE (https://github.com/LLNL/fudge) is Livermore's processing code. kika neither imports nor needs it:
 :func:`process_with_fudge` starts a Python that has it, once per step, through ``_launch.py``.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -18,6 +19,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
+from xml.sax.saxutils import escape, unescape
 
 __all__ = ["GNDS_VERSIONS", "FudgeCancelled", "FudgeError", "FudgeFileExists", "FudgeInstall", "FudgeResult", "check_source", "find_fudge", "process_with_fudge"]
 
@@ -75,6 +77,7 @@ class FudgeResult:
     """
 
     temperatures: List[float]
+    evaluation: Optional[Path] = None
     gnds: Optional[Path] = None
     ace: List[Path] = field(default_factory=list)
     xsdir: Optional[Path] = None
@@ -262,6 +265,7 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
                        cancelled: Optional[Callable[[], bool]] = None) -> FudgeResult:
     """Process an incident-neutron evaluation with FUDGE.
 
+    With ``outputs=("evaluation",)`` it is translated from ENDF-6 to GNDS and nothing is computed. Otherwise,
     FUDGE reconstructs the resonances, broadens the cross sections to each temperature and prepares the
     distributions of the products, all of it in one GNDS file; the ACE tables are written from there.
 
@@ -277,12 +281,13 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
     out_dir
         Where the files go. It is created.
     temperatures
-        In kelvin, above zero.
+        In kelvin, above zero. Empty when the evaluation is only translated.
     fudge
         The FUDGE to run, from :func:`find_fudge`. By default, the one in the Python that runs kika.
     outputs
-        ``"ace"``, a table for each temperature in ``out_dir/ace``, added to the ``xsdir`` there; ``"gnds"``, the processed
-        GNDS file, ``out_dir/<name>.processed.gnds.xml``. One or both.
+        One or more of ``"ace"``, a table for each temperature in ``out_dir/ace``, added to the ``xsdir`` there; ``"gnds"``,
+        the processed GNDS file, ``out_dir/<name>.processed.gnds.xml``; and ``"evaluation"``, an ENDF-6 evaluation as GNDS,
+        ``out_dir/<name>.gnds.xml``. The covariances of a GNDS file go to ``out_dir/Covariances``, as :func:`kika.convert` has them.
     accuracy
         Relative accuracy of the reconstruction of the resonances.
     first_suffix
@@ -292,7 +297,7 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
     lowest_energy
         With ``broaden_thresholds``, the energy it may go down to, in eV. By default, that of the evaluation.
     gnds_version
-        Version of the GNDS format of the processed file, one of :data:`GNDS_VERSIONS`. By default, FUDGE's own.
+        Version of the GNDS format of the files, one of :data:`GNDS_VERSIONS`. By default, FUDGE's own.
     skip_bad_data
         Go on when the ENDF-6 file has data that FUDGE takes as wrong, and leave them out.
     replace
@@ -321,19 +326,22 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
     """
     source, out_dir = Path(source).resolve(), Path(out_dir).resolve()
     temperatures = sorted({float(t) for t in temperatures})
-    if not temperatures or not all(0 < t < float("inf") for t in temperatures):
+    if not outputs or set(outputs) - {"ace", "gnds", "evaluation"}:
+        raise ValueError(f"outputs must be of 'ace', 'gnds' and 'evaluation', got {outputs!r}")
+    processes = bool(set(outputs) - {"evaluation"})
+    if processes and not temperatures or not all(0 < t < float("inf") for t in temperatures):
         raise ValueError("temperatures: at least one, in kelvin and above zero")
-    if not outputs or set(outputs) - {"ace", "gnds"}:
-        raise ValueError(f"outputs must be 'ace', 'gnds' or both, got {outputs!r}")
     if not 0 < accuracy < 1:
         raise ValueError(f"accuracy must be between 0 and 1, got {accuracy!r}")
-    if not (0 <= first_suffix and first_suffix + len(temperatures) - 1 <= 99):
+    if not (0 <= first_suffix and first_suffix + max(len(temperatures), 1) - 1 <= 99):
         raise ValueError("the ZAID suffixes must stay between 0 and 99")
     if lowest_energy is not None and not (broaden_thresholds and 0 < lowest_energy < float("inf")):
         raise ValueError("lowest_energy goes with broaden_thresholds, in eV and above zero")
     if gnds_version is not None and gnds_version not in GNDS_VERSIONS:
         raise ValueError(f"gnds_version must be one of {', '.join(GNDS_VERSIONS)}, got {gnds_version!r}")
     kind = check_source(source)
+    if kind == "gnds" and "evaluation" in outputs:
+        raise FudgeError(f"{source.name} is a GNDS file already")
     fudge = fudge or find_fudge()
 
     log: List[str] = []
@@ -366,30 +374,36 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
     # Beside the result, not in the system's temporary folder: a processed file can take hundreds of MB, and moving it is free.
     with tempfile.TemporaryDirectory(prefix=".fudge-", dir=out_dir, ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
+        kept_evaluation, kept_gnds = (out_dir / f"{_plain_name(source)}{end}" for end in (".gnds.xml", ".processed.gnds.xml"))
+        if not replace:
+            for file in ([kept_evaluation] if "evaluation" in outputs else []) + ([kept_gnds] if "gnds" in outputs else []):
+                _refuse_existing(file, _covariances_of(file))
         # Its own names: FUDGE takes arguments that start with a dash for options, and puts the name of the source in the files.
         gnds, processed = work / "evaluation.xml", work / "processed.xml"
         if kind == "endf":
             tell("translate", None)
             shutil.copyfile(source, work / "evaluation.endf")
-            # Covariances take no part in what is written here.
-            said = step("endf2gnds", ["evaluation.endf", gnds.name, "--skipCovariances", *(["--skipBadData"] if skip_bad_data else [])],
+            said = step("endf2gnds", ["evaluation.endf", gnds.name,
+                                      # They take no part in an ACE table.
+                                      *(["--skipCovariances"] if set(outputs) == {"ace"} else []),
+                                      *(["--skipBadData"] if skip_bad_data else []),
+                                      *(["--formatVersion", gnds_version] if gnds_version and "evaluation" in outputs else [])],
                         work, gnds)
             result.warnings = [line.strip() for line in said if line.strip() and not _DEBUG.match(line)]
         else:
             shutil.copyfile(source, gnds)
-        kept_gnds = out_dir / f"{_plain_name(source)}.processed.gnds.xml"
-        if not replace:
+            if "gnds" in outputs:
+                _copy_covariances(source, work)
+        if "ace" in outputs and not replace:
             target = _gnds_root(gnds, "target")
-            tables = [out_dir / "ace" / f"n-{target}.{first_suffix + i:02d}.ace" for i in range(len(temperatures))]
-            for file in (tables if "ace" in outputs else []) + ([kept_gnds] if "gnds" in outputs else []):
-                if file.exists():
-                    raise FudgeFileExists(f"{file.parent} already has {file.name}")
+            _refuse_existing(*(out_dir / "ace" / f"n-{target}.{first_suffix + i:02d}.ace" for i in range(len(temperatures))))
         # FUDGE works in MeV.
         choices = [*(["--heatBelowThreshold"] if broaden_thresholds else []),
                    *(["--heatingEnergyMinimum", repr(lowest_energy * 1e-6)] if lowest_energy is not None else []),
                    *(["--formatVersion", gnds_version] if gnds_version else [])]
-        step("process", ["-mc", "-vv", *(part for t in temperatures for part in ("-t", repr(t))), "--temperatureUnit", "K",
-                         "--reconAccuracy", repr(accuracy), "--cullProcessedData", *choices, gnds.name, processed.name], work, processed)
+        if processes:
+            step("process", ["-mc", "-vv", *(part for t in temperatures for part in ("-t", repr(t))), "--temperatureUnit", "K",
+                             "--reconAccuracy", repr(accuracy), "--cullProcessedData", *choices, gnds.name, processed.name], work, processed)
         if "ace" in outputs:
             tell("ace", None)
             ace = work / "ace"
@@ -398,10 +412,65 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
             tables = sorted(ace.glob("*.ace"))
             result.ace, result.xsdir = _keep_ace(tables, ace, out_dir / "ace", temperatures, replace, log)
         if "gnds" in outputs:
-            os.replace(processed, kept_gnds)
-            result.gnds = kept_gnds
+            result.gnds = _keep_gnds(processed, kept_gnds)
+        if "evaluation" in outputs:
+            result.evaluation = _keep_gnds(gnds, kept_evaluation)
     result.log = "\n".join(log)
     return result
+
+
+def _refuse_existing(*files: Path) -> None:
+    for file in files:
+        if file.exists():
+            raise FudgeFileExists(f"{file.parent} already has {file.name}")
+
+
+#: The other file of the pair that an evaluation and its covariances are. It stands before the data.
+_EXTERNAL = re.compile(rb'(<externalFile\b[^>]*\blabel="(?:covariances|reactions)"[^>]*\bpath=")([^"]*)(")([^>]*>)')
+_HEAD = 1 << 16
+
+
+def _covariances_of(gnds: Path) -> Path:
+    """Where FUDGE and kika write the covariances of a GNDS file."""
+    return gnds.parent / "Covariances" / f"{gnds.name[:-len('.xml')]}-covar.xml"
+
+
+def _point_to(file: Path, path: str, checksum: Optional[str] = None) -> None:
+    """Change the path that a file of the pair has of the other, and its checksum."""
+    def pointed(found):
+        rest = found[4]
+        if checksum:
+            rest = re.sub(rb'checksum="[^"]*"', f'checksum="{checksum}"'.encode(), rest)
+        return found[1] + escape(path, {'"': "&quot;"}).encode() + found[3] + rest
+    changed = file.with_name(file.name + ".new")
+    with open(file, "rb") as old, open(changed, "wb") as new:
+        new.write(_EXTERNAL.sub(pointed, old.read(_HEAD), count=1))
+        shutil.copyfileobj(old, new)
+    os.replace(changed, file)
+
+
+def _keep_gnds(made: Path, kept: Path) -> Path:
+    """Move a GNDS file and its covariances to their names, which each states of the other."""
+    covariances, kept_covariances = _covariances_of(made), _covariances_of(kept)
+    if covariances.is_file():
+        _point_to(covariances, f"../{kept.name}")
+        with open(covariances, "rb") as f:
+            checksum = hashlib.file_digest(f, "sha1").hexdigest()
+        _point_to(made, f"Covariances/{kept_covariances.name}", checksum)
+        kept_covariances.parent.mkdir(exist_ok=True)
+        os.replace(covariances, kept_covariances)
+    os.replace(made, kept)
+    return kept
+
+
+def _copy_covariances(source: Path, work: Path) -> None:
+    """Put the covariances of a GNDS file where its copy in ``work`` looks for them."""
+    with open(source, "rb") as f:
+        found = _EXTERNAL.search(f.read(_HEAD))
+    path = Path(unescape(found[2].decode("utf-8", "replace"), {"&quot;": '"'})) if found else None
+    if path and not path.is_absolute() and ".." not in path.parts and (source.parent / path).is_file():
+        (work / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source.parent / path, work / path)
 
 
 def _keep_ace(tables: List[Path], made: Path, kept: Path, temperatures: Sequence[float], replace: bool,
