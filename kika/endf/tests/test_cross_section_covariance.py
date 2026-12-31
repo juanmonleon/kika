@@ -9,7 +9,7 @@ from kika.algebra import LINLIN
 from kika.endf import resonance_covariance as rc
 from kika.endf.cross_section_covariance import CombinedCovariance
 from kika.endf.tests.test_resonance_covariance import run, run_of, tapes  # noqa: F401 - fixtures
-from kika.processing.covariances import Component, IntervalCovariance, IntervalState, ShortRange, Stated
+from kika.processing.covariances import Component, IntervalCovariance, IntervalState, PairState, ShortRange, Stated
 from kika.processing.groups import Weight
 
 FLUX = Weight.slowing_down()
@@ -72,12 +72,19 @@ def test_a_reaction_file_33_leaves_out_is_not_given_beside_another_it_has(parts)
     assert (whole.state(2) == GIVEN).all()
 
 
-def test_a_pair_without_covariance_is_given_only_where_one_has_no_variance(parts):
-    _, whole, _, file32 = both(parts, {(1, 1): matrix(.01, .01), (2, 2): matrix(.01, .01), (102, 102): matrix(0., .01)})
-    found, clean = whole.covariance(2, 102), np.flatnonzero(EDGES[1:] <= 1e4)
-    np.testing.assert_allclose(found[:5, clean], file32.covariance(2, 102)[:5, clean], rtol=1e-13)
-    assert np.isnan(np.delete(found, clean, axis=1)).all() and np.isfinite(found[:, clean]).all()
-    assert any("no covariance between it and MT1, MT102" in n for n in whole.notes(2))
+def test_a_pair_known_in_part_has_that_part_and_says_so(parts):
+    source, whole, _, file32 = both(parts, {(1, 1): matrix(.01, .01), (2, 2): matrix(.01, .01), (102, 102): matrix(0., .01)})
+    found, state = whole.covariance(2, 102), whole.pair_state(2, 102)
+    clean, inside = EDGES[1:] <= 1e4, EDGES[:-1] < source.resonances.regions[-1].high
+    np.testing.assert_array_equal(state == PairState.GIVEN, np.outer(np.ones(6, dtype=bool), clean))
+    np.testing.assert_array_equal(state == PairState.PARTIAL, np.outer(inside, inside & ~clean))
+    np.testing.assert_array_equal(np.isnan(found), state == PairState.NOT_GIVEN)
+    known = np.isfinite(found)
+    assert (state == PairState.NOT_GIVEN).any() and np.any(found[state == PairState.PARTIAL])
+    np.testing.assert_allclose(found[known], np.nan_to_num(file32.covariance(2, 102))[known], rtol=1e-13)
+    np.testing.assert_array_equal(whole.pair_state(102, 2), state.T)
+    assert whole.not_given_between(2, 102) == ((2, 102),) and (whole.pair_state(2) == PairState.GIVEN).all()
+    assert any("its whole covariance with MT1, MT102" in n for n in whole.notes(2))
 
 
 def test_what_file_32_should_give_and_does_not_is_not_given(parts):
@@ -144,6 +151,26 @@ def test_the_neutrons_per_fission_take_both_through_the_fission(tapes):  # noqa:
     np.testing.assert_allclose(added, region.covariance.covariance(moved[452]), rtol=1e-6, atol=1e-12 * np.abs(added).max())
     np.testing.assert_allclose(whole.covariance(452, part="weight") - alone.covariance(452, part="weight"), added, rtol=1e-6,
                                atol=1e-10 * np.abs(added).max())
+
+
+def test_the_neutrons_per_fission_are_known_in_part_with_a_reaction(tapes):  # noqa: F811
+    resonances, tables = parts_of(run_of(tapes, "cm244"))
+    edges, number = np.array([1e-3, .5, 20., 150., 500., 900.]), (np.array([1e-5, 2e7]), np.array([2., 6.]), LINLIN)
+    given = {(q, q): matrix(.01, .02) for q in (1, 2, 18, 102)}
+    extra = {(452, 452): matrix(.003, .004), (456, 456): matrix(.003, .004), (2, 18): matrix(.001, .001)}
+
+    def asked(blocks):
+        return CombinedCovariance(Stated({p: [c] for p, c in blocks.items()}), {**tables, 452: number, 456: number}.__getitem__, 0., resonances).groups(edges, FLUX)
+    found = asked({**given, **extra})
+    # The fission rate that weighs the average is related with both; the number itself with neither.
+    for other in (2, 18):
+        assert found.not_given_between(452, other) == ((452, other),) and (found.pair_state(452, other) == PairState.PARTIAL).all()
+        assert np.isfinite(found.covariance(452, other)).all()
+    assert found.not_given_between(452, 102) == ((452, 102), (18, 102))
+    assert found.not_given_between(452, 456) == ((452, 456), (452, 18), (18, 456)) and (found.pair_state(452, 456) == PairState.PARTIAL).all()
+    assert found.not_given_between(452, 456, "weight") == ()
+    whole = asked({**given, **extra, (452, 456): matrix(.002, .002)})
+    assert whole.not_given_between(452, 456) == () and (whole.pair_state(452, 456) == PairState.GIVEN).all()
 
 
 def test_of_a_run(run):  # noqa: F811

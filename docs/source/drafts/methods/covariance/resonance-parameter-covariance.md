@@ -371,11 +371,14 @@ given (no evaluation of the three libraries is in that case). ERRORR gives nothi
 without a section in MF 33 (the total of K-41) and stops on an evaluation without MF 33 (Cu-63), both of ENDF/B-VIII.1.
 
 **Two reactions without a covariance in MF 33.** Where MF 33 gives both a variance and no covariance
-between them, the whole is not given: ENDF-6 §33.3.2 lets a covariance of zero be left out, and says as well
+between them, the whole is not known: ENDF-6 §33.3.2 lets a covariance of zero be left out, and says as well
 that what is missing is not a zero, so the file does not tell which of the two it is. Where the variance of
 one is zero their covariance is zero too, and the whole is that of MF 32. The rule is applied entry by
-entry. The part of MF 32 is known there, and `resonance_part` of the result gives it by itself. The files of
-`run.write_multigroup()` cannot mark a value as unknown: they carry that part, and the HTML page beside them says that it is all they have.
+entry. The part of MF 32 is known, and it can be large: in 65 evaluations of the three libraries it comes without that of MF 33,
+with a correlation of up to 0.88 (elastic and fission of Pu-240 of JENDL-5, in 16 groups; measured 2026-12-31). So `covariance` gives that part, and `pair_state` marks it as
+`PARTIAL`. Where MF 32 gives nothing either, the value is `nan` and the state `NOT_GIVEN`. `not_given_between` lists what is missing. The same holds between
+$\bar\nu$ and a reaction, where the known part is the one that comes through the fission rate that weighs $\bar\nu$. The files of
+`run.write_multigroup()` cannot mark a value: they carry the known part, and the HTML page beside them says that it is a part.
 ERRORR takes the missing covariance as zero. In its normal route it does not add the part of MF 32 to the covariance of the total with another reaction either.
 
 **Non-elastic covariance.** MF 33 has zero for MT 3 in 314 of the 494 resolved ranges where it states something of it. In Cr-52 of

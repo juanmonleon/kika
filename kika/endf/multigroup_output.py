@@ -121,8 +121,6 @@ def _relative(found, p, q, given):
     scale = np.outer(by_p, by_q)
     known = np.outer(has_p, has_q) & (scale != 0)
     state = np.where(known, found.pair_state(p, q), PairState.GIVEN)
-    if np.any(state == PairState.PARTIAL) and hasattr(found, "resonance_part"):
-        absolute = np.where(np.isfinite(absolute), absolute, found.resonance_part(p, q))
     out = np.divide(absolute, scale, out=np.zeros_like(absolute), where=known & np.isfinite(absolute))
     if np.any(state == PairState.PARTIAL):
         return out, PARTLY

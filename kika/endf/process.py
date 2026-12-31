@@ -809,7 +809,7 @@ class EndfProcessing:
         of the neutrons per fission. An evaluation without covariances gives the second alone.
 
         A matrix file cannot say that a covariance is unknown: where the evaluation gives none it has a
-        zero (between two reactions, what File 32 alone gives). ``<name>_covariance.html``, one page for all
+        zero, and where it gives a part, that part. ``<name>_covariance.html``, one page for all
         the temperatures, shows what each reaction and pair of reactions has, and first of all what is wrong:
         energies without a covariance, and matrices that are not to be used. If there is any, a
         ``UserWarning`` names the reactions and the page. Each matrix file is read back and compared before

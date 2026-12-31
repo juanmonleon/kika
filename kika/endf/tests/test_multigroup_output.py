@@ -14,7 +14,7 @@ from kika.endf.multigroup_output import matrix_of_contribution
 from kika.endf.multigroup_report import DOUBTFUL, GIVEN, MISSING, PARTLY, ZERO, Contents, covariance_page, in_short
 from kika.endf.tests.test_cross_section_covariance import EDGES, both, matrix, parts  # noqa: F401 - fixture
 from kika.endf.tests.test_resonance_covariance import run, tapes  # noqa: F401 - fixtures
-from kika.processing.covariances import IntervalState
+from kika.processing.covariances import IntervalState, PairState
 from kika.processing.groups import Weight
 
 pytestmark = pytest.mark.filterwarnings("ignore:MF")
@@ -89,7 +89,7 @@ def test_unknown_pairs_are_named_and_known_ones_kept(parts):  # noqa: F811
 
 def test_between_reactions_file_33_does_not_join_what_file_32_gives_stays(parts):  # noqa: F811
     _, whole, _, file32 = both(parts, {(q, q): matrix(.01, .01) for q in (2, 18, 102)})
-    assert np.isnan(whole.covariance(2, 102)).any()
+    assert np.isnan(whole.covariance(2, 102)).any() and (whole.pair_state(2, 102) == PairState.PARTIAL).any()
     made, left = matrix_of_contribution(whole, 11023)
     blocks = {(p, q): b for p, q, b in zip(made.reaction_rows, made.reaction_cols, made.matrices)}
     wanted = np.nan_to_num(file32.covariance(2, 102)) / np.outer(whole.average(2), whole.average(102))

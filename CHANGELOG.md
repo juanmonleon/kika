@@ -338,10 +338,11 @@
   give to the cross sections, over any group structure or at given energies, at the temperatures of the run. Each value comes with
   an index of whether first order holds for it; MF33 is not added, and what the evaluation does not settle is not given, never zero.
 - `run.cross_section_covariance()` on a processed evaluation: the covariance of its cross sections and nu-bar, over any group
-  structure or on the energies of the evaluation, with what MF31, MF32 and MF33 give added.
+  structure or on the energies of the evaluation, with what MF31, MF32 and MF33 give added. Between two reactions of which only a part
+  of the covariance is known it gives that part, and `pair_state` says so.
 - `run.write_multigroup(directory, structure, weight)` on a processed evaluation: per temperature, a table of the group
   averages (CSV) and the relative covariance of MF31, MF32 and MF33 (COVERX, COVFIL or BOXER: `formats=`). Where the evaluation gives no covariance the
-  file has a zero (between two reactions, what MF32 alone gives), and an HTML page beside it shows where, and which matrices are not to be used; a warning says so on the screen.
+  file has a zero (or the part that it gives, between two reactions), and an HTML page beside it shows where, and which matrices are not to be used; a warning says so on the screen.
 - `run.interval_covariance()` on a processed evaluation: the part of MF31 and MF33 alone, and the covariance of the
   productions of MF40. What the evaluation does not give is `nan`, never zero; of a reaction it does not have, only the
   relative matrix that it states is given, not recommended.

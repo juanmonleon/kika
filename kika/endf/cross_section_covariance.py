@@ -5,7 +5,7 @@ from typing import Hashable, Optional
 
 import numpy as np
 
-from ..processing.covariances import NU, IntervalContribution, IntervalCovariance, IntervalState
+from ..processing.covariances import NU, IntervalContribution, IntervalCovariance, IntervalState, PairState
 from ..processing.covariances.intervals import EVERYWHERE, _common, _covers, _joined, _outside
 from ..processing.groups.integrals import flux_groups
 from .interval_covariance import stated_and_tables
@@ -215,8 +215,9 @@ class CombinedContribution(IntervalContribution):
         Returns
         -------
         ndarray
-            A row per group of *quantity* and a column per group of *other*, absolute. Between two reactions
-            for which File 33 has variances and no covariance, it is ``nan`` where neither variance is zero.
+            A row per group of *quantity* and a column per group of *other*, absolute. Where only a part of the
+            covariance is known (that of File 32 between two reactions that File 33 does not relate, or that of the
+            fission rate between a reaction and the neutrons per fission) it is that part, and :meth:`pair_state` marks it.
 
         Raises
         ------
@@ -229,13 +230,8 @@ class CombinedContribution(IntervalContribution):
         other = quantity if other is None else self._known(other)
         if any(self._averages.table(q) is None for q in (quantity, other)):
             return np.full((self.edges.size - 1,) * 2, np.nan)
-        out = self._averages.covariance(quantity, other, (part, part))[0]
-        if quantity != other and not self.stated_between(quantity, other):
-            rows, columns = (np.diag(self._averages.covariance(q, q, (part, part))[0]) != 0 for q in (quantity, other))
-            out[np.ix_(rows, columns)] = np.nan
-        out += self.resonance_part(quantity, other, part)
-        out[self.state(quantity, part) != IntervalState.GIVEN] = np.nan
-        out[:, self.state(other, part) != IntervalState.GIVEN] = np.nan
+        out = self._averages.covariance(quantity, other, (part, part))[0] + self.resonance_part(quantity, other, part)
+        out[self.pair_state(quantity, other, part) == PairState.NOT_GIVEN] = np.nan
         return out
 
     def _live(self, quantity, source, part):
@@ -257,8 +253,6 @@ class CombinedContribution(IntervalContribution):
 
     def resonance_part(self, quantity: Hashable, other: Optional[Hashable] = None, part: Optional[str] = None) -> np.ndarray:
         """What the covariance of the resonance parameters (File 32) gives to :meth:`covariance`.
-
-        It is known also between two reactions for which File 33 states no covariance, where the whole is not.
 
         Parameters
         ----------
@@ -361,8 +355,9 @@ class CombinedContribution(IntervalContribution):
         if bad:
             out.append(f"{bad} group{'s are' if bad > 1 else ' is'} not to be trusted: first order does not hold there "
                        f"(an index above {RELIABLE:g})")
-        apart = [q for q in self.quantities if q != quantity and quantity in source.stated.quantities
-                 and q in source.stated.quantities and not self.stated_between(quantity, q)]
+        apart = [q for q in self._sections if q != quantity and quantity in source.stated.quantities
+                 and q in source.stated.quantities and self._lacking(quantity, q)]
         if apart:
-            out.append(f"File 33 has no covariance between it and {', '.join(f'MT{q}' for q in apart)}: it is not given where both have a variance")
+            out.append(f"the evaluation does not give its whole covariance with {', '.join(f'MT{q}' for q in apart)}: pair_state() says "
+                       "where a part is known, which is given, and where nothing is")
         return tuple(out)

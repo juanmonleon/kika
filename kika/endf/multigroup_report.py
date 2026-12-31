@@ -200,11 +200,11 @@ def _pairs_text(one: Contents) -> str:
     if not across:
         return ""
     lost = {s: [p for p, state in across.items() if state == s] for s in (MISSING, PARTLY)}
-    count = len(lost[MISSING]) + len(lost[PARTLY])
-    if not count:
+    if not any(lost.values()):
         return "<p>The evaluation gives the covariance between every two of these reactions.</p>"
-    out = [f"<p>Of the {_many(len(across), 'pair')} of different reactions, the evaluation does not give {'any' if count == len(across) else _count(count)}. "
-           "Without them the reactions are taken as independent, which can make the uncertainty of a result larger or smaller.</p>"]
+    out = [f"<p>Of the {_many(len(across), 'pair')} of different reactions, the evaluation does not give the covariance of {_count(len(lost[MISSING]))}"
+           + (f" and gives only a part of that of {_count(len(lost[PARTLY]))}" if lost[PARTLY] else "")
+           + ". What is missing is taken as zero, which can make the uncertainty of a result larger or smaller.</p>"]
     for state, pairs in lost.items():
         if pairs:
             rows = [(_name(mt), _ranges_text([q for p, q in pairs if p == mt]).replace(" + ", ", ")) for mt in dict.fromkeys(p for p, _ in pairs)]
@@ -239,15 +239,16 @@ def covariance_page(contents: Sequence[Contents], *, name: str, subtitle: str, f
     from .. import __version__
 
     short = in_short(contents)
-    pairs = {pair for one in contents for pair, state in one.pairs.items() if state in (MISSING, PARTLY)}
+    missing, partly = ({pair for one in contents for pair, state in one.pairs.items() if state == s} for s in (MISSING, PARTLY))
     absent = sorted({mt for one in contents for mt in one.absent})
     notes = list(dict.fromkeys(line for one in contents for line in one.notes))
     if short:
         status, headline = WARN, "Read this before you use the matrices"
         detail = f"{short[0].upper()}{short[1:]}."
-    elif pairs or absent:
+    elif missing or partly or absent:
         status, headline = NOTE, "The evaluation does not give every covariance"
-        detail = " ".join([f"No covariance is given between the reactions of {_many(len(pairs), 'pair')}."] * bool(pairs)
+        detail = " ".join([f"No covariance is given between the reactions of {_many(len(missing), 'pair')}."] * bool(missing)
+                          + [f"Between those of {_many(len(partly), 'pair')} only a part is given."] * bool(partly)
                           + [f"Not in the files: {_many(len(absent), 'reaction')}."] * bool(absent))
     else:
         status, headline, detail = PASS, "The evaluation gives every covariance of these reactions", ""

@@ -96,6 +96,11 @@ evaluated at every energy of the quadrature, since between two energies of the f
 not given and the first part (`covariance(part="own")`) is. In the other frame an order is given if the file has a matrix of that order with itself. What the average owes to orders without one is measured by `missing`, the
 share $\sum_{\ell\,\text{not given}}|t_\ell| / \sum_\ell |t_\ell|$ with $t_\ell = \int_g \phi\,\sigma\,T_{m\ell}\,a_\ell\,dE$ and $\ell$ from 1 to 40.
 
+Between two quantities, the covariance has a term for each pair of what moves them: the coefficient or the cross-section that weighs it on one side, and the same on the other. The evaluation often gives some
+and not all. Between $\bar a_1$ of the elastic scattering and $\bar\sigma$ of the capture, for example, it may give the covariance of the two cross-sections and say nothing of the coefficient with the capture. The terms that are given are added, `pair_state`
+marks the result as `PARTIAL` and `not_given_between` lists the others. If no term is given the value is `nan`. Inside one variance, and between two orders that the file relates, the coefficient and its cross-section are
+independent unless the file says otherwise.
+
 **7. Checks.** The ones of {doc}`covariance-assembly`, step 8. They allow the same error: $10^{-8}$ of the sum of the contributions to an entry without signs. The derivatives of step 4 have the tolerances of their page. A comparison that fails
 stops the calculation, and no matrix is given.
 

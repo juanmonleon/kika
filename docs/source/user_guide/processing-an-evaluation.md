@@ -181,6 +181,7 @@ run.write_multigroup("multigroup/", "VITAMINJ175", Weight.slowing_down(), format
 
 groups = run.cross_section_covariance(293.6).groups("VITAMINJ175", Weight.slowing_down())
 groups.relative_deviation(102)             # the same numbers as arrays, NaN where there is no covariance
+groups.pair_state(2, 102)                  # per entry: GIVEN, PARTIAL (only a part is known) or NOT_GIVEN
 ```
 
 The matrix file, in COVERX (the default), COVFIL or BOXER, has the relative covariance between every two reactions, that of the resonance parameters (MF 32) included,
