@@ -1080,12 +1080,21 @@ class MultigroupLegendreCovariance:
         self,
         nuclide: Union[int, str],
         mt: int,
-        orders: Optional[Union[int, List[int], Tuple[int, int]]] = None,
-        matrix_type: str = 'cov',
-        covariance_type: str = 'rel',
-        figsize: Tuple[float, float] = (10, 8),
-        colormap: Optional[str] = None,
-        **kwargs
+        legendre_coeffs: Optional[Union[int, List[int], Tuple[int, int]]] = None,
+        *,
+        matrix_type: str = "corr",
+        covariance_type: str = "rel",
+        figsize: Tuple[float, float] = (6, 6),
+        dpi: int = 300,
+        font_family: str = "serif",
+        vmax: Optional[float] = None,
+        vmin: Optional[float] = None,
+        show_uncertainties: bool = False,
+        show_energy_ticks: bool = True,
+        cmap: Optional[str] = None,
+        scale: str = "log",
+        energy_range: Optional[Tuple[float, float]] = None,
+        title: Optional[str] = "default",
     ) -> plt.Figure:
         """
         Draw the covariance or the correlation of the Legendre orders of a reaction.
@@ -1096,21 +1105,34 @@ class MultigroupLegendreCovariance:
             ZAID or symbol such as ``'U235'``.
         mt : int
             Reaction MT number.
-        orders : int, list of int or tuple of (int, int), optional
+        legendre_coeffs : int, list of int or tuple of (int, int), optional
             The orders whose own blocks are drawn side by side, or a pair ``(row, column)``
             for the block between two. None draws every order stored for the reaction.
-        matrix_type : {'cov', 'corr'}
-            Covariance or correlation.
+        matrix_type : {'corr', 'cov'}
+            Correlation or covariance.
         covariance_type : {'rel', 'abs'}
             Relative or absolute, for a covariance.
         figsize : tuple of float
             Figure size in inches, ``(width, height)``.
-        colormap : str, optional
+        dpi : int
+            Dots per inch of the figure.
+        font_family : str
+            Font family of the text.
+        vmax, vmin : float, optional
+            Limits of the color scale.
+        show_uncertainties : bool
+            Draw the relative uncertainty of each order above the matrix.
+        show_energy_ticks : bool
+            Write the energies on the axes.
+        cmap : str, optional
             Name of a Matplotlib colormap.
-        **kwargs
-            Passed on to :func:`kika.plotting.multigroup_covariance.plot_mg_covariance_heatmap`
-            (``dpi``, ``font_family``, ``show_uncertainties``, ``show_energy_ticks``, ``scale``,
-            ``energy_range`` or ``title``).
+        scale : {'log', 'lin'}
+            Scale of the energy axes.
+        energy_range : tuple of (float, float), optional
+            Lowest and highest energy drawn, in the unit of the energy grid.
+        title : str or None
+            Title of the figure. ``'default'`` writes one from the nuclide and the reaction, and
+            None leaves it out.
 
         Returns
         -------
@@ -1120,19 +1142,27 @@ class MultigroupLegendreCovariance:
         Raises
         ------
         ValueError
-            If an order is not stored for the reaction, or an option is not one of those above.
+            If an order is not stored for the reaction, or `matrix_type` or `scale` is not one of those above.
         """
         from kika.plotting.multigroup_covariance import plot_mg_covariance_heatmap
         return plot_mg_covariance_heatmap(
             mg_covmat=self,
             nuclide=nuclide,
             mt=mt,
-            legendre_coeffs=[] if orders is None else orders,
+            legendre_coeffs=[] if legendre_coeffs is None else legendre_coeffs,
             matrix_type=matrix_type,
             covariance_type=covariance_type,
             figsize=figsize,
-            cmap=colormap,
-            **kwargs
+            dpi=dpi,
+            font_family=font_family,
+            vmax=vmax,
+            vmin=vmin,
+            show_uncertainties=show_uncertainties,
+            show_energy_ticks=show_energy_ticks,
+            cmap=cmap,
+            scale=scale,
+            energy_range=energy_range,
+            title=title,
         )
 
     def plot_uncertainties_comparison(

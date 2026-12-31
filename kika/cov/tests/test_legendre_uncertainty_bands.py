@@ -1,5 +1,6 @@
 """Legendre uncertainty bands are relative where they say per cent, absolute where they say absolute."""
 
+import inspect
 import warnings
 
 import matplotlib
@@ -56,9 +57,18 @@ def test_the_heatmap_of_the_object_draws_the_orders_that_are_asked():
         plt.close(figure)
         return drawn.size
 
-    assert shown() == shown(orders=[1, 2], matrix_type="corr", colormap="viridis") == 4 * shown(orders=1)
+    assert shown() == shown(legendre_coeffs=[1, 2], matrix_type="cov", cmap="viridis") == 4 * shown(legendre_coeffs=1)
     with pytest.raises(ValueError, match="L=3 not available"):
-        covariance.plot_covariance_heatmap(FE56, 2, orders=3)
+        covariance.plot_covariance_heatmap(FE56, 2, legendre_coeffs=3)
+
+
+def test_the_multigroup_heatmap_is_asked_for_like_that_of_the_energies_of_the_evaluation():
+    multigroup = inspect.signature(MultigroupLegendreCovariance.plot_covariance_heatmap).parameters
+    evaluation = inspect.signature(LegendreCovariance.plot_covariance_heatmap).parameters
+    shared = [n for n in evaluation if n not in ("self", "nuclide", "mt", "legendre_coeffs", "ax", "imshow_kwargs")]
+
+    assert "legendre_coeffs" in multigroup
+    assert [multigroup[n].default for n in shared] == [evaluation[n].default for n in shared]
 
 
 def test_the_heatmap_band_of_an_absolute_block_is_divided_by_the_coefficient():
