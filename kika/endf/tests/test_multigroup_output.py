@@ -83,7 +83,7 @@ def test_unknown_pairs_are_named_and_known_ones_kept(parts):  # noqa: F811
         np.testing.assert_allclose(blocks[pair][0], whole.relative_covariance(*pair), rtol=1e-12)
         assert blocks[pair][1]
     assert all(np.isfinite(b).all() for b in made.matrices)
-    assert any("between 2 pairs of reactions" in line for line in left)
+    assert any("between 2 pairs of reactions: given in part" in line for line in left)
     np.testing.assert_array_equal(made.energy_grid, EDGES)
 
 
@@ -94,7 +94,7 @@ def test_between_reactions_file_33_does_not_join_what_file_32_gives_stays(parts)
     blocks = {(p, q): b for p, q, b in zip(made.reaction_rows, made.reaction_cols, made.matrices)}
     wanted = np.nan_to_num(file32.covariance(2, 102)) / np.outer(whole.average(2), whole.average(102))
     np.testing.assert_allclose(blocks[2, 102], wanted, rtol=1e-12)
-    assert wanted.any() and any("in the file it is what the resonance parameters give" in line for line in left)
+    assert wanted.any() and any("given in part by the evaluation, and the file has that part" in line for line in left)
     # File 33 without the pair and File 32 whole are each a covariance, and so is their sum.
     names = (2, 18, 102)
     joint = np.block([[blocks.get((p, q), blocks.get((q, p), np.zeros((len(EDGES) - 1,) * 2).T).T if p > q else np.zeros((len(EDGES) - 1,) * 2))

@@ -18,7 +18,7 @@ from ...algebra import HISTOGRAM, Measure
 from ..groups import GroupState, ReactionRate, Weight, checked_structure, factor_groups
 from ..groups.integrals import checked_weight, verified
 
-__all__ = ["AverageCovariance", "Component", "IntervalState", "ShortRange", "Stated", "SumRule"]
+__all__ = ["AverageCovariance", "Component", "IntervalState", "PairState", "ShortRange", "Stated", "SumRule"]
 
 Intervals = np.ndarray  # (n, 2), sorted and disjoint
 EVERYWHERE = np.array([[0.0, np.inf]])
@@ -198,6 +198,17 @@ class IntervalState(IntEnum):
     #: It covers a part of the group.
     PARTIAL = 1
     #: There is none.
+    NOT_GIVEN = 2
+
+
+class PairState(IntEnum):
+    """What the evaluation says of the covariance between two averages."""
+
+    #: All of it.
+    GIVEN = 0
+    #: Only a part: what is given leaves out the covariances that the evaluation does not have.
+    PARTIAL = 1
+    #: Nothing.
     NOT_GIVEN = 2
 
 

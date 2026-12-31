@@ -11,7 +11,7 @@ from typing import List, Optional
 import numpy as np
 
 from ..cov.cross_section_covariance import CrossSectionCovariance
-from ..processing.covariances import NU, IntervalState
+from ..processing.covariances import NU, IntervalState, PairState
 from ..processing.groups import checked_structure
 from ..processing.groups.integrals import checked_weight
 from .multigroup_report import (
@@ -77,15 +77,12 @@ def _matrix_and_contents(found, zaid: int):
         where = _ranges(edges, ~has & (average != 0))
         if where:
             missing.setdefault(where, []).append(q)
-    apart, joined, taken = 0, False, 0.0
+    taken = 0.0
     names = list(given)
     for i, p in enumerate(names):
         out.cross_sections[(zaid, p)] = given[p][1]
         for q in names[i:]:
-            block, unknown = _relative(found, p, q, given)
-            apart += unknown
-            joined |= unknown and bool(block.any())
-            contents.pairs[p, q] = (PARTLY if block.any() else MISSING) if unknown else GIVEN if block.any() else ZERO
+            block, contents.pairs[p, q] = _relative(found, p, q, given)
             if p != q and not block.any():
                 continue
             taken += block.nbytes
@@ -97,9 +94,11 @@ def _matrix_and_contents(found, zaid: int):
     if absent:
         left.append(f"{_mts(absent)}: no covariance in any group")
     left += [f"the covariance of {_mts(mts)} {where}: not given by the evaluation, zero in the file" for where, mts in missing.items()]
-    if apart:
-        left.append(f"the covariance between {apart} pair{'s' if apart > 1 else ''} of reactions, not stated by File 33: "
-                    + ("in the file it is what the resonance parameters give" if joined else "zero in the file"))
+    for state, words in ((MISSING, "not given by the evaluation, zero in the file"),
+                         (PARTLY, "given in part by the evaluation, and the file has that part")):
+        count = sum(s == state for s in contents.pairs.values())
+        if count:
+            left.append(f"the covariance between {count} pair{'s' if count > 1 else ''} of reactions: {words}")
     return out, left, contents
 
 
@@ -113,20 +112,21 @@ def _states(found, q, has, average) -> list:
 
 
 def _relative(found, p, q, given):
-    """The relative covariance of a pair with zeros where there is none, and whether some of it is unknown between known variances.
+    """The relative covariance of a pair with zeros where there is none, and what the evaluation gives of it between known variances.
 
-    Where File 33 states nothing between the two, what the resonance parameters give stays: leaving it out would
-    give the two variances of File 32 without the covariance that goes with them.
+    The part that is known stays: leaving it out would give two variances without the covariance that goes with them.
     """
     (has_p, by_p), (has_q, by_q) = given[p], given[q]
     absolute = found.covariance(p, None if p == q else q)
     scale = np.outer(by_p, by_q)
     known = np.outer(has_p, has_q) & (scale != 0)
-    unknown = p != q and bool(np.any(known & ~np.isfinite(absolute)))
-    if unknown and hasattr(found, "resonance_part"):
+    state = np.where(known, found.pair_state(p, q), PairState.GIVEN)
+    if np.any(state == PairState.PARTIAL) and hasattr(found, "resonance_part"):
         absolute = np.where(np.isfinite(absolute), absolute, found.resonance_part(p, q))
     out = np.divide(absolute, scale, out=np.zeros_like(absolute), where=known & np.isfinite(absolute))
-    return out, unknown
+    if np.any(state == PairState.PARTIAL):
+        return out, PARTLY
+    return out, MISSING if np.any(state == PairState.NOT_GIVEN) else GIVEN if out.any() else ZERO
 
 
 def _ranges(edges, where) -> str:

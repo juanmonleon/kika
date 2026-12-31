@@ -8,7 +8,7 @@ import numpy as np
 
 from ...algebra import LINLIN, add
 from ..groups import Weight
-from .intervals import AverageCovariance, IntervalState, Stated, _common, _covers, _joined
+from .intervals import AverageCovariance, IntervalState, PairState, Stated, _common, _covers, _joined
 
 __all__ = ["IntervalCovariance", "IntervalContribution"]
 
@@ -256,6 +256,7 @@ class IntervalContribution:
     def __init__(self, source: IntervalCovariance, averages: AverageCovariance):
         self._source, self._averages = source, averages
         self.edges, self.temperature, self.quantities = averages.edges, source.temperature, source.quantities
+        self._alive = {}
 
     @property
     def checks(self) -> dict:
@@ -462,6 +463,82 @@ class IntervalContribution:
         if any(stated.reasons(p, q) for p, q in pairs):
             return False
         return any(stated.between(p, q) or p == q for p, q in pairs)
+
+    def _sources(self, quantity, part=None) -> dict:
+        """What moves an average, ``{quantity: part}``: itself, and the reaction whose rate weighs it."""
+        rate = self._averages._rate(quantity)
+        found = {quantity: "own"} if rate is None else {quantity: "own", rate: "weight"}
+        return {q: p for q, p in found.items() if part in (None, p)}
+
+    def _states(self, one, other) -> bool:
+        """Whether all that the evaluation has between two of :meth:`_sources` is read, and it has something."""
+        stated, pairs = self._source.stated, [(p, q) for p in self._averages.basis(one) for q in self._averages.basis(other)]
+        return not any(stated.reasons(*pair) for pair in pairs) and any(p == q or stated.between(p, q) for p, q in pairs)
+
+    def _lacking(self, quantity, other, part=None) -> list:
+        """The pairs of :meth:`_sources` of two averages between which the evaluation has nothing that can be used."""
+        pairs = [(p, q) for p in self._sources(quantity, part) for q in self._sources(other, part)]
+        lacking = [pair for pair in pairs if not self._states(*pair)]
+        rate = self._averages._rate(quantity)
+        if rate is not None and rate == self._averages._rate(other) and (quantity, other) not in lacking:
+            # As in each of the two variances, a quantity and the rate that weighs it are independent unless it is stated.
+            return []
+        return lacking
+
+    def not_given_between(self, quantity: Hashable, other: Hashable, part: Optional[str] = None) -> tuple:
+        """The covariances that are missing in that of two averages.
+
+        Parameters
+        ----------
+        quantity, other, part
+            As in :meth:`covariance`.
+
+        Returns
+        -------
+        tuple of (hashable, hashable)
+            Pairs of what moves each average: the quantity itself, or the reaction whose rate weighs it. Empty if none is missing.
+        """
+        return tuple(tuple(map(self._outside, pair)) for pair in self._lacking(self._known(quantity), self._known(other), part))
+
+    def _outside(self, quantity):
+        """A quantity as the user knows it."""
+        return quantity
+
+    def _live(self, quantity, source, part) -> np.ndarray:
+        """The groups where what moves an average can have a covariance with anything."""
+        return np.ones(self.edges.size - 1, dtype=bool)
+
+    def _from_another(self, quantity, other, part) -> np.ndarray:
+        """Where another source gives a part of a covariance that is not stated."""
+        return np.zeros((self.edges.size - 1,) * 2, dtype=bool)
+
+    def pair_state(self, quantity: Hashable, other: Optional[Hashable] = None, part: Optional[str] = None) -> np.ndarray:
+        """Whether the evaluation gives the covariance between each two averages.
+
+        Parameters
+        ----------
+        quantity, other, part
+            As in :meth:`covariance`.
+
+        Returns
+        -------
+        ndarray of int8
+            A :class:`~kika.processing.covariances.PairState` per entry of :meth:`covariance`. Of one that is
+            ``PARTIAL``, :meth:`not_given_between` says what is missing.
+        """
+        quantity = self._known(quantity)
+        other = quantity if other is None else self._known(other)
+        out = np.full((self.edges.size - 1,) * 2, PairState.GIVEN, dtype=np.int8)
+        lacking = self._lacking(quantity, other, part)
+        if lacking:
+            missing = np.any([np.outer(self._live(quantity, p, part), self._live(other, q, part)) for p, q in lacking], axis=0)
+            nothing = len(lacking) == len(self._sources(quantity, part)) * len(self._sources(other, part))
+            out[missing] = PairState.PARTIAL
+            if nothing:
+                out[missing & ~self._from_another(quantity, other, part)] = PairState.NOT_GIVEN
+        out[self.state(quantity, part) != IntervalState.GIVEN] = PairState.NOT_GIVEN
+        out[:, self.state(other, part) != IntervalState.GIVEN] = PairState.NOT_GIVEN
+        return out
 
     def eigenvalues(self, quantity: Hashable) -> Tuple[float, float]:
         """The smallest and the largest eigenvalue of the relative covariance, over the groups where it is given.

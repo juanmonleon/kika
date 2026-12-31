@@ -360,6 +360,13 @@ class AngularContribution(CombinedContribution):
         """
         return self._averages.missing(self._known(quantity))
 
+    def _outside(self, quantity):
+        return quantity[:2] if isinstance(quantity, tuple) else quantity
+
+    def _states(self, one, other):
+        # What is stated of a coefficient is in the frame of the evaluation.
+        return super()._states(*((*q[:2], self._source.frames[q[0]]) if isinstance(q, tuple) else q for q in (one, other)))
+
     def stated_between(self, quantity: Hashable, other: Hashable) -> bool:
         pair = [self._inside(q) for q in (quantity, other)]
         own = [(*q[:2], self._source.frames[q[0]]) for q in pair if isinstance(q, tuple)]

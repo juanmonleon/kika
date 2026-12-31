@@ -18,7 +18,7 @@ __all__ = ["Contents", "Finding", "covariance_page", "groups_of", "in_short"]
 CLOSED, GIVEN, MISSING, DOUBTFUL, PARTLY, ZERO = "closed", "given", "missing", "doubtful", "partly", "zero"
 
 _GROUP_WORDS = {GIVEN: "given", DOUBTFUL: "in the file, not to be trusted", MISSING: "not given: zero in the file"}
-_PAIR_WORDS = {GIVEN: "given", PARTLY: "not given by File 33: the file has what the resonance parameters (File 32) give",
+_PAIR_WORDS = {GIVEN: "given", PARTLY: "given in part: the file has the part that is known",
                ZERO: "given, and zero", MISSING: "not given: zero in the file"}
 _PAIR_SIGNS = {GIVEN: "●", PARTLY: "◐", ZERO: "0", MISSING: "×"}
 

@@ -6,7 +6,7 @@ from typing import Hashable, Optional
 import numpy as np
 
 from ..processing.covariances import NU, IntervalContribution, IntervalCovariance, IntervalState
-from ..processing.covariances.intervals import EVERYWHERE, _common, _joined, _outside
+from ..processing.covariances.intervals import EVERYWHERE, _common, _covers, _joined, _outside
 from ..processing.groups.integrals import flux_groups
 from .interval_covariance import stated_and_tables
 from .resonance_covariance import RELIABLE, CovarianceState, combined_index
@@ -236,6 +236,23 @@ class CombinedContribution(IntervalContribution):
         out += self.resonance_part(quantity, other, part)
         out[self.state(quantity, part) != IntervalState.GIVEN] = np.nan
         out[:, self.state(other, part) != IntervalState.GIVEN] = np.nan
+        return out
+
+    def _live(self, quantity, source, part):
+        key = quantity, source
+        if key not in self._alive:
+            part = self._sources(quantity)[source]
+            self._alive[key] = np.diag(self._averages.covariance(quantity, quantity, (part, part))[0]) != 0
+        return self._alive[key]
+
+    def _from_another(self, quantity, other, part):
+        out = np.zeros((self.edges.size - 1,) * 2, dtype=bool)
+        if self._moves(quantity, part) and self._moves(other, part):
+            reactions = [self._averages._rate(q) or q for q in (quantity, other)]
+            for region, shares in zip(self._source.resonances.regions, self._source._parts):
+                if all(self._source._gives(region, shares, q) for q in reactions):
+                    inside = _covers([(region.low, region.high)], self.edges)
+                    out |= np.outer(inside, inside)
         return out
 
     def resonance_part(self, quantity: Hashable, other: Optional[Hashable] = None, part: Optional[str] = None) -> np.ndarray:
