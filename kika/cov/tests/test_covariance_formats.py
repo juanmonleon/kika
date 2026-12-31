@@ -350,6 +350,45 @@ def test_mev_converts_the_values_not_just_the_label(tmp_path, fmt):
     np.testing.assert_allclose(back.energy_grid, GRID_EV * 1e-6, rtol=1e-6)
 
 
+def _pairs_in(path) -> list:
+    """The pairs of MF33 that a COVFIL file has, a matrix of zeros included, in its order."""
+    lines, pairs, at = Path(path).read_text().splitlines(), [], 0
+    while at < len(lines):
+        if lines[at][70:72] != "33" or int(lines[at][72:75]) == 0:
+            at += 1
+            continue
+        mt, count = int(lines[at][72:75]), int(lines[at][55:66])
+        at += 1
+        for _ in range(count):
+            pairs.append((mt, int(lines[at][33:44])))
+            groups, group = int(lines[at][55:66]), 0
+            at += 1
+            while group < groups:
+                values, group = int(lines[at][22:33]), int(lines[at][55:66])
+                at += 1 + -(-values // 6)
+    return pairs
+
+
+def test_covfil_has_every_pair_of_its_reactions(tmp_path: Path) -> None:
+    source = make_covariance()
+    source.add_matrix(FE56, 18, FE56, 102, np.eye(4) * 0.01, is_relative=True)
+    source.cross_sections[(FE56, 102)] = np.array([4.0, 3.0, 2.0, 1.0])
+    source.cross_sections[(FE56, 16)] = np.ones(4)
+    path = tmp_path / "every.covfil"
+    write_covfil(source, str(path))
+    names = (2, 16, 18, 102)
+    assert _pairs_in(path) == [(p, q) for i, p in enumerate(names) for q in names[i:]]
+    assert_covariance_equal(source, read_covfil(str(path)), rtol=1e-6)
+
+
+def test_covfil_does_not_say_zero_of_a_pair_it_has_in_the_other_order(tmp_path: Path) -> None:
+    source = make_covariance()
+    source.add_matrix(FE56, 18, FE56, 2, np.eye(4) * 0.01, is_relative=True)
+    path = tmp_path / "other.covfil"
+    write_covfil(source, str(path))
+    assert sorted(_pairs_in(path)) == [(2, 2), (18, 2), (18, 18)]
+
+
 def test_covfil_refuses_two_materials(tmp_path):
     source = make_covariance()
     source.add_matrix(92235, 18, 92235, 18, np.diag([0.01] * 4), is_relative=True)

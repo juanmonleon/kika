@@ -2574,18 +2574,36 @@ def _write_tend(f) -> None:
     f.write(format_endf_data_line([], -1, 0, 0, 0) + '\n')
 
 
+def _covfil_mf33_sections(covmat: CrossSectionCovariance, zaid: int) -> Dict[int, list]:
+    """The ``(isotope, reaction, matrix)`` of each section of MF33; None for a pair without a matrix.
+
+    ERRORR writes every pair of the reactions of MF3, and COVR stops at one that is missing.
+    """
+    sections: Dict[int, list] = {}
+    own = set()
+    for iso_col, mt_row, mt_col, matrix in zip(covmat.isotope_cols, covmat.reaction_rows, covmat.reaction_cols, covmat.matrices):
+        sections.setdefault(mt_row, []).append((iso_col, mt_col, matrix))
+        if int(iso_col) == zaid:
+            own |= {(mt_row, mt_col), (mt_col, mt_row)}
+    names = sorted(int(mt) for isotope, mt in covmat.cross_sections if int(isotope) == zaid)
+    lacking = [(p, q) for i, p in enumerate(names) for q in names[i:] if (p, q) not in own]
+    for p, q in lacking:
+        sections.setdefault(p, []).append((zaid, q, None))
+    if not lacking:
+        return sections
+    # ascending, as in ERRORR's file, the other materials after the own one
+    return {mt: sorted(sections[mt], key=lambda b: (int(b[0]) != zaid, int(b[0]), b[1])) for mt in sorted(sections)}
+
+
 def _write_covfil_mf33(covmat: CrossSectionCovariance, f, mat: int, za: float, awr: float) -> None:
     """Write all MF33 covariance sections for *covmat*."""
     ngrp = covmat.num_groups
 
-    # Group matrices by MT (row reaction) to form sections
-    from collections import defaultdict
-    mt_groups: Dict[int, List[int]] = defaultdict(list)
-    for idx in range(covmat.num_matrices):
-        mt_groups[covmat.reaction_rows[idx]].append(idx)
+    sections = _covfil_mf33_sections(covmat, int(za))
+    empty = np.zeros((ngrp, ngrp))
 
-    for mt_row, indices in mt_groups.items():
-        nmt1 = len(indices)
+    for mt_row, blocks in sections.items():
+        nmt1 = len(blocks)
         seq = 1
 
         # HEAD: (ZA, AWR, 0, 0, 0, NMT1)
@@ -2598,10 +2616,8 @@ def _write_covfil_mf33(covmat: CrossSectionCovariance, f, mat: int, za: float, a
         f.write(head_line + '\n')
         seq += 1
 
-        for idx in indices:
-            iso_col = covmat.isotope_cols[idx]
-            mt_col = covmat.reaction_cols[idx]
-            matrix = covmat.matrices[idx]
+        for iso_col, mt_col, matrix in blocks:
+            matrix = empty if matrix is None else matrix
             mat1 = _own_mat(covmat, iso_col)
             mat1 = 0 if mat1 == mat else mat1
 
@@ -2768,7 +2784,9 @@ def write_covfil(
     relative block (or one with no flag) is written as stored, an absolute MF33
     block divided by the outer product of the stored cross sections of its row
     and column reactions (*data* is not modified). Each section is filed under
-    the MAT of the first row isotope.
+    the MAT of the first row isotope. A pair of the reactions that have a cross
+    section and no block between them is written as zeros, as ERRORR does: COVR
+    needs it, and :func:`read_covfil` skips it.
     Cross-section vectors are written only for that isotope and only for an MF33
     object. The ``legendre_coefficients`` of an MF34 object are not written.
     """

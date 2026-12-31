@@ -1,6 +1,7 @@
 """The covariances that an evaluation states on intervals of energy (Files 31, 33 and 40), as numbers to use."""
 from __future__ import annotations
 
+from functools import cached_property
 from typing import Callable, Hashable, List, Optional, Tuple
 
 import numpy as np
@@ -48,7 +49,12 @@ class IntervalCovariance:
         self.stated, self.temperature = stated, float(temperature)
         self._given, self._tables, self._largest, self._by_mesh, self._beside, self._checked = table, {}, {}, {}, {}, {}
         self.quantities = stated.quantities
-        self.notes = tuple(notes) + tuple(_notes(stated, self._has))
+        self._said = tuple(notes)
+
+    @cached_property
+    def notes(self) -> tuple:
+        """What a user should know of all of it: what is not read, and what is stated and the evaluation does not have."""
+        return self._said + tuple(_notes(self.stated, self._has))
 
     def _has(self, quantity) -> bool:
         try:

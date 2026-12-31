@@ -375,7 +375,7 @@ between them, the whole is not given: ENDF-6 §33.3.2 lets a covariance of zero 
 that what is missing is not a zero, so the file does not tell which of the two it is. Where the variance of
 one is zero their covariance is zero too, and the whole is that of MF 32. The rule is applied entry by
 entry. The part of MF 32 is known there, and `resonance_part` of the result gives it by itself. The files of
-`run.write_multigroup()` cannot mark a value as unknown: they carry that part, and the `write` stage of the run says that it is all they have.
+`run.write_multigroup()` cannot mark a value as unknown: they carry that part, and the HTML page beside them says that it is all they have.
 ERRORR takes the missing covariance as zero. In its normal route it does not add the part of MF 32 to the covariance of the total with another reaction either.
 
 **Non-elastic covariance.** MF 33 has zero for MT 3 in 314 of the 494 resolved ranges where it states something of it. In Cr-52 of

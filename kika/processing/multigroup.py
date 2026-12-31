@@ -8,6 +8,8 @@ import numpy as np
 from typing import Union, Callable
 from scipy import special
 
+from ..algebra import overlap_fractions
+
 
 __all__ = [
     "WeightingFunction",
@@ -21,6 +23,10 @@ __all__ = [
     "convert_relative_to_absolute_covariance",
     "convert_absolute_to_relative_covariance",
 ]
+
+
+#: A bin with an integral of the weight below this one has no average.
+_NO_WEIGHT = 1e-15
 
 
 class WeightingFunction:
@@ -213,30 +219,22 @@ def compute_rebin_operator(coarse_energy_grid: np.ndarray,
     -------
     np.ndarray
         Row-stochastic rebin matrix M of shape (N_fine, N_coarse)
+
+    Raises
+    ------
+    ValueError
+        If the integral of the weight is below 1e-15 in a bin of the fine grid, or a grid does not increase.
     """
-    # Vectorized overlap computation using broadcasting
-    E_g_lo = fine_energy_grid[:-1, None]      # (N_fine, 1)
-    E_g_hi = fine_energy_grid[1:, None]       # (N_fine, 1)
-    E_h_lo = coarse_energy_grid[None, :-1]    # (1, N_coarse)
-    E_h_hi = coarse_energy_grid[None, 1:]     # (1, N_coarse)
-
-    lower = np.maximum(E_g_lo, E_h_lo)       # (N_fine, N_coarse)
-    upper = np.minimum(E_g_hi, E_h_hi)       # (N_fine, N_coarse)
-    has_overlap = upper > lower
-
-    # Compute numerator: ∫(E∈(g∩h)) w(E) dE
-    numer = np.zeros_like(lower)
-    if np.any(has_overlap):
-        numer[has_overlap] = (phi_antiderivative(upper[has_overlap])
-                              - phi_antiderivative(lower[has_overlap]))
-
-    # Compute denominator: ∫(E∈g) w(E) dE, shape (N_fine,)
-    denom = phi_antiderivative(fine_energy_grid[1:]) - phi_antiderivative(fine_energy_grid[:-1])
-    valid_denom = np.abs(denom) >= 1e-15
-
-    M = np.zeros_like(numer)
-    M[valid_denom] = numer[valid_denom] / denom[valid_denom, None]
-
+    old, new = phi_antiderivative(coarse_energy_grid), phi_antiderivative(fine_energy_grid)
+    empty = np.flatnonzero(np.diff(new) < _NO_WEIGHT)
+    if empty.size:
+        g = empty[0]
+        raise ValueError(f"the weight has no integral in {empty.size} of the {len(fine_energy_grid) - 1} bins asked for, the first "
+                         f"from {fine_energy_grid[g]:.6g} to {fine_energy_grid[g + 1]:.6g}: the average over them does not exist")
+    grows = np.diff(old) != 0
+    M = np.zeros((len(fine_energy_grid) - 1, len(coarse_energy_grid) - 1))
+    if grows.any():
+        M[:, grows] = overlap_fractions(new, old[np.r_[True, grows]]).T
     return M
 
 

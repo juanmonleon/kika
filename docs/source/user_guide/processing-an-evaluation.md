@@ -175,7 +175,7 @@ spectrum are what falls below and above the bands. Every result is checked as it
 
 ```python
 paths = run.write_multigroup("multigroup/", "VITAMINJ175", Weight.slowing_down())
-# multigroup/Fe56_293.6K_averages.csv, multigroup/Fe56_293.6K.coverx, for each temperature
+# multigroup/Fe56_293.6K_averages.csv and Fe56_293.6K.coverx for each temperature, and Fe56_covariance.html
 run.write_multigroup("multigroup/", "VITAMINJ175", Weight.slowing_down(), formats=("covfil", "boxer"))
 # multigroup/Fe56_293.6K.gendf (as NJOY's ERRORR) and multigroup/Fe56_293.6K.boxer (as its COVR)
 
@@ -186,8 +186,9 @@ groups.relative_deviation(102)             # the same numbers as arrays, NaN whe
 The matrix file, in COVERX (the default), COVFIL or BOXER, has the relative covariance between every two reactions, that of the resonance parameters (MF 32) included,
 and {py:func}`kika.cov.read_coverx`, `read_covfil` and `read_boxer` read it for {py:func}`kika.UQ.sandwich.sandwich_uncertainty_propagation`. The table has
 the averages of every reaction. A matrix file cannot say that a covariance is unknown: where the evaluation gives none, or
-gives it for only a part of a group, the file has a **zero**, which is not a small uncertainty. The `write` stage names those reactions and
-energies in `details["omitted"]`, and in `details["notes"]` the matrices with something wrong in them. Covariances of
+gives it for only a part of a group, the file has a **zero**, which is not a small uncertainty. Open `Fe56_covariance.html` before you use a matrix:
+it shows what each reaction has over the energy and which pairs of reactions are given, and starts with what is wrong, if anything is:
+energies without a covariance, and matrices or groups that are not to be used. In that case kika also warns on the screen when it writes the files. Covariances of
 angular distributions (MF 34), of fission spectra (MF 35) and with other materials are not in it.
 
 ## Write the files

@@ -8,9 +8,12 @@
   where the first one was taken at all of them (Li-7 of ENDF/B-VIII.1, MT1 at 8.75 MeV: 77 % to 0.65 %), and a small
   cross section no longer sets it to zero. Where a reaction of the sum has a cross section and no covariance, the matrix
   is `nan`; `perturb_PENDF_files` and `perturb_nubar_files` do not perturb those energies and list them in their summary.
+- `compute_rebin_operator` raises a `ValueError` for a bin where the integral of the weight vanishes (the Maxwellian flux above about 1 eV), where it gave a covariance of zero.
 - The matrix of several MF33 reactions (`load_mf33_covariance`, `build_mf33_covariance`) is `nan`, no longer zero, at energies
   that the record of a reaction leaves out and where its cross section is not zero (MT51 of C-12 of ENDF/B-VIII.1 above 6.455 MeV;
   many reactions of JEFF-4.0 above 29 MeV). Sampling draws the same factors and now lists those energies as not perturbed.
+- The MF31 matrix built from a tape (`load_mf31_covariance`, `build_mf31_covariance`) is `nan`, no longer zero, where the evaluation gives no covariance of a
+  nu-bar (MT452 above 20 MeV in Am-241 of ENDF/B-VIII.1 and 14 tapes of JEFF-4.0 and JENDL-5), as it already was from a model. Sampling does not change.
 - Where neither the record nor the cross section of a reaction reaches, that matrix is `nan` too (U-235 of ENDF/B-VIII.1 above 30 MeV; H-1
   and B-10 below 1e-5 eV). Telling this needs σ(E): `load_mf33_covariance` reconstructs it, and `build_mf33_covariance` raises `MF33NeedsCrossSections` without it.
 - A reaction with a covariance and no cross section in the evaluation (MT11 of Cl-35 of JEFF-4.0) no longer stops the matrix of the
@@ -338,7 +341,7 @@
   structure or on the energies of the evaluation, with what MF31, MF32 and MF33 give added.
 - `run.write_multigroup(directory, structure, weight)` on a processed evaluation: per temperature, a table of the group
   averages (CSV) and the relative covariance of MF31, MF32 and MF33 (COVERX, COVFIL or BOXER: `formats=`). Where the evaluation gives no covariance the
-  file has a zero (between two reactions, what MF32 alone gives), and the write stage says where.
+  file has a zero (between two reactions, what MF32 alone gives), and an HTML page beside it shows where, and which matrices are not to be used; a warning says so on the screen.
 - `run.interval_covariance()` on a processed evaluation: the part of MF31 and MF33 alone, and the covariance of the
   productions of MF40. What the evaluation does not give is `nan`, never zero; of a reaction it does not have, only the
   relative matrix that it states is given, not recommended.
@@ -422,8 +425,10 @@
 - A group whose covariance the evaluation does not give (`nan`) stays `nan` in the uncertainties of
   `CrossSectionCovariance.to_plot_data` and of Legendre heat maps, where it came out as 0, and on the diagonal of a
   correlation matrix, where it came out as 1.
+- `MultigroupLegendreCovariance.plot_covariance_heatmap` draws. It stopped with a `TypeError` on every call. Its arguments are now those of `LegendreCovariance.plot_covariance_heatmap` (`legendre_coeffs` and `cmap` replace `orders` and `colormap`).
 - Two MF33 records of a reaction with energies between them stay apart in the model and in GNDS, where one matrix stated a zero there
   (MT2 of C-12). The covariance of MT4 of C-12 from the model or from GNDS is now that of the tape.
+- `to_covfil` writes the pairs of reactions without a covariance as zeros, as ERRORR does, so that COVR can read the whole material.
 - `to_boxer` and `to_covfil` refuse a covariance with `nan` before writing. BOXER never finished and COVFIL left half a file.
 - Uncertainty propagation and similarity accept a covariance with `nan` where every sensitivity is zero, and say so in the
   alignment report. Where a sensitivity is not zero they name the reaction.
