@@ -24,6 +24,8 @@ from .model_adapter.photon_lines import mergedLineSpectra, mf6Products
 __all__ = ["GroupAverages"]
 
 _NU = {"total": 452, "delayed": 455, "prompt": 456}
+#: Width of the group that stands for one energy, over the energy.
+SLIVER = 1.0e-9
 
 
 class GroupAverages:
@@ -145,6 +147,44 @@ class GroupAverages:
         if not found:
             raise KeyError(f"MT{mt} has no {particle} with a distribution")
         return self._checked(f"MT{mt} {particle} spectrum", lambda: self._spectrum(reaction, found, bounds))
+
+    def probabilities(self, mt: int, energies, bounds, particle: str = "n") -> np.ndarray:
+        """The probability of every band of outgoing energy at some incident energies.
+
+        Parameters
+        ----------
+        mt : int
+            The reaction.
+        energies : array_like
+            In eV.
+        bounds : array_like
+            Bounds of the bands, in eV.
+        particle : str
+            One of :meth:`particles`.
+
+        Returns
+        -------
+        ndarray
+            A row per energy. The first column is below the first bound and the last one above the last.
+
+        Raises
+        ------
+        KeyError
+            If the reaction does not have that particle.
+        ValueError
+            If there is no probability at one of the energies.
+        """
+        energies, back = np.unique(np.asarray(energies, dtype=float), return_inverse=True)
+        slivers = np.unique(np.r_[energies * (1 - SLIVER), energies, energies * (1 + SLIVER)])
+        ones = {mt: (slivers[[0, -1]], np.ones(2))}
+        found = GroupAverages(self.evaluation, ones, slivers, Weight.constant()).spectrum(mt, particle, bounds).integral
+        at = np.searchsorted(slivers, energies)
+        # There is nothing above the last energy of an evaluation.
+        found = np.where(found[at].sum(axis=1)[:, None] > 0, found[at], found[at - 1])
+        whole = found.sum(axis=1)
+        if not np.all(whole > 0):
+            raise ValueError(f"MT{mt} has no spectrum at {energies[whole <= 0][0]:g} eV")
+        return (found / whole[:, None])[back]
 
     def legendre(self, mt: int, orders: Union[int, Sequence[int]], particle: str = "n",
                  frame: Optional[str] = None) -> LegendreIntegrals:

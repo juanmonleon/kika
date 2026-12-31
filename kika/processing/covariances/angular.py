@@ -16,7 +16,7 @@ from ..groups import GroupIntegrals, ReactionRate, Weight
 from ..groups.angular import Cosines, CosineTable, TwoBody, _coefficients, _in_laboratory, _quadrature, legendre_groups
 from .intervals import AverageCovariance, Stated, _joined
 
-__all__ = ["AngularAverages", "AngularDistribution", "AngularTables", "CENTER", "LAB"]
+__all__ = ["AngularAverages", "AngularDistribution", "AngularTables", "CENTER", "Family", "LAB"]
 
 LAB, CENTER = "lab", "centerOfMass"
 #: The orders of the laboratory that a coefficient of the centre of mass is made of.
@@ -66,7 +66,7 @@ class _Change:
 
 
 @dataclass(frozen=True)
-class _Family:
+class Family:
     """Functions of the energy, smooth between *cuts*: ``function(start, past)`` has one column for each."""
 
     key: tuple
@@ -171,7 +171,7 @@ class AngularTables:
         body = self.distributions[mt].kinematics
         return max((c for c in (body.threshold, body.equal) if np.isfinite(c)), default=0.0)
 
-    def function(self, name) -> Optional[Tuple[_Family, int]]:
+    def function(self, name) -> Optional[Tuple[Family, int]]:
         """The functions one of which is *name*, and which; None for a table."""
         if isinstance(name, _Change):
             return self._change(name.mt, name.frame, name.source, max(name.order, self.top(name.mt))), name.order
@@ -180,7 +180,7 @@ class AngularTables:
             return self._in_laboratory(name[0], top if name[1] <= top else SERIES), name[1]
         return None
 
-    def _in_laboratory(self, mt, top) -> _Family:
+    def _in_laboratory(self, mt, top) -> Family:
         """Every order up to *top* in the laboratory, of a distribution in the centre of mass."""
         def make():
             body, orders = self.distributions[mt].kinematics, np.arange(top + 1)
@@ -194,10 +194,10 @@ class AngularTables:
                     here = which == k
                     out[here] = parts[k][2](None, start[here], past[here])
                 return out
-            return _Family(("lab", mt, top), np.unique(np.concatenate([p[1] for p in parts])), function, top + 1)
+            return Family(("lab", mt, top), np.unique(np.concatenate([p[1] for p in parts])), function, top + 1)
         return self._once(("lab", mt, top), make)
 
-    def _change(self, mt, frame, source, top) -> _Family:
+    def _change(self, mt, frame, source, top) -> Family:
         """:class:`_Change` for every order up to *top*."""
         def make():
             body, found = self.distributions[mt].kinematics, self.regions(mt)
@@ -220,7 +220,7 @@ class AngularTables:
                 return known[key][..., source]
 
             inside = [c for c in (body.threshold, body.equal) if low < c < last]
-            return _Family(("change", mt, frame, source, top), np.unique(np.r_[low, inside, last]), function, top + 1)
+            return Family(("change", mt, frame, source, top), np.unique(np.r_[low, inside, last]), function, top + 1)
         return self._once(("change", mt, frame, source, top), make)
 
 

@@ -4,15 +4,19 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import kika
 from kika.algebra import LINLIN
 from kika.endf import ProcessingPlan, process_endf
 from kika.endf.angular_covariance import AngularCovariance
 from kika.endf.cross_section_covariance import CombinedCovariance
+from kika.endf.group_averages import GroupAverages
 from kika.endf.nuclide_covariance import NuclideCovariance
+from kika.endf.spectrum_averages import Emitted
 from kika.endf.tests.test_cross_section_covariance import EDGES, FLUX, both, matrix, parts, parts_of  # noqa: F401 - fixture
-from kika.endf.tests.test_resonance_covariance import run, tapes  # noqa: F401 - fixtures
-from kika.processing.covariances import IntervalCovariance, PairState, Stated
+from kika.endf.tests.test_resonance_covariance import run, run_of, tapes  # noqa: F401 - fixtures
+from kika.processing.covariances import Component, IntervalCovariance, IntervalState, PairState, SpectrumCovariance, Stated
 from kika.processing.covariances.angular import CENTER, AngularDistribution, AngularTables
+from kika.processing.groups import Weight
 from kika.processing.groups.angular import Cosines, TwoBody
 
 pytestmark = pytest.mark.filterwarnings("ignore:MF")
@@ -78,3 +82,153 @@ def test_the_whole_matrix_and_its_state(nuclide):
     deviation = np.sqrt(np.diag(whole))
     np.testing.assert_allclose([low, high], np.linalg.eigvalsh(whole / np.outer(deviation, deviation))[[0, -1]], atol=1e-12)
     assert nuclide.matrix()[0].shape == (7 * size,) * 2 and high > 1
+
+
+BANDS = np.array([1e-5, 1e5, 5e5, 1e6, 2e6, 4e6, 8e6, 2e7])
+MESH = np.array([1e-5, 30., 200., 1e3])
+FISSIONS = np.array([1., 10., 50., 100., 300., 600., 1e3])
+FLAT = Weight.constant()
+#: The spectrum of the tape is taken at this many times the energy, to have it change where Cm-244 has File 32.
+STRETCH = 2e4
+RELATIVE = {(18, 18): np.array([[4e-4, 1e-4, 0], [1e-4, 9e-4, 2e-4], [0, 2e-4, 1e-4]]), (456, 456): np.array([[1e-4, 2e-5, 0], [2e-5, 4e-4, 0], [0, 0, 9e-4]]),
+            (18, 102): np.array([[1e-4, 0, 3e-5], [2e-5, 1e-4, 0], [0, 0, 1e-4]])}
+
+
+@pytest.fixture(scope="module")
+def spectra(tapes):  # noqa: F811
+    """Cm-244 with a spectrum like that of Cf-252, without the covariance of some quantities."""
+    resonances, tables = parts_of(run_of(tapes, "cm244"))
+    suite = kika.read(str(DATA / "micro_cf252_pfns.endf"), covariances=False)
+    number = np.array([1e-5, 1., 60., 400., 2e7]), np.array([2.4, 2.9, 3.4, 3.9, 4.4])
+    fine = np.unique(np.r_[tables[18][0], np.geomspace(1e-5, 1e3, 4000)])
+    # The evaluation of the spectrum has no number of neutrons: the rate carries it.
+    fine = fine[fine <= 1e3]
+    rate = {18: (STRETCH * fine, np.interp(fine, *tables[18][:2]) * np.interp(fine, *number))}
+    probabilities = GroupAverages(suite, {}, [1.0, 2.0], FLAT).probabilities
+    shape = np.array([.1, -.3, .2, .1, -.1])
+
+    def spectrum(mt, edges, weight, bounds):
+        return GroupAverages(suite, rate, STRETCH * np.asarray(edges), weight).spectrum(mt, "n", bounds)
+
+    def made(*without):
+        given = {pair: [Component(values, MESH, MESH, True)] for pair, values in RELATIVE.items() if not set(pair) & set(without)}
+        stated = Stated({**given, (102, 102): [matrix(.02, .02)]})
+        own = SpectrumCovariance({18: [(1e-5, 1e3, np.array([1e-5, 1e5, 1e6, 3e6, 8e6, 2e7]), 1e-4 * np.outer(shape, shape))]}, spectrum, 0.0)
+        return NuclideCovariance(stated, {**tables, 456: (*number, LINLIN)}.__getitem__, 0.0, resonances, AngularTables({}), spectra=own,
+                                 emitted={18: Emitted(456, lambda e, bounds: probabilities(18, STRETCH * e, bounds), resonances.regions[-1].high)})
+    return made, spectrum, resonances
+
+
+def moved_by(spectrum, cells, incident):
+    """What a relative deviation of the fissions, or of their neutrons, in each cell puts in every probability of each incident group."""
+    found = spectrum(18, cells, FLAT, BANDS)
+    holds = np.searchsorted(incident, cells[:-1], side="right") - 1
+    out = []
+    for g in range(incident.size - 1):
+        here = holds == g
+        whole = found.integral[here].sum(axis=0) / found.divisor[here].sum()
+        out.append(((found.integral - np.outer(found.divisor, whole)) * here[:, None] / found.divisor[here].sum())[:, 1:-1].T)
+    return np.array(out)
+
+
+def test_the_weight_of_a_spectrum_against_its_cells(spectra):
+    made, spectrum, _ = spectra
+    source = made()
+    incident = FISSIONS[[0, 2, 4, 6]]
+    found = source.groups(FISSIONS, FLAT, bounds=BANDS, incident=incident)
+    assert found.quantities[-3:] == tuple((18, "spectrum", g) for g in range(3)) and found.size(found.quantities[-1]) == BANDS.size - 1
+    cells = np.unique(np.r_[FISSIONS, MESH[1:]])
+    moved = moved_by(spectrum, cells, incident)
+    interval = np.eye(3)[np.searchsorted(MESH, cells[:-1], side="right") - 1]
+    factors = moved @ interval
+    # File 32 is not in this comparison: it has its own.
+    for part, pair in (("fission", (18, 18)), ("neutrons", (456, 456))):
+        wanted = np.einsum("ghi,ij,qkj->ghqk", factors, RELATIVE[pair], factors)
+        got = np.array([[found.covariance(p, q, part) - without_file_33(found, p, q, part) for q in found.quantities[-3:]] for p in found.quantities[-3:]])
+        np.testing.assert_allclose(got.transpose(0, 2, 1, 3), wanted, rtol=0, atol=2e-5 * abs(wanted).max())
+    share = found._averages._factor(102, found._averages._parts(102, None)[0], 102, MESH, True)[0].toarray()
+    # In the last incident group the relative covariance is one number, and moves nothing.
+    for g, name in enumerate(found.quantities[-3:-1]):
+        wanted = factors[g] @ RELATIVE[18, 102] @ share.T
+        np.testing.assert_allclose(found.covariance(name, 102) - without_file_33(found, name, 102, None), wanted, rtol=0, atol=2e-4 * abs(wanted).max())
+        np.testing.assert_allclose(found.covariance(102, name), found.covariance(name, 102).T, rtol=1e-12)
+
+
+def without_file_33(found, one, other, part):
+    """The part of File 32 in a covariance of a spectrum."""
+    parts = [{id(r): t[q] for r, t, _ in found._moved(q) if q in t} for q in (one, other)]
+    if part == "neutrons":
+        return 0.0
+    return sum(r.covariance.covariance(parts[0][id(r)], parts[1][id(r)]) for r, _, _ in found._moved(one) if id(r) in parts[1])
+
+
+def test_the_resonances_move_a_spectrum_as_the_fissions_of_narrow_groups_do(spectra):
+    made, spectrum, resonances = spectra
+    edges = np.array([1., 50., 1e3])
+    found = made().groups(edges, FLAT, bounds=BANDS)
+    names = found.quantities[-2:]
+    cells = np.unique(np.r_[edges, np.geomspace(1., 1e3, 1500)])
+    narrow = resonances.groups(cells, FLAT, 0)
+    average = made().groups(cells, FLAT, bounds=BANDS)
+    relative = np.nan_to_num(narrow.covariance(18)) / np.outer(*[average.average(18)] * 2)
+    moved = moved_by(spectrum, cells, edges)
+    for g, p in enumerate(names):
+        for k, q in enumerate(names):
+            wanted = moved[g] @ relative @ moved[k].T
+            np.testing.assert_allclose(without_file_33(found, p, q, "fission"), wanted, rtol=0, atol=2e-3 * abs(wanted).max())
+    index = found.index(names[1])
+    assert np.isfinite(index).all() and 0 < index.max() <= 1
+
+
+def test_a_spectrum_is_the_sum_of_its_three_parts_and_adds_up_to_nothing(spectra):
+    found = spectra[0]().groups(FISSIONS, FLAT, bounds=BANDS)
+    for one, other in ((found.quantities[-5],) * 2, (found.quantities[-5], found.quantities[-3])):
+        parts = [found.covariance(one, other, p) for p in ("own", "fission", "neutrons")]
+        whole = found.covariance(one, other)
+        np.testing.assert_allclose(whole, sum(parts), rtol=1e-12, atol=1e-14 * abs(whole).max())
+        np.testing.assert_allclose(found.covariance(one, other, "weight"), parts[1] + parts[2], rtol=1e-12, atol=1e-14 * abs(whole).max())
+        assert (found.pair_state(one, other) == PairState.GIVEN).all()
+        for part in (*parts, whole):
+            # What is not zero leaves above the last band.
+            assert abs(part.sum(axis=0)).max() < 1e-4 * abs(part).max()
+    np.testing.assert_allclose(found.average(found.quantities[-1]).sum(), 1, atol=2e-6)
+
+
+def test_what_moves_a_spectrum_and_is_not_given(spectra):
+    whole, without = (spectra[0](*names).groups(FISSIONS, FLAT, bounds=BANDS) for names in ((), (456,)))
+    name = without.quantities[-1]
+    assert 456 not in without.quantities
+    for part, state in ((None, IntervalState.NOT_GIVEN), ("weight", IntervalState.NOT_GIVEN), ("neutrons", IntervalState.NOT_GIVEN),
+                        ("own", IntervalState.GIVEN), ("fission", IntervalState.GIVEN)):
+        assert (without.state(name, part) == state).all() and (whole.state(name, part) == IntervalState.GIVEN).all()
+        assert np.isnan(without.covariance(name, part=part)).all() == (state != IntervalState.GIVEN)
+    np.testing.assert_allclose(without.covariance(name, 102, "fission"), whole.covariance(name, 102, "fission"), rtol=1e-10)
+    assert np.isnan(without.covariance(name, 102)).all() and any("MT456, which weighs" in n for n in without.notes(name))
+    # The probabilities of File 35 are not related with the capture, and the fissions are.
+    assert whole.not_given_between(name, 102) == ((name, 102), (456, 102))
+    assert (whole.pair_state(name, 102) == PairState.PARTIAL).all() and np.isfinite(whole.covariance(name, 102)).all()
+
+
+def test_the_page_says_where_it_comes_from_and_what_is_missing(spectra, tmp_path):
+    source = spectra[0](456)
+    source.reactions, source.name = (1, 2, 3, 4, 18, 51, 52, 102), "Xx1"
+    source.other_materials = ((18, 9437, 18),)
+    found = source.groups(FISSIONS, FLAT, bounds=BANDS)
+    page = found.report_document().save(tmp_path / "page.html").read_text(encoding="utf-8")
+    assert "<h1>Xx1</h1>" in page and found.report_document()._repr_html_() in page
+    assert "File 32 + File 33" in page and "0 of 6 incident groups; 6 more with what weighs it held fixed" in page
+    assert "no covariance of MT3" in page and "9437" in page and "are not independent" in page
+    # MT3 is the sum of those with a covariance and of the levels, and the evaluation does not state it as one.
+    assert "<tr><td class=\"nw\">MT3 (n,nonelastic)</td><td>MT18, MT102</td><td>MT51-52</td>" in page.replace("'", '"')
+
+
+def test_the_matrix_with_the_spectra(spectra):
+    found = spectra[0]().groups(FISSIONS[[0, 3, 6]], FLAT, bounds=BANDS)
+    whole, state = found.matrix()
+    assert whole.shape == state.shape == (2 * 5 + 2 * (BANDS.size - 1),) * 2
+    np.testing.assert_array_equal(whole, whole.T)
+    np.testing.assert_array_equal(np.isnan(whole), state == PairState.NOT_GIVEN)
+    assert found.files(18) == (32, 33) and found.files(456) == (31, 32, 33) and found.files(456, 102) == (32, 33)
+    assert found.files(found.quantities[-1]) == (31, 32, 33, 35) and found.files(found.quantities[-1], 102) == (32, 33)
+    with pytest.raises(ValueError, match="incident groups"):
+        spectra[0]().groups(FISSIONS, FLAT, bounds=BANDS, incident=[10., 30.])

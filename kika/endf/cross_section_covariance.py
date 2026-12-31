@@ -171,18 +171,22 @@ class CombinedContribution(IntervalContribution):
             for region, given, index in found._parts:
                 own = {q: [given[p] for p in parts if p in given] for q, parts in shares[id(region)].items() if parts}
                 own = {q: sum(t[1:], t[0]) for q, t in own.items() if t}
+                sums = {}
                 for q, times in zip(numbers, weighed[id(region)]):
-                    # An average over a reaction rate moves with it by the number less its own average.
-                    rate = averages._rate(q)
-                    parts = [p for p in shares[id(region)].get(rate) or () if p in given]
-                    if not parts:
-                        continue
-                    number = averages.average(q)
-                    scale = np.divide(flux_groups(self.edges, weight), number.divisor, out=np.zeros(number.divisor.size), where=number.divisor != 0)
-                    own[q] = scale[:, None] * (sum((times[p] for p in parts[1:]), times[parts[0]]) - np.nan_to_num(number.average)[:, None] * own[rate])
+                    parts = [p for p in shares[id(region)].get(averages._rate(q)) or () if p in given]
+                    if parts:
+                        sums[q] = sum((times[p] for p in parts[1:]), times[parts[0]])
+                own.update({q: self._with_the_rate(q, sums, own) for q in sums})
                 tables.append((region, own, index))
             self._kept = found, tables
         return self._kept
+
+    def _with_the_rate(self, quantity, sums, sections):
+        """The derivatives of an average over a reaction rate, from those of the averages of its number times the cross section."""
+        # It moves with the rate by the number less its own average.
+        number = self._averages.average(quantity)
+        scale = np.divide(flux_groups(self.edges, self._averages.weight), number.divisor, out=np.zeros(number.divisor.size), where=number.divisor != 0)
+        return scale[:, None] * (sums[quantity] - np.nan_to_num(number.average)[:, None] * sections[self._averages._rate(quantity)])
 
     @property
     def _sections(self) -> tuple:

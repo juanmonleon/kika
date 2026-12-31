@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -12,7 +12,7 @@ from .reconstruction_report import (
     _CSS, _MARK, NOTE, PASS, WARN, _count, _e, _energy, _html_table, _ranges_text, _Raw, _span, reaction_name,
 )
 
-__all__ = ["Contents", "Finding", "covariance_page", "groups_of", "in_short"]
+__all__ = ["Contents", "Finding", "covariance_page", "groups_of", "in_short", "pair_map"]
 
 #: What a group of a reaction, or a pair of reactions, has in the files.
 CLOSED, GIVEN, MISSING, DOUBTFUL, PARTLY, ZERO = "closed", "given", "missing", "doubtful", "partly", "zero"
@@ -175,22 +175,40 @@ def _strips(one: Contents) -> str:
 
 def _map(one: Contents) -> str:
     """A cell per pair of reactions."""
-    names = list(one.groups)
+    return pair_map({mt: (_name(mt), f"MT{mt}") for mt in one.groups}, one.pairs, lambda pair: _PAIR_WORDS[one.pairs[pair]], _PAIR_WORDS)
+
+
+def pair_map(names: Dict[object, Tuple[str, str]], pairs: Dict[tuple, str], says: Callable, words: Dict[str, str], left: int = 150, top: int = 56) -> str:
+    """A cell per pair of quantities.
+
+    Parameters
+    ----------
+    names : dict
+        The name of each quantity and the short one.
+    pairs : dict
+        The state of each pair, the first as they come in *names*.
+    says : callable
+        What to say of a pair.
+    words : dict
+        What each state is.
+    left, top : int
+        The room for the names, in pixels.
+    """
     size = 24 if len(names) <= 25 else 16
-    left, top = 150, 56
     out = []
-    for i, mt in enumerate(names):
+    for i, (mt, (name, short)) in enumerate(names.items()):
         y, across = top + i * size, left + i * size + size / 2
-        out.append(f'<text x="{left - 8}" y="{y + size / 2 + 4:.0f}" text-anchor="end">{_e(_name(mt))}</text>'
-                   f'<text transform="translate({across + 4:.0f} {top - 6}) rotate(-90)">MT{mt}</text>')
+        out.append(f'<text x="{left - 8}" y="{y + size / 2 + 4:.0f}" text-anchor="end">{_e(name)}</text>'
+                   f'<text transform="translate({across + 4:.0f} {top - 6}) rotate(-90)">{_e(short)}</text>')
         for j, other in enumerate(names):
-            state = one.pairs[(mt, other) if i <= j else (other, mt)]
+            pair = (mt, other) if i <= j else (other, mt)
+            state = pairs[pair]
             at = left + j * size
-            out.append(f'<g><title>{_e(_name(mt))} and {_e(_name(other))}: {_e(_PAIR_WORDS[state])}</title>'
+            out.append(f'<g><title>{_e(name)} and {_e(names[other][0])}: {_e(says(pair))}</title>'
                        f'<rect class="cell {state}" x="{at}" y="{y}" width="{size}" height="{size}" rx="4"/>'
                        f'<text class="sign {state}" x="{at + size / 2:.0f}" y="{y + size / 2 + 4:.0f}">{_PAIR_SIGNS[state]}</text></g>')
-    there = set(one.pairs.values())
-    key = "".join(f"<span><b>{_PAIR_SIGNS[s]}</b> {_e(words)}</span>" for s, words in _PAIR_WORDS.items() if s in there)
+    there = set(pairs.values())
+    key = "".join(f"<span><b>{_PAIR_SIGNS[s]}</b> {_e(text)}</span>" for s, text in words.items() if s in there)
     return (f'<div class="key">{key}</div><div class="wrap figure"><svg class="plot map" width="{left + size * len(names) + 10}" '
             f'height="{top + size * len(names) + 6}" role="img" aria-label="The pairs of reactions">' + "".join(out) + "</svg></div>")
 
