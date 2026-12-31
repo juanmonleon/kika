@@ -73,7 +73,7 @@ Neighbouring intervals deviate together, so a group has nearly the relative devi
 
 ## Conventions and choices
 
-Two codes process File 35 by themselves and were compared with kika in their sources: the ERRORR module of NJOY (2016.79, MacFarlane et al. 2017) and FUDGE 6.14.0 (Mattoon et al. 2023). FRENDY (2024-10-30) reads and writes the file without taking it to groups,
+Two codes process File 35 by themselves and were compared with kika in their sources: the ERRORR module of NJOY (2016.78, MacFarlane et al. 2017) and FUDGE 6.14.0 (Mattoon et al. 2023). FRENDY (2024-10-30) reads and writes the file without taking it to groups,
 SANDY 1.2.0 calls ERRORR, and OpenMC 0.16.0 does not read it.
 
 | Point | kika | ERRORR | FUDGE |
@@ -83,10 +83,10 @@ SANDY 1.2.0 calls ERRORR, and OpenMC 0.16.0 does not read it.
 | A group of several intervals | the sum of their numbers | the same | their average by width |
 | An incident group over two ranges | not given; the two reference cases are | no incident groups | the ranges are not joined |
 | Energies outside the mesh | not given, with the share that is covered | zero | zero |
-| Relative to | the probabilities of each incident group | the spectrum at one incident energy of the range | the matrix is kept absolute |
+| Relative to | the probabilities of each incident group | one spectrum for the whole range, the one that GROUPR gives | the matrix is kept absolute |
 | Rows that do not add up to zero | as the file gives them, marked as not recommended | corrected with eq. 35.2 where a positive sum passes the limit | not looked at |
 | A matrix that is all zeros | zero, marked as not recommended | zero | zero, with a warning |
-| A variance that no probability can have | marked as not recommended | not looked at | not looked at |
+| A variance that no probability can have | marked as not recommended | not looked at | a warning if it is negative |
 
 The reasons, and the size of the differences that were measured, follow.
 
@@ -137,6 +137,16 @@ A matrix with negative eigenvalues below $-5\times10^{-7}$ of the largest has a 
     This correction was made in a script on the matrices that kika reads. It gives those of ERRORR to $10^{-4}$ in 1246 of the 1247, and to $1.8\times10^{-4}$ in the other one, in units of the standard deviations of ERRORR.
 - **Against FUDGE** 6.14.0 (revision `5e66a75`, measured 2026-12-29). The `group` method of its covariance matrices averages the numbers by width, which is right for a density and not for the probability of an interval, so its groups are another quantity. The same average was made of the matrices that kika reads. The largest difference, over the largest entry of the matrix,
   is below $10^{-12}$ in the 2049 matrices of 203 tapes.
+- **Time** (CPU seconds on one thread of an Intel i9-11900K, the least of 3 alternated runs of each code, measured 2026-12-31). The codes start from the same tape and, for groups, the same cross-sections at 293.6 K. Making those is not counted, and neither is starting Python and importing kika or FUDGE. NJOY is the build above. Its time is that of MODER, one
+  GROUPR and one call of ERRORR for each range of incident energies. The ten tapes have from 1 to 51 ranges, 118 in all. In three of them the first range has no width: kika reads its matrix and has no incident group for it.
+
+  | The same work | kika | The other code | kika is faster in |
+  |---|---|---|---|
+  | The matrix of every range, 175 groups, constant flux | 12 s | ERRORR 74 s | 10 of 10 |
+  | Every matrix of Files 34 and 35 in the tape, on the energies of the evaluation | 3.4 s | FUDGE 14 s | 10 of 10 |
+
+  ERRORR needs a call for each range, and each call starts again from the tapes, so the difference tends to grow with their number: 0.86 s against 1.0 s with one (U-233 of ENDF/B-VIII.1) and 1.2 s against 18 s with 51 (Ra-226 of JEFF-4.0). The groups of FUDGE are another quantity, so their time was not compared. Both codes read a tape cut
+  to Files 1 to 5, 34 and 35, and nearly all of the time of FUDGE is reading it into its model.
 
 ## Diagnostics
 

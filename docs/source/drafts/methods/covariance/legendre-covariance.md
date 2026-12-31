@@ -114,21 +114,21 @@ touches the standard deviation. In a light one the standard deviation of $a_1$ h
 
 ## Conventions and choices
 
-Two codes process File 34 by themselves and were compared with kika in their sources: the ERRORR module of NJOY (2016.79, MacFarlane et al. 2017) and FUDGE 6.14.0 (Mattoon et al. 2023), the reference code of the GNDS format. FRENDY (2024-10-30) reads and writes
+Two codes process File 34 by themselves and were compared with kika in their sources: the ERRORR module of NJOY (2016.78, MacFarlane et al. 2017) and FUDGE 6.14.0 (Mattoon et al. 2023), the reference code of the GNDS format. FRENDY (2024-10-30) reads and writes
 the file without taking it to groups, SANDY 1.2.0 calls ERRORR, and OpenMC 0.16.0 does not read it.
 
 | Point | kika | ERRORR | FUDGE |
 |---|---|---|---|
-| Reactions and orders | all that the file has | elastic scattering, order 1 | all that the file has |
+| Reactions and orders | all that the file has | elastic scattering, order 1 | every order of a reaction with itself |
 | A number of the file | the same at every energy of its interval | the same | the same |
 | Weight of the average | $\phi\,\sigma$ | $\phi\,\sigma$ between intervals of the common mesh, $\phi$ inside each | the width |
 | Average of the coefficient | over the reaction rate, with its sign | over the flux; a negative one counts as zero | not used |
 | Uncertainty of $\sigma$ | the second part of {eq}`eq-legendre-covariance-deviation` | left out | left out |
 | Change of frame | at every energy, from every order that has a covariance | order 1 to the laboratory, with one factor | none |
-| File 34 in the laboratory with File 4 in the centre of mass | the number multiplies the coefficient of the laboratory | treated as if both were in the centre of mass | the frame is kept with the matrix |
+| File 34 in the laboratory with File 4 in the centre of mass | the number multiplies the coefficient of the laboratory | the frame of File 34 is not used: the number multiplies the average that ERRORR has, that of the centre of mass with the factor or that of the laboratory from GROUPR | the frame is kept with the matrix |
 | Energies outside the matrix | not given | zero | zero |
-| A matrix that is not positive semi-definite | as the file gives it, with a note on all the orders together | as the file gives it, with no message | as the file gives it, with a warning for each matrix |
-| A variance that no distribution can have | marked as not recommended | not looked at | a warning only above one limit for every relative uncertainty |
+| A matrix that is not positive semi-definite | as the file gives it, with a note on all the orders together | as the file gives it, with no message | as the file gives it, with a warning for the matrix of an order with itself |
+| A variance that no distribution can have | marked as not recommended | not looked at | a warning if the variance is negative, or above one limit for every relative uncertainty |
 
 The reasons, and the size of the differences that were measured, follow.
 
@@ -201,6 +201,31 @@ Limits:
   - *Not compared.* In 24 tapes, all of isomers of JEFF-4.0, every coefficient of odd order is zero in the evaluation, so both codes give a null matrix for the order 1. In 13 tapes ERRORR has a value in a group that the covariance of the file covers only in part, which kika says is not given.
 - **Against FUDGE** 6.14.0 (revision `5e66a75`, measured 2026-12-29). The `group` method of its covariance matrices averages the relative numbers by width, without the coefficient, so its groups are another quantity. That same average was made of the matrices that kika reads. The largest difference, over the largest entry of the matrix,
   is below $10^{-12}$ in the 12 738 matrices of 727 tapes. The 8 that have the order 0 were not compared (ENDF/B-VIII.1, U-235 and U-238). Their largest entry in groups is $3.5\times10^{-18}$.
+- **Time** (CPU seconds on one thread of an Intel i9-11900K, the least of 3 alternated runs of each code, measured 2026-12-31). The codes start from the same tape and, for groups, the same cross-sections at 293.6 K. Making those is not counted, and neither is starting Python and importing kika or FUDGE. NJOY is the build above.
+  Its time is that of MODER, ERRORR and, in the three tapes that need it, GROUPR. The ten tapes were chosen to cover the frames and the numbers of orders of the three libraries, so their total does not stand for a library.
+
+  | The same work | kika | The other code | kika is faster in |
+  |---|---|---|---|
+  | One matrix, as ERRORR calculates it: elastic scattering, order 1, the first part alone, 175 groups, in the frame of the file (before the factor of ERRORR) | 9.8 s | ERRORR 13 s | 6 of 10 |
+  | That matrix in the laboratory, as ERRORR writes it | 25 s | ERRORR, the same 13 s | 1 of 10 |
+  | Every matrix of Files 34 and 35 in the tape, on the energies of the evaluation | 3.0 s | FUDGE 15 s | 10 of 10 |
+
+  In the first row, O-16 of ENDF/B-VIII.1 makes the difference (1.8 s against 5.3 s), and the other nine take 8.0 s in kika and 8.1 s in ERRORR. In the second, ERRORR multiplies by one factor, and kika takes every order of the file to the laboratory at every energy. The groups of FUDGE are another quantity, so their time was not
+  compared. Both codes read a tape cut to Files 1 to 5, 34 and 35, and nearly all of the time of FUDGE is reading it into its model.
+
+  What a whole request takes in kika has no counterpart in the other codes: every pair of orders of each reaction, with both parts of {eq}`eq-legendre-covariance-deviation`, on 175 groups in the frame of the file (the least of 1 or 2 runs). The cross-sections, from 3.6 s in Ne-20 to 130 s in U-235, come before and are not in the table.
+
+  | Tape | Coefficients (a reaction and an order) | Reading the evaluation and its Files 32, 33 and 34 | Matrices, first part alone | After those, with both parts |
+  |---|---|---|---|---|
+  | O-16 of ENDF/B-VIII.1 | 1 | 5.0 s | 0.92 s | 0.66 s |
+  | Al-27 of JEFF-4.0 | 6 | 0.69 s | 0.66 s | 0.53 s |
+  | U-235 of ENDF/B-VIII.1 | 2 | 3.9 s | 2.2 s | 1.4 s |
+  | Ne-20 of ENDF/B-VIII.1 | 6 | 0.55 s | 0.31 s | 8.7 s |
+  | Pb-208 of JEFF-4.0 | 23 | 1.0 s | 4.3 s | 21 s |
+  | W-182 of JEFF-4.0 | 2 | 3.7 s | 1.8 s | 50 s |
+  | Pt-192 of JEFF-4.0 | 6 | 6.1 s | 3.8 s | 710 s |
+
+  Reading includes decoding the whole evaluation. In Ne-20, W-182 and Pt-192 the expensive part is the second, because the cross-section is differentiated with respect to every resonance parameter of File 32 ({doc}`resonance-parameter-covariance`). In Pt-192 there are 5475 of them. In Pb-208 it is the 276 pairs of orders.
 
 ## Diagnostics
 
