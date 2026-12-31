@@ -114,10 +114,27 @@ touches the standard deviation. In a light one the standard deviation of $a_1$ h
 
 ## Conventions and choices
 
-- **The weight is the reaction rate.** The coefficients describe the particles that scatter, so an average over them counts $\phi\,\sigma$. An average over the flux alone gives the same importance to the bottom of a resonance as to its peak. ERRORR, the covariance
-  module of NJOY (MacFarlane et al. 2017), averages a coefficient over the flux inside each interval between the energies of the file and of the groups, and joins the intervals with the reaction rate. The two agree where $\sigma$ or $a_\ell$ does not change
+Two codes process File 34 by themselves and were compared with kika in their sources: the ERRORR module of NJOY (2016.79, MacFarlane et al. 2017) and FUDGE 6.14.0 (Mattoon et al. 2023), the reference code of the GNDS format. FRENDY (2024-10-30) reads and writes
+the file without taking it to groups, SANDY 1.2.0 calls ERRORR, and OpenMC 0.16.0 does not read it.
+
+| Point | kika | ERRORR | FUDGE |
+|---|---|---|---|
+| Reactions and orders | all that the file has | elastic scattering, order 1 | all that the file has |
+| A number of the file | the same at every energy of its interval | the same | the same |
+| Weight of the average | $\phi\,\sigma$ | $\phi\,\sigma$ between intervals of the common mesh, $\phi$ inside each | the width |
+| Average of the coefficient | over the reaction rate, with its sign | over the flux; a negative one counts as zero | not used |
+| Uncertainty of $\sigma$ | the second part of {eq}`eq-legendre-covariance-deviation` | left out | left out |
+| Change of frame | at every energy, from every order that has a covariance | order 1 to the laboratory, with one factor | none |
+| File 34 in the laboratory with File 4 in the centre of mass | the number multiplies the coefficient of the laboratory | treated as if both were in the centre of mass | the frame is kept with the matrix |
+| Energies outside the matrix | not given | zero | zero |
+| A matrix that is not positive semi-definite | as the file gives it, with a note on all the orders together | as the file gives it, with no message | as the file gives it, with a warning for each matrix |
+| A variance that no distribution can have | marked as not recommended | not looked at | a warning only above one limit for every relative uncertainty |
+
+The reasons, and the size of the differences that were measured, follow.
+
+- **The weight is the reaction rate.** The coefficients describe the particles that scatter, so an average over them counts $\phi\,\sigma$. An average over the flux alone gives the same importance to the bottom of a resonance as to its peak. ERRORR averages a coefficient over the flux inside each interval between the energies of the file and of the groups, and joins the intervals with the reaction rate. The two agree where $\sigma$ or $a_\ell$ does not change
   inside those intervals.
-- **The uncertainty of the cross-section is part of that of the average.** The average {eq}`eq-legendre-covariance-average` depends on $\sigma$, and {eq}`eq-legendre-covariance-deviation` is its first-order deviation. ERRORR gives the first part alone. FUDGE (Mattoon et al. 2023), the reference code of the GNDS format, averages the relative matrix by
+- **The uncertainty of the cross-section is part of that of the average.** The average {eq}`eq-legendre-covariance-average` depends on $\sigma$, and {eq}`eq-legendre-covariance-deviation` is its first-order deviation. ERRORR gives the first part alone. FUDGE averages the relative matrix by
   width and forms no average of the coefficient.
   For O-16 of ENDF/B-VIII.1 the second part raises the standard deviation of $\bar a_1$ by up to 4.2 % in the 175 groups of VITAMIN-J and 7.5 % in 15 groups made of every eleventh limit of it (flux $1/E$, 293.6 K, measured 2026-12-29). Where the relative covariance of $\sigma$ is the same over a group it does nothing.
 - **The two parts have names, and the first can be used alone.** In ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 every reaction with a File 34 has a File 33 (742, counted 2026-12-29), but not always up to the same energy. Where the second is missing, the first part is still what the file says of the coefficient with a fixed weight.

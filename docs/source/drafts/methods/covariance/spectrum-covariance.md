@@ -73,10 +73,27 @@ Neighbouring intervals deviate together, so a group has nearly the relative devi
 
 ## Conventions and choices
 
+Two codes process File 35 by themselves and were compared with kika in their sources: the ERRORR module of NJOY (2016.79, MacFarlane et al. 2017) and FUDGE 6.14.0 (Mattoon et al. 2023). FRENDY (2024-10-30) reads and writes the file without taking it to groups,
+SANDY 1.2.0 calls ERRORR, and OpenMC 0.16.0 does not read it.
+
+| Point | kika | ERRORR | FUDGE |
+|---|---|---|---|
+| Reactions and ranges | all that the file has | fission, one range in a run | all that the file has |
+| Inside an interval of the mesh | spread evenly over the energy | the same, times the flux at the outgoing energy | a constant value |
+| A group of several intervals | the sum of their numbers | the same | their average by width |
+| An incident group over two ranges | not given; the two reference cases are | no incident groups | the ranges are not joined |
+| Energies outside the mesh | not given, with the share that is covered | zero | zero |
+| Relative to | the probabilities of each incident group | the spectrum at one incident energy of the range | the matrix is kept absolute |
+| Rows that do not add up to zero | as the file gives them, marked as not recommended | corrected with eq. 35.2 where a positive sum passes the limit | not looked at |
+| A matrix that is all zeros | zero, marked as not recommended | zero | zero, with a warning |
+| A variance that no probability can have | marked as not recommended | not looked at | not looked at |
+
+The reasons, and the size of the differences that were measured, follow.
+
 - **The evaluator's mesh is the default result, and groups are given when asked for**, as in {doc}`covariance-assembly`.
 - **The even spread is the rule of the format.** Spreading the covariance with the spectrum would make the relative deviation constant inside an interval, and would make the matrix depend on a spectrum that has to be chosen. The choice matters only in groups that cut an
-  interval, and `cuts` says which they are. ERRORR, the covariance module of NJOY (MacFarlane et al. 2017), takes the same rule.
-- **The matrix belongs to the probabilities.** FUDGE (Mattoon et al. 2023) averages the numbers of the intervals by width, as if they were a density. For groups wider than the intervals of the file, that is not the covariance of the probability of the group.
+  interval, and `cuts` says which they are. ERRORR takes the same rule.
+- **The matrix belongs to the probabilities.** FUDGE averages the numbers of the intervals by width, as if they were a density. For groups wider than the intervals of the file, that is not the covariance of the probability of the group.
 - **Inside a range the spectrum deviates as a whole.** The file has one matrix for the spectra of a range (ENDF-6 35.1), so their deviations are taken as the same at all of its energies, and an average over some of them has the full covariance of the range. If they were independent, the
   average would have less.
 - **Nothing is assumed between ranges.** Taking them as independent makes the deviation of a wide incident group too small if they are positively correlated, by an amount that the evaluation does not tell. The two reference cases are there for whoever has to choose.
