@@ -1302,13 +1302,14 @@ def _project_matrix(
 
 
 def hold_not_given(cov: CrossSectionCovariance, mf3_sections: Optional[Dict[int, object]] = None,
-                   logger=None) -> Tuple[CrossSectionCovariance, List[dict]]:
+                   logger=None, *, derived: Sequence[int] = ()) -> Tuple[CrossSectionCovariance, List[dict]]:
     """A copy of *cov* to draw from, that leaves unperturbed what the evaluation gives no covariance of.
 
     Every group whose variance is ``nan`` gets a row and a column of zeros in all
     the blocks of its reaction. The second value lists them by reaction: ``mt``,
     ``groups`` (how many), ``energies`` (the ranges, in the unit of *cov*) and
     ``share``, the part of the integral of σ(E) in them (None without σ(E)).
+    The reactions in *derived*, which follow others and not their own draw, are not listed.
     """
     edges = np.asarray(cov.energy_grid, dtype=float)
     missing = {}
@@ -1328,6 +1329,8 @@ def hold_not_given(cov: CrossSectionCovariance, mf3_sections: Optional[Dict[int,
                              "this covariance at energies where it gives the variances of both")
         held.matrices[i] = matrix
     for (_, mt), lost in missing.items():
+        if mt in derived:
+            continue
         ends = np.flatnonzero(np.diff(np.concatenate([[False], lost, [False]]).astype(int)))
         share = None
         if (mf3_sections or {}).get(mt) is not None:

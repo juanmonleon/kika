@@ -9,10 +9,14 @@ import pytest
 
 from kika.cov.cross_section_covariance import CrossSectionCovariance
 from kika.cov.group_arithmetic import MixedKindsNeedCrossSections, not_known_to_be_zero
-from kika.endf.classes.mf33.mf33 import MF33MT, MF33NeedsCrossSections, NISubSubsectionRecord, Subsection
+from kika.endf.classes.mf1.mf1mt452 import MF1MT452
+from kika.endf.classes.mf1.mf1mt455 import MF1MT455
+from kika.endf.classes.mf1.mf1mt456 import MF1MT456
+from kika.endf.classes.mf33.mf33 import MF33MT, MF33NeedsCrossSections, NCSubSubsection, NISubSubsectionRecord, Subsection
 from kika.endf.model_adapter.covariances import decodeMF33MT
 from kika.nuclear_data.model import CovarianceMatrix, Mixed
 from kika.processing import mf33_needs_pendf
+from kika.sampling.mf31_sampling import build_mf31_covariance
 from kika.sampling.mf33_sampling import NO_CROSS_SECTION, build_mf33_covariance, build_mf33_covariance_from_suite, hold_not_given, suite_needs_cross_sections
 
 #: MT2 has two records with energies between them, MT51 starts at 1 and ends at 4, and MT102 covers all.
@@ -224,3 +228,35 @@ def test_the_perturbation_from_the_model_says_why_it_leaves_the_reaction_out(mon
     say = lambda mt, **k: engine._leftOutSentences(left_out, [Selection(33, mt=mt)], **k)
     assert say([2, 51]) == say(None) == ["MT51: the evaluation gives the covariance and no cross section, which is a defect of the evaluation"]
     assert say([2]) == say(None, named=True) == []
+
+
+def _nubar_tape():
+    """The total is the sum of its parts up to 2 and all the tables reach 5; the covariance of the delayed part is zero above 2."""
+    def section(mt, nc=(), ni=()):
+        return MF33MT(number=mt, _za=92238.0, _awr=236.0, _mat=9237, _subsections=[
+            Subsection(mat1=0, mt1=mt, nc=len(nc), ni=len(ni), nc_records=list(nc), ni_records=list(ni))])
+    total = NCSubSubsection(lty=0, e1=0.5, e2=2.0, ci=[1.0, 1.0], xmti=[455.0, 456.0])
+    covariances = {452: section(452, nc=[total]), 455: section(455, ni=[_record([0.5, 2.0, 5.0], [0.04, 0.0])]),
+                   456: section(456, ni=[_record([0.5, 5.0], [0.01])])}
+
+    def table(kind, value):
+        return kind(_za=92238.0, _awr=236.0, _mat=9237, _lnu=2, _energies=[0.5, 5.0], _nubar=[value] * 2, _interpolation=[(2, 2)], _nr=1, _np=2)
+    files = {31: SimpleNamespace(sections=covariances),
+             1: SimpleNamespace(sections={452: table(MF1MT452, 4.0), 455: table(MF1MT455, 1.0), 456: table(MF1MT456, 3.0)})}
+    return SimpleNamespace(get_file=files.get)
+
+
+def test_the_total_neutrons_per_fission_is_nan_where_its_sum_ends_and_a_stated_zero_stays():
+    cov = build_mf31_covariance(_nubar_tape())[0]
+    assert list(cov.energy_grid) == [0.5, 2.0, 5.0]
+    found = _variances(cov)
+    np.testing.assert_allclose(found[452], [(0.04 + 9 * 0.01) / 16, np.nan])
+    np.testing.assert_allclose(found[455], [0.04, 0.0])
+    np.testing.assert_allclose(found[456], 0.01)
+
+
+def test_a_reaction_that_follows_others_is_held_and_not_listed():
+    cov = build_mf31_covariance(_nubar_tape())[0]
+    assert [r["mt"] for r in hold_not_given(cov)[1]] == [452]
+    held, record = hold_not_given(cov, derived=(452,))
+    assert record == [] and _variances(held)[452][1] == 0.0

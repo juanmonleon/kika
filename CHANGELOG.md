@@ -11,6 +11,8 @@
 - The matrix of several MF33 reactions (`load_mf33_covariance`, `build_mf33_covariance`) is `nan`, no longer zero, at energies
   that the record of a reaction leaves out and where its cross section is not zero (MT51 of C-12 of ENDF/B-VIII.1 above 6.455 MeV;
   many reactions of JEFF-4.0 above 29 MeV). Sampling draws the same factors and now lists those energies as not perturbed.
+- The MF31 matrix built from a tape (`load_mf31_covariance`, `build_mf31_covariance`) is `nan`, no longer zero, where the evaluation gives no covariance of a
+  nu-bar (MT452 above 20 MeV in Am-241 of ENDF/B-VIII.1 and 14 tapes of JEFF-4.0 and JENDL-5), as it already was from a model. Sampling does not change.
 - Where neither the record nor the cross section of a reaction reaches, that matrix is `nan` too (U-235 of ENDF/B-VIII.1 above 30 MeV; H-1
   and B-10 below 1e-5 eV). Telling this needs σ(E): `load_mf33_covariance` reconstructs it, and `build_mf33_covariance` raises `MF33NeedsCrossSections` without it.
 - A reaction with a covariance and no cross section in the evaluation (MT11 of Cl-35 of JEFF-4.0) no longer stops the matrix of the
