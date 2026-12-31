@@ -111,6 +111,9 @@ Every covariance of a nuclide
    :members: NuclideCovariance, NuclideContribution
    :inherited-members:
 
+.. automodule:: kika.endf.nuclide_report
+   :members: NuclideReport
+
 Covariance of the cross sections, resonance parameters included
 ---------------------------------------------------------------
 
