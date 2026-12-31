@@ -522,6 +522,28 @@ variance of a group goes with the square of the weight, and ERRORR takes the rat
 1/E and half a unit of lethargy. Inside the unresolved ranges that MF 33 covers, 4129 of 4370 pairs agree within 2 %. Of the others, 110 are of the reactions
 to which ERRORR also adds a part of MF 32 (total, elastic, fission and capture), and 131 of other reactions, all but one with the 2 % of LB=8.
 
+**Time against ERRORR.** Both codes do the same work from the same tape and the same cross-sections at 293.6 K: a COVFIL file with the relative
+covariances between every two reactions of MF 32 and MF 33, in ECCO-33 with a $1/E$ flux. The sample is 24 evaluations at equal steps of
+the time that ERRORR took in the comparison above, and five of the slow ones apart.
+
+| Evaluations | ERRORR | kika | ERRORR over kika | kika takes less in |
+|---|---|---|---|---|
+| ERRORR takes less than 10 s (10) | 36 s | 61 s | 0.07 to 2.7 | 3 of 10 |
+| ERRORR takes more than 10 s (14) | 489 s | 121 s | 1.2 to 10.5 | 14 of 14 |
+| slow ones, apart (5) | 1810 s | 320 s | 2.7 to 8.8 | 5 of 5 |
+
+They are CPU seconds on one thread of an Intel i9-11900K (measured 2026-12-31). The machine was shared: between 31 and 100 % of its processors were
+busy with other calculations. The two codes ran in turns, three times each, and the table has the median (one run where ERRORR takes over 150 s). The longest
+run of an evaluation is 1.05 times the shortest for ERRORR and 1.11 for kika (medians), and 1.34 and 1.60 at most. In no evaluation do the runs change
+which code takes less. ERRORR is the build above, compiled with gfortran, and its time includes the two conversions of its tapes with MODER. That of
+kika includes the reading, the checks of every run, the derivatives at 293.6 K and the file read back.
+
+Making the cross-sections is not counted. kika takes 187 s for those of the 24, as much as for their covariances. Starting Python and importing kika are not counted either.
+
+kika takes longer in seven light evaluations: Cf-251, Cf-252, Np-238 and Am-243 of JENDL-5, and Cs-135, Hg-200 and Ni-64 of JEFF-4.0. In them the covariances of
+all the pairs take it 1 to 4 s, also with four resonances, and the derivatives, which have all the levels of the range and the temperature, 0.2 to 15 s. The largest difference is Am-243, 13.2 s against 0.9 s: its format is LCOMP=0, where ERRORR differentiates each of the 356 resonances alone, at 0 K.
+With many resonances the cost of ERRORR is that of reconstructing the cross-section again for each parameter.
+
 **First order against drawn parameters.** Around the two resonances of
 {numref}`fig-resonance-parameter-covariance`, at 0 K, a test compares the first order with the
 spread of 300 drawn sets
