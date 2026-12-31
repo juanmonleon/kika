@@ -24,6 +24,14 @@ def test_a_split_bin_is_copied_and_the_part_outside_the_mesh_counts_as_zero():
     np.testing.assert_allclose(np.diag(collapse_covariance(C, operator)), [0.04, 0.09, 0.09 / 4, 0.0])
 
 
+def test_a_bin_where_the_weight_has_no_integral_is_refused():
+    weight = WeightingFunction.maxwellian, WeightingFunction.maxwellian_antiderivative
+    mesh = np.array([1e-5, 0.1, 1.0, 10.0, 1e3])
+    with pytest.raises(ValueError, match="2 of the 4 bins asked for, the first from 1 to 10"):
+        compute_rebin_operator(mesh, mesh, *weight)
+    np.testing.assert_allclose(compute_rebin_operator(mesh, mesh[:3], *weight), np.eye(4)[:2])
+
+
 def test_relative_and_absolute_are_inverse_and_a_zero_value_has_no_relative():
     rows, columns = np.array([2.0, 5.0]), np.array([3.0, 0.0])
     absolute = relative_to_absolute(C, rows, columns)
