@@ -425,6 +425,7 @@
 - A group whose covariance the evaluation does not give (`nan`) stays `nan` in the uncertainties of
   `CrossSectionCovariance.to_plot_data` and of Legendre heat maps, where it came out as 0, and on the diagonal of a
   correlation matrix, where it came out as 1.
+- `MultigroupLegendreCovariance.plot_covariance_heatmap` draws. It stopped with a `TypeError` on every call. Its arguments are now those of `LegendreCovariance.plot_covariance_heatmap` (`legendre_coeffs` and `cmap` replace `orders` and `colormap`).
 - Two MF33 records of a reaction with energies between them stay apart in the model and in GNDS, where one matrix stated a zero there
   (MT2 of C-12). The covariance of MT4 of C-12 from the model or from GNDS is now that of the tape.
 - `to_covfil` writes the pairs of reactions without a covariance as zeros, as ERRORR does, so that COVR can read the whole material.

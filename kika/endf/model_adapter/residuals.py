@@ -252,7 +252,7 @@ def _nameAsLevel(suite, product, pid: str, reaction) -> None:
     for record in fields.get("products", ()):
         if record.get("label") == old:
             record["label"], record["pid"] = product.label, pid
-    _repointFlag(suite, reaction, old, _productHref(reaction, product.label))
+    _repointFlags(suite, {_productHref(reaction, old): _productHref(reaction, product.label)})
 
 
 def _photonsIntoDecay(suite, reaction, residual) -> None:
@@ -264,12 +264,10 @@ def _photonsIntoDecay(suite, reaction, residual) -> None:
     reaction.outputChannel.products.products[:] = [
         p for p in reaction.outputChannel.products if p.pid != "photon"]
     residual.outputChannel.products.products.extend(photons)
-    moved = {}
-    for photon in photons:
-        href = (_productHref(reaction, residual.label)
-                + f"/outputChannel/products/product[@label='{photon.label}']")
-        moved[_productHref(reaction, photon.label) + "/multiplicity"] = href + "/multiplicity"
-        _repointFlag(suite, reaction, photon.label, href)
+    decay = f"{_productHref(reaction, residual.label)}/outputChannel/products/product[@label='"
+    places = {_productHref(reaction, photon.label): f"{decay}{photon.label}']" for photon in photons}
+    moved = {old + "/multiplicity": new + "/multiplicity" for old, new in places.items()}
+    _repointFlags(suite, places)
     for total in suite.sums.multiplicitySums:
         for summand in total.summands:
             summand.href = moved.get(summand.href, summand.href)
@@ -286,16 +284,14 @@ def _productHref(reaction, label: str) -> str:
     return f"{reactionHref(reaction)}/outputChannel/products/product[@label='{label}']"
 
 
-def _repointFlag(suite, reaction, oldLabel: str, href: str) -> None:
-    """Move the conversion flag ``decode._flagMF6`` put on a product that moved."""
+def _repointFlags(suite, places) -> None:
+    """Move the conversion flags ``decode._flagMF6`` put on products that moved, ``{old href: new href}``."""
     from kika.nuclear_data.model.endf_conversion import EndfConversionFlags
 
     flags = EndfConversionFlags.of(suite)
     if flags is None:
         return
-    old = _productHref(reaction, oldLabel)
-    flags.conversions[:] = [(href if target == old else target, text)
-                            for target, text in flags.conversions]
+    flags.conversions[:] = [(places.get(target, target), text) for target, text in flags.conversions]
 
 
 def attachResiduals(suite, report):
