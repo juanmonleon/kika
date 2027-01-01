@@ -1574,12 +1574,14 @@ def _sumStatements(suite, endfObj, covarianceSource, log):
 
     Read off the parsed ENDF (or the separate covariance tape, when there is
     one: the statements belong to whichever file holds the covariance). A GNDS
-    source carries neither, and gets neither.
+    source and a group matrix carry neither, and get neither.
     """
     from kika.sampling.cross_section_sums import readSumStatements, suiteSumLayout
 
     tape = endfObj
     if covarianceSource is not None:
+        if _isGroupMatrix(covarianceSource):
+            return {}, {}
         from kika.endf import read_endf
 
         tape = read_endf(str(covarianceSource), mf_numbers=[33])
@@ -2088,8 +2090,13 @@ def _drawEverything(blocks, index, nSamples, *, seed, space, decompositionMethod
     return samples, diagnostics
 
 
-def _readCovarianceFrom(path, expectedZaid, log):
-    """The covariance suite of a *second* tape, to perturb the first with.
+def _readCovarianceFrom(path, expectedZaid, log, suite=None, own=None, endfObj=None):
+    """The covariance suite of a *second* file, to perturb the first with.
+
+    A group matrix (COVFIL, COVERX, BOXER) takes the place of the covariance of the cross
+    sections alone, and *own*, the evaluation's, gives the rest: see
+    :func:`~kika.sampling.processed_perturbation.groupCovarianceSuite`. A tape takes the
+    place of all of it.
 
     Normally an evaluation states its own covariance and this does not happen.
     It exists for the case where the covariance a user has for a nuclide lives
@@ -2111,6 +2118,8 @@ def _readCovarianceFrom(path, expectedZaid, log):
     path = Path(path)
     if not path.is_file():
         raise ValueError(f"covariance file not found: {path}")
+    if suite is not None and _isGroupMatrix(path):
+        return _readGroupMatrixFor(path, suite, own, endfObj, log), None
 
     with log.timed("read", "read the covariance from a separate file",
                    subject=path.name) as info:
@@ -2133,6 +2142,79 @@ def _readCovarianceFrom(path, expectedZaid, log):
         f"evaluation declares",
         subject=path.name, code="covariance_from_another_file")
     return covariances, covReport
+
+
+def _isGroupMatrix(path) -> bool:
+    """Whether *path* is a COVFIL, COVERX or BOXER file."""
+    from kika import identify
+    from kika._read import UnknownFormatError
+    from kika.sampling.processed_perturbation import GROUP_FORMATS
+
+    try:
+        return Path(path).is_file() and identify(path) in GROUP_FORMATS
+    except UnknownFormatError:
+        return False
+
+
+def _readGroupMatrixFor(path, suite, own, endfObj, log):
+    """The evaluation's covariances with the cross sections' taken from a group matrix."""
+    from kika.sampling.cross_section_sums import suiteSumLayout
+    from kika.sampling.processed_perturbation import groupCovarianceSuite
+
+    path = Path(path)
+    stream = _nuclideStream(suite, endfObj)
+    with log.timed("read", "read the covariance from a group matrix",
+                   subject=path.name) as info:
+        covariances, found = groupCovarianceSuite(
+            path, stream // 10, suiteSumLayout(suite)[0], own, isomer=stream % 10)
+        info.update(covarianceFormat=found["format"], groups=found["groups"],
+                    energyRange=list(found["energyRange"]), reactions=found["reactions"])
+    log.warning(
+        f"the covariance of the cross sections is taken from {path.name} "
+        f"({found['format']}, {found['groups']} groups) and not from the evaluation: one "
+        f"factor per group of that matrix. Nothing in either file states that they belong "
+        f"together", subject=path.name, code="covariance_from_another_file")
+    if found["leftOut"]:
+        log.note(f"MT{', MT'.join(str(mt) for mt in found['leftOut'])} of {path.name} "
+                 f"{'is' if len(found['leftOut']) == 1 else 'are'} not perturbed: not a cross "
+                 f"section of the evaluation", subject=path.name, code="not_in_evaluation")
+    if found["warning"]:
+        log.warning(found["warning"], subject=path.name, code="isomer_covariance")
+    return covariances
+
+
+def _crossSectionStarts(suite, mts, background: bool) -> Dict[int, float]:
+    """Where (eV) each reaction opens, for those closed at the first energy of the file.
+
+    With *background* the resonance region is not in the cross section, whose zeros say
+    nothing: where the table starts is what counts.
+    """
+    from kika.nuclear_data.model import EVAL_LABEL
+
+    firsts: Dict[int, float] = {}
+    lowest = float("inf")
+    for container in (suite.reactions, suite.sums):
+        for reaction in container:
+            mt = getattr(reaction, "ENDF_MT", None)
+            section = getattr(reaction, "crossSection", None)
+            if mt is None or section is None or EVAL_LABEL not in section:
+                continue
+            form = section[EVAL_LABEL]
+            pieces = getattr(form, "function1ds", None) or [form]
+            if not all(hasattr(piece, "xs") for piece in pieces):
+                continue  # resonances plus a background: it has no threshold
+            xs = np.concatenate([np.asarray(piece.xs, dtype=float) for piece in pieces])
+            ys = np.concatenate([np.asarray(piece.ys, dtype=float) for piece in pieces])
+            if not xs.size:
+                continue
+            lowest = min(lowest, float(xs[0]))
+            above = np.flatnonzero(ys > 0.0)
+            if background:
+                firsts[int(mt)] = float(xs[0])
+            elif above.size:
+                # A table that opens with a zero opens at that zero, not at the next point.
+                firsts[int(mt)] = float(xs[max(int(above[0]) - 1, 0)])
+    return {mt: firsts[mt] for mt in mts if firsts.get(mt, lowest) > lowest}
 
 
 #: What ``perturbFromModel(resonanceRegion=...)`` accepts.
@@ -2531,7 +2613,8 @@ def _readSource(source, log, covarianceSource=None, pendfSource=None):
             info["suiteDecode"] = suiteReport.summary()
         if covarianceSource is not None:
             covariances, covReport = _readCovarianceFrom(
-                covarianceSource, getattr(endfObj, "zaid", None), log)
+                covarianceSource, getattr(endfObj, "zaid", None), log,
+                suite, covariances, endfObj)
         return suite, covariances, endfObj, None, "endf", (covReport, suiteReport)
 
     from kika._read import sniff_format
@@ -2552,7 +2635,7 @@ def _readSource(source, log, covarianceSource=None, pendfSource=None):
             # A GNDS source carries no ZAID to compare against, so the check
             # that the two files are about the same nuclide cannot run here.
             covariances, _covReport = _readCovarianceFrom(
-                covarianceSource, None, log)
+                covarianceSource, None, log, suite, covariances)
             return suite, covariances, None, path, "gnds", (suite.report, suite.report)
         if covariances is None or not getattr(covariances, "covarianceSections", None):
             raise ValueError(
@@ -2585,7 +2668,8 @@ def _readSource(source, log, covarianceSource=None, pendfSource=None):
         info["evaluation"] = _evaluationInfo(endfObj, path)
     if covarianceSource is not None:
         covariances, covReport = _readCovarianceFrom(
-            covarianceSource, getattr(endfObj, "zaid", None), log)
+            covarianceSource, getattr(endfObj, "zaid", None), log,
+            suite, covariances, endfObj)
     return suite, covariances, endfObj, path, "endf", (covReport, suiteReport)
 
 
@@ -3704,9 +3788,21 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         with a note. With ``"ace"`` among the formats, one NJOY run per worker is
         what fills them.
     covarianceSource
-        A second ENDF tape to take the covariance from, leaving the model to
+        A second file to take the covariance from, leaving the model to
         come from *source*. ``None`` (the default) is the normal case: an
-        evaluation states its own covariance. Use this only when the
+        evaluation states its own covariance.
+
+        A COVFIL, COVERX or BOXER matrix gives the covariance of the cross
+        sections, with one factor per group of that matrix, and the evaluation
+        gives the others. It is how the samples have the same groups as the
+        matrix and the sensitivities of a sandwich-formula calculation. The
+        nuclide has to be in the matrix. With *conditioningPlan* ``None`` the
+        variances that group averaging inflates are first brought back and the
+        deviations limited to 300 %, as in
+        :func:`~kika.sampling.processed_perturbation.perturbProcessed`.
+        Above the last group nothing is perturbed.
+
+        An ENDF tape gives every covariance. Use it only when the
         uncertainty you have lives in a different file from the evaluation you
         want to perturb. The run records a warning, because nothing in either
         file says the two belong together. A missing file is refused, and so is a
@@ -3933,6 +4029,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     suite, covariances, endfObj, sourcePath, sourceFormat, reports = \
         _readSource(source, log, covarianceSource, pendfSource)
     covReport, suiteReport = reports
+    groupMatrix = covarianceSource is not None and _isGroupMatrix(covarianceSource)
 
     originalSourcePath = resonanceTape = sourcePath
     pendfPath = None
@@ -4173,9 +4270,29 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                if wanted in ("log", "mixed")}
     blocks = [(key, toDrawSpace(matrix, index[key], space) if key in logKeys
                else matrix) for key, matrix in blocks]
+    logStated = {key: statedBlocks[key] for key in logKeys}
+    groupKeys = [key for key, meta in index.items() if groupMatrix
+                 and all(c.mf == 33 for c in meta["components"])]
+    groupSteps, groupRecords = [], []
+    if conditioningPlan is None:
+        from kika.sampling.processed_perturbation import _groupRepairs
+
+        for key in groupKeys:
+            starts = _crossSectionStarts(
+                suite, {c.mt for c in index[key]["components"]},
+                background=bool(ranges) and not resonanceRecord["reconstructed"])
+            repaired, records, steps = _groupRepairs(
+                key, logStated[key], index, starts, 3.0, log, labels)
+            blocks = [(k, repaired if k == key else m) for k, m in blocks]
+            logStated[key] = np.expm1(repaired)
+            groupSteps += steps
+            groupRecords += records
     blocks, plan, report, conditioningApplied, conditioningMode, attribution = _condition(
         blocks, index, conditioningPlan, log, labels, layer1,
-        stated={key: statedBlocks[key] for key in logKeys}, outputDir=outputDir)
+        stated=logStated, outputDir=outputDir)
+    if groupSteps:
+        plan = dataclasses.replace(plan, steps=tuple(groupSteps) + tuple(plan.steps))
+        conditioningApplied = tuple(groupRecords) + tuple(conditioningApplied)
 
     with log.timed("drawn", f"drew {nSamples} sample(s) of {len(blocks)} block(s)"):
         samples, drawDiagnostics = _drawEverything(
@@ -4184,8 +4301,14 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
             samplingMethod=samplingMethod, psdMethod=psdMethod, nullTol=nullTol,
             logger=None, statedBlocks=_sumRuleReference(statedBlocks, index, plan),
             inDrawSpace=True,
-            stream=_nuclideStream(suite, endfObj) if independentNuclides else None)
+            stream=_nuclideStream(suite, endfObj) if independentNuclides else None,
+            # One matrix comes in several formats, rounded differently in each.
+            stable=groupMatrix)
         _pinRemovedRows(samples, index, plan)
+        for key, matrix in blocks:
+            if key in groupKeys:
+                # A group with no variance comes out of the decomposition with rounding in it.
+                samples[key][:, np.diag(matrix) == 0.0] = 1.0
         _refuseNonPositiveFactors(samples, index)
     for key, diag in drawDiagnostics.items():
         log.event("drawn", f"rank {diag['rank']} of {diag['n']}, "

@@ -43,6 +43,8 @@ Perturbing ACE and OpenMC HDF5 files
 
 .. autofunction:: kika.sampling.processed_perturbation.readGroupCovariance
 
+.. autofunction:: kika.sampling.processed_perturbation.groupCovarianceSuite
+
 Diagnosing a broken covariance
 ------------------------------
 
