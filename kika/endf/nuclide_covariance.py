@@ -7,7 +7,6 @@ import numpy as np
 
 from ..processing.covariances import NU, IntervalState, PairState, SpectrumCovariance
 from ..processing.covariances.angular import AngularTables
-from ..processing.covariances.shapes import CHORD
 from ..processing.groups import Weight
 from ..processing.groups.integrals import on_the_ends
 from .angular_covariance import AngularContribution, AngularCovariance, _read, _zaid

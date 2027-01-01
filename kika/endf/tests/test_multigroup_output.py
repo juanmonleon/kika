@@ -164,12 +164,30 @@ def test_the_ranges_of_groups():
     assert multigroup_output._ranges(edges, np.zeros(4, bool)) == ""
 
 
-def test_nothing_is_written_when_it_does_not_fit_or_does_not_read_back(fluorine, tmp_path, monkeypatch):
+def test_nothing_is_written_when_it_does_not_fit(fluorine, tmp_path, monkeypatch):
     monkeypatch.setattr(multigroup_output, "LARGEST", 100.)
     with pytest.raises(ProcessingOutputError, match="fewer groups") as caught:
         fluorine.write_multigroup(tmp_path, "ECCO33", FLUX)
     assert caught.value.category == "multigroup-failed" and not list(tmp_path.iterdir())
     assert fluorine.stages[-1].status == "rejected"
+
+
+@pytest.mark.parametrize("kind", ("coverx", "covfil", "boxer"))
+@pytest.mark.parametrize("spoilt", ("matrix", "average"))
+def test_nothing_is_written_when_it_does_not_read_back(fluorine, tmp_path, monkeypatch, kind, spoilt):
+    from kika.cov import parse_covmat
+    read = getattr(parse_covmat, f"read_{kind}")
+
+    def wrong(path):
+        back = read(path)
+        numbers = back.matrices[0] if spoilt == "matrix" else next(iter(back.cross_sections.values()))
+        numbers.flat[np.argmax(np.abs(numbers))] *= 1.001
+        return back
+
+    monkeypatch.setattr(parse_covmat, f"read_{kind}", wrong)
+    with pytest.raises(ProcessingOutputError, match="did not read back"):
+        fluorine.write_multigroup(tmp_path, "ECCO33", FLUX, temperatures=[293.6], formats=(kind,))
+    assert not list(tmp_path.iterdir())
 
 
 def test_what_is_asked_for_is_checked_first(fluorine, tmp_path):

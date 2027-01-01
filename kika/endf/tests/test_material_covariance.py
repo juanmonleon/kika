@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from kika.endf.material_covariance import Evaluated
-from kika.endf.tests.test_cross_section_covariance import EDGES, FLUX, matrix, parts  # noqa: F401 - fixture
+from kika.endf.tests.test_cross_section_covariance import matrix, parts  # noqa: F401 - fixture
 from kika.endf.tests.test_nuclide_covariance import BANDS, FISSIONS, FLAT, MESH, moved_by, nuclide, sensitive_to, spectra  # noqa: F401 - fixtures
 from kika.endf.tests.test_resonance_covariance import run, tapes  # noqa: F401 - fixtures
 from kika.processing.covariances import Component, PairState, Stated

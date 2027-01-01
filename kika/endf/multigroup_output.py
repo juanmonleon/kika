@@ -396,6 +396,8 @@ def _write_checked(matrix, path, kind, title) -> Path:
         and np.all(np.diff(back.energy_grid) > 0) and set(blocks) | zero == set(wanted)
     for at, b in wanted.items():
         same = same and np.allclose(blocks.get(at, 0.0), b, rtol=precision, atol=1e-29)
+    for (zaid, name), average in matrix.cross_sections.items():
+        same = same and np.allclose(back.cross_sections.get((called[zaid], name), 0.0), average, rtol=precision, atol=1e-29)
     if not same:
         raise ValueError(f"{path.name} did not read back as it was written")
     return path

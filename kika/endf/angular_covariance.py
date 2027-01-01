@@ -12,7 +12,7 @@ from kika.nuclear_data.model import Mixed
 
 from ..cov.multigroup import MultigroupLegendreCovariance
 from ..processing.covariances.angular import CENTER, LAB, AngularAverages, AngularDistribution, AngularTables
-from ..processing.covariances.contribution import CORRELATION, ROUNDING, IntervalContribution
+from ..processing.covariances.contribution import CORRELATION, ROUNDING
 from ..processing.covariances.intervals import IntervalState
 from ..processing.groups import Weight
 from ..processing.groups.integrals import on_the_ends

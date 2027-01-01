@@ -417,7 +417,7 @@ A MAT above 9999 does not fit the four-column field, and the writer refuses it.
 {py:meth}`~kika.endf.EndfProcessing.write_multigroup` writes, for each temperature, a table of
 the group averages and the covariances of the cross-sections and of $\bar\nu$ (Files 31, 32 and
 33) in the formats that are asked for. Every matrix file is read back and compared with the
-matrix (within $10^{-6}$ for COVERX, $10^{-5}$ for COVFIL and $10^{-7}$ for BOXER, written with `nvf` = 14) before it is
+matrix and with the averages (within $10^{-6}$ for COVERX, $10^{-5}$ for COVFIL and $10^{-7}$ for BOXER, written with `nvf` = 14) before it is
 delivered, and nothing is written if one differs. With `covfil` there are tapes of other Files,
 because COVERX and BOXER have no field for the File:
 
@@ -571,7 +571,8 @@ vectors.
   (`kika/cov/tests/test_readers_say_what_they_dropped.py`).
 
 - **The files of a run**: every format has the same matrix
-  (`kika/endf/tests/test_multigroup_output.py::test_every_format_has_the_same_matrix`), each tape
+  (`kika/endf/tests/test_multigroup_output.py::test_every_format_has_the_same_matrix`), a matrix or an
+  average that does not read back leaves no file (`::test_nothing_is_written_when_it_does_not_read_back`), each tape
   has the numbers of the matrix it comes from
   (`kika/endf/tests/test_multigroup_tapes.py::test_the_average_cosine_goes_to_its_own_tape`,
   `::test_each_range_of_a_spectrum_goes_to_its_own_tape`,

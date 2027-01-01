@@ -16,7 +16,6 @@ import logging
 from kika.sensitivities.sdf import SDFData
 from kika.sensitivities.profile import SensitivityProfile
 from kika.UQ.alignment import AlignmentReport, AlignmentResult, CovarianceInput, ParameterKey, align_sensitivity_covariance
-from kika.cov.cross_section_covariance import CrossSectionCovariance
 from kika.cov.multigroup.mg_legendre_covariance import MultigroupLegendreCovariance
 from kika._constants import (
     MT_TO_REACTION,
