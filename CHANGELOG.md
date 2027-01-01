@@ -6,6 +6,8 @@
 
 - `perturbFromModel` and `perturbProcessed` take `independentNuclides=True`, for samples of several nuclides used in one
   calculation. Without it those samples are correlated: always with one seed, and with Sobol also with different seeds.
+- `kika.sampling.joint_blocks.perturbableReactions`: the reactions of a covariance suite that `perturbFromModel` can draw, those
+  stated in several matrices or as absolute ones included, without the cross sections.
 
 ### Changed results
 

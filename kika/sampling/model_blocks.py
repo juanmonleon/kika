@@ -703,10 +703,10 @@ def _stated_matrix(form, where: str):
     of the NI matrix and that ``Sum``). A ``Sum`` is a statement about other
     sections, which :mod:`kika.sampling.cross_section_sums` realises on the
     draw (a derived sum is re-derived, a ``Remainder`` takes the difference),
-    so it contributes no block here. Any other form without one matrix still
-    raises: the sampler does not yet take a GNDS ``mixed`` of matrices or one
-    holding a ``shortRangeSelfScalingVariance``, which
-    :func:`kika.cov.group_arithmetic.collapse_form` sums for reading.
+    so it contributes no block here. Any other form without one matrix raises:
+    ``perturbFromModel`` adds the matrices of a ``mixed`` and the
+    ``shortRangeSelfScalingVariance`` before it gets here
+    (:func:`kika.sampling.mf33_sampling.collapseComponentForms`).
     """
     if _is_sum_statement(form):
         return None
