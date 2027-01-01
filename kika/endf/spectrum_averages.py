@@ -163,11 +163,14 @@ class NuclideAverages(AngularAverages):
             return self._integral(self.edges, names)[0]
         return super()._whole(quantity, names)
 
+    def _averaged_over(self, quantity):
+        return (self.incident, self.holds) if isinstance(quantity, Shape) else super()._averaged_over(quantity)
+
     def _parts(self, quantity, part):
         if not isinstance(quantity, Shape):
             return super()._parts(quantity, part)
         mt, number, found = quantity.mt, self.emitted[quantity.mt].number, self.average(quantity)
-        one = (self.holds >= 0).astype(float)
-        less = -np.divide(found.integral, found.divisor, out=np.zeros(one.size), where=found.divisor != 0)
+        one = ((self.holds >= 0) & self.moves_with_rate(quantity)).astype(float)
+        less = -np.divide(found.integral, found.divisor, out=np.zeros(one.size), where=(found.divisor != 0) & (one > 0))
         moved = {FISSION: (mt, ((one, (number, quantity)), (less, (number,)))), NEUTRONS: (number, ((one, (mt, quantity)), (less, (mt,))))}
         return [piece for name, piece in moved.items() if part in (None, "weight", name)]

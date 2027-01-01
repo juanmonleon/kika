@@ -143,6 +143,7 @@ def test_the_resonance_parameters_move_the_average_through_the_cross_section(run
                 assert np.abs(moved[quantity][:, column] - wanted).max() < 2e-5 * np.abs(wanted).max()
             whole, own = found.covariance((2, order)), found.covariance((2, order), part="own")
             np.testing.assert_allclose(whole - own, region.covariance.covariance(moved[quantity]), atol=1e-9 * np.abs(whole).max())
+            np.testing.assert_array_equal(found.resonance_part((2, order)), region.covariance.covariance(moved[quantity]))
     # On the energies of the evaluation nothing weighs a coefficient.
     np.testing.assert_allclose(source.intervals((2, 1)).relative_deviation((2, 1)), .1, rtol=1e-9)
 

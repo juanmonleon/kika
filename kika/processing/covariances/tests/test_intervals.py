@@ -279,3 +279,15 @@ def test_a_table_not_the_one_averaged_is_refused():
     found._kept[("table", "a")] = steps(TWO, [1, 1.001])
     with pytest.raises(ArithmeticError, match="cells of a"):
         found.covariance("a")
+
+
+@pytest.mark.parametrize("number, mesh, moves", [
+    ([0.1, 0.1, 0.1], [1.0, 1.7, 3.1, 7.3], False),
+    ([0.1, 0.1, 0.3], [0.5, 9.0], False),
+    ([0.1, 0.1, 0.3], [1.0, 3.3, 7.3], True)])
+def test_what_an_average_cannot_take_from_its_weight_is_exactly_zero(number, mesh, moves):
+    x, matrix = np.array([0.5, 2.9, 9.0]), np.diag(np.full(len(mesh) - 1, 0.04))
+    stated = Stated({("f", "f"): [component(matrix, mesh)], ("n", "n"): [component(np.zeros((1, 1)), [0.5, 9.0])]})
+    tables = {"f": (x, np.array([0.3, 1.9, 0.7]), LINLIN), "n": (x, np.array(number), LINLIN)}
+    found = AverageCovariance(stated, tables.__getitem__, [1.0, 7.3], Weight.slowing_down(), {"n": "f"}.get)
+    assert (found.covariance("n")[0][0, 0] != 0) == (found.covariance("n", "f")[0][0, 0] != 0) == moves

@@ -148,6 +148,9 @@ def test_the_weight_of_a_spectrum_against_its_cells(spectra):
         np.testing.assert_allclose(got.transpose(0, 2, 1, 3), wanted, rtol=0, atol=2e-5 * abs(wanted).max())
     share = found._averages._factor(102, found._averages._parts(102, None)[0], 102, MESH, True)[0].toarray()
     # In the last incident group the relative covariance is one number, and moves nothing.
+    for shape in found._averages.names(18):
+        for basis, piece in zip((18, 456), found._averages._parts(shape, None)):
+            assert not found._averages._factor(shape, piece, basis, MESH, True)[0].toarray()[found._averages.holds == 2].any()
     for g, name in enumerate(found.quantities[-3:-1]):
         wanted = factors[g] @ RELATIVE[18, 102] @ share.T
         np.testing.assert_allclose(found.covariance(name, 102) - without_file_33(found, name, 102, None), wanted, rtol=0, atol=2e-4 * abs(wanted).max())

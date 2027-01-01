@@ -389,9 +389,39 @@ class AverageCovariance:
         own = (quantity, ((one, () if rate is None else (rate,)),))
         if rate is None:
             return [own] if part != "weight" else []
-        average = self.average(quantity).average
-        weighed = (rate, ((one, (quantity,)), (-np.where(np.isfinite(average), average, 0.0), ())))
+        average, moves = self.average(quantity).average, self.moves_with_rate(quantity)
+        weighed = (rate, ((1.0 * moves, (quantity,)), (-np.where(np.isfinite(average) & moves, average, 0.0), ())))
         return {None: [own, weighed], "own": [own], "weight": [weighed]}[part]
+
+    def _averaged_over(self, quantity) -> tuple:
+        """The bounds of what each average of a quantity is taken over, and which of them every group is in, or -1."""
+        return self.edges, np.arange(self.edges.size - 1)
+
+    def moves_with_rate(self, quantity) -> np.ndarray:
+        """The groups where the average of a quantity depends on the rate that weighs it: not where it is constant."""
+        def make():
+            (x, y), (bounds, holds) = self.table(quantity)[:2], self._averaged_over(quantity)
+            steps = np.r_[0, np.cumsum(np.diff(y) != 0)]
+            first, last = np.searchsorted(x, bounds[:-1], side="right") - 1, np.searchsorted(x, bounds[1:])
+            within = (first >= 0) & (last < len(x))
+            return (~within | (steps[np.minimum(last, len(x) - 1)] != steps[np.maximum(first, 0)]))[holds]
+        return self._once(("moves", quantity), make)
+
+    def _by_interval(self, average, part, basis, mesh, relative):
+        """:meth:`_by_cell` with the interval of *mesh* that holds each cell, or -1. Zero in an average that is inside one
+        interval of a relative covariance of what weighs it: all its weight moves by one factor, and the average does not."""
+        (source, weights), (bounds, holds) = part, self._averaged_over(average)
+        cells, (coefficient, group) = self._cells(basis), self._shares(source, basis)
+        interval = np.where(cells[1:] <= mesh[-1], np.searchsorted(mesh, cells[:-1], side="right") - 1, -1)
+        value, size = self._by_cell(average, part, basis, relative)
+        if relative and basis == source and len(weights) == 2:
+            over = holds[group]
+            apart = (interval < 0) | (coefficient != 1) | np.r_[False, (interval[1:] != interval[:-1]) & (over[1:] == over[:-1])]
+            whole = np.bincount(over + 1, apart, bounds.size)[1:] == 0
+            left, right = (np.bincount(over + 1, v, bounds.size)[1:] for v in (value, size))
+            self._record(verified(f"what the weight of {average} cannot move", np.where(whole, abs(left), 0.0), 1.0e-3 * PROMISE * right, bounds))
+            value = np.where((over >= 0) & whole[over], 0.0, value)
+        return value, size, interval
 
     def _shares(self, quantity, basis):
         """The coefficient of the deviation of *basis* in every cell of it, and the group of the cell."""
@@ -418,11 +448,10 @@ class AverageCovariance:
 
     def _factor(self, average, part, basis, mesh, relative):
         """How much each interval of *mesh* counts in every group, and the same without signs."""
-        cells, group = self._cells(basis), self._shares(part[0], basis)[1]
-        interval = np.searchsorted(mesh, cells[:-1], side="right") - 1
-        inside = (interval >= 0) & (cells[1:] <= mesh[-1])
+        value, size, interval = self._by_interval(average, part, basis, mesh, relative)
+        inside, group = interval >= 0, self._shares(part[0], basis)[1]
         shape, at = (self.edges.size - 1, len(mesh) - 1), (group[inside], interval[inside])
-        return tuple(csr_matrix((v[inside], at), shape) for v in self._by_cell(average, part, basis, relative))
+        return tuple(csr_matrix((v[inside], at), shape) for v in (value, size))
 
     def covariance(self, a, b=None, parts=(None, None)) -> Tuple[np.ndarray, np.ndarray]:
         """The covariance of the averages of two quantities, and the sum of what makes it up without signs.
@@ -515,11 +544,11 @@ class AverageCovariance:
 
     def _plain(self, a, b, left, right, p, q, kernels, rows, columns):
         """The sum over pairs of cells for the groups *rows* and *columns*, the kernel read from the interval that holds each cell."""
-        def side(average, part, basis, chosen):
+        def side(average, part, basis, chosen, meshes):
             cells, group = self._cells(basis), self._shares(part[0], basis)[1]
             kept = np.flatnonzero(np.isin(group, chosen))
             gather = (group[kept][:, None] == chosen).astype(float)
-            values = {r: self._by_cell(average, part, basis, r)[0][kept] for r in {c.relative for c in kernels}}
+            values = {key: self._by_interval(average, part, basis, mesh, key[0])[0][kept] for key, mesh in meshes.items()}
             return (cells[kept], cells[kept + 1]), gather, values
 
         def inside(mesh, x):
@@ -527,10 +556,12 @@ class AverageCovariance:
             hit = (x[0][:, None] >= mesh[:-1]) & (x[1][:, None] <= mesh[1:])
             return hit.astype(float)
 
-        (x, by_row, first), (y, by_column, second) = side(a, left, p, rows), side(b, right, q, columns)
+        named = [((c.relative, c.rows.tobytes()), (c.relative, c.columns.tobytes())) for c in kernels]
+        (x, by_row, first), (y, by_column, second) = (
+            side(a, left, p, rows, {k[0]: c.rows for k, c in zip(named, kernels)}), side(b, right, q, columns, {k[1]: c.columns for k, c in zip(named, kernels)}))
         total = np.zeros((x[0].size, y[0].size))
-        for c in kernels:
-            total += first[c.relative][:, None] * (inside(c.rows, x) @ c.matrix @ inside(c.columns, y).T) * second[c.relative]
+        for (row, column), c in zip(named, kernels):
+            total += first[row][:, None] * (inside(c.rows, x) @ c.matrix @ inside(c.columns, y).T) * second[column]
         return by_row.T @ total @ by_column
 
     def _plain_short(self, a, b, left, right, basis, rows, columns):

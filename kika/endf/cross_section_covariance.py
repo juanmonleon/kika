@@ -185,7 +185,8 @@ class CombinedContribution(IntervalContribution):
         """The derivatives of an average over a reaction rate, from those of the averages of its number times the cross section."""
         # It moves with the rate by the number less its own average.
         number = self._averages.average(quantity)
-        scale = np.divide(flux_groups(self.edges, self._averages.weight), number.divisor, out=np.zeros(number.divisor.size), where=number.divisor != 0)
+        scale = np.divide(flux_groups(self.edges, self._averages.weight), number.divisor, out=np.zeros(number.divisor.size),
+                          where=(number.divisor != 0) & self._averages.moves_with_rate(quantity))
         return scale[:, None] * (sums[quantity] - np.nan_to_num(number.average)[:, None] * sections[self._averages._rate(quantity)])
 
     @property
@@ -261,7 +262,7 @@ class CombinedContribution(IntervalContribution):
         ndarray
             Absolute, with the shape of :meth:`covariance`; zero where File 32 gives nothing.
         """
-        self._known(quantity)
+        quantity = self._known(quantity)
         other = quantity if other is None else self._known(other)
         out = np.zeros((self.edges.size - 1,) * 2)
         for region, tables, _ in self._resonances[1] if self._moves(quantity, part) and self._moves(other, part) else ():

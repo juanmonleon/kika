@@ -184,7 +184,8 @@ class NuclideContribution(AngularContribution):
             return super()._with_the_rate(quantity, sums, sections)
         averages = self._averages
         number, one = averages.average(quantity), averages.whole(quantity.mt)
-        scale = np.divide(averages.flux(), number.divisor, out=np.zeros(number.divisor.size), where=number.divisor != 0)
+        scale = np.divide(averages.flux(), number.divisor, out=np.zeros(number.divisor.size),
+                          where=(number.divisor != 0) & averages.moves_with_rate(quantity))
         return scale[:, None] * (sums[quantity] - np.nan_to_num(number.average)[:, None] * sums[one])
 
     def _moves(self, quantity, part):

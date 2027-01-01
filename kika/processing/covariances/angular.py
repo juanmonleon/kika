@@ -268,6 +268,11 @@ class AngularAverages(AverageCovariance):
         return GroupIntegrals(found.edges, found.integral[:, order], found.size[:, order], found.error[:, order],
                               found.divisor, found.covered, found.state, found.checks)
 
+    def moves_with_rate(self, quantity):
+        if isinstance(quantity, tuple) and not self.angular.is_table(quantity):
+            return np.ones(self.edges.size - 1, dtype=bool)
+        return super().moves_with_rate(quantity)
+
     def _integral(self, cells, names, times=1):
         smooth = [found for found in map(self.angular.function, names) if found is not None]
         if not smooth:
@@ -351,7 +356,7 @@ class AngularAverages(AverageCovariance):
             cells, group = self._cells(basis), self._shares(part[0], basis)[1]
             kept = np.flatnonzero(np.isin(group, chosen))
             holds = (cells[kept][:, None] >= mesh[:-1]) & (cells[kept + 1][:, None] <= mesh[1:])
-            value = self._by_cell(average, part, basis, relative)[0][kept]
+            value = self._by_interval(average, part, basis, mesh, relative)[0][kept]
             return (group[kept][:, None] == chosen).T @ (value[:, None] * holds)
         return self._once(("gathered", average, part[0], basis, chosen.tobytes(), relative, mesh.tobytes()), make)
 
