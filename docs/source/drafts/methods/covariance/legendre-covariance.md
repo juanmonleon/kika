@@ -63,10 +63,10 @@ $$ (eq-legendre-covariance-matrix)
 and $G'$ is $G$ for the second quantity. For an absolute matrix the integral of $G$ is that of $\phi\,\sigma$ alone. The matrices of $\sigma$ enter in the same way, with $\phi\,(a_\ell - \bar a_{\ell,g})\,\sigma$ in the place of $\phi\,\sigma\,a_\ell$.
 A matrix between $\sigma$ and a coefficient has one factor of each kind. It gives the covariance between the two parts of {eq}`eq-legendre-covariance-deviation`, which only the whole has.
 
-**4. The resonance parameters.** File 32 moves $\sigma$ through the parameters $p$ of the resonances. Its contribution to the second part is $D\,V D^\top$, with $V$ the covariance of the parameters and
+**4. The resonance parameters.** File 32 moves $\sigma$ through the parameters $p$ of the resonances. Its contribution to the second part is $S\,M S^\top$, with $M$ the covariance of the parameters and
 
 $$
-D_{gp} = \frac{1}{R_g}\int_g \phi\,(a_\ell - \bar a_{\ell,g})\,\frac{\partial\sigma}{\partial p}\,dE,
+S_{gp} = \frac{1}{R_g}\int_g \phi\,(a_\ell - \bar a_{\ell,g})\,\frac{\partial\sigma}{\partial p}\,dE,
 $$ (eq-legendre-covariance-parameters)
 
 calculated as {doc}`resonance-parameter-covariance` calculates the derivatives of an average cross-section, with the coefficient as a further factor of the weight.
@@ -104,7 +104,7 @@ independent unless the file says otherwise.
 **7. Checks.** The ones of {doc}`covariance-assembly`, step 8. They allow the same error: $10^{-8}$ of the sum of the contributions to an entry without signs. The derivatives of step 4 have the tolerances of their page. A comparison that fails
 stops the calculation, and no matrix is given.
 
-Figure 1 shows a nuclide with resonances.
+{numref}`fig-legendre-covariance` shows a nuclide with resonances.
 
 ```{figure} ../../../_static/methods/legendre_covariance.*
 :name: fig-legendre-covariance
@@ -164,7 +164,7 @@ Not given, with the reason in `notes`:
 
 - a section whose distribution has no Legendre coefficients here (an energy-angle distribution, or a reaction without one), and one whose blocks are in more than one frame;
 - a section with File 34 in the centre of mass and the distribution in the laboratory;
-- an absolute covariance between a coefficient and the cross-section, and covariances with another material;
+- an absolute covariance between a coefficient and the cross-section, and covariances with another material ({doc}`nuclide-covariance` gives those of its cross-sections);
 - the energies from the first where the distribution of the file is all zeros;
 - the laws that {doc}`covariance-assembly` does not read, for the pair of orders that has them;
 - the total, in a group where the evaluation gives no covariance of $\sigma$. The first part is given.
@@ -195,7 +195,7 @@ Limits:
 - **The numbers of the file come back** on the energies of the evaluation, to $10^{-9}$, for U-238 (laboratory) and Ne-20 (centre of mass) (`::test_what_file_34_says_comes_back`).
 - **What is left out is counted, and a missing order is not given** (`test_angular.py::test_what_is_left_out_is_counted_and_an_order_without_its_own_is_not_given`), and neither is the region with two cosines
   (`::test_where_two_cosines_share_one_of_the_laboratory_nothing_is_given_in_the_centre_of_mass`).
-- **Against ERRORR** of NJOY 2016.78 (revision `3c9873d`, a local gfortran build, measured 2026-12-29), for elastic scattering and the order 1, the only one that ERRORR gives. The 727 tapes of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 with a File 34 for it were taken to the 175 groups of VITAMIN-J with a flux $1/E$ at 293.6 K.
+- **Against ERRORR** of NJOY 2016.78 (a local gfortran build, measured 2026-12-29), for elastic scattering and the order 1, the only one that ERRORR gives. The 727 tapes of ENDF/B-VIII.1, JEFF-4.0 and JENDL-5 with a File 34 for it were taken to the 175 groups of VITAMIN-J with a flux $1/E$ at 293.6 K.
   ERRORR started from cross-sections of kika, thinned to $10^{-3}$. It takes no tolerance as input.
   - *What is compared.* ERRORR has only the first part of {eq}`eq-legendre-covariance-deviation`, so kika's was taken alone. Where ERRORR goes to the laboratory with its factor, its matrix was divided by the square of that factor. In four tapes ERRORR needs group averages, which another NJOY module, GROUPR, prepares, and in two of them kika's relative
     covariance was multiplied by the averages in the laboratory, as ERRORR does. The metric is the largest difference over the entries of a matrix, divided by the two standard deviations of kika. Groups with a variance under $10^{-7}$ do not count. In six tapes the limit was lowered. At $10^{-16}$ the largest difference changes in Ni-60 of JENDL-5, from 0.05 to 0.13, and at $10^{-19}$ also in Pb-208 of JEFF-4.0, from 0.03 to 1.1, in the group from $10^{-5}$ eV.
@@ -204,7 +204,7 @@ Limits:
   - *The choices of ERRORR.* The sum was made again in a script with them: the coefficient averaged over the flux alone between two energies of the union of both meshes, the negative averages taken as zero and, after GROUPR, the cross-section and the flux constant inside a group. The averages are those of kika. It gives the matrices of ERRORR to $10^{-3}$ in 681 tapes, to $10^{-2}$ in 702, and to
     $2.2\times10^{-2}$ in Fe-56 of JENDL-5, in units of its own standard deviations. The test with changed tables, at the top of this list, supports kika's average.
   - *Not compared.* In 24 tapes, all of isomers of JEFF-4.0, every coefficient of odd order is zero in the evaluation, so both codes give a null matrix for the order 1. In 13 tapes ERRORR has a value in a group that the covariance of the file covers only in part, which kika says is not given.
-- **Against FUDGE** 6.14.0 (revision `5e66a75`, measured 2026-12-29). The `group` method of its covariance matrices averages the relative numbers by width, without the coefficient, so its groups are another quantity. That same average was made of the matrices that kika reads. The largest difference, over the largest entry of the matrix,
+- **Against FUDGE** 6.14.0 (measured 2026-12-29). The `group` method of its covariance matrices averages the relative numbers by width, without the coefficient, so its groups are another quantity. That same average was made of the matrices that kika reads. The largest difference, over the largest entry of the matrix,
   is below $10^{-12}$ in the 12 738 matrices of 727 tapes. The 8 that have the order 0 were not compared (ENDF/B-VIII.1, U-235 and U-238). Their largest entry in groups is $3.5\times10^{-18}$.
 - **Time** (CPU seconds on one thread of an Intel i9-11900K, the least of 3 alternated runs of each code, measured 2026-12-31). The codes start from the same tape and, for groups, the same cross-sections at 293.6 K. Making those is not counted, and neither is starting Python and importing kika or FUDGE. NJOY is the build above.
   Its time is that of MODER, ERRORR and, in the three tapes that need it, GROUPR. The ten tapes were chosen to cover the frames and the numbers of orders of the three libraries, so their total does not stand for a library.

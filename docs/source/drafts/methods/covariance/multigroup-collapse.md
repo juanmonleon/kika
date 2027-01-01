@@ -6,7 +6,7 @@
 
 **Applies to:** any covariance matrix on bins. The samplers of MF 31 and MF 33 use it to bring the matrices of several reactions to one mesh. The averages of an evaluation have their own pages, named in *Background*.
 
-**Entry points:** {py:func}`kika.processing.multigroup.compute_rebin_operator` with {py:func}`~kika.processing.multigroup.collapse_covariance`; {py:func}`~kika.processing.multigroup.relative_to_absolute` and {py:func}`~kika.processing.multigroup.absolute_to_relative`.
+**Entry points:** {py:func}`kika.processing.compute_rebin_operator` with {py:func}`~kika.processing.collapse_covariance`; {py:func}`~kika.processing.relative_to_absolute` and {py:func}`~kika.processing.absolute_to_relative`.
 
 **Status:** experimental — since 0.2.0.
 ```
@@ -21,16 +21,16 @@ This is not how the covariances of an evaluation go to groups. There the cross-s
 
 ## What it computes
 
-For a covariance $C$ on the bins $h$ of a mesh, the bins $g$ of another and a weight $w(E)$,
+For a covariance $C$ on the bins $h$ of a mesh, the bins $g$ of another and a weight $\phi(E)$,
 
 $$
 C' = M\,C\,M^\top, \qquad
-M_{gh} = \frac{\int_{g \cap h} w(E)\,dE}{\int_{g} w(E)\,dE}.
+M_{gh} = \frac{\int_{g \cap h} \phi(E)\,dE}{\int_{g} \phi(E)\,dE}.
 $$ (eq-multigroup-collapse-rebin)
 
 ## Method
 
-**1. The operator.** For every pair of bins, the integral of $w$ over the part they share is the difference of its antiderivative at the two ends, divided by that over $g$. A bin whose integral is below $10^{-15}$ (in the units of $w$ times energy) has no average, and is refused. `WeightingFunction` has the constant weight, which is
+**1. The operator.** For every pair of bins, the integral of $\phi$ over the part they share is the difference of its antiderivative at the two ends, divided by that over $g$. A bin whose integral is below $10^{-15}$ (in the units of $\phi$ times energy) has no average, and is refused. `WeightingFunction` has the constant weight, which is
 the default, $1/E$, a Maxwellian flux $E\,e^{-E/kT}$ with $kT = 0.0253$ eV, and $\sqrt{E}\,e^{-E/\theta}$ with $\theta = 1.29\times10^{6}$ eV.
 
 **2. The matrix** is {eq}`eq-multigroup-collapse-rebin`. If every bin $g$ is inside one bin $h$, each row of $M$ has a single 1 and $C$ is copied to the finer bins.
@@ -40,7 +40,7 @@ magnitude (the default of `epsilon`).
 
 ## Conventions and choices
 
-NJOY and FUDGE do this step inside their own processing of covariances. What is said of them was read in `covcal`, `gridd`, `colaps` and `covout` of ERRORR (NJOY2016.78) and in `CovarianceMatrix.group`, `toAbsolute` and `toRelative` (FUDGE 6.14.0).
+NJOY and FUDGE do this step inside their own processing of covariances. What is said of them was read in `covcal`, `gridd`, `colaps` and `covout` of ERRORR (NJOY 2016.78) and in `CovarianceMatrix.group`, `toAbsolute` and `toRelative` (FUDGE 6.14.0).
 
 - **The quantity is constant in a bin.** A matrix on bins says nothing about what happens inside them. Where the cross-section is known, {doc}`covariance-assembly` and {doc}`legendre-covariance` use it. FUDGE makes the same assumption with the same formula. ERRORR makes it on
   the mesh that joins the groups and the energies of all the matrices, where a bin is only ever split, and then goes to groups with the reaction rate of each of those intervals.

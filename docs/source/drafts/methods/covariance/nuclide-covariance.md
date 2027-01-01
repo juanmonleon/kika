@@ -35,7 +35,7 @@ absolute (`covariance`, `matrix()`) or divided by the two averages. Each quantit
 - `(MT, order)`, for a Legendre coefficient;
 - `(18, "spectrum", g)`, for the probabilities $\bar Y_{g,j}$ that a neutron made at once by a fission of the incident group $g$ leaves in the outgoing group $j$.
 
-With every entry comes its state: given, given in part, or not given. A value that is not given is `nan`. A page in HTML (`report_document()`) says which Files each block comes from and what the evaluation does not give.
+With every entry comes its state (`pair_state`): given, given in part, or not given. A value that is not given is `nan`, and one given in part is the sum of what is known. A page in HTML (`report_document()`) says which Files each block comes from and what the evaluation does not give.
 Without groups, `intervals` gives the covariance of cross-sections, productions and coefficients on the energies of the file, as their pages describe. It has no spectrum.
 
 With the covariances of a second nuclide, `with_material` gives those between the two: a row for each average of the first and a column for each one of the second, absolute or relative, with the same states.
@@ -51,7 +51,7 @@ With the covariances of a second nuclide, `with_material` gives those between th
 | $\bar Y$ | the spectrum, $\sigma_f$ and the neutrons per fission | {eq}`eq-nuclide-covariance-spectrum` |
 
 A covariance between two averages has one term for each pair of what moves them, and each term is a sum over the matrices of the file between those two
-({eq}`eq-covariance-assembly-matrix`). The resonance parameters of File 32 move every average that has a cross-section in it, and add $D_a V D_b^\top$ with $V$ their covariance and $D$ the derivatives of each average ({doc}`resonance-parameter-covariance`).
+({eq}`eq-covariance-assembly-matrix`). The resonance parameters of File 32 move every average that has a cross-section in it, and add $S_a M S_b^\top$ with $M$ their covariance and $S$ the derivatives of each average ({doc}`resonance-parameter-covariance`).
 
 **2. The spectrum.** The probability of the outgoing group $j$ at the incident energy $E$ is $Y_j(E) = \int_j \chi(E \to E')\,dE'$, and its average over the incident group $g$ is that of the neutrons,
 
@@ -78,7 +78,7 @@ $$ (eq-nuclide-covariance-shapes)
 A table of the $Y_j$ is refined in energy, from the limits of the incident groups and the end of File 32. A step is accepted when $Y_j$ is within $10^{-6}$ (absolute) of its chord at a quarter, a half and three quarters of the step in $\ln E$, or when it is narrower than 1024 units of the last digit. A singular value decomposition of the table gives orthonormal rows $u_k$, and as many are kept as leave out at most $10^{-8}$ (absolute) of any probability. It is made first with the energies below the end of File 32 alone, so that the parameters
 move as few functions as possible, and then with the rest. The integrals are made for each $s_k$, and $u$ takes them to the groups.
 
-**4. Between two incident groups.** File 35 has one matrix for a range of incident energies. Two incident groups of the same range have the covariance of the range between them, and for two of different ranges the file says nothing of their own parts. An incident group over two ranges has the matrices of both, each with the share of the neutrons that its range makes ({doc}`spectrum-covariance`). The other two parts are related through Files 31, 32 and 33 whatever the range.
+**4. Between two incident groups.** File 35 has one matrix for a range of incident energies. Two incident groups of the same range have the covariance of the range between them, and for two of different ranges the file says nothing of their own parts. An incident group over two ranges is not given ({doc}`spectrum-covariance`, step 4); `groups(incident=)` lets the incident groups follow the ranges. The other two parts are related through Files 31, 32 and 33 whatever the range.
 The incident groups may be fewer than those of the cross-sections, each made of whole ones, and the outgoing groups may be others.
 
 **5. What is given.** A group has a variance under the conditions of the page of its quantity. A spectrum also needs the covariances of $\sigma_f$ and of its $\bar\nu$ over the whole incident group. If one of them is missing, the whole is not given. The parts that are known are, and a note says that the other factor is held fixed. A set of parts is given as a sum only when all of them are known.
@@ -96,20 +96,20 @@ Some pairs are taken as independent when the file says nothing of them, and do n
 A part of the weight is zero in two cases, found from the grids and not from the value. One is that the quantity is constant over the whole group. The other is that the group is inside one interval of a relative matrix of the rate, for a rate that is not a sum of others. All the rate then moves by one factor, which cancels in the average. The resonance parameters are not a factor, so only the first case takes away their part. Made as the difference of two integrals, those parts would be a rounding of about $10^{-16}$
 of the average. That has no effect on a covariance, but the correlations divided by it would be large and have no meaning.
 
-**7. Another nuclide.** An evaluation may also give, in File 33, a covariance between one of its reactions and one of another material (ENDF-6 §33.2, the field MAT1). With the matrices of both nuclides, `with_material` takes those blocks. They relate the quantities that they name and every average that moves with them: a sum that contains the reaction, and $\bar\nu$ or the spectrum where it is their weight. Let $c_{ik}$ be the relative covariance that the file gives
+**7. Another nuclide.** An evaluation may also give, in File 33, a covariance between one of its reactions and one of another material (ENDF-6 §33.2, the field MAT1). With the matrices of both nuclides, `with_material` takes those blocks. They relate the quantities that they name and every average that moves with them: a sum that contains the reaction, and $\bar\nu$ or the spectrum where it is their weight. Let $F_{ik}$ be the relative covariance that the file gives
 between the interval $i$ of a reaction of the first nuclide and the interval $k$ of one of the second. Then
 
 $$
-\operatorname{cov}(\bar q_a, \bar q_b) = \sum_{ik} F^{(1)}_{ai}\,c_{ik}\,F^{(2)}_{bk} ,
+\operatorname{cov}(\bar q_a, \bar q_b) = \sum_{ik} G^{(1)}_{ai}\,F_{ik}\,G^{(2)}_{bk} ,
 $$ (eq-nuclide-covariance-between)
 
-summed over the blocks between the two, where $F_{ai}$ is the change of $\bar q_a$ for a relative deviation of one in that reaction over the interval $i$: what steps 1 and 2 integrate. Each nuclide makes its own $F$ with its cross-sections. The flux and the groups are the same for both.
+summed over the blocks between the two, where $G_{ai}$ is the change of $\bar q_a$ for a relative deviation of one in that reaction over the interval $i$: what steps 1 and 2 integrate. Each nuclide makes its own $G$ with its cross-sections. The flux and the groups are the same for both.
 The block may be in the tape of either nuclide. If both have it and the numbers differ by more than $10^{-5}$ in relative terms, the one used is that of the nuclide that `with_material` is asked of, and a note says by how much the other differs. What neither tape gives is taken as independent, and is zero.
 That is not so of a block that a tape has and kika cannot read, for the reasons that {doc}`covariance-assembly` gives, or of an average whose variance its own evaluation does not give. There the covariance is not given (`nan`), for that reaction and for all that it moves.
 
 **8. Checks.** Each block has the ones of the page of its quantity. In the second case of step 6, the sum that is taken as zero must be zero to $10^{-11}$ of its terms without signs. Between two nuclides, {eq}`eq-nuclide-covariance-between` is compared with the same sum made cell by cell on the union of all the energies, in up to 64 groups of each nuclide spread over the structure, and the numbers of the file with those of their averages over single intervals. Both agree to $10^{-11}$ of their terms without signs. A comparison that fails is an `ArithmeticError`, and no matrix is given.
 
-Figure 1 shows the matrix of a nuclide.
+{numref}`fig-nuclide-covariance` shows the matrix of a nuclide.
 
 ```{figure} ../../../_static/methods/nuclide_covariance.*
 :name: fig-nuclide-covariance
@@ -185,7 +185,7 @@ Limits:
   (`kika/processing/covariances/tests/test_between.py::test_it_is_the_covariance_of_the_two_evaluations_taken_as_one`), and a wrong number stops the calculation (`::test_a_wrong_number_is_found`). The cross-section and the $\bar\nu$ of one with the capture of the other are those of a sum over cells to $10^{-9}$, and the spectrum to $2\times10^{-4}$
   (`kika/endf/tests/test_material_covariance.py::test_every_kind_of_quantity_against_its_cells`). The same file has the rules of step 7: two tapes that state the same pair (`::test_two_evaluations_that_state_the_same_pair`),
   what is not stated and what is not read (`::test_what_is_not_stated_and_what_is_not_read`) and what is larger than the variances (`::test_a_covariance_larger_than_the_variances_is_given_and_said`).
-- **Two nuclides, against ERRORR** (a local build of the development branch of NJOY after the version 2016.79, which gives these blocks if the other material is asked for, `iread=2`), from the same tapes and the same cross-sections at 293.6 K, in 33 groups with a flux $1/E$: the capture of Au-197 with the fission of U-235, and the fission of U-235 with the fission and with the capture of U-238 (ENDF/B-VIII.1); the fission of U-235 with that of U-238 and with that of Pu-239 (JENDL-5).
+- **Two nuclides, against ERRORR** (NJOY 2016.79 with later corrections of ERRORR, a local build and not a release, which gives these blocks if the other material is asked for, `iread=2`), from the same tapes and the same cross-sections at 293.6 K, in 33 groups with a flux $1/E$: the capture of Au-197 with the fission of U-235, and the fission of U-235 with the fission and with the capture of U-238 (ENDF/B-VIII.1); the fission of U-235 with that of U-238 and with that of Pu-239 (JENDL-5).
   The relative covariances agree to $3.7\times10^{-5}$ of the sum of the absolute values of their terms, in every group (measured 2027-01-01). GROUPR was run on the 33 groups joined with every energy of the blocks, where what ERRORR takes as constant in a group is so.
   In the COVFIL tape that kika writes for Au-197, the capture with the fission of U-235 has the numbers of ERRORR, to $2.2\times10^{-5}$ in each. The tape of kika has four blocks more, with what the fission moves in U-235: the total cross-section and the three $\bar\nu$. ERRORR has none of these, because File 33 does not state them.
 - **The zeros of step 6**: that of a null variance
@@ -212,7 +212,7 @@ Limits:
 - `pair_state` and `not_given_between`: what the evaluation gives between two quantities, and what is missing.
 - `files`: the Files that a block comes from.
 - `state`, `coverage`, `notes` and `recommended` of a quantity: those of its page. `state` also takes a part of a spectrum.
-- `joint_eigenvalues`: a smallest value below zero by more than a millionth of the largest means that no set of variables has this matrix. It cannot be sampled as it is, and a variance calculated with it can be wrong.
+- `joint_eigenvalues`: a smallest value below $-5\times10^{-7}$ of the largest (the rounding of a file with six figures) means that no set of variables has this matrix. It cannot be sampled as it is, and a variance calculated with it can be wrong.
 - `checks`: the largest discrepancy that each comparison found, over what it allows. Never above 1.
 - Between two nuclides, `pairs` of the result of `with_material` says from which evaluation each block comes, and its `notes` what was not read and where the tapes disagree. Those of its `groups` also count the entries that are larger than the variances allow, in the pairs that the tapes state.
 - The page (`report_document`): the quantities and the Files of their variances, a map of what is given between each two, the share of the matrix in each state, the sums and the other materials that are not in it, the averages with a variance of zero, the eigenvalues and every note. Look first at the line at the top, which says if some matrix is not to be used.

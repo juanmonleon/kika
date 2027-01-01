@@ -17,7 +17,7 @@ next chapter. The pages are in the order a covariance goes through them.
 - {doc}`legendre-covariance`: the covariances of the Legendre coefficients, on the energies of the
   evaluation, or on groups in either frame.
 - {doc}`spectrum-covariance`: the covariances of the energy spectra, by range of incident energy or on groups.
-- {doc}`nuclide-covariance`: all of these in one matrix, with the covariances between quantities of different Files.
+- {doc}`nuclide-covariance`: all of these in one matrix, with the covariances between quantities of different Files and with another nuclide.
 - {doc}`multigroup-collapse`: moving a covariance on bins to another mesh.
 - {doc}`conditioning-and-psd`: the pre-flight and the repairs before a draw.
 

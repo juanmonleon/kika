@@ -5,18 +5,19 @@
 **Computes:** the first-order nuclear-data uncertainty of a response,
 $\sigma_R/R = \sqrt{S^\top C S}$, from a multigroup sensitivity profile and relative
 covariance matrices, with its breakdown by nuclide and reaction, the part due to
-cross-reaction correlations, and a confidence interval for the statistical uncertainty of
-the sensitivities.
+cross-reaction correlations, a confidence interval for the statistical uncertainty of
+the sensitivities, and the interval that the covariances not given leave open.
 
 **Applies to:** sensitivity profiles from SDF files, MCNP, Serpent or the benchmark
 database; multigroup cross-section covariances (MF 33 type, and $\bar\nu$ blocks under
-MT 452, 455 and 456) and multigroup Legendre-coefficient covariances (MF 34 type).
+MT 452, 455 and 456), multigroup Legendre-coefficient covariances (MF 34 type), and the matrix
+of a nuclide or of two ({doc}`../covariance/nuclide-covariance`), which adds the spectrum of the fission neutrons.
 
 **Entry points:** {py:func}`kika.UQ.sandwich.sandwich_uncertainty_propagation`;
 the alignment alone, {py:func}`kika.UQ.alignment.align_sensitivity_covariance` and
 {py:func}`kika.UQ.alignment.prepare_covariance`.
 
-**Status:** stable — since 0.1.1 (strict alignment since 0.3.0).
+**Status:** stable — since 0.1.1 (strict alignment since 0.3.0); with the matrix of a nuclide, experimental — not yet in a release (after 0.6.0).
 ```
 
 ## Background
@@ -81,7 +82,8 @@ Nothing left after this is an error.
 
 **2. Parameter keys.** A profile entry with MT below 4000 is the cross-section key
 (xs, ZAID, MT); MT $4000 + \ell$ is the Legendre key (legendre, ZAID, 2, $\ell$), the
-order-$\ell$ coefficient of elastic scattering. Covariance blocks carry the same keys:
+order-$\ell$ coefficient of elastic scattering. The spectrum of the fission neutrons has a key for each
+range of incident energies (step 4). Covariance blocks carry the same keys:
 cross-section blocks by (ZAID, MT) of row and column, Legendre blocks by (ZAID, MT,
 $\ell$).
 
@@ -118,8 +120,8 @@ no quantity of the same name:
   between the ranges of incident energy of File 35, each a key of its own, as follows.
 
 The profile of the same nuclide gives $S^\nu_g$, the sensitivity to the neutrons per fission (MT 452, or 456 without it): the part of the
-importance of the fission neutrons of the system that is made in the incident group $g$. A range $r$ has a part $\gamma_{gr}$ of the fission neutrons of
-each group, from the flux that the matrix was averaged with, and so the part $w_r = \sum_g \gamma_{gr} S^\nu_g / \sum_g S^\nu_g$ of that
+importance of the fission neutrons of the system that is made in the incident group $g$. A range $r$ has a part $\theta_{gr}$ of the fission neutrons of
+each group, from the flux that the matrix was averaged with, and so the part $w_r = \sum_g \theta_{gr} S^\nu_g / \sum_g S^\nu_g$ of that
 importance. With $p_r$ the part of the neutrons made in the range, $\chi_r$ its spectrum and $\varphi_h$ the importance of a neutron that leaves in the group $h$,
 
 $$
@@ -139,7 +141,8 @@ and these add up to $S^\chi_h$. The covariance between two ranges, and between a
 neutrons made outside every range, so are the variances, in part.
 
 Otherwise they are uncovered, and the error says why. No sensitivity is matched to
-a production. Where a cross-section is zero its relative covariance is taken as zero.
+a production. In the matrix of a nuclide, an average of zero has a relative
+covariance of zero if its absolute one is zero, and `nan` if it is not.
 
 **5. Matching keys.** A key of the profile is covered when the covariance has its
 diagonal block $C_{kk}$. By default (`alias_policy="exact"`) only the same key covers it.
@@ -182,12 +185,12 @@ inequality none of them is larger than the product of two standard deviations. F
 lack the covariance with the same groups of $l$ are taken together, as a set $a$ with its set $b$, and
 
 $$
-|V_\text{true} - V| \le B = \sum_{(a,b)} d_a\,d_b, \qquad d_a^2 = \sum_{g,h \in a} S_g\,C_{gh}\,S_h ,
+|V_\text{true} - V| \le \Delta = \sum_{(a,b)} d_a\,d_b, \qquad d_a^2 = \sum_{g,h \in a} S_g\,C_{gh}\,S_h ,
 $$ (eq-sandwich-interval)
 
 over the ordered pairs of keys. If a covariance is missing inside $a$, $d_a = \sum_{g \in a} |S_g| \sqrt{C_{gg}}$. The interval of the relative uncertainty is
-from $\sqrt{\max(V - B, 0)}$ to $\sqrt{V + B}$. It is from zero to infinity if a variance that is needed is missing or negative, if the known covariance of a set $a$ gives it
-a negative variance, or if $V + B$ is negative. A group with a sensitivity of zero does not count, whatever its statistical uncertainty.
+from $\sqrt{\max(V - \Delta, 0)}$ to $\sqrt{V + \Delta}$. It is from zero to infinity if a variance that is needed is missing or negative, if the known covariance of a set $a$ gives it
+a negative variance, or if $V + \Delta$ is negative. A group with a sensitivity of zero does not count, whatever its statistical uncertainty.
 
 ## Conventions and choices
 
@@ -239,7 +242,7 @@ Refused (`ValueError`, or its subclasses `AlignmentError` and `MissingCovariance
 - a block that is not square, with an infinite entry, of the wrong size, a diagonal block that is
   materially asymmetric, a block given twice with different values, an assembled matrix
   that is not symmetric;
-- an absolute block without the row and column cross-sections, or with a zero one;
+- an absolute `CrossSectionCovariance` without the row and column cross-sections, or with a zero one;
 - the covariance of a spectrum (MF 35) or of productions (MF 40) read from a file, whose MT is that of
   a reaction and which is not the covariance of its cross-section;
 - an uncovered key under `missing="error"`, which includes the spectrum of fission when the evaluation has several ranges and the profile has no sensitivity to $\bar\nu$, when that
@@ -348,6 +351,7 @@ The tests below passed on 2027-01-01 unless marked.
 - `kika.sensitivities.profile`: the format-neutral profile.
 - `kika.cov.cross_section_covariance`, `kika.cov.multigroup.mg_legendre_covariance`: the
   covariance containers the blocks come from.
+- `kika.endf.nuclide_covariance`, `kika.endf.material_covariance`: the matrices of a nuclide and of two.
 
 ## References
 

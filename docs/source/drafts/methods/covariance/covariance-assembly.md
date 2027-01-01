@@ -45,8 +45,8 @@ $$
 $$ (eq-covariance-assembly-average)
 
 as an absolute matrix (b², or neutrons² for $\bar\nu$), the same divided by the product of the averages, and for every group
-whether the evaluation gives it: *given*, given for *a part* of the group, or *not given*. Only a group that is given has a number. The others are `nan`, never
-zero. The groups may be the intervals of the evaluation, with a constant flux (`intervals`), and then the numbers of the file come back, or any structure with any flux (`groups`).
+whether the evaluation gives it (`state`): *given*, given for *a part* of the group, or *not given*. Only a group that is given has a number. The others are `nan`, never
+zero. The covariance between two averages that are both given has a state of its own (`pair_state`, step 7). The groups may be the intervals of the evaluation, with a constant flux (`intervals`), and then the numbers of the file come back, or any structure with any flux (`groups`).
 
 ## Method
 
@@ -109,7 +109,8 @@ On the energies of the evaluation the flux alone is the weight, and the second t
 
 **7. What is given.** The energies where $\sigma_a$ is not zero and the file states no covariance are collected, for a sum also those of its terms. A group
 that they do not touch is given; one that they fill has nothing; one that they touch is given for a part, with the share of
-$\int_g \phi\,|\sigma_a|\,dE$ that is covered. A covariance between two reactions is not given when the file states none and none follows from its sums.
+$\int_g \phi\,|\sigma_a|\,dE$ that is covered. A covariance between two reactions is not given when the file states none and none follows from its sums, with two exceptions. If the evaluation gives a variance of zero to one of the two, it is zero.
+If another source gives a part of it (the resonance parameters between two cross-sections, or the fission rate that weighs $\bar\nu$), the value is that part, and `pair_state` marks it as `PARTIAL`.
 Two sums that name each other over the same energies, two that overlap and one that kika does not read leave their energies without a covariance.
 
 **8. Checks.** An entry is promised to $10^{-8}$ of the sum of its contributions without signs. Every request makes these comparisons:
@@ -124,7 +125,7 @@ Two sums that name each other over the same energies, two that overlap and one t
 
 A comparison that fails is an `ArithmeticError`, and no matrix is given.
 
-Figure 1 shows the result on a real evaluation.
+{numref}`fig-covariance-assembly` shows the result on a real evaluation.
 
 ```{figure} ../../../_static/methods/interval_covariance.*
 :name: fig-covariance-assembly
@@ -184,7 +185,7 @@ reference code of the GNDS format. What is said of them was read in their source
 - **The matrix is delivered as the file gives it.** A matrix that is not positive semi-definite, or that has a covariance larger than its variances allow, is not corrected. ERRORR and FUDGE do not correct it when they take it to groups either. The first is
   reported with its extreme eigenvalues when the lowest is below $-5\times10^{-7}$ of the highest (the rounding of a file with six figures), the second also marks the reaction as not recommended. {doc}`conditioning-and-psd` describes the repairs that a
   calculation may choose.
-- **Two reactions with no covariance between them are uncorrelated inside a sum**, and the report says how many pairs of terms are in that case. Asked for on its own, the covariance of such a pair is not given.
+- **Two reactions with no covariance between them are uncorrelated inside a sum**, and the report says how many pairs of terms are in that case. Asked for on its own, the covariance of such a pair is not given, or is the part that step 7 says.
 - **Every request is checked** (step 8). ERRORR and FUDGE make no comparison of this kind. What it costs is in *Validation*.
 
 ## Limits and failure modes
@@ -198,8 +199,8 @@ Not given, with the reason in the report:
   given as it is, on the energies of the evaluation only, and marked as not recommended. An absolute part (LB=0 or LB=8) is not in it, and a note says so;
 - a reaction stated as a sum, at the energies of that sum where the evaluation gives a covariance of one of the terms that is not zero, and no cross-section of it (MT 4 of Cr-50 of JEFF-4.0 above 8.73 MeV, which needs MT 22). A note says that it is a defect
   of the evaluation. A term with neither of the two is left out of the sum, and a note names it. ERRORR stops at a sum with a reaction that has no section in the covariance file;
-- a group that reaches beyond the energies of the cross-section, even if the file gives a covariance there, and a group where it gives none;
-- covariances with another material.
+- a group that reaches beyond the energies of the cross-section by more than a rounding ({doc}`nuclide-covariance`, *Conventions and choices*), even if the file gives a covariance there, and a group where it gives none;
+- covariances with another material. {doc}`nuclide-covariance` gives them from the runs of the two.
 
 Refused:
 
@@ -239,10 +240,10 @@ Limits:
   (for a reaction with itself, an average below $10^{-10}$ b), and in 5873 of them ERRORR gives, to 1 %, the value of the independent program after that step. Not compared: 21 tapes (ERRORR stops in 12, and in 9 writes no matrix that kika can
   read) and 1909 pairs that ERRORR does not write. NJOY 2016.79 with later corrections of ERRORR (a local build, not a release;
   measured 2026-12-28) gives the same numbers in the 6450 matrices of a sample of 85 tapes.
-- **The files of `write_multigroup` against ERRORR** (2026-12-29, NJOY 2016.78, each code with its own cross-sections, LANL 30 groups, $1/E$, 293.6 K): Al-27, Zr-90, Mn-55, Pu-241 and B-10 of
-  ENDF/B-VIII.0 and Fe-56 of JEFF-3.3. The largest difference of a pair, over the product of the two deviations, has a median of $10^{-5}$ to $10^{-4}$. The large ones are a correlation that B-10 states between MT800 and MT801,
-  which ERRORR leaves out of MT107 (without it kika gives its value to $4\times10^{-5}$), and the groups where a reaction starts: MT22 of Fe-56,
-  where kika gives the value of the only interval that covers it, and MT4 of B-10, not settled. ERRORR must read the PENDF and not a GENDF (`ngout` = 0): with one it takes the
+- **The files of `write_multigroup` against ERRORR** (NJOY 2016.78, measured 2026-12-29, each code with its own cross-sections, LANL 30 groups, $1/E$, 293.6 K): Al-27, Zr-90, Mn-55, Pu-241 and B-10 of
+  ENDF/B-VIII.0 and Fe-56 of JEFF-3.3. The largest difference of a pair, over the product of the two deviations, has a median of $10^{-5}$ to $10^{-4}$. The large ones are a correlation that B-10 states between MT 800 and MT 801,
+  which ERRORR leaves out of MT 107 (without it kika gives its value to $4\times10^{-5}$), and the groups where a reaction starts: MT 22 of Fe-56,
+  where kika gives the value of the only interval that covers it, and MT 4 of B-10, not settled. ERRORR must read the PENDF and not a GENDF (`ngout` = 0): with one it takes the
   cross-section as constant in each group, and the same six differ by tens of per cent. File 31 needs the GENDF, so its result depends on the groups of GROUPR.
 - **Against ERRORR, neutrons per fission and productions** (File 31 and File 40; the same local build, measured 2026-12-28), with the flux, the temperature, the metric and the cross-sections of the previous
   comparison, on two group structures: ECCO-33, and ECCO-33 with every energy of the covariances added. For these files ERRORR starts from group averages that
@@ -285,6 +286,8 @@ Limits:
 ## Diagnostics
 
 - `state` and `coverage` of a reaction: whether each group is given, and the share of it that is.
+- `pair_state` of two reactions: whether each covariance between them is given, given in part or not given; `not_given_between` lists what is missing.
+- `rounded`: the bounds taken as an end of the evaluation.
 - `notes` of a reaction, in words: what is not read; groups that are not given, and whether it is the quantity or its covariance that the evaluation lacks there; groups given for a part; terms left out of a sum, and
   terms that the evaluation does not have; a covariance stated twice; a sum that the cross-sections do not meet within 1 %, or that is not zero
   where the reaction is; pairs of terms taken as uncorrelated; negative eigenvalues; a covariance larger than the variances allow. The last one, and a sum

@@ -8,6 +8,7 @@ import numpy as np
 
 from .._constants import MT_TO_REACTION
 from ..processing.covariances import NU, IntervalState, PairState
+from ..processing.covariances.contribution import ROUNDING
 from ..processing.groups.integrals import rounding_note
 from ..sampling.cross_section_sums import sumMembers
 from .multigroup_report import _EXTRA_CSS, GIVEN, MISSING, PARTLY, _many, pair_map
@@ -291,7 +292,7 @@ def _whole(found) -> list:
     if not np.isfinite(high):
         return ["<p>No variance is above zero.</p>"]
     text = f"The correlations of all the quantities together{without}, with zero where nothing is given, have eigenvalues from {low:.3g} to {high:.3g}. "
-    text += ("None is negative by more than a millionth of the largest, so it can be sampled." if low >= -1e-6 * high else
+    text += ("None is negative beyond the rounding of the numbers of a file, so it can be sampled." if low >= -ROUNDING * high else
              "Some are negative, so this is not the matrix of any set of variables: it cannot be sampled as it is, and a variance worked out with it can be "
              "wrong. It comes from what the evaluation gives or leaves out, and nothing is corrected here.")
     return [f"<p>{_e(text)}</p>"]

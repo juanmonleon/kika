@@ -289,7 +289,7 @@ uncertainties and rounded correlations (LCOMP=2).
 | The uncertainty of a width of zero | in Breit-Wigner, used; in the R-matrix formalisms, left out, with a note of its size | left out, with no message | left out, with no message |
 | Pairing with MF 2 | energy within $10^{-5}$, $J$ and widths; without a pair, the range is not given | energy within $10^{-6}$ and $J$; without a pair it stops. With LCOMP=0 there is no pairing | by position |
 | Values of the parameters | MF 2 | MF 2, but the penetrability at the resonance energy takes NAPS from MF 32, and its radius if MF 2 gives none for that $\ell$; with LCOMP=0, all from MF 32 | MF 2 |
-| Digits of a compact correlation | center of the interval, with a note of what is lost | the same center | the same center |
+| Digits of a compact correlation | centre of the interval, with a note of what is lost | the same centre | the same centre |
 | Temperature | in the weight of the group | derivatives at 0 K | derivatives at 0 K, scaled by the cross-section of the group over that of the resonance formulas |
 | Integral over a group | parabolas, checked | fixed steps in energy | mesh refined on the cross-section |
 | Total (MT 1) | sum of the derivatives of its parts | its own derivatives | only if MF 33 defines it as a sum |
@@ -368,7 +368,7 @@ sections do not reach the whole range (measured 2026-12-27). Where MF 33 states 
 that of MF 32, with a note, since a missing section is not a statement of zero (ENDF-6 §33.3.2). If
 MF 33 has a variance that is not zero for another of the reactions of MF 32 in the range, the missing one is not
 given (no evaluation of the three libraries is in that case). ERRORR gives nothing for a reaction
-without a section in MF 33 (the total of K-41) and stops on an evaluation without MF 33 (Cu-63), both of ENDF/B-VIII.1.
+without a section in MF 33 (the total of K-41) and stops on an evaluation without MF 33 (Cu-63), both of ENDF/B-VIII.1. In the comparison of *Validation* it was given an empty section.
 
 **Two reactions without a covariance in MF 33.** Where MF 33 gives both a variance and no covariance
 between them, the whole is not known: ENDF-6 §33.3.2 lets a covariance of zero be left out, and says as well
@@ -515,7 +515,7 @@ In Ra-228 of JEFF-4.0 it is an LB=8 record of the fission.
 In Ca-40 of ENDF/B-VIII.1 ERRORR takes the number of spin groups from another field. Many of the others are sensitive to the mesh, and the
 reason in ERRORR was not followed in each of them.
 
-An independent calculation says which result is right there. In 172 groups of the other 60 evaluations the parameters move along two draws of the
+An independent calculation says which result is right there. In 172 groups of 60 of those 61 evaluations the parameters move along two draws of the
 matrix of MF 32, and the range is reconstructed and integrated again without the derivatives or the weights of kika. The changes agree with those of kika within
 $5\cdot10^{-4}$ of the change (at 0 K for the groups above 1 keV, and at 293.6 K too where the temperature changes the derivatives by more than 0.5 %;
 measured 2026-12-29). *Groups and temperature*, above, names the test that does this for the test evaluations.
