@@ -587,8 +587,8 @@ the flux $1/E$:
   matrices. COVR reads the whole material, and what it writes in BOXER, with four figures,
   agrees with kika within $5.0\times10^{-4}$ relative. SANDY reads the same numbers as kika.
 - *MF 33 with another material* (measured 2027-01-01): Au-197 with its covariances with U-235 (ENDF/B-VIII.1).
-  COVR looks for the second material in the same tape, so that of Au-197 was joined to that of U-235. It gives the
-  five blocks between the two, within $3.4\times10^{-4}$ of the largest entry of each.
+  COVR looks for the second material in the same tape, so the two tapes have to be joined. Asked for each pair in a
+  run apart, it gives the five blocks between the two, within $3.4\times10^{-4}$ of the largest entry of each.
 - *MF 34, 35 and 40* (measured 2027-01-01): the average cosine of Na-23 of JENDL-5 and of U-238
   of ENDF/B-VIII.1, a spectrum of U-235 and one of U-238, and the productions of Nb-93, all
   three of ENDF/B-VIII.1. COVR reads the five. SANDY reads four, and not MF 40, which it does not

@@ -164,6 +164,7 @@ Refused:
 Limits:
 
 - The averages are linear in the deviations. The products of two of them, such as those of $\sigma_f$ and $\bar\nu$ in the spectrum, are left out.
+- What is computed from the matrix is of first order too. For the ratio of a rate to another with a relative deviation $s$, normal and not correlated with the first, the next term adds about $8s^2$ of the variance that the denominator gives: 20 % for $s=16$ %. With a larger $s$, the cases with a denominator close to zero decide the variance, and this expansion does not give it.
 - File 40 is not related to File 32. The productions come from File 10, which the resonance parameters do not move here.
 - `matrix()` takes half the sum of each block and its transpose, which removes a rounding. The page leaves the spectra out of the eigenvalues when there are more than 6000 rows.
 - Between two nuclides the temperatures may differ, and nothing checks that they are those of the system. A note says if the two evaluations name different libraries: a covariance is stated with an evaluation of the same library.
@@ -191,33 +192,22 @@ Limits:
 - **The zeros of step 6**: that of a null variance
   (`kika/endf/tests/test_interval_covariance.py::test_the_covariance_with_an_average_of_null_variance_is_zero_though_it_is_not_stated`), and those of the weight, with matrices of one and of several intervals
   (`kika/processing/covariances/tests/test_intervals.py::test_what_an_average_cannot_take_from_its_weight_is_exactly_zero`).
-- **Evaluations drawn from the covariances.** The numbers that the evaluation gives are moved at random, and each moved evaluation goes through a calculation apart, which has neither the derivatives nor the shares that make the matrix: the cross-sections, $\bar\nu$, coefficients and spectra are changed on their own energies, the sums are made again, and with File 32 the resonances are reconstructed and broadened again, by the functions that kika always uses for that. With the numbers of the evaluation it gives the averages of kika.
-  The deviation of a response over the draws is then compared with the one that the matrix gives. The responses are the reaction rates, their ratios, the means of $\bar\nu$, of the coefficients and of the spectrum, and 16 random combinations of all the averages. The fluxes are four: thermal, $1/E$, a fission spectrum, and from 5 to 20 MeV (33 groups, 293.6 K, measured 2027-01-01):
-
-  | Evaluation | Files | Draws | Responses | (drawn − matrix − not linear) / its standard error: largest, root mean square | Error of the matrix, over the variance |
-  |---|---|---|---|---|---|
-  | Fe-56 of JEFF-4.0 | 33, 34 | 512 | 61 | 2.8, 0.93 | $7\times10^{-9}$ |
-  | U-235 of ENDF/B-VIII.1 | 31, 33, 34, 35 | 512 | 137 | 3.2, 1.28 | $3\times10^{-6}$ |
-  | Na-23 of ENDF/B-VIII.1 | 32, 33, 34 | 512 | 79 | 2.5, 1.31 | $6\times10^{-5}$ |
-
-  The error of the matrix comes from the same draws made $2^{-10}$ and $2^{-8}$ times as large, where a response is a straight line, so it has no statistical error. *Not linear* is what the whole uncertainty adds to that. The responses are correlated, so the root mean square need not be close to one. The matrices have negative eigenvalues (in correlation, down to $-1.7$ in U-235): the positive and the negative part are drawn apart and their variances subtracted, and no number is cut at zero.
-  A rate is linear in the numbers of Files 31, 33 and 34, and its variance has nothing that is not linear. A ratio has: with a capture uncertain by 16 to 20 %, the ratios to it have up to a third more variance than the matrix gives (from 16.7 to 19.3 % in the deviation of (n,p) over capture of Fe-56 in a fission spectrum). That is a property of a first-order propagation and not of the matrix. A ratio to a rate that is uncertain by more than 100 % (MT5 of U-235) has no variance that can be measured.
-  In Na-23 the draws move the resonances too. In a single draw and group the change at small amplitude agrees with that of the matrix within $3.4\times10^{-3}$ of the standard deviation. That is the error of the energies on which this check broadens: with four times as many, in the four draws that are farthest, it falls to $2.8\times10^{-4}$. Some widths are only 1.5 to 3 standard deviations from zero, so 69 of the 1024 evaluations moved by the whole uncertainty have a width of the other sign, and the reconstruction refuses one of them. They are counted and not cut, and what is not linear is therefore not measured there at the whole uncertainty: with half of it, 3 of 1024 have such a width. The ratios to a capture that is uncertain by 41 % (in a fission spectrum) or 58 % (above 5 MeV) have no variance that can be measured either.
-  A test does the same on a small evaluation with Files 32 and 33 (`kika/endf/tests/test_rates_of_drawn_evaluations.py::test_evaluations_drawn_have_the_deviation_of_the_matrix`, `::test_the_covariance_of_the_rates_is_that_of_the_evaluations_moved`).
-- **Time**, against ERRORR (CPU seconds on one thread of an Intel i9-11900K, the least of 2 alternated runs, measured 2027-01-01). Both start from the same tape, without File 32, and the same cross-sections at 293.6 K. Making those is not counted; reading them and the tape is. NJOY is a local gfortran build of its development branch after the version 2016.79. It runs in two inputs, one for Files 31, 33 and 34 and one for File 35, each with the GROUPR module that the averages of $\bar\nu$ and of the spectrum need.
+- **Evaluations drawn from the covariances.** Na-23 with its File 32, and a File 33 made for the test, in five groups at 0 K. The numbers of both files are moved, and each moved evaluation is taken from the formulas of the resonances to the groups, without the derivatives that make the matrix. The responses are the scattering rate, the capture rate and a combination of parts of both.
+  Moved by $2^{-7}$ of the deviation in each independent direction, the evaluations give the covariances of the matrix within $10^{-3}$ of the product of the two deviations (`kika/endf/tests/test_rates_of_drawn_evaluations.py::test_the_covariance_of_the_rates_is_that_of_the_evaluations_moved`). Over 200 evaluations drawn with the whole uncertainty, the variance is that of the matrix within three standard errors of a sample of that size, 30 % (`::test_evaluations_drawn_have_the_deviation_of_the_matrix`).
+- **Time**, against ERRORR (CPU seconds on one thread of an Intel i9-11900K, the least of 2 alternated runs, measured 2027-01-01 with other calculations on the machine, which move a time by up to some 15 %). Both start from the same tape, which has no File 32, and the same cross-sections at 293.6 K. Making those is not counted, and neither is starting Python and importing kika. Reading them and the tape is counted once in each code. NJOY is a local gfortran build of its development branch after the version 2016.79, with later corrections of ERRORR. It runs in two inputs, one for Files 31, 33 and 34 and one for File 35, each with the GROUPR module that the averages of $\bar\nu$ and of the spectrum need. The second input has to read the tapes again, and that time is taken off.
   The groups are the 33 of ECCO (the structure of the cell code of that name).
   *The same blocks* are those that ERRORR makes: every pair of File 31 and of File 33, the order 1 of the elastic scattering, and the spectrum of each range. *The whole matrix* has every block, with the parts of the weight.
 
   | Tape | kika, the same blocks | kika, the whole matrix | ERRORR and GROUPR |
   |---|---|---|---|
-  | U-235 of ENDF/B-VIII.1 | 7.6 s | 11 s | 16 s |
-  | Pu-239 of ENDF/B-VIII.1 | 7.2 s | 11 s | 13 s |
-  | U-235 of JENDL-5 | 11 s | 16 s | 19 s |
-  | Na-23 of JENDL-5 | 3.0 s | 3.3 s | 1.8 s |
-  | Fe-56 of JENDL-5 | 7.8 s | 8.8 s | 3.5 s |
-  | U-238 of ENDF/B-VIII.1 | 7.5 s | 8.8 s | 6.1 s |
+  | U-235 of ENDF/B-VIII.1 | 7.9 s | 12 s | 15 s |
+  | Pu-239 of ENDF/B-VIII.1 | 6.8 s | 10 s | 16 s |
+  | U-235 of JENDL-5 | 11 s | 18 s | 14 s |
+  | Na-23 of JENDL-5 | 3.1 s | 3.5 s | 1.4 s |
+  | Fe-56 of JENDL-5 | 8.2 s | 9.3 s | 3.6 s |
+  | U-238 of ENDF/B-VIII.1 | 8.1 s | 10 s | 3.5 s |
 
-  For the same blocks kika takes from 0.48 to 0.58 of the time of NJOY in the first three tapes, and from 1.2 to 2.3 times as much in the other three. In Fe-56 nearly half of the time of kika is reading, and half of the rest is the preparation of the integrals, one for each combination of a cross-section and the energies of a matrix. File 32 adds its own time ({doc}`resonance-parameter-covariance`):
+  For the same blocks kika takes from 0.44 to 0.81 of the time of NJOY in the first three tapes, and from 2.2 to 2.3 times as much in the other three. In Fe-56 nearly half of the time of kika is reading, and half of the rest is the preparation of the integrals, one for each combination of a cross-section and the energies of a matrix. File 32 adds its own time ({doc}`resonance-parameter-covariance`):
   the whole matrix of Th-232 of ENDF/B-VIII.1 takes 140 s in 33 groups at 0 K, with two processes and without reading the tape (measured 2026-12-31).
 
   *Two nuclides*: every pair of File 33 of the first and its blocks with the second, which ERRORR makes in one run. NJOY runs GROUPR for each material, on the 33 groups joined with the energies of the blocks, and ERRORR. Both codes read the same files: for each nuclide, a tape with Files 1, 2, 3 and 33, and its cross-sections. The reading is in parentheses (MODER in NJOY). The numbers of the blocks agree to $2\times10^{-5}$ of the largest.
