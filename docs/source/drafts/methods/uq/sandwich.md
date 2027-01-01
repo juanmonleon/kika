@@ -91,7 +91,8 @@ of boundaries and agree boundary by boundary within a relative tolerance (defaul
 $10^{-6}$ here, with no absolute tolerance). No interpolation or condensation is done;
 condensing is a separate, explicit step ({doc}`sensitivities`).
 
-**4. The blocks.** Each block is checked to be square, finite and of the grid's size.
+**4. The blocks.** Each block is checked to be square, without infinities and of the grid's size. A `nan` is a
+covariance that is not given (step 9).
 A block flagged absolute is made relative with the cross-sections the covariance carries,
 
 $$
@@ -137,8 +138,23 @@ and the interval at level $q$ (default 0.95) is the pair of percentiles
 $100\,(1-q)/2$ and $100\,(1+q)/2$ of the $u^{(b)}$; their mean and standard
 deviation (with $B - 1$) are reported too. It needs $\sigma_S$ for every entry.
 
+**9. What is not given.** Entries of $C$ that are `nan` count as zero in {eq}`eq-sandwich-rule`, so $V$ and $u$ are those of what
+is given. Where both sensitivities are not zero, the true variance depends on the missing covariances. By the Cauchy-Schwarz
+inequality none of them is larger than the product of two standard deviations. For two keys $k$ and $l$, the groups of $k$ that
+lack the covariance with the same groups of $l$ are taken together, as a set $a$ with its set $b$, and
+
+$$
+|V_\text{true} - V| \le B = \sum_{(a,b)} d_a\,d_b, \qquad d_a^2 = \sum_{g,h \in a} S_g\,C_{gh}\,S_h ,
+$$ (eq-sandwich-interval)
+
+over the ordered pairs of keys. If a covariance is missing inside $a$, $d_a = \sum_{g \in a} |S_g| \sqrt{C_{gg}}$. The interval of the relative uncertainty is
+from $\sqrt{\max(V - B, 0)}$ to $\sqrt{V + B}$. It is from zero to infinity if a variance that is needed is missing or negative.
+
 ## Conventions and choices
 
+- **What is not given gives an interval.** Taking a missing covariance as zero gives a number that looks complete, and refusing to
+  calculate hides what is known. The uncertainty of what is given and the interval say both. Where everything is given the two ends are equal.
+  The interval holds for any covariance that completes the matrix. It is wider than the set of those that leave the matrix positive semi-definite.
 - **Relative throughout.** The rule is evaluated on relative quantities, and $u$ is the
   relative uncertainty whatever the response's unit; the absolute one is $u\,|R|$.
 - **Strict alignment.** Grids must agree after unit conversion and keys must be covered,
@@ -170,7 +186,7 @@ Refused (`ValueError`, or its subclasses `AlignmentError` and `MissingCovariance
 - no reaction left after the filters; no key left after alignment;
 - a covariance grid that does not match the profile's, a covariance without a multigroup
   grid, an unknown energy unit;
-- a block that is not square, not finite, of the wrong size, a diagonal block that is
+- a block that is not square, with an infinite entry, of the wrong size, a diagonal block that is
   materially asymmetric, a block given twice with different values, an assembled matrix
   that is not symmetric;
 - an absolute block without the row and column cross-sections, or with a zero one;
@@ -218,6 +234,10 @@ The tests below passed on 2026-10-11 unless marked.
   {eq}`eq-sandwich-relative`; each TSURFER alias refused under `"exact"` and applied under
   `"tsurfer"`; coverage after `missing="drop"` (0.5 of the keys, 0.25 of $\sum|S|$ in the
   test); collisions, duplicate blocks, single-precision asymmetry and material asymmetry.
+- **The interval** holds the uncertainty of random covariances, complete ones with some blocks removed
+  (`kika/UQ/tests/test_alignment.py::test_the_interval_holds_every_covariance_that_completes_what_is_given`). It is exact in a case of two groups
+  (`::test_a_pair_not_given_leaves_an_interval_for_the_uncertainty`), and has no upper end without a variance
+  (`::test_a_variance_not_given_leaves_no_upper_bound`).
 - **Against CALINS on a real case.** For the HEU-COMP-INTER-003-001 profile of the DICE
   database condensed to SCALE 44 groups, with the SCALE 6.2.3 44-group covariance library,
   $u$ is required to match a frozen CALINS value to $5\cdot10^{-10}$ absolute
@@ -237,6 +257,8 @@ The tests below passed on 2026-10-11 unless marked.
   ($V_k/V$), `uncertainty_contribution` ($\sqrt{|V_k|}$) and `auto_variance_contribution`
   ($A_k$); a Legendre key is shown as MT $4000 + \ell$. **A negative $V_k$** means
   correlations with other keys reduce the variance;
+- `interval` and `complete`: see step 9. **`complete` false** means that $u$ is only that of what is given; `alignment_report.not_given` lists the
+  pairs of keys that lack something, and `null_variance` the keys with a sensitivity and a variance of zero;
 - `correlation_effects` ($V_\text{corr}$); `n_reactions`, `n_energy_groups`;
 - `bootstrap_ci_low`, `bootstrap_ci_high`, `bootstrap_mean`, `bootstrap_std`,
   `bootstrap_n_samples`, `ci_level`. **An interval that is wide compared with $u$** means

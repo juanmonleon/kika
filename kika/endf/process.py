@@ -803,8 +803,8 @@ class EndfProcessing:
         """Every covariance that the evaluation gives of this nuclide, at one temperature, as one matrix.
 
         Its quantities are the cross sections and the neutrons per fission (Files 31, 32 and 33), the productions of
-        radioactive nuclides (File 40) and the Legendre coefficients of the angular distributions (File 34), with the
-        covariances between any two of them. Each block is computed when it is asked for.
+        radioactive nuclides (File 40), the Legendre coefficients of the angular distributions (File 34) and the spectrum
+        of the prompt neutrons of fission (File 35), with the covariances between any two of them. Each block is computed when it is asked for.
 
         Parameters
         ----------
