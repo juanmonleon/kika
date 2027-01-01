@@ -36,7 +36,7 @@ absolute (`covariance`, `matrix()`) or divided by the two averages. Each quantit
 - `(18, "spectrum", g)`, for the probabilities $\bar Y_{g,j}$ that a neutron made at once by a fission of the incident group $g$ leaves in the outgoing group $j$.
 
 With every entry comes its state (`pair_state`): given, given in part, or not given. A value that is not given is `nan`, and one given in part is the sum of what is known. A page in HTML (`report_document()`) says which Files each block comes from and what the evaluation does not give.
-Without groups, `intervals` gives the covariance of cross-sections, productions and coefficients on the energies of the file, as their pages describe. It has no spectrum.
+Without groups, `intervals` gives the covariance of cross-sections, $\bar\nu$, productions and coefficients on the energies of the file, as their pages describe. It has no spectrum.
 
 With the covariances of a second nuclide, `with_material` gives those between the two: a row for each average of the first and a column for each one of the second, absolute or relative, with the same states.
 
@@ -206,6 +206,15 @@ Limits:
 
   For the same blocks kika takes from 0.35 to 0.63 of the time of NJOY in the first three tapes, and from 1.3 to 1.9 times as much in the other three. In Fe-56 half of the time of kika is the preparation of the integrals, one for each combination of a cross-section and the energies of a matrix. File 32 adds its own time ({doc}`resonance-parameter-covariance`):
   the whole matrix of Th-232 of ENDF/B-VIII.1 takes 140 s in 33 groups at 0 K, with two processes and without reading the tape (measured 2026-12-31).
+
+  *Two nuclides*: every pair of File 33 of the first and its blocks with the second, which ERRORR makes in one run. NJOY runs GROUPR for each material, on the 33 groups joined with the energies of the blocks, and ERRORR; its time has the reading of the tapes, and in kika the evaluations are already in memory. The numbers of the blocks agree to $2\times10^{-5}$ of the largest.
+
+  | First and second tape | kika | ERRORR and GROUPR |
+  |---|---|---|
+  | Au-197 and U-235 of ENDF/B-VIII.1 | 1.9 s | 2.6 s |
+  | U-235 and U-238 of ENDF/B-VIII.1 | 6.5 s | 17 s |
+  | U-235 and Pu-239 of JENDL-5 | 5.8 s | 12 s |
+  | U-235 and U-238 of JENDL-5 | 6.5 s | 14 s |
 
 ## Diagnostics
 
