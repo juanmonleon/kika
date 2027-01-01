@@ -114,12 +114,31 @@ no quantity of the same name:
 
 - MT 251 is to the average cosine in the laboratory, the coefficient of order 1. It is
   matched if the groups were asked for with `frame="lab"`.
-- MT 1018 is to the spectrum of fission, for all incident energies together. It is matched
-  if the groups have one incident group (`incident=[low, high]`) and the spectrum has the
-  outgoing groups of the sensitivity. If the incident group is not the whole range, a warning
-  says which part of the fissions it has, under the flux of the groups.
+- MT 1018 is to the spectrum of fission, for all incident energies together. It is shared out
+  between the ranges of incident energy of File 35, each a key of its own, as follows.
 
-Otherwise they are uncovered, and the error says what to ask for. No sensitivity is matched to
+The profile of the same nuclide gives $S^\nu_g$, the sensitivity to the neutrons per fission (MT 452, or 456 without it): the part of the
+importance of the fission neutrons of the system that is made in the incident group $g$. A range $r$ has a part $\gamma_{gr}$ of the fission neutrons of
+each group, from the flux that the matrix was averaged with, and so the part $w_r = \sum_g \gamma_{gr} S^\nu_g / \sum_g S^\nu_g$ of that
+importance. With $p_r$ the part of the neutrons made in the range, $\chi_r$ its spectrum and $\varphi_h$ the importance of a neutron that leaves in the group $h$,
+
+$$
+S^\chi_h = \sum_r p_r\,\chi_{r,h}\,\varphi_h - c\,\sum_r p_r\,\chi_{r,h}, \qquad w_r = \frac{p_r \sum_h \chi_{r,h}\,\varphi_h}{\sum_g S^\nu_g} , \qquad
+c = \sum_g S^\nu_g - \sum_h S^\chi_h .
+$$ (eq-sandwich-spectrum)
+
+The constant $c$ is zero in a sensitivity to the spectrum as it is, and $\sum_g S^\nu_g$ in one constrained to add up to zero. The first equation gives $\varphi$ for some $p$ and the second
+$p$ for that $\varphi$, so they are solved in turns from $p = w$, until no $p_r$ changes by more than $10^{-12}$. The sensitivity to the spectrum of the
+range is then
+
+$$
+S^\chi_{r,h} = \frac{p_r\,\chi_{r,h}}{\sum_q p_q\,\chi_{q,h}}\,S^\chi_h ,
+$$ (eq-sandwich-spectrum-range)
+
+and these add up to $S^\chi_h$. The covariance between two ranges, and between a spectrum and anything else, is `nan`. If some of the importance is of
+neutrons made outside every range, so are the variances, in part.
+
+Otherwise they are uncovered, and the error says why. No sensitivity is matched to
 a production. Where a cross-section is zero its relative covariance is taken as zero.
 
 **5. Matching keys.** A key of the profile is covered when the covariance has its
@@ -184,11 +203,15 @@ a negative variance, or if $V + B$ is negative. A group with a sensitivity of ze
 - **A missing block is a zero correlation.** Two covered keys with no stated covariance
   between them are taken as uncorrelated, because most covariance libraries leave such blocks out
   and do not say why. A library that marks them as not given (`nan`) gets the interval instead.
-- **The user says which fissions a sensitivity to the spectrum is to.** File 35 gives a covariance
-  for each range of incident energies and does not say how two ranges are related, and the
-  sensitivity does not say the incident energy. Taking the ranges as independent would assume what the
-  evaluation does not say. With one range the covariance is that of its fissions, and the
-  warning says how many of them it has. With several in the incident group it is not given.
+- **A sensitivity to the spectrum is shared out between the ranges of File 35.** The file has one covariance
+  for each range of incident energies, and the sensitivity does not say the incident energy. Giving all of it to one
+  range would take, for a thermal system, the spectrum of 20 MeV fissions as readily as that of thermal ones. The profile itself
+  says where the system has its fissions, so the user has nothing to choose.
+- **Two ranges are neither independent nor fully correlated.** ENDF-6 §35.1 does not allow a covariance between them, and says in the same place that the uncertainties are
+  highly correlated between incident energies. $u$ has only what is given, which is the value for independent ranges, and the upper
+  end of the interval has that of ranges that move together.
+- **The spectrum moves by its own probabilities alone.** The mean spectrum of a system also changes when $\sigma_f$ or $\bar\nu$ change, because other fissions then weigh more.
+  A transport calculation with $\chi(E \to E')$ has that in the sensitivities to $\sigma_f$ and $\bar\nu$, and adding it here would count it twice.
 - **Totals are not counted with their parts.** MT 1 is removed, and $\bar\nu$ is counted
   once, because a profile and a covariance library usually state both the total and the
   partials.
@@ -217,7 +240,8 @@ Refused (`ValueError`, or its subclasses `AlignmentError` and `MissingCovariance
 - an absolute block without the row and column cross-sections, or with a zero one;
 - the covariance of a spectrum (MF 35) or of productions (MF 40) read from a file, whose MT is that of
   a reaction and which is not the covariance of its cross-section;
-- an uncovered key under `missing="error"`; an ambiguous alias; an alias collision of equal
+- an uncovered key under `missing="error"`, which includes the spectrum of fission when the evaluation has several ranges and the profile has no sensitivity to $\bar\nu$, when that
+  sensitivity gives a range a negative part, and when {eq}`eq-sandwich-spectrum` has no solution with positive importances; an ambiguous alias; an alias collision of equal
   standing; a negative MT other than −2;
 - a bootstrap over a profile with unknown sensitivity uncertainties (repeat with
   `bootstrap=False`); a profile without a non-zero response value.
@@ -229,6 +253,10 @@ Limits of the method: the rule is first-order, so it describes the response only
 the response is linear in the data over the spread the covariance implies (the
 second-order coefficients of {doc}`sensitivities` measure this); the result is only as
 fine as the common group structure, and only covers the keys both sides state.
+
+A group of the profile that a limit of File 35 cuts is shared between the ranges by the flux of the matrix, which is not that of the system. The
+report gives the uncertainty of the spectrum with the whole group in the lower range and in the upper one.
+Sensitivities made with one spectrum for every incident energy lack the change of the mean spectrum with $\sigma_f$ and $\bar\nu$, and kika cannot tell.
 
 ## Validation
 
@@ -269,8 +297,11 @@ The tests below passed on 2027-01-01 unless marked.
   coefficients of both frames, beside another nuclide, and with the spectrum
   (`kika/endf/tests/test_nuclide_covariance.py::test_the_propagation_takes_the_matrix_and_its_marks`,
   `::test_the_propagation_takes_a_nuclide_beside_the_covariance_of_another`,
-  `::test_a_sensitivity_to_the_spectrum_needs_one_incident_group_and_says_what_it_holds`). The tapes of a spectrum and of productions are refused
+  `::test_a_sensitivity_to_the_spectrum_is_that_of_its_ranges`). The tapes of a spectrum and of productions are refused
   (`kika/UQ/tests/test_alignment.py::test_a_spectrum_or_a_production_is_not_taken_for_the_cross_section`).
+- **The ranges of the spectrum.** In systems made with a known importance, three spectra and random fissions, each range gets back the part of the neutrons that it makes, to
+  $10^{-9}$, and its deviation, to $10^{-8}$, with the sensitivity constrained and without. The upper end of the interval is that of ranges that move together
+  (`kika/UQ/tests/test_fission_spectrum.py`).
 - **Against CALINS on a real case.** For the HEU-COMP-INTER-003-001 profile of the DICE
   database condensed to SCALE 44 groups, with the SCALE 6.2.3 44-group covariance library,
   $u$ is required to match a frozen CALINS value to $5\cdot10^{-10}$ absolute
@@ -310,6 +341,7 @@ The tests below passed on 2027-01-01 unless marked.
 - `kika.UQ.alignment`: parameter keys, grid checks, block normalisation, aliases,
   assembly and the report; `prepare_covariance` normalises the blocks once for several
   profiles on one grid.
+- `kika.UQ.fission_spectrum`: the sensitivity to the spectrum of fission by range of incident energy.
 - `kika.sensitivities.profile`: the format-neutral profile.
 - `kika.cov.cross_section_covariance`, `kika.cov.multigroup.mg_legendre_covariance`: the
   covariance containers the blocks come from.

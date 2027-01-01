@@ -8,14 +8,14 @@ covariances to integral responses through sensitivity coefficients.
 """
 
 from typing import Dict, List, Tuple, Optional, Union
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import numpy as np
 import warnings
 import logging
 
 from kika.sensitivities.sdf import SDFData
 from kika.sensitivities.profile import SensitivityProfile
-from kika.UQ.alignment import AlignmentReport, CovarianceInput, ParameterKey, align_sensitivity_covariance
+from kika.UQ.alignment import AlignmentReport, AlignmentResult, CovarianceInput, ParameterKey, align_sensitivity_covariance
 from kika.cov.cross_section_covariance import CrossSectionCovariance
 from kika.cov.multigroup.mg_legendre_covariance import MultigroupLegendreCovariance
 from kika._constants import (
@@ -418,6 +418,11 @@ def _profile_for_sandwich(
     metadata = dict(profile.metadata)
     metadata["sandwich_mt0_excluded"] = mt0_excluded
     metadata["sandwich_mt1_excluded"] = mt1_excluded
+    numbers: Dict[int, Dict[int, np.ndarray]] = {}
+    for reaction in profile.reactions:
+        if reaction.mt in (NUBAR_TOTAL_MT, 456):
+            numbers.setdefault(reaction.zaid, {})[reaction.mt] = reaction.sensitivity
+    metadata["neutrons_per_fission"] = numbers
     return SensitivityProfile(
         energy_grid=profile.energy_grid,
         energy_unit=profile.energy_unit,
@@ -427,6 +432,29 @@ def _profile_for_sandwich(
         label=profile.label,
         metadata=metadata,
     )
+
+
+def _with_whole_spectra(aligned: AlignmentResult) -> AlignmentResult:
+    """The alignment of one profile with the ranges of a spectrum together again, and the covariance that they give."""
+    if not aligned.spectrum_parts:
+        return aligned
+    def whole(key):
+        return ParameterKey("xs", key.zaid, key.mt) if key.kind == "spectrum" else key
+
+    keys, n_groups = tuple(sorted({whole(k) for k in aligned.parameter_keys})), aligned.reaction_spans[0][1]
+    share = np.zeros((aligned.sensitivity_vectors.shape[1], len(keys) * n_groups))
+    values, errors = np.zeros((2, 1, share.shape[1]))
+    for i, key in enumerate(aligned.parameter_keys):
+        rows, columns = (slice(n * n_groups, (n + 1) * n_groups) for n in (i, keys.index(whole(key))))
+        part = aligned.spectrum_parts[0, whole(key)].fractions[key.order - 1] if key.kind == "spectrum" else np.ones(n_groups)
+        share[rows, columns] = np.diag(part)
+        values[0, columns] += aligned.sensitivity_vectors[0, rows]
+        errors[0, columns] += aligned.sensitivity_uncertainties[0, rows]
+    aligned.report.not_given = list(dict.fromkeys(tuple(sorted((whole(a), whole(b)))) for a, b in aligned.report.not_given))
+    aligned.report.null_variance = list(dict.fromkeys(map(whole, aligned.report.null_variance)))
+    covariance = share.T @ aligned.covariance @ share
+    return replace(aligned, parameter_keys=keys, sensitivity_vectors=values, sensitivity_uncertainties=errors,
+                   covariance=0.5 * (covariance + covariance.T), reaction_spans={i: (i * n_groups, n_groups) for i in range(len(keys))})
 
 
 def sandwich_uncertainty_propagation(
@@ -554,6 +582,10 @@ def sandwich_uncertainty_propagation(
         energy_rtol=energy_tolerance,
         not_given="mark",
     )
+    interval = None
+    if aligned.report.not_given:
+        interval = _interval(aligned.sensitivity_vectors[0], aligned.covariance, aligned.not_given, aligned.reaction_spans[0][1])
+    aligned = _with_whole_spectra(aligned)
     source_keys = {
         ParameterKey.from_sensitivity(r.zaid, r.mt) for r in source_profile.reactions
     }
@@ -629,7 +661,7 @@ def sandwich_uncertainty_propagation(
         bootstrap_n_samples=n_bootstrap if bootstrap else None,
         ci_level=ci_level,
         alignment_report=aligned.report,
-        interval=_interval(sensitivity_vector, covariance_matrix, aligned.not_given, n_groups) if aligned.report.not_given else (total_uncertainty,) * 2,
+        interval=interval or (total_uncertainty,) * 2,
     )
 
 def _resolve_nubar_redundancy(

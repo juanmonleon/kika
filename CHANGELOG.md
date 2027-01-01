@@ -344,7 +344,7 @@
 - `run.nuclide_covariance()` on a processed evaluation: every covariance that it gives of the nuclide (MF31 to MF35 and MF40) as one matrix
   over any group structure, with what is not known between two quantities marked. `groups(...).report_document()` is a page that
   says which File each part comes from and what the evaluation does not give. `sandwich_uncertainty_propagation` takes it, with its marks, and
-  matches sensitivities to MT251 (`frame="lab"`) and to the fission spectrum, MT1018 (one incident group).
+  matches sensitivities to MT251 (`frame="lab"`) and to the fission spectrum, MT1018, which it shares out between the incident energy ranges of MF35.
 - In the group averages and covariances of a processed evaluation, a group bound that misses the first or last energy of the evaluation by less than a millionth
   of it is taken as that energy, and the output says so.
 - `run.write_multigroup(directory, structure, weight)` on a processed evaluation: per temperature, a table of the group

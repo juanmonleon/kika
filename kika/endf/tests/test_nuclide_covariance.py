@@ -321,21 +321,13 @@ def test_the_propagation_takes_a_nuclide_beside_the_covariance_of_another(nuclid
     np.testing.assert_allclose(sandwich_uncertainty_propagation(both_of_them, [nuclide, other], bootstrap=False).total_variance, sum(alone), rtol=1e-12)
 
 
-def test_a_sensitivity_to_the_spectrum_needs_one_incident_group_and_says_what_it_holds(spectra):
-    source, profile, name = spectra[0](), sensitive_to(FISSIONS, 1018), (18, "spectrum", 0)
-
-    def groups(incident):
-        return source.groups(FISSIONS, FLAT, incident=incident)
-
-    with pytest.raises(MissingCovarianceError, match="incident="):
-        sandwich_uncertainty_propagation(profile, groups(None), bootstrap=False)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        propagated(groups(FISSIONS[[0, -1]]), (name,), profile)
-    part = groups(FISSIONS[[0, 3]])
-    rate = part.average(18) * np.diff(FISSIONS)
-    share = part.incident_shares()
-    np.testing.assert_allclose(share, rate[:3].sum() / rate.sum(), rtol=1e-12)
-    with pytest.warns(UserWarning, match=f"between 1 and 100 eV, which are {100 * share[0]:.3g} %"):
-        found = propagated(part, (name,), profile)
-    assert any("incident energies" in text for text in found.alignment_report.assumptions)
+def test_a_sensitivity_to_the_spectrum_is_that_of_its_ranges(spectra):
+    source, name = spectra[0](), (18, "spectrum", 0)
+    profile = sensitive_to(FISSIONS, 1018)
+    found = sandwich_uncertainty_propagation(profile, source.groups(FISSIONS, FLAT), bootstrap=False)
+    matrix = source.groups(FISSIONS, FLAT, incident=FISSIONS[[0, -1]]).relative_covariance(name, part="own")
+    s = profile.reactions[0].sensitivity
+    np.testing.assert_allclose(found.total_variance, s @ np.nan_to_num(matrix) @ s, rtol=1e-10)
+    with_fission = sandwich_uncertainty_propagation(sensitive_to(FISSIONS, 18, 1018), source.groups(FISSIONS, FLAT), bootstrap=False)
+    assert {tuple(k.mt for k in pair) for pair in with_fission.alignment_report.not_given} == {(18, 1018)}
+    assert with_fission.interval[0] < with_fission.total_uncertainty < with_fission.interval[1]

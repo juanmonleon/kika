@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import warnings
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Dict, Iterable, List, Literal, Optional, Sequence, Tuple, Union
 
@@ -12,6 +11,7 @@ from kika.cov.cross_section_covariance import CrossSectionCovariance
 from kika.cov.multigroup.mg_legendre_covariance import MultigroupLegendreCovariance
 from kika.sensitivities.profile import SensitivityProfile
 from kika.sensitivities.sdf import SDFData
+from kika.UQ.fission_spectrum import NEGLIGIBLE, SpectrumParts, SpectrumRanges, ranges_of
 
 if TYPE_CHECKING:
     from kika.endf.nuclide_covariance import NuclideContribution
@@ -28,22 +28,23 @@ class ParameterKey:
 
     Built by hand or taken from ``AlignmentResult.parameter_keys``. Instances are
     frozen and ordered by ``(kind, zaid, mt, order)``, which is the order of the aligned
-    vectors (``"legendre"`` sorts before ``"xs"``).
+    vectors (``"legendre"`` sorts before ``"spectrum"`` and this before ``"xs"``).
 
     Attributes
     ----------
     kind
         ``"xs"`` for a multigroup cross section, ``"legendre"`` for a Legendre moment of
-        the angular distribution.
+        the angular distribution, ``"spectrum"`` for the spectrum of the fissions in one
+        range of incident energy.
     zaid
         Nuclide identifier, ``1000 * Z + A``.
     mt
         ENDF reaction number.
     order
-        Legendre order. None for ``"xs"``.
+        Legendre order, or number of the range from 1 for ``"spectrum"``. None for ``"xs"``.
     """
 
-    kind: Literal["xs", "legendre"]
+    kind: Literal["xs", "legendre", "spectrum"]
     zaid: int
     mt: int
     order: Optional[int] = None
@@ -71,8 +72,8 @@ class ParameterKey:
 
     @property
     def label(self) -> str:
-        """Text such as ``"ZAID=26056 MT=2"``, with `` P<order>`` appended for a Legendre key."""
-        suffix = f" P{self.order}" if self.kind == "legendre" else ""
+        """Text such as ``"ZAID=26056 MT=2"``, with `` P<order>`` or `` range <order>`` appended for a key with an order."""
+        suffix = {"legendre": f" P{self.order}", "spectrum": f" range {self.order}"}.get(self.kind, "")
         return f"ZAID={self.zaid} MT={self.mt}{suffix}"
 
 
@@ -239,6 +240,9 @@ class AlignmentResult:
     not_given : numpy.ndarray of bool
         Shape of *covariance*: where the covariance is not given, and *covariance* is
         zero, or where only a part of it is, and *covariance* is that part.
+    spectrum_parts : dict
+        For the position of a profile and the key of its sensitivity to a spectrum, how it is shared out
+        between the ``"spectrum"`` parameters.
     """
 
     sensitivity_vectors: np.ndarray
@@ -250,6 +254,7 @@ class AlignmentResult:
     profiles: Tuple[SensitivityProfile, ...]
     report: AlignmentReport
     not_given: Optional[np.ndarray] = None
+    spectrum_parts: Dict[Tuple[int, ParameterKey], SpectrumParts] = field(default_factory=dict)
 
 
 @dataclass
@@ -277,8 +282,10 @@ class PreparedCovariance:
         For the pairs of *blocks* where it happens, a matrix of bool: the entries that are
         only a part of the covariance.
     remarks : dict
-        For a :class:`ParameterKey`, what a user has to know if a profile has it: a warning if
-        it is in *blocks*, and otherwise why it is not.
+        For a :class:`ParameterKey` that is not in *blocks*, why.
+    spectra : dict
+        For the :class:`ParameterKey` of a sensitivity to the spectrum of fission, the
+        ranges of incident energy whose spectrum has a covariance. *blocks* has each.
     """
 
     energy_grid_mev: np.ndarray
@@ -286,6 +293,7 @@ class PreparedCovariance:
     assumptions: Tuple[str, ...] = ()
     partial: Dict[Tuple[ParameterKey, ParameterKey], np.ndarray] = field(default_factory=dict)
     remarks: Dict[ParameterKey, str] = field(default_factory=dict)
+    spectra: Dict[ParameterKey, SpectrumRanges] = field(default_factory=dict)
 
 
 CovarianceInput = Union[
@@ -532,10 +540,21 @@ def _relative_legendre_blocks(
 _COSINE, _FISSION_SPECTRUM = 251, 1018
 
 
-def _names_of_nuclide(given: "NuclideContribution", grid: np.ndarray, rtol: float) -> Tuple[Dict[ParameterKey, object], Dict[ParameterKey, str]]:
-    """The quantity of a nuclide's matrix that each sensitivity is to, and the remarks on some of them."""
+def _spectrum_keys(key: ParameterKey, ranges: SpectrumRanges) -> List[ParameterKey]:
+    return [ParameterKey("spectrum", key.zaid, key.mt, r) for r in range(1, len(ranges.limits) + 1)]
+
+
+def _neutrons(profile: SensitivityProfile, zaid: int) -> Optional[np.ndarray]:
+    """The sensitivity to the neutrons per fission of a nuclide, also where a filter has left it out of the profile."""
+    found = {r.mt: r.sensitivity for r in profile.reactions if r.zaid == zaid and r.mt in (452, 456)}
+    found = {**profile.metadata.get("neutrons_per_fission", {}).get(zaid, {}), **found}
+    return np.asarray(found.get(452, found.get(456)), dtype=float) if found else None
+
+
+def _names_of_nuclide(given: "NuclideContribution") -> Tuple[Dict[ParameterKey, object], Dict[ParameterKey, str]]:
+    """The quantity of a nuclide's matrix that each sensitivity is to, and why some have none."""
     zaid, names, remarks = given.zaid, {}, {}
-    cosine, spectrum = (ParameterKey("xs", zaid, mt) for mt in (_COSINE, _FISSION_SPECTRUM))
+    cosine = ParameterKey("xs", zaid, _COSINE)
     for q in given.quantities:
         if isinstance(q, int):
             names[ParameterKey("xs", zaid, q)] = q
@@ -545,19 +564,6 @@ def _names_of_nuclide(given: "NuclideContribution", grid: np.ndarray, rtol: floa
                 names[cosine] = q
             elif q[1] == 1:
                 remarks[cosine] = f'{cosine.label} is the average cosine in the laboratory: ask for the groups with frame="lab"'
-    if (18, "spectrum", 0) in given.quantities:
-        low, high = given.incident[[0, -1]]
-        if given.incident.size > 2:
-            remarks[spectrum] = (f"{spectrum.label} is to the spectrum of the fissions at all incident energies, and the covariance is given for "
-                                 f"{given.incident.size - 1} incident groups: ask for the groups with incident=[low, high]")
-        elif given.bounds.shape != given.edges.shape or not np.allclose(given.bounds, given.edges, rtol=rtol, atol=0.0):
-            remarks[spectrum] = f"{spectrum.label} has other outgoing groups (bounds) than those of the sensitivities"
-        else:
-            names[spectrum] = (18, "spectrum", 0)
-            share = float(given.incident_shares()[0])
-            if low > given.edges[0] or high < given.edges[-1]:
-                remarks[spectrum] = (f"{spectrum.label} is to the spectrum of the fissions at all incident energies, and its covariance here is that of the "
-                                     f"fissions between {low:g} and {high:g} eV, which are {100 * share:.3g} % of them under the flux of the groups")
     return names, remarks
 
 
@@ -566,7 +572,7 @@ def _nuclide_blocks(given: "NuclideContribution", source: str, expected_grid, en
     from kika.processing.covariances import PairState
 
     _require_grid_match(expected_grid, given.edges, "eV", rtol=energy_rtol, source=source)
-    names, remarks = _names_of_nuclide(given, expected_grid, energy_rtol)
+    names, remarks = _names_of_nuclide(given)
     prepared.remarks.update(remarks)
     keys = sorted(k for k in names if wanted is None or k in wanted)
     for i, row in enumerate(keys):
@@ -583,6 +589,17 @@ def _nuclide_blocks(given: "NuclideContribution", source: str, expected_grid, en
             partial = state == PairState.PARTIAL
             if partial.any():
                 prepared.partial[row, col], prepared.partial[col, row] = partial, partial.T
+    spectrum = ParameterKey("xs", given.zaid, _FISSION_SPECTRUM)
+    if 18 in given._source.spectra and (wanted is None or spectrum in wanted):
+        if (spectrum, spectrum) in prepared.blocks or spectrum in prepared.spectra:
+            raise AlignmentError(f"two covariances of {spectrum.label} are given")
+        prepared.spectra[spectrum] = found = ranges_of(given)
+        # The format has no place for the covariance of a spectrum with anything else, other ranges included.
+        unknown, own = np.full((len(expected_grid) - 1,) * 2, np.nan), _spectrum_keys(spectrum, found)
+        for i, (row, relative) in enumerate(zip(own, found.relative)):
+            _store_block(prepared.blocks, row, row, 0.5 * (relative + relative.T), source)
+            for col in [*own[i + 1:], *keys]:
+                _store_block(prepared.blocks, row, col, unknown, source)
 
 
 _ZAID_ALIASES = {4309: 4009, 4509: 4009, 1801: 1001, 1901: 1001, 6312: 6000}
@@ -661,9 +678,10 @@ def prepare_covariance(
         sequence. It keeps the covariances between cross sections, neutrons per fission and
         Legendre coefficients, and what is known only in part is marked. A sensitivity to
         MT 251 is to the first order of MT 2, which needs ``frame="lab"`` in *groups*. One to
-        MT 1018 is to the spectrum of fission, which needs one incident group
-        (``incident=[low, high]``); a warning says which part of the fissions it has if it
-        is not all. No sensitivity is to a production.
+        MT 1018 is to the spectrum of fission. It is shared out between the ranges of incident
+        energy whose spectrum has a covariance, by the sensitivity of the same profile to the
+        neutrons per fission (MT 452, or 456); the covariance between two ranges, or with
+        anything else, is not given. No sensitivity is to a production.
     legendre_covariance
         One multigroup Legendre covariance or a sequence of them. Its blocks are read
         from ``relative_matrices`` and are relative by construction.
@@ -863,16 +881,28 @@ def align_sensitivity_covariance(
     resolved_maps: List[Dict[ParameterKey, ParameterKey]] = []
     missing_keys = set()
     source_maps: List[Dict[ParameterKey, object]] = []
+    parts: Dict[Tuple[int, ParameterKey], SpectrumParts] = {}
+    not_shared: Dict[ParameterKey, str] = {}
     for profile_index, profile in enumerate(neutral):
         reaction_map = {
             ParameterKey.from_sensitivity(reaction.zaid, reaction.mt): reaction
             for reaction in profile.reactions
         }
         source_maps.append(reaction_map)
+        here = set()
+        for key in prepared_covariance.spectra.keys() & reaction_map.keys():
+            sensitivity, ranges = np.asarray(reaction_map[key].sensitivity, dtype=float), prepared_covariance.spectra[key]
+            try:
+                parts[profile_index, key] = found = ranges.parts(sensitivity, _neutrons(profile, key.zaid))
+            except ValueError as error:
+                not_shared[key] = f"{key.label}: {error}"
+                continue
+            here.add(key)
+            report.assumptions.append(f"sensitivity profile[{profile_index}] {key.label} {ranges.note(sensitivity, _neutrons(profile, key.zaid), found)}")
         resolved: Dict[ParameterKey, ParameterKey] = {}
         target_owners: Dict[ParameterKey, Tuple[ParameterKey, Optional[str]]] = {}
         for source in sorted(reaction_map):
-            target, reason = _resolve_key(source, available, alias_policy)
+            target, reason = _resolve_key(source, available | here, alias_policy)
             if target is None:
                 missing_keys.add(source)
                 continue
@@ -919,7 +949,8 @@ def align_sensitivity_covariance(
         resolved_maps.append(resolved)
 
     report.missing_covariance = sorted(missing_keys)
-    lacking = [prepared_covariance.remarks[key] for key in sorted(missing_keys) if key in prepared_covariance.remarks]
+    remarks = {**prepared_covariance.remarks, **not_shared}
+    lacking = [remarks[key] for key in sorted(missing_keys) if key in remarks]
     if missing_keys and missing == "error":
         labels = ", ".join(key.label for key in sorted(missing_keys))
         raise MissingCovarianceError(
@@ -932,13 +963,10 @@ def align_sensitivity_covariance(
     report.dropped = sorted(missing_keys)
     report.assumptions.extend(lacking)
 
-    selected_keys = sorted({target for resolved in resolved_maps for target in resolved.values()})
+    spectra = {key: _spectrum_keys(key, ranges) for key, ranges in prepared_covariance.spectra.items()}
+    selected_keys = sorted({key for resolved in resolved_maps for target in resolved.values() for key in spectra.get(target, [target])})
     if not selected_keys:
         raise AlignmentError("no sensitivity parameters remain after covariance alignment", report)
-    for key in selected_keys:
-        if key in prepared_covariance.remarks:
-            report.assumptions.append(prepared_covariance.remarks[key])
-            warnings.warn(prepared_covariance.remarks[key], stacklevel=2)
 
     n_profiles = len(neutral)
     n_groups = len(expected_grid) - 1
@@ -956,16 +984,19 @@ def align_sensitivity_covariance(
         zeros = []
         for key_index, key in enumerate(selected_keys):
             start = key_index * n_groups
-            source = reverse.get(key)
+            source, share = reverse.get(key), 1.0
+            if key.kind == "spectrum":
+                source = reverse.get(ParameterKey("xs", key.zaid, key.mt))
+                share = parts[profile_index, source].fractions[key.order - 1] if source else share
             if source is None:
                 zeros.append(key)
                 continue
             reaction = reaction_map[source]
-            vectors[profile_index, start:start + n_groups] = reaction.sensitivity
+            vectors[profile_index, start:start + n_groups] = share * np.asarray(reaction.sensitivity)
             if reaction.uncertainty is None:
                 uncertainties[profile_index, start:start + n_groups] = np.nan
             else:
-                uncertainties[profile_index, start:start + n_groups] = reaction.uncertainty
+                uncertainties[profile_index, start:start + n_groups] = share * np.asarray(reaction.uncertainty)
         if zeros:
             report.zeros_inserted[profile_index] = zeros
 
@@ -993,6 +1024,9 @@ def align_sensitivity_covariance(
             c0 = col_index * n_groups
             full_covariance[r0:r0 + n_groups, c0:c0 + n_groups] = block
             partial[r0:r0 + n_groups, c0:c0 + n_groups] = prepared_covariance.partial.get((row, col), False)
+            if row == col and row.kind == "spectrum":
+                whole = ParameterKey("xs", row.zaid, row.mt)
+                partial[r0:r0 + n_groups, c0:c0 + n_groups] |= any(p.outside > NEGLIGIBLE for (_, key), p in parts.items() if key == whole)
     incomplete = _settle_not_given(full_covariance, partial, vectors, uncertainties, selected_keys, n_groups, not_given == "error", report)
     if not np.allclose(full_covariance, full_covariance.T, rtol=1e-12, atol=1e-15):
         raise AlignmentError("assembled covariance matrix is not symmetric", report)
@@ -1018,4 +1052,5 @@ def align_sensitivity_covariance(
         profiles=neutral,
         report=report,
         not_given=incomplete,
+        spectrum_parts=parts,
     )
