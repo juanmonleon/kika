@@ -114,6 +114,7 @@ def test_the_propagation_of_two_nuclides(two):
     profile = SensitivityProfile(FISSIONS, (*a.reactions, *b.reactions), energy_unit="eV", response=1.0)
     alone = [x.groups(FISSIONS, FLAT) for x in (one, other)]
     between = one.with_material(other).groups(FISSIONS, FLAT)
+    assert all(mine is given for mine, given in zip(between.sides, alone)) and one.groups(FISSIONS, FLAT, bounds=BANDS) is not alone[0]
     apart, whole = (sandwich_uncertainty_propagation(profile, given, bootstrap=False) for given in (alone, [between, *alone]))
     wanted = 2 * a.reactions[0].sensitivity @ between.relative_covariance(18, 102) @ b.reactions[1].sensitivity
     np.testing.assert_allclose(whole.total_variance - apart.total_variance, wanted, rtol=1e-9)

@@ -184,9 +184,12 @@ class AngularCovariance(CombinedCovariance):
                 if frame not in distribution.frames:
                     raise ValueError(f"the coefficients of MT{mt} cannot be given in the frame {frame!r}: only in {distribution.frames}")
         edges, rounded = on_the_ends(edges, self.stated.ends)
-        out = self._answer(self._averages(edges, weight, self._weighing, by_rate=True))
+        out = self._while_held(weight, (edges.tobytes(), rounded, frame, self._also_asked()), lambda: self._answer(self._averages(edges, weight, self._weighing, by_rate=True)))
         out.frame, out.rounded = frame, rounded
         return out
+
+    def _also_asked(self) -> tuple:
+        return ()
 
     def _averages(self, edges, weight, rate=lambda quantity: None, negligible=0.0, by_rate=False):
         return AngularAverages(self.stated, self.table, edges, weight, self.angular, by_rate, negligible, self._beside, self._checked, rate)

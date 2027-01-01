@@ -137,6 +137,9 @@ class NuclideCovariance(AngularCovariance):
 
     _asked = None
 
+    def _also_asked(self) -> tuple:
+        return tuple(grid.tobytes() for grid in self._asked)
+
     def _averages(self, edges, weight, rate=lambda quantity: None, negligible=0.0, by_rate=False):
         if self._asked is None or not self.spectra:
             return super()._averages(edges, weight, rate, negligible, by_rate)

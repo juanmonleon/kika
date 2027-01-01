@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from functools import cached_property
 from typing import Callable, Hashable, List, Optional, Tuple
+from weakref import WeakValueDictionary
 
 import numpy as np
 
@@ -49,6 +50,7 @@ class IntervalCovariance:
     def __init__(self, stated: Stated, table: Callable, temperature: float = 0.0, notes=()):
         self.stated, self.temperature = stated, float(temperature)
         self._given, self._tables, self._largest, self._by_mesh, self._beside, self._checked = table, {}, {}, {}, {}, {}
+        self._in_groups = WeakValueDictionary()
         self.quantities = stated.quantities
         self._said = tuple(notes)
 
@@ -107,9 +109,18 @@ class IntervalCovariance:
             The averages and their covariances, each computed when it is asked for.
         """
         edges, rounded = on_the_ends(edges, self.stated.ends)
-        out = self._answer(self._averages(edges, weight, self._weighing))
+        out = self._while_held(weight, (edges.tobytes(), rounded), lambda: self._answer(self._averages(edges, weight, self._weighing)))
         out.rounded = rounded
         return out
+
+    def _while_held(self, weight, key, make):
+        """The same object for the same groups and flux while somebody has it, so that its averages are made once."""
+        key = id(self), id(weight), key  # a copy with other statements shares the dictionary
+        found = self._in_groups.get(key)
+        if found is None:
+            found = make()
+            found._flux, self._in_groups[key] = weight, found
+        return found
 
     def _weighing(self, quantity):
         """The reaction whose rate weighs the average of a quantity that is not a cross section."""

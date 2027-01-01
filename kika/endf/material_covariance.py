@@ -105,7 +105,7 @@ class MaterialCovariance:
         MaterialContribution
         """
         asked = {k: v for k, v in dict(frame=frame, bounds=bounds, incident=incident).items() if v is not None}
-        found = []
+        sides, cut = [source.groups(edges, weight, **asked) for source in self._sides], []
         for at, source in enumerate(self._sides):
             cuts = {}
             for pair, components in self._blocks.items():
@@ -113,8 +113,8 @@ class MaterialCovariance:
             # Its own caches: with these cuts a number can change in its last digits.
             mine = copy(source)
             mine._by_mesh, mine._largest, mine.stated = {}, {}, replace(source.stated, cuts=cuts)
-            found.append(mine.groups(edges, weight, **asked))
-        return MaterialContribution(self, *found)
+            cut.append(mine.groups(edges, weight, **asked)._averages)
+        return MaterialContribution(self, sides, cut)
 
 
 class MaterialContribution:
@@ -126,7 +126,7 @@ class MaterialContribution:
 
     Parameters
     ----------
-    source, one, other
+    source, sides, averages
         Set by :meth:`MaterialCovariance.groups`; not meant to be given by hand.
 
     Attributes
@@ -141,11 +141,13 @@ class MaterialContribution:
         As in :class:`~kika.processing.covariances.IntervalContribution`.
     """
 
-    def __init__(self, source: MaterialCovariance, one, other):
-        self._source, self.sides = source, (one, other)
+    def __init__(self, source: MaterialCovariance, sides, averages):
+        one, other = sides
+        # The averages of *averages* have the energies of what is stated between the two; the sides are those of each nuclide alone.
+        self._source, self.sides, self._cut = source, (one, other), tuple(averages)
         self.names, self.zaids, self.edges, self.rounded = source.names, source.zaids, one.edges, tuple(dict.fromkeys((*one.rounded, *other.rounded)))
         self.quantities = one.quantities, other.quantities
-        self._between = AveragesBetween(source._blocks, one._averages, other._averages)
+        self._between = AveragesBetween(source._blocks, *self._cut)
         self._found, self._notes = {}, None
 
     @property
@@ -174,7 +176,7 @@ class MaterialContribution:
         if len(mine) == len(self._source._blocks):
             return self
         out = copy(self)
-        out._between, out._found = AveragesBetween(mine, *(side._averages for side in self.sides)), {}
+        out._between, out._found = AveragesBetween(mine, *self._cut), {}
         return out
 
     def _terms(self, at, quantity) -> list:
@@ -184,7 +186,7 @@ class MaterialContribution:
         if not is_spectrum(known):
             return [(known, None)]
         mt, _, g = known
-        averages = side._averages
+        averages = self._cut[at]
         return [(shape, np.outer(row, averages.holds == g)) for shape, row in zip(averages.names(mt), averages.shapes(mt).shapes[:, 1:-1])]
 
     def relates(self, quantity: Hashable, other: Hashable) -> bool:
