@@ -608,8 +608,12 @@ No COVERX file was given to SCALE, and no binary COVERX library from SCALE has b
   binary/text and byte-order detection, banded packing, the energy flip. BOXER: header
   cards, value and control formats, compression and decompression, continuation blocks.
   COVFIL: the parsers and writers of each MF, MAT/ZAID translation.
+  Three parts follow routines of NJOY on purpose, so that its programs read what kika writes. The code is kika's own.
+  The BOXER header, the 14 pairs of number formats and the limit of 880 values and 900 controls in a page are those of `press` and `setfor` in COVR, and the
+  decompression is that of the BOXR program printed in the NJOY manual. The COVFIL records, with the trimmed rows and the zeros of an
+  empty pair, are those of `covout`, `sigc`, `musigc` and `fssigc` in ERRORR.
 - `kika.endf.multigroup_output`, `.multigroup_tapes` and `.multigroup_report`: the files of a
-  run, the tapes of MF 34, 35 and 40, and the page.
+  run, the tapes of MF 34, 35 and 40, and the page. One tape for each of these Files, with MF 34 under MT 251, is the layout of ERRORR.
 - `kika.cov.cross_section_covariance`: {py:class}`~kika.cov.CrossSectionCovariance` and its
   `from_*` / `to_*` methods, which call the functions above; `covariance_matrix` assembles
   the blocks.

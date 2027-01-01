@@ -2896,7 +2896,7 @@ def write_covfil(
 
         # --- MF1 MT451: energy grid ---
         seq = 1
-        # HEAD: (ZA, AWR, 6, 0, -11, 0), as ERRORR writes it (errorr.f90 covout):
+        # HEAD: (ZA, AWR, 6, 0, -11, 0), as ERRORR writes it (errorr.f90 sigc, musigc, fssigc):
         # L1 the ENDF format version, N1 the flag of a covariance tape, which COVR
         # checks before it reads one.
         mf_averages, _, flag = _covfil_kind(data)
