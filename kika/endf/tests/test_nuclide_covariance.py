@@ -1,5 +1,7 @@
 """The matrix of a nuclide: every block is that of its own view, and the whole says what is not in it."""
 import warnings
+from copy import copy
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -53,6 +55,47 @@ def test_every_block_of_a_run_is_that_of_its_view():
     source = result.nuclide_covariance()
     assert source.cross_sections == (2,) and len(source.coefficients) == 6
     same_as(source, GROUPS, (result.cross_section_covariance(), (2,)), (result.angular_covariance(), source.coefficients))
+
+
+def nudged(edges, first, last):
+    return np.r_[edges[0] * (1 + first), edges[1:-1], edges[-1] * (1 + last)]
+
+
+def test_a_bound_that_misses_an_end_of_the_evaluation_by_rounding_is_that_end(nuclide):
+    edges = np.r_[1e-5, EDGES[1:-1], 2e7]
+    wanted = nuclide._source.groups(edges, FLUX)
+    source = copy(nuclide._source)
+    source.stated = replace(source.stated, ends=(edges[0], edges[-1]))
+    for off in ((-5.7e-8, 0), (0, 1e-7), (-5.7e-8, 1e-7)):
+        found = source.groups(nudged(edges, *off), FLUX)
+        np.testing.assert_array_equal(found.edges, edges)
+        assert found.rounded == tuple((asked, end) for asked, end in zip(nudged(edges, *off)[[0, -1]], edges[[0, -1]]) if asked != end)
+        for q in source.quantities:
+            np.testing.assert_array_equal(found.covariance(q), wanted.covariance(q))
+            np.testing.assert_array_equal(found.state(q), wanted.state(q))
+    apart = source.groups(nudged(edges, -1e-5, 1e-5), FLUX)
+    assert apart.rounded == () and wanted.rounded == ()
+    for q in (1, 2, 102):
+        assert np.all(wanted.state(q)[[0, -1]] == IntervalState.GIVEN) and np.all(apart.state(q)[[0, -1]] == IntervalState.NOT_GIVEN)
+
+
+def test_every_output_says_which_bound_was_taken_as_the_end(tmp_path):
+    result = process_endf(DATA / "micro_fe56_xs_and_angular.endf", ProcessingPlan(temperatures=(), urr=False, heating=False, workers=2))
+    edges = np.array([1e-5, 1e6, 3e6, 1.5e8])
+    off, said = nudged(edges, -5.7e-8, 1e-7), "taken as the end of the evaluation"
+    for view in (result.nuclide_covariance(), result.cross_section_covariance(), result.angular_covariance(), result.interval_covariance()):
+        found = view.groups(off, FLUX)
+        np.testing.assert_array_equal(found.edges, edges)
+        assert len(found.rounded) == 2
+    averages = result.group_averages(off, FLUX)
+    assert len(averages.rounded) == 2
+    np.testing.assert_array_equal(averages.cross_section(2).average, result.group_averages(edges, FLUX).cross_section(2).average)
+    assert said in result.nuclide_covariance().groups(off, FLUX).report_document()._repr_html_()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result.write_multigroup(tmp_path, off, FLUX)
+    assert any(said in note for note in result.stages[-1].details["notes"])
+    assert said in next(tmp_path.glob("*.html")).read_text(encoding="utf-8")
 
 
 @pytest.fixture(scope="module")

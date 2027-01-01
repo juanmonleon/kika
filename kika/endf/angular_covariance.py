@@ -15,6 +15,7 @@ from ..processing.covariances.angular import CENTER, LAB, AngularAverages, Angul
 from ..processing.covariances.contribution import CORRELATION, ROUNDING, IntervalContribution
 from ..processing.covariances.intervals import IntervalState
 from ..processing.groups import Weight
+from ..processing.groups.integrals import on_the_ends
 from .cross_section_covariance import CombinedContribution, CombinedCovariance
 from .group_averages import GroupAverages
 from .group_laws import cosines
@@ -182,8 +183,9 @@ class AngularCovariance(CombinedCovariance):
             for mt, distribution in self.angular.distributions.items():
                 if frame not in distribution.frames:
                     raise ValueError(f"the coefficients of MT{mt} cannot be given in the frame {frame!r}: only in {distribution.frames}")
+        edges, rounded = on_the_ends(edges, self.stated.ends)
         out = self._answer(self._averages(edges, weight, self._weighing, by_rate=True))
-        out.frame = frame
+        out.frame, out.rounded = frame, rounded
         return out
 
     def _averages(self, edges, weight, rate=lambda quantity: None, negligible=0.0, by_rate=False):

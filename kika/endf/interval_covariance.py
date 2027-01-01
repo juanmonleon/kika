@@ -12,7 +12,7 @@ from ..processing.covariances import NU, IntervalCovariance, Stated
 from ..processing.productions import heated_productions
 from .classes.mf33.mf33 import cross_section_or_sum
 from .derived_blocks import _terms, from_threshold
-from .group_averages import _factor as function_table, nu_form
+from .group_averages import _factor as function_table, ends_of, nu_form
 from .interval_statements import statements_of_suite, statements_of_tape
 
 _KINDS = {452: "total", 455: "delayed", 456: "prompt"}
@@ -73,6 +73,7 @@ def stated_and_tables(run, temperature, productions=False):
     if not productions:
         stated = _without_productions(stated)
     sections, made = run.cross_sections(temperature), {}
+    stated.ends = ends_of(sections)
     tables = {mt: t[:2] for mt, t in sections.items()}
 
     def table(quantity):

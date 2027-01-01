@@ -13,8 +13,9 @@ from .._constants import BOLTZMANN_CONSTANT
 from ..algebra import evaluate
 from ..nuclear_data.model.covariances import (
     CovarianceMatrix, CovarianceSection, DataLink, Mixed, ShortRangeSelfScalingVariance, Sum)
-from ..processing.groups import checked_structure, cross_section_groups
-from ..processing.groups.integrals import checked_weight
+from ..processing.groups import cross_section_groups
+from ..processing.groups.integrals import checked_weight, on_the_ends, rounding_note
+from .group_averages import ends_of
 from ..processing import workers as pool
 from ..processing.resonances.derivative_checks import DerivativeCheckError
 from ..processing.resonances.parameter_covariance import (
@@ -361,10 +362,10 @@ class ResonanceCovariance:
 
     def _over_groups(self, structure, weight, temperature, beside=()):
         """:meth:`groups`, and by region the derivatives with the flux times each table of *beside*."""
-        edges = checked_structure(structure)
         checked_weight(weight)
         temperature = self._run._temperature(temperature)
         sections = self._run.cross_sections(temperature)
+        edges, rounded = on_the_ends(structure, ends_of(sections))
 
         def average(mt):
             return cross_section_groups(*sections[mt], edges, weight).average
@@ -377,6 +378,7 @@ class ResonanceCovariance:
             return found.averages
         cut = sum(bool(np.any((edges[:-1] < e) & (edges[1:] > e))) for r in self.regions if r.resolved for e in (r.low, r.high))
         notes = [f"{cut} group{'s are' if cut > 1 else ' is'} cut by the limits of File 32: only the part inside counts"] if cut else []
+        notes += filter(None, [rounding_note(rounded)])
         return self._found(tables, lambda c, a: c.index_over(a, edges), average, notes, f"{len(edges) - 1} groups",
                            low=edges[:-1], high=edges[1:], temperature=temperature, edges=edges), others
 

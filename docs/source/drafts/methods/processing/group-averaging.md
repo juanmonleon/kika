@@ -188,6 +188,8 @@ is averaged against $\phi$ alone, since it already holds the cross-section.
 - **Where there are no data there is no average.** If a table ends inside a group, or starts there with a value that is not zero, the
   integral is given with the state `PARTIAL_DATA` and the average is `NaN`. A zero would look like a datum. A part without data
   of up to $10^{-9}$ of the flux of the group (a last energy one rounding short of the bound) does not count.
+- **A bound within $10^{-6}$ of an end of the evaluation (relative) is that end.** A structure converted from MeV or read in single precision misses 20 MeV by about $10^{-7}$ of it, and
+  its last group would have no average. `rounded` says which bounds were taken as an end.
 - **The averages for comparing curves divide by the covered part**, because what they compare are two curves where both exist.
   They are not group constants.
 - **A Maxwellian is a flux**, $E\,e^{-E/kT}$. The density of neutrons, $\sqrt E\,e^{-E/kT}$, is the

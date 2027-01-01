@@ -9,7 +9,7 @@ from ..processing.covariances import NU, IntervalState, PairState, SpectrumCovar
 from ..processing.covariances.angular import AngularTables
 from ..processing.covariances.shapes import CHORD
 from ..processing.groups import Weight
-from ..processing.groups.integrals import checked_structure
+from ..processing.groups.integrals import on_the_ends
 from .angular_covariance import AngularContribution, AngularCovariance, _read, _zaid
 from .group_averages import GroupAverages, nu_form
 from .interval_covariance import stated_and_tables
@@ -98,8 +98,8 @@ class NuclideCovariance(AngularCovariance):
         ValueError
             If a reaction cannot be given in *frame*, or *incident* has an energy that is not in *edges*.
         """
-        edges = checked_structure(edges)
-        self._asked = edges if bounds is None else checked_structure(bounds), edges if incident is None else checked_structure(incident)
+        own, other, over = (None if given is None else on_the_ends(given, self.stated.ends)[0] for given in (edges, bounds, incident))
+        self._asked = own if other is None else other, own if over is None else over
         try:
             return super().groups(edges, weight, frame)
         finally:

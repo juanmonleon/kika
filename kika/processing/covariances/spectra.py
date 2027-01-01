@@ -14,7 +14,7 @@ from typing import Callable, Dict, Optional, Sequence, Tuple
 import numpy as np
 
 from ...algebra import overlap_fractions
-from ..groups.integrals import checked_structure, checked_weight, verified
+from ..groups.integrals import checked_structure, checked_weight, on_the_ends, verified
 from ..groups.weights import Weight
 from .contribution import NEGLIGIBLE, ROUNDING
 from .intervals import IntervalState
@@ -145,6 +145,8 @@ class SpectrumCovariance:
         In K.
     notes : sequence of str
         What could not be read.
+    ends : tuple of float, optional
+        The first and the last energy of the cross sections, in eV.
 
     Attributes
     ----------
@@ -156,8 +158,8 @@ class SpectrumCovariance:
         What is not read of the evaluation.
     """
 
-    def __init__(self, stated: Dict[int, list], spectrum: Callable, temperature: float, notes: Sequence[str] = ()):
-        self._stated, self.spectrum, self.temperature, self.notes = stated, spectrum, temperature, tuple(notes)
+    def __init__(self, stated: Dict[int, list], spectrum: Callable, temperature: float, notes: Sequence[str] = (), ends=None):
+        self._ends, self._stated, self.spectrum, self.temperature, self.notes = ends, stated, spectrum, temperature, tuple(notes)
         self.quantities, self._ranges = tuple(sorted(stated)), {}
 
     def ranges(self, mt: int = 18) -> Tuple[SpectrumRange, ...]:
@@ -211,8 +213,10 @@ class SpectrumCovariance:
         -------
         SpectrumContribution
         """
-        bounds = checked_structure(bounds)
-        return SpectrumContribution(self, bounds if incident is None else checked_structure(incident), bounds, checked_weight(weight))
+        over, rounded = on_the_ends(bounds if incident is None else incident, self._ends)
+        out = SpectrumContribution(self, over, over if incident is None else checked_structure(bounds), checked_weight(weight))
+        out.rounded = rounded
+        return out
 
 
 @dataclass
@@ -244,11 +248,13 @@ class SpectrumContribution:
         The MT numbers with a covariance.
     checks : dict
         The largest error found by every check, over what it allows.
+    rounded : tuple of (float, float)
+        The incident bounds that missed an end of the evaluation by rounding, and the end that each is taken as.
     """
 
     def __init__(self, source: SpectrumCovariance, edges, bounds, weight):
         self._source, self.edges, self.bounds, self._weight = source, edges, bounds, weight
-        self.quantities, self.checks, self._kept = source.quantities, {}, {}
+        self.quantities, self.checks, self._kept, self.rounded = source.quantities, {}, {}, ()
 
     def _record(self, found):
         for name, ratio in found.items():

@@ -16,6 +16,8 @@ __all__ = ["GroupIntegrals", "GroupState", "ReactionRate", "checked_structure", 
 COVERAGE = 1.0e-9
 #: Largest estimated error of an integral, over the integral of the absolute value.
 PROMISE = 1.0e-9
+#: A bound at less than this part of an end of the evaluation from it is that end.
+END = 1.0e-6
 #: The same integral along two sets of panels, over itself.
 CLOSURE = 1.0e-10
 
@@ -62,6 +64,39 @@ def checked_structure(edges) -> np.ndarray:
     if edges.ndim != 1 or edges.size < 2 or not np.all(np.isfinite(edges)) or edges[0] < 0 or np.any(np.diff(edges) <= 0):
         raise ValueError("a group structure is an increasing list of two or more energies in eV, none negative")
     return edges
+
+
+def on_the_ends(edges, ends) -> Tuple[np.ndarray, tuple]:
+    """A structure with its bounds on the ends of an evaluation, where they miss them by rounding.
+
+    Parameters
+    ----------
+    edges : str or array_like
+        As in :func:`checked_structure`.
+    ends : sequence of float or None
+        The first and the last energy of the evaluation, in eV. None leaves the structure as it is.
+
+    Returns
+    -------
+    tuple of (ndarray, tuple)
+        The structure, and ``(asked, taken)`` of every bound that moved, by less than a millionth of itself.
+    """
+    edges, moved = checked_structure(edges).copy(), []
+    for end in ends or ():
+        near = int(np.argmin(np.abs(edges - end)))
+        if 0 < abs(edges[near] - end) < END * end:
+            moved.append((float(edges[near]), float(end)))
+            edges[near] = end
+    return edges, tuple(moved)
+
+
+def rounding_note(moved) -> str:
+    """What :func:`on_the_ends` did, in a sentence; empty if nothing."""
+    if not moved:
+        return ""
+    most = max(abs(asked - taken) / taken for asked, taken in moved)
+    return " and ".join(f"the bound at {asked:.17g} eV" for asked, _ in moved) + (
+        f" {'is' if len(moved) == 1 else 'are'} taken as the end of the evaluation, {' and '.join(f'{taken:g}' for _, taken in moved)} eV (off by {most:.1g} of it at most)")
 
 
 def checked_weight(weight) -> Weight:

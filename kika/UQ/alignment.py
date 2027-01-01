@@ -700,6 +700,7 @@ def prepare_covariance(
 def _prepared(expected_grid, covariance, legendre_covariance, energy_rtol, wanted=None) -> PreparedCovariance:
     """:func:`prepare_covariance`, with the blocks of a nuclide only between the parameters in *wanted*."""
     from kika.endf.nuclide_covariance import NuclideContribution
+    from kika.processing.groups.integrals import rounding_note
 
     report, given = AlignmentReport(), _as_list(covariance)
     nuclides = [c for c in given if isinstance(c, NuclideContribution)]
@@ -714,6 +715,8 @@ def _prepared(expected_grid, covariance, legendre_covariance, energy_rtol, wante
     out = PreparedCovariance(expected_grid.copy(), blocks, tuple(report.assumptions))
     for index, nuclide in enumerate(nuclides):
         _nuclide_blocks(nuclide, f"nuclide covariance[{index}]", expected_grid, energy_rtol, wanted, out)
+        if nuclide.rounded:
+            out.assumptions += (f"nuclide covariance[{index}]: {rounding_note(nuclide.rounded)}",)
     if not blocks and not nuclides:
         raise AlignmentError("at least one covariance block is required")
     return out

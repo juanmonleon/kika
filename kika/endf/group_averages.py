@@ -28,6 +28,12 @@ _NU = {"total": 452, "delayed": 455, "prompt": 456}
 SLIVER = 1.0e-9
 
 
+def ends_of(sections):
+    """The first and the last energy of some cross sections, ``{MT: (energies, values)}``; None without any."""
+    grids = [t[0] for t in sections.values() if len(t[0])]
+    return (float(min(x[0] for x in grids)), float(max(x[-1] for x in grids))) if grids else None
+
+
 class GroupAverages:
     """The averages over a group structure of what one evaluation states, at one temperature.
 
@@ -50,11 +56,15 @@ class GroupAverages:
     checks : dict
         The largest discrepancy found by every check so far, over what it allows, and the
         quantity that had it. A check above 1 is an ``ArithmeticError`` that names both.
+    edges : ndarray
+        The groups, in eV.
+    rounded : tuple of (float, float)
+        The bounds that missed an end of the evaluation by rounding, and the end that each is taken as.
     """
 
     def __init__(self, evaluation, cross_sections: Mapping[int, Tuple], edges, weight: Weight):
         self.evaluation = evaluation
-        self.edges = checked_structure(edges)
+        self.edges, self.rounded = checked_structure(edges), ()
         self.weight = checked_weight(weight)
         self._sections = cross_sections
         self.checks: Dict[str, Tuple[float, str]] = {}

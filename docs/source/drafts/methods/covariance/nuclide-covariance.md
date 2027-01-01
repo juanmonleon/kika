@@ -121,6 +121,9 @@ FRENDY (2024-10-30, Tada et al. 2024) takes the group covariances that ERRORR wr
   The parts are in the matrix, and a response is propagated through them. Where the file does state the sum, it is made ({doc}`covariance-assembly`).
 - **A variance of zero is taken as the file gives it**, and counted. The format has no mark to tell a quantity without uncertainty from one that was not evaluated. Who reads the page may know which it is.
 - **The part of a weight is taken as zero by its cause, and not by its size.** A limit below which a variance counts as rounding would also cut real ones: in U-235 of ENDF/B-VIII.1 two averages have a relative deviation of $2\times10^{-9}$ and $8\times10^{-9}$ that comes from the file.
+- **A bound that misses an end of the evaluation by rounding is that end.** Evaluations start at $10^{-5}$ eV and end at 20 MeV or above, and a structure converted from MeV or read in single precision may have
+  a bound at $10^{-7}$ of it. Taken literally, the group holds energies without data, and nothing of it is given. A bound within $10^{-6}$ of an end, in relative terms, is taken as the end,
+  and `rounded` and the page of the report say so. That is the difference that {doc}`../uq/sandwich` allows between two structures. The end of a covariance that stops before its cross-section does not have this margin.
 - **One temperature.** Averages at two temperatures come from the same data, so they are not independent, and their covariance is not given. This matters for a response that depends on both, such as a Doppler coefficient.
 - **The matrix is delivered as the evaluation gives it.** `joint_eigenvalues` gives the extreme eigenvalues of the correlations of all the quantities together, with zero where nothing is given. A negative one may come from a matrix of the file or from what it leaves out. Nothing is corrected. {doc}`conditioning-and-psd` describes the repairs that a calculation may choose.
 
@@ -154,6 +157,8 @@ Limits:
   (`::test_the_weight_of_a_spectrum_against_its_cells`).
 - **The resonance parameters in the spectrum**, against the covariance of the fission in 1500 narrow groups, each with its own spectrum: $2\times10^{-3}$ (`::test_the_resonances_move_a_spectrum_as_the_fissions_of_narrow_groups_do`).
 - **The three parts** add up to the whole, and each adds up to nothing over the outgoing groups (`::test_a_spectrum_is_the_sum_of_its_three_parts_and_adds_up_to_nothing`).
+- **The bounds at the ends**: a structure off by $6\times10^{-8}$ gives the matrix of the exact one, bit for bit, and one off by $10^{-5}$ keeps its group without data
+  (`::test_a_bound_that_misses_an_end_of_the_evaluation_by_rounding_is_that_end`, `::test_every_output_says_which_bound_was_taken_as_the_end`).
 - **The states**: a quantity whose $\bar\nu$ has no covariance, what is given in part and what is missing (`::test_what_moves_a_spectrum_and_is_not_given`, `::test_what_is_known_between_quantities_of_different_kinds`), and the `nan` of the matrix where the state says so (`::test_the_whole_matrix_and_its_state`).
 - **The zeros of step 6**: that of a null variance
   (`kika/endf/tests/test_interval_covariance.py::test_the_covariance_with_an_average_of_null_variance_is_zero_though_it_is_not_stated`), and those of the weight, with matrices of one and of several intervals

@@ -750,14 +750,17 @@ class EndfProcessing:
         ProcessingOutputError
             If the distributions of the evaluation cannot be read (``groups-failed``).
         """
-        from kika.endf.group_averages import GroupAverages
-        from kika.processing.groups.integrals import checked_structure
-        structure, temperature = checked_structure(structure), self._temperature(temperature)
+        from kika.endf.group_averages import GroupAverages, ends_of
+        from kika.processing.groups.integrals import on_the_ends
+        temperature = self._temperature(temperature)
         sections = dict(self.cross_sections(temperature))
+        structure, rounded = on_the_ends(structure, ends_of(sections))
         for T, tables in self._heating.items():
             if abs(T - float(temperature)) <= 1e-9 * T:
                 sections.update(tables)
-        return GroupAverages(self._shared_suite(category="groups-failed")[0], sections, structure, weight)
+        out = GroupAverages(self._shared_suite(category="groups-failed")[0], sections, structure, weight)
+        out.rounded = rounded
+        return out
 
     def _temperature(self, temperature):
         """The temperature asked for, or the only one of the run."""

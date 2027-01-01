@@ -8,6 +8,7 @@ import numpy as np
 
 from .._constants import MT_TO_REACTION
 from ..processing.covariances import NU, IntervalState, PairState
+from ..processing.groups.integrals import rounding_note
 from ..sampling.cross_section_sums import sumMembers
 from .multigroup_report import _EXTRA_CSS, GIVEN, MISSING, PARTLY, _many, pair_map
 from .reconstruction_report import _CSS, _MARK, NOTE, PASS, WARN, _e, _html_table, _ranges_text, _Raw, _span, reaction_name
@@ -213,7 +214,7 @@ def _body(found) -> list:
             '<h2 id="kn-files">Where each part comes from</h2>', _by_file(blocks),
             '<h2 id="kn-missing">What is not in the matrix</h2>', *_missing(source, absent),
             '<h2 id="kn-whole">The matrix as a whole</h2>', *_whole(found)]
-    lines = [(_names(q)[0], line) for q, those in notes.items() for line in those]
+    lines = [("Groups", rounding_note(found.rounded))] * bool(found.rounded) + [(_names(q)[0], line) for q, those in notes.items() for line in those]
     if lines:
         out += ['<h2 id="kn-notes">Notes</h2>', f"<details><summary>{_many(len(lines), 'note')}</summary>",
                 _html_table(("Quantity", "What to know"), lines, nowrap=(0,)), "</details>"]

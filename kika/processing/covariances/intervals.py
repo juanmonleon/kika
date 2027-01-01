@@ -91,6 +91,8 @@ class Stated:
         ``(quantity, material, reaction)`` of the covariances with other evaluations, which are not here.
     checks : dict
         ``{check: ratio}``, the largest discrepancy of the reading over what it allows.
+    ends : tuple of float or None
+        The first and the last energy of the evaluation, in eV.
     """
 
     blocks: Dict[Tuple[Hashable, Hashable], List[Component]] = field(default_factory=dict)
@@ -100,6 +102,7 @@ class Stated:
     members: Dict[Hashable, List[Hashable]] = field(default_factory=dict)
     other_materials: List[tuple] = field(default_factory=list)
     checks: Dict[str, float] = field(default_factory=dict)
+    ends: Optional[Tuple[float, float]] = None
 
     @property
     def quantities(self) -> tuple:

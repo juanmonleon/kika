@@ -13,8 +13,8 @@ import numpy as np
 from ..cov.cross_section_covariance import CrossSectionCovariance
 from ..processing.covariances import NU, IntervalState, PairState
 from ..processing.covariances.contribution import NULL
-from ..processing.groups import checked_structure
-from ..processing.groups.integrals import checked_weight
+from ..processing.groups.integrals import checked_weight, on_the_ends, rounding_note
+from .group_averages import ends_of
 from .multigroup_report import (
     CLOSED, DOUBTFUL, GIVEN, MISSING, PARTLY, ZERO, Contents, Finding, covariance_page, groups_of, in_short,
 )
@@ -160,18 +160,19 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
     from .process import ProcessingOutputError
 
     t0, directory = time.perf_counter(), Path(directory)
-    edges, label = checked_structure(structure), structure if isinstance(structure, str) else "own structure"
+    label = structure if isinstance(structure, str) else "own structure"
     checked_weight(weight)
     formats = checked_formats(formats)
     temps = list(run.temperatures) or [0.0] if temperatures is None else [run._temperature(T) for T in temperatures]
     for T in temps:
         run.cross_sections(T)
+    edges, rounded = on_the_ends(structure, ends_of(run.cross_sections(temps[0])))
     suite = run.reconstruction.suite
     target = suite.PoPs[suite.target]
     zaid = 1 if suite.target == "n" else 1_000_000 * metastableIndex(suite) + 1000 * int(target.Z) + int(target.A)
     name = name or str(suite.target)
     evaluation = run.reconstruction.evaluation or {}
-    paths, omitted, notes, reactions, contents, matrices = [], [], [], {}, [], []
+    paths, omitted, notes, reactions, contents, matrices = [], [], [rounding_note(rounded)] * bool(rounded), {}, [], []
     if progress:
         progress("write", None)
     try:
@@ -203,6 +204,7 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
                         made.append(write_tape(tape, Path(scratch) / f"{stem}{tape.ending}{FORMATS['covfil'][0]}", f"{name} {T:g}K kika"))
                         tape.name = made[-1].name
                         matrices.append((tape.name, T))
+                has.notes += [rounding_note(rounded)] * bool(rounded)
                 if matrix.num_matrices or has.tapes:
                     contents.append(has)
                 reactions[T] = sorted({*matrix.reaction_rows, *matrix.reaction_cols})

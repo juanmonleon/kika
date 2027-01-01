@@ -8,6 +8,7 @@ import numpy as np
 
 from ...algebra import LINLIN, add
 from ..groups import Weight
+from ..groups.integrals import on_the_ends
 from .intervals import AverageCovariance, IntervalState, PairState, Stated, _common, _covers, _joined
 
 __all__ = ["IntervalCovariance", "IntervalContribution"]
@@ -105,7 +106,10 @@ class IntervalCovariance:
         IntervalContribution
             The averages and their covariances, each computed when it is asked for.
         """
-        return self._answer(self._averages(edges, weight, self._weighing))
+        edges, rounded = on_the_ends(edges, self.stated.ends)
+        out = self._answer(self._averages(edges, weight, self._weighing))
+        out.rounded = rounded
+        return out
 
     def _weighing(self, quantity):
         """The reaction whose rate weighs the average of a quantity that is not a cross section."""
@@ -248,10 +252,13 @@ class IntervalContribution:
         In K.
     quantities : tuple
         As in :class:`IntervalCovariance`.
+    rounded : tuple of (float, float)
+        The bounds of the groups that missed an end of the evaluation by rounding, and the end that each is taken as.
     """
 
     #: On the energies of the evaluation.
     _as_stated = False
+    rounded = ()
 
     def __init__(self, source: IntervalCovariance, averages: AverageCovariance):
         self._source, self._averages = source, averages

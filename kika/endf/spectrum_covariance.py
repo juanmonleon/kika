@@ -10,7 +10,7 @@ import kika
 from kika.nuclear_data.model import CovarianceMatrix
 
 from ..processing.covariances.spectra import SpectrumCovariance
-from .group_averages import GroupAverages
+from .group_averages import GroupAverages, ends_of
 
 __all__ = ["spectrum_covariance"]
 
@@ -28,7 +28,7 @@ def spectrum_covariance(run, temperature: float) -> SpectrumCovariance:
         except (KeyError, ValueError) as error:
             notes.append(f"MF35/MT{mt} is not given: {error}")
     return SpectrumCovariance(stated, lambda mt, edges, weight, bounds: GroupAverages(suite, sections, edges, weight).spectrum(mt, "n", bounds),
-                              temperature, notes)
+                              temperature, notes, ends_of(sections))
 
 
 def _of_tape(run):
