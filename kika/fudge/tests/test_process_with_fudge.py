@@ -26,7 +26,7 @@ SCRIPTS = {
             pathlib.Path("Covariances").mkdir()
             pathlib.Path("Covariances/evaluation-covar.xml").write_text('<externalFile label="reactions" path="../evaluation.xml"/>')
             suite += '<externalFile label="covariances" path="Covariances/evaluation-covar.xml" checksum="0" algorithm="sha1"/>'
-        pathlib.Path(sys.argv[2]).write_text(suite)
+        pathlib.Path(sys.argv[2]).write_text(suite, encoding="utf-8")
         with open("accents", "w") as f: f.write("\u03c3")
         if pathlib.Path("accents").read_bytes() != b"\\xcf\\x83": sys.exit("not UTF-8")
         if "\u03c3" != pathlib.Path("accents").read_text(): sys.exit("not UTF-8")
@@ -81,7 +81,7 @@ def home(tmp_path):
     }
     for name, text in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(text)
+        (root / name).write_text(text, encoding="utf-8")
     return root
 
 

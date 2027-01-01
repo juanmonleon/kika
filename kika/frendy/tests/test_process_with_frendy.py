@@ -66,7 +66,7 @@ def program(tmp_path):
     folder.mkdir()
     (folder / "fake.py").write_text(textwrap.dedent(PROGRAM))
     made = folder / ("frendy.cmd" if os.name == "nt" else "frendy")
-    made.write_text(f'@"{sys.executable}" "{folder / "fake.py"}" %*\n' if os.name == "nt"
+    made.write_text(f'@"{sys.executable}" "%~dp0fake.py" %*\n' if os.name == "nt"
                     else f'#!/bin/sh\nexec "{sys.executable}" "{folder / "fake.py"}" "$@"\n')
     made.chmod(0o755)
     return made
