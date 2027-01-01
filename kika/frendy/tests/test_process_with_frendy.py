@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from kika.frendy import FrendyCancelled, FrendyError, FrendyFileExists, check_source, find_frendy, process_with_frendy
+from kika.frendy import FrendyCancelled, FrendyError, FrendyFileExists, check_source, find_frendy, process_with_frendy, reconstruct_with_frendy
 
 DATA = Path(__file__).parents[2] / "endf" / "tests" / "data"
 TAPE = DATA / "micro_mn55_mf2.endf"
@@ -23,7 +23,7 @@ if len(sys.argv) < 2:
     sys.exit(3)
 text = pathlib.Path(sys.argv[1]).read_text()
 asked = {line.split()[0]: line.split(None, 1)[1] for line in text.splitlines()[1:] if line.startswith("  ") and len(line.split()) > 1}
-T, fake = float(asked["temp"]), os.environ.get("FAKE_FRENDY")
+T, fake = float(asked.get("temp", 0)), os.environ.get("FAKE_FRENDY")
 banner = lambda what, mark="*" * 30: print("", mark, what, mark, "", flush=True)
 banner("Resonance reconstruct calculation")
 if fake == "hang":
@@ -52,6 +52,9 @@ if text.startswith("mg_"):
     banner("Input data for FRENDY/MG", "=" * 10)
     for form in re.findall("[A-Z]+", asked["mg_edit_option"]):
         pathlib.Path("groups_%s_25055.00c.mg" % form).write_text(text)
+if "pendf_file_name_resonance_reconstruction" in asked:
+    assert not {"temp", "ace_file_name"} & set(asked) and asked["process_doppler_broadening"] == asked["process_ace"] == "no"
+    pathlib.Path(asked["pendf_file_name_resonance_reconstruction"]).write_text("0 K to " + asked["error"])
 if fake != "short":
     print("FRENDY CALCULATION STATUS: NORMAL TERMINATION ( input: x )")
 """
@@ -209,6 +212,35 @@ def test_the_evaluations_its_notes_warn_of(tmp_path):
         check_source(_tape(tmp_path, 92235, 0, 8, 0, lrp=2))
 
 
+def test_only_the_resonances(frendy, tmp_path):
+    stages, said = [], []
+    done = reconstruct_with_frendy(TAPE, tmp_path / "new" / "mn.pendf", frendy=frendy, accuracy=0.002,
+                                   progress=lambda *at: stages.append(at), log_line=said.append)
+    assert done.pendf.read_text() == "0 K to 0.002" and done.temperatures == [0.0] and done.ace == []
+    assert stages == [("reconstruct", None)] and any("A resonance is odd" in w for w in done.warnings)
+    assert any("NORMAL TERMINATION" in line for line in said)
+    with pytest.raises(FrendyFileExists):
+        reconstruct_with_frendy(TAPE, done.pendf, frendy=frendy)
+    assert reconstruct_with_frendy(TAPE, done.pendf, frendy=frendy, replace=True).pendf.read_text() == "0 K to 0.001"
+
+
+def test_a_reconstruction_that_did_not_end_well_leaves_nothing(frendy, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_FRENDY", "short")
+    with pytest.raises(FrendyError):
+        reconstruct_with_frendy(TAPE, tmp_path / "mn.pendf", frendy=frendy)
+    assert not (tmp_path / "mn.pendf").exists()
+    with pytest.raises((FrendyError, ValueError)):
+        reconstruct_with_frendy(LAW, tmp_path / "law.pendf", frendy=frendy)
+
+
+def test_cancel_stops_a_reconstruction(frendy, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_FRENDY", "hang")
+    start = time.monotonic()
+    with pytest.raises(FrendyCancelled):
+        reconstruct_with_frendy(TAPE, tmp_path / "mn.pendf", frendy=frendy, cancelled=lambda: time.monotonic() - start > 1)
+    assert time.monotonic() - start < 20
+
+
 real = pytest.mark.skipif(not os.environ.get("KIKA_FRENDY"), reason="KIKA_FRENDY is not set")
 
 
@@ -238,3 +270,23 @@ def test_the_real_one_makes_a_thermal_table(tmp_path):
         pytest.skip("KIKA_FRENDY_LAW is not set")
     done = process_with_frendy(law, tmp_path, [296], frendy=find_frendy(os.environ["KIKA_FRENDY"]), table="c_H_in_H2O")
     assert read_ace_thermal(done.ace[0]).temperatures
+
+
+@real
+def test_the_real_one_reconstructs_as_kika(tmp_path):
+    """Total and capture at 0 K, for the evaluation in ``KIKA_FRENDY_TAPE``."""
+    numpy = pytest.importorskip("numpy")
+    from kika.endf import read_endf
+    from kika.endf.reconstruction import reconstruct_endf
+    from kika.nuclear_data.cross_section import CrossSection
+    tape = os.environ.get("KIKA_FRENDY_TAPE")
+    if not tape:
+        pytest.skip("KIKA_FRENDY_TAPE is not set")
+    done = reconstruct_with_frendy(tape, tmp_path / "frendy.pendf", frendy=find_frendy(os.environ["KIKA_FRENDY"]))
+    ours = tmp_path / "kika.pendf"
+    reconstruct_endf(tape).write_pendf(ours)
+    theirs, mine = ({mt: CrossSection.from_endf(s) for mt, s in read_endf(str(p), mf_numbers=[3]).mf[3].mt.items()} for p in (done.pendf, ours))
+    for mt in (1, 102):
+        e = numpy.geomspace(1.1e-5, 1e6, 20001)
+        ratio = numpy.interp(e, theirs[mt].energies, theirs[mt].values) / numpy.interp(e, mine[mt].energies, mine[mt].values)
+        assert abs(numpy.median(ratio) - 1) < 1e-3 and numpy.quantile(abs(ratio - 1), 0.99) < 5e-3

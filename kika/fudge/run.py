@@ -21,7 +21,8 @@ from xml.sax.saxutils import escape, unescape
 
 from kika._programs import no_window, run_printing
 
-__all__ = ["GNDS_VERSIONS", "FudgeCancelled", "FudgeError", "FudgeFileExists", "FudgeInstall", "FudgeResult", "check_source", "find_fudge", "process_with_fudge"]
+__all__ = ["GNDS_VERSIONS", "FudgeCancelled", "FudgeError", "FudgeFileExists", "FudgeInstall", "FudgeResult", "check_source", "find_fudge", "process_with_fudge",
+           "reconstruct_with_fudge"]
 
 _LAUNCHER = str(Path(__file__).with_name("_launch.py"))
 _BOLTZMANN_MEV_PER_K = 8.617333262e-11
@@ -33,7 +34,9 @@ GNDS_VERSIONS = ("1.10", "2.0", "2.1", "2.2.rc1")
 _DEBUG = re.compile(r"\s*(Iteration #\d+: adding|Working egrid:)")
 
 #: The program of FUDGE that each step runs, as ``_launch.py`` finds it.
-_SCRIPTS = {"endf2gnds": "endf2gnds.py", "process": "processProtare.py", "toace": "toACE_multiTemperature.py"}
+_SCRIPTS = {"endf2gnds": "endf2gnds.py", "process": "processProtare.py", "toace": "toACE_multiTemperature.py",
+            # Not a script of FUDGE: kika's own call to it.
+            "reconstruct": "reactionSuite.reconstructResonances"}
 
 #: What FUDGE prints with ``-v``, and the stage it opens.
 _STAGES = (
@@ -79,6 +82,7 @@ class FudgeResult:
     temperatures: List[float]
     evaluation: Optional[Path] = None
     gnds: Optional[Path] = None
+    pendf: Optional[Path] = None
     ace: List[Path] = field(default_factory=list)
     xsdir: Optional[Path] = None
     warnings: List[str] = field(default_factory=list)
@@ -151,16 +155,35 @@ def find_fudge(python: Union[str, os.PathLike, Sequence[str], None] = None,
         raise FudgeError(f"FUDGE does not start: {log.splitlines()[-1] if log else 'it printed nothing'}", log) from None
 
 
-def _run_step(install: FudgeInstall, step: str, arguments: Sequence[str], cwd: Path, log: List[str],
-              on_line: Callable[[str], None], cancelled: Optional[Callable[[], bool]]) -> Tuple[int, List[str]]:
-    def keep(line: str) -> None:
-        log.append(line)
-        on_line(line)
-    command = [*install.command, *(["--home", install.home] if install.home else []), step, *arguments]
-    code, printed = run_printing(command, cwd, keep, cancelled, _environment())
-    if code is None:
-        raise FudgeCancelled("Cancelled", "\n".join(log))
-    return code, printed
+class _Steps:
+    """The steps of one run of FUDGE, and what they say. ``log`` keeps what was run and what it printed."""
+
+    def __init__(self, install: FudgeInstall, progress: Optional[Callable[[str, Optional[float]], None]],
+                 log_line: Optional[Callable[[str], None]], cancelled: Optional[Callable[[], bool]]):
+        self.install, self.log_line, self.cancelled = install, log_line, cancelled
+        self.tell = progress or (lambda stage, temperature: None)
+        self.log: List[str] = []
+
+    def note(self, line: str) -> None:
+        self.log.append(line)
+        if self.log_line:
+            self.log_line(line)
+        for pattern, stage in _STAGES:
+            found = pattern.match(line)
+            if found:
+                self.tell(*stage(found))
+
+    def run(self, name: str, arguments: Sequence[str], cwd: Path, wrote: Path) -> List[str]:
+        self.note(f"$ {_SCRIPTS[name]} {shlex.join(a.replace(f'{cwd.parent}{os.sep}', '') for a in arguments)}")
+        install = self.install
+        command = [*install.command, *(["--home", install.home] if install.home else []), name, *arguments]
+        code, printed = run_printing(command, cwd, self.note, self.cancelled, _environment())
+        if code is None:
+            raise FudgeCancelled("Cancelled", "\n".join(self.log))
+        # endf2gnds ends with the number of oddities it found, having written the file; the rest end with zero.
+        if not wrote.is_file() or (code and name != "endf2gnds"):
+            raise FudgeError(f"FUDGE stopped: {_last_words(printed)}", "\n".join(self.log))
+        return printed
 
 
 def check_source(source: Union[str, os.PathLike]) -> str:
@@ -211,6 +234,9 @@ def _ace_temperature(table: Path) -> float:
 
 def _last_words(printed: Sequence[str]) -> str:
     said = [line.strip() for line in printed if line.strip()]
+    if len(said) > 1 and "info.doRaise" in said[-1]:
+        # endf2gnds.py ends with the name of its own variable; what it found wrong is in the lines before.
+        return f"it finds an error in the file: {said[-2]}"
     return re.sub(r"^WARNING: ", "", said[-1]) if said else "it printed nothing"
 
 
@@ -302,33 +328,11 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
         raise FudgeError(f"{source.name} is a GNDS file already")
     fudge = fudge or find_fudge()
 
-    log: List[str] = []
+    steps = _Steps(fudge, progress, log_line, cancelled)
     result = FudgeResult(temperatures=temperatures, fudge_version=fudge.version)
-    tell = progress or (lambda stage, temperature: None)
-
-    def on_line(line: str) -> None:
-        if log_line:
-            log_line(line)
-        for pattern, stage in _STAGES:
-            found = pattern.match(line)
-            if found:
-                tell(*stage(found))
-
-    def note(line: str) -> None:
-        # What was run is part of the record.
-        log.append(line)
-        on_line(line)
-
-    def step(name: str, arguments: Sequence[str], cwd: Path, wrote: Path) -> List[str]:
-        note(f"$ {_SCRIPTS[name]} {shlex.join(a.replace(f'{cwd.parent}{os.sep}', '') for a in arguments)}")
-        code, printed = _run_step(fudge, name, arguments, cwd, log, on_line, cancelled)
-        # endf2gnds ends with the number of oddities it found, having written the file; the rest end with zero.
-        if not wrote.is_file() or (code and name != "endf2gnds"):
-            raise FudgeError(f"FUDGE stopped: {_last_words(printed)}", "\n".join(log))
-        return printed
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    note(f"FUDGE {fudge.version}: {source.name}")
+    steps.note(f"FUDGE {fudge.version}: {source.name}")
     # Beside the result, not in the system's temporary folder: a processed file can take hundreds of MB, and moving it is free.
     with tempfile.TemporaryDirectory(prefix=".fudge-", dir=out_dir, ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
@@ -339,15 +343,15 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
         # Its own names: FUDGE takes arguments that start with a dash for options, and puts the name of the source in the files.
         gnds, processed = work / "evaluation.xml", work / "processed.xml"
         if kind == "endf":
-            tell("translate", None)
+            steps.tell("translate", None)
             shutil.copyfile(source, work / "evaluation.endf")
-            said = step("endf2gnds", ["evaluation.endf", gnds.name,
-                                      # They take no part in an ACE table.
-                                      *(["--skipCovariances"] if set(outputs) == {"ace"} else []),
-                                      *(["--skipBadData"] if skip_bad_data else []),
-                                      *(["--formatVersion", gnds_version] if gnds_version and "evaluation" in outputs else [])],
-                        work, gnds)
-            result.warnings = [line.strip() for line in said if line.strip() and not _DEBUG.match(line)]
+            said = steps.run("endf2gnds", [
+                "evaluation.endf", gnds.name,
+                # They take no part in an ACE table.
+                *(["--skipCovariances"] if set(outputs) == {"ace"} else []),
+                *(["--skipBadData"] if skip_bad_data else []),
+                *(["--formatVersion", gnds_version] if gnds_version and "evaluation" in outputs else [])], work, gnds)
+            result.warnings = _oddities(said)
         else:
             shutil.copyfile(source, gnds)
             if "gnds" in outputs:
@@ -360,21 +364,114 @@ def process_with_fudge(source: Union[str, os.PathLike], out_dir: Union[str, os.P
                    *(["--heatingEnergyMinimum", repr(lowest_energy * 1e-6)] if lowest_energy is not None else []),
                    *(["--formatVersion", gnds_version] if gnds_version else [])]
         if processes:
-            step("process", ["-mc", "-vv", *(part for t in temperatures for part in ("-t", repr(t))), "--temperatureUnit", "K",
-                             "--reconAccuracy", repr(accuracy), "--cullProcessedData", *choices, gnds.name, processed.name], work, processed)
+            steps.run("process", [
+                "-mc", "-vv", *(part for t in temperatures for part in ("-t", repr(t))), "--temperatureUnit", "K",
+                "--reconAccuracy", repr(accuracy), "--cullProcessedData", *choices, gnds.name, processed.name], work, processed)
         if "ace" in outputs:
-            tell("ace", None)
+            steps.tell("ace", None)
             ace = work / "ace"
             ace.mkdir()
-            step("toace", [str(processed), "-o", ".", "-i", str(first_suffix)], ace, ace / "xsdir")
+            steps.run("toace", [str(processed), "-o", ".", "-i", str(first_suffix)], ace, ace / "xsdir")
             tables = sorted(ace.glob("*.ace"))
-            result.ace, result.xsdir = _keep_ace(tables, ace, out_dir / "ace", temperatures, replace, log)
+            result.ace, result.xsdir = _keep_ace(tables, ace, out_dir / "ace", temperatures, replace, steps.log)
         if "gnds" in outputs:
             result.gnds = _keep_gnds(processed, kept_gnds)
         if "evaluation" in outputs:
             result.evaluation = _keep_gnds(gnds, kept_evaluation)
-    result.log = "\n".join(log)
+    result.log = "\n".join(steps.log)
     return result
+
+
+def _oddities(said: Sequence[str]) -> List[str]:
+    """What the translation from ENDF-6 found odd in the file."""
+    return [line.strip() for line in said if line.strip() and not _DEBUG.match(line)]
+
+
+def reconstruct_with_fudge(source: Union[str, os.PathLike], pendf: Union[str, os.PathLike], *, fudge: Optional[FudgeInstall] = None,
+                           accuracy: float = 1e-3, skip_bad_data: bool = False, replace: bool = False,
+                           progress: Optional[Callable[[str, Optional[float]], None]] = None,
+                           log_line: Optional[Callable[[str], None]] = None,
+                           cancelled: Optional[Callable[[], bool]] = None) -> FudgeResult:
+    """Reconstruct the cross sections of an incident-neutron evaluation at 0 K with FUDGE, and write them as a PENDF.
+
+    FUDGE translates the evaluation to GNDS, if it is ENDF-6, and reconstructs its resonances; nothing else is
+    processed. FUDGE writes no PENDF: kika writes it from FUDGE's tables.
+
+    Parameters
+    ----------
+    source
+        The evaluation, ENDF-6 or GNDS.
+    pendf
+        The file to write. Its folder is created.
+    fudge, skip_bad_data, log_line, cancelled
+        As in :func:`process_with_fudge`.
+    accuracy
+        Relative accuracy of the linear interpolation between the points of the tables.
+    replace
+        Write over *pendf* if it is there already.
+    progress
+        Called as ``progress(stage, None)`` when a stage starts: ``"translate"``, ``"reconstruct"`` and ``"pendf"``.
+
+    Returns
+    -------
+    FudgeResult
+        With ``pendf``, at the temperature 0.
+
+    Raises
+    ------
+    FudgeError
+        If the file is not one that FUDGE processes, or FUDGE stops.
+    FudgeFileExists
+        If *pendf* is there and ``replace`` is false.
+    ValueError
+        If *accuracy* is out of range.
+    """
+    source, pendf = Path(source).resolve(), Path(pendf).resolve()
+    if not 0 < accuracy < 1:
+        raise ValueError(f"accuracy must be between 0 and 1, got {accuracy!r}")
+    kind = check_source(source)
+    if not replace:
+        _refuse_existing(pendf)
+    fudge = fudge or find_fudge()
+    steps = _Steps(fudge, progress, log_line, cancelled)
+    result = FudgeResult(temperatures=[0.0], fudge_version=fudge.version)
+    pendf.parent.mkdir(parents=True, exist_ok=True)
+    steps.note(f"FUDGE {fudge.version}: {source.name}, 0 K")
+    with tempfile.TemporaryDirectory(prefix=".fudge-", dir=pendf.parent, ignore_cleanup_errors=True) as tmp:
+        work = Path(tmp)
+        gnds, tables = work / "evaluation.xml", work / "reconstructed.xml"
+        if kind == "endf":
+            steps.tell("translate", None)
+            shutil.copyfile(source, work / "evaluation.endf")
+            result.warnings = _oddities(steps.run("endf2gnds", ["evaluation.endf", gnds.name, "--skipCovariances",
+                                                                *(["--skipBadData"] if skip_bad_data else [])], work, gnds))
+        else:
+            shutil.copyfile(source, gnds)
+        steps.run("reconstruct", [gnds.name, tables.name, repr(accuracy)], work, tables)
+        steps.tell("pendf", None)
+        _write_pendf(tables, work / "result.pendf", source if kind == "endf" else None, steps.log)
+        os.replace(work / "result.pendf", pendf)
+    result.pendf, result.log = pendf, "\n".join(steps.log)
+    return result
+
+
+def _write_pendf(tables: Path, pendf: Path, tape: Optional[Path], log: List[str]) -> None:
+    from kika._read import read
+    from kika.endf.writers.pointwise import writeProcessedPendf
+
+    mat, sums = None, set()
+    if tape:
+        with open(tape, encoding="ascii", errors="replace") as f:
+            for line in f:
+                if mat is None and line[70:75] == " 1451":
+                    mat = int(line[66:70])
+                # FUDGE drops these sums of its evaluation, which the resonances reach.
+                if line[70:75] in (" 3  3", " 3 27"):
+                    sums.add(int(line[72:75]))
+    try:
+        writeProcessedPendf(read(tables), pendf, [0.0], mat=mat, sums=sorted(sums))
+    except ValueError as error:
+        raise FudgeError(f"The cross sections of FUDGE do not go in a PENDF: {error}", "\n".join(log)) from error
 
 
 def _refuse_existing(*files: Path) -> None:

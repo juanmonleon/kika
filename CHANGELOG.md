@@ -273,6 +273,8 @@
 
 ### Added
 
+- `kika.fudge.reconstruct_with_fudge` and `kika.frendy.reconstruct_with_frendy` reconstruct the cross sections of an evaluation at 0 K with
+  those codes, and nothing else, and write them as a PENDF.
 - `kika.frendy.process_with_frendy` processes an ENDF-6 evaluation with FRENDY, the code of the Japan Atomic Energy Agency:
   incident neutrons to ACE, PENDF and multigroup files (GENDF, MATXS), and thermal scattering laws to ACE, for which it needs no other file.
   Each temperature is a run of its own, several at once. FRENDY is not a dependency: `kika.frendy.find_frendy` starts the one it is given. Its ACE

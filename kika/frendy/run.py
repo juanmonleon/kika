@@ -20,7 +20,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 from kika._programs import no_window, run_printing
 
 __all__ = ["GROUP_FORMATS", "FrendyCancelled", "FrendyError", "FrendyFileExists", "FrendyInstall", "FrendyResult", "check_source", "find_frendy",
-           "process_with_frendy"]
+           "process_with_frendy", "reconstruct_with_frendy"]
 
 _BOLTZMANN_MEV_PER_K = 8.617333262e-11
 _NEUTRON_SUBLIBRARY = 10
@@ -353,7 +353,7 @@ def process_with_frendy(source: Union[str, os.PathLike], out_dir: Union[str, os.
                                      lambda: failed.is_set() or bool(cancelled and cancelled()), _environment())
         if code is None:
             return []
-        if code or not any(_DONE in line for line in printed[-10:]):
+        if not _ended_well(code, printed):
             failed.set()
             raise FrendyError(f"FRENDY stopped{f' at {t:g} K' if several else ''}: {_fatal(printed)}", "\n".join(logs[t]))
         return printed
@@ -392,6 +392,87 @@ def process_with_frendy(source: Union[str, os.PathLike], out_dir: Union[str, os.
             _join_materials([made["pendf", t] for t in job.temperatures], result.pendf)
     result.log = text
     return result
+
+
+def _ended_well(code: int, printed: Sequence[str]) -> bool:
+    return code == 0 and any(_DONE in line for line in printed[-10:])
+
+
+def reconstruct_with_frendy(source: Union[str, os.PathLike], pendf: Union[str, os.PathLike], *, frendy: Optional[FrendyInstall] = None,
+                            accuracy: float = 1e-3, replace: bool = False,
+                            progress: Optional[Callable[[str, Optional[float]], None]] = None,
+                            log_line: Optional[Callable[[str], None]] = None,
+                            cancelled: Optional[Callable[[], bool]] = None) -> FrendyResult:
+    """Reconstruct the cross sections of an incident-neutron evaluation at 0 K with FRENDY, and write them as a PENDF.
+
+    Only the first stage of FRENDY runs: the resonances and the background of MF3, as tables with linear interpolation.
+
+    Parameters
+    ----------
+    source
+        The evaluation, ENDF-6.
+    pendf
+        The file to write. Its folder is created.
+    frendy, log_line, cancelled
+        As in :func:`process_with_frendy`.
+    accuracy
+        Relative accuracy of the linear interpolation between the points of the tables.
+    replace
+        Write over *pendf* if it is there already.
+    progress
+        Called as ``progress("reconstruct", None)`` when FRENDY starts.
+
+    Returns
+    -------
+    FrendyResult
+        With ``pendf``, at the temperature 0.
+
+    Raises
+    ------
+    FrendyError
+        If the file is not one that FRENDY processes, or FRENDY stops or does not write the PENDF.
+    FrendyFileExists
+        If *pendf* is there and ``replace`` is false.
+    ValueError
+        If *accuracy* is out of range.
+    """
+    source, pendf = Path(source).resolve(), Path(pendf).resolve()
+    if not 0 < accuracy < 1:
+        raise ValueError(f"accuracy must be between 0 and 1, got {accuracy!r}")
+    if check_source(source) != "neutron":
+        raise FrendyError(f"{source.name} is a thermal scattering law: it has no resonances")
+    if pendf.exists() and not replace:
+        raise FrendyFileExists(f"{pendf.parent} already has {pendf.name}")
+    frendy = frendy or find_frendy()
+    log: List[str] = []
+
+    def on_line(line: str) -> None:
+        log.append(line)
+        if log_line:
+            log_line(line)
+
+    text = "\n  ".join(["ace_fast_mode", "nucl_file_name evaluation.endf", f"error {accuracy!r}",
+                        "write_pendf_resonance_reconstruction yes", "pendf_file_name_resonance_reconstruction result.pendf",
+                        *(f"process_{stage} no" for stage in ("doppler_broadening", "gas_production", "prob_table", "ace"))]) + "\n"
+    pendf.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".frendy-", dir=pendf.parent, ignore_cleanup_errors=True) as tmp:
+        work = Path(tmp)
+        (work / "input.txt").write_text(text, encoding="ascii", newline="\n")
+        shutil.copyfile(source, work / "evaluation.endf")
+        for line in [f"FRENDY {frendy.version}: {source.name}, 0 K", *text.splitlines()]:
+            on_line(line)
+        if progress:
+            progress("reconstruct", None)
+        code, printed = run_printing([frendy.program, "input.txt"], work, on_line, cancelled, _environment())
+        if code is None:
+            raise FrendyCancelled("Cancelled", "\n".join(log))
+        if not _ended_well(code, printed):
+            raise FrendyError(f"FRENDY stopped: {_fatal(printed)}", "\n".join(log))
+        if not (work / "result.pendf").is_file():
+            raise FrendyError("FRENDY did not write the PENDF", "\n".join(log))
+        os.replace(work / "result.pendf", pendf)
+    return FrendyResult(temperatures=[0.0], pendf=pendf, warnings=list(dict.fromkeys(_cautions(printed))), log="\n".join(log),
+                        frendy_version=frendy.version)
 
 
 @dataclass

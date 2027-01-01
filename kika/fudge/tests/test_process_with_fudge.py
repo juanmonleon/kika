@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from kika.fudge import FudgeCancelled, FudgeError, FudgeFileExists, find_fudge, process_with_fudge
+from kika.fudge import FudgeCancelled, FudgeError, FudgeFileExists, find_fudge, process_with_fudge, reconstruct_with_fudge
 
 DATA = Path(__file__).parents[2] / "endf" / "tests" / "data"
 TAPE = DATA / "micro_mn55_mf2.endf"
@@ -230,6 +230,11 @@ def test_only_incident_neutrons(fudge, tmp_path, name):
         process_with_fudge(DATA / name, tmp_path, [293.6], fudge=fudge)
 
 
+def test_what_is_wrong_in_the_file_is_said():
+    from kika.fudge.run import _last_words
+    assert _last_words(["MT102 has no end", "WARNING: read ENDF error: len( info.doRaise ) > 0"]) == "it finds an error in the file: MT102 has no end"
+
+
 real = pytest.mark.skipif(not os.environ.get("KIKA_FUDGE_HOME"), reason="KIKA_FUDGE_HOME is not set")
 
 
@@ -255,3 +260,23 @@ def test_the_real_one_agrees_with_kika(tmp_path):
     ratio = theirs[inside] / numpy.interp(e[inside], ek, ours)
     assert abs(numpy.median(ratio) - 1) < 2e-3
     assert numpy.quantile(abs(ratio - 1), 0.99) < 1e-2
+
+
+@real
+def test_the_real_one_reconstructs_as_kika(tmp_path):
+    """Total and capture at 0 K, for the evaluation in ``KIKA_FUDGE_TAPE``."""
+    numpy = pytest.importorskip("numpy")
+    from kika.endf import read_endf
+    from kika.endf.reconstruction import reconstruct_endf
+    from kika.nuclear_data.cross_section import CrossSection
+    tape = os.environ.get("KIKA_FUDGE_TAPE")
+    if not tape:
+        pytest.skip("KIKA_FUDGE_TAPE is not set")
+    done = reconstruct_with_fudge(tape, tmp_path / "fudge.pendf", fudge=find_fudge(home=os.environ["KIKA_FUDGE_HOME"]))
+    ours = tmp_path / "kika.pendf"
+    reconstruct_endf(tape).write_pendf(ours)
+    theirs, mine = ({mt: CrossSection.from_endf(s) for mt, s in read_endf(str(p), mf_numbers=[3]).mf[3].mt.items()} for p in (done.pendf, ours))
+    for mt in (1, 102):
+        e = numpy.geomspace(1.1e-5, 1e6, 20001)
+        ratio = numpy.interp(e, theirs[mt].energies, theirs[mt].values) / numpy.interp(e, mine[mt].energies, mine[mt].values)
+        assert abs(numpy.median(ratio) - 1) < 1e-3 and numpy.quantile(abs(ratio - 1), 0.99) < 5e-3
