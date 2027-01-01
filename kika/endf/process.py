@@ -877,8 +877,8 @@ class EndfProcessing:
             matrices of all of them, and those that the evaluations state between every two (File 33).
             A COVFIL tape is of one material: it has those of this nuclide, and with the
             others only what its own evaluation states. What neither evaluation states is taken as
-            independent, and is not in the files. Each of the others has a page of its own,
-            ``<name>_with_<other>_covariance.html``.
+            independent, and is not in the files. With COVERX or BOXER, each of the others has a page of
+            its own, ``<name>_with_<other>_covariance.html``.
         progress
             ``progress("write", fraction)``: ``None`` at the start, then floats up to 1.0.
 

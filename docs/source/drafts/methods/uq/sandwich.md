@@ -299,7 +299,8 @@ The tests below passed on 2027-01-01 unless marked.
   coefficients of both frames, beside another nuclide, and with the spectrum
   (`kika/endf/tests/test_nuclide_covariance.py::test_the_propagation_takes_the_matrix_and_its_marks`,
   `::test_the_propagation_takes_a_nuclide_beside_the_covariance_of_another`,
-  `::test_a_sensitivity_to_the_spectrum_is_that_of_its_ranges`). The tapes of a spectrum and of productions are refused
+  `::test_a_sensitivity_to_the_spectrum_is_that_of_its_ranges`). The covariance between two nuclides adds what it should to the variance, to $10^{-9}$, and the result says which pairs have one
+  (`kika/endf/tests/test_material_covariance.py::test_the_propagation_of_two_nuclides`). The tapes of a spectrum and of productions are refused
   (`kika/UQ/tests/test_alignment.py::test_a_spectrum_or_a_production_is_not_taken_for_the_cross_section`).
 - **The ranges of the spectrum.** In systems made with a known importance, three spectra and random fissions, each range gets back the part of the neutrons that it makes, to
   $10^{-9}$, and its deviation, to $10^{-8}$, with the sensitivity constrained and without. The upper end of the interval is that of ranges that move together

@@ -6,7 +6,7 @@
 
 **Applies to:** MF 31 to MF 35 and MF 40 of ENDF-6, and the same sections of a GNDS (Generalized Nuclear Database Structure, Mattoon et al. 2025) file, with the cross-sections at the temperature asked for.
 
-**Entry points:** {py:meth}`kika.endf.EndfProcessing.nuclide_covariance`, whose result has `groups`, `intervals` and `with_material`, for the covariances with another nuclide.
+**Entry points:** {py:meth}`kika.endf.EndfProcessing.nuclide_covariance`, whose result has `groups`, `intervals` and {py:meth}`~kika.endf.nuclide_covariance.NuclideCovariance.with_material`, for the covariances with another nuclide.
 
 **Status:** experimental — not yet in a release (after 0.6.0).
 ```
@@ -37,6 +37,8 @@ absolute (`covariance`, `matrix()`) or divided by the two averages. Each quantit
 
 With every entry comes its state: given, given in part, or not given. A value that is not given is `nan`. A page in HTML (`report_document()`) says which Files each block comes from and what the evaluation does not give.
 Without groups, `intervals` gives the covariance of cross-sections, productions and coefficients on the energies of the file, as their pages describe. It has no spectrum.
+
+With the covariances of a second nuclide, `with_material` gives those between the two: a row for each average of the first and a column for each one of the second, absolute or relative, with the same states.
 
 ## Method
 
@@ -101,10 +103,11 @@ $$
 \operatorname{cov}(\bar q_a, \bar q_b) = \sum_{ik} F^{(1)}_{ai}\,c_{ik}\,F^{(2)}_{bk} ,
 $$ (eq-nuclide-covariance-between)
 
-summed over the blocks between the two, where $F_{ai}$ is the change of $\bar q_a$ for a relative deviation of one in that reaction over the interval $i$, that of steps 1 and 2. Each nuclide makes its own $F$, with its cross-sections and its flux.
+summed over the blocks between the two, where $F_{ai}$ is the change of $\bar q_a$ for a relative deviation of one in that reaction over the interval $i$: what steps 1 and 2 integrate. Each nuclide makes its own $F$ with its cross-sections. The flux and the groups are the same for both.
 The block may be in the tape of either nuclide. If both have it and the numbers differ by more than $10^{-5}$ in relative terms, the one used is that of the nuclide that `with_material` is asked of, and a note says by how much the other differs. What neither tape gives is taken as independent, and is zero.
+That is not so of a block that a tape has and kika cannot read, for the reasons that {doc}`covariance-assembly` gives, or of an average whose variance its own evaluation does not give. There the covariance is not given (`nan`), for that reaction and for all that it moves.
 
-**8. Checks.** Each block has the ones of the page of its quantity. In the second case of step 6, the sum that is taken as zero must be zero to $10^{-11}$ of its terms without signs. Between two nuclides, {eq}`eq-nuclide-covariance-between` is compared with the same sum made cell by cell on the union of all the energies, and the numbers of the file with those of their averages over single intervals. A comparison that fails is an `ArithmeticError`, and no matrix is given.
+**8. Checks.** Each block has the ones of the page of its quantity. In the second case of step 6, the sum that is taken as zero must be zero to $10^{-11}$ of its terms without signs. Between two nuclides, {eq}`eq-nuclide-covariance-between` is compared with the same sum made cell by cell on the union of all the energies, in up to 64 groups of each nuclide spread over the structure, and the numbers of the file with those of their averages over single intervals. Both agree to $10^{-11}$ of their terms without signs. A comparison that fails is an `ArithmeticError`, and no matrix is given.
 
 Figure 1 shows the matrix of a nuclide.
 
@@ -127,10 +130,10 @@ FRENDY (2024-10-30, Tada et al. 2024) takes the group covariances that ERRORR wr
   and 0.05 % in Pu-239 (flux $1/E$, measured 2026-12-31). With one incident group per range of File 35, it is 32 % in the last range of U-238 of ENDF/B-VIII.1 (33 outgoing groups, measured 2027-01-01). With incident groups that are each inside one interval of Files 31 and 33 both are zero.
 - **A value known in part is given, and marked.** A `nan` would hide a covariance that the evaluation does state, and a number without a mark would pass for the whole. What is missing may be larger than what is given. A calculation has to look at `pair_state`.
 - **What is not given is not zero.** ENDF-6 §33.3.2 says that the absence of a covariance does not mean that there is none.
-- **Two nuclides are independent unless a tape says otherwise.** Inside a nuclide, what the file leaves out is not given. Between two it is taken as zero, and the result of `kika.UQ` says so. Two evaluations made apart are related only through data that they share, such as the standard of a ratio measurement, and the format has a place to state that. Were it not given instead, no result for a system with two nuclides would have a useful interval: only 11 of the 960 tapes say anything of another material.
+- **Two nuclides are independent unless a tape says otherwise.** Inside a nuclide, what the file leaves out is not given. Between two it is taken as zero, and the result of `kika.UQ` says so. Two evaluations made apart are related only through data that they share, such as the standard of a ratio measurement, and the format has a place to state that. Were it not given instead, no result for a system with two nuclides would have a useful interval: only 11 of the 960 tapes say anything of another material. ERRORR gives the pairs of another material that it is asked for, and FUDGE keeps such a section with a link to the other evaluation that it does not follow. Neither says what holds for the rest.
 - **Two tapes that disagree are not averaged.** The covariance of the capture of Au-197 with the fission of U-235 is in both tapes of ENDF/B-VIII.1, and they differ. It is the only such pair in the three libraries. The mean of the two would be a number that no evaluation gives. The uncertainty of the ratio of the two rates in a fission spectrum is 1.273 % with the tape of gold, 1.278 % with that of uranium and 1.307 % without either (measured 2027-01-01). ERRORR takes the block of the tape that it is given and does not look at the other.
-- **The quantities that only move by their weight are in it too.** They receive little: between U-235 and U-238, a correlation of at most 0.03 for $\bar\nu$ and 0.0014 for the spectrum (JENDL-5, 33 groups, flux $1/E$, measured 2027-01-01). Leaving them out would need a limit, and a user would have to know it. ERRORR has the reactions that the file names and the sums that are asked of it.
-- **A covariance larger than the variances allow is given as it is**, with a note that counts the entries. It happens in three pairs of ENDF/B-VIII.1. The fissions of U-235 and U-238 have a correlation of up to 1.96 on the energies of the file.
+- **The quantities that only move by their weight are in it too.** They receive little: between U-235 and U-238, a correlation of at most 0.03 for $\bar\nu$ and 0.0014 for the spectrum (JENDL-5, 33 groups, flux $1/E$, measured 2027-01-01). Leaving them out would need a limit, and a user would have to know it. ERRORR gives the reactions of the file with the pairs of the other material that are asked of it. It makes derived sums in another mode (`iread=1`), which takes no other material.
+- **A covariance larger than the variances allow is given as it is**, with a note that counts the entries. The three libraries relate 35 pairs of reactions of two nuclides. On the energies of the files and above the resonances of both, where File 33 has all the variance, seven of them have correlations above 1: six in ENDF/B-VIII.1 and one in JEFF-4.0 (counted 2027-01-01). They reach 1.96 between the fissions of U-235 and U-238, and 2.24 between those of U-233 and Pu-240. In other pairs the variance is zero at energies where the covariance is not.
 - **A sum that the evaluation does not state is not made.** An evaluation may have a covariance of the partial reactions and none of the inelastic or of the total one, without a statement that the covariance of the sum is theirs. It gives nothing between most of the parts, so a sum made here would take those covariances as zero. The page lists these sums with the parts that have a covariance and those that do not.
   The parts are in the matrix, and a response is propagated through them. Where the file does state the sum, it is made ({doc}`covariance-assembly`).
 - **A variance of zero is taken as the file gives it**, and counted. The format has no mark to tell a quantity without uncertainty from one that was not evaluated. Who reads the page may know which it is.
@@ -146,7 +149,8 @@ FRENDY (2024-10-30, Tada et al. 2024) takes the group covariances that ERRORR wr
 Not given, and said in the page:
 
 - in the matrix of one nuclide, the covariances with another material. The page lists them, and `with_material` gives them from the two runs. File 33 has 51 of these matrices in 11 of the 960 tapes;
-- a covariance with another material in File 34 or File 40. ENDF-6 does not foresee the first, and no tape of the three libraries has either;
+- a covariance with another material in File 34 or File 40. ENDF-6 §34.1 has no provision for the first, though its record has the field MAT1. No tape of the three libraries has either (counted 2027-01-01);
+- between two nuclides, a block that is not read and the pairs whose reaction has no variance, with a note for each;
 - what the pages of each quantity leave out, with the same notes;
 - the spectra of the delayed neutrons and those of other reactions, which have no covariance in the three libraries.
 
@@ -177,12 +181,13 @@ Limits:
 - **The bounds at the ends**: a structure off by $6\times10^{-8}$ gives the matrix of the exact one, bit for bit, and one off by $10^{-5}$ keeps its group without data
   (`::test_a_bound_that_misses_an_end_of_the_evaluation_by_rounding_is_that_end`, `::test_every_output_says_which_bound_was_taken_as_the_end`).
 - **The states**: a quantity whose $\bar\nu$ has no covariance, what is given in part and what is missing (`::test_what_moves_a_spectrum_and_is_not_given`, `::test_what_is_known_between_quantities_of_different_kinds`), and the `nan` of the matrix where the state says so (`::test_the_whole_matrix_and_its_state`).
-- **Two nuclides**: two evaluations taken as one, whose matrix then has the blocks between them, give the same to $10^{-12}$
-  (`kika/processing/covariances/tests/test_between.py`). The cross-sections, $\bar\nu$ and the spectrum of one with the capture of the other are those of a sum over cells
-  (`kika/endf/tests/test_material_covariance.py::test_every_kind_of_quantity_against_its_cells`).
-- **Two nuclides, against ERRORR** (NJOY 2016.79, which gives these blocks if the other material is asked for, `iread=2`), from the same tapes and the same cross-sections at 293.6 K, in 33 groups with a flux $1/E$: the capture of Au-197 with the fission of U-235, and the fission of U-235 with the fission and with the capture of U-238 (ENDF/B-VIII.1); the fission of U-235 with that of U-238 and with that of Pu-239 (JENDL-5).
+- **Two nuclides**: two evaluations taken as one, whose matrix then has the blocks between them, give the same to $10^{-13}$ of the terms without signs
+  (`kika/processing/covariances/tests/test_between.py::test_it_is_the_covariance_of_the_two_evaluations_taken_as_one`), and a wrong number stops the calculation (`::test_a_wrong_number_is_found`). The cross-section and the $\bar\nu$ of one with the capture of the other are those of a sum over cells to $10^{-9}$, and the spectrum to $2\times10^{-4}$
+  (`kika/endf/tests/test_material_covariance.py::test_every_kind_of_quantity_against_its_cells`). The same file has the rules of step 7: two tapes that state the same pair (`::test_two_evaluations_that_state_the_same_pair`),
+  what is not stated and what is not read (`::test_what_is_not_stated_and_what_is_not_read`) and what is larger than the variances (`::test_a_covariance_larger_than_the_variances_is_given_and_said`).
+- **Two nuclides, against ERRORR** (a local build of the development branch of NJOY after the version 2016.79, which gives these blocks if the other material is asked for, `iread=2`), from the same tapes and the same cross-sections at 293.6 K, in 33 groups with a flux $1/E$: the capture of Au-197 with the fission of U-235, and the fission of U-235 with the fission and with the capture of U-238 (ENDF/B-VIII.1); the fission of U-235 with that of U-238 and with that of Pu-239 (JENDL-5).
   The relative covariances agree to $3.7\times10^{-5}$ of the sum of the absolute values of their terms, in every group (measured 2027-01-01). GROUPR was run on the 33 groups joined with every energy of the blocks, where what ERRORR takes as constant in a group is so.
-  The COVFIL tape that kika writes for Au-197 has the same numbers as that of ERRORR, to $2.2\times10^{-5}$ in each.
+  In the COVFIL tape that kika writes for Au-197, the capture with the fission of U-235 has the numbers of ERRORR, to $2.2\times10^{-5}$ in each. The tape of kika has four blocks more, with what the fission moves in U-235: the total cross-section and the three $\bar\nu$. ERRORR has none of these, because File 33 does not state them.
 - **The zeros of step 6**: that of a null variance
   (`kika/endf/tests/test_interval_covariance.py::test_the_covariance_with_an_average_of_null_variance_is_zero_though_it_is_not_stated`), and those of the weight, with matrices of one and of several intervals
   (`kika/processing/covariances/tests/test_intervals.py::test_what_an_average_cannot_take_from_its_weight_is_exactly_zero`).
@@ -209,7 +214,7 @@ Limits:
 - `state`, `coverage`, `notes` and `recommended` of a quantity: those of its page. `state` also takes a part of a spectrum.
 - `joint_eigenvalues`: a smallest value below zero by more than a millionth of the largest means that no set of variables has this matrix. It cannot be sampled as it is, and a variance calculated with it can be wrong.
 - `checks`: the largest discrepancy that each comparison found, over what it allows. Never above 1.
-- Between two nuclides, `pairs` says from which evaluation each block comes, and `notes` what was not read, where the tapes disagree and which entries are larger than the variances allow.
+- Between two nuclides, `pairs` of the result of `with_material` says from which evaluation each block comes, and its `notes` what was not read and where the tapes disagree. Those of its `groups` also count the entries that are larger than the variances allow, in the pairs that the tapes state.
 - The page (`report_document`): the quantities and the Files of their variances, a map of what is given between each two, the share of the matrix in each state, the sums and the other materials that are not in it, the averages with a variance of zero, the eigenvalues and every note. Look first at the line at the top, which says if some matrix is not to be used.
 
 ## Implementation
@@ -217,6 +222,7 @@ Limits:
 - `kika.endf.nuclide_covariance`: the quantities, the spectrum among them, the states and the matrix.
 - `kika.endf.spectrum_averages` and `kika.processing.covariances.shapes`: steps 2 and 3.
 - `kika.processing.covariances.intervals` and `.contribution`: the terms of step 1 and the rules of steps 5 and 6, for every quantity alike. `.angular` and `kika.endf.cross_section_covariance` add the coefficients and the resonance parameters.
+- `kika.endf.interval_statements`: the blocks of File 33, those with another material among them.
 - `kika.endf.material_covariance` and `kika.processing.covariances.between`: step 7.
 - `kika.endf.nuclide_report`: the page.
 - `kika.algebra`: the refinement of a table (`refine`) and the integrals.

@@ -273,7 +273,8 @@ def test_the_files_of_two_materials(two_materials, tmp_path):
             np.testing.assert_allclose(back.cross_sections[26056, 2], alone.average(2), rtol=digits)
     page = paths[-1].read_text(encoding="utf-8")
     assert 'id="kc-others"' in page and "From the evaluation of" in page and "with_materials" not in page
-    assert "Fe56: covariance of the group averages" in paths[-2].read_text(encoding="utf-8")
+    second = paths[-2].read_text(encoding="utf-8")
+    assert "Fe56: covariance of the group averages" in second and 'id="kc-others"' in second and "with_materials" not in second
     assert one.stages[-1].details["materials"] == ["Fe56"]
 
 

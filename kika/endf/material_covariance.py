@@ -328,8 +328,9 @@ def _difference(one, other) -> str:
     if np.all(abs(first - second) <= SAME * np.maximum(abs(first), abs(second))):
         return ""
     both = (first != 0) & (second != 0)
-    alone = f"{np.sum((first != 0) ^ (second != 0))} of {np.sum((first != 0) | (second != 0))} numbers are zero in one of them"
+    count = int(np.sum((first != 0) ^ (second != 0)))
+    alone = f"{count} of {np.sum((first != 0) | (second != 0))} numbers are zero in one of them"
     if not both.any():
         return f"has nothing in common with it: {alone}"
     low, middle, high = np.percentile(second[both] / first[both], [5, 50, 95])
-    return f"is {middle:.2g} times it at the median, and from {low:.2g} to {high:.2g} in nine tenths of the numbers ({alone})"
+    return f"is {middle:.2g} times it at the median, and from {low:.2g} to {high:.2g} in nine tenths of the numbers" + (f" ({alone})" if count else "")

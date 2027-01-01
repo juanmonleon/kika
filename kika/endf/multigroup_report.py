@@ -294,8 +294,8 @@ def _with_others(contents) -> List[str]:
         if notes:
             out.append('<ul class="notes">' + "".join(f"<li>{_e(line[0].upper() + line[1:])}.</li>" for line in notes) + "</ul>")
     if first.others:
-        out.append("<p>COVERX and BOXER files have the matrices of every nuclide. A COVFIL tape is of one: it has those of this one, and with "
-                   "the others only what its own evaluation states.</p>")
+        out.append("<p>COVERX and BOXER files have the matrices of every nuclide. A COVFIL tape is of the nuclide whose run writes it: it has "
+                   "the matrices of that one, and with the others only what its own evaluation states.</p>")
     left: Dict[str, set] = {}
     for mt, material, _ in first.stated_with:
         if material not in {name for other in first.others for name in other.names}:

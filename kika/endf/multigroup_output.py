@@ -154,6 +154,7 @@ class _Nuclide:
         self.name, self.source = self.evaluated.name, run.cross_section_covariance(temperature)
         self.found = self.source.groups(edges, weight)
         self.matrix, self.left, self.contents = _matrix_and_contents(self.found, self.zaid)
+        self.contents.stated_with = [(mt, _material_name(material), other) for mt, material, other in self.source.stated.other_materials]
 
 
 class _Between:
@@ -259,7 +260,6 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
                 table = Path(scratch) / f"{stem}_averages.csv"
                 _write_averages(table, run, found, T, label, weight)
                 made.append(table)
-                has.stated_with = [(mt, _material_name(material), other) for mt, material, other in own.source.stated.other_materials]
                 if matrix.num_matrices:
                     if _mat(run):
                         matrix.metadata["mat"] = {zaid: _mat(run)}
@@ -275,6 +275,7 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
                     _add_findings(has, run, found)
                     for one, other in zip(nuclides[1:], with_materials) if shared else ():
                         _add_findings(one.contents, other, one.found)
+                        one.contents.others = [pair.said for pair in between if one in pair.sides]
                         theirs.setdefault(one.name, []).append(one.contents)
                         left += [f"{one.name}, {line}" for line in one.left]
                 else:

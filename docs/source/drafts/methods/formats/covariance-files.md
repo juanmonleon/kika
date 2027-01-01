@@ -328,7 +328,7 @@ MF 34, which `LegendreCovariance.from_covfil` reads.
   neither has a value for it. {py:func}`~kika.cov.parse_covmat.write_coverx` writes the `nan`.
 - Writing a COVFIL from a covariance with rows for more than one isotope, or an MF 34
   COVFIL with a block whose column isotope is another material (`ValueError`): a COVFIL
-  holds one material, and an MF 34 sub-section has no MAT1 field to name another.
+  holds one material, and its MF 34 sub-sections have no MAT1 field to name another.
 - Writing a BOXER file with a MAT above 99999, or a COVFIL with a MAT above 9999
   (`ValueError`): the number does not fit its field, and the file would be corrupt.
 - `kika.identify` refuses, by name, an NJOY group tape with no covariance (a GENDF tape of
@@ -447,7 +447,9 @@ because COVERX and BOXER have no field for the File:
   MAT1, that its own evaluation states. If another evaluation states the same pair with other
   numbers, those go in the COVFIL of that material, and the COVERX and BOXER files have those of the
   nuclide that writes them. The page says how much the two differ. Without `with_materials` it lists the
-  covariances with other materials that the files do not have.
+  covariances with other materials that the files do not have
+  (`kika/endf/tests/test_multigroup_output.py::test_the_files_of_two_materials` and
+  `::test_the_page_says_what_needs_another_material`).
 
 ## What the round trip keeps and loses
 
