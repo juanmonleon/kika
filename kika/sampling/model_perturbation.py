@@ -1973,7 +1973,8 @@ def toDrawSpace(matrix, meta, space) -> np.ndarray:
 
 def _drawEverything(blocks, index, nSamples, *, seed, space, decompositionMethod,
                     samplingMethod, psdMethod, nullTol, logger,
-                    statedBlocks=None, inDrawSpace=False, stream=None):
+                    statedBlocks=None, inDrawSpace=False, stream=None,
+                    stable=False):
     """Draw every block, each under the convention its covariance states.
 
     *inDrawSpace* says the relative blocks drawn in log space are already
@@ -2038,7 +2039,7 @@ def _drawEverything(blocks, index, nSamples, *, seed, space, decompositionMethod
         prepared += prepare_blocks(
             group, space=wanted, returns="factors",
             decomposition_method=decompositionMethod, psd_method=psdMethod,
-            null_tol=nullTol, verbose=False, logger=logger)
+            null_tol=nullTol, stable=stable, verbose=False, logger=logger)
     # A mixed block is decomposed as a linear one -- its matrix is already
     # the covariance of what is drawn, see toDrawSpace -- and its log rows are
     # exponentiated once the realisation is in.
@@ -2049,7 +2050,7 @@ def _drawEverything(blocks, index, nSamples, *, seed, space, decompositionMethod
         prepared += prepare_blocks(
             mixed, space="linear", returns="factors",
             decomposition_method=decompositionMethod, psd_method=psdMethod,
-            null_tol=nullTol, verbose=False, logger=logger)
+            null_tol=nullTol, stable=stable, verbose=False, logger=logger)
 
     if deltaBlocks:
         from kika.sampling.mf35_sampling import (NULL_TOL, SAMPLING_SPACE,
@@ -2060,7 +2061,7 @@ def _drawEverything(blocks, index, nSamples, *, seed, space, decompositionMethod
         prepared += prepare_blocks(
             deltaBlocks, space=SAMPLING_SPACE, returns="deltas",
             decomposition_method=decompositionMethod, psd_method=psdMethod,
-            null_tol=deltaNullTol, verbose=False, logger=logger)
+            null_tol=deltaNullTol, stable=stable, verbose=False, logger=logger)
 
     samples, diagnostics = realise_blocks(
         prepared, nSamples, sampling_method=samplingMethod, seed=seed, stream=stream)

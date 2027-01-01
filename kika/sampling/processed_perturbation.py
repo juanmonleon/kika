@@ -802,7 +802,9 @@ def _run(table, za, stated, statedBlocks, edges, isomer, reactions, nSamples, se
             seed=int(seed) if independentNuclides else int(seed) + table.za,
             stream=_streamOf(table) if independentNuclides else None, space="log",
             decompositionMethod=decompositionMethod, samplingMethod=samplingMethod,
-            psdMethod="none", nullTol=nullTol, logger=None, inDrawSpace=True)
+            psdMethod="none", nullTol=nullTol, logger=None, inDrawSpace=True,
+            # One matrix comes in several formats, rounded differently in each.
+            stable=True)
         _pinRemovedRows(samples, index, plan)
         # A group with no variance comes out of the decomposition with rounding in it.
         samples[key][:, np.diag(repaired[0][1]) == 0.0] = 1.0

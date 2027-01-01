@@ -543,7 +543,9 @@ as the file states them. To move those, perturb the evaluation and ask for `"ace
 The covariance of a sum (MT 4, MT 103) moves all its partials by one factor when none of
 them has a covariance of its own. The run directory, the report, `dryRun` and the
 conditioning plan work as in the rest of this page. One nuclide takes the same factors at
-all its temperatures.
+all its temperatures, and the same seed gives the same samples whether the matrix is read
+from COVFIL, COVERX or BOXER. They are not those of `perturb_ACE_files` for that seed, though
+they follow the same covariance.
 
 `baseIndex` names an `xsdir` or a `cross_sections.xml`, and the run then writes a copy of it for
 every sample that points at the perturbed file. To perturb several nuclides of one
