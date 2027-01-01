@@ -323,3 +323,11 @@ def test_an_infinite_covariance_is_refused_whatever_the_sensitivity():
         align_sensitivity_covariance(
             [profile((26056, 2, [0.0, 0.5], [0.0, 0.1]))],
             covariance(((26056, 2), (26056, 2), [[np.inf, 0.0], [0.0, 0.04]])))
+
+
+@pytest.mark.parametrize("metadata", [{"incident_energy": 1.0e6}, {"products": {18: (92236, 1)}}])
+def test_a_spectrum_or_a_production_is_not_taken_for_the_cross_section(metadata):
+    cov = covariance(((92235, 18), (92235, 18), np.eye(2)))
+    cov.metadata.update(metadata)
+    with pytest.raises(AlignmentError, match="not that of a cross section"):
+        align_sensitivity_covariance([profile((92235, 18, [1.0, 1.0], [0.0, 0.0]))], cov)

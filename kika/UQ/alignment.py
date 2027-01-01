@@ -404,6 +404,10 @@ def _relative_xs_blocks(
     blocks: Dict[Tuple[ParameterKey, ParameterKey], np.ndarray] = {}
     for source_index, cov in enumerate(covariance):
         source = f"cross-section covariance[{source_index}]"
+        for field_name, what in (("incident_energy", "the spectrum of the neutrons of a reaction (MF35)"),
+                                 ("products", "the production of nuclides (MF40)")):
+            if cov.metadata.get(field_name) is not None:
+                raise AlignmentError(f"{source} is the covariance of {what}, not that of a cross section: no sensitivity here is to that")
         if cov.energy_unit != "MeV":
             report.assumptions.append(
                 f"{source} energy grid converted from {cov.energy_unit} to MeV"
@@ -606,8 +610,8 @@ def prepare_covariance(
         lengths, a block is non-square, has an infinite value, is of the wrong shape, materially
         asymmetric on the diagonal or inconsistent with a duplicate of itself, the
         ``is_relative`` flags are of the wrong length, an absolute block lacks a
-        cross section, has one of the wrong shape or a zero one, or no block is
-        given at all.
+        cross section, has one of the wrong shape or a zero one, a covariance is that of a
+        spectrum (MF35) or of productions (MF40), or no block is given at all.
     TypeError
         If *profile* is neither a
         :class:`~kika.sensitivities.profile.SensitivityProfile` nor an
