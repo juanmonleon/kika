@@ -303,6 +303,7 @@
   (`write(folder, "g4ndl")`), with the files Geant4 looks up for each isotope.
 - `read_covfil`, `kika.read` and `kika.identify` take the activation covariances (MF40) that ERRORR writes. With `read_covfil`,
   `metadata['products']` names the nuclide and the state each reaction leaves.
+- `read_covfil` reads the covariances of spectra (MF35) that ERRORR writes (`metadata['incident_energy']`), and `write_covfil` writes MF35 and MF40.
 - NJOY decks: `InputDeck.mixr`, and `read_deck` reads the MIXR cards.
 - `run.group_averages(structure, weight, temperature)` on a processed evaluation: averages over any group structure of its cross
   sections, neutrons per fission, spectra of every emitted particle and Legendre coefficients, with a flux
@@ -346,6 +347,8 @@
 - `run.write_multigroup(directory, structure, weight)` on a processed evaluation: per temperature, a table of the group
   averages (CSV) and the relative covariance of MF31, MF32 and MF33 (COVERX, COVFIL or BOXER: `formats=`). Where the evaluation gives no covariance the
   file has a zero (or the part that it gives, between two reactions), and an HTML page beside it shows where, and which matrices are not to be used; a warning says so on the screen.
+- `run.write_multigroup(..., formats="covfil")` adds a tape each for the average cosine of the elastic scattering (MF34), the fission spectrum
+  of each range of incident energies (MF35) and the productions of nuclides (MF40), as ERRORR writes them. The page says what they leave out.
 - `run.interval_covariance()` on a processed evaluation: the part of MF31 and MF33 alone, and the covariance of the
   productions of MF40. What the evaluation does not give is `nan`, never zero; of a reaction it does not have, only the
   relative matrix that it states is given, not recommended.

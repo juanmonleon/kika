@@ -840,6 +840,12 @@ class EndfProcessing:
         averages beside them. ``<name>_<T>K_averages.csv`` has the averages of every reaction and
         of the neutrons per fission. An evaluation without covariances gives the second alone.
 
+        ``"covfil"`` adds tapes of their own for the covariances that ERRORR writes apart, each of its File alone:
+        ``_mf34.gendf``, the average cosine of the elastic scattering in the laboratory (MT251); ``_mf35_<k>.gendf``, the
+        fission spectrum of the k-th range of incident energies; ``_mf40.gendf``, the productions of nuclides, with
+        ``_mf40_2.gendf`` if a reaction has a second product. The page names what is in no tape and says how much
+        the cross section and the neutrons that weigh an average add to its deviation, at the first temperature.
+
         A matrix file cannot say that a covariance is unknown: where the evaluation gives none it has a
         zero, and where it gives a part, that part. ``<name>_covariance.html``, one page for all
         the temperatures, shows what each reaction and pair of reactions has, and first of all what is wrong:
@@ -868,7 +874,7 @@ class EndfProcessing:
         Returns
         -------
         list of pathlib.Path
-            For each temperature the averages and the matrix in each format; last, the page.
+            For each temperature the averages, the matrix in each format and the tapes of their own; last, the page.
 
         Raises
         ------

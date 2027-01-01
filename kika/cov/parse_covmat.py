@@ -2076,10 +2076,13 @@ def _parse_covfil_mf1(lines: List[str], cursor: int) -> Tuple[float, float, floa
 
 
 def _parse_covfil_mf3(
-    lines: List[str], cursor: int, ngrp: int, own_zaid: Optional[int] = None
+    lines: List[str], cursor: int, ngrp: int, own_zaid: Optional[int] = None,
+    energies: Optional[Dict[int, float]] = None,
 ) -> Tuple[Dict[Tuple[int, int], np.ndarray], int]:
     """
-    Parse all MF3 cross-section sections until FEND (MF=0).
+    Parse all MF3 cross-section sections until FEND (MF=0), or the MF5 spectra of an MF35 tape.
+
+    C2 of each HEAD goes to *energies* as ``{mt: energy}``: in MF5 it is the incident energy.
 
     Returns
     -------
@@ -2104,6 +2107,8 @@ def _parse_covfil_mf3(
         head = parse_line(lines[cursor])
         cursor += 1
         n_vals = int(head['C5'] or ngrp)
+        if energies is not None:
+            energies[mt] = float(head['C2'] or 0)
 
         # Read cross-section values
         values, cursor = _read_n_values(lines, cursor, n_vals)
@@ -2346,13 +2351,15 @@ def read_covfil(file_path: str, energy_unit: str = 'eV',
     """
     Parse an NJOY-generated COVFIL/GENDF covariance file.
 
-    Returns a :class:`~kika.cov.CrossSectionCovariance` for MF33 files (cross-section covariances) and MF40
-    files (production of one nuclide in one state per reaction, as ERRORR writes them), or an
+    Returns a :class:`~kika.cov.CrossSectionCovariance` for MF33 files (cross-section covariances), MF40
+    files (production of one nuclide in one state per reaction, as ERRORR writes them) and MF35 files (the
+    spectrum for one incident energy), or an
     :class:`~kika.cov.LegendreCovariance` for MF34 files (angular-distribution covariances).
 
     MF3 cross sections are stored in ``CrossSectionCovariance.cross_sections`` (MF33 and MF40).
     For MF40 they are the production cross sections, and ``metadata['products']`` names the
-    product of each reaction, ``{mt: (za, lfs)}``.
+    product of each reaction, ``{mt: (za, lfs)}``. For MF35 they are the probabilities of the
+    groups of outgoing energy (MF5), and ``metadata['incident_energy']`` is the incident energy in eV.
 
     The file is one material and holds its group boundaries in eV; the grid is
     kept in the order of the file (no reordering). The material's isotope is
@@ -2385,7 +2392,7 @@ def read_covfil(file_path: str, energy_unit: str = 'eV',
     Returns
     -------
     CrossSectionCovariance or LegendreCovariance
-        :class:`~kika.cov.CrossSectionCovariance` if the covariance data is MF33 or MF40 (grid in
+        :class:`~kika.cov.CrossSectionCovariance` if the covariance data is MF33, MF35 or MF40 (grid in
         ``energy_grid``; ``metadata`` holds ``'awr'`` and ``'temperature'``), or
         :class:`~kika.cov.LegendreCovariance` if it is MF34 (grid in every entry of
         ``energy_grids``; same ``metadata``).
@@ -2394,7 +2401,7 @@ def read_covfil(file_path: str, energy_unit: str = 'eV',
     ------
     EmptyParsingError
         If no valid covariance matrices were found, or the covariance section
-        of the file is none of MF33, MF34 and MF40.
+        of the file is none of MF33, MF34, MF35 and MF40.
     ValueError
         If *energy_unit* is not ``'eV'`` or ``'MeV'``, or an MF34 file holds
         Legendre coefficients and blocks of more than one reaction.
@@ -2419,12 +2426,13 @@ def read_covfil(file_path: str, energy_unit: str = 'eV',
 
     own_zaid = _covfil_zaid(mat, za)
 
-    # --- MF3: cross sections (optional) ---
+    # --- MF3: cross sections (optional), or the spectrum of MF5 ---
     xs_dict: Dict[Tuple[int, int], np.ndarray] = {}
+    incident: Dict[int, float] = {}
     if cursor < len(lines):
         peek_mat, peek_mf, peek_mt = parse_endf_id(lines[cursor])
-        if peek_mf == 3:
-            xs_dict, cursor = _parse_covfil_mf3(lines, cursor, ngrp, own_zaid)
+        if peek_mf in (3, 5):
+            xs_dict, cursor = _parse_covfil_mf3(lines, cursor, ngrp, own_zaid, incident)
 
     # --- Determine covariance type: MF33 or MF34 ---
     if cursor < len(lines):
@@ -2434,7 +2442,7 @@ def read_covfil(file_path: str, energy_unit: str = 'eV',
             f"No covariance data found in file: {file_path}"
         )
 
-    if peek_mf in (33, 40):
+    if peek_mf in (33, 35, 40):
         products: Dict[int, Tuple[int, int]] = {}
         blocks, cursor = _parse_covfil_mf33(lines, cursor, ngrp, mat, diagnostics, own_zaid, products)
         covmat = CrossSectionCovariance(num_groups=ngrp, energy_unit=energy_unit)
@@ -2443,6 +2451,8 @@ def read_covfil(file_path: str, energy_unit: str = 'eV',
         covmat.metadata['temperature'] = temperature
         if products:
             covmat.metadata['products'] = products
+        if peek_mf == 35 and incident:
+            covmat.metadata['incident_energy'] = next(iter(incident.values()))
         for iso_row, mt_row, iso_col, mt_col, matrix in blocks:
             covmat.add_matrix(iso_row, mt_row, iso_col, mt_col, matrix, is_relative=True)
         covmat.cross_sections.update(xs_dict)
@@ -2492,7 +2502,7 @@ def read_covfil(file_path: str, energy_unit: str = 'eV',
 
     else:
         raise EmptyParsingError(
-            f"Expected MF33, MF34 or MF40 covariance data, found MF={peek_mf} in: {file_path}"
+            f"Expected MF33, MF34, MF35 or MF40 covariance data, found MF={peek_mf} in: {file_path}"
         )
 
 
@@ -2595,8 +2605,25 @@ def _covfil_mf33_sections(covmat: CrossSectionCovariance, zaid: int) -> Dict[int
     return {mt: sorted(sections[mt], key=lambda b: (int(b[0]) != zaid, int(b[0]), b[1])) for mt in sorted(sections)}
 
 
+def _covfil_kind(data) -> Tuple[int, int, int]:
+    """MF of the averages, MF of the covariances and N1 of MF1, the flag by which COVR tells the tapes of ERRORR apart."""
+    meta = getattr(data, 'metadata', None) or {}
+    if isinstance(data, LegendreCovariance):
+        return 3, 34, -11
+    if meta.get('incident_energy') is not None:
+        return 5, 35, -12
+    return (3, 40, -14) if meta.get('products') else (3, 33, -11)
+
+
+def _product_id(data, mt: int) -> float:
+    """``10 ZA + LFS`` of the product of a reaction, which ERRORR writes in place of AWR."""
+    za, lfs = data.metadata['products'][mt]
+    return float(10 * int(za) + int(lfs))
+
+
 def _write_covfil_mf33(covmat: CrossSectionCovariance, f, mat: int, za: float, awr: float) -> None:
-    """Write all MF33 covariance sections for *covmat*."""
+    """Write all the covariance sections of *covmat*: MF33, and MF35 and MF40, which have the same layout."""
+    mf = _covfil_kind(covmat)[1]
     ngrp = covmat.num_groups
 
     sections = _covfil_mf33_sections(covmat, int(za))
@@ -2608,7 +2635,7 @@ def _write_covfil_mf33(covmat: CrossSectionCovariance, f, mat: int, za: float, a
 
         # HEAD: (ZA, AWR, 0, 0, 0, NMT1)
         head_line = format_endf_data_line(
-            [za, awr, 0, 0, 0, nmt1], mat, 33, mt_row, seq,
+            [za, _product_id(covmat, mt_row) if mf == 40 else awr, 0, 0, 0, nmt1], mat, mf, mt_row, seq,
             formats=[ENDF_FORMAT_FLOAT, ENDF_FORMAT_FLOAT,
                      ENDF_FORMAT_INT, ENDF_FORMAT_INT,
                      ENDF_FORMAT_INT, ENDF_FORMAT_INT],
@@ -2623,7 +2650,7 @@ def _write_covfil_mf33(covmat: CrossSectionCovariance, f, mat: int, za: float, a
 
             # CONT: (0, 0, MAT1, MT1, 0, NG)
             cont_line = format_endf_data_line(
-                [0, 0, mat1, mt_col, 0, ngrp], mat, 33, mt_row, seq,
+                [0, 0, mat1, mt_col, 0, ngrp], mat, mf, mt_row, seq,
                 formats=[ENDF_FORMAT_FLOAT, ENDF_FORMAT_FLOAT,
                          ENDF_FORMAT_INT, ENDF_FORMAT_INT,
                          ENDF_FORMAT_INT, ENDF_FORMAT_INT],
@@ -2651,16 +2678,16 @@ def _write_covfil_mf33(covmat: CrossSectionCovariance, f, mat: int, za: float, a
 
                 # Row LIST header: (0, 0, NW, ISTART, NW, IROW)
                 row_head = format_endf_data_line(
-                    [0, 0, nw, istart, nw, irow + 1], mat, 33, mt_row, seq,
+                    [0, 0, nw, istart, nw, irow + 1], mat, mf, mt_row, seq,
                     formats=[ENDF_FORMAT_FLOAT, ENDF_FORMAT_FLOAT,
                              ENDF_FORMAT_INT, ENDF_FORMAT_INT,
                              ENDF_FORMAT_INT, ENDF_FORMAT_INT],
                 )
                 f.write(row_head + '\n')
                 seq += 1
-                seq = _write_list_values(f, vals, mat, 33, mt_row, seq)
+                seq = _write_list_values(f, vals, mat, mf, mt_row, seq)
 
-        _write_send(f, mat, 33)
+        _write_send(f, mat, mf)
 
 
 def _write_covfil_mf34(mf34: LegendreCovariance, f, mat: int, za: float, awr: float) -> None:
@@ -2684,9 +2711,10 @@ def _write_covfil_mf34(mf34: LegendreCovariance, f, mat: int, za: float, awr: fl
         nl1 = len(nl1_set)
 
         seq = 1
-        # HEAD: (ZA, AWR, LTT=0, NMT1, NL, NL1)
+        # HEAD: (ZA, AWR, LTT=0, NMT1, NL, NL1); under MT251, as ERRORR writes it, (ZA, AWR, 0, irelco, L, L)
+        fields = [int(any(mf34.is_relative)), mf34.l_rows[indices[0]], mf34.l_cols[indices[0]]] if mt_row == 251 else [nmt1, nl, nl1]
         head_line = format_endf_data_line(
-            [za, awr, 0, nmt1, nl, nl1], mat, 34, mt_row, seq,
+            [za, awr, 0, *fields], mat, 34, mt_row, seq,
             formats=[ENDF_FORMAT_FLOAT, ENDF_FORMAT_FLOAT,
                      ENDF_FORMAT_INT, ENDF_FORMAT_INT,
                      ENDF_FORMAT_INT, ENDF_FORMAT_INT],
@@ -2788,11 +2816,18 @@ def write_covfil(
     section and no block between them is written as zeros, as ERRORR does: COVR
     needs it, and :func:`read_covfil` skips it.
     Cross-section vectors are written only for that isotope and only for an MF33
-    object. The ``legendre_coefficients`` of an MF34 object are not written.
+    object. An MF34 object under MT251 is written as ERRORR does, with its
+    ``legendre_coefficients``; those of any other are not written.
+
+    With ``metadata['incident_energy']`` the covariances are those of a spectrum, and the
+    tape has MF5 and MF35; with ``metadata['products']`` they are those of the
+    production of nuclides, and it has MF40. :func:`read_covfil` sets both.
     """
     is_mf33 = isinstance(data, CrossSectionCovariance)
     _refuse_not_given(data, "COVFIL")
-    data = _as_relative(data)
+    # only under MT251 has the tape a place to say that it is absolute
+    if is_mf33 or set(data.reaction_rows) != {251} or any(data.is_relative):
+        data = _as_relative(data)
     meta = getattr(data, 'metadata', None) or {}
     if temperature is None:
         temperature = float(meta.get('temperature') or 0.0)
@@ -2862,10 +2897,11 @@ def write_covfil(
         # --- MF1 MT451: energy grid ---
         seq = 1
         # HEAD: (ZA, AWR, 6, 0, -11, 0), as ERRORR writes it (errorr.f90 covout):
-        # L1 the ENDF format version, N1 = -11 the flag of an MF33/MF34 covariance
-        # tape, which COVR checks before it reads one.
+        # L1 the ENDF format version, N1 the flag of a covariance tape, which COVR
+        # checks before it reads one.
+        mf_averages, _, flag = _covfil_kind(data)
         head = format_endf_data_line(
-            [za, awr, 6, 0, -11, 0], mat, 1, 451, seq,
+            [za, awr, 6, 0, flag, 0], mat, 1, 451, seq,
             formats=[ENDF_FORMAT_FLOAT, ENDF_FORMAT_FLOAT,
                      ENDF_FORMAT_INT, ENDF_FORMAT_INT,
                      ENDF_FORMAT_INT, ENDF_FORMAT_INT],
@@ -2890,23 +2926,27 @@ def write_covfil(
         _write_send(f, mat, 1)
         _write_fend(f, mat)
 
-        # --- MF3: cross sections (CrossSectionCovariance only) ---
-        if is_mf33 and data.cross_sections:
-            for (xs_zaid, xs_mt), xs_vals in sorted(data.cross_sections.items()):
+        # --- MF3: cross sections, or the coefficients of MT251; MF5: a spectrum ---
+        averages = data.cross_sections if is_mf33 else {
+            (zaid, 250 + l): values for (zaid, mt, l), values in data.legendre_coefficients.items() if mt == 251}
+        if averages:
+            for (xs_zaid, xs_mt), xs_vals in sorted(averages.items()):
                 if int(xs_zaid) != int(za):
                     continue  # another material's cross section has no place here
+                second = (meta['incident_energy'] if mf_averages == 5
+                          else _product_id(data, xs_mt) if flag == -14 else 0.0)
                 seq = 1
                 n = len(xs_vals)
                 head3 = format_endf_data_line(
-                    [za, 0.0, 0, 0, n, 0], mat, 3, xs_mt, seq,
+                    [0.0 if mf_averages == 5 else za, second, 0, 0, n, 0], mat, mf_averages, xs_mt, seq,
                     formats=[ENDF_FORMAT_FLOAT, ENDF_FORMAT_FLOAT,
                              ENDF_FORMAT_INT, ENDF_FORMAT_INT,
                              ENDF_FORMAT_INT, ENDF_FORMAT_INT],
                 )
                 f.write(head3 + '\n')
                 seq += 1
-                seq = _write_list_values(f, xs_vals.tolist(), mat, 3, xs_mt, seq)
-                _write_send(f, mat, 3)
+                seq = _write_list_values(f, np.asarray(xs_vals, dtype=float).tolist(), mat, mf_averages, xs_mt, seq)
+                _write_send(f, mat, mf_averages)
             _write_fend(f, mat)
 
         # --- MF33 or MF34 covariance data ---

@@ -18,6 +18,7 @@ from ..processing.groups.integrals import checked_weight
 from .multigroup_report import (
     CLOSED, DOUBTFUL, GIVEN, MISSING, PARTLY, ZERO, Contents, Finding, covariance_page, groups_of, in_short,
 )
+from .multigroup_tapes import tapes_of, write_tape
 from .reconstruction_report import _library
 from .resonance_covariance import RELIABLE
 
@@ -58,16 +59,19 @@ def matrix_of_contribution(found, zaid: int):
     return _matrix_and_contents(found, zaid)[:2]
 
 
-def _matrix_and_contents(found, zaid: int):
-    """What :func:`matrix_of_contribution` gives, and the :class:`~kika.endf.multigroup_report.Contents` of the matrices."""
+def _matrix_and_contents(found, zaid: int, names: Optional[dict] = None):
+    """What :func:`matrix_of_contribution` gives, and the :class:`~kika.endf.multigroup_report.Contents` of the matrices.
+
+    *names* has the quantities to take and the MT of each; without it, those that are an MT.
+    """
+    if names is None:
+        names = {q: q for q in found.quantities if isinstance(q, int)}
     edges, size = np.asarray(found.edges, dtype=float), len(found.edges) - 1
     out = CrossSectionCovariance(num_groups=size, energy_grid=[float(e) for e in edges], energy_unit="eV",
                                  metadata={"temperature": found.temperature})
     given, missing, absent = {}, {}, []
     contents = Contents(float(found.temperature), edges, absent=absent)
-    for q in found.quantities:
-        if not isinstance(q, int):
-            continue
+    for q in names:
         average = found.average(q)
         has = (found.state(q) == IntervalState.GIVEN) & np.isfinite(average)
         if not np.any(has & (average != 0)):
@@ -79,18 +83,18 @@ def _matrix_and_contents(found, zaid: int):
         if where:
             missing.setdefault(where, []).append(q)
     taken = 0.0
-    names = list(given)
-    for i, p in enumerate(names):
-        out.cross_sections[(zaid, p)] = given[p][1]
-        for q in names[i:]:
+    there = list(given)
+    for i, p in enumerate(there):
+        out.cross_sections[(zaid, names[p])] = given[p][1]
+        for q in there[i:]:
             block, contents.pairs[p, q] = _relative(found, p, q, given)
             if p != q and not block.any():
                 continue
             taken += block.nbytes
             if taken > LARGEST:
-                raise ValueError(f"the covariances of {len(names)} reactions in {size} groups take more than "
+                raise ValueError(f"the covariances of {len(there)} reactions in {size} groups take more than "
                                  f"{LARGEST / 1e9:g} GB: ask for a structure with fewer groups")
-            out.add_matrix(zaid, p, zaid, q, block, is_relative=True)
+            out.add_matrix(zaid, names[p], zaid, names[q], block, is_relative=True)
     left = []
     if absent:
         left.append(f"{_mts(absent)}: no covariance in any group")
@@ -137,7 +141,7 @@ def _ranges(edges, where) -> str:
 
 
 def _mts(mts) -> str:
-    return ", ".join(f"MT{mt}" for mt in mts)
+    return ", ".join(f"MT{mt}" if isinstance(mt, int) else str(mt) for mt in mts)
 
 
 def checked_formats(formats) -> tuple:
@@ -189,9 +193,18 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
                         made.append(_write_checked(matrix, Path(scratch) / f"{stem}{FORMATS[kind][0]}", kind, f"{name} {T:g}K kika"))
                         matrices.append((made[-1].name, T))
                     _add_findings(has, run, found)
-                    contents.append(has)
                 else:
                     left.append(f"a covariance file at {T:g} K: the evaluation gives no covariance of a cross section")
+                if "covfil" in formats:
+                    # what the weight adds does not depend on the temperature to the digits that are said
+                    has.tapes, has.untaped = tapes_of(run, T, edges, weight, zaid, with_weight=i == 0)
+                    left += has.untaped
+                    for tape in has.tapes:
+                        made.append(write_tape(tape, Path(scratch) / f"{stem}{tape.ending}{FORMATS['covfil'][0]}", f"{name} {T:g}K kika"))
+                        tape.name = made[-1].name
+                        matrices.append((tape.name, T))
+                if matrix.num_matrices or has.tapes:
+                    contents.append(has)
                 reactions[T] = sorted({*matrix.reaction_rows, *matrix.reaction_cols})
                 omitted += [line for line in left if line not in omitted]
                 notes += [line for line in _warnings(found, reactions[T]) if line not in notes]
@@ -212,7 +225,8 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
     run._written("multigroup", t0, directory, summary=f"group averages in {edges.size - 1} groups ({label}, {weight.name})"
                  + (f" and the covariance of {count} reaction{'s' if count > 1 else ''}" if count else ", no covariance to write"),
                  temperatures=temps, groups=int(edges.size - 1), structure=label, weight=weight.name, matrix_formats=list(formats),
-                 reactions={f"{T:g}": mts for T, mts in reactions.items()}, omitted=omitted, notes=notes)
+                 reactions={f"{T:g}": mts for T, mts in reactions.items()}, tapes=[tape.name for one in contents for tape in one.tapes],
+                 omitted=omitted, notes=notes)
     serious = in_short(contents)
     if serious:
         warnings.warn(f"{name}, covariance files: {serious}. Read {paths[-1]} before you use them", stacklevel=3)

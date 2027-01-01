@@ -68,6 +68,10 @@ class Contents:
         The reactions of the table of averages that the files do not have.
     findings : list of Finding
     notes : list of str
+    tapes : list of Tape
+        Those of Files 34, 35 and 40 (:class:`~kika.endf.multigroup_tapes.Tape`).
+    untaped : list of str
+        What the evaluation gives of those Files and no tape has; None if no tape was asked for.
     """
 
     temperature: float
@@ -77,6 +81,8 @@ class Contents:
     absent: List[int] = field(default_factory=list)
     findings: List[Finding] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)
+    tapes: list = field(default_factory=list)
+    untaped: Optional[List[str]] = None
 
 
 def groups_of(edges, states: Sequence[str], wanted: str) -> List[Tuple[float, float]]:
@@ -101,7 +107,12 @@ def in_short(contents: Sequence[Contents]) -> Optional[str]:
     for one in contents:
         for found in one.findings:
             by_title.setdefault(found.title, set()).add(found.reaction)
-    return "; ".join(f"{title[0].lower()}{title[1:]}: {_ranges_text(mts).replace(' + ', ', ')}" for title, mts in by_title.items()) or None
+    out = [f"{title[0].lower()}{title[1:]}: {_ranges_text(mts).replace(' + ', ', ')}" for title, mts in by_title.items()]
+    for what, text in (("serious", "no covariance in some groups, zero in the tape"), ("wrong", "wrong in the evaluation, not recommended")):
+        files = sorted({tape.file for one in contents for tape in one.tapes if getattr(tape, what)})
+        if files:
+            out.append(f"{text}: " + ", ".join(f"File {mf}" for mf in files))
+    return "; ".join(out) or None
 
 
 def _temperatures(values) -> str:
@@ -231,6 +242,28 @@ def _pairs_text(one: Contents) -> str:
     return "".join(out)
 
 
+def _tapes(contents) -> List[str]:
+    """What each tape of Files 34, 35 and 40 has and does not, and what is in none."""
+    if all(one.untaped is None for one in contents):
+        return ["<p>The files have cross sections and neutrons per fission (Files 31, 32 and 33). Covariances of angular distributions (File 34), "
+                "of energy distributions (File 35) and of the production of nuclides (File 40) are not in them: the format <code>covfil</code> "
+                "writes those as tapes of their own. Covariances with other materials are not written.</p>"]
+    out = []
+    if any(one.tapes for one in contents):
+        rows = [(_Raw(f"<code>{_e(tape.name)}</code>"), f"{tape.title[0].upper()}{tape.title[1:]} (File {tape.file})", _energies(tape.zero) if tape.zero else "none",
+                 _Raw("<br>".join(_e(f"{note[0].upper()}{note[1:]}.") for note in tape.notes))) for one in contents for tape in one.tapes]
+        out.append("<p>NJOY's ERRORR writes these Files apart, and so are they here. Each tape has the covariance of its own File. "
+                   "The covariance between two tapes, and with the matrices above, is in none of them. Covariances with other materials are not written."
+                   + (" What the weight of an average adds is said at the first temperature." if len(contents) > 1 else "") + "</p>"
+                   + _html_table(("Tape", "What it has", "Not given: zero in the tape", "To know"), rows, nowrap=(0,)))
+    untaped = list(dict.fromkeys(line for one in contents for line in one.untaped or ()))
+    if untaped:
+        out.append("<p>The evaluation has this too, and no tape does:</p><ul class=\"notes\">"
+                   + "".join(f"<li>{_e(line[0].upper() + line[1:])}</li>" for line in untaped) + "</ul>")
+    return out or ["<p>The evaluation has no covariance of angular distributions, of energy distributions or of the production of nuclides "
+                   "(Files 34, 35 and 40).</p>"]
+
+
 def _sections(contents, what, draw) -> List[str]:
     alike = _alike(contents, what)
     return [(f"<h3>{_e(_temperatures(Ts))}</h3>" if len(alike) > 1 else "") + draw(one) for Ts, one in alike]
@@ -256,7 +289,7 @@ def covariance_page(contents: Sequence[Contents], *, name: str, subtitle: str, f
     """
     from .. import __version__
 
-    short = in_short(contents)
+    short, sections = in_short(contents), any(one.groups for one in contents)
     missing, partly = ({pair for one in contents for pair, state in one.pairs.items() if state == s} for s in (MISSING, PARTLY))
     absent = sorted({mt for one in contents for mt in one.absent})
     notes = list(dict.fromkeys(line for one in contents for line in one.notes))
@@ -270,8 +303,9 @@ def covariance_page(contents: Sequence[Contents], *, name: str, subtitle: str, f
                           + [f"Not in the files: {_many(len(absent), 'reaction')}."] * bool(absent))
     else:
         status, headline, detail = PASS, "The evaluation gives every covariance of these reactions", ""
-    toc = [("findings", "What to look at")] * bool(short) + [("energies", "Over the energy"), ("pairs", "Between reactions")] \
-        + [("absent", "Not in the files")] + [("notes", "Notes")] * bool(notes) + [("files", "Files")]
+    findings = any(one.findings for one in contents)
+    toc = [("findings", "What to look at")] * findings + [("energies", "Over the energy"), ("pairs", "Between reactions")] * sections \
+        + [("absent", "Not in the matrices"), ("tapes", "Files 34, 35 and 40")] + [("notes", "Notes")] * bool(notes) + [("files", "Files")]
     out = ['<p class="eyebrow">kika · covariance of the group averages</p>', f"<h1>{_e(name)}</h1>",
            f'<p class="sub">{_e(subtitle)} · {_e(_temperatures(one.temperature for one in contents))} · kika {_e(__version__)} · '
            f"{datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC</p>",
@@ -280,18 +314,20 @@ def covariance_page(contents: Sequence[Contents], *, name: str, subtitle: str, f
            "<p>A matrix file cannot say that a covariance is unknown. Where the evaluation gives none, the file has a <b>zero</b>. "
            "It does not mean that the uncertainty is small.</p>",
            '<nav class="toc">' + "".join(f'<a href="#kc-{a}">{_e(t)}</a>' for a, t in toc) + "</nav>"]
-    if short:
+    if findings:
         out += ['<h2 id="kc-findings">What to look at</h2>', _findings_table(contents)]
-    out += ['<h2 id="kc-energies">Over the energy</h2>', '<p class="lead">The variance of each reaction in the files.</p>',
-            *_sections(contents, lambda one: one.groups, _strips),
-            '<h2 id="kc-pairs">Between reactions</h2>',
-            *_sections(contents, lambda one: one.pairs, lambda one: _pairs_text(one) + _map(one)),
-            '<h2 id="kc-absent">Not in the files</h2>']
+    if sections:
+        out += ['<h2 id="kc-energies">Over the energy</h2>', '<p class="lead">The variance of each reaction in the files.</p>',
+                *_sections(contents, lambda one: one.groups, _strips),
+                '<h2 id="kc-pairs">Between reactions</h2>',
+                *_sections(contents, lambda one: one.pairs, lambda one: _pairs_text(one) + _map(one))]
+    out.append('<h2 id="kc-absent">Not in the matrices</h2>')
     if absent:
         out.append(f"<p>The evaluation gives no covariance of {_e(_ranges_text(absent).replace(' + ', ', '))}, so the matrices do not have "
                    f"{'them' if len(absent) > 1 else 'it'}. The table of averages does.</p>")
-    out.append("<p>The files have cross sections and neutrons per fission (MF 31, 32 and 33). Covariances of angular distributions (MF 34), "
-               "of energy distributions (MF 35), of the production of nuclides (MF 40) and with other materials are not in them.</p>")
+    else:
+        out.append("<p>Every reaction with an average has a covariance.</p>")
+    out += ['<h2 id="kc-tapes">Files 34, 35 and 40</h2>', *_tapes(contents)]
     if notes:
         out.append('<h2 id="kc-notes">Notes</h2><ul class="notes">' + "".join(f"<li>{_e(line)}</li>" for line in notes) + "</ul>")
     out += ['<h2 id="kc-files">Files</h2>',
