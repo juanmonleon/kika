@@ -276,6 +276,9 @@
 
 ### Added
 
+- `kika.sampling.processed_perturbation.perturbProcessed` perturbs the cross sections of an ACE or OpenMC HDF5 file with a group
+  covariance (COVFIL, COVERX or BOXER), and writes files of the same format, with the report, rehearsal and run directory of `perturbFromModel`.
+  `inspectProcessed` says beforehand which reactions the two files allow.
 - `kika.fudge.reconstruct_with_fudge` and `kika.frendy.reconstruct_with_frendy` reconstruct the cross sections of an evaluation at 0 K with
   those codes, and nothing else, and write them as a PENDF.
 - `kika.frendy.process_with_frendy` processes an ENDF-6 evaluation with FRENDY, the code of the Japan Atomic Energy Agency:

@@ -520,6 +520,35 @@ any partial of it, MT 16 on a tape without it, say), its factor would have nothi
 move: under `onMissing="raise"` the run refuses it with a `ValueError` naming the MT, and
 under `onMissing="skip"` it leaves those blocks out and says so in `run.notes`.
 
+## Perturbing an ACE or OpenMC HDF5 file
+
+A processed file states no covariance, so its run takes a group matrix from a second file:
+a COVFIL, COVERX or BOXER.
+{py:func}`kika.sampling.processed_perturbation.perturbProcessed` multiplies the cross
+sections of the file and writes files of the same format.
+
+```python
+from kika.sampling.processed_perturbation import inspectProcessed, perturbProcessed
+
+inspectProcessed("Fe56.h5", "fe56.covfil")["reactions"]   # what can be asked for
+run = perturbProcessed("Fe56.h5", "fe56.covfil", [2, 102], 4, seed=1, outputDir="run5")
+run.paths("hdf5")
+```
+
+`reactions=None` takes every cross section that the matrix states and the file holds. Only
+cross sections move: angular and energy distributions, heating and photon production stay
+as the file states them. To move those, perturb the evaluation and ask for `"ace"` or
+`"hdf5"` among its formats.
+
+The covariance of a sum (MT 4, MT 103) moves all its partials by one factor when none of
+them has a covariance of its own. The run directory, the report, `dryRun` and the
+conditioning plan work as in the rest of this page. Two nuclides drawn with one seed are
+independent, and one nuclide takes the same factors at all its temperatures.
+
+`baseIndex` names an `xsdir` or a `cross_sections.xml`, and the run then writes a copy of it for
+every sample that points at the perturbed file. To perturb several nuclides of one
+library, give their runs the same `indexDir`, and `continueIndex=True` from the second on.
+
 ## Using several processes: `nWorkers`
 
 With `nWorkers > 1`, the samples are applied and written by a pool of worker processes.

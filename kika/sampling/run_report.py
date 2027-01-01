@@ -69,6 +69,9 @@ TITLES = {
     "njoy_fallback": "NJOY was replaced by kika",
     "zero_variance": "A requested quantity has no stated uncertainty",
     "g4ndl_elastic_only": "G4NDL carries the elastic channel only",
+    "not_redone": "What the perturbation does not change in the file",
+    "group_range": "The file goes above the groups of the matrix",
+    "isomer_covariance": "The matrix does not say which state of the nuclide it is for",
 }
 #: Codes about how the run was executed, not about the samples: details only.
 _MECHANICS = {"workers"}
@@ -385,7 +388,9 @@ def _success_lead(ev, options, header, warnings) -> str:
     drawn = {e["subject"] for e in ev.of("checked", subject=True)}
     blocks = len(ev.of("drawn", subject=True))
     moved = _also_moved(ev, drawn)
-    source = ("the covariance of another file" if options.get("covarianceSource")
+    matrix = ((ev.first("read") or {}).get("payload") or {}).get("covarianceFormat")
+    source = (f"a {matrix} matrix" if matrix else
+              "the covariance of another file" if options.get("covarianceSource")
               else "the uncertainties the evaluation states")
     text = (f"{what} of {header['nuclide']} perturbed from {source}: "
             f"{_plural(len(drawn), 'component')} drawn in {_plural(blocks, 'block')}")
@@ -730,7 +735,10 @@ def _drawing(ev, options) -> List[str]:
                    "the space: their covariance is absolute and each row sums to zero.")
     mode = _conditioning_mode(ev)
     if mode == "auto":
-        out.append("Repairs to the covariance chosen by the pre-flight: only what makes a block "
+        out.append(("Repairs to the covariance chosen by kika: the variances that group averaging "
+                    "inflates, and what makes the matrix drawable, saved as conditioning_plan.json."
+                    ) if options.get("processed") else
+                   "Repairs to the covariance chosen by the pre-flight: only what makes a block "
                    "drawable, saved as conditioning_plan.json.")
     elif mode == "explicit":
         out.append("Repairs to the covariance taken from the plan passed to the run.")
@@ -839,7 +847,9 @@ def _steps(ev, options, failed_stage) -> List[str]:
     if read:
         fmt = (read["payload"] or {}).get("format")
         out.append(f"Read {read.get('subject') or 'the evaluation'}"
-                   + (f" ({_SOURCE_FORMAT.get(fmt, fmt)})" if fmt else "") + " and its covariances.")
+                   + (f" ({_SOURCE_FORMAT.get(fmt, fmt)})" if fmt else "")
+                   + (f" and the {read['payload']['covarianceFormat']} matrix."
+                      if (read["payload"] or {}).get("covarianceFormat") else " and its covariances."))
     if ev.has("reconstructed"):
         out.append(f"Rebuilt the cross sections of the resonance region with {_engine(ev)} at 0 K.")
     request = ev.first("request")
@@ -859,7 +869,9 @@ def _steps(ev, options, failed_stage) -> List[str]:
         out.append(f"Drew {_plural(int(options.get('nSamples') or 0), 'sample')}.")
     if ev.has("applied"):
         formats = options.get("formats") or []
-        out.append("For each sample: put the factors on the evaluation, checked them"
+        out.append("For each sample: put the factors on the "
+                   + ("cross sections of the file" if options.get("processed") else "evaluation")
+                   + ", checked them"
                    + ("." if options.get("dryRun") else f", and wrote {_formats_text(formats)}."))
     if ev.has("written"):
         out.append("Wrote the run's own files (factors, plan) and this report.")
@@ -879,7 +891,7 @@ _NJOY_FIXES = [
 ]
 
 
-_SOURCE_FORMAT = {"endf": "ENDF-6", "gnds": "GNDS"}
+_SOURCE_FORMAT = {"endf": "ENDF-6", "gnds": "GNDS", "ace": "ACE", "hdf5": "OpenMC HDF5"}
 
 
 def _failure(ev, error, failed_stage) -> Dict[str, Any]:
