@@ -24,7 +24,7 @@ import numpy as np
 from kika._constants import MF3_SUM_ORDER, MF3_SUM_RULES, mf3SumComponents
 from kika.sampling.joint_blocks import (ComponentKey, assembleRequest,
                                         describeRequest)
-from kika.sampling.model_perturbation import (RunResult, _blockLabel,
+from kika.sampling.model_perturbation import (RunResult, _blockLabel, _boundedText,
                                               _checkRealisation, _condition,
                                               _drawEverything, _kikaVersion,
                                               _pinRemovedRows, _recordsItsEnd,
@@ -533,7 +533,9 @@ def _repair(blocks, index, conditioningPlan, thresholds, maxRelativeStd, log, la
     in the group a threshold falls in. :func:`~kika.sampling.multigroup_draw.shipped_repair_plan`
     finds them, and the plan written holds its steps and the pre-flight's.
     """
-    from kika.cov.conditioning import ConditioningPlan, apply_plan, block_key_text
+    from kika.cov.conditioning import (CORRELATION_ROUNDOFF, ConditioningPlan, PlanStep,
+                                       _bound_log_domain, _worst_correlation, apply_plan,
+                                       block_key_text)
     from kika.sampling.multigroup_draw import shipped_repair_plan
 
     (key, sigma), = blocks
@@ -541,18 +543,15 @@ def _repair(blocks, index, conditioningPlan, thresholds, maxRelativeStd, log, la
     if conditioningPlan is not None:
         return _condition(drawn, index, conditioningPlan, log, labels,
                           stated={key: sigma}, outputDir=outputDir)
-    _refuseOutOfLog(drawn, index, {key: sigma}, labels, log)
     meta = index[key]
     component = meta["components"][0]
-    first = shipped_repair_plan(
-        drawn[0][1], key=key, pairs=[(c.za, c.mt) for c in meta["components"]],
-        stride=meta["stride"], bins=meta["grids"][component], space="log",
-        max_relative_std=maxRelativeStd, mt_thresholds=thresholds)
     repaired, records, steps = drawn, [], []
-    for step in first.steps:
+
+    def repair(step):
+        nonlocal repaired
         after, (record,) = apply_plan(repaired, ConditioningPlan(steps=(step,)))
         if np.array_equal(after[0][1], repaired[0][1]):
-            continue
+            return
         repaired = after
         steps.append(step)
         records.append(record)
@@ -561,6 +560,23 @@ def _repair(blocks, index, conditioningPlan, thresholds, maxRelativeStd, log, la
                   reason=record["reason"], n_rows_removed=record["n_rows_removed"],
                   stated_diagonal_max_relative_change=record.get(
                       "stated_diagonal_max_relative_change"))
+
+    _filled, below = _bound_log_domain(drawn[0][1], sigma)
+    # `bounded_log` limits every correlation, so it must not hide one the file states above 1.
+    if below is not None and _worst_correlation(sigma) - 1.0 <= CORRELATION_ROUNDOFF:
+        text = block_key_text(key)
+        log.event("inspected", f"log_domain: {_boundedText(below, meta, sigma)}",
+                  subject=labels[text], block=text, level="warning", check="log_domain",
+                  severity=below.severity)
+        repair(PlanStep(key, "bounded_log", reason=below.summary))
+    else:
+        _refuseOutOfLog(drawn, index, {key: sigma}, labels, log)
+    first = shipped_repair_plan(
+        repaired[0][1], key=key, pairs=[(c.za, c.mt) for c in meta["components"]],
+        stride=meta["stride"], bins=meta["grids"][component], space="log",
+        max_relative_std=maxRelativeStd, mt_thresholds=thresholds)
+    for step in first.steps:
+        repair(step)
     out, plan, report, applied, mode, attribution = _condition(
         repaired, index, None, log, labels, stated={key: np.expm1(repaired[0][1])},
         outputDir=outputDir)

@@ -242,7 +242,7 @@ class Finding:
     check : str
         Name of the check: ``"finiteness"``, ``"negative_variance"``,
         ``"symmetry"``, ``"correlation_bound"``, ``"definiteness"``,
-        ``"variance_outliers"``, ``"inert_rows"``, ``"rank"``, ``"sum_rule"`` or
+        ``"log_domain"``, ``"variance_outliers"``, ``"inert_rows"``, ``"rank"``, ``"sum_rule"`` or
         ``"cross_block"``. :func:`inspect_matrix` lists what each one tests.
     severity : str
         ``"blocks"`` (:data:`BLOCKS`), ``"distorts"`` (:data:`DISTORTS`) or
@@ -385,10 +385,11 @@ class ConditioningReport:
     def recommended_plan(self) -> "ConditioningPlan":
         """A default plan for a human to accept or edit; it is never applied unseen.
 
-        It repairs definiteness and nothing else. A block with a ``"distorts"``
-        finding of the ``definiteness`` check gets a ``clip`` step. Every other
-        block, including one with no such finding, gets an explicit ``none`` step,
-        so that the plan names every block. The PSD repair is always ``clip``,
+        It repairs what stops the draw or that the draw would repair unseen. A
+        block with a ``log_domain`` finding gets a ``bounded_log`` step, and one with
+        a ``"distorts"`` finding of the ``definiteness`` check a ``clip`` step after
+        it. Every other block gets an explicit ``none`` step, so that the plan names
+        every block. The PSD repair is always ``clip``,
         whatever ``psd_method="auto"`` would pick: it keeps the eigenvectors, so
         it preserves a sum rule ``C·1 ≈ 0``, and it costs one decomposition where
         Higham iterates. Capping a variance, rescaling an outlier and masking an
@@ -398,7 +399,7 @@ class ConditioningReport:
         Returns
         -------
         ConditioningPlan
-            One step per block, in the order of ``blocks``, and the notes. A
+            One or two steps per block, in the order of ``blocks``, and the notes. A
             blocking finding with no remedy (such as a negative variance) is also
             a note.
         """
@@ -412,8 +413,13 @@ class ConditioningReport:
                 None,
             )
             has_sum_rule = any(f.check == "sum_rule" for f in block.findings)
+            below = next((f for f in block.findings if f.check == "log_domain"), None)
+            if below is not None:
+                steps.append(PlanStep(key=block.key, remedy="bounded_log", reason=below.summary))
 
-            if definiteness is None:
+            if definiteness is None and below is not None:
+                pass
+            elif definiteness is None:
                 # Including a matrix with no positive eigenvalue at all: a zero
                 # block states no variance anywhere (a note) and anything else
                 # there has a negative variance (blocks). Either way there is
@@ -430,7 +436,7 @@ class ConditioningReport:
                 steps.append(PlanStep(key=block.key, remedy="clip", reason=reason))
 
             for finding in block.findings:
-                if finding.check in ("definiteness", "sum_rule"):
+                if finding.check in ("definiteness", "sum_rule", "log_domain"):
                     continue
                 if not finding.remedies and finding.severity != DISTORTS:
                     continue
@@ -963,6 +969,36 @@ def _check_finite(matrix: np.ndarray) -> Optional[Finding]:
     )
 
 
+def _bound_log_domain(matrix: np.ndarray, stated: np.ndarray):
+    """*matrix* with a value where ``log1p`` of *stated* has none, and the finding.
+
+    The value is the one :func:`~kika.cov.entry_repairs.bounded_log` gives. An entry whose
+    stated correlation is itself out of [-1, 1] is a fault of the file and keeps none.
+    """
+    stated = np.asarray(stated, dtype=float)
+    below = ~np.isfinite(matrix) & (stated <= -1.0)
+    variance, log_variance = np.diag(stated), np.diag(matrix)
+    if not below.any() or not np.isfinite(log_variance).all() or (log_variance < 0).any():
+        return matrix, None
+    sd, log_sd = np.sqrt(np.clip(variance, 0.0, None)), np.sqrt(log_variance)
+    below &= -stated <= (1.0 + CORRELATION_ROUNDOFF) * np.outer(sd, sd)
+    if not below.any():
+        return matrix, None
+    filled = np.where(below, -np.outer(log_sd, log_sd), matrix)
+    rows, cols = np.nonzero(np.triu(below | below.T))
+    worst = int(np.argmin(stated[rows, cols]))
+    i, j = int(rows[worst]), int(cols[worst])
+    value, n = float(np.expm1(filled[i, j])), len(rows)
+    return filled, Finding(
+        check="log_domain", severity=DISTORTS,
+        summary=(f"{n} relative covariance(s) at -1 or below, lowest {stated[i, j]:.4g}, which "
+                 f"no pair of positive factors can have; the nearest possible there is {value:.4g}"),
+        evidence={"n_below": n, "lowest_stated": float(stated[i, j]), "lowest_possible": value,
+                  "row": i, "column": j},
+        remedies=(Remedy(name="bounded_log", note="each such entry becomes the most negative "
+                         "covariance its two stated uncertainties allow"),))
+
+
 def _check_symmetry(matrix: np.ndarray) -> Optional[Finding]:
     if not np.isfinite(matrix).all():
         return None
@@ -1466,6 +1502,7 @@ def inspect_matrix(
     predict: bool = True,
     predict_max_order: int = PREDICT_MAX_ORDER,
     stated=None,
+    bound_log: bool = True,
 ) -> BlockReport:
     """Run every check against one covariance matrix.
 
@@ -1475,6 +1512,10 @@ def inspect_matrix(
     (the block is not faithful); ``"note"`` implies no action. The checks, in the
     order they run:
 
+    - ``log_domain`` (distorts): with *stated*, entries of -1 or below, which have no
+      logarithm. The checks below then run with the lowest value the two variances allow
+      there, as ``bounded_log`` sets it. An entry whose stated correlation is below -1 by
+      more than ``CORRELATION_ROUNDOFF`` is left to ``finiteness``.
     - ``finiteness`` (blocks): any NaN or infinity.
     - ``negative_variance`` (blocks): a finite diagonal entry below 0. No remedy.
     - ``symmetry``: ``max|C - Cᵀ| / max|C|`` above 1e-12. Distorts below 1e-6,
@@ -1548,6 +1589,8 @@ def inspect_matrix(
         log space, Σ as the file states it. A correlation above 1 that only
         the log transform produces (the file's are within [-1, 1]) is then a
         note left to the definiteness check, not a refusal.
+    bound_log : bool
+        False leaves every entry with no logarithm to ``finiteness``.
 
     Returns
     -------
@@ -1603,8 +1646,12 @@ def inspect_matrix(
         return BlockReport(key=key, order=int(matrix.shape[0]), findings=tuple(findings))
 
     do_predict = predict and matrix.shape[0] <= predict_max_order
+    below = None
+    if stated is not None and bound_log:
+        matrix, below = _bound_log_domain(matrix, stated)
     spectrum = _spectrum(matrix)
     candidates = [
+        below,
         _check_finite(matrix),
         _check_negative_variance(matrix),
         _check_symmetry(matrix),
@@ -1638,7 +1685,7 @@ def _per_block(value, key, default=None):
 
 
 def inspect_blocks(blocks, *, families=None, square_form=None, stated=None,
-                   **kwargs) -> ConditioningReport:
+                   bound_log=None, **kwargs) -> ConditioningReport:
     """Run :func:`inspect_matrix` over a set of blocks.
 
     Usage::
@@ -1661,6 +1708,8 @@ def inspect_blocks(blocks, *, families=None, square_form=None, stated=None,
     stated : mapping, optional
         Block key to the stated covariance of a block drawn in log space (see
         :func:`inspect_matrix`). A block without an entry gets None.
+    bound_log : bool or mapping, optional
+        As in :func:`inspect_matrix`, one value or one per block key. None means True.
     **kwargs
         The remaining keywords of :func:`inspect_matrix`, applied to every block.
 
@@ -1676,6 +1725,7 @@ def inspect_blocks(blocks, *, families=None, square_form=None, stated=None,
             families=_per_block(families, key),
             square_form=_per_block(square_form, key, default=True),
             stated=None if stated is None else stated.get(key),
+            bound_log=_per_block(bound_log, key, default=True),
             **kwargs,
         )
         for key, matrix in as_blocks(blocks)

@@ -264,3 +264,29 @@ def test_inspect_offers_what_a_run_takes(files):
     assert (found["format"], found["covarianceFormat"], found["groups"]) == ("ace", "BOXER", 5)
     assert {r["mt"]: r["partials"] for r in found["reactions"]} == {2: [], 51: [], 102: [], 103: [600]}
     assert "reactions" not in inspectProcessed(H5)
+
+
+def test_a_covariance_no_positive_pair_has_takes_the_lowest_possible(tmp_path):
+    from kika.sampling.core import LogDomainError
+
+    sd = np.array([1.68, 1.24])
+    block = np.diag([sd[0] ** 2, sd[1] ** 2, 0.01, 0.01, 0.01])
+
+    def covfil(between, name):
+        block[0, 1] = block[1, 0] = between
+        out = CrossSectionCovariance(num_groups=5, energy_grid=list(EDGES))
+        out.add_matrix(26056, 102, 26056, 102, block.copy(), is_relative=True)
+        out.to_covfil(tmp_path / name)
+        return tmp_path / name
+
+    source = covfil(-2.0, "below.covfil")
+    run = perturbProcessed(H5, source, nSamples=8, seed=1, dryRun=True, outputDir=tmp_path / "a")
+    drawn = np.log([factors(run, n)[102][:2] for n in range(8)])
+    assert np.corrcoef(drawn.T)[0, 1] == pytest.approx(-1.0, abs=1e-6)
+    assert any("relative covariance -2 taken as" in e.message for e in run.log)
+    again = perturbProcessed(H5, source, nSamples=8, seed=1, dryRun=True,
+                             conditioningPlan=tmp_path / "a" / "conditioning_plan.json")
+    np.testing.assert_array_equal(factors(run, 3)[102], factors(again, 3)[102])
+
+    with pytest.raises(LogDomainError):  # a correlation of -1.2 is a fault of the matrix
+        perturbProcessed(H5, covfil(-2.5, "beyond.covfil"), nSamples=2, seed=1, dryRun=True)
