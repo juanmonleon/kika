@@ -2797,6 +2797,13 @@ def _withValues(blocks, report):
              if block_key_text(key) in below else matrix) for key, matrix in blocks]
 
 
+def _boundedEntries(finding, meta, stated) -> List[Dict[str, Any]]:
+    """The entries of a ``log_domain`` finding for the report: bins, uncertainties and values."""
+    return [{"bins": [_rowPlace(i, meta), _rowPlace(j, meta)],
+             "sd": [float(np.sqrt(np.asarray(stated)[r, r])) for r in (i, j)],
+             "stated": was, "taken": now} for i, j, was, now in finding.evidence["pairs"]]
+
+
 def _logOutOfLog(outOfLog, log) -> None:
     for item in outOfLog:
         log.event("inspected", item["text"], subject=item["subject"],
@@ -2900,6 +2907,9 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
                           subject=labels.get(text, text), block=text,
                           level="warning" if finding.severity != "note" else "info",
                           check=finding.check, severity=finding.severity,
+                          **({"entries": _boundedEntries(finding, index[block.key],
+                                                         stated[block.key])}
+                             if finding.check == "log_domain" else {}),
                           **{k: v for k, v in finding.evidence.items()
                              if isinstance(v, (int, float, str, bool))})
         attribution = attribute(_withValues(blocks, report), index, report, sectionFindings)

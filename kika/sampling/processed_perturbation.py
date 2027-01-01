@@ -24,7 +24,8 @@ import numpy as np
 from kika._constants import MF3_SUM_ORDER, MF3_SUM_RULES, mf3SumComponents
 from kika.sampling.joint_blocks import (ComponentKey, assembleRequest,
                                         describeRequest)
-from kika.sampling.model_perturbation import (RunResult, _blockLabel, _boundedText,
+from kika.sampling.model_perturbation import (RunResult, _blockLabel, _boundedEntries,
+                                              _boundedText,
                                               _checkRealisation, _condition,
                                               _drawEverything, _kikaVersion,
                                               _pinRemovedRows, _recordsItsEnd,
@@ -567,7 +568,8 @@ def _repair(blocks, index, conditioningPlan, thresholds, maxRelativeStd, log, la
         text = block_key_text(key)
         log.event("inspected", f"log_domain: {_boundedText(below, meta, sigma)}",
                   subject=labels[text], block=text, level="warning", check="log_domain",
-                  severity=below.severity)
+                  severity=below.severity, n_below=below.evidence["n_below"],
+                  entries=_boundedEntries(below, meta, sigma))
         repair(PlanStep(key, "bounded_log", reason=below.summary))
     else:
         _refuseOutOfLog(drawn, index, {key: sigma}, labels, log)

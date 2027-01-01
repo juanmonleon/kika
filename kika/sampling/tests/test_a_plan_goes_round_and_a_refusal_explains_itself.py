@@ -181,6 +181,12 @@ def test_a_covariance_no_positive_pair_has_takes_the_lowest_that_one_has(
     assert [s.remedy for s in ConditioningPlan.read(
         tmp_path / "a" / "conditioning_plan.json").steps][:2].count("bounded_log") == 1
 
+    said = next(f for f in PerturbationReport.read(tmp_path / "a").to_dict()["findings"]
+                if f["code"] == "covariance_below_minus_one")
+    assert said["status"] == "warn" and len(said["items"]) == 1
+    assert "states -2, the run takes" in said["items"][0]
+    assert "168 %" in said["items"][0] and "124 %" in said["items"][0]
+
     reachable_below_minus_one.clear()
     again = perturbFromModel(TAPE, {33: None}, 4, seed=SEED, dryRun=True,
                              conditioningPlan=tmp_path / "a" / "conditioning_plan.json")

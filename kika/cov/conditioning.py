@@ -969,6 +969,10 @@ def _check_finite(matrix: np.ndarray) -> Optional[Finding]:
     )
 
 
+#: How many of the entries below -1 a finding lists, lowest first.
+_PAIRS_LISTED = 20
+
+
 def _bound_log_domain(matrix: np.ndarray, stated: np.ndarray):
     """*matrix* with a value where ``log1p`` of *stated* has none, and the finding.
 
@@ -986,15 +990,16 @@ def _bound_log_domain(matrix: np.ndarray, stated: np.ndarray):
         return matrix, None
     filled = np.where(below, -np.outer(log_sd, log_sd), matrix)
     rows, cols = np.nonzero(np.triu(below | below.T))
-    worst = int(np.argmin(stated[rows, cols]))
-    i, j = int(rows[worst]), int(cols[worst])
-    value, n = float(np.expm1(filled[i, j])), len(rows)
+    order = np.argsort(stated[rows, cols], kind="stable")
+    pairs = [(int(rows[k]), int(cols[k]), float(stated[rows[k], cols[k]]),
+              float(np.expm1(filled[rows[k], cols[k]]))) for k in order[:_PAIRS_LISTED]]
+    (i, j, _stated, value), n = pairs[0], len(rows)
     return filled, Finding(
         check="log_domain", severity=DISTORTS,
         summary=(f"{n} relative covariance(s) at -1 or below, lowest {stated[i, j]:.4g}, which "
                  f"no pair of positive factors can have; the nearest possible there is {value:.4g}"),
         evidence={"n_below": n, "lowest_stated": float(stated[i, j]), "lowest_possible": value,
-                  "row": i, "column": j},
+                  "row": i, "column": j, "pairs": pairs},
         remedies=(Remedy(name="bounded_log", note="each such entry becomes the most negative "
                          "covariance its two stated uncertainties allow"),))
 
