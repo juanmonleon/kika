@@ -452,8 +452,9 @@ the whole set to a suite as a run does.
 
 ## Handing in a conditioning plan
 
-By default the run inspects its blocks and applies the recommended plan, which repairs
-definiteness and nothing else.
+By default the run inspects its blocks and applies the recommended plan. It projects a block
+that is not positive semi-definite, and gives a relative covariance of -1 or below the lowest
+value a log draw can have there (next section).
 To change a repair, edit the plan the run wrote and hand it back; to draw every block
 exactly as stated, pass `False`:
 
@@ -487,9 +488,13 @@ run = perturbFromModel("Fe56.endf", REQUEST, 2, dryRun=True,
 
 Use linear for Legendre coefficients whose uncertainty straddles zero. Cross-sections and
 $\bar\nu$ are always drawn in log space, so that no sample is negative: asking for `"linear"`
-on MF 33 or MF 31 is an error. A log draw needs relative covariances above -1, and a request
-with an entry at or below that is refused whatever `conditioningPlan` says; leave the reaction
-the message names out of the request, and any sum over it (MT 1 brings its partials back in). MF 35 is always drawn linearly,
+on MF 33 or MF 31 is an error. A log draw needs relative covariances above -1, because no
+pair of positive factors of mean 1 has one at or below it. Some evaluations state them where the
+uncertainties exceed 100 %: Fe-56 of ENDF/B-VIII.1 has -2.0 between two neighbouring capture bins
+(582 to 620 keV). By default the run takes the lowest value the two uncertainties allow there,
+-0.67 in that case, and warns with the bins and both numbers. With `conditioningPlan=False` the
+request is refused. To leave such a reaction out, leave out any sum over it too (MT 1 brings its
+partials back in). MF 35 is always drawn linearly,
 as absolute deltas, whatever `space` says. A misspelt space is refused before the tape is
 read.
 

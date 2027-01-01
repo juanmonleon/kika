@@ -574,7 +574,7 @@ _REMEDY = {"clip": "negative eigenvalues clipped to zero",
            "rescale_to_family_median": "rescaled to the median of its family",
            "zero_regions": "covariances set to zero",
            "zero_rows": "bins left unperturbed",
-           "bounded_log": "covariances with no logarithm set to the lowest value possible",
+           "bounded_log": "covariances too negative for a positive quantity set to the lowest value possible",
            "restore_sum_rule": "changes of the normalisation removed"}
 
 
@@ -652,6 +652,29 @@ def _findings(ev) -> List[Dict[str, Any]]:
                 "back to change it."],
             "samples": [], "subjects": list(dict.fromkeys(r["subject"] for r in repairs)),
             "items": items + attribution}
+
+    below = [e for e in ev.of("inspected", subject=True) if (e["payload"] or {}).get("entries")]
+    if below:
+        entries = [x for e in below for x in e["payload"]["entries"]]
+        total = sum(int(e["payload"].get("n_below") or 0) for e in below)
+        items = [f"{x['bins'][0]}, with {x['bins'][1]}: the file states {x['stated']:.3g}, the run "
+                 f"takes {x['taken']:.3g} (uncertainties of {100 * x['sd'][0]:.3g} % "
+                 f"and {100 * x['sd'][1]:.3g} %)" for x in entries]
+        if total > len(entries):
+            items.append(f"And {total - len(entries)} more, all less negative in their block.")
+        key = "__below__"
+        order.insert(0, key)
+        groups[key] = {
+            "status": "warn", "title": "The file states covariances that no positive cross "
+                                       "section can have", "code": "covariance_below_minus_one",
+            "messages": [
+                "A relative covariance is the mean of the product of two factors, minus 1. Factors "
+                "of a cross section are positive, so it is always above -1. The file states a lower "
+                "one between the bins below, where the uncertainties are very large. There the run "
+                "takes the most negative value those uncertainties allow: one bin still goes down "
+                "whenever the other goes up, by less than the file states."],
+            "samples": [], "subjects": list(dict.fromkeys(e["subject"] for e in below)),
+            "items": items}
 
     out = []
     for key in order:
@@ -952,6 +975,7 @@ def _failure(ev, error, failed_stage) -> Dict[str, Any]:
 
 
 _CHECK_LABEL = {"inert_rows": "Rows with no variance", "rank": "Rank",
+                "log_domain": "Covariances of -1 or below",
                 "correlation_bound": "Correlations above 1", "definiteness": "Positive semidefinite",
                 "finiteness": "Finite", "symmetry": "Symmetric"}
 

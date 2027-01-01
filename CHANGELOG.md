@@ -171,9 +171,12 @@
   evaluations, mostly of JENDL-5 and JEFF-4.0: Li-6 of JENDL-5 has 4.8 times the protons up to 20 MeV.
 - A probability table with a slightly negative sample between interfering resonances is now corrected
   where possible. Version 0.6.0 refused the whole table (JENDL-5 Ce-144).
-- A relative covariance of -1 or below is refused in every log-space draw. With
-  `conditioningPlan=False`, or in the ACE, PENDF and nu-bar samplers, it was drawn as 0
-  (ENDF/B-VIII.1 and JEFF-4.0 Fe-56 MT102 between 582 and 620 keV).
+- A relative covariance of -1 or below is no longer drawn as 0 in a log-space draw, as it was with
+  `conditioningPlan=False` and in the ACE, PENDF and nu-bar samplers (ENDF/B-VIII.1 and JEFF-4.0 Fe-56
+  MT102 between 582 and 620 keV). No pair of positive factors has it. `perturbFromModel` and
+  `perturbProcessed` now run where they stopped: by default they take the lowest value the two
+  uncertainties allow (-0.67 for the -2.0 of Fe-56) and warn. The other samplers, `conditioningPlan=False`
+  and Legendre coefficients in log space refuse it.
 
 - Dosimetry tables: the cross sections of isomers and other radionuclides (MF9, MF10) are now
   Doppler-broadened. MF10 was written at 0 K, and MF9 was multiplied after broadening.

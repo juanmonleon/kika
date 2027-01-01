@@ -108,15 +108,18 @@ reproduces such a pair exactly, the file is not at fault, and the finding is a n
 to the definiteness repair below, whose projection brings every $|\rho|$ back to at most 1
 and only raises variances. A correlation above 1 that the file states still blocks the
 draw. The recommended
-**conditioning plan repairs definiteness and nothing else**: a block with a negative
+**conditioning plan repairs definiteness and, first, what has no logarithm**: a block with a negative
 eigenvalue is projected onto the positive semi-definite cone by clipping the eigenvalues
 when $|\lambda_\text{min}|/\lambda_\text{max} < 10^{-2}$, and by Higham's nearest-PSD
 projection (keeping the diagonal) above; a block that carries a sum rule is always
 clipped, because a congruence destroys $\Sigma\mathbf{1} = 0$. The plan is written to the
 run directory. A caller may hand in an edited plan, or `conditioningPlan=False` to draw
-every block exactly as stated. In log space a relative covariance of $-1$ or below is
-refused in all three cases, since $\ln(1+\Sigma)$ does not exist there and no pair of
-positive factors of mean 1 has such a covariance.
+every block exactly as stated. In log space a relative covariance of $-1$ or below has no
+$\ln(1+\Sigma)$, and no pair of positive factors of mean 1 has it. In a block of
+cross-sections or $\bar\nu$ the recommended plan gives that entry the most negative value its
+two variances allow, $-\sqrt{\Sigma^{\ln}_{ii}\Sigma^{\ln}_{jj}}$ (`bounded_log`), before
+the projection, and the run warns. A block with Legendre coefficients, which can be drawn
+linearly, is refused, as is any block under `conditioningPlan=False`.
 
 **5. Draw.** Each block $M$ ($n \times n$: $\Sigma^{\ln}$ of
 {eq}`eq-perturbation-pipeline-logcov` in log space, $\Sigma$ otherwise) is decomposed by

@@ -1964,7 +1964,8 @@ def toDrawSpace(matrix, meta, space) -> np.ndarray:
     matrix = np.asarray(matrix, dtype=float)
     mask = logRows(meta, space)
     if mask.all():
-        return np.log1p(matrix)
+        with np.errstate(invalid="ignore", divide="ignore"):  # -1 or below: settled by `_condition`
+            return np.log1p(matrix)
     out = matrix.copy()
     inLog = np.ix_(mask, mask)
     out[inLog] = np.log1p(matrix[inLog])
@@ -2774,6 +2775,35 @@ def _refusalMessage(report, traced, outOfLog, planWritten) -> str:
     return message
 
 
+def _boundedText(finding, meta, stated) -> str:
+    """What was done with the entries of a ``log_domain`` finding, naming the bins."""
+    e = finding.evidence
+    i, j, n = e["row"], e["column"], e["n_below"]
+    sd = [f"{100.0 * np.sqrt(np.asarray(stated)[r, r]):.3g} %" for r in (i, j)]
+    return (f"{_rowPlace(i, meta)} x {_rowPlace(j, meta)}: relative covariance "
+            f"{e['lowest_stated']:.4g} taken as {e['lowest_possible']:.3g}, the lowest that two "
+            f"positive factors with these uncertainties ({sd[0]} and {sd[1]}) can have"
+            + (f"; {n - 1} more entr{'y' if n == 2 else 'ies'} of this block likewise"
+               if n > 1 else ""))
+
+
+def _withValues(blocks, report):
+    """*blocks* with the entries of their ``log_domain`` findings as ``bounded_log`` sets them."""
+    from kika.cov.entry_repairs import bounded_log
+
+    below = {block_key_text(b.key) for b in report.blocks
+             if any(f.check == "log_domain" for f in b.findings)}
+    return [(key, np.where(np.isfinite(matrix), matrix, bounded_log(matrix)[0])
+             if block_key_text(key) in below else matrix) for key, matrix in blocks]
+
+
+def _boundedEntries(finding, meta, stated) -> List[Dict[str, Any]]:
+    """The entries of a ``log_domain`` finding for the report: bins, uncertainties and values."""
+    return [{"bins": [_rowPlace(i, meta), _rowPlace(j, meta)],
+             "sd": [float(np.sqrt(np.asarray(stated)[r, r])) for r in (i, j)],
+             "stated": was, "taken": now} for i, j, was, now in finding.evidence["pairs"]]
+
+
 def _logOutOfLog(outOfLog, log) -> None:
     for item in outOfLog:
         log.event("inspected", item["text"], subject=item["subject"],
@@ -2816,7 +2846,10 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
     ``clip`` the draw would otherwise make silently, now with a name and a
     reason in the run directory. ``False`` touches nothing: the blocks are
     drawn as the file states them, which is what an equivalence gate wants.
-    An entry of -1 or below in a log-space block is refused in every mode. A
+    An entry of -1 or below in a log-space block has no logarithm: ``None`` gives
+    it the lowest value its two uncertainties allow if the block is of cross
+    sections or nu-bar, and ``False`` refuses it. A block with Legendre
+    coefficients is refused, because it can be drawn linearly. A
     :class:`~kika.cov.conditioning.ConditioningPlan` (or a dict of one, or the
     path of its JSON) is applied as given.
 
@@ -2857,8 +2890,10 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
             # `predict=False`: the recommendation only needs the spectrum, and
             # measuring three remedies on every block is the interactive
             # pre-flight's job, not the pipeline's.
-            report = inspect_blocks(blocks, families=families, predict=False,
-                                    stated=stated)
+            report = inspect_blocks(
+                blocks, families=families, predict=False, stated=stated,
+                bound_log={key: all(c.mf in LOG_ONLY_MFS for c in index[key]["components"])
+                           for key, _matrix in blocks})
             info["summary"] = report.summary()
             info["samplable"] = report.samplable
             info["faithful"] = report.faithful
@@ -2866,19 +2901,27 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
         for block in report.blocks:
             for finding in block.findings:
                 text = block_key_text(block.key)
-                log.event("inspected", f"{finding.check}: {finding.summary}",
+                said = finding.summary if finding.check != "log_domain" else _boundedText(
+                    finding, index[block.key], stated[block.key])
+                log.event("inspected", f"{finding.check}: {said}",
                           subject=labels.get(text, text), block=text,
                           level="warning" if finding.severity != "note" else "info",
                           check=finding.check, severity=finding.severity,
+                          **({"entries": _boundedEntries(finding, index[block.key],
+                                                         stated[block.key])}
+                             if finding.check == "log_domain" else {}),
                           **{k: v for k, v in finding.evidence.items()
                              if isinstance(v, (int, float, str, bool))})
-        attribution = attribute(blocks, index, report, sectionFindings)
+        attribution = attribute(_withValues(blocks, report), index, report, sectionFindings)
         for item in attribution:
             log.event("inspected", item["text"], subject=labels.get(item["block"], item["block"]),
                       block=item["block"], level="warning", check=item["check"],
                       severity=item["severity"], layer1=len(item["layer1"]))
         if not report.samplable:
-            outOfLog = _logDomainFailures(blocks, index, stated or {}, labels)
+            stopped = {block_key_text(b.key) for b in report.blocks
+                       if any(f.check == "finiteness" for f in b.findings)}
+            outOfLog = [item for item in _logDomainFailures(blocks, index, stated or {}, labels)
+                        if item["block"] in stopped]
             _logOutOfLog(outOfLog, log)
             planWritten = False
             if outputDir is not None:
@@ -3585,9 +3628,11 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         that the run can say which projection it used.
     conditioningPlan
         ``None`` (default): inspect the assembled blocks and apply the
-        pre-flight's recommendation, which repairs definiteness and nothing
-        else (a ``clip`` step for each block whose definiteness is distorted, a
-        ``none`` step for the others); the plan is written to the run directory
+        pre-flight's recommendation: a ``clip`` step for each block whose
+        definiteness is distorted and a ``none`` step for the others. In a block of
+        cross sections or nu-bar, a relative covariance of -1 or below, which no pair
+        of positive factors has, first takes the lowest value its two uncertainties
+        allow (``bounded_log``), with a warning in the log; the plan is written to the run directory
         as ``conditioning_plan.json`` as if a human had handed it in. When the
         pre-flight refuses a block no repair can make drawable, the run raises
         ``ValueError`` naming the entries that stop it, and still writes the
@@ -3596,7 +3641,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         written. A :class:`~kika.cov.conditioning.ConditioningPlan`, a dict of one
         (:meth:`~kika.cov.conditioning.ConditioningPlan.to_dict`) or the path of
         its JSON, such as the ``conditioning_plan.json`` of an earlier run: apply
-        exactly that. A log-space block with a relative covariance of -1 or below is
+        exactly that. With either, a log-space block with a relative covariance of -1 or below is
         drawn only if the plan settles it (``bounded_log``, ``zero_rows``,
         ``zero_regions`` or ``mask_inert``) ahead of any projection.
         The mode taken is on ``RunResult.conditioningMode``.
