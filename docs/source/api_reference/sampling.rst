@@ -32,6 +32,17 @@ Perturbing from the model
 .. autoclass:: kika.sampling.perturbation_set.PerturbationSet
    :members:
 
+Perturbing ACE and OpenMC HDF5 files
+------------------------------------
+
+.. py:module:: kika.sampling.processed_perturbation
+
+.. autofunction:: kika.sampling.processed_perturbation.perturbProcessed
+
+.. autofunction:: kika.sampling.processed_perturbation.inspectProcessed
+
+.. autofunction:: kika.sampling.processed_perturbation.readGroupCovariance
+
 Diagnosing a broken covariance
 ------------------------------
 
