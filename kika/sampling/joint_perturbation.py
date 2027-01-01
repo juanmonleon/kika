@@ -111,7 +111,7 @@ def load_or_build_joint(
     digest = _sha256(str(covariance_endf))
     cache = Path(cache_path)
     if cache.exists():
-        with np.load(cache, allow_pickle=True) as z:
+        with np.load(cache, allow_pickle=False) as z:
             same_tape = str(z["source_sha256"]) == digest
             index = json.loads(str(z["index_json"])) if same_tape else None
             if index is not None and "frames" in index:
