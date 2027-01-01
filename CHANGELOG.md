@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- `perturbFromModel` and `perturbProcessed` take `independentNuclides=True`, for samples of several nuclides used in one
+  calculation. Without it those samples are correlated: always with one seed, and with Sobol also with different seeds.
+- `kika.sampling.joint_blocks.perturbableReactions`: the reactions of a covariance suite that `perturbFromModel` can draw, those
+  stated in several matrices or as absolute ones included, without the cross sections.
+
 ### Changed results
 
 - The covariance of a reaction that MF31 or MF33 states as a sum of others: each sum applies between its own energies,

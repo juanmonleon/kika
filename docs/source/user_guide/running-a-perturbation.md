@@ -542,12 +542,36 @@ as the file states them. To move those, perturb the evaluation and ask for `"ace
 
 The covariance of a sum (MT 4, MT 103) moves all its partials by one factor when none of
 them has a covariance of its own. The run directory, the report, `dryRun` and the
-conditioning plan work as in the rest of this page. Two nuclides drawn with one seed are
-independent, and one nuclide takes the same factors at all its temperatures.
+conditioning plan work as in the rest of this page. One nuclide takes the same factors at
+all its temperatures, and the same seed gives the same samples whether the matrix is read
+from COVFIL, COVERX or BOXER. They are not those of `perturb_ACE_files` for that seed, though
+they follow the same covariance.
 
 `baseIndex` names an `xsdir` or a `cross_sections.xml`, and the run then writes a copy of it for
 every sample that points at the perturbed file. To perturb several nuclides of one
 library, give their runs the same `indexDir`, and `continueIndex=True` from the second on.
+
+## Several nuclides in one calculation: `independentNuclides`
+
+When sample *i* of one nuclide goes into a calculation with sample *i* of another, give
+both runs `independentNuclides=True`:
+
+```python
+for name in ("U235", "U238", "Fe56"):
+    perturbFromModel(f"{name}.endf", {33: None}, 128, seed=1,
+                     independentNuclides=True, outputDir=f"run/{name}")
+```
+
+Each nuclide then has a draw of its own, which the same seed repeats, and the order of the
+runs does not matter. Without it, the nuclides move together: with the same seed their
+leading directions take the same numbers, and the spread of the response is wrong, too
+large or too small depending on the signs of the sensitivities. Different seeds cure that
+for `"random"` and `"lhs"`, but not for `"sobol"`, the default: two Sobol sequences keep the
+same order whatever their seeds, and the correlation stays (about 0.65 in size, and of
+either sign). `perturb_ACE_files` adds the ZA to the seed, so with `"sobol"` its nuclides are
+correlated too.
+
+The covariances between nuclides that some evaluations state are not used.
 
 ## Using several processes: `nWorkers`
 

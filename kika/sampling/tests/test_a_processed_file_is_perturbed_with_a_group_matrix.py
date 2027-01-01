@@ -77,9 +77,12 @@ def test_each_matrix_format_moves_an_hdf5_file(files, tmp_path, kind):
                 assert np.array_equal(new[name][()], old[name][()])
 
 
-def test_ace_takes_the_factors_of_hdf5_and_of_the_older_sampler(files, tmp_path):
+def test_ace_takes_the_factors_of_hdf5_and_of_the_older_sampler(files, tmp_path, monkeypatch):
+    from kika.sampling import core
     from kika.sampling.ace_perturbation import perturb_ACE_files
 
+    # The older sampler keeps the signs that the decomposition returns; so does this run, to compare.
+    monkeypatch.setattr(core, "_stable_factor", lambda basis, spectrum: basis * np.sqrt(spectrum))
     source = files / "26056.02c"
     run = perturbProcessed(source, files / "fe56.covfil", nSamples=2, seed=1, outputDir=tmp_path / "new")
     other = perturbProcessed(H5, files / "fe56.covfil", nSamples=2, seed=1)
@@ -97,6 +100,37 @@ def test_ace_takes_the_factors_of_hdf5_and_of_the_older_sampler(files, tmp_path)
                                        np.asarray(old.cross_section.reaction[mt].xs_values)[inside],
                                        rtol=1e-5, atol=1e-12)
         assert Path(f"{path}.xsdir").read_text().split()[:3] == ["26056.02c", "55.454430", "26056.02c"]
+
+
+def test_a_seed_gives_the_same_samples_from_every_matrix_format(files):
+    runs = [perturbProcessed(H5, files / f"fe56.{kind}", nSamples=4, seed=1)
+            for kind in ("covfil", "coverx", "boxer")]
+    for other in runs[1:]:
+        for number in range(4):
+            for mt, drawn in factors(runs[0], number).items():
+                np.testing.assert_allclose(factors(other, number)[mt], drawn, rtol=1e-4)
+
+
+def test_rounding_does_not_turn_the_draw():
+    """Equal eigenvalues, and components of equal size: what the decomposition leaves open."""
+    from kika.sampling.core import prepare_blocks
+
+    size, rng = 15, np.random.default_rng(0)
+    covariance = np.zeros((size, size))
+    for i, sd in enumerate((0.3, 0.3, 0.1)):
+        covariance[5 * i:5 * i + 5, 5 * i:5 * i + 5] = sd * sd * NEAR
+    covariance[-1] = covariance[:, -1] = 0.0
+
+    def factor(matrix):
+        (block,) = prepare_blocks([("a", matrix)], stable=True, psd_method="none", verbose=False)
+        return block.factor
+
+    exact = factor(covariance)
+    np.testing.assert_allclose(exact @ exact.T, covariance, atol=1e-15)
+    assert not exact[-1].any()
+    for _ in range(20):
+        noise = rng.normal(size=(size, size)) * 1e-9 * (covariance != 0.0)
+        np.testing.assert_allclose(factor(covariance + (noise + noise.T) / 2), exact, atol=1e-5)
 
 
 def test_only_the_reactions_and_energies_asked_for(files):

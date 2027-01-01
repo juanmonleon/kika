@@ -64,7 +64,7 @@ __all__ = ["ComponentKey", "Selection", "QUANTITY_OF_MF", "MF_OF_QUANTITY",
            "SUPPORTED_MF", "PER_SECTION_MF", "GROUPINGS", "collectEntries",
            "samplingGroups", "requestIndex", "assembleRequest",
            "describeRequest", "componentDomains", "normaliseRequest",
-           "rowFamilies", "pruneRequest", "resolveMagnitudeOrder"]
+           "rowFamilies", "perturbableReactions", "pruneRequest", "resolveMagnitudeOrder"]
 
 
 #: What each covariance file is a covariance *of*, in the model's vocabulary
@@ -362,6 +362,42 @@ def pruneRequest(suite, request):
         else:  # pragma: no cover - collectEntries raises instead
             dropped.append((selection, "matched nothing"))
     return kept, dropped
+
+
+def perturbableReactions(suite, mf: int) -> Dict[int, List[int]]:
+    """``{MT: [index, ...]}`` of what ``perturbFromModel`` can draw from *suite* in one file.
+
+    *suite* is the covariance suite as it was read. The index is the Legendre order of
+    MF34 and the band of MF35, and 0 in MF31 and MF33. This needs no cross section, so it
+    answers at once what a file offers: :func:`collectEntries` takes one relative matrix per
+    section, and the run gets there first by adding the matrices of a section stated in several
+    and by dividing an absolute one by its central value. A section without that central
+    value is listed here, and the run leaves it out and says so.
+
+    Empty when the file states nothing of *mf*. Raises ``ValueError`` when it states it in a
+    form that the run cannot draw.
+    """
+    from kika._covariance_forms import local_sections
+    from kika.sampling.mf33_sampling import needsCollapse
+    from kika.sampling.model_blocks import (_endf_mt, _is_endf_mf, _stated_matrix,
+                                            covariance_za)
+
+    found: Dict[int, set] = {}
+    if mf in CROSS_SECTION_MF:
+        for section in local_sections(suite):
+            form = getattr(section, "form", None)
+            if form is None or not _is_endf_mf(section.rowData, mf):
+                continue
+            where = f"MF{mf} covariance section {getattr(section, 'label', '?')!r}"
+            if needsCollapse(form) or _stated_matrix(form, where) is not None:
+                key = _crossSectionKey((covariance_za(suite, section), _endf_mt(section.rowData)), mf)
+                found.setdefault(int(key.mt), set()).add(int(key.index))
+    elif any(_is_endf_mf(section.rowData, mf) for section in local_sections(suite)):
+        if mf == 34 and not _mf34_entries(suite, relative=True):
+            raise ValueError("every MF34 section is an absolute covariance, which is not drawn")
+        for key, *_ in collectEntries(suite, {mf: None}):
+            found.setdefault(int(key.mt), set()).add(int(key.index))
+    return {mt: sorted(indices) for mt, indices in sorted(found.items())}
 
 
 def absoluteSectionsLeftOut(suite, request) -> List[str]:

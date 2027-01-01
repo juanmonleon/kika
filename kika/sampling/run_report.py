@@ -765,7 +765,9 @@ def _drawing(ev, options) -> List[str]:
         out.append("Resonance region: the tabulated MF3 background only (see the warning).")
     out.append(f"{str(options.get('samplingMethod', '')).capitalize()} sequence, "
                f"{str(options.get('decompositionMethod', '')).upper()} decomposition, seed "
-               f"{options.get('seed')}. The same seed gives the same samples.")
+               f"{options.get('seed')}. The same seed gives the same samples."
+               + (" Drawn independently of the other nuclides with this seed."
+                  if options.get("independentNuclides") else ""))
     return out
 
 
@@ -1213,6 +1215,7 @@ def _details_html(d) -> str:
                           ("Covariance", f"<code>{_esc(h['covarianceSource'])}</code>"
                            if h.get("covarianceSource") else "from the same file")]),
         dl("Draw", [("Samples", _esc(o.get("nSamples"))), ("Seed", _esc(o.get("seed"))),
+                    ("Nuclides", "independent of each other" if o.get("independentNuclides") else None),
                     ("Space", _esc(space)), ("Sequence", _esc(o.get("samplingMethod"))),
                     ("Decomposition", _esc(o.get("decompositionMethod"))),
                     ("Grouping", _esc(o.get("grouping"))), ("PSD method", _esc(o.get("psdMethod"))),
