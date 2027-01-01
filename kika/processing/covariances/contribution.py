@@ -360,10 +360,7 @@ class IntervalContribution:
         if any(self._averages.table(q) is None for q in (quantity, other)):
             return np.full((self.edges.size - 1,) * 2, np.nan)
         out = self._averages.covariance(quantity, other, (part, part))[0]
-        if quantity != other and not self.stated_between(quantity, other):
-            out[:] = np.nan
-        out[self.state(quantity, part) != IntervalState.GIVEN] = np.nan
-        out[:, self.state(other, part) != IntervalState.GIVEN] = np.nan
+        out[self.pair_state(quantity, other, part) == PairState.NOT_GIVEN] = np.nan
         return out
 
     def relative_covariance(self, quantity: Hashable, other: Optional[Hashable] = None, part: Optional[str] = None) -> np.ndarray:
@@ -471,7 +468,9 @@ class IntervalContribution:
         return {q: p for q, p in found.items() if part in (None, p)}
 
     def _states(self, one, other) -> bool:
-        """Whether all that the evaluation has between two of :meth:`_sources` is read, and it has something."""
+        """Whether all that the evaluation has between two of :meth:`_sources` is read, and it has something; :meth:`state` says it of one alone."""
+        if one == other:
+            return True
         stated, pairs = self._source.stated, [(p, q) for p in self._averages.basis(one) for q in self._averages.basis(other)]
         return not any(stated.reasons(*pair) for pair in pairs) and any(p == q or stated.between(p, q) for p, q in pairs)
 
@@ -505,8 +504,13 @@ class IntervalContribution:
         return quantity
 
     def _live(self, quantity, source, part) -> np.ndarray:
-        """The groups where what moves an average can have a covariance with anything."""
-        return np.ones(self.edges.size - 1, dtype=bool)
+        """The groups where what moves an average can have a covariance with anything: where its variance is not zero."""
+        key = quantity, source
+        if key not in self._alive:
+            part = self._sources(quantity)[source]
+            self._alive[key] = (np.ones(self.edges.size - 1, dtype=bool) if self._averages.table(quantity) is None
+                                else np.diag(self._averages.covariance(quantity, quantity, (part, part))[0]) != 0)
+        return self._alive[key]
 
     def _from_another(self, quantity, other, part) -> np.ndarray:
         """Where another source gives a part of a covariance that is not stated."""
@@ -608,6 +612,9 @@ class IntervalContribution:
             if groups.any():
                 at = np.flatnonzero(groups)
                 out.append(f"{at.size} groups between {self.edges[at[0]]:g} and {self.edges[at[-1] + 1]:g} eV are not given: {reason}")
+        null = np.flatnonzero(self._null(quantity))
+        if null.size:
+            out.append(f"{null.size} groups between {self.edges[null[0]]:g} and {self.edges[null[-1] + 1]:g} eV {NULL}")
         overlooked = self._averages.overlooked(quantity)
         if overlooked.any():
             out.append(f"in {np.sum(overlooked > 0)} intervals a term of the sum has no covariance and is left out "
@@ -619,6 +626,10 @@ class IntervalContribution:
         out += self._matrix_notes(quantity)
         out += source._closure_notes(quantity, self) if source.stated.sums.get(quantity) else []
         return tuple(out)
+
+    def _null(self, quantity) -> np.ndarray:
+        """The groups with a variance that is given and is zero, and an average that is not."""
+        return (self.state(quantity) == IntervalState.GIVEN) & (np.nan_to_num(self.average(quantity)) != 0) & (np.diag(self.covariance(quantity)) == 0)
 
     def _matrix_notes(self, quantity):
         """What is wrong with the numbers of the matrix."""
@@ -632,6 +643,8 @@ class IntervalContribution:
         return out
 
 
+#: Of groups with a null variance, which may be no uncertainty or one that was not evaluated.
+NULL = "have a variance of zero in the evaluation: their covariance with any other average is zero"
 _WITHOUT_ITSELF = "the evaluation gives its covariance and does not have the quantity itself"
 
 

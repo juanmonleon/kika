@@ -12,6 +12,7 @@ import numpy as np
 
 from ..cov.cross_section_covariance import CrossSectionCovariance
 from ..processing.covariances import NU, IntervalState, PairState
+from ..processing.covariances.contribution import NULL
 from ..processing.groups import checked_structure
 from ..processing.groups.integrals import checked_weight
 from .multigroup_report import (
@@ -238,7 +239,7 @@ def _add_findings(contents, run, found) -> None:
         for note in found.notes(mt):
             if "not recommended" in note:
                 contents.findings.append(Finding(mt, float(edges[0]), float(edges[-1]), "Wrong in the evaluation, not recommended", note))
-            elif "not positive semidefinite" in note:
+            elif "not positive semidefinite" in note or NULL in note:
                 contents.notes.append(f"MT{mt}: {note}")
     contents.notes += getattr(found._source, "notes", ())
 

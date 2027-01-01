@@ -238,13 +238,6 @@ class CombinedContribution(IntervalContribution):
         out[self.pair_state(quantity, other, part) == PairState.NOT_GIVEN] = np.nan
         return out
 
-    def _live(self, quantity, source, part):
-        key = quantity, source
-        if key not in self._alive:
-            part = self._sources(quantity)[source]
-            self._alive[key] = np.diag(self._averages.covariance(quantity, quantity, (part, part))[0]) != 0
-        return self._alive[key]
-
     def _from_another(self, quantity, other, part):
         out = np.zeros((self.edges.size - 1,) * 2, dtype=bool)
         if self._moves(quantity, part) and self._moves(other, part):

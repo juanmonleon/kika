@@ -157,7 +157,8 @@ def _groups_text(found, quantity) -> str:
         some, whole = sum(bool((a & b).any()) for a, b in zip(live, given)), sum(bool(a.any()) for a in live)
         own = sum(bool((found.state(q, "own") == IntervalState.GIVEN).any()) for q, b in zip(members, given) if not b.any())
         return f"{some} of {whole} incident groups" + f"; {own} more with what weighs it held fixed" * bool(own)
-    return f"{int((live[0] & given[0]).sum())} of {int(live[0].sum())} groups"
+    null = int(found._null(quantity).sum())
+    return f"{int((live[0] & given[0]).sum())} of {int(live[0].sum())} groups" + f", zero in {null}" * bool(null)
 
 
 def _undeclared(source) -> list:
@@ -204,7 +205,7 @@ def _body(found) -> list:
            f'<span class="mark">{_MARK[status]}</span><div><p class="big">{_e(headline)}</p><p>{_e(detail.strip())}</p></div></div>']
     if not blocks.names:
         return out
-    out += ['<h2 id="kn-in">What is in the matrix</h2>', _quantities(found, blocks, wrong),
+    out += ['<h2 id="kn-in">What is in the matrix</h2>', _quantities(found, blocks, wrong), *_null(found),
             '<h2 id="kn-pairs">Between quantities</h2>',
             "<p>A value known in part has what the evaluation gives, and leaves out what it does not. A value not given is <code>nan</code>, never zero. "
             "Point at a cell to see its Files and what is missing.</p>",
@@ -226,6 +227,14 @@ def _quantities(found, blocks, wrong) -> str:
             has = _groups_text(found, q)
             rows.append((title, _names(q)[0], "" if has.startswith("0 of") or not blocks.files[q, q] else _files_text(blocks.files[q, q]), has, _Raw("<b>not to be used</b>") if q in wrong else ""))
     return _html_table(("Kind", "Quantity", "Its variance comes from", "Has a variance in", ""), rows, nowrap=(0, 1), tall=len(rows) > 20)
+
+
+def _null(found) -> list:
+    count = sum(int(found._null(q).sum()) for q in found.quantities)
+    if not count:
+        return []
+    return [f"<p>The evaluation gives a variance of zero to {_many(count, 'average')} above zero. Nothing can vary with them, so their covariance with any "
+            "other is zero. The format does not say whether they have no uncertainty or it was not evaluated.</p>"]
 
 
 def _by_file(blocks) -> str:

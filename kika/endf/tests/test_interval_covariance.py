@@ -11,7 +11,7 @@ from kika.algebra import LINLIN
 from kika.endf import ProcessingPlan, process_endf, read_endf
 from kika.endf.interval_covariance import interval_covariance, stated_and_tables
 from kika.endf.interval_statements import statements_of_covariances, statements_of_sections, statements_of_suite, statements_of_tape
-from kika.processing.covariances import Component, IntervalCovariance, IntervalState, ShortRange, Stated, SumRule
+from kika.processing.covariances import Component, IntervalCovariance, IntervalState, PairState, ShortRange, Stated, SumRule
 from kika.processing.groups import Weight
 
 pytestmark = pytest.mark.filterwarnings("ignore:MF")
@@ -85,7 +85,7 @@ def test_a_sum_between_two_reactions_is_read_only_if_it_is_the_one_of_its_row(sa
     tape = {mt: _faithfulSection(sections, 33, mt, 1001.0, 1.0, 125, ConversionReport()) for mt, sections in rows.items()}
     for stated in (statements_of_covariances([s for sections in rows.values() for s in sections]), statements_of_sections(tape)):
         given = IntervalCovariance(stated, lambda q: (grid, np.full(3, 2.0 if q == 1 else 1.0), LINLIN)).groups(grid, Weight.constant())
-        assert given.deviation(1) == pytest.approx(np.sqrt([0.02, 0.08]))
+        assert given.deviation(1) == pytest.approx(np.sqrt([0.02, 0.08])) and (given.pair_state(1) == PairState.GIVEN).all()
         if same_rule:
             assert not stated.rejected and np.allclose(given.covariance(1, 2), np.diag([0.01, 0.04]))
         else:
@@ -213,6 +213,15 @@ def test_a_pair_that_the_evaluation_does_not_relate_is_not_given():
     stated = Stated({(q, q): [Component(np.array([[0.04]]), mesh, mesh, True)] for q in (2, 102)})
     given = IntervalCovariance(stated, lambda q: (x, np.ones(2), LINLIN)).groups([1, 2], Weight.constant())
     assert not given.stated_between(2, 102) and np.isnan(given.covariance(2, 102)).all()
+
+
+def test_the_covariance_with_an_average_of_null_variance_is_zero_though_it_is_not_stated():
+    mesh, x = np.array([1.0, 2.0, 3.0]), np.array([1.0, 3.0])
+    stated = Stated({(2, 2): [Component(np.diag([0.0, 0.04]), mesh, mesh, True)], (102, 102): [Component(np.diag([0.04, 0.04]), mesh, mesh, True)]})
+    given = IntervalCovariance(stated, lambda q: (x, np.ones(2), LINLIN)).groups(mesh, Weight.constant())
+    np.testing.assert_array_equal(given.covariance(2, 102), [[0, 0], [np.nan, np.nan]])
+    np.testing.assert_array_equal(given.pair_state(102, 2), [[PairState.GIVEN, PairState.NOT_GIVEN]] * 2)
+    assert "1 groups between 1 and 2 eV have a variance of zero" in given.notes(2)[0] and not given.notes(102)
 
 
 def test_a_correlation_above_one_is_not_recommended():
