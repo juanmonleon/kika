@@ -106,6 +106,22 @@ the asymmetry is within $5\cdot10^{-7}$ relative and $2\cdot10^{-8}$ absolute (t
 single-precision rounding of binary COVERX libraries), and refused otherwise. Each block is
 stored with its transpose under $(l, k)$; a block given twice must agree to $10^{-12}$.
 
+The matrix of a nuclide ({doc}`../covariance/nuclide-covariance`) can be given too, alone or
+beside covariances of others. Only the blocks that a sensitivity asks for are calculated.
+Cross-sections and $\bar\nu$ have the key of their MT, and the coefficients of elastic
+scattering that of their order, with the blocks between the two kinds. Two sensitivities have
+no quantity of the same name:
+
+- MT 251 is to the average cosine in the laboratory, the coefficient of order 1. It is
+  matched if the groups were asked for with `frame="lab"`.
+- MT 1018 is to the spectrum of fission, for all incident energies together. It is matched
+  if the groups have one incident group (`incident=[low, high]`) and the spectrum has the
+  outgoing groups of the sensitivity. If the incident group is not the whole range, a warning
+  says which part of the fissions it has, under the flux of the groups.
+
+Otherwise they are uncovered, and the error says what to ask for. No sensitivity is matched to
+a production. Where a cross-section is zero its relative covariance is taken as zero.
+
 **5. Matching keys.** A key of the profile is covered when the covariance has its
 diagonal block $C_{kk}$. By default (`alias_policy="exact"`) only the same key covers it.
 With `alias_policy="tsurfer"`, an uncovered key may be covered by an alias: the bound or
@@ -141,7 +157,8 @@ $100\,(1-q)/2$ and $100\,(1+q)/2$ of the $u^{(b)}$; their mean and standard
 deviation (with $B - 1$) are reported too. It needs $\sigma_S$ for every entry.
 
 **9. What is not given.** Entries of $C$ that are `nan` count as zero in {eq}`eq-sandwich-rule`, so $V$ and $u$ are those of what
-is given. An entry of which only a part is known comes as a number and is taken as it is. Where both sensitivities are not zero, the true variance depends on the missing covariances. By the Cauchy-Schwarz
+is given. An entry of which only a part is known counts with that part, and is missing for the interval if it is marked. The matrix of a nuclide marks it, and a file or a
+`CrossSectionCovariance` cannot. Where both sensitivities are not zero, the true variance depends on the missing covariances. By the Cauchy-Schwarz
 inequality none of them is larger than the product of two standard deviations. For two keys $k$ and $l$, the groups of $k$ that
 lack the covariance with the same groups of $l$ are taken together, as a set $a$ with its set $b$, and
 
@@ -167,6 +184,11 @@ a negative variance, or if $V + B$ is negative. A group with a sensitivity of ze
 - **A missing block is a zero correlation.** Two covered keys with no stated covariance
   between them are taken as uncorrelated, because most covariance libraries leave such blocks out
   and do not say why. A library that marks them as not given (`nan`) gets the interval instead.
+- **The user says which fissions a sensitivity to the spectrum is to.** File 35 gives a covariance
+  for each range of incident energies and does not say how two ranges are related, and the
+  sensitivity does not say the incident energy. Taking the ranges as independent would assume what the
+  evaluation does not say. With one range the covariance is that of its fissions, and the
+  warning says how many of them it has. With several in the incident group it is not given.
 - **Totals are not counted with their parts.** MT 1 is removed, and $\bar\nu$ is counted
   once, because a profile and a covariance library usually state both the total and the
   partials.
@@ -193,6 +215,8 @@ Refused (`ValueError`, or its subclasses `AlignmentError` and `MissingCovariance
   materially asymmetric, a block given twice with different values, an assembled matrix
   that is not symmetric;
 - an absolute block without the row and column cross-sections, or with a zero one;
+- the covariance of a spectrum (MF 35) or of productions (MF 40) read from a file, whose MT is that of
+  a reaction and which is not the covariance of its cross-section;
 - an uncovered key under `missing="error"`; an ambiguous alias; an alias collision of equal
   standing; a negative MT other than −2;
 - a bootstrap over a profile with unknown sensitivity uncertainties (repeat with
@@ -241,6 +265,12 @@ The tests below passed on 2027-01-01 unless marked.
   (`kika/UQ/tests/test_alignment.py::test_the_interval_holds_every_covariance_that_completes_what_is_given`). It is exact in a case of two groups
   (`::test_a_pair_not_given_leaves_an_interval_for_the_uncertainty`), and has no upper end without a variance
   (`::test_a_variance_not_given_leaves_no_upper_bound`).
+- **The matrix of a nuclide** gives the variance and the marks of its own numbers, $s^\top C\,s$ to $10^{-12}$, with
+  coefficients of both frames, beside another nuclide, and with the spectrum
+  (`kika/endf/tests/test_nuclide_covariance.py::test_the_propagation_takes_the_matrix_and_its_marks`,
+  `::test_the_propagation_takes_a_nuclide_beside_the_covariance_of_another`,
+  `::test_a_sensitivity_to_the_spectrum_needs_one_incident_group_and_says_what_it_holds`). The tapes of a spectrum and of productions are refused
+  (`kika/UQ/tests/test_alignment.py::test_a_spectrum_or_a_production_is_not_taken_for_the_cross_section`).
 - **Against CALINS on a real case.** For the HEU-COMP-INTER-003-001 profile of the DICE
   database condensed to SCALE 44 groups, with the SCALE 6.2.3 44-group covariance library,
   $u$ is required to match a frozen CALINS value to $5\cdot10^{-10}$ absolute

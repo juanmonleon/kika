@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, List, Literal, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Dict, Iterable, List, Literal, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -11,6 +12,9 @@ from kika.cov.cross_section_covariance import CrossSectionCovariance
 from kika.cov.multigroup.mg_legendre_covariance import MultigroupLegendreCovariance
 from kika.sensitivities.profile import SensitivityProfile
 from kika.sensitivities.sdf import SDFData
+
+if TYPE_CHECKING:
+    from kika.endf.nuclide_covariance import NuclideContribution
 
 
 AliasPolicy = Literal["exact", "tsurfer"]
@@ -272,15 +276,21 @@ class PreparedCovariance:
     partial : dict
         For the pairs of *blocks* where it happens, a matrix of bool: the entries that are
         only a part of the covariance.
+    remarks : dict
+        For a :class:`ParameterKey`, what a user has to know if a profile has it: a warning if
+        it is in *blocks*, and otherwise why it is not.
     """
 
     energy_grid_mev: np.ndarray
     blocks: Dict[Tuple[ParameterKey, ParameterKey], np.ndarray]
     assumptions: Tuple[str, ...] = ()
     partial: Dict[Tuple[ParameterKey, ParameterKey], np.ndarray] = field(default_factory=dict)
+    remarks: Dict[ParameterKey, str] = field(default_factory=dict)
 
 
-CovarianceInput = Union[CrossSectionCovariance, Sequence[CrossSectionCovariance]]
+CovarianceInput = Union[
+    CrossSectionCovariance, "NuclideContribution", Sequence[Union[CrossSectionCovariance, "NuclideContribution"]]
+]
 LegendreCovarianceInput = Union[
     MultigroupLegendreCovariance, Sequence[MultigroupLegendreCovariance]
 ]
@@ -518,6 +528,63 @@ def _relative_legendre_blocks(
     return blocks
 
 
+#: The sensitivities to the average cosine in the laboratory and to the spectrum of fission.
+_COSINE, _FISSION_SPECTRUM = 251, 1018
+
+
+def _names_of_nuclide(given: "NuclideContribution", grid: np.ndarray, rtol: float) -> Tuple[Dict[ParameterKey, object], Dict[ParameterKey, str]]:
+    """The quantity of a nuclide's matrix that each sensitivity is to, and the remarks on some of them."""
+    zaid, names, remarks = given.zaid, {}, {}
+    cosine, spectrum = (ParameterKey("xs", zaid, mt) for mt in (_COSINE, _FISSION_SPECTRUM))
+    for q in given.quantities:
+        if isinstance(q, int):
+            names[ParameterKey("xs", zaid, q)] = q
+        elif isinstance(q, tuple) and len(q) == 2 and q[0] == 2:
+            names[ParameterKey("legendre", zaid, 2, q[1])] = q
+            if q[1] == 1 and given._inside(q)[2] == "lab":
+                names[cosine] = q
+            elif q[1] == 1:
+                remarks[cosine] = f'{cosine.label} is the average cosine in the laboratory: ask for the groups with frame="lab"'
+    if (18, "spectrum", 0) in given.quantities:
+        low, high = given.incident[[0, -1]]
+        if given.incident.size > 2:
+            remarks[spectrum] = (f"{spectrum.label} is to the spectrum of the fissions at all incident energies, and the covariance is given for "
+                                 f"{given.incident.size - 1} incident groups: ask for the groups with incident=[low, high]")
+        elif given.bounds.shape != given.edges.shape or not np.allclose(given.bounds, given.edges, rtol=rtol, atol=0.0):
+            remarks[spectrum] = f"{spectrum.label} has other outgoing groups (bounds) than those of the sensitivities"
+        else:
+            names[spectrum] = (18, "spectrum", 0)
+            share = float(given.incident_shares()[0])
+            if low > given.edges[0] or high < given.edges[-1]:
+                remarks[spectrum] = (f"{spectrum.label} is to the spectrum of the fissions at all incident energies, and its covariance here is that of the "
+                                     f"fissions between {low:g} and {high:g} eV, which are {100 * share:.3g} % of them under the flux of the groups")
+    return names, remarks
+
+
+def _nuclide_blocks(given: "NuclideContribution", source: str, expected_grid, energy_rtol, wanted, prepared: PreparedCovariance) -> None:
+    """Add to *prepared* the blocks of a nuclide between the parameters in *wanted*, or between all."""
+    from kika.processing.covariances import PairState
+
+    _require_grid_match(expected_grid, given.edges, "eV", rtol=energy_rtol, source=source)
+    names, remarks = _names_of_nuclide(given, expected_grid, energy_rtol)
+    prepared.remarks.update(remarks)
+    keys = sorted(k for k in names if wanted is None or k in wanted)
+    for i, row in enumerate(keys):
+        for col in keys[i:]:
+            one, other = names[row], names[col]
+            absolute, state = given.covariance(one, other), given.pair_state(one, other)
+            scale = np.outer(given.average(one), given.average(other))
+            # A cross section that is zero in a group has no relative covariance there, and adds nothing.
+            block = np.divide(absolute, scale, out=np.where(absolute == 0.0, 0.0, np.nan), where=scale != 0.0)
+            block[state == PairState.NOT_GIVEN] = np.nan
+            if row == col:
+                block = 0.5 * (block + block.T)
+            _store_block(prepared.blocks, row, col, block, source)
+            partial = state == PairState.PARTIAL
+            if partial.any():
+                prepared.partial[row, col], prepared.partial[col, row] = partial, partial.T
+
+
 _ZAID_ALIASES = {4309: 4009, 4509: 4009, 1801: 1001, 1901: 1001, 6312: 6000}
 
 
@@ -587,6 +654,16 @@ def prepare_covariance(
         is non-empty and has a different length from the list of blocks raises
         ``AlignmentError``, as does a cross section that is missing, of the wrong
         shape or zero.
+
+        It can also be the matrix of a nuclide in the same groups,
+        ``run.nuclide_covariance().groups(edges, weight)``
+        (:class:`~kika.endf.nuclide_covariance.NuclideContribution`), alone or in the
+        sequence. It keeps the covariances between cross sections, neutrons per fission and
+        Legendre coefficients, and what is known only in part is marked. A sensitivity to
+        MT 251 is to the first order of MT 2, which needs ``frame="lab"`` in *groups*. One to
+        MT 1018 is to the spectrum of fission, which needs one incident group
+        (``incident=[low, high]``); a warning says which part of the fissions it has if it
+        is not all. No sensitivity is to a production.
     legendre_covariance
         One multigroup Legendre covariance or a sequence of them. Its blocks are read
         from ``relative_matrices`` and are relative by construction.
@@ -617,10 +694,16 @@ def prepare_covariance(
         :class:`~kika.sensitivities.profile.SensitivityProfile` nor an
         :class:`~kika.sensitivities.sdf.SDFData`.
     """
-    neutral = _as_profile(profile)
-    expected_grid = neutral.grid_in("MeV")
-    report = AlignmentReport()
-    blocks = _relative_xs_blocks(_as_list(covariance), expected_grid, report, energy_rtol)
+    return _prepared(_as_profile(profile).grid_in("MeV"), covariance, legendre_covariance, energy_rtol)
+
+
+def _prepared(expected_grid, covariance, legendre_covariance, energy_rtol, wanted=None) -> PreparedCovariance:
+    """:func:`prepare_covariance`, with the blocks of a nuclide only between the parameters in *wanted*."""
+    from kika.endf.nuclide_covariance import NuclideContribution
+
+    report, given = AlignmentReport(), _as_list(covariance)
+    nuclides = [c for c in given if isinstance(c, NuclideContribution)]
+    blocks = _relative_xs_blocks([c for c in given if not isinstance(c, NuclideContribution)], expected_grid, report, energy_rtol)
     legendre_blocks = _relative_legendre_blocks(
         _as_list(legendre_covariance), expected_grid, report, energy_rtol
     )
@@ -628,9 +711,13 @@ def prepare_covariance(
         if key in blocks:
             raise AlignmentError(f"duplicate covariance block across covariance types: {key}")
         blocks[key] = matrix
-    if not blocks:
+    out = PreparedCovariance(expected_grid.copy(), blocks, tuple(report.assumptions))
+    for index, nuclide in enumerate(nuclides):
+        _nuclide_blocks(nuclide, f"nuclide covariance[{index}]", expected_grid, energy_rtol, wanted, out)
+    if not blocks and not nuclides:
         raise AlignmentError("at least one covariance block is required")
-    return PreparedCovariance(expected_grid.copy(), blocks, tuple(report.assumptions))
+    return out
+
 
 def align_sensitivity_covariance(
     profiles: Sequence[Union[SensitivityProfile, SDFData]],
@@ -667,9 +754,8 @@ def align_sensitivity_covariance(
         are relative coefficients and whose uncertainties are absolute. A profile
         reaction with MT 4000 or more is Legendre order ``MT - 4000`` of MT 2.
     covariance
-        One cross-section covariance or a sequence of them. How its blocks are read
-        as relative (the ``is_relative`` flags) is described under *covariance* in
-        :func:`prepare_covariance`.
+        One cross-section covariance, one matrix of a nuclide, or a sequence of them. How
+        they are read is described under *covariance* in :func:`prepare_covariance`.
     legendre_covariance
         One multigroup Legendre covariance or a sequence of them (relative; see
         :func:`prepare_covariance`).
@@ -764,9 +850,9 @@ def align_sensitivity_covariance(
         blocks = prepared_covariance.blocks
         report.assumptions.extend(prepared_covariance.assumptions)
     else:
-        prepared_covariance = prepare_covariance(
-            neutral[0], covariance, legendre_covariance, energy_rtol=energy_rtol
-        )
+        asked = {ParameterKey.from_sensitivity(r.zaid, r.mt) for profile in neutral for r in profile.reactions}
+        asked |= {other for key in asked for other, _ in _alias_candidates(key)}
+        prepared_covariance = _prepared(expected_grid, covariance, legendre_covariance, energy_rtol, asked)
         blocks = prepared_covariance.blocks
         report.assumptions.extend(prepared_covariance.assumptions)
 
@@ -830,19 +916,26 @@ def align_sensitivity_covariance(
         resolved_maps.append(resolved)
 
     report.missing_covariance = sorted(missing_keys)
+    lacking = [prepared_covariance.remarks[key] for key in sorted(missing_keys) if key in prepared_covariance.remarks]
     if missing_keys and missing == "error":
         labels = ", ".join(key.label for key in sorted(missing_keys))
         raise MissingCovarianceError(
             "No covariance data are available for: " + labels + ". "
+            + "".join(f"{text}. " for text in lacking) +
             "To continue explicitly with the covered subset, repeat the call with "
             'missing="drop". The returned AlignmentReport will record the loss.',
             report,
         )
     report.dropped = sorted(missing_keys)
+    report.assumptions.extend(lacking)
 
     selected_keys = sorted({target for resolved in resolved_maps for target in resolved.values()})
     if not selected_keys:
         raise AlignmentError("no sensitivity parameters remain after covariance alignment", report)
+    for key in selected_keys:
+        if key in prepared_covariance.remarks:
+            report.assumptions.append(prepared_covariance.remarks[key])
+            warnings.warn(prepared_covariance.remarks[key], stacklevel=2)
 
     n_profiles = len(neutral)
     n_groups = len(expected_grid) - 1

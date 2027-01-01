@@ -135,10 +135,13 @@ class NuclideContribution(AngularContribution):
         Those of :class:`NuclideCovariance`, and the spectra.
     bounds, incident : ndarray or None
         The outgoing and the incident groups of the spectra, in eV.
+    zaid : int
+        1000 Z + A of the nuclide.
     """
 
     def __init__(self, source, averages):
         super().__init__(source, averages)
+        self.zaid = source.zaid
         self.bounds = self.incident = None
         self._together = {}
         if isinstance(averages, NuclideAverages):
@@ -166,6 +169,23 @@ class NuclideContribution(AngularContribution):
         int
         """
         return (self.bounds if _is_spectrum(quantity) else self.edges).size - 1
+
+    def incident_shares(self, mt: int = 18) -> np.ndarray:
+        """The part of the reactions in the groups that each incident group of a spectrum has, under the flux given.
+
+        Parameters
+        ----------
+        mt : int
+            One of the ``spectra`` of :class:`NuclideCovariance`.
+
+        Returns
+        -------
+        ndarray
+            One value per incident group. They add up to 1 if the incident groups take all the groups.
+        """
+        self._known((mt, SPECTRUM, 0))
+        rate, holds = self._averages.average(mt).integral, self._averages.holds
+        return np.bincount(holds[holds >= 0], rate[holds >= 0], self.incident.size - 1) / rate.sum()
 
     # What moves a spectrum with its weight is worked out for the functions that its probabilities are made of.
 

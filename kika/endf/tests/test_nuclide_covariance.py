@@ -1,4 +1,5 @@
 """The matrix of a nuclide: every block is that of its own view, and the whole says what is not in it."""
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -6,6 +7,7 @@ import pytest
 
 import kika
 from kika.algebra import LINLIN
+from kika.cov.cross_section_covariance import CrossSectionCovariance
 from kika.endf import ProcessingPlan, process_endf
 from kika.endf.angular_covariance import AngularCovariance
 from kika.endf.cross_section_covariance import CombinedCovariance
@@ -18,6 +20,9 @@ from kika.processing.covariances import Component, IntervalCovariance, IntervalS
 from kika.processing.covariances.angular import CENTER, AngularDistribution, AngularTables
 from kika.processing.groups import Weight
 from kika.processing.groups.angular import Cosines, TwoBody
+from kika.sensitivities.profile import SensitivityProfile, SensitivityReaction
+from kika.UQ.alignment import MissingCovarianceError
+from kika.UQ.sandwich import sandwich_uncertainty_propagation
 
 pytestmark = pytest.mark.filterwarnings("ignore:MF")
 DATA = Path(__file__).parent / "data"
@@ -235,3 +240,59 @@ def test_the_matrix_with_the_spectra(spectra):
     assert found.files(found.quantities[-1]) == (31, 32, 33, 35) and found.files(found.quantities[-1], 102) == (32, 33)
     with pytest.raises(ValueError, match="incident groups"):
         spectra[0]().groups(FISSIONS, FLAT, bounds=BANDS, incident=[10., 30.])
+
+
+def sensitive_to(edges, *mts, zaid=0):
+    values = np.random.default_rng(3)
+    return SensitivityProfile(edges, [SensitivityReaction(zaid, mt, values.normal(size=edges.size - 1), np.zeros(edges.size - 1)) for mt in mts],
+                              energy_unit="eV", response=1.0)
+
+
+def propagated(given, names, profile, **options):
+    """The propagation of the matrix, and the same from its numbers and its marks."""
+    found = sandwich_uncertainty_propagation(profile, given, bootstrap=False, **options)
+    matrix, state = given.matrix(names, relative=True)
+    s = np.concatenate([r.sensitivity for r in profile.reactions])
+    np.testing.assert_allclose(found.total_variance, s @ np.nan_to_num(matrix) @ s, rtol=1e-12)
+    assert found.complete == (state == PairState.GIVEN).all()
+    return found
+
+
+def test_the_propagation_takes_the_matrix_and_its_marks(nuclide):
+    lab = nuclide._source.groups(EDGES, FLUX, "lab")
+    found = propagated(lab, (2, 102, (2, 1)), sensitive_to(EDGES, 2, 102, 251))
+    assert found.interval[0] < found.total_uncertainty < found.interval[1]
+    marked = {tuple(k.mt for k in pair) for pair in found.alignment_report.not_given}
+    assert marked == {(2, 251), (102, 251)}
+    propagated(nuclide, (2, 102, (2, 1), (2, 2)), sensitive_to(EDGES, 2, 102, 4001, 4002))
+    with pytest.raises(MissingCovarianceError, match='frame="lab"'):
+        sandwich_uncertainty_propagation(sensitive_to(EDGES, 2, 251), nuclide, bootstrap=False)
+
+
+def test_the_propagation_takes_a_nuclide_beside_the_covariance_of_another(nuclide):
+    other = CrossSectionCovariance(num_groups=EDGES.size - 1, energy_grid=list(EDGES), energy_unit="eV")
+    other.add_matrix(26056, 102, 26056, 102, .01 * np.eye(EDGES.size - 1), is_relative=True)
+    one, two = sensitive_to(EDGES, 2, 102), sensitive_to(EDGES, 102, zaid=26056)
+    alone = [sandwich_uncertainty_propagation(p, c, bootstrap=False).total_variance for p, c in ((one, nuclide), (two, other))]
+    both_of_them = SensitivityProfile(EDGES, (*one.reactions, *two.reactions), energy_unit="eV", response=1.0)
+    np.testing.assert_allclose(sandwich_uncertainty_propagation(both_of_them, [nuclide, other], bootstrap=False).total_variance, sum(alone), rtol=1e-12)
+
+
+def test_a_sensitivity_to_the_spectrum_needs_one_incident_group_and_says_what_it_holds(spectra):
+    source, profile, name = spectra[0](), sensitive_to(FISSIONS, 1018), (18, "spectrum", 0)
+
+    def groups(incident):
+        return source.groups(FISSIONS, FLAT, incident=incident)
+
+    with pytest.raises(MissingCovarianceError, match="incident="):
+        sandwich_uncertainty_propagation(profile, groups(None), bootstrap=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        propagated(groups(FISSIONS[[0, -1]]), (name,), profile)
+    part = groups(FISSIONS[[0, 3]])
+    rate = part.average(18) * np.diff(FISSIONS)
+    share = part.incident_shares()
+    np.testing.assert_allclose(share, rate[:3].sum() / rate.sum(), rtol=1e-12)
+    with pytest.warns(UserWarning, match=f"between 1 and 100 eV, which are {100 * share[0]:.3g} %"):
+        found = propagated(part, (name,), profile)
+    assert any("incident energies" in text for text in found.alignment_report.assumptions)

@@ -144,7 +144,7 @@ Limits:
 - File 40 is not related to File 32. The productions come from File 10, which the resonance parameters do not move here.
 - `matrix()` takes half the sum of each block and its transpose, which removes a rounding. The page leaves the spectra out of the eigenvalues when there are more than 6000 rows.
 - The matrix has a row for each value, so its size grows with the incident groups of the spectrum. U-235 of ENDF/B-VIII.1 has 1617 rows in 33 groups, and would have 33 425 (about 9 GB) in 175 groups with as many incident ones. `incident` asks for fewer, and has no effect in an evaluation without spectra.
-- It goes to a calculation as arrays. There is no conversion to the containers of `kika.UQ`. No format of another code has all the quantities together: `write_multigroup` writes the cross-sections and $\bar\nu$ in one file, and the average cosine, each spectrum and the productions in tapes of their own, without the parts of the weight.
+- The propagation of `kika.UQ` takes it as it is ({doc}`../uq/sandwich`), and the similarity of two systems only where every covariance that it needs is given whole. No format of another code has all the quantities together: `write_multigroup` writes the cross-sections and $\bar\nu$ in one file, and the average cosine, each spectrum and the productions in tapes of their own, without the parts of the weight.
 
 ## Validation
 

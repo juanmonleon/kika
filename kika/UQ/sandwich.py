@@ -15,7 +15,7 @@ import logging
 
 from kika.sensitivities.sdf import SDFData
 from kika.sensitivities.profile import SensitivityProfile
-from kika.UQ.alignment import AlignmentReport, ParameterKey, align_sensitivity_covariance
+from kika.UQ.alignment import AlignmentReport, CovarianceInput, ParameterKey, align_sensitivity_covariance
 from kika.cov.cross_section_covariance import CrossSectionCovariance
 from kika.cov.multigroup.mg_legendre_covariance import MultigroupLegendreCovariance
 from kika._constants import (
@@ -431,7 +431,7 @@ def _profile_for_sandwich(
 
 def sandwich_uncertainty_propagation(
     sdf_data: Union[SDFData, SensitivityProfile],
-    cov_mat: Optional[Union[CrossSectionCovariance, List[CrossSectionCovariance]]] = None,
+    cov_mat: Optional[CovarianceInput] = None,
     legendre_cov_mat: Optional[Union[MultigroupLegendreCovariance, List[MultigroupLegendreCovariance]]] = None,
     reaction_filter: Optional[Dict[int, List[int]]] = None,
     nubar_mode: Union[str, Dict[int, str]] = "total",
@@ -468,8 +468,9 @@ def sandwich_uncertainty_propagation(
     sdf_data
         The sensitivity profile. Its ``response`` must be finite and non-zero.
     cov_mat
-        One cross-section covariance or a sequence of them. At least one of *cov_mat*
-        and *legendre_cov_mat* is required.
+        One cross-section covariance or a sequence of them, where any can be the matrix
+        of a nuclide (*covariance* in :func:`~kika.UQ.alignment.prepare_covariance`). At
+        least one of *cov_mat* and *legendre_cov_mat* is required.
     legendre_cov_mat
         One multigroup Legendre covariance or a sequence of them.
     reaction_filter : dict, optional
