@@ -383,6 +383,7 @@ def realise_blocks(
     *,
     sampling_method: str = "sobol",
     seed: Optional[int] = None,
+    stream: Optional[int] = None,
     dtype=np.float64,
 ) -> Tuple[Dict[Hashable, np.ndarray], Dict[Hashable, Dict[str, Any]]]:
     """Draw the uncorrelated normals for every prepared block and correlate them.
@@ -427,6 +428,14 @@ def realise_blocks(
         the sequence is seeded with it; under ``"random"`` and ``"lhs"`` block
         *i* (its position in *prepared*) is seeded with
         ``seed + i × BLOCK_SEED_STRIDE``.
+    stream
+        A number, 0 or more, that tells this call from others that share *seed* and
+        whose samples are paired with these by replica: calls with different streams
+        are independent. The seed used is derived from both. Under Sobol a seed of
+        its own is not enough, for the reason above, so the replicas are also put in
+        an order of their own: the points are still those of one sequence, and its
+        first ones are no longer the first replicas. ``None`` leaves the draw as
+        *seed* alone gives it.
     dtype
         Output dtype of every sample array.
 
@@ -450,7 +459,7 @@ def realise_blocks(
     prepared = list(prepared)
     samples: Dict[Hashable, np.ndarray] = {}
     diagnostics: Dict[Hashable, Dict[str, Any]] = {}
-    normals = _block_normals(prepared, n_samples, sampling_method, seed)
+    normals = _block_normals(prepared, n_samples, sampling_method, seed, stream)
 
     for index, (block, (z, block_seed, columns)) in enumerate(zip(prepared, normals)):
         y = z @ block.factor.T
@@ -495,8 +504,12 @@ class _PreparedBlock:
         return int(self.factor.shape[1])
 
 
-def _block_normals(prepared, n_samples, sampling_method, seed):
+def _block_normals(prepared, n_samples, sampling_method, seed, stream=None):
     """``[(z, seed_recorded, sobol_columns_or_None), ...]``, one per block."""
+    order_seed = None
+    if stream is not None and seed is not None:
+        derived = np.random.SeedSequence(int(seed), spawn_key=(int(stream),)).generate_state(2)
+        seed, order_seed = int(derived[0]), int(derived[1])
     if sampling_method.lower() != "sobol":
         out = []
         for index, block in enumerate(prepared):
@@ -515,6 +528,8 @@ def _block_normals(prepared, n_samples, sampling_method, seed):
         columns[index][j] = dimension
     total = sum(block.rank for block in prepared)
     z = _uncorrelated(dim=total, n=n_samples, method="sobol", seed=seed)
+    if stream is not None:
+        z = z[np.random.default_rng(order_seed).permutation(n_samples)]
     return [(z[:, cols], seed, cols) for cols in columns]
 
 

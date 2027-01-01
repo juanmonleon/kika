@@ -1973,7 +1973,7 @@ def toDrawSpace(matrix, meta, space) -> np.ndarray:
 
 def _drawEverything(blocks, index, nSamples, *, seed, space, decompositionMethod,
                     samplingMethod, psdMethod, nullTol, logger,
-                    statedBlocks=None, inDrawSpace=False):
+                    statedBlocks=None, inDrawSpace=False, stream=None):
     """Draw every block, each under the convention its covariance states.
 
     *inDrawSpace* says the relative blocks drawn in log space are already
@@ -2063,7 +2063,7 @@ def _drawEverything(blocks, index, nSamples, *, seed, space, decompositionMethod
             null_tol=deltaNullTol, verbose=False, logger=logger)
 
     samples, diagnostics = realise_blocks(
-        prepared, nSamples, sampling_method=samplingMethod, seed=seed)
+        prepared, nSamples, sampling_method=samplingMethod, seed=seed, stream=stream)
     for key, matrix in mixed:
         mask = logRows(index[key], space)
         drawn = np.array(samples[key], dtype=float)
@@ -2463,6 +2463,30 @@ def _nuclideName(target=None, zsymam=None) -> Optional[str]:
             return f"{match[1]}-{match[2]}{match[3]}"
         return str(target)
     return None
+
+
+def nuclideStream(za: int, isomer: int = 0) -> int:
+    """The stream of a nuclide for :func:`~kika.sampling.core.realise_blocks`."""
+    return 10 * int(za) + int(isomer)
+
+
+def _nuclideStream(suite, endfObj=None) -> int:
+    """:func:`nuclideStream` of a suite's target. A nuclear level (``_e2``) counts as
+    the first isomer, which is what the ACE and HDF5 files of it say."""
+    import re
+
+    nuclide = suite.PoPs.get(suite.target)
+    z = getattr(nuclide, "Z", None)
+    if z is None:
+        # A tape without the MF1 that names its nuclide.
+        za = getattr(endfObj, "zaid", None)
+        if za:
+            return nuclideStream(int(za))
+        raise ValueError(f"independentNuclides needs the Z and A of the target, and "
+                         f"{suite.target!r} states none")
+    isomer = re.search(r"_([em])(\d+)$", str(suite.target))
+    level = 0 if isomer is None else int(isomer[2]) if isomer[1] == "m" else min(int(isomer[2]), 1)
+    return nuclideStream(1000 * int(z) + int(getattr(nuclide, "A", None) or 0), level)
 
 
 def _evaluationInfo(endfObj, path) -> Dict[str, Any]:
@@ -3369,7 +3393,7 @@ def _recordsItsEnd(run):
 
 @_recordsItsEnd
 def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
-                     outputDir=None, formats: Sequence[str] = ("endf-delta",),
+                     independentNuclides: bool = False, outputDir=None, formats: Sequence[str] = ("endf-delta",),
                      grouping: str = "mf", space: str = "log",
                      labelPrefix: str = "realization",
                      decompositionMethod: str = "svd",
@@ -3479,6 +3503,13 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         one sequence seeded with *seed* serves every block, each block taking its
         own columns of it. With the other two methods, block *i* is seeded with
         ``seed + i * 1009``.
+    independentNuclides
+        ``True`` when the samples of several nuclides are to be used together, sample
+        *i* of one with sample *i* of the others. Each call then draws from *seed* and
+        its nuclide, so nuclides do not move together and the result does not depend
+        on the order of the calls. With ``False`` (default), the same seed gives
+        nuclides whose samples are correlated; with ``samplingMethod="sobol"`` so do
+        different seeds. It changes the samples that a seed gives.
     outputDir
         The run directory, created when missing (see the layout above). ``None``
         (default) writes nothing: the realisations are applied and checked, and
@@ -3831,7 +3862,8 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
 
     log = runLog if runLog is not None else RunLog(logger=logger, label=labelPrefix)
     log.event("started", f"perturbFromModel: {nSamples} sample(s), seed {seed}",
-              nSamples=nSamples, seed=seed, space=space, grouping=grouping,
+              nSamples=nSamples, seed=seed, independentNuclides=bool(independentNuclides),
+              space=space, grouping=grouping,
               decompositionMethod=decompositionMethod,
               samplingMethod=samplingMethod, psdMethod=psdMethod,
               dryRun=dryRun, formats=list(formats), nWorkers=nWorkers,
@@ -4105,7 +4137,8 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
             decompositionMethod=decompositionMethod,
             samplingMethod=samplingMethod, psdMethod=psdMethod, nullTol=nullTol,
             logger=None, statedBlocks=_sumRuleReference(statedBlocks, index, plan),
-            inDrawSpace=True)
+            inDrawSpace=True,
+            stream=_nuclideStream(suite, endfObj) if independentNuclides else None)
         _pinRemovedRows(samples, index, plan)
         _refuseNonPositiveFactors(samples, index)
     for key, diag in drawDiagnostics.items():
@@ -4235,6 +4268,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         result.files["metadata"] = outputDir / "run_metadata.json"
         _writeRunMetadata(result, outputDir, covReport, suiteReport, sourcePath,
                           original, seed, space, psdMethod, nWorkers=nWorkers,
+                          independentNuclides=independentNuclides,
                           crossSectionSums=crossSectionSums, sumBlocks=sumRecord,
                           resonanceRegion=resonanceRecord)
         log.write(outputDir)
@@ -4412,6 +4446,7 @@ def _writeRunMetadata(result: RunResult, outputDir: Path, covReport, suiteReport
                       psdMethod: str = "none", nWorkers: int = 1,
                       crossSectionSums: bool = True,
                       sumBlocks: Optional[Mapping[str, Any]] = None,
+                      independentNuclides: bool = False,
                       resonanceRegion: Optional[Mapping[str, Any]] = None) -> Path:
     """The run's own account of itself, beside the samples.
 
@@ -4431,6 +4466,7 @@ def _writeRunMetadata(result: RunResult, outputDir: Path, covReport, suiteReport
         "request": {str(key): value for key, value in request.items()} if isinstance(
             request, Mapping) else str(request),
         "seed": seed,
+        "independentNuclides": bool(independentNuclides),
         "space": space,
         "grouping": result.grouping,
         "crossSectionSums": crossSectionSums,

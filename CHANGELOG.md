@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- `perturbFromModel` and `perturbProcessed` take `independentNuclides=True`, for samples of several nuclides used in one
+  calculation. Without it those samples are correlated: always with one seed, and with Sobol also with different seeds.
+
 ### Changed results
 
 - The covariance of a reaction that MF31 or MF33 states as a sum of others: each sum applies between its own energies,

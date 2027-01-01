@@ -29,7 +29,8 @@ from kika.sampling.model_perturbation import (RunResult, _blockLabel,
                                               _drawEverything, _kikaVersion,
                                               _pinRemovedRows, _recordsItsEnd,
                                               _refuseNonPositiveFactors,
-                                              _refuseOutOfLog, _writeRunMetadata)
+                                              _refuseOutOfLog, _writeRunMetadata,
+                                              nuclideStream)
 from kika.sampling.perturbation_set import PerturbationSet, writeFactorsTable
 
 __all__ = ["perturbProcessed", "readGroupCovariance", "inspectProcessed", "GROUP_FORMATS"]
@@ -574,7 +575,8 @@ def _log1p(sigma):
 
 @_recordsItsEnd
 def perturbProcessed(source, covariance, reactions: Optional[Sequence[int]] = None,
-                     nSamples: int = 1, *, seed: int = 0, outputDir=None,
+                     nSamples: int = 1, *, seed: int = 0,
+                     independentNuclides: bool = False, outputDir=None,
                      energyRanges: Optional[Sequence[Tuple[float, float]]] = None,
                      labelPrefix: str = "realization",
                      decompositionMethod: str = "svd", samplingMethod: str = "sobol",
@@ -629,9 +631,12 @@ def perturbProcessed(source, covariance, reactions: Optional[Sequence[int]] = No
         reactions that decompose it.
     nSamples, seed
         The number of realisations and the base seed. The draw is seeded with *seed*
-        plus the ZA, so two nuclides drawn with one seed are independent and a nuclide
-        takes the same factors at every temperature it is stored at, whatever the format,
-        when the same reactions are drawn and repaired alike.
+        plus the ZA. A nuclide takes the same factors at every temperature it is stored
+        at, whatever the format, when the same reactions are drawn and repaired alike.
+    independentNuclides
+        As in :func:`~kika.sampling.model_perturbation.perturbFromModel`: ``True`` when
+        the samples of several nuclides are to be used together. The ZA in the seed is
+        not enough for that with ``samplingMethod="sobol"``.
     outputDir
         The run directory, created when missing. ``None`` writes nothing.
     energyRanges
@@ -701,7 +706,8 @@ def perturbProcessed(source, covariance, reactions: Optional[Sequence[int]] = No
         raise FileNotFoundError(f"library index not found: {baseIndex}")
     log = runLog if runLog is not None else RunLog(logger=logger, label=labelPrefix)
     log.event("started", f"perturbProcessed: {nSamples} sample(s), seed {seed}",
-              nSamples=nSamples, seed=seed, space="log", processed=True,
+              nSamples=nSamples, seed=seed, independentNuclides=bool(independentNuclides),
+              space="log", processed=True,
               decompositionMethod=decompositionMethod, samplingMethod=samplingMethod,
               dryRun=dryRun, formats=[], source=str(source), covarianceSource=str(covariance),
               outputDir=str(outputDir) if outputDir is not None else None,
@@ -718,7 +724,7 @@ def perturbProcessed(source, covariance, reactions: Optional[Sequence[int]] = No
                                 "nuclide": table.name})
     try:
         return _run(table, za, stated, statedBlocks, edges, isomer, reactions, nSamples, seed,
-                    outputDir, energyRanges, labelPrefix, decompositionMethod, samplingMethod,
+                    independentNuclides, outputDir, energyRanges, labelPrefix, decompositionMethod, samplingMethod,
                     conditioningPlan, maxRelativeStd, nullTol, onMissing, dryRun, writeFactors,
                     writeSets, baseIndex, indexDir, continueIndex, log, covariance, kind,
                     block_key_text)
@@ -726,8 +732,8 @@ def perturbProcessed(source, covariance, reactions: Optional[Sequence[int]] = No
         table.close()
 
 
-def _run(table, za, stated, statedBlocks, edges, isomer, reactions, nSamples, seed, outputDir,
-         energyRanges, labelPrefix, decompositionMethod, samplingMethod, conditioningPlan,
+def _run(table, za, stated, statedBlocks, edges, isomer, reactions, nSamples, seed,
+         independentNuclides, outputDir, energyRanges, labelPrefix, decompositionMethod, samplingMethod, conditioningPlan,
          maxRelativeStd, nullTol, onMissing, dryRun, writeFactors, writeSets, baseIndex,
          indexDir, continueIndex, log, covariance, kind, keyText) -> RunResult:
     log.stage = "request"
@@ -792,7 +798,9 @@ def _run(table, za, stated, statedBlocks, edges, isomer, reactions, nSamples, se
 
     with log.timed("drawn", f"drew {nSamples} sample(s)"):
         samples, diagnostics = _drawEverything(
-            repaired, index, nSamples, seed=int(seed) + table.za, space="log",
+            repaired, index, nSamples,
+            seed=int(seed) if independentNuclides else int(seed) + table.za,
+            stream=_streamOf(table) if independentNuclides else None, space="log",
             decompositionMethod=decompositionMethod, samplingMethod=samplingMethod,
             psdMethod="none", nullTol=nullTol, logger=None, inDrawSpace=True)
         _pinRemovedRows(samples, index, plan)
@@ -877,9 +885,22 @@ def _run(table, za, stated, statedBlocks, edges, isomer, reactions, nSamples, se
         result.files.update(log=outputDir / "run.log.jsonl", report=outputDir / "report.html",
                             metadata=outputDir / "run_metadata.json")
         _writeRunMetadata(result, outputDir, None, None, table.path,
-                          {33: sorted(reactions) if reactions is not None else None}, seed, "log")
+                          {33: sorted(reactions) if reactions is not None else None}, seed, "log",
+                          independentNuclides=independentNuclides)
         log.write(outputDir)
     return result
+
+
+def _streamOf(table) -> int:
+    """The stream of a file's nuclide; ACE writes isomer *m* as A + 300 + 100 m."""
+    za, isomer = table.za, int(getattr(table, "metastable", 0))
+    if za % 1000 > 300:
+        # The m that leaves the mass number nearest to the nuclides of that Z.
+        z, a = divmod(za, 1000)
+        usual = z * (2.0 + 0.006 * z)
+        isomer = min(range(1, 5), key=lambda m: abs(a - 300 - 100 * m - usual))
+        za -= 300 + 100 * isomer
+    return nuclideStream(za, isomer)
 
 
 def _indexPath(baseline: Path, folder: Path, number: int) -> Path:
