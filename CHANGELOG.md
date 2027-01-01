@@ -363,6 +363,8 @@
 
 ### Changed
 
+- `sandwich_uncertainty_propagation` no longer stops where the covariance is not given (`nan`) and the sensitivity is not zero: it gives the
+  uncertainty of what is given, says so, and adds the `interval` in which the true one is, whatever the missing covariances are.
 - `check_covariances`: a resonance of MF32 that MF2 does not have (`parameters_not_in_mf2`) is now a defect, and
   one MF32 lists more times than MF2 is reported (`resonances_repeated`, new).
 - Cross sections and nu-bar are drawn in log space only: `space="linear"` is refused for MF31 and

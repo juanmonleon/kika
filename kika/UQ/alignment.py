@@ -15,6 +15,7 @@ from kika.sensitivities.sdf import SDFData
 
 AliasPolicy = Literal["exact", "tsurfer"]
 MissingPolicy = Literal["error", "drop"]
+NotGivenPolicy = Literal["error", "mark"]
 
 
 @dataclass(frozen=True, order=True)
@@ -140,6 +141,13 @@ class AlignmentReport:
         Pairs ``(row, col)`` of aligned keys with no covariance block, taken as zero.
         Each pair is listed once, with ``row`` at or before ``col`` in the aligned
         order.
+    not_given
+        Pairs ``(row, col)`` of aligned keys, listed in the same way, whose covariance is
+        not given, or only in part, in groups where the sensitivities are not zero.
+    null_variance
+        Aligned keys with a variance of zero in a group where a sensitivity is not zero:
+        that group adds nothing, and a file of covariances cannot say whether the
+        variance is zero or was not evaluated.
     missing_covariance
         Sensitivity keys with no diagonal covariance block.
     dropped
@@ -167,6 +175,8 @@ class AlignmentReport:
     aliases: List[AliasMapping] = field(default_factory=list)
     zeros_inserted: Dict[int, List[ParameterKey]] = field(default_factory=dict)
     zero_covariance_blocks: List[Tuple[ParameterKey, ParameterKey]] = field(default_factory=list)
+    not_given: List[Tuple[ParameterKey, ParameterKey]] = field(default_factory=list)
+    null_variance: List[ParameterKey] = field(default_factory=list)
     missing_covariance: List[ParameterKey] = field(default_factory=list)
     dropped: List[ParameterKey] = field(default_factory=list)
     policy_exclusions: Dict[int, List[ParameterKey]] = field(default_factory=dict)
@@ -222,6 +232,9 @@ class AlignmentResult:
         The input profiles as format-neutral objects, before any alias or drop.
     report : AlignmentReport
         What was aliased, inserted, dropped or assumed.
+    not_given : numpy.ndarray of bool
+        Shape of *covariance*: where the covariance is not given, and *covariance* is
+        zero, or where only a part of it is, and *covariance* is that part.
     """
 
     sensitivity_vectors: np.ndarray
@@ -232,6 +245,7 @@ class AlignmentResult:
     reaction_spans: Dict[int, Tuple[int, int]]
     profiles: Tuple[SensitivityProfile, ...]
     report: AlignmentReport
+    not_given: Optional[np.ndarray] = None
 
 
 @dataclass
@@ -255,11 +269,15 @@ class PreparedCovariance:
     assumptions : tuple of str
         The assumptions made while normalising, copied into the report of each
         alignment that uses the object.
+    partial : dict
+        For the pairs of *blocks* where it happens, a matrix of bool: the entries that are
+        only a part of the covariance.
     """
 
     energy_grid_mev: np.ndarray
     blocks: Dict[Tuple[ParameterKey, ParameterKey], np.ndarray]
     assumptions: Tuple[str, ...] = ()
+    partial: Dict[Tuple[ParameterKey, ParameterKey], np.ndarray] = field(default_factory=dict)
 
 
 CovarianceInput = Union[CrossSectionCovariance, Sequence[CrossSectionCovariance]]
@@ -353,25 +371,28 @@ def _store_block(
     return symmetrized
 
 
-def _settle_not_given(matrix, vectors, uncertainties, keys, n_groups, report) -> None:
-    """Zero, in place, the ``nan`` entries no sensitivity multiplies; AlignmentError if one does."""
-    not_given = np.isnan(matrix)
-    if not not_given.any():
-        return
+def _settle_not_given(matrix, partial, vectors, uncertainties, keys, n_groups, refuse, report) -> np.ndarray:
+    """Zero, in place, the ``nan`` entries, and say where the covariance is not complete; AlignmentError if that is refused and a sensitivity needs it."""
+    absent = np.isnan(matrix)
     used = ((vectors != 0.0) | (np.nan_to_num(uncertainties) != 0.0)).any(axis=0)
+    report.null_variance = [keys[i] for i in np.unique(np.flatnonzero(used & (np.diagonal(matrix) == 0.0) & ~np.diagonal(partial)) // n_groups)]
 
     def reactions(entries):
         return ", ".join(keys[i].label for i in np.unique(np.flatnonzero(entries.any(axis=1)) // n_groups))
 
-    needed = not_given & np.outer(used, used)
-    if needed.any():
+    needed = (absent | partial) & np.outer(used, used)
+    if needed.any() and refuse:
         raise AlignmentError(
             "the covariance is not given (nan) in groups where the sensitivity is not zero: "
             + reactions(needed), report)
-    matrix[not_given] = 0.0
-    report.assumptions.append(
-        "covariance not given (nan) in groups where every sensitivity is zero, entered as zero: "
-        + reactions(not_given))
+    matrix[absent] = 0.0
+    if (absent & ~needed).any():
+        report.assumptions.append(
+            "covariance not given (nan) in groups where every sensitivity is zero, entered as zero: "
+            + reactions(absent & ~needed))
+    pairs = np.unique(np.argwhere(np.triu(needed)) // n_groups, axis=0)
+    report.not_given = [(keys[i], keys[j]) for i, j in pairs]
+    return needed
 
 
 def _relative_xs_blocks(
@@ -616,6 +637,7 @@ def align_sensitivity_covariance(
     missing: MissingPolicy = "error",
     energy_rtol: float = 1.0e-8,
     prepared_covariance: Optional[PreparedCovariance] = None,
+    not_given: NotGivenPolicy = "error",
 ) -> AlignmentResult:
     """Align one or more sensitivity profiles with relative covariance blocks.
 
@@ -628,7 +650,8 @@ def align_sensitivity_covariance(
     it applies) in sorted order, each with its energy groups in ascending energy. The
     sandwich rule ``S @ C @ S`` can then be applied directly to the rows of
     ``sensitivity_vectors``. A covariance that is not given (``nan``) is entered as
-    zero, with a note in the report, if no sensitivity multiplies it. The covariance of a pair of parameters with no block is
+    zero, with a note in the report, if no sensitivity multiplies it; *not_given* says
+    what to do if one does. The covariance of a pair of parameters with no block is
     zero and is listed in the report. A covariance block for a parameter that no
     profile has is ignored, without a report entry. All profiles must share the grid
     of the first one, and the covariance must match it; nothing is condensed.
@@ -665,6 +688,11 @@ def align_sensitivity_covariance(
         Normalised covariance from :func:`prepare_covariance`, used in place of
         *covariance* and *legendre_covariance*. Its grid must match that of the
         profiles.
+    not_given : {"error", "mark"}
+        What to do with a covariance that is not given (``nan``), or only in part, in a
+        group whose sensitivity, or its uncertainty, is not zero. ``"error"`` raises;
+        ``"mark"`` keeps what is given and marks it in the ``not_given`` of the result
+        and of its report.
 
     Returns
     -------
@@ -674,7 +702,7 @@ def align_sensitivity_covariance(
     Raises
     ------
     ValueError
-        If *alias_policy* or *missing* is not one of the strings above, *profiles* is
+        If *alias_policy*, *missing* or *not_given* is not one of the strings above, *profiles* is
         empty, or *prepared_covariance* is given together with *covariance* or
         *legendre_covariance*.
     MissingCovarianceError
@@ -685,8 +713,8 @@ def align_sensitivity_covariance(
         is invalid (see :func:`prepare_covariance`), a sensitivity MT is negative and
         not -2 (and not itself in the covariance), an alias is ambiguous or collides
         with an equally close key, no parameter remains after dropping, the
-        assembled covariance is not symmetric, or it is not given (``nan``) in a group
-        whose sensitivity, or its uncertainty, is not zero.
+        assembled covariance is not symmetric, or it is not given where it is needed
+        and ``not_given="error"``.
     TypeError
         If an element of *profiles* is neither a
         :class:`~kika.sensitivities.profile.SensitivityProfile` nor an
@@ -696,6 +724,8 @@ def align_sensitivity_covariance(
         raise ValueError("alias_policy must be 'exact' or 'tsurfer'")
     if missing not in ("error", "drop"):
         raise ValueError("missing must be 'error' or 'drop'")
+    if not_given not in ("error", "mark"):
+        raise ValueError("not_given must be 'error' or 'mark'")
     if not profiles:
         raise ValueError("at least one sensitivity profile is required")
 
@@ -851,6 +881,7 @@ def align_sensitivity_covariance(
         report.sensitivity_coverage.append(kept_abs / total_abs if total_abs else 1.0)
 
     full_covariance = np.zeros((n_parameters, n_parameters))
+    partial = np.zeros(full_covariance.shape, dtype=bool)
     for row_index, row in enumerate(selected_keys):
         for col_index, col in enumerate(selected_keys):
             block = blocks.get((row, col))
@@ -861,7 +892,8 @@ def align_sensitivity_covariance(
             r0 = row_index * n_groups
             c0 = col_index * n_groups
             full_covariance[r0:r0 + n_groups, c0:c0 + n_groups] = block
-    _settle_not_given(full_covariance, vectors, uncertainties, selected_keys, n_groups, report)
+            partial[r0:r0 + n_groups, c0:c0 + n_groups] = prepared_covariance.partial.get((row, col), False)
+    incomplete = _settle_not_given(full_covariance, partial, vectors, uncertainties, selected_keys, n_groups, not_given == "error", report)
     if not np.allclose(full_covariance, full_covariance.T, rtol=1e-12, atol=1e-15):
         raise AlignmentError("assembled covariance matrix is not symmetric", report)
     full_covariance = 0.5 * (full_covariance + full_covariance.T)
@@ -885,4 +917,5 @@ def align_sensitivity_covariance(
         reaction_spans=spans,
         profiles=neutral,
         report=report,
+        not_given=incomplete,
     )

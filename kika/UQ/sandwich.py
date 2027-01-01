@@ -99,6 +99,8 @@ class UncertaintyResult:
         number as ``relative_uncertainty`` (kept under both names because
         callers read both). The absolute σ is
         ``relative_uncertainty * abs(response_value)``.
+        Where the covariance is not complete (``alignment_report.not_given``), both are
+        those of what is given, and *interval* holds the true uncertainty.
     relative_uncertainty : float
         Relative uncertainty (σ/μ)
     response_value : float
@@ -133,6 +135,10 @@ class UncertaintyResult:
     alignment_report : AlignmentReport, optional
         Record of the aliases, zero insertions, drops, exclusions and assumptions of
         the alignment.
+    interval : tuple of (float, float)
+        The relative uncertainties between which the true one is, whatever the covariances
+        that are not given are: no correlation is above one. ``inf`` above if a variance
+        is not given, or is negative; both ends are ``relative_uncertainty`` if all is given.
     """
     total_variance: float
     total_uncertainty: float
@@ -150,6 +156,12 @@ class UncertaintyResult:
     bootstrap_n_samples: Optional[int] = None
     ci_level: float = 0.95
     alignment_report: Optional[AlignmentReport] = None
+    interval: Optional[Tuple[float, float]] = None
+
+    @property
+    def complete(self) -> bool:
+        """Whether every covariance that the sensitivities need is given."""
+        return self.alignment_report is None or not self.alignment_report.not_given
 
     @property
     def response_relative_error(self) -> float:
@@ -178,6 +190,15 @@ class UncertaintyResult:
         lines.append("NUCLEAR DATA UNCERTAINTY  (sigma_ND = sqrt(S^T C S))")
         lines.append(f"  Nominal:                         ± {nuclear_data_rel_pct:.3f}%")
         lines.append(f"  Absolute:                        ± {nuclear_data_abs:.6e}")
+        if not self.complete:
+            low, high = self.interval
+            lines.append("  This is the uncertainty of what is given. Not given, or only in part:")
+            lines += [f"    {text}" for text in _pairs_by_nuclide(self.alignment_report.not_given)]
+            lines.append(f"  The true one is between {low * 100:.3f}% and {high * 100:.3f}%." if np.isfinite(high) else
+                         "  It has no upper bound: one of the variances is not given, or is negative.")
+        if self.alignment_report is not None and self.alignment_report.null_variance:
+            lines.append("  Variance of zero where the sensitivity is not zero (none, or not evaluated):")
+            lines.append("    " + ", ".join(key.label for key in self.alignment_report.null_variance))
 
         if self.bootstrap_n_samples is not None and self.bootstrap_ci_low is not None:
             ci_pct = int(round(self.ci_level * 100))
@@ -269,6 +290,42 @@ class UncertaintyResult:
             lines.append("✓ Low uncertainty level")
             
         return "\n".join(lines)
+
+
+def _pairs_by_nuclide(pairs) -> List[str]:
+    """One line for each parameter: those it has no complete covariance with."""
+    found: Dict[ParameterKey, List[str]] = {}
+    for row, col in pairs:
+        found.setdefault(row, []).append("itself" if row == col else col.label)
+    return [f"{row.label} with {', '.join(names)}" for row, names in found.items()]
+
+
+def _interval(sensitivity, covariance, not_given, n_groups) -> Tuple[float, float]:
+    """The interval of the relative uncertainty for any covariance in the place of those of *not_given*, by Cauchy-Schwarz."""
+    variance = float(sensitivity @ np.where(not_given, 0.0, covariance) @ sensitivity)
+    needed = not_given & np.outer(sensitivity != 0.0, sensitivity != 0.0)
+    if needed.diagonal().any() or (covariance.diagonal()[sensitivity != 0.0] < 0.0).any():
+        return 0.0, np.inf
+
+    def deviation(groups):
+        own = covariance[np.ix_(groups, groups)]
+        alone = float(np.sum(abs(sensitivity[groups]) * np.sqrt(own.diagonal())))
+        if needed[np.ix_(groups, groups)].any():
+            return alone
+        squared = float(sensitivity[groups] @ own @ sensitivity[groups])
+        return np.nan if squared < -1.0e-12 * alone ** 2 else np.sqrt(max(squared, 0.0))
+
+    bound = 0.0
+    for i in range(0, len(sensitivity), n_groups):
+        for j in range(0, len(sensitivity), n_groups):
+            block = needed[i:i + n_groups, j:j + n_groups]
+            # Groups that lack the same columns lack one covariance, that of their sum with the sum of those columns.
+            for pattern in np.unique(block[block.any(axis=1)], axis=0):
+                rows = i + np.flatnonzero((block == pattern).all(axis=1))
+                bound += deviation(rows) * deviation(j + np.flatnonzero(pattern))
+    if not variance + bound >= 0.0:
+        return 0.0, np.inf
+    return float(np.sqrt(max(variance - bound, 0.0))), float(np.sqrt(variance + bound))
 
 
 def _format_nuclide(zaid: int) -> str:
@@ -403,7 +460,8 @@ def sandwich_uncertainty_propagation(
     variance and ``total_uncertainty`` a relative sigma. A sensitivity with no
     covariance is an error, or is dropped with ``missing="drop"``; a covariance with
     no sensitivity is ignored; a pair of parameters with no cross block counts as zero
-    covariance.
+    covariance. Where a covariance is marked as not given (``nan``), the variance is that
+    of what is given, and the result says between which values the true one is.
 
     Parameters
     ----------
@@ -493,6 +551,7 @@ def sandwich_uncertainty_propagation(
         alias_policy=alias_policy,
         missing=missing,
         energy_rtol=energy_tolerance,
+        not_given="mark",
     )
     source_keys = {
         ParameterKey.from_sensitivity(r.zaid, r.mt) for r in source_profile.reactions
@@ -569,6 +628,7 @@ def sandwich_uncertainty_propagation(
         bootstrap_n_samples=n_bootstrap if bootstrap else None,
         ci_level=ci_level,
         alignment_report=aligned.report,
+        interval=_interval(sensitivity_vector, covariance_matrix, aligned.not_given, n_groups) if aligned.report.not_given else (total_uncertainty,) * 2,
     )
 
 def _resolve_nubar_redundancy(

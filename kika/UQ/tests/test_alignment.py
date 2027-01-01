@@ -7,6 +7,8 @@ from kika.UQ.alignment import (
     ParameterKey,
     align_sensitivity_covariance,
 )
+from kika.UQ.sandwich import _interval, sandwich_uncertainty_propagation
+from kika.UQ.similarity import similarity_ck
 from kika.cov.cross_section_covariance import CrossSectionCovariance
 from kika.sensitivities.profile import SensitivityProfile, SensitivityReaction
 from kika.sensitivities.sdf import SDFData, SDFReactionData
@@ -276,6 +278,44 @@ def test_a_group_not_given_is_refused_where_it_would_count(sensitivity, uncertai
     with pytest.raises(AlignmentError, match="not given.*ZAID=26056 MT=2"):
         align_sensitivity_covariance(
             [profile((26056, 2, sensitivity, uncertainty))], covariance(NOT_GIVEN_BELOW_1_KEV))
+
+
+NOT_GIVEN = np.full((2, 2), np.nan)
+ELASTIC_AND_CAPTURE = profile((26056, 2, [1.0, 1.0], [0.0, 0.0]), (26056, 102, [0.0, -1.0], [0.0, 0.0]))
+
+
+def test_a_pair_not_given_leaves_an_interval_for_the_uncertainty():
+    given = covariance(((26056, 2), (26056, 2), np.full((2, 2), 0.01)), ((26056, 102), (26056, 102), 0.09 * np.eye(2)), ((26056, 2), (26056, 102), NOT_GIVEN))
+    found = sandwich_uncertainty_propagation(ELASTIC_AND_CAPTURE, given, bootstrap=False)
+    # Deviations of 0.2 and 0.3, with any correlation.
+    assert found.relative_uncertainty == pytest.approx(np.sqrt(0.13)) and found.interval == pytest.approx((0.1, 0.5))
+    assert not found.complete and "between 10.000% and 50.000%" in repr(found) and "ZAID=26056 MT=2 with ZAID=26056 MT=102" in repr(found)
+    with pytest.raises(AlignmentError, match="not given"):
+        similarity_ck(ELASTIC_AND_CAPTURE, ELASTIC_AND_CAPTURE, given)
+
+
+def test_a_variance_not_given_leaves_no_upper_bound():
+    found = sandwich_uncertainty_propagation(profile((26056, 2, [1.0, 1.0], [0.0, 0.0])), covariance(NOT_GIVEN_BELOW_1_KEV), bootstrap=False)
+    assert found.relative_uncertainty == pytest.approx(0.2) and found.interval == (0.0, np.inf) and "no upper bound" in repr(found)
+
+
+def test_all_given_is_an_interval_of_one_value_and_a_null_variance_is_told():
+    found = sandwich_uncertainty_propagation(profile((26056, 2, [1.0, 1.0], [0.0, 0.0])), covariance(((26056, 2), (26056, 2), np.diag([0.0, 0.04]))), bootstrap=False)
+    assert found.complete and found.interval == (found.relative_uncertainty,) * 2
+    assert found.alignment_report.null_variance == [ParameterKey("xs", 26056, 2)]
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_interval_holds_every_covariance_that_completes_what_is_given(seed):
+    random = np.random.default_rng(seed)
+    root, sensitivity = random.normal(size=(9, random.integers(1, 10))), random.normal(size=9) * (random.random(9) > 0.2)
+    true = root @ root.T
+    lost = np.triu(random.random((9, 9)) < 0.3, 1)
+    lost[3:6, 6:] = True
+    lost |= lost.T
+    given = np.where(lost, 0.4 * true, true)
+    low, high = _interval(sensitivity, given, lost, 3)
+    assert low * (1 - 1e-9) <= np.sqrt(sensitivity @ true @ sensitivity) <= high * (1 + 1e-9) < np.inf
 
 
 def test_an_infinite_covariance_is_refused_whatever_the_sensitivity():

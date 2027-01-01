@@ -189,7 +189,6 @@ def test_one_object_for_the_plots_and_the_propagation(neon):
 def test_the_propagation_takes_it(uranium, neon):
     from kika.sensitivities.sdf import SDFData, SDFReactionData
     from kika.UQ import sandwich_uncertainty_propagation
-    from kika.UQ.alignment import AlignmentError
 
     def propagated(found, zaid, edges):
         got = found.groups(edges, Weight.slowing_down())
@@ -200,5 +199,6 @@ def test_the_propagation_takes_it(uranium, neon):
     got, result = propagated(uranium[0], 92238, [1e3, 1e5, 1e6, 5e6])
     s = np.array([0.1, 0.2, 0.05])
     assert result.total_variance == pytest.approx(s @ got.relative_covariance((2, 1)) @ s, rel=1e-9)
-    with pytest.raises(AlignmentError, match="not given"):
-        propagated(neon[0], 10020, [1e6, 3e6, 5e6, 1.9e7])
+    assert result.complete and result.interval == (result.relative_uncertainty,) * 2
+    got, result = propagated(neon[0], 10020, [1e6, 3e6, 5e6, 1.9e7])
+    assert np.isnan(got.covariance((2, 1))).any() and not result.complete and result.interval == (0.0, np.inf)
