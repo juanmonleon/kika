@@ -137,7 +137,7 @@ def seriesQM(mt: int, qi: float, qs: Dict[int, float]) -> float:
     return qi
 
 
-def _tables(suite, label: str, report) -> Dict[int, Tuple[np.ndarray, np.ndarray, float]]:
+def _tables(suite, label: str, report, sums: Sequence[int] = ()) -> Dict[int, Tuple[np.ndarray, np.ndarray, float]]:
     """``{MT: (x, y, QI)}`` of the *label* cross sections, MT1 summed when the file has none."""
     from kika._constants import mf3SumComponents
     from kika.nuclear_data.model import Regions1d, XYs1d
@@ -167,6 +167,10 @@ def _tables(suite, label: str, report) -> Dict[int, Tuple[np.ndarray, np.ndarray
         parts = {mt for mt in out if mt < 200 or 600 <= mt < 900}
         out[1] = *_summed(out, {mt for mt in parts if not set(mf3SumComponents(mt, parts))}), 0.0
         report.approximated("MT1 is the sum of the reactions: an OpenMC file does not state the total")
+    for mt in sorted(set(sums) - set(out), reverse=True):  # the inner sums first: MT27 before MT3
+        if parts := mf3SumComponents(mt, set(out)):
+            out[mt] = *_summed(out, parts), 0.0
+            report.approximated(f"MT{mt} is the sum of its parts", routine=True)
     for total, levels in {4: range(50, 92), 103: _SERIES[600], 104: _SERIES[650], 105: _SERIES[700],
                           106: _SERIES[750], 107: _SERIES[800], 16: _SERIES[875]}.items():
         # A sum's Q is that of its lowest level, where the source states none for the sum.
@@ -209,7 +213,7 @@ def _kelvin(style) -> float:
 
 
 def writeProcessedPendf(suite, path, temperatures: Optional[Sequence[float]] = None, *, mat: Optional[int] = None,
-                        report=None):
+                        report=None, sums: Sequence[int] = ()):
     """The cross sections of a processed suite (read from ACE or OpenMC HDF5) as a PENDF.
 
     One material per temperature, in increasing order: MF1/451 (LRP=2), MF2/151
@@ -230,6 +234,8 @@ def writeProcessedPendf(suite, path, temperatures: Optional[Sequence[float]] = N
         all by default.
     mat
         The ENDF material number; ENDF-6's table gives it by default.
+    sums
+        MT numbers of sums (MT3, MT27) to write as the sum of their parts where the suite does not hold them.
 
     Returns
     -------
@@ -266,7 +272,7 @@ def writeProcessedPendf(suite, path, temperatures: Optional[Sequence[float]] = N
 
     materials, meant, unresolved = [], [], False
     for kelvin in wanted:
-        tables = _tables(suite, styles[kelvin], report)
+        tables = _tables(suite, styles[kelvin], report, sums)
         qs = {mt: q for mt, (_, _, q) in tables.items()}
         written = {mt: fieldTable(x, y) for mt, (x, y, _) in tables.items()}
         sections = materialHead(mat, za, awr, temperature=kelvin, emax=max(x[-1] for x, _ in written.values()),

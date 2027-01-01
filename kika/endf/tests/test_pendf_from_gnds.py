@@ -139,3 +139,21 @@ def test_a_radius_only_gnds_evaluation_writes_its_own_range(tmp_path):
         from kika.processing.resonances.grid import _endf_field
         np.testing.assert_allclose(np.interp(_endf_field(energies), xs, ys), values, rtol=1e-6,
                                    atol=1e-9 * np.abs(values).max())
+
+
+def test_a_sum_the_suite_drops_is_written_from_its_parts(tmp_path):
+    """FUDGE's suites have no MT3, which the evaluation does."""
+    from kika.endf.writers.pointwise import writeProcessedPendf
+    from kika.endf.reconstruction import reconstruct_endf
+    from kika.processing.resonances.suite import attach_reconstruction
+    done = reconstruct_endf(TAPE)
+    suite = done.suite
+    attach_reconstruction(suite, done.result)
+    suite.sums = [r for r in suite.sums if r.ENDF_MT != 3]
+    writeProcessedPendf(suite, tmp_path / "without.pendf", [0.0], mat=2631)
+    writeProcessedPendf(suite, tmp_path / "with.pendf", [0.0], mat=2631, sums=[3, 27])
+    without, tables = (read_endf(str(tmp_path / f"{n}.pendf"), mf_numbers=[3]).mf[3].mt for n in ("without", "with"))
+    assert 3 not in without and 3 in tables
+    at = np.geomspace(1e-4, 1e6, 500)
+    value = lambda mt: np.interp(at, tables[mt].energies, tables[mt].cross_sections)
+    np.testing.assert_allclose(value(3) + value(2), value(1), rtol=2e-3)
