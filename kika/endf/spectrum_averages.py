@@ -20,6 +20,12 @@ __all__ = ["Emitted", "NuclideAverages", "Shape"]
 
 #: What moves the average of a spectrum, besides its probabilities.
 FISSION, NEUTRONS = "fission", "neutrons"
+SPECTRUM = "spectrum"
+
+
+def is_spectrum(quantity) -> bool:
+    """Whether a quantity is the spectrum of an incident group, ``(MT, "spectrum", g)``."""
+    return isinstance(quantity, tuple) and len(quantity) == 3 and quantity[1] == SPECTRUM
 
 
 @dataclass(frozen=True)

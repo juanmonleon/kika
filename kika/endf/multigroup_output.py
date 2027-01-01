@@ -5,6 +5,7 @@ import csv
 import tempfile
 import time
 import warnings
+from itertools import combinations
 from pathlib import Path
 from typing import List, Optional
 
@@ -15,8 +16,9 @@ from ..processing.covariances import NU, IntervalState, PairState
 from ..processing.covariances.contribution import NULL
 from ..processing.groups.integrals import checked_weight, on_the_ends, rounding_note
 from .group_averages import ends_of
+from .material_covariance import MaterialCovariance, evaluated_as
 from .multigroup_report import (
-    CLOSED, DOUBTFUL, GIVEN, MISSING, PARTLY, ZERO, Contents, Finding, covariance_page, groups_of, in_short,
+    CLOSED, DOUBTFUL, GIVEN, MISSING, PARTLY, ZERO, Contents, Finding, Other, covariance_page, groups_of, in_short,
 )
 from .multigroup_tapes import tapes_of, write_tape
 from .reconstruction_report import _library
@@ -144,6 +146,74 @@ def _mts(mts) -> str:
     return ", ".join(f"MT{mt}" if isinstance(mt, int) else str(mt) for mt in mts)
 
 
+class _Nuclide:
+    """One of the nuclides of a file, at one temperature."""
+
+    def __init__(self, run, temperature, edges, weight):
+        self.zaid, self.mat, self.evaluated = _file_zaid(run), _mat(run), evaluated_as(run)
+        self.name, self.source = self.evaluated.name, run.cross_section_covariance(temperature)
+        self.found = self.source.groups(edges, weight)
+        self.matrix, self.left, self.contents = _matrix_and_contents(self.found, self.zaid)
+
+
+class _Between:
+    """The matrices between two nuclides of a file."""
+
+    def __init__(self, one: _Nuclide, other: _Nuclide, edges, weight):
+        found = MaterialCovariance(one.source, other.source, one.evaluated, other.evaluated).groups(edges, weight)
+        self.sides, tape = (one, other), found._stated_by_the_first()
+        self.blocks = self._relative(found)
+        #: Those that the tape of the first one can have.
+        self.of_the_first = self.blocks if tape is found else self._relative(tape)
+        self.said = Other((one.name, other.name), [(p, q, name) for (p, q), name in found._source.pairs.items()], list(found.notes))
+
+    def _relative(self, found) -> dict:
+        out = {}
+        for p in self.sides[0].contents.groups:
+            for q in self.sides[1].contents.groups:
+                block = found.relative_covariance(p, q) if found.relates(p, q) else np.zeros(1)
+                block[~np.isfinite(block)] = 0.0
+                if block.any():
+                    out[p, q] = block
+        return out
+
+
+def _joined(nuclides, between, alone: bool) -> CrossSectionCovariance:
+    """The matrices of a file with several nuclides; *alone*, those of a tape of the first one."""
+    first = nuclides[0].matrix
+    if len(nuclides) == 1:
+        return first
+    out = CrossSectionCovariance(num_groups=first.num_groups, energy_grid=list(first.energy_grid), energy_unit=first.energy_unit,
+                                 metadata={**first.metadata, "mat": {n.zaid: n.mat for n in nuclides if n.mat}})
+    for one in nuclides[:1] if alone else nuclides:
+        out.cross_sections.update(one.matrix.cross_sections)
+        for (row, p, column, q), block in _by_name(one.matrix):
+            out.add_matrix(row, p, column, q, block, is_relative=True)
+    for pair in between:
+        if alone and pair.sides[0] is not nuclides[0]:
+            continue
+        for (p, q), block in (pair.of_the_first if alone else pair.blocks).items():
+            out.add_matrix(pair.sides[0].zaid, p, pair.sides[1].zaid, q, block, is_relative=True)
+    if sum(block.nbytes for block in out.matrices) > LARGEST:
+        raise ValueError(f"the covariances of {len(nuclides)} nuclides in {first.num_groups} groups take more than {LARGEST / 1e9:g} GB: "
+                         "ask for a structure with fewer groups")
+    return out
+
+
+def _file_zaid(run) -> int:
+    """How a nuclide is called in a matrix file."""
+    from ..hdf5.processing import metastableIndex
+
+    suite = run.reconstruction.suite
+    target = suite.PoPs[suite.target]
+    return 1 if suite.target == "n" else 1_000_000 * metastableIndex(suite) + 1000 * int(target.Z) + int(target.A)
+
+
+def _mat(run) -> Optional[int]:
+    found = (run.reconstruction.evaluation or {}).get("mat")
+    return int(found) if found else None
+
+
 def checked_formats(formats) -> tuple:
     """The formats asked for, one or several, each once."""
     asked = (formats,) if isinstance(formats, str) else tuple(dict.fromkeys(formats))
@@ -154,9 +224,8 @@ def checked_formats(formats) -> tuple:
 
 
 def write_multigroup(run, directory, structure, weight, *, temperatures=None, name: Optional[str] = None,
-                     formats=("coverx",), progress=None) -> List[Path]:
+                     formats=("coverx",), with_materials=(), progress=None) -> List[Path]:
     """What :meth:`~kika.endf.EndfProcessing.write_multigroup` does."""
-    from ..hdf5.processing import metastableIndex
     from .process import ProcessingOutputError
 
     t0, directory = time.perf_counter(), Path(directory)
@@ -167,12 +236,16 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
     for T in temps:
         run.cross_sections(T)
     edges, rounded = on_the_ends(structure, ends_of(run.cross_sections(temps[0])))
-    suite = run.reconstruction.suite
-    target = suite.PoPs[suite.target]
-    zaid = 1 if suite.target == "n" else 1_000_000 * metastableIndex(suite) + 1000 * int(target.Z) + int(target.A)
-    name = name or str(suite.target)
+    zaid, with_materials = _file_zaid(run), tuple(with_materials)
+    if len({zaid, *map(_file_zaid, with_materials)}) <= len(with_materials):
+        raise ValueError("the runs of with_materials are of other nuclides, each once")
+    for other in with_materials:
+        for T in temps:
+            other.cross_sections(T)
+    name = name or str(run.reconstruction.suite.target)
     evaluation = run.reconstruction.evaluation or {}
     paths, omitted, notes, reactions, contents, matrices = [], [], [rounding_note(rounded)] * bool(rounded), {}, [], []
+    theirs, shared = {}, []
     if progress:
         progress("write", None)
     try:
@@ -180,20 +253,30 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
         with tempfile.TemporaryDirectory(prefix="kika-multigroup-", dir=directory) as scratch:
             made = []
             for i, T in enumerate(temps):
-                found = run.cross_section_covariance(T).groups(edges, weight)
+                own = _Nuclide(run, T, edges, weight)
+                found, matrix, left, has = own.found, own.matrix, own.left, own.contents
                 stem = f"{name}_{T:g}K"
                 table = Path(scratch) / f"{stem}_averages.csv"
                 _write_averages(table, run, found, T, label, weight)
                 made.append(table)
-                matrix, left, has = _matrix_and_contents(found, zaid)
+                has.stated_with = [(mt, _material_name(material), other) for mt, material, other in own.source.stated.other_materials]
                 if matrix.num_matrices:
-                    if evaluation.get("mat"):
-                        matrix.metadata["mat"] = {zaid: int(evaluation["mat"])}
+                    if _mat(run):
+                        matrix.metadata["mat"] = {zaid: _mat(run)}
+                    nuclides = [own, *(_Nuclide(other, T, edges, weight) for other in with_materials)]
+                    between = [_Between(*pair, edges, weight) for pair in combinations(nuclides, 2)]
+                    has.others = [pair.said for pair in between]
                     matrix.metadata["awr"] = float(evaluation.get("awr") or 0.0)
                     for kind in formats:
-                        made.append(_write_checked(matrix, Path(scratch) / f"{stem}{FORMATS[kind][0]}", kind, f"{name} {T:g}K kika"))
+                        made.append(_write_checked(_joined(nuclides, between, kind == "covfil"), Path(scratch) / f"{stem}{FORMATS[kind][0]}", kind,
+                                                   f"{name} {T:g}K kika"))
                         matrices.append((made[-1].name, T))
+                        shared += [matrices[-1]] * (kind != "covfil")
                     _add_findings(has, run, found)
+                    for one, other in zip(nuclides[1:], with_materials) if shared else ():
+                        _add_findings(one.contents, other, one.found)
+                        theirs.setdefault(one.name, []).append(one.contents)
+                        left += [f"{one.name}, {line}" for line in one.left]
                 else:
                     left.append(f"a covariance file at {T:g} K: the evaluation gives no covariance of a cross section")
                 if "covfil" in formats:
@@ -212,10 +295,15 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
                 notes += [line for line in _warnings(found, reactions[T]) if line not in notes]
                 if progress:
                     progress("write", (i + 1) / len(temps))
+            about = f"{label}, {edges.size - 1} groups", f"weight {weight.name}"
+            for other, (called, those) in zip(with_materials, theirs.items()):
+                made.append(Path(scratch) / f"{name}_with_{called}_covariance.html")
+                made[-1].write_text(covariance_page(those, name=called, files=shared, subtitle=" · ".join(
+                    filter(None, (_library(other.reconstruction.evaluation or {}).strip("-"), *about)))), encoding="utf-8")
             if contents:
                 made.append(Path(scratch) / f"{name}_covariance.html")
                 made[-1].write_text(covariance_page(contents, name=name, files=matrices, subtitle=" · ".join(
-                    filter(None, (_library(evaluation).strip("-"), f"{label}, {edges.size - 1} groups", f"weight {weight.name}")))), encoding="utf-8")
+                    filter(None, (_library(evaluation).strip("-"), *about)))), encoding="utf-8")
             for path in made:
                 paths.append(path.replace(directory / path.name))
     except Exception as error:
@@ -228,18 +316,29 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
                  + (f" and the covariance of {count} reaction{'s' if count > 1 else ''}" if count else ", no covariance to write"),
                  temperatures=temps, groups=int(edges.size - 1), structure=label, weight=weight.name, matrix_formats=list(formats),
                  reactions={f"{T:g}": mts for T, mts in reactions.items()}, tapes=[tape.name for one in contents for tape in one.tapes],
-                 omitted=omitted, notes=notes)
-    serious = in_short(contents)
+                 omitted=omitted, notes=notes, materials=[str(other.reconstruction.suite.target) for other in with_materials])
+    serious = "; ".join(filter(None, [in_short(contents), *(f"{other}, {said}" for other, those in theirs.items() if (said := in_short(those)))]))
     if serious:
         warnings.warn(f"{name}, covariance files: {serious}. Read {paths[-1]} before you use them", stacklevel=3)
     return paths
+
+
+def _material_name(material) -> str:
+    from .model_adapter.covariances import otherEvaluationPid
+
+    return otherEvaluationPid(material) if isinstance(material, int) else str(material)
+
+
+def _notes(found) -> list:
+    """What is said of a whole evaluation; the page has a place of its own for the other materials."""
+    return [note for note in getattr(found._source, "notes", ()) if "with other materials are not given" not in note]
 
 
 def _warnings(found, mts) -> list:
     """What a user has to know of the matrices that are given."""
     out = [f"MT{mt}: {note}" for mt in mts for note in found.notes(mt)
            if "not recommended" in note or "not to be trusted" in note or "not positive semidefinite" in note]
-    return out + list(getattr(found._source, "notes", ()))
+    return out + _notes(found)
 
 
 def _add_findings(contents, run, found) -> None:
@@ -257,7 +356,7 @@ def _add_findings(contents, run, found) -> None:
                 contents.findings.append(Finding(mt, float(edges[0]), float(edges[-1]), "Wrong in the evaluation, not recommended", note))
             elif "not positive semidefinite" in note or NULL in note:
                 contents.notes.append(f"MT{mt}: {note}")
-    contents.notes += getattr(found._source, "notes", ())
+    contents.notes += _notes(found)
 
 
 def _add_missing(contents, found, mt) -> None:
@@ -287,16 +386,30 @@ def _write_checked(matrix, path, kind, title) -> Path:
         else:
             files.write_boxer(matrix, str(path), hlibid="kik", hdescr=title, nvf=14)
             back = files.read_boxer(str(path))
-    blocks = {(p, q): b for p, q, b in zip(back.reaction_rows, back.reaction_cols, back.matrices)}
+    called = {zaid: _as_read(files, matrix, kind, zaid) for zaid in {*matrix.isotope_rows, *matrix.isotope_cols}}
+    blocks = dict(_by_name(back))
+    wanted = {(called[z], p, called[y], q): b for (z, p, y, q), b in _by_name(matrix)}
     # read_covfil leaves out the matrices that are zero
-    zero = {(p, q) for p, q, b in zip(matrix.reaction_rows, matrix.reaction_cols, matrix.matrices) if not np.any(b)}
+    zero = {at for at, b in wanted.items() if not np.any(b)}
     same = back.num_groups == matrix.num_groups and np.allclose(back.energy_grid, matrix.energy_grid, rtol=precision, atol=0) \
-        and np.all(np.diff(back.energy_grid) > 0) and set(blocks) | zero == {*zip(matrix.reaction_rows, matrix.reaction_cols)}
-    for p, q, b in zip(matrix.reaction_rows, matrix.reaction_cols, matrix.matrices):
-        same = same and np.allclose(blocks.get((p, q), 0.0), b, rtol=precision, atol=1e-29)
+        and np.all(np.diff(back.energy_grid) > 0) and set(blocks) | zero == set(wanted)
+    for at, b in wanted.items():
+        same = same and np.allclose(blocks.get(at, 0.0), b, rtol=precision, atol=1e-29)
     if not same:
         raise ValueError(f"{path.name} did not read back as it was written")
     return path
+
+
+def _by_name(matrix):
+    return zip(zip(matrix.isotope_rows, matrix.reaction_rows, matrix.isotope_cols, matrix.reaction_cols), matrix.matrices)
+
+
+def _as_read(files, matrix, kind, zaid) -> int:
+    """What a reader calls a nuclide of a file: two of the formats have its MAT."""
+    if kind == "coverx":
+        return zaid
+    mat = files._own_mat(matrix, zaid)
+    return files._covfil_zaid(mat, zaid) if kind == "covfil" and zaid == matrix.isotope_rows[0] else int(files._map_mat(str(mat)))
 
 
 def _write_averages(path, run, found, T, label, weight) -> None:

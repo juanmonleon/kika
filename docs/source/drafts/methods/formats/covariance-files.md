@@ -439,8 +439,15 @@ because COVERX and BOXER have no field for the File:
   much the standard deviation would grow with it, at the first temperature.
 - **The page says what no tape has**: the other Legendre coefficients and the covariances
   between them, those of the average cosine with the cross-sections, those between productions
-  of different tapes, a spectrum given at one incident energy only, and those with other
-  materials. {py:meth}`~kika.endf.EndfProcessing.nuclide_covariance` gives the first three.
+  of different tapes, and a spectrum given at one incident energy only.
+  {py:meth}`~kika.endf.EndfProcessing.nuclide_covariance` gives the first three.
+- **The files may have several nuclides.** With `with_materials`, COVERX and BOXER have the
+  matrices of each of them, and those that the evaluations give between every two.
+  A COVFIL is of one material, and its averages too: it has the blocks with the others, under their
+  MAT1, that its own evaluation states. If another evaluation states the same pair with other
+  numbers, those go in the COVFIL of that material, and the COVERX and BOXER files have those of the
+  nuclide that writes them. The page says how much the two differ. Without `with_materials` it lists the
+  covariances with other materials that the files do not have.
 
 ## What the round trip keeps and loses
 

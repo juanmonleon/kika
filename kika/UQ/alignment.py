@@ -14,6 +14,7 @@ from kika.sensitivities.sdf import SDFData
 from kika.UQ.fission_spectrum import NEGLIGIBLE, SpectrumParts, SpectrumRanges, ranges_of
 
 if TYPE_CHECKING:
+    from kika.endf.material_covariance import MaterialContribution
     from kika.endf.nuclide_covariance import NuclideContribution
 
 
@@ -157,6 +158,9 @@ class AlignmentReport:
         Sensitivity keys with no diagonal covariance block.
     dropped
         The keys of *missing_covariance* that were removed (``missing="drop"``).
+    between_nuclides
+        Pairs ``(row, col)`` of aligned keys of two nuclides that have a covariance block.
+        Any other two parameters of different nuclides are taken as independent.
     policy_exclusions
         Per profile, keys removed by a filter of the calling function (or by an alias
         collision resolved in favour of the closer key).
@@ -184,6 +188,7 @@ class AlignmentReport:
     null_variance: List[ParameterKey] = field(default_factory=list)
     missing_covariance: List[ParameterKey] = field(default_factory=list)
     dropped: List[ParameterKey] = field(default_factory=list)
+    between_nuclides: List[Tuple[ParameterKey, ParameterKey]] = field(default_factory=list)
     policy_exclusions: Dict[int, List[ParameterKey]] = field(default_factory=dict)
     assumptions: List[str] = field(default_factory=list)
     parameter_coverage: List[float] = field(default_factory=list)
@@ -297,7 +302,7 @@ class PreparedCovariance:
 
 
 CovarianceInput = Union[
-    CrossSectionCovariance, "NuclideContribution", Sequence[Union[CrossSectionCovariance, "NuclideContribution"]]
+    CrossSectionCovariance, "NuclideContribution", Sequence[Union[CrossSectionCovariance, "NuclideContribution", "MaterialContribution"]]
 ]
 LegendreCovarianceInput = Union[
     MultigroupLegendreCovariance, Sequence[MultigroupLegendreCovariance]
@@ -578,11 +583,8 @@ def _nuclide_blocks(given: "NuclideContribution", source: str, expected_grid, en
     for i, row in enumerate(keys):
         for col in keys[i:]:
             one, other = names[row], names[col]
-            absolute, state = given.covariance(one, other), given.pair_state(one, other)
-            scale = np.outer(given.average(one), given.average(other))
-            # A cross section that is zero in a group has no relative covariance there, and adds nothing.
-            block = np.divide(absolute, scale, out=np.where(absolute == 0.0, 0.0, np.nan), where=scale != 0.0)
-            block[state == PairState.NOT_GIVEN] = np.nan
+            state = given.pair_state(one, other)
+            block = _relative_block(given.covariance(one, other), given.average(one), given.average(other), state == PairState.NOT_GIVEN)
             if row == col:
                 block = 0.5 * (block + block.T)
             _store_block(prepared.blocks, row, col, block, source)
@@ -600,6 +602,51 @@ def _nuclide_blocks(given: "NuclideContribution", source: str, expected_grid, en
             _store_block(prepared.blocks, row, row, 0.5 * (relative + relative.T), source)
             for col in [*own[i + 1:], *keys]:
                 _store_block(prepared.blocks, row, col, unknown, source)
+
+
+def _relative_block(absolute, one, other, unknown) -> np.ndarray:
+    scale = np.outer(one, other)
+    # A cross section that is zero in a group has no relative covariance there, and adds nothing.
+    block = np.divide(absolute, scale, out=np.where(absolute == 0.0, 0.0, np.nan), where=scale != 0.0)
+    block[unknown] = np.nan
+    return block
+
+
+def _material_blocks(given: "MaterialContribution", source: str, expected_grid, energy_rtol, wanted, prepared: PreparedCovariance) -> List[str]:
+    """Add to *prepared* the blocks between two nuclides, and what to say of them."""
+    from kika.endf.material_covariance import larger
+    from kika.processing.covariances import PairState
+
+    _require_grid_match(expected_grid, given.edges, "eV", rtol=energy_rtol, source=source)
+    notes = [f"{source}: {text}" for text in given._source.notes]
+    rows, columns = ({k: q for k, q in _names_of_nuclide(side)[0].items() if wanted is None or k in wanted} for side in given.sides)
+    for row, one in rows.items():
+        for col, other in columns.items():
+            state = given.pair_state(one, other)
+            unknown = state == PairState.NOT_GIVEN
+            if not given.relates(one, other) and not (given._source._rejected and unknown.all()):
+                continue
+            block = _relative_block(given.covariance(one, other), given.sides[0].average(one), given.sides[1].average(other), unknown)
+            _store_block(prepared.blocks, row, col, block, source)
+            variances = [np.diag(prepared.blocks[key, key]) for key in (row, col) if (key, key) in prepared.blocks]
+            count, largest = larger(block, *variances) if len(variances) == 2 else (0, 0.0)
+            if count:
+                notes.append(f"{source}: {count} entries between {row.label} and {col.label} are larger than the variances allow "
+                             f"(a correlation of up to {largest:.3g}), and are used as they are")
+    return notes
+
+
+def _left_between(nuclides, materials) -> List[str]:
+    """The nuclides whose evaluations state a covariance between them that was not passed."""
+    passed = {frozenset(m.zaids) for m in materials}
+    out = []
+    for i, one in enumerate(nuclides):
+        for other in nuclides[i + 1:]:
+            pair = [n._source for n in (one, other)]
+            stated = any(b._evaluated.is_called(material) for a, b in (pair, pair[::-1]) for material in a.stated.beyond)
+            if stated and frozenset((one.zaid, other.zaid)) not in passed:
+                out.append(f"the evaluations state a covariance between {pair[0].name} and {pair[1].name} that was not passed (with_material gives it): they are taken as independent")
+    return out
 
 
 _ZAID_ALIASES = {4309: 4009, 4509: 4009, 1801: 1001, 1901: 1001, 6312: 6000}
@@ -682,6 +729,10 @@ def prepare_covariance(
         energy whose spectrum has a covariance, by the sensitivity of the same profile to the
         neutrons per fission (MT 452, or 456); the covariance between two ranges, or with
         anything else, is not given. No sensitivity is to a production.
+
+        Two nuclides are taken as independent, unless the sequence has what is given between them in the same groups,
+        ``one.with_material(other).groups(edges, weight)``
+        (:class:`~kika.endf.material_covariance.MaterialContribution`), beside the matrix of each.
     legendre_covariance
         One multigroup Legendre covariance or a sequence of them. Its blocks are read
         from ``relative_matrices`` and are relative by construction.
@@ -717,12 +768,14 @@ def prepare_covariance(
 
 def _prepared(expected_grid, covariance, legendre_covariance, energy_rtol, wanted=None) -> PreparedCovariance:
     """:func:`prepare_covariance`, with the blocks of a nuclide only between the parameters in *wanted*."""
+    from kika.endf.material_covariance import MaterialContribution
     from kika.endf.nuclide_covariance import NuclideContribution
     from kika.processing.groups.integrals import rounding_note
 
     report, given = AlignmentReport(), _as_list(covariance)
     nuclides = [c for c in given if isinstance(c, NuclideContribution)]
-    blocks = _relative_xs_blocks([c for c in given if not isinstance(c, NuclideContribution)], expected_grid, report, energy_rtol)
+    materials = [c for c in given if isinstance(c, MaterialContribution)]
+    blocks = _relative_xs_blocks([c for c in given if not isinstance(c, (NuclideContribution, MaterialContribution))], expected_grid, report, energy_rtol)
     legendre_blocks = _relative_legendre_blocks(
         _as_list(legendre_covariance), expected_grid, report, energy_rtol
     )
@@ -735,6 +788,9 @@ def _prepared(expected_grid, covariance, legendre_covariance, energy_rtol, wante
         _nuclide_blocks(nuclide, f"nuclide covariance[{index}]", expected_grid, energy_rtol, wanted, out)
         if nuclide.rounded:
             out.assumptions += (f"nuclide covariance[{index}]: {rounding_note(nuclide.rounded)}",)
+    for material in materials:
+        out.assumptions += tuple(_material_blocks(material, f"covariance between {' and '.join(material.names)}", expected_grid, energy_rtol, wanted, out))
+    out.assumptions += tuple(_left_between(nuclides, materials))
     if not blocks and not nuclides:
         raise AlignmentError("at least one covariance block is required")
     return out
@@ -1020,6 +1076,8 @@ def align_sensitivity_covariance(
                 if row_index <= col_index:
                     report.zero_covariance_blocks.append((row, col))
                 continue
+            if row_index < col_index and row.zaid != col.zaid:
+                report.between_nuclides.append((row, col))
             r0 = row_index * n_groups
             c0 = col_index * n_groups
             full_covariance[r0:r0 + n_groups, c0:c0 + n_groups] = block

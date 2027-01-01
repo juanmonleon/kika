@@ -12,7 +12,7 @@ from .reconstruction_report import (
     _CSS, _MARK, NOTE, PASS, WARN, _count, _e, _energy, _html_table, _ranges_text, _Raw, _span, reaction_name,
 )
 
-__all__ = ["Contents", "Finding", "covariance_page", "groups_of", "in_short", "pair_map"]
+__all__ = ["Contents", "Finding", "Other", "covariance_page", "groups_of", "in_short", "pair_map"]
 
 #: What a group of a reaction, or a pair of reactions, has in the files.
 CLOSED, GIVEN, MISSING, DOUBTFUL, PARTLY, ZERO = "closed", "given", "missing", "doubtful", "partly", "zero"
@@ -50,6 +50,14 @@ class Finding(NamedTuple):
     text: str
 
 
+class Other(NamedTuple):
+    """What there is between two nuclides of the files: the reactions of each and whose evaluation it is from."""
+
+    names: Tuple[str, str]
+    pairs: List[Tuple[int, int, str]]
+    notes: List[str]
+
+
 @dataclass
 class Contents:
     """What the matrix files of one temperature have, and what they do not.
@@ -72,6 +80,10 @@ class Contents:
         Those of Files 34, 35 and 40 (:class:`~kika.endf.multigroup_tapes.Tape`).
     untaped : list of str
         What the evaluation gives of those Files and no tape has; None if no tape was asked for.
+    stated_with : list
+        ``(mt, material, mt)`` of the covariances that the evaluation gives with other materials.
+    others : list of Other
+        What there is between each two of the nuclides in the files.
     """
 
     temperature: float
@@ -83,6 +95,8 @@ class Contents:
     notes: List[str] = field(default_factory=list)
     tapes: list = field(default_factory=list)
     untaped: Optional[List[str]] = None
+    stated_with: List[Tuple[int, str, int]] = field(default_factory=list)
+    others: List[Other] = field(default_factory=list)
 
 
 def groups_of(edges, states: Sequence[str], wanted: str) -> List[Tuple[float, float]]:
@@ -247,13 +261,13 @@ def _tapes(contents) -> List[str]:
     if all(one.untaped is None for one in contents):
         return ["<p>The files have cross sections and neutrons per fission (Files 31, 32 and 33). Covariances of angular distributions (File 34), "
                 "of energy distributions (File 35) and of the production of nuclides (File 40) are not in them: the format <code>covfil</code> "
-                "writes those as tapes of their own. Covariances with other materials are not written.</p>"]
+                "writes those as tapes of their own.</p>"]
     out = []
     if any(one.tapes for one in contents):
         rows = [(_Raw(f"<code>{_e(tape.name)}</code>"), f"{tape.title[0].upper()}{tape.title[1:]} (File {tape.file})", _energies(tape.zero) if tape.zero else "none",
                  _Raw("<br>".join(_e(f"{note[0].upper()}{note[1:]}.") for note in tape.notes))) for one in contents for tape in one.tapes]
         out.append("<p>NJOY's ERRORR writes these Files apart, and so are they here. Each tape has the covariance of its own File. "
-                   "The covariance between two tapes, and with the matrices above, is in none of them. Covariances with other materials are not written."
+                   "The covariance between two tapes, and with the matrices above, is in none of them."
                    + (" What the weight of an average adds is said at the first temperature." if len(contents) > 1 else "") + "</p>"
                    + _html_table(("Tape", "What it has", "Not given: zero in the tape", "To know"), rows, nowrap=(0,)))
     untaped = list(dict.fromkeys(line for one in contents for line in one.untaped or ()))
@@ -262,6 +276,35 @@ def _tapes(contents) -> List[str]:
                    + "".join(f"<li>{_e(line[0].upper() + line[1:])}</li>" for line in untaped) + "</ul>")
     return out or ["<p>The evaluation has no covariance of angular distributions, of energy distributions or of the production of nuclides "
                    "(Files 34, 35 and 40).</p>"]
+
+
+def _with_others(contents) -> List[str]:
+    """The covariances with other materials: those in the files, and those that the evaluation gives and the files do not have."""
+    first, out = contents[0], []
+    several = len(first.others) > 1
+    for other in first.others:
+        if several:
+            out.append(f"<h3>{_e(' and '.join(other.names))}</h3>")
+        if other.pairs:
+            out += [f"<p>Between {_e(' and '.join(other.names))}, the evaluations state these covariances. What is stated of two reactions reaches the sums "
+                    "they are in and the neutrons per fission, and those matrices are in the files too. Any other pair is taken as independent, and the files do not have it.</p>",
+                    _html_table((*(f"Reaction of {name}" for name in other.names), "From the evaluation of"),
+                                [(_name(p), _name(q), name) for p, q, name in other.pairs], nowrap=(0, 1))]
+        notes = list(dict.fromkeys(note for one in contents for there in one.others if there.names == other.names for note in there.notes))
+        if notes:
+            out.append('<ul class="notes">' + "".join(f"<li>{_e(line[0].upper() + line[1:])}.</li>" for line in notes) + "</ul>")
+    if first.others:
+        out.append("<p>COVERX and BOXER files have the matrices of every nuclide. A COVFIL tape is of one: it has those of this one, and with "
+                   "the others only what its own evaluation states.</p>")
+    left: Dict[str, set] = {}
+    for mt, material, _ in first.stated_with:
+        if material not in {name for other in first.others for name in other.names}:
+            left.setdefault(material, set()).add(mt)
+    if left:
+        out += ["<p>The evaluation gives covariances with these materials too, and the files do not have them. They need the cross sections of the other: "
+                "<code>write_multigroup</code> takes its run in <code>with_materials</code>.</p>",
+                _html_table(("Material", "Reactions of this one"), [(m, ", ".join(_name(mt) for mt in sorted(mts))) for m, mts in sorted(left.items())], nowrap=(0,))]
+    return out
 
 
 def _sections(contents, what, draw) -> List[str]:
@@ -303,9 +346,9 @@ def covariance_page(contents: Sequence[Contents], *, name: str, subtitle: str, f
                           + [f"Not in the files: {_many(len(absent), 'reaction')}."] * bool(absent))
     else:
         status, headline, detail = PASS, "The evaluation gives every covariance of these reactions", ""
-    findings = any(one.findings for one in contents)
+    findings, others = any(one.findings for one in contents), _with_others(contents)
     toc = [("findings", "What to look at")] * findings + [("energies", "Over the energy"), ("pairs", "Between reactions")] * sections \
-        + [("absent", "Not in the matrices"), ("tapes", "Files 34, 35 and 40")] + [("notes", "Notes")] * bool(notes) + [("files", "Files")]
+        + [("absent", "Not in the matrices"), ("tapes", "Files 34, 35 and 40")] + [("others", "Other materials")] * bool(others) + [("notes", "Notes")] * bool(notes) + [("files", "Files")]
     out = ['<p class="eyebrow">kika · covariance of the group averages</p>', f"<h1>{_e(name)}</h1>",
            f'<p class="sub">{_e(subtitle)} · {_e(_temperatures(one.temperature for one in contents))} · kika {_e(__version__)} · '
            f"{datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC</p>",
@@ -328,6 +371,8 @@ def covariance_page(contents: Sequence[Contents], *, name: str, subtitle: str, f
     else:
         out.append("<p>Every reaction with an average has a covariance.</p>")
     out += ['<h2 id="kc-tapes">Files 34, 35 and 40</h2>', *_tapes(contents)]
+    if others:
+        out += ['<h2 id="kc-others">Other materials</h2>', *others]
     if notes:
         out.append('<h2 id="kc-notes">Notes</h2><ul class="notes">' + "".join(f"<li>{_e(line)}</li>" for line in notes) + "</ul>")
     out += ['<h2 id="kc-files">Files</h2>',

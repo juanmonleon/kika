@@ -89,6 +89,8 @@ class Stated:
         ``{a: [b, ...]}``, the quantities that share the covariance of their sum *a* and have none of their own.
     other_materials : list
         ``(quantity, material, reaction)`` of the covariances with other evaluations, which are not here.
+    beyond : dict
+        ``{material: Stated}``, what is read of them: its pairs are ``(quantity, (material, quantity of it))``.
     checks : dict
         ``{check: ratio}``, the largest discrepancy of the reading over what it allows.
     ends : tuple of float or None
@@ -103,6 +105,7 @@ class Stated:
     rejected: Dict[Tuple[Hashable, Hashable], List[str]] = field(default_factory=dict)
     members: Dict[Hashable, List[Hashable]] = field(default_factory=dict)
     other_materials: List[tuple] = field(default_factory=list)
+    beyond: Dict[Hashable, "Stated"] = field(default_factory=dict)
     checks: Dict[str, float] = field(default_factory=dict)
     ends: Optional[Tuple[float, float]] = None
     cuts: Dict[Hashable, List[np.ndarray]] = field(default_factory=dict)

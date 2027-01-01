@@ -25,7 +25,9 @@ def statements_of_sections(sections, mf: int = 33, out: Optional[Stated] = None)
         for sub in section.subsections:
             name = f"MF{mf}/MT{mt}" + (f" with MT{sub.mt1}" if int(sub.mt1) != int(mt) else "")
             if int(sub.mat1 or 0) not in (0, int(section._mat or 0)):
-                out.other_materials.append((int(mt), int(sub.mat1), int(sub.mt1)))
+                material = int(sub.mat1)
+                out.other_materials.append((int(mt), material, int(sub.mt1)))
+                _subsection(out.beyond.setdefault(material, Stated()), int(mt), (material, int(sub.mt1)), f"MF{mf}/MT{mt} with MT{sub.mt1} of MAT{material}", sub)
             else:
                 _subsection(out, int(mt), int(sub.mt1), name, sub, own)
     return out
@@ -101,6 +103,12 @@ def statements_of_covariances(sections, mf: Optional[int] = None) -> Stated:
         link = section.columnData
         if link is not None and link.otherEvaluation is not None:
             out.other_materials.append((row, link.otherEvaluation, link.ENDF_MT))
+            if isinstance(row, int):
+                beyond, column = out.beyond.setdefault(link.otherEvaluation, Stated()), (link.otherEvaluation, link.ENDF_MT)
+                try:
+                    _form(beyond, row, column, section.form, section.label)
+                except ValueError as error:
+                    beyond.reject(row, column, f"{section.label}: {error}")
             continue
         column = row if link is None else _named(link, mf)
         form = section.form

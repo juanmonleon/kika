@@ -203,6 +203,8 @@ a negative variance, or if $V + B$ is negative. A group with a sensitivity of ze
 - **A missing block is a zero correlation.** Two covered keys with no stated covariance
   between them are taken as uncorrelated, because most covariance libraries leave such blocks out
   and do not say why. A library that marks them as not given (`nan`) gets the interval instead.
+- **Two nuclides are independent unless a covariance between them is passed.** The printed result says it, and names the pairs of nuclides that have one.
+  `with_material` makes it from two processed evaluations ({doc}`../covariance/nuclide-covariance`). If they state one that was not passed, an assumption of the report says so.
 - **A sensitivity to the spectrum is shared out between the ranges of File 35.** The file has one covariance
   for each range of incident energies, and the sensitivity does not say the incident energy. Giving all of it to one
   range would take, for a thermal system, the spectrum of 20 MeV fissions as readily as that of thermal ones. The profile itself

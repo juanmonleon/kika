@@ -196,6 +196,11 @@ class UncertaintyResult:
             lines += [f"    {text}" for text in _pairs_by_nuclide(self.alignment_report.not_given)]
             lines.append(f"  The true one is between {low * 100:.3f}% and {high * 100:.3f}%." if np.isfinite(high) else
                          "  It has no upper bound: one of the variances is not given, or is negative.")
+        nuclides = {contribution.zaid for contribution in self.contributions}
+        if self.alignment_report is not None and len(nuclides) > 1:
+            given = dict.fromkeys(tuple(_format_nuclide(key.zaid) for key in pair) for pair in self.alignment_report.between_nuclides)
+            lines.append(f"  The {len(nuclides)} nuclides are taken as independent" + (
+                ", except for what is given between " + ", ".join(" and ".join(pair) for pair in given) if given else "") + ".")
         if self.alignment_report is not None and self.alignment_report.null_variance:
             lines.append("  Variance of zero where the sensitivity is not zero (none, or not evaluated):")
             lines.append("    " + ", ".join(key.label for key in self.alignment_report.null_variance))

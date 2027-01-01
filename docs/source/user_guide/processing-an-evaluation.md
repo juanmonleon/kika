@@ -190,7 +190,8 @@ the averages of every reaction. A matrix file cannot say that a covariance is un
 gives it for only a part of a group, the file has a **zero**, which is not a small uncertainty. Open `Fe56_covariance.html` before you use a matrix:
 it shows what each reaction has over the energy and which pairs of reactions are given, and starts with what is wrong, if anything is:
 energies without a covariance, and matrices or groups that are not to be used. In that case kika also warns on the screen when it writes the files. Covariances of
-angular distributions (MF 34), of fission spectra (MF 35) and with other materials are not in it.
+angular distributions (MF 34) and of fission spectra (MF 35) are not in it. For a covariance with another material that the evaluation gives, pass the run
+of that material: `run.write_multigroup(..., with_materials=[other_run])`.
 
 ## Write the files
 

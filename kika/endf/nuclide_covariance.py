@@ -13,13 +13,12 @@ from ..processing.groups.integrals import on_the_ends
 from .angular_covariance import AngularContribution, AngularCovariance, _read, _zaid
 from .group_averages import GroupAverages, nu_form
 from .interval_covariance import stated_and_tables
+from .material_covariance import Evaluated, MaterialCovariance, evaluated_as
 from .resonance_covariance import combined_index
-from .spectrum_averages import FISSION, NEUTRONS, Emitted, NuclideAverages, Shape
+from .spectrum_averages import FISSION, NEUTRONS, SPECTRUM, Emitted, NuclideAverages, Shape, is_spectrum
 from .spectrum_covariance import spectrum_covariance
 
 __all__ = ["NuclideContribution", "NuclideCovariance"]
-
-SPECTRUM = "spectrum"
 
 
 def nuclide_covariance(run, temperature: float) -> "NuclideCovariance":
@@ -39,7 +38,8 @@ def nuclide_covariance(run, temperature: float) -> "NuclideCovariance":
         emitted[18] = Emitted(number, lambda energies, bounds: averages.probabilities(18, energies, bounds),
                               max((r.high for r in resonances.regions), default=0.0))
     return NuclideCovariance(stated, table, temperature, resonances, AngularTables(distributions), [*unread, *spectra.notes],
-                             _zaid(run.reconstruction.suite), spectra, emitted, tuple(sorted(run.cross_sections(temperature))), str(run.reconstruction.suite.target))
+                             _zaid(run.reconstruction.suite), spectra, emitted, tuple(sorted(run.cross_sections(temperature))), str(run.reconstruction.suite.target),
+                             evaluated_as(run))
 
 
 class NuclideCovariance(AngularCovariance):
@@ -49,7 +49,7 @@ class NuclideCovariance(AngularCovariance):
 
     Parameters
     ----------
-    stated, table, temperature, resonances, angular, notes, zaid, spectra, emitted, reactions, name
+    stated, table, temperature, resonances, angular, notes, zaid, spectra, emitted, reactions, name, evaluated
         Set by :meth:`~kika.endf.EndfProcessing.nuclide_covariance`; not meant to be given by hand.
 
     Attributes
@@ -65,17 +65,47 @@ class NuclideCovariance(AngularCovariance):
     reactions : tuple of int
         Those with a cross section, with a covariance or without it.
     other_materials : tuple
-        ``(MT, material, MT)`` of what the evaluation gives with another material, which is not here: it needs the cross sections of the other.
+        ``(MT, material, MT)`` of what the evaluation gives with another material, which is not here: :meth:`with_material` gives it.
     """
 
     def __init__(self, stated, table, temperature, resonances, angular: AngularTables, notes=(), zaid: int = 0,
-                 spectra: Optional[SpectrumCovariance] = None, emitted: Optional[dict] = None, reactions: Sequence[int] = (), name: str = ""):
+                 spectra: Optional[SpectrumCovariance] = None, emitted: Optional[dict] = None, reactions: Sequence[int] = (), name: str = "",
+                 evaluated: Optional[Evaluated] = None):
         super().__init__(stated, table, temperature, resonances, angular, notes, zaid)
         self.productions = tuple(q for q in stated.quantities if isinstance(q, str))
         self.quantities = (*self.cross_sections, *self.productions, *self.coefficients)
         self.spectrum_covariance, self._emitted = spectra, emitted or {}
         self.spectra = tuple(self._emitted)
         self.reactions, self.name, self.other_materials = tuple(reactions), name, tuple(stated.other_materials)
+        self._evaluated = evaluated or Evaluated(zaid, name)
+
+    def with_material(self, other: "NuclideCovariance") -> MaterialCovariance:
+        """The covariances between the quantities of this nuclide and those of another.
+
+        Parameters
+        ----------
+        other : NuclideCovariance
+            That of another material, from its own run.
+
+        Returns
+        -------
+        ~kika.endf.material_covariance.MaterialCovariance
+            What either evaluation states with the other. Where both state the same covariance and do not agree, that of this one, with a note.
+
+        Raises
+        ------
+        ValueError
+            If *other* is the same nuclide.
+
+        Examples
+        --------
+        ::
+
+            u235, u238 = run_u235.nuclide_covariance(), run_u238.nuclide_covariance()
+            parts = [x.groups(edges, weight) for x in (u235, u238, u235.with_material(u238))]
+            sandwich_uncertainty_propagation(profile, parts)
+        """
+        return MaterialCovariance(self, other, self._evaluated, other._evaluated)
 
     def groups(self, edges, weight, frame: Optional[str] = None, *, bounds=None, incident=None) -> "NuclideContribution":
         """The covariances of the averages over groups.
@@ -152,7 +182,7 @@ class NuclideContribution(AngularContribution):
     def _known(self, quantity):
         if quantity in self._source.productions or isinstance(quantity, Shape):
             return quantity
-        if _is_spectrum(quantity) and quantity in self.quantities:
+        if is_spectrum(quantity) and quantity in self.quantities:
             return quantity
         return super()._known(quantity)
 
@@ -168,7 +198,7 @@ class NuclideContribution(AngularContribution):
         -------
         int
         """
-        return (self.bounds if _is_spectrum(quantity) else self.edges).size - 1
+        return (self.bounds if is_spectrum(quantity) else self.edges).size - 1
 
     # What moves a spectrum with its weight is worked out for the functions that its probabilities are made of.
 
@@ -239,7 +269,7 @@ class NuclideContribution(AngularContribution):
         ndarray
             b, neutrons per fission, or numbers without unit; ``nan`` where the evaluation does not have the quantity.
         """
-        return self._spectra.average(quantity[0])[quantity[2]] if _is_spectrum(self._known(quantity)) else super().average(quantity)
+        return self._spectra.average(quantity[0])[quantity[2]] if is_spectrum(self._known(quantity)) else super().average(quantity)
 
     def _weight_state(self, quantity, part):
         """The worst state of the factors of the rate that weighs a spectrum, over its incident group."""
@@ -263,7 +293,7 @@ class NuclideContribution(AngularContribution):
         -------
         ndarray of int8
         """
-        if not _is_spectrum(self._known(quantity)):
+        if not is_spectrum(self._known(quantity)):
             return super().state(quantity, part)
         out = self._spectra.state(quantity[0])[quantity[2]].astype(np.int8) if part in (None, "own") else np.zeros(self.size(quantity), dtype=np.int8)
         return out if part == "own" else np.maximum(out, np.int8(self._weight_state(quantity, part)))
@@ -280,7 +310,7 @@ class NuclideContribution(AngularContribution):
         -------
         ndarray
         """
-        if not _is_spectrum(self._known(quantity)):
+        if not is_spectrum(self._known(quantity)):
             return super().coverage(quantity)
         return np.full(self.size(quantity), np.nan_to_num(self._spectra.shares(quantity[0])[quantity[2]].sum()))
 
@@ -304,15 +334,15 @@ class NuclideContribution(AngularContribution):
         """
         quantity = self._known(quantity)
         other = quantity if other is None else self._known(other)
-        if not _is_spectrum(quantity):
-            return self.covariance(other, quantity, part).T if _is_spectrum(other) else super().covariance(quantity, other, part)
+        if not is_spectrum(quantity):
+            return self.covariance(other, quantity, part).T if is_spectrum(other) else super().covariance(quantity, other, part)
         out = np.zeros((self.size(quantity), self.size(other)))
         if part != "own":
-            if _is_spectrum(other):
+            if is_spectrum(other):
                 out += self._by_weight(quantity[0], [other[0]], part)[quantity[2], :, other[2]]
             else:
                 out += self._by_weight(quantity[0], other, part)[quantity[2]]
-        if part in (None, "own") and _is_spectrum(other) and quantity[0] == other[0]:
+        if part in (None, "own") and is_spectrum(other) and quantity[0] == other[0]:
             out += np.nan_to_num(self._spectra.covariance(quantity[0], quantity[2], other[2]))
         out[self.pair_state(quantity, other, part) == PairState.NOT_GIVEN] = np.nan
         return out
@@ -332,7 +362,7 @@ class NuclideContribution(AngularContribution):
         """
         quantity = self._known(quantity)
         other = quantity if other is None else self._known(other)
-        if not (_is_spectrum(quantity) or _is_spectrum(other)):
+        if not (is_spectrum(quantity) or is_spectrum(other)):
             return super().relative_covariance(quantity, other, part)
         with np.errstate(invalid="ignore", divide="ignore"):
             return self.covariance(quantity, other, part) / self.average(quantity)[:, None] / self.average(other)
@@ -350,23 +380,23 @@ class NuclideContribution(AngularContribution):
         ndarray
             Not finite where the average is zero.
         """
-        if not _is_spectrum(self._known(quantity)):
+        if not is_spectrum(self._known(quantity)):
             return super().relative_deviation(quantity, part)
         with np.errstate(invalid="ignore", divide="ignore"):
             return self.deviation(quantity, part) / self.average(quantity)
 
     def _outside(self, quantity):
-        return quantity if _is_spectrum(quantity) else super()._outside(quantity)
+        return quantity if is_spectrum(quantity) else super()._outside(quantity)
 
     def _sources(self, quantity, part=None):
-        if not _is_spectrum(quantity):
+        if not is_spectrum(quantity):
             return super()._sources(quantity, None if part in (FISSION, NEUTRONS) else part)
         found = {quantity: "own", quantity[0]: FISSION, self._averages.emitted[quantity[0]].number: NEUTRONS}
         return {q: p for q, p in found.items() if part in (None, p) or part == "weight" and p != "own"}
 
     def _states(self, one, other):
-        if _is_spectrum(one) or _is_spectrum(other):
-            if not (_is_spectrum(one) and _is_spectrum(other)) or one[0] != other[0]:
+        if is_spectrum(one) or is_spectrum(other):
+            if not (is_spectrum(one) and is_spectrum(other)) or one[0] != other[0]:
                 return False
             ranges = [int(np.argmax(np.nan_to_num(self._spectra.shares(q[0])[q[2]]))) for q in (one, other)]
             return ranges[0] == ranges[1]
@@ -387,10 +417,10 @@ class NuclideContribution(AngularContribution):
         """
         quantity = self._known(quantity)
         other = quantity if other is None else self._known(other)
-        if not (_is_spectrum(quantity) or _is_spectrum(other)):
+        if not (is_spectrum(quantity) or is_spectrum(other)):
             return super().pair_state(quantity, other, part)
         out = np.full((self.size(quantity), self.size(other)), PairState.GIVEN, dtype=np.int8)
-        parts = [part if _is_spectrum(q) else None for q in (quantity, other)]
+        parts = [part if is_spectrum(q) else None for q in (quantity, other)]
         lacking = self._lacking_of(quantity, other, *parts)
         if lacking:
             missing = np.any([np.outer(self._live_part(quantity, p), self._live_part(other, q)) for p, q in lacking], axis=0)
@@ -414,34 +444,34 @@ class NuclideContribution(AngularContribution):
         tuple
         """
         one, two = self._known(quantity), self._known(other)
-        if not (_is_spectrum(one) or _is_spectrum(two)):
+        if not (is_spectrum(one) or is_spectrum(two)):
             return super().not_given_between(quantity, other, part)
-        parts = [part if _is_spectrum(q) else None for q in (one, two)]
+        parts = [part if is_spectrum(q) else None for q in (one, two)]
         return tuple(tuple(map(self._outside, pair)) for pair in self._lacking_of(one, two, *parts))
 
     def _lacking_of(self, quantity, other, part, part_of_other):
         lacking = [(p, q) for p in self._sources(quantity, part) for q in self._sources(other, part_of_other) if not self._states(p, q)]
-        if _is_spectrum(quantity) and _is_spectrum(other) and quantity[0] == other[0]:
+        if is_spectrum(quantity) and is_spectrum(other) and quantity[0] == other[0]:
             # As in the variance of each one, the three things that move it are independent unless it is stated.
-            return [(p, q) for p, q in lacking if _is_spectrum(p) and _is_spectrum(q)]
+            return [(p, q) for p, q in lacking if is_spectrum(p) and is_spectrum(q)]
         return lacking
 
     def _live_part(self, quantity, source):
-        if not _is_spectrum(quantity):
+        if not is_spectrum(quantity):
             return super()._live(quantity, source, None)
-        if not _is_spectrum(source):
+        if not is_spectrum(source):
             return np.ones(self.size(quantity), dtype=bool)
         return np.nan_to_num(np.diag(self._spectra.covariance(quantity[0], quantity[2]))) != 0
 
     def _known_from_another(self, quantity, other, part, part_of_other):
-        if _is_spectrum(other):
-            return (self._known_from_another(other, quantity, part_of_other, part).T if not _is_spectrum(quantity)
+        if is_spectrum(other):
+            return (self._known_from_another(other, quantity, part_of_other, part).T if not is_spectrum(quantity)
                     else np.zeros((self.size(quantity), self.size(other)), dtype=bool))
         rows = super()._from_another(quantity[0], other, None) if part in (None, "weight", FISSION) else np.zeros((self.edges.size - 1,) * 2, dtype=bool)
         return np.repeat(rows[self._averages.holds == quantity[2]].any(axis=0)[None], self.size(quantity), axis=0)
 
     def _moved(self, quantity):
-        if not _is_spectrum(quantity):
+        if not is_spectrum(quantity):
             return super()._moved(quantity)
         mt, _, g = quantity
         averages, found = self._averages, self._averages.shapes(mt)
@@ -464,7 +494,7 @@ class NuclideContribution(AngularContribution):
         -------
         ndarray
         """
-        if not _is_spectrum(self._known(quantity)):
+        if not is_spectrum(self._known(quantity)):
             return super().index(quantity)
         value = combined_index(self._moved(quantity), quantity, self.size(quantity))
         return np.where(self.state(quantity) == IntervalState.GIVEN, value, np.nan)
@@ -481,7 +511,7 @@ class NuclideContribution(AngularContribution):
         -------
         bool
         """
-        return bool(self._spectra.recommended(quantity[0])[quantity[2]]) if _is_spectrum(self._known(quantity)) else super().recommended(quantity)
+        return bool(self._spectra.recommended(quantity[0])[quantity[2]]) if is_spectrum(self._known(quantity)) else super().recommended(quantity)
 
     def notes(self, quantity):
         """What a user should know of the covariance of one quantity.
@@ -495,7 +525,7 @@ class NuclideContribution(AngularContribution):
         -------
         tuple of str
         """
-        if not _is_spectrum(self._known(quantity)):
+        if not is_spectrum(self._known(quantity)):
             return super().notes(quantity)
         out = list(self._spectra.notes(quantity[0]))
         for name, q in ((FISSION, quantity[0]), (NEUTRONS, self._averages.emitted[quantity[0]].number)):
@@ -519,16 +549,16 @@ class NuclideContribution(AngularContribution):
         """
         quantity = self._known(quantity)
         other = quantity if other is None else self._known(other)
-        if any(self._averages.table(q) is None for q in (quantity, other) if not _is_spectrum(q)):
+        if any(self._averages.table(q) is None for q in (quantity, other) if not is_spectrum(q)):
             return ()
-        one, two = (self._averages.whole(q[0]) if _is_spectrum(q) else q for q in (quantity, other))
+        one, two = (self._averages.whole(q[0]) if is_spectrum(q) else q for q in (quantity, other))
         out = {_file(p, q) for p, q in self._averages._stated_pairs(one, two, (None, None))}
         sources = [{p for piece in self._averages._parts(q, None) for p in self._averages.basis(piece[0])} for q in (one, two)]
         out |= {_file(p, p) for p in sources[0] & sources[1] & set(self._averages.stated.short)}
         there = [{id(region) for region, tables, _ in self._moved(q) if q in tables} for q in (quantity, other)]
         if there[0] & there[1]:
             out.add(32)
-        if _is_spectrum(quantity) and _is_spectrum(other) and self._states(quantity, other):
+        if is_spectrum(quantity) and is_spectrum(other) and self._states(quantity, other):
             out.add(35)
         return tuple(sorted(out))
 
@@ -603,7 +633,3 @@ def _file(one, other) -> int:
     if any(isinstance(q, tuple) for q in (one, other)):
         return 34
     return 31 if one in NU and other in NU else 33
-
-
-def _is_spectrum(quantity) -> bool:
-    return isinstance(quantity, tuple) and len(quantity) == 3 and quantity[1] == SPECTRUM

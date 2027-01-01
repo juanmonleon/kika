@@ -217,3 +217,74 @@ def test_a_reaction_with_a_covariance_of_zero_does_not_stop_the_file(parts, tmp_
 def test_a_format_that_is_not_one_is_refused(fluorine, tmp_path, formats):
     with pytest.raises(ValueError, match="coverx, covfil, boxer"):
         fluorine.write_multigroup(tmp_path, "ECCO33", FLUX, formats=formats)
+
+
+def with_a_block(source, path, mt, mat1, mt1, rows_at, columns_at, numbers, also=None):
+    """A copy of a tape with the covariance (LB=6) of a reaction with one of another material; *also*, a reaction to have that of the first with itself."""
+    from kika.endf.classes.mf33.mf33 import NISubSubsectionRecord, Subsection, emit_subsection
+
+    lines = (DATA / source).read_text(encoding="latin-1").splitlines()
+    ends = f"33{mt:3d}"
+    at = [i for i, line in enumerate(lines) if line[70:75] == ends]
+    head = lines[at[0]]
+    if also:
+        copied = [line[:70] + f"33{also:3d}" + line[75:] for line in lines[at[0]:at[-1] + 1]]
+        copied[1] = f"{copied[1][:33]}{also:11d}{copied[1][44:]}"
+        lines[at[-1] + 2:at[-1] + 2] = [*copied, lines[at[-1] + 1]]
+    lines[at[0]] = f"{head[:55]}{int(head[55:66]) + 1:11d}{head[66:]}"
+    record = NISubSubsectionRecord(lb=6, ls=0, ne=len(rows_at), nt=1 + len(rows_at) * len(columns_at), row_energies=rows_at, col_energies=columns_at,
+                                   rect_matrix=[float(v) for v in np.ravel(numbers)])
+    block = emit_subsection(Subsection(xmf1=0., xlfs1=0., mat1=mat1, mt1=mt1, nc=0, ni=1, ni_records=[record]), int(head[66:70]), 33, mt)
+    lines[at[-1] + 1:at[-1] + 1] = block
+    path.write_text("\n".join(lines) + "\n", encoding="latin-1", newline="\n")
+    return process_endf(path, ProcessingPlan(temperatures=(293.6,), urr=False, heating=False, workers=1))
+
+
+@pytest.fixture(scope="module")
+def two_materials(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("two")
+    one = with_a_block("micro_f19_mixed_mf33.endf", folder / "f19.endf", 28, 2631, 102, [1e-5, 1.2e7, 1.6e7, 2e7], [1e-5, 1e6, 2e7],
+                       [[0, 1e-3], [0, -2e-3], [0, 4e-3]])
+    other = with_a_block("micro_fe56_xs_and_angular.endf", folder / "fe56.endf", 2, 925, 28, [1e-5, 2e6, 2e7], [1e-5, 1.3e7, 2e7], [[0, 3e-3], [0, 1e-3]], also=102)
+    return one, other
+
+
+def test_the_files_of_two_materials(two_materials, tmp_path):
+    one, other = two_materials
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        paths = one.write_multigroup(tmp_path, "ECCO33", FLUX, formats=("coverx", "boxer", "covfil"), with_materials=[other])
+    assert [p.name for p in paths] == ["F19_293.6K_averages.csv", "F19_293.6K.coverx", "F19_293.6K.boxer", "F19_293.6K.gendf",
+                                       "F19_with_Fe56_covariance.html", "F19_covariance.html"]
+    between = one.nuclide_covariance().with_material(other.nuclide_covariance()).groups("ECCO33", FLUX)
+    assert between._source.pairs == {(28, 2): "Fe56", (28, 102): "F19"}
+    alone = other.cross_section_covariance().groups("ECCO33", FLUX)
+    for read, path, digits in ((read_coverx, paths[1], 1e-6), (read_boxer, paths[2], 1e-7), (read_covfil, paths[3], 1e-5)):
+        back = read(str(path))
+        blocks = {(a, p, b, q): m for a, p, b, q, m in zip(back.isotope_rows, back.reaction_rows, back.isotope_cols, back.reaction_cols, back.matrices)}
+        tape = read is read_covfil
+        assert {k for k in blocks if k[0] != k[2]} == {(9019, 28, 26056, 102)} | (set() if tape else {(9019, 28, 26056, 2)})
+        assert ((26056, 2, 26056, 2) in blocks) is not tape
+        wanted = np.nan_to_num(between.relative_covariance(28, 102))
+        assert abs(wanted).max() > 1e-3
+        np.testing.assert_allclose(blocks[9019, 28, 26056, 102], wanted, rtol=digits, atol=1e-29)
+        if not tape:
+            np.testing.assert_allclose(blocks[26056, 102, 26056, 102], np.nan_to_num(alone.relative_covariance(102)), rtol=digits, atol=1e-29)
+            np.testing.assert_allclose(back.cross_sections[26056, 2], alone.average(2), rtol=digits)
+    page = paths[-1].read_text(encoding="utf-8")
+    assert 'id="kc-others"' in page and "From the evaluation of" in page and "with_materials" not in page
+    assert "Fe56: covariance of the group averages" in paths[-2].read_text(encoding="utf-8")
+    assert one.stages[-1].details["materials"] == ["Fe56"]
+
+
+def test_the_page_says_what_needs_another_material(two_materials, tmp_path):
+    one, other = two_materials
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        paths = one.write_multigroup(tmp_path, "ECCO33", FLUX)
+    page = paths[-1].read_text(encoding="utf-8")
+    assert "<code>with_materials</code>" in page and "Fe56" in page and "other materials are not given" not in page
+    assert read_coverx(str(paths[1])).reactions_by_isotope() == {9019: [28]}
+    for wrong in ([one], [other, other]):
+        with pytest.raises(ValueError, match="each once"):
+            one.write_multigroup(tmp_path, "ECCO33", FLUX, with_materials=wrong)
