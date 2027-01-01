@@ -93,6 +93,8 @@ class Stated:
         ``{check: ratio}``, the largest discrepancy of the reading over what it allows.
     ends : tuple of float or None
         The first and the last energy of the evaluation, in eV.
+    cuts : dict
+        ``{a: [energies, ...]}``, where something is stated of a quantity elsewhere.
     """
 
     blocks: Dict[Tuple[Hashable, Hashable], List[Component]] = field(default_factory=dict)
@@ -103,6 +105,7 @@ class Stated:
     other_materials: List[tuple] = field(default_factory=list)
     checks: Dict[str, float] = field(default_factory=dict)
     ends: Optional[Tuple[float, float]] = None
+    cuts: Dict[Hashable, List[np.ndarray]] = field(default_factory=dict)
 
     @property
     def quantities(self) -> tuple:
@@ -360,7 +363,7 @@ class AverageCovariance:
 
     def _cells(self, quantity) -> np.ndarray:
         def make():
-            cuts = [self.edges, *self.stated.meshes(quantity)]
+            cuts = [self.edges, *self.stated.meshes(quantity), *self.stated.cuts.get(quantity, [])]
             cuts += [np.array(sorted(self.stated.bounds(q))) for q in self.stated.sums if quantity in self.basis(q)]
             grid = np.unique(np.concatenate(cuts))
             return grid[(grid >= self.edges[0]) & (grid <= self.edges[-1])]
