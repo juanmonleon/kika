@@ -92,7 +92,8 @@ $10^{-6}$ here, with no absolute tolerance). No interpolation or condensation is
 condensing is a separate, explicit step ({doc}`sensitivities`).
 
 **4. The blocks.** Each block is checked to be square, without infinities and of the grid's size. A `nan` is a
-covariance that is not given (step 9).
+covariance that is not given (step 9). Here it is accepted; the function that only aligns,
+{py:func}`~kika.UQ.alignment.align_sensitivity_covariance`, refuses it unless `not_given="mark"`.
 A block flagged absolute is made relative with the cross-sections the covariance carries,
 
 $$
@@ -119,7 +120,8 @@ Any other negative MT is refused. The alias table is TSURFER's (SCALE 6.3.1 manu
 **6. Assembly.** The covered keys are sorted (by kind, ZAID, MT, order) and laid out
 $G$ groups each, giving $S$ (zeros for a key a profile does not list) and the absolute
 standard deviations $\sigma_S$ of its entries. $C$ is assembled block by block; a pair of
-keys with no block gets zeros, and is recorded. The assembled matrix must be symmetric to
+keys with no block gets zeros, and is recorded in `zero_covariance_blocks`. It does not open the
+interval of step 9, which is for entries that are `nan`. The assembled matrix must be symmetric to
 $10^{-12}$.
 
 **7. The rule.** {eq}`eq-sandwich-result` and {eq}`eq-sandwich-contributions` are
@@ -139,7 +141,7 @@ $100\,(1-q)/2$ and $100\,(1+q)/2$ of the $u^{(b)}$; their mean and standard
 deviation (with $B - 1$) are reported too. It needs $\sigma_S$ for every entry.
 
 **9. What is not given.** Entries of $C$ that are `nan` count as zero in {eq}`eq-sandwich-rule`, so $V$ and $u$ are those of what
-is given. Where both sensitivities are not zero, the true variance depends on the missing covariances. By the Cauchy-Schwarz
+is given. An entry of which only a part is known comes as a number and is taken as it is. Where both sensitivities are not zero, the true variance depends on the missing covariances. By the Cauchy-Schwarz
 inequality none of them is larger than the product of two standard deviations. For two keys $k$ and $l$, the groups of $k$ that
 lack the covariance with the same groups of $l$ are taken together, as a set $a$ with its set $b$, and
 
@@ -148,13 +150,14 @@ $$
 $$ (eq-sandwich-interval)
 
 over the ordered pairs of keys. If a covariance is missing inside $a$, $d_a = \sum_{g \in a} |S_g| \sqrt{C_{gg}}$. The interval of the relative uncertainty is
-from $\sqrt{\max(V - B, 0)}$ to $\sqrt{V + B}$. It is from zero to infinity if a variance that is needed is missing or negative.
+from $\sqrt{\max(V - B, 0)}$ to $\sqrt{V + B}$. It is from zero to infinity if a variance that is needed is missing or negative, if the known covariance of a set $a$ gives it
+a negative variance, or if $V + B$ is negative. A group with a sensitivity of zero does not count, whatever its statistical uncertainty.
 
 ## Conventions and choices
 
 - **What is not given gives an interval.** Taking a missing covariance as zero gives a number that looks complete, and refusing to
   calculate hides what is known. The uncertainty of what is given and the interval say both. Where everything is given the two ends are equal.
-  The interval holds for any covariance that completes the matrix. It is wider than the set of those that leave the matrix positive semi-definite.
+  The interval holds for every completion that is a covariance matrix (positive semi-definite), and may be wider than they need.
 - **Relative throughout.** The rule is evaluated on relative quantities, and $u$ is the
   relative uncertainty whatever the response's unit; the absolute one is $u\,|R|$.
 - **Strict alignment.** Grids must agree after unit conversion and keys must be covered,
@@ -162,8 +165,8 @@ from $\sqrt{\max(V - B, 0)}$ to $\sqrt{V + B}$. It is from zero to infinity if a
   give a number that looks like the answer and is not; dropping is available, explicit and
   recorded in the report with how much of the profile it removed.
 - **A missing block is a zero correlation.** Two covered keys with no stated covariance
-  between them are uncorrelated, which is what an evaluation that states no cross block
-  asserts.
+  between them are taken as uncorrelated, because most covariance libraries leave such blocks out
+  and do not say why. A library that marks them as not given (`nan`) gets the interval instead.
 - **Totals are not counted with their parts.** MT 1 is removed, and $\bar\nu$ is counted
   once, because a profile and a covariance library usually state both the total and the
   partials.
@@ -205,7 +208,7 @@ fine as the common group structure, and only covers the keys both sides state.
 
 ## Validation
 
-The tests below passed on 2026-10-11 unless marked.
+The tests below passed on 2027-01-01 unless marked.
 
 - **Hand calculations.** One group, one reaction, $S = 0.1$, $C = 0.04$: $V = 0.004$;
   two groups and two reactions with a block-diagonal $C$: $V = 1.80625\cdot10^{-3}$ and
@@ -228,7 +231,7 @@ The tests below passed on 2026-10-11 unless marked.
   in `"components"` mode, to $10^{-9}$
   (`::TestNubarDoubleCounting::test_total_nubar_kept_components_dropped`,
   `::TestNubarDoubleCounting::test_components_mode_keeps_prompt_delayed`).
-- **Alignment** (`kika/UQ/tests/test_alignment.py`, 19 tests): union alignment with
+- **Alignment** (`kika/UQ/tests/test_alignment.py`): union alignment with
   inserted zeros and zero blocks recorded; eV covariance grids converted, a grid off by
   10 % at one boundary refused; an absolute block made relative,
   {eq}`eq-sandwich-relative`; each TSURFER alias refused under `"exact"` and applied under
@@ -261,7 +264,7 @@ The tests below passed on 2026-10-11 unless marked.
   pairs of keys that lack something, and `null_variance` the keys with a sensitivity and a variance of zero;
 - `correlation_effects` ($V_\text{corr}$); `n_reactions`, `n_energy_groups`;
 - `bootstrap_ci_low`, `bootstrap_ci_high`, `bootstrap_mean`, `bootstrap_std`,
-  `bootstrap_n_samples`, `ci_level`. **An interval that is wide compared with $u$** means
+  `bootstrap_n_samples`, `ci_level`. **A bootstrap interval that is wide compared with $u$** means
   the statistical uncertainty of the sensitivities matters for the answer;
 - `alignment_report`: `aliases`, `dropped` and `missing_covariance`, `policy_exclusions`
   (keys removed by the filters, MT 0, MT 1, $\bar\nu$ and alias preference),

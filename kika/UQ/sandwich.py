@@ -136,8 +136,8 @@ class UncertaintyResult:
         Record of the aliases, zero insertions, drops, exclusions and assumptions of
         the alignment.
     interval : tuple of (float, float)
-        The relative uncertainties between which the true one is, whatever the covariances
-        that are not given are: no correlation is above one. ``inf`` above if a variance
+        The relative uncertainties between which the true one is, for any values of what is not
+        given that leave a covariance matrix (positive semidefinite). ``inf`` above if a variance
         is not given, or is negative; both ends are ``relative_uncertainty`` if all is given.
     """
     total_variance: float

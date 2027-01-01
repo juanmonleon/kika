@@ -13,13 +13,12 @@
 
 ## Background
 
-An ENDF (Evaluated Nuclear Data File) evaluation gives its covariances in several Files: 31 for the neutrons per fission, 32 for the resonance parameters, 33 for the cross-sections, 34 for the Legendre coefficients, 35 for the energy
+An evaluation in the format ENDF (Evaluated Nuclear Data File) gives its covariances in several Files: 31 for the neutrons per fission, 32 for the resonance parameters, 33 for the cross-sections, 34 for the Legendre coefficients, 35 for the energy
 spectra and 40 for the production of nuclides (ENDF-6 Ch. 31 to 35 and 40). The pages of this chapter describe what each one gives. A calculation that depends on several of these quantities needs them together, and the covariances between
 quantities of different Files too.
 
 Few of those are written in a file. Of the 960 tapes with covariances in ENDF/B-VIII.1, JEFF-4.0 and JENDL-5, none gives one between the neutrons per fission and a cross-section or between the coefficients of two reactions, and two give
-one between a cross-section and a coefficient (U-235 and U-238 of ENDF/B-VIII.1; counted 2026-12-31). Others follow from the averages themselves. The average of $\bar\nu$, of a coefficient or of a spectrum is weighed by a reaction rate, so a deviation of that cross-section moves it, and
-with it every quantity related with that cross-section.
+one between a cross-section and a coefficient (U-235 and U-238 of ENDF/B-VIII.1; counted 2026-12-31). Others follow from the averages themselves. The average of $\bar\nu$, of a coefficient or of a spectrum is weighted by a reaction rate, so a deviation of that cross-section moves it. It is then related to every quantity that is related to that cross-section.
 
 ## What it computes
 
@@ -37,11 +36,11 @@ absolute (`covariance`, `matrix()`) or divided by the two averages. Each quantit
 - `(18, "spectrum", g)`, for the probabilities $\bar Y_{g,j}$ that a neutron made at once by a fission of the incident group $g$ leaves in the outgoing group $j$.
 
 With every entry comes its state: given, given in part, or not given. A value that is not given is `nan`. A page in HTML (`report_document()`) says which Files each block comes from and what the evaluation does not give.
-Without groups, `intervals` gives the quantities of two cross-sections, productions or coefficients on their own energies, as their pages describe, and no spectrum.
+Without groups, `intervals` gives the covariance of cross-sections, productions and coefficients on the energies of the file, as their pages describe. It has no spectrum.
 
 ## Method
 
-**1. What moves the averages.** Every average is taken to first order in the deviations of what the evaluation gives with a covariance. A cross-section or a production moves with itself. The others have a second part, through the rate that weighs them:
+**1. What moves the averages.** Every average is taken to first order in the deviations of what the evaluation gives with a covariance. A cross-section or a production moves with itself. The others have a second part, through the rate that is their weight:
 
 | Average | Moves with | Equation |
 |---|---|---|
@@ -66,8 +65,7 @@ $$
  + \underbrace{\frac{1}{N_g}\int_g \phi\,\sigma_f\,(Y_j - \bar Y_{g,j})\,\delta\bar\nu\,dE}_\text{neutrons} .
 $$ (eq-nuclide-covariance-spectrum)
 
-The first part is that of File 35 ({doc}`spectrum-covariance`). The other two are zero where the spectrum does not change inside the incident group. Each can be asked for by its name, and `"weight"` is the two together. Over the outgoing groups, if they hold the whole spectrum,
-each part adds up to zero.
+The first part is that of File 35 ({doc}`spectrum-covariance`). The other two are zero where the spectrum does not change inside the incident group. Each can be asked for by its name, and `"weight"` is the two together. If the outgoing groups hold the whole spectrum, each part adds up to zero over them.
 
 **3. Few functions in the place of many groups.** The second and third parts need an integral per outgoing group, and with File 32 one more per resonance parameter. But the $Y_j(E)$ change all together, and are combinations of a few functions,
 
@@ -75,25 +73,25 @@ $$
 Y_j(E) \simeq \sum_k s_k(E)\,u_{kj} .
 $$ (eq-nuclide-covariance-shapes)
 
-A table of the $Y_j$ is refined in energy until the middle of every step is within $10^{-6}$ of its chord. A singular value decomposition of the table gives orthonormal rows $u_k$, and as many are kept as leave at most $10^{-8}$ of any probability out. It is made first with the energies below the end of File 32 alone, so that the parameters
+A table of the $Y_j$ is refined in energy, from the limits of the incident groups and the end of File 32. A step is accepted when $Y_j$ is within $10^{-6}$ (absolute) of its chord at a quarter, a half and three quarters of the step in $\ln E$, or when it is narrower than 1024 units of the last digit. A singular value decomposition of the table gives orthonormal rows $u_k$, and as many are kept as leave out at most $10^{-8}$ (absolute) of any probability. It is made first with the energies below the end of File 32 alone, so that the parameters
 move as few functions as possible, and then with the rest. The integrals are made for each $s_k$, and $u$ takes them to the groups.
 
-**4. Between two incident groups.** File 35 has one matrix for a range of incident energies. Two incident groups of the same range have the covariance of the range between them, and for two of different ranges the file says nothing of the first parts. The other two parts are related through Files 31, 32 and 33 whatever the range.
+**4. Between two incident groups.** File 35 has one matrix for a range of incident energies. Two incident groups of the same range have the covariance of the range between them, and for two of different ranges the file says nothing of their own parts. An incident group over two ranges has the matrices of both, each with the share of the neutrons that its range makes ({doc}`spectrum-covariance`). The other two parts are related through Files 31, 32 and 33 whatever the range.
 The incident groups may be fewer than those of the cross-sections, each made of whole ones, and the outgoing groups may be others.
 
-**5. What is given.** A group has a variance under the conditions of the page of its quantity. A spectrum also needs the covariances of $\sigma_f$ and of its $\bar\nu$ over the whole incident group. If one of them is missing, the whole is not given. The parts that are known are, and a note says that the other factor is held fixed.
+**5. What is given.** A group has a variance under the conditions of the page of its quantity. A spectrum also needs the covariances of $\sigma_f$ and of its $\bar\nu$ over the whole incident group. If one of them is missing, the whole is not given. The parts that are known are, and a note says that the other factor is held fixed. A set of parts is given as a sum only when all of them are known.
 
 Between two averages,
 
 - **given**: the evaluation relates every pair of what moves them, or a pair that it does not relate has a part with a variance of zero;
-- **given in part**: it relates some pairs. The value is the sum of the terms that are known, and `not_given_between` lists the others;
+- **given in part**: it relates some pairs. The value is the sum of the terms that are known, and `not_given_between` lists the others. Between two cross-sections it is so where File 32 gives a part and File 33 says nothing;
 - **not given**: it relates none, or one of the averages has no variance. The value is `nan`.
 
-Inside one variance, and between the averages of two orders or of two incident groups that the file relates, what moves an average and the rate that weighs it are independent unless the file says otherwise.
+Some pairs are taken as independent when the file says nothing of them, and do not make a covariance partial: a coefficient, a spectrum or $\bar\nu$ with the rate that is its own weight. This holds inside one variance, between two orders that the file relates, between two incident groups of a spectrum and between two kinds of $\bar\nu$.
 
 **6. A variance of zero.** If the evaluation gives a variance of zero to an average, its covariance with any other is zero, whether the file writes it or not. The page counts these averages.
 
-A part of the weight is zero in two cases, found before any integral. One is that the quantity is constant over the whole group. The other is that the group is inside one interval of a relative matrix of the rate. All the rate then moves by one factor, which cancels in the average. Made as the difference of two integrals, those parts would be a rounding of about $10^{-16}$
+A part of the weight is zero in two cases, found from the grids and not from the value. One is that the quantity is constant over the whole group. The other is that the group is inside one interval of a relative matrix of the rate, for a rate that is not a sum of others. All the rate then moves by one factor, which cancels in the average. The resonance parameters are not a factor, so only the first case takes away their part. Made as the difference of two integrals, those parts would be a rounding of about $10^{-16}$
 of the average. That has no effect on a covariance, but the correlations divided by it would be large and have no meaning.
 
 **7. Checks.** Each block has the ones of the page of its quantity. In the second case of step 6, the sum that is taken as zero must be zero to $10^{-11}$ of its terms without signs. A comparison that fails is an `ArithmeticError`, and no matrix is given.
@@ -106,23 +104,23 @@ Figure 1 shows the matrix of a nuclide.
 Correlations of the averages of U-235 (ENDF/B-VIII.1, 293.6 K, 33 groups, flux $1/E$), the energy increasing to the right and downwards in each block. The spectrum is that of the incident group from 0.82 to 1.4 MeV, and its groups are those of the emitted neutron. Look at the hatched blocks: the evaluation relates something of what moves the two averages, and not all.
 ```
 
-The cross-sections are fully related with one another. The prompt neutrons per fission are not related with them in the file. What those blocks have comes from $\sigma_f$, which weighs $\bar\nu$, and the correlations reach 0.0028. Between $\bar a_1$ of the elastic scattering and the fission they reach 0.49, in groups where
+The cross-sections are fully related to one another. The prompt neutrons per fission are not related to them in the file. What those blocks have comes from $\sigma_f$, the weight of $\bar\nu$, and the correlations reach 0.0028. Between $\bar a_1$ of the elastic scattering and the fission they reach 0.49, in groups where
 the coefficient has no uncertainty of its own in the file and its average moves with the elastic cross-section alone.
 
 ## Conventions and choices
 
-No other code was found that makes this matrix. The ERRORR module of NJOY (MacFarlane et al. 2017; revision `44949e7` of the 2016 series) makes one matrix for each File in a run, and FUDGE 6.14.0 (Mattoon et al. 2023) takes each section of the file to groups by itself. Both were read in their sources.
-FRENDY (2024-10-30) takes the group covariances that ERRORR wrote. In the blocks that these codes do make, the pages of each quantity say where kika agrees with them.
+No other code was found that makes this matrix. The ERRORR module of NJOY (2016.79, MacFarlane et al. 2017) makes one matrix for each File in a run, and FUDGE (6.14.0, Mattoon et al. 2023) takes each section of the file to groups by itself. Both were read in their sources.
+FRENDY (2024-10-30, Tada et al. 2024) takes the group covariances that ERRORR wrote. In the blocks that these codes do make, the pages of each quantity say where kika agrees with them.
 
 - **Each block is calculated when it is asked for**, from the matrices of the file and one set of integrals. The alternative is to keep the derivatives of every average with respect to every parameter. It was not needed: what is expensive is File 32, and it is not made twice. A calculation that needs two reactions pays for those two.
-- **What weighs an average is part of its uncertainty**, in the three averages that have a weight. ERRORR and FUDGE leave it out. For the spectrum, the part of $\sigma_f$ reaches 3.0 % of the standard deviation that File 35 gives in Pu-239 of ENDF/B-VIII.1, and that of $\bar\nu$ 10 % in U-235 (33 groups, flux $1/E$, measured 2026-12-31).
-  With one incident group per interval of Files 31 and 33 both are zero.
-- **A value known in part is given, and marked.** A `nan` would hide a covariance that the evaluation does state, and a number without a mark would pass for the whole. What is missing may be larger than what is given. A calculation has to look at `pair_state`, as the propagation of kika does ({doc}`../uq/sandwich`).
+- **The weight of an average is part of its uncertainty**, in the three averages that have one. ERRORR and FUDGE leave it out. For the spectrum it depends on how wide the incident groups are. In 33 groups with as many incident ones, the part of $\sigma_f$ is at most 0.15 % of the standard deviation that File 35 gives in U-235 and 0.09 % in Pu-239, both of ENDF/B-VIII.1, and 32 % in Th-230 of JEFF-4.0. That of $\bar\nu$ is at most 0.09 % in U-235
+  and 0.05 % in Pu-239 (flux $1/E$, measured 2026-12-31). With one incident group per range of File 35, it is 32 % in the last range of U-238 of ENDF/B-VIII.1 (33 outgoing groups, measured 2027-01-01). With incident groups that are each inside one interval of Files 31 and 33 both are zero.
+- **A value known in part is given, and marked.** A `nan` would hide a covariance that the evaluation does state, and a number without a mark would pass for the whole. What is missing may be larger than what is given. A calculation has to look at `pair_state`.
 - **What is not given is not zero.** ENDF-6 §33.3.2 says that the absence of a covariance does not mean that there is none.
-- **A sum that the evaluation does not state is not made.** An evaluation may have a covariance of the partial reactions and none of the inelastic or of the total one, and not say that the covariance of the sum is theirs. Between most of the parts it gives nothing, so the sum would have zeros that kika put there. The page lists these sums with the parts that have a covariance and those that do not.
+- **A sum that the evaluation does not state is not made.** An evaluation may have a covariance of the partial reactions and none of the inelastic or of the total one, without a statement that the covariance of the sum is theirs. It gives nothing between most of the parts, so a sum made here would take those covariances as zero. The page lists these sums with the parts that have a covariance and those that do not.
   The parts are in the matrix, and a response is propagated through them. Where the file does state the sum, it is made ({doc}`covariance-assembly`).
-- **A variance of zero is taken as the file gives it**, and counted. The format does not tell a quantity without uncertainty from one that was not evaluated. The reader of the page can.
-- **The zero of a weight is found by its cause.** A limit below which a variance counts as rounding would also cut real ones: in U-235 of ENDF/B-VIII.1 two averages have a relative deviation of $2\times10^{-9}$ and $8\times10^{-9}$ that comes from the file.
+- **A variance of zero is taken as the file gives it**, and counted. The format has no mark to tell a quantity without uncertainty from one that was not evaluated. Who reads the page may know which it is.
+- **The part of a weight is taken as zero by its cause, and not by its size.** A limit below which a variance counts as rounding would also cut real ones: in U-235 of ENDF/B-VIII.1 two averages have a relative deviation of $2\times10^{-9}$ and $8\times10^{-9}$ that comes from the file.
 - **One temperature.** Averages at two temperatures come from the same data, so they are not independent, and their covariance is not given. This matters for a response that depends on both, such as a Doppler coefficient.
 - **The matrix is delivered as the evaluation gives it.** `joint_eigenvalues` gives the extreme eigenvalues of the correlations of all the quantities together, with zero where nothing is given. A negative one may come from a matrix of the file or from what it leaves out. Nothing is corrected. {doc}`conditioning-and-psd` describes the repairs that a calculation may choose.
 
@@ -143,9 +141,10 @@ Refused:
 Limits:
 
 - The averages are linear in the deviations. The products of two of them, such as those of $\sigma_f$ and $\bar\nu$ in the spectrum, are left out.
-- File 40 is not related with File 32. The productions come from File 10, which the resonance parameters do not move here.
-- The matrix has a row for each value, so its size grows with the incident groups of the spectrum. U-235 of ENDF/B-VIII.1 has 1617 rows in 33 groups, and would have 33 425 (about 9 GB) in 175 groups with as many incident ones. `incident` asks for fewer.
-- It goes to a calculation as arrays. There is no conversion to the containers of `kika.UQ` or to the files of other codes with all the quantities together.
+- File 40 is not related to File 32. The productions come from File 10, which the resonance parameters do not move here.
+- `matrix()` takes half the sum of each block and its transpose, which removes a rounding. The page leaves the spectra out of the eigenvalues when there are more than 6000 rows.
+- The matrix has a row for each value, so its size grows with the incident groups of the spectrum. U-235 of ENDF/B-VIII.1 has 1617 rows in 33 groups, and would have 33 425 (about 9 GB) in 175 groups with as many incident ones. `incident` asks for fewer, and has no effect in an evaluation without spectra.
+- It goes to a calculation as arrays. There is no conversion to the containers of `kika.UQ`. No format of another code has all the quantities together: `write_multigroup` writes the cross-sections and $\bar\nu$ in one file, and the average cosine, each spectrum and the productions in tapes of their own, without the parts of the weight.
 
 ## Validation
 
@@ -156,28 +155,31 @@ Limits:
 - **The resonance parameters in the spectrum**, against the covariance of the fission in 1500 narrow groups, each with its own spectrum: $2\times10^{-3}$ (`::test_the_resonances_move_a_spectrum_as_the_fissions_of_narrow_groups_do`).
 - **The three parts** add up to the whole, and each adds up to nothing over the outgoing groups (`::test_a_spectrum_is_the_sum_of_its_three_parts_and_adds_up_to_nothing`).
 - **The states**: a quantity whose $\bar\nu$ has no covariance, what is given in part and what is missing (`::test_what_moves_a_spectrum_and_is_not_given`, `::test_what_is_known_between_quantities_of_different_kinds`), and the `nan` of the matrix where the state says so (`::test_the_whole_matrix_and_its_state`).
-- **The zeros of step 6**, with matrices of one and of several intervals
-  (`kika/processing/covariances/tests/test_intervals.py::test_what_an_average_cannot_take_from_its_weight_is_exactly_zero`, `kika/endf/tests/test_interval_covariance.py`).
-- **Time**, against ERRORR (CPU seconds on one thread of an Intel i9-11900K, the least of 2 alternated runs, measured 2026-12-31). Both start from the same tape and the same cross-sections at 293.6 K, whose time is not counted. Reading the tape is. ERRORR is the revision named above and runs with GROUPR, which it needs for the spectrum and $\bar\nu$. The groups are the 33 of ECCO. Tapes without File 32.
+- **The zeros of step 6**: that of a null variance
+  (`kika/endf/tests/test_interval_covariance.py::test_the_covariance_with_an_average_of_null_variance_is_zero_though_it_is_not_stated`), and those of the weight, with matrices of one and of several intervals
+  (`kika/processing/covariances/tests/test_intervals.py::test_what_an_average_cannot_take_from_its_weight_is_exactly_zero`).
+- **Time**, against ERRORR (CPU seconds on one thread of an Intel i9-11900K, the least of 2 alternated runs, measured 2027-01-01). Both start from the same tape, without File 32, and the same cross-sections at 293.6 K, whose time is not counted. Reading the tape is. NJOY is a local gfortran build of its development branch after the version 2016.79. It runs in two inputs, one for Files 31, 33 and 34 and one for File 35, each with the GROUPR module that the averages of $\bar\nu$ and of the spectrum need.
+  The groups are the 33 of ECCO (the structure of the cell code of that name).
   *The same blocks* are those that ERRORR makes: every pair of File 31 and of File 33, the order 1 of the elastic scattering, and the spectrum of each range. *The whole matrix* has every block, with the parts of the weight.
 
   | Tape | kika, the same blocks | kika, the whole matrix | ERRORR and GROUPR |
   |---|---|---|---|
-  | U-235 of ENDF/B-VIII.1 | 6.9 s | 11 s | 44 s |
-  | Pu-239 of ENDF/B-VIII.1 | 7.3 s | 12 s | 30 s |
-  | U-235 of JENDL-5 | 11 s | 16 s | 59 s |
-  | Na-23 of JENDL-5 | 2.4 s | 2.7 s | 6.2 s |
-  | Fe-56 of JENDL-5 | 6.9 s | 8.3 s | 6.9 s |
-  | U-238 of ENDF/B-VIII.1 | 8.2 s | 11 s | 8.9 s |
+  | U-235 of ENDF/B-VIII.1 | 5.5 s | 8.5 s | 16 s |
+  | Pu-239 of ENDF/B-VIII.1 | 4.9 s | 8.2 s | 14 s |
+  | U-235 of JENDL-5 | 8.6 s | 13 s | 14 s |
+  | Na-23 of JENDL-5 | 2.0 s | 2.3 s | 1.5 s |
+  | Fe-56 of JENDL-5 | 5.4 s | 6.5 s | 2.9 s |
+  | U-238 of ENDF/B-VIII.1 | 6.1 s | 7.9 s | 4.6 s |
 
-  In the last two the same blocks take as long in both codes. In a tape with File 32 nearly all of the time is that of the resonance parameters: the matrix of Th-232 of ENDF/B-VIII.1 in 33 groups takes 140 s.
+  For the same blocks kika takes from 0.35 to 0.63 of the time of NJOY in the first three tapes, and from 1.3 to 1.9 times as much in the other three. In Fe-56 half of the time of kika is the preparation of the integrals, one for each combination of a cross-section and the energies of a matrix. File 32 adds its own time ({doc}`resonance-parameter-covariance`):
+  the whole matrix of Th-232 of ENDF/B-VIII.1 takes 140 s in 33 groups at 0 K, with two processes and without reading the tape (measured 2026-12-31).
 
 ## Diagnostics
 
 - `pair_state` and `not_given_between`: what the evaluation gives between two quantities, and what is missing.
 - `files`: the Files that a block comes from.
-- `state`, `coverage`, `notes` and `recommended` of a quantity: those of its page. Of a spectrum, also by part.
-- `joint_eigenvalues`: a smallest value below zero by more than a millionth of the largest means that the matrix is not that of any set of variables. It cannot be sampled as it is, and a variance calculated with it can be wrong.
+- `state`, `coverage`, `notes` and `recommended` of a quantity: those of its page. `state` also takes a part of a spectrum.
+- `joint_eigenvalues`: a smallest value below zero by more than a millionth of the largest means that no set of variables has this matrix. It cannot be sampled as it is, and a variance calculated with it can be wrong.
 - `checks`: the largest discrepancy that each comparison found, over what it allows. Never above 1.
 - The page (`report_document`): the quantities and the Files of their variances, a map of what is given between each two, the share of the matrix in each state, the sums and the other materials that are not in it, the averages with a variance of zero, the eigenvalues and every note. Look first at the line at the top, which says if some matrix is not to be used.
 
@@ -200,5 +202,8 @@ No part is taken from another program.
 - R. E. MacFarlane, D. W. Muir, R. M. Boicourt, A. C. Kahler and J. L. Conlin, *The NJOY
   Nuclear Data Processing System, Version 2016*, Los Alamos National Laboratory (2017),
   doi:10.2172/1338791: ERRORR.
+- K. Tada, A. Yamamoto, S. Kunieda, C. Konno, R. Kondo, T. Endo, G. Chiba, M. Ono
+  and M. Tojo, "Development of nuclear data processing code FRENDY version 2", *Journal of
+  Nuclear Science and Technology* (2024), doi:10.1080/00223131.2023.2278600.
 - C. Mattoon, B. Beck and G. Gert, "Managing and processing nuclear data libraries with FUDGE", *EPJ Web of
   Conferences* 284, 14010 (2023), doi:10.1051/epjconf/202328414010.
