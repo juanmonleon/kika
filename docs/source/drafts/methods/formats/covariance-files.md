@@ -3,11 +3,12 @@
 ```{admonition} At a glance
 :class: note
 **Reads:** multigroup cross-section covariances from SCALE COVERX files (binary or text),
-NJOY BOXER card images and NJOY COVFIL tapes (the ERRORR output, MF 33 or MF 34).
+NJOY BOXER card images and NJOY COVFIL tapes (the ERRORR output, MF 33, 34, 35 or 40).
 
-**Writes:** the same three formats, from one multigroup covariance object.
+**Writes:** the same three formats, from one multigroup covariance object, and the files of a
+processed evaluation with a page that says what they do not have.
 
-**Into:** {py:class}`kika.cov.CrossSectionCovariance` (cross-section covariances), or
+**Into:** {py:class}`kika.cov.CrossSectionCovariance` (cross-sections, spectra and productions), or
 {py:class}`kika.cov.LegendreCovariance` for an MF 34 COVFIL. These are kika's multigroup
 covariance containers; they sit beside the canonical model (see
 {doc}`../../architecture/canonical-model`), not inside it.
@@ -16,14 +17,16 @@ covariance containers; they sit beside the canonical model (see
 {py:func}`kika.cov.parse_covmat.write_coverx`, {py:func}`kika.cov.parse_covmat.read_boxer`,
 {py:func}`kika.cov.parse_covmat.write_boxer`, {py:func}`kika.cov.parse_covmat.read_covfil`,
 {py:func}`kika.cov.parse_covmat.write_covfil`; the class methods `from_coverx`,
-`from_boxer`, `from_covfil`, `from_gendf`, `to_coverx`, `to_boxer`, `to_covfil`.
+`from_boxer`, `from_covfil`, `from_gendf`, `to_coverx`, `to_boxer`, `to_covfil`; and
+{py:meth}`kika.endf.EndfProcessing.write_multigroup` for a processed evaluation.
 
-**Status:** stable — readers and writers since 0.2.0.
+**Status:** stable, since 0.2.0. MF 35, MF 40 and the files of a run are experimental, not yet in
+a release (after 0.6.0).
 ```
 
 ## Background
 
-An evaluation states covariances on energy bins of its own choosing (ENDF-6 Ch. 33 and 34).
+An evaluation states covariances on energy bins of its own choosing (ENDF-6 Ch. 31 to 35 and 40).
 A processing code collapses them to a fixed group structure of $G$ groups with boundaries
 $E_1, \dots, E_{G+1}$, and the result is a set of $G \times G$ blocks, one per pair of
 parameters $(\text{material}, \text{MT})$. Three file formats carry such a set:
@@ -39,15 +42,16 @@ parameters $(\text{material}, \text{MT})$. Three file formats carry such a set:
   group boundaries, cross-sections, standard deviations and covariance or correlation
   matrices (NJOY 2016 manual, COVR).
 - **COVFIL**, the ENDF-formatted tape written by NJOY's ERRORR module: an MF 1 / MT 451
-  section holding the group boundaries, optional MF 3 group cross-sections, and MF 33 (or
-  MF 34) sections whose sub-sections hold the matrix row by row (NJOY 2016 manual,
-  ERRORR).
+  section holding the group boundaries, optional group averages (MF 3, or MF 5 for a
+  spectrum), and MF 33, 34, 35 or 40 sections whose sub-sections hold the matrix row by row
+  (NJOY 2016 manual, ERRORR). One call of ERRORR makes one of these MF, and for MF 35 one
+  range of incident energies.
 
 In every format a block is the covariance between the vertical (row) parameter and the
 horizontal (column) parameter, and a block is normally stated once per unordered pair:
 the transposed block is implied. Whether a block is relative or absolute is stated in two
 places only: the NTYPE of a binary COVERX file, for the whole file, and the `irelco` that
-ERRORR writes in the HEAD of an MF 34 section. A COVFIL MF 33 section, a BOXER file and a
+ERRORR writes in the HEAD of an MF 34 section. Any other COVFIL section, a BOXER file and a
 COVERX text file do not say; what kika assumes is under *Assumptions and defaults*.
 
 ## Coverage
@@ -72,7 +76,8 @@ COVERX text file do not say; what kika assumes is under *Assumptions and default
 | COVFIL, MF 3 | Decoded into `cross_sections`; for an MF 34 tape, MT 251 and above become grouped Legendre coefficients $a_\ell$, with $\ell = \text{MT} - 250$. |
 | COVFIL, MF 33 | Decoded into a {py:class}`~kika.cov.CrossSectionCovariance`, every block flagged relative. ERRORR writes its MF 31 output (MT 452, 455, 456) as MF 33, and it is read as such. |
 | COVFIL, MF 34 | Decoded into a {py:class}`~kika.cov.LegendreCovariance`, frame unknown; an ERRORR section (MT 251) takes its flag from `irelco`. |
-| COVFIL, MF 35 (ERRORR output for spectra) | Refused by the identifier (`kika.identify`), see *Refused*. |
+| COVFIL, MF 5 and MF 35 | Decoded into a {py:class}`~kika.cov.CrossSectionCovariance`: the probabilities of the outgoing groups go to `cross_sections`, the incident energy to `metadata["incident_energy"]` (eV), and the matrix is flagged relative. |
+| COVFIL, MF 40 | Decoded into a {py:class}`~kika.cov.CrossSectionCovariance` of production cross-sections, flagged relative. The product of each reaction goes to `metadata["products"]`, `{mt: (za, lfs)}`. |
 | COVFIL, a second material on the tape | Not read. |
 
 ## Reading
@@ -200,9 +205,12 @@ MF1/MT451  HEAD  ZA AWR . . . .
            CONT  TEMP 0 NGRP 0 NGRP+1 0
            NGRP+1 group boundaries, eV
 MF3/MT     HEAD  ZA 0 0 0 N 0,   then N group values           (optional)
+MF5/MT     HEAD  ZA EIN 0 0 N 0, then N probabilities          (with MF 35)
 MF33/MT    HEAD  ZA AWR 0 0 0 NMT1
            per sub-section:  CONT  0 0 MAT1 MT1 0 NG
                              per stored row:  0 0 NW ISTART NW IROW,  then NW values
+MF35/MT    as MF33, with one sub-section
+MF40/MT    HEAD  ZA 10*ZAP+LFS 0 0 0 NMT1,  the rest as for MF33
 MF34/251   HEAD  ZA AWR 0 irelco L L1                          (ERRORR)
            per sub-section:  CONT  0 0 251 L L1 NG,  rows as for MF33
 MF34/MT    HEAD  ZA AWR LTT NMT1 NL NL1                        (any other MT)
@@ -211,8 +219,8 @@ MF34/MT    HEAD  ZA AWR LTT NMT1 NL NL1                        (any other MT)
 
 Row IROW of the block receives its NW values from column ISTART on; rows not stated are
 zero. A sub-section ends at its row NG, or at the end of the section. MAT1 = 0 means the
-column parameter is the tape's own material. The section that follows MF 1 and MF 3
-decides the result: MF 33 gives a {py:class}`~kika.cov.CrossSectionCovariance`, MF 34 a
+column parameter is the tape's own material. The section that follows MF 1 and the averages
+decides the result: MF 33, 35 and 40 give a {py:class}`~kika.cov.CrossSectionCovariance`, MF 34 a
 {py:class}`~kika.cov.LegendreCovariance` whose blocks carry Legendre orders $(L, L_1)$ and
 the MF 1 grid. ERRORR writes MF 34 under MT 251 and puts `irelco`, not NMT1, in the HEAD
 (NJOY 2016.78, `errorr.f90`, `covout`): such a section is read up to its end, and
@@ -235,9 +243,9 @@ MF 34, which `LegendreCovariance.from_covfil` reads.
   class as relative, the form
   in which multigroup covariance libraries are normally distributed. A BOXER file is in
   the unit of the covariances COVR read, which COVR's own `irelco` declares.
-- **COVFIL MF 33 blocks are relative.** ERRORR's `irelco` option (card 2) chooses absolute
+- **COVFIL MF 33, MF 35 and MF 40 blocks are relative.** ERRORR's `irelco` option (card 2) chooses absolute
   (0) or relative (1) covariances, and relative is its default (NJOY 2016.78,
-  `errorr.f90`); the MF 33 records it writes do not say which, so a COVFIL written with
+  `errorr.f90`); the records it writes do not say which, so a COVFIL written with
   `irelco` = 0 is read with the wrong flag. An ERRORR MF 34 section states `irelco`, and
   its blocks take it.
 - **An ERRORR MF 34 section keeps MT 251 as its reaction.** ERRORR writes the section and
@@ -253,6 +261,10 @@ MF 34, which `LegendreCovariance.from_covfil` reads.
   COVFIL grids are kept in the file's order.
 - **One material per COVFIL.** The MAT of the first data line is the tape's material; a
   second material is not read, and the writer refuses to write more than one.
+- **The spectrum beside an MF 35 matrix is the one it is relative to.** ERRORR takes it from
+  GROUPR, where the group averages of MF 5 are the same for every range of incident energies.
+  kika writes the average over the range of the matrix. The two relative matrices differ, and
+  their products with their own spectra do not. Multiply a matrix by the spectrum of its tape.
 - **An all-zero block is not stored.** Every reader skips a block whose entries are all
   exactly zero, which states nothing an absent block does not. A block whose entries are
   small, or whose anticorrelations cancel its variances so that it sums to about zero, is
@@ -297,20 +309,21 @@ MF 34, which `LegendreCovariance.from_covfil` reads.
   correlation cannot be turned into a covariance without them, and storing it as one
   would be wrong by the square of the deviations.
 - A file from which no block was decoded, and a COVFIL whose first covariance section is
-  neither MF 33 nor MF 34 (`EmptyParsingError`).
+  none of MF 33, 34, 35 and 40 (`EmptyParsingError`).
 - An `energy_unit` other than `"eV"` or `"MeV"` (`ValueError`).
 - `CrossSectionCovariance.from_covfil` (or `from_gendf`) on an MF 34 tape, and
   `LegendreCovariance.from_covfil` on an MF 33 tape (`TypeError`).
 - Writing a {py:class}`~kika.cov.LegendreCovariance` to COVERX or BOXER (`TypeError`):
   neither format has Legendre orders.
+- Writing a matrix with an entry that is not given (`nan`) to BOXER or COVFIL (`ValueError`):
+  neither has a value for it. {py:func}`~kika.cov.parse_covmat.write_coverx` writes the `nan`.
 - Writing a COVFIL from a covariance with rows for more than one isotope, or an MF 34
   COVFIL with a block whose column isotope is another material (`ValueError`): a COVFIL
   holds one material, and an MF 34 sub-section has no MAT1 field to name another.
 - Writing a BOXER file with a MAT above 99999, or a COVFIL with a MAT above 9999
   (`ValueError`): the number does not fit its field, and the file would be corrupt.
-- `kika.identify` refuses, by name, an NJOY group tape with no MF 33 or MF 34 (a groupr
-  GENDF), and ERRORR output carrying MF 35: kika has no reader for them, and
-  `read_covfil` reads MF 33, MF 34 and MF 40 only.
+- `kika.identify` refuses, by name, an NJOY group tape with no covariance (a GENDF tape of
+  GROUPR), which these readers do not read.
 
 ## Writing
 
@@ -361,37 +374,71 @@ value format is `nvf` (default 10, 1P8E10.3); the writer warns for `nvf` ≤ 10 
 14. MAT numbers come from kika's ZAID-to-MAT table; one above 99999 does not fit the I5
 field, and the writer refuses it.
 
-**COVFIL** writes a tape header, MF 1 / MT 451, MF 3 when cross-sections are stored (MF 33
-only), and the MF 33 or MF 34 sections, then FEND, MEND and TEND. The writer derives:
+**COVFIL** writes a tape header, MF 1 / MT 451, the averages that are stored, and the
+covariance sections, then FEND, MEND and TEND. With `metadata["incident_energy"]` the tape has
+MF 5 and MF 35, with `metadata["products"]` MF 3 and MF 40, and with neither MF 3 and MF 33. A
+{py:class}`~kika.cov.LegendreCovariance` goes to MF 34. Values are relative, as for COVERX. An
+MF 34 tape under MT 251 can be absolute, because its HEAD says so. The writer derives:
 
 - the material (MAT and ZA) from the row isotope, which is the same for every block (see
   *Refused*); MAT1 = 0 for a column parameter of that material, its MAT otherwise; only
   that material's cross-sections go into MF 3;
-- the MF 1 HEAD as (ZA, AWR, 6, 0, −11, 0) and the CONT as (TEMP, 0, G, 0, G+1, 0), as
+- the MF 1 HEAD as (ZA, AWR, 6, 0, N1, 0) and the CONT as (TEMP, 0, G, 0, G+1, 0), as
   ERRORR writes them (NJOY 2016.78 `covout`, and an ERRORR tape of Fe-56): L1 is the ENDF
-  format version and N1 = −11 the flag of an MF 33 or MF 34 covariance tape, which NJOY's
-  COVR checks before it reads one
+  format version and N1 the flag of the tape, which NJOY's COVR checks before it reads one: −11 for
+  MF 33 and MF 34, −12 for MF 35 and −14 for MF 40
   (`kika/cov/tests/test_covariance_formats.py::test_a_written_covfil_carries_errorrs_tape_flag`);
   kika's reader does not use them;
 - AWR and the temperature from `metadata` unless passed explicitly, else zero;
-- one MF 33 (MF 34) section per row MT, NMT1 the number of blocks with that row MT; for
-  MF 34, NL and NL1 the number of distinct $L$ and $L_1$ among them;
+- one section per row MT, NMT1 the number of blocks with that row MT; for MF 34, NL and NL1
+  the number of distinct $L$ and $L_1$ among them, or `irelco` and the two orders under MT 251;
+- a pair of reactions with averages and no block, as a block of zeros. ERRORR writes them, and
+  COVR stops at one that is missing when it is asked for the whole material;
 - per row, the span from its first to its last non-zero column; an all-zero row is not
   written, except row G, which is always written so the reader can see the end;
 - sequence numbers restarting at 1 in each section.
 
 A MAT above 9999 does not fit the four-column field, and the writer refuses it.
 
+### The files of a run
+
+{py:meth}`~kika.endf.EndfProcessing.write_multigroup` writes, for each temperature, a table of
+the group averages and the covariances of the cross-sections and of $\bar\nu$ (Files 31, 32 and
+33) in the formats that are asked for. Every file is read back and compared before it is
+delivered, and nothing is written if one differs. With `covfil` there are tapes of other Files,
+because COVERX and BOXER have no place to say what they are of:
+
+| Ends in | What it has |
+|---|---|
+| `.gendf` | Cross-sections and $\bar\nu$, MF 33. |
+| `_mf34.gendf` | The average cosine of the elastic scattering in the laboratory, MT 251. |
+| `_mf35_1.gendf`, `_mf35_2.gendf`… | The spectrum of the fission neutrons, one tape for each range of incident energies of File 35. |
+| `_mf40.gendf`, `_mf40_2.gendf`… | The productions of File 40, one product of each reaction in a tape. |
+
+- **A covariance that the evaluation does not give is a zero in the files**, because no format
+  has a mark for it, and a reader of another code would stop at a `nan`. A page in HTML beside
+  them says which zeros are of that kind. Python gives a warning if a variance is missing or a
+  matrix should not be used.
+- **A tape has the covariance of its File alone.** The average cosine and the spectrum are also
+  uncertain through their weight ({doc}`../covariance/nuclide-covariance`). That part is
+  correlated with the cross-sections, and no tape can hold the correlation. The page says how
+  much the standard deviation would grow with it, at the first temperature.
+- **What no tape has is counted in the page**: the other Legendre coefficients and the
+  covariances between them, those of the average cosine with the cross-sections, those between
+  productions of different tapes, and those with other materials.
+  {py:meth}`~kika.endf.EndfProcessing.nuclide_covariance` gives them, but for other materials.
+
 ## What the round trip keeps and loses
 
 | Path | Kept | Lost or changed |
 |---|---|---|
-| COVFIL → model → COVFIL | Blocks, grid, cross-sections, AWR, temperature, relative flag, numerically equal (ENDF floats). | The tape label, any second material. |
+| COVFIL → model → COVFIL | Blocks, grid, averages, AWR, temperature, relative flag, incident energy and products, numerically equal (ENDF floats). In the tapes of ERRORR of MF 34, 35 and 40 that were tried, every line but the label comes back as it was. | The tape label, any second material. |
 | COVERX binary | Blocks, grid and cross-sections to float32 (relative difference within $2 \cdot 10^{-7}$ in the test); every block comes back flagged relative. | Title, MWGT, deviations, unknown MTs; an absolute block comes back relative. |
 | COVERX text | Blocks and grid to E15.7. | Cross-sections, title, unknown MTs, the relative flag. |
 | BOXER (`nvf=14`) | Blocks, grid and cross-sections, equal to $10^{-12}$ in the test. | HLIB and HDESCR, the relative flag; the lower triangle of a diagonal block that is not exactly symmetric (the upper one is kept and mirrored). With the default `nvf=10`, values keep four significant figures. |
 
-An all-zero block does not come back, since no reader stores one. COVERX keeps the model's
+An all-zero block does not come back, since no reader stores one. COVFIL writes it again if
+both reactions have averages. COVERX keeps the model's
 isotope identifiers while BOXER and COVFIL translate them to MAT and back, which is the
 identity only for nuclides in kika's MAT table. COVERX identifiers are the file's own: the
 SCALE libraries name a nuclide by a SCALE identifier (8001001 for O-16), which kika keeps
@@ -432,7 +479,7 @@ eV, a BOXER value format of ten columns or fewer). What it cannot write correctl
 
 ## Validation
 
-The tests below passed on 2026-10-11 unless marked. They are in
+The tests below passed on 2027-01-01 unless marked. They are in
 `kika/cov/tests/test_covariance_formats.py` unless named otherwise, on a 4-group Fe-56
 covariance with two diagonal blocks, one cross-reaction block and two cross-section
 vectors.
@@ -460,10 +507,10 @@ vectors.
   read (`::test_to_covfil_keeps_the_temperature_it_read`); a BOXER correlation without
   deviations is refused (`::test_a_boxer_correlation_without_deviations_is_refused`).
 - **Identification**: files written by the three writers are recognised as `covfil`,
-  `coverx` (binary and text) and `boxer`; a groupr tape and ERRORR MF 35 output are refused
+  `coverx` (binary and text) and `boxer`, also with MF 35 and MF 40; a GROUPR tape is refused
   by name (`kika/tests/test_identify.py::test_each_kind_is_recognised_as_itself`,
   `::test_a_groupr_tape_is_named_rather_than_called_covfil`,
-  `::test_errorr_mf35_output_is_refused_with_the_reason`,
+  `::test_errorr_output_is_a_covfil_if_it_can_be_read`,
   `::test_a_binary_file_that_is_not_coverx_is_refused`).
 - **Against real files**, value by value against the numbers printed in the files: the
   orientation of a cross-reaction block of the SCALE 44-group library
@@ -500,15 +547,37 @@ vectors.
   and the files NJOY wrote give no structure event
   (`kika/cov/tests/test_readers_say_what_they_dropped.py`).
 
-There is no oracle check against SCALE or NJOY reading a file kika wrote, and no binary
-COVERX library from SCALE has been read.
+- **The files of a run** (`kika/endf/tests/test_multigroup_output.py` and
+  `kika/endf/tests/test_multigroup_tapes.py`): every format has the same matrix, each tape has
+  the numbers of the matrix it comes from, and a tape that does not read back stops the writing.
+
+Other codes read what kika writes. COVR (a local build of the development branch of NJOY after
+2016.79) and SANDY 1.2.0 were given files of `write_multigroup` in the 33 groups of ECCO with
+the flux $1/E$:
+
+- *MF 33* (measured 2026-12-31): Fe-56 and U-235 of ENDF/B-VIII.1 and Pu-241 of JEFF-4.0, 211
+  matrices. COVR reads the whole material, and what it writes in BOXER, with four figures,
+  agrees with kika within $5.0\times10^{-4}$ relative. SANDY reads the same numbers as kika.
+- *MF 34, 35 and 40* (measured 2027-01-01): the average cosine of Na-23 of JENDL-5 and of U-238
+  of ENDF/B-VIII.1, a spectrum of U-235 and one of U-238, and the productions of Nb-93, all
+  three of ENDF/B-VIII.1. COVR reads the five. SANDY reads four, and not MF 40, which it does not
+  read from ERRORR either.
+- *Against the tapes of ERRORR of the same NJOY* (measured 2027-01-01), as absolute covariances:
+  the standard deviations of Nb-93 (MF 40, 33 groups) agree within $2.1\times10^{-4}$. Those of
+  the average cosine of Na-23 (MF 34, 175 groups) agree within 1 % above 70 keV, where the
+  averages themselves differ by up to 0.7 %. Below, ERRORR takes as zero an average of a
+  coefficient that is negative ({doc}`../covariance/legendre-covariance`).
+
+No COVERX file was given to SCALE, and no binary COVERX library from SCALE has been read.
 
 ## Implementation
 
 - `kika.cov.parse_covmat`: every reader and writer. COVERX: Fortran record framing,
   binary/text and byte-order detection, banded packing, the energy flip. BOXER: header
   cards, value and control formats, compression and decompression, continuation blocks.
-  COVFIL: the MF 1, MF 3, MF 33 and MF 34 parsers and writers, MAT/ZAID translation.
+  COVFIL: the parsers and writers of each MF, MAT/ZAID translation.
+- `kika.endf.multigroup_output`, `.multigroup_tapes` and `.multigroup_report`: the files of a
+  run, the tapes of MF 34, 35 and 40, and the page.
 - `kika.cov.cross_section_covariance`: {py:class}`~kika.cov.CrossSectionCovariance` and its
   `from_*` / `to_*` methods, which call the functions above; `covariance_matrix` assembles
   the blocks.
@@ -528,3 +597,5 @@ COVERX library from SCALE has been read.
 - R. E. MacFarlane, D. W. Muir, R. M. Boicourt, A. C. Kahler and J. L. Conlin, *The NJOY
   Nuclear Data Processing System, Version 2016*, Los Alamos National Laboratory (2017),
   doi:10.2172/1338791: ERRORR and COVR, the COVFIL and BOXER formats.
+- L. Fiorito, G. Žerovnik, A. Stankovskiy, G. Van den Eynde and P. E. Labeau, "Nuclear data uncertainty propagation
+  to integral responses using SANDY", *Annals of Nuclear Energy* 101, 359-366 (2017), doi:10.1016/j.anucene.2016.11.026: SANDY.

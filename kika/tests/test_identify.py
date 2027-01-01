@@ -270,13 +270,17 @@ def test_a_thermal_ace_table_is_refused_by_name(tmp_path):
         identify(path)
 
 
-def test_errorr_mf35_output_is_refused_with_the_reason(samples, tmp_path):
+@pytest.mark.parametrize("mf, read", [(35, True), (40, True), (32, False)])
+def test_errorr_output_is_a_covfil_if_it_can_be_read(samples, tmp_path, mf, read):
     lines = samples["covfil"][0].read_text().splitlines()
-    swapped = [ln[:70] + "35" + ln[72:] if len(ln) >= 75 and ln[70:72] == "33" else ln
+    swapped = [ln[:70] + str(mf) + ln[72:] if len(ln) >= 75 and ln[70:72] == "33" else ln
                for ln in lines]
-    path = tmp_path / "errorr35"
+    path = tmp_path / f"errorr{mf}"
     path.write_text("\n".join(swapped) + "\n")
-    with pytest.raises(UnknownFormatError, match="MF35"):
+    if read:
+        assert identify(path) == "covfil"
+        return
+    with pytest.raises(UnknownFormatError, match=f"MF{mf}"):
         identify(path)
 
 

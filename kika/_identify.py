@@ -352,11 +352,10 @@ def _endfOrCovfil(path, lines) -> str:
     The MF1/MT451 HEAD record tells them apart: an evaluation stores NLIB in
     its N1 field (zero or more) and NJOY's grouped tapes store a negative
     number there (GENDF's ``-1``, ERRORR's ``-NK``; ``write_covfil`` follows
-    ERRORR). A grouped tape is then streamed to its first MF33, MF34 or MF40, which
-    is what ``read_covfil`` reads. ERRORR files the nubar covariances (MF31) as
-    MF33, so they are read too. It keeps MF35 (with MF5), and groupr writes
-    MF3 and MF6 with no covariance at all; those are refused by name, since there
-    is no reader to hand them to.
+    ERRORR). A grouped tape is then streamed to its first MF33, MF34, MF35 or MF40,
+    which is what ``read_covfil`` reads. ERRORR files the nubar covariances (MF31) as
+    MF33, so they are read too. groupr writes MF3 and MF6 with no covariance at all,
+    which is refused by name, since there is no reader to hand it to.
 
     The order of sections alone is **not** a test. A COVFIL goes MF1, MF3,
     MF33 and never has MF2, which looked like enough until the committed
@@ -379,7 +378,7 @@ def _endfOrCovfil(path, lines) -> str:
             ident = _endfId(line.rstrip("\r\n"))
             if not ident:
                 continue
-            if ident[1] in (33, 34, 40):
+            if ident[1] in (33, 34, 35, 40):
                 return "covfil"
             seen.add(ident[1])
     others = sorted(seen & _COVARIANCE_MF)
@@ -387,7 +386,7 @@ def _endfOrCovfil(path, lines) -> str:
         raise UnknownFormatError(
             f"{path} is NJOY ERRORR output carrying "
             f"{', '.join(f'MF{mf}' for mf in others)}; kika's COVFIL reader "
-            f"reads MF33, MF34 and MF40 only")
+            f"reads MF33, MF34, MF35 and MF40 only")
     raise UnknownFormatError(
         f"{path} is an NJOY group tape (GENDF: negative N1 in MF1/MT451) with "
         f"no covariance section, so it is not a COVFIL; kika has no GENDF reader")

@@ -303,7 +303,7 @@
   (`write(folder, "g4ndl")`), with the files Geant4 looks up for each isotope.
 - `read_covfil`, `kika.read` and `kika.identify` take the activation covariances (MF40) that ERRORR writes. With `read_covfil`,
   `metadata['products']` names the nuclide and the state each reaction leaves.
-- `read_covfil` reads the covariances of spectra (MF35) that ERRORR writes (`metadata['incident_energy']`), and `write_covfil` writes MF35 and MF40.
+- `read_covfil`, `kika.read` and `kika.identify` take the covariances of spectra (MF35) that ERRORR writes (`metadata['incident_energy']`), and `write_covfil` writes MF35 and MF40.
 - NJOY decks: `InputDeck.mixr`, and `read_deck` reads the MIXR cards.
 - `run.group_averages(structure, weight, temperature)` on a processed evaluation: averages over any group structure of its cross
   sections, neutrons per fission, spectra of every emitted particle and Legendre coefficients, with a flux
