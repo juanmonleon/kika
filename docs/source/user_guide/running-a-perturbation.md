@@ -498,6 +498,26 @@ partials back in). MF 35 is always drawn linearly,
 as absolute deltas, whatever `space` says. A misspelt space is refused before the tape is
 read.
 
+## Using a group matrix with an evaluation
+
+`covarianceSource` also takes a COVFIL, COVERX or BOXER matrix. The cross sections are then
+perturbed with one factor per group of that matrix, and the angular, spectrum and
+multiplicity covariances stay the evaluation's. Use it to compare samples with the sandwich
+formula: both then have the same covariance on the same groups.
+
+```python
+run = perturbFromModel("Al27.endf", {33: None}, 200, seed=1, outputDir="al27",
+                       covarianceSource="Al27.coverx")
+```
+
+The evaluation can be ENDF or GNDS, and the nuclide has to be in the matrix. With the same
+matrix, seed and `independentNuclides=True`, the factors are the ones
+{py:func}`~kika.sampling.processed_perturbation.perturbProcessed` draws for the ACE or HDF5 file,
+when both hold the same reactions. The matrix is conditioned as it is there: the
+variances that group averaging inflates are brought back and the deviations are limited to
+300 %. `conditioningPlan=False` draws it as stated. Above the last group nothing is perturbed.
+The report names the matrix, its format and its groups.
+
 ## Taking the covariance from another tape
 
 `covarianceSource` takes the covariance from a second ENDF tape and the evaluation from
@@ -645,6 +665,8 @@ All passed on 2026-10-11 unless marked:
 - `onMissing`: `kika/sampling/tests/test_a_request_can_be_written_for_many_files.py`;
 - `space` per quantity: `kika/sampling/tests/test_a_space_can_be_stated_per_quantity.py`;
 - `covarianceSource`: `kika/sampling/tests/test_covariance_can_come_from_another_file.py`;
+- a group matrix with an evaluation: `kika/sampling/tests/test_an_evaluation_is_perturbed_with_a_group_matrix.py`
+  (the factors were compared with those of `perturbProcessed` by hand on Al-27, 2027-01-01);
 - absolute sections: `kika/sampling/tests/test_an_absolute_section_is_made_relative.py`;
 - the ACE emitter: `kika/sampling/tests/test_ace_is_an_emitter.py` (its NJOY run on a
   full tape, `::test_a_real_ace_comes_out_of_a_real_perturbed_tape`, runs only with

@@ -381,6 +381,12 @@ def _formats_text(formats: Sequence[str]) -> str:
     return ", ".join(names.get(f, f) for f in formats)
 
 
+def _group_matrix(ev) -> Dict[str, Any]:
+    """The payload of the event that read a group covariance, empty if none did."""
+    return next((e["payload"] for e in ev.of("read")
+                 if (e.get("payload") or {}).get("covarianceFormat")), {})
+
+
 def _success_lead(ev, options, header, warnings) -> str:
     mfs = _quantities(ev)
     what = " and ".join(QUANTITIES.get(mf, f"MF{mf}").lower() for mf in mfs) or "the request"
@@ -388,8 +394,10 @@ def _success_lead(ev, options, header, warnings) -> str:
     drawn = {e["subject"] for e in ev.of("checked", subject=True)}
     blocks = len(ev.of("drawn", subject=True))
     moved = _also_moved(ev, drawn)
-    matrix = ((ev.first("read") or {}).get("payload") or {}).get("covarianceFormat")
-    source = (f"a {matrix} matrix" if matrix else
+    matrix = _group_matrix(ev)
+    source = (f"a {matrix['covarianceFormat']} matrix of {matrix['groups']} groups"
+              + (" and the evaluation's other uncertainties" if set(mfs) - {33} else "")
+              if matrix else
               "the covariance of another file" if options.get("covarianceSource")
               else "the uncertainties the evaluation states")
     text = (f"{what} of {header['nuclide']} perturbed from {source}: "
@@ -868,13 +876,13 @@ def _files(ev, options, ended) -> List[Dict[str, Any]]:
 
 def _steps(ev, options, failed_stage) -> List[str]:
     out = []
-    read = ev.first("read")
+    read, matrix = ev.first("read"), _group_matrix(ev)
     if read:
         fmt = (read["payload"] or {}).get("format")
         out.append(f"Read {read.get('subject') or 'the evaluation'}"
                    + (f" ({_SOURCE_FORMAT.get(fmt, fmt)})" if fmt else "")
-                   + (f" and the {read['payload']['covarianceFormat']} matrix."
-                      if (read["payload"] or {}).get("covarianceFormat") else " and its covariances."))
+                   + (f" and the {matrix['covarianceFormat']} matrix." if matrix
+                      else " and its covariances."))
     if ev.has("reconstructed"):
         out.append(f"Rebuilt the cross sections of the resonance region with {_engine(ev)} at 0 K.")
     request = ev.first("request")

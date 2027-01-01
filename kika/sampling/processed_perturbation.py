@@ -34,7 +34,8 @@ from kika.sampling.model_perturbation import (RunResult, _blockLabel, _boundedEn
                                               nuclideStream)
 from kika.sampling.perturbation_set import PerturbationSet, writeFactorsTable
 
-__all__ = ["perturbProcessed", "readGroupCovariance", "inspectProcessed", "GROUP_FORMATS"]
+__all__ = ["perturbProcessed", "readGroupCovariance", "inspectProcessed",
+           "groupCovarianceSuite", "GROUP_FORMATS"]
 
 #: The group covariance formats, by ``kika.identify``'s name for each.
 GROUP_FORMATS = {"covfil": "COVFIL", "coverx": "COVERX", "boxer": "BOXER"}
@@ -508,6 +509,95 @@ def inspectProcessed(source, covariance=None) -> Dict[str, Any]:
 
 
 # ----------------------------------------------------------------------
+# The same matrix for an evaluation
+# ----------------------------------------------------------------------
+
+def groupCovarianceSuite(path, za: int, present, own=None, isomer: int = 0):
+    """An evaluation's covariances with those of its cross sections taken from a group matrix.
+
+    What ``perturbFromModel`` perturbs when its *covarianceSource* is a COVFIL, COVERX or
+    BOXER file: one factor per group of the matrix for each of its reactions. The angular,
+    spectrum and multiplicity covariances stay the evaluation's own.
+
+    Parameters
+    ----------
+    path
+        The group matrix.
+    za
+        1000 Z + A of the evaluation.
+    present
+        The MTs the evaluation has a cross section for.
+    own
+        The evaluation's covariance suite, or ``None`` if it has none.
+    isomer
+        The number of the isomer, 0 for the ground state.
+
+    Returns
+    -------
+    (CovarianceSuite, dict)
+        The suite, and what was read: ``format``, ``groups``, ``energyRange`` (eV),
+        ``reactions`` (the MTs taken), ``leftOut`` (the MTs of the matrix the evaluation
+        does not have) and ``warning`` (a text or ``None``).
+
+    Raises
+    ------
+    FileNotFoundError, ValueError
+        As :func:`readGroupCovariance`; and ``ValueError`` if the matrix is not for this
+        nuclide or for none of its reactions.
+    """
+    import dataclasses
+
+    from kika.endf.model_adapter.covariances import _matrixForm, reactionHref
+    from kika.nuclear_data.model.covariances import (CovarianceSection, CovarianceSuite,
+                                                     DataLink)
+    from kika.nuclear_data.model.provenance import EndfProvenance
+    from kika.sampling.cross_section_sums import unstatedClaims
+    from kika.sampling.model_blocks import _is_endf_mf
+
+    covariance, kind = readGroupCovariance(path)
+    name, za = Path(path).name, int(za)
+    edges = _boundariesEV(covariance)
+    there = (_nuclideIn(covariance, za + 300 + 100 * int(isomer)) if isomer
+             else _nuclideIn(covariance, za))
+    if there is None:
+        stated = ", ".join(str(z) for z in sorted(covariance.isotopes))
+        raise ValueError(f"{name} states no covariance for the evaluation being perturbed "
+                         f"(ZA {za}): it is for {stated}")
+    warning = None
+    if isomer and there == za:
+        warning = (f"the evaluation is of an isomer and {name} names ZA {za}, which does not "
+                   f"say which state it is for")
+    blocks = _statedBlocks(covariance, there)
+    # MT451 to 459 are neutrons per fission; 251 and 1018 are a mean cosine and a spectrum.
+    claimed = {mt for pair in blocks for mt in pair}
+    crossSections = {mt for mt in claimed if mt <= 891 and mt != 251 and not 451 <= mt <= 459}
+    absent = set(unstatedClaims(crossSections, present)) | (claimed - crossSections)
+    taken = sorted(mt for mt in claimed - absent
+                   if (mt, mt) in blocks and np.any(np.diag(blocks[mt, mt]) > 0.0))
+    if not taken:
+        raise ValueError(f"{name} states no covariance for a cross section of the evaluation")
+
+    def link(mt):
+        return DataLink(href=reactionHref(mt), ENDF_MFMT=f"33/{mt}")
+
+    sections = [s for s in (getattr(own, "covarianceSections", None) or [])
+                if not any(side is not None and _is_endf_mf(side, 33)
+                           for side in (s.rowData, s.columnData))]
+    for (row, col), block in blocks.items():
+        if row in taken and col in taken:
+            sections.append(CovarianceSection(
+                label=f"group-MF33-MT{row}" + ("" if row == col else f"-MT{col}"),
+                rowData=link(row), columnData=None if row == col else link(col),
+                form=_matrixForm(block, edges, True), crossTerm=row != col,
+                provenance=EndfProvenance(za=za)))
+    suite = (dataclasses.replace(own, covarianceSections=sections) if own is not None
+             else CovarianceSuite(covarianceSections=sections))
+    return suite, {"format": kind, "groups": len(edges) - 1,
+                   "energyRange": (float(edges[0]), float(edges[-1])),
+                   "reactions": taken, "leftOut": sorted(absent), "warning": warning}
+
+
+# ----------------------------------------------------------------------
 # The run
 # ----------------------------------------------------------------------
 
@@ -530,20 +620,36 @@ def _thresholds(source, targets: Mapping[int, Sequence[int]]) -> Dict[int, float
 def _repair(blocks, index, conditioningPlan, thresholds, maxRelativeStd, log, labels, outputDir):
     """Condition the block: the repairs of a group matrix first, then the pre-flight's.
 
-    Averaging over groups leaves variances that the evaluation does not state, above all
+    The plan written holds the steps of both.
+    """
+    from kika.cov.conditioning import ConditioningPlan
+
+    (key, sigma), = blocks
+    if conditioningPlan is not None:
+        return _condition([(key, _log1p(sigma))], index, conditioningPlan, log, labels,
+                          stated={key: sigma}, outputDir=outputDir)
+    repaired, records, steps = _groupRepairs(key, sigma, index, thresholds, maxRelativeStd,
+                                             log, labels)
+    out, plan, report, applied, mode, attribution = _condition(
+        [(key, repaired)], index, None, log, labels, stated={key: np.expm1(repaired)},
+        outputDir=outputDir)
+    plan = ConditioningPlan(steps=tuple(steps) + tuple(plan.steps), notes=tuple(plan.notes))
+    return out, plan, report, tuple(records) + tuple(applied), mode, attribution
+
+
+def _groupRepairs(key, sigma, index, thresholds, maxRelativeStd, log, labels):
+    """``(log1p of the repaired matrix, records, steps)``: what averaging over groups needs.
+
+    It leaves variances that the evaluation does not state, above all
     in the group a threshold falls in. :func:`~kika.sampling.multigroup_draw.shipped_repair_plan`
-    finds them, and the plan written holds its steps and the pre-flight's.
+    finds them.
     """
     from kika.cov.conditioning import (CORRELATION_ROUNDOFF, ConditioningPlan, PlanStep,
                                        _bound_log_domain, _worst_correlation, apply_plan,
                                        block_key_text)
     from kika.sampling.multigroup_draw import shipped_repair_plan
 
-    (key, sigma), = blocks
     drawn = [(key, _log1p(sigma))]
-    if conditioningPlan is not None:
-        return _condition(drawn, index, conditioningPlan, log, labels,
-                          stated={key: sigma}, outputDir=outputDir)
     meta = index[key]
     component = meta["components"][0]
     repaired, records, steps = drawn, [], []
@@ -579,11 +685,7 @@ def _repair(blocks, index, conditioningPlan, thresholds, maxRelativeStd, log, la
         max_relative_std=maxRelativeStd, mt_thresholds=thresholds)
     for step in first.steps:
         repair(step)
-    out, plan, report, applied, mode, attribution = _condition(
-        repaired, index, None, log, labels, stated={key: np.expm1(repaired[0][1])},
-        outputDir=outputDir)
-    plan = ConditioningPlan(steps=tuple(steps) + tuple(plan.steps), notes=tuple(plan.notes))
-    return out, plan, report, tuple(records) + tuple(applied), mode, attribution
+    return repaired[0][1], records, steps
 
 
 def _log1p(sigma):
