@@ -2,6 +2,7 @@
 
     python _launch.py [--home DIR] probe
     python _launch.py [--home DIR] {endf2gnds,process,toace} ARGUMENTS...
+    python _launch.py [--home DIR] reconstruct GNDS OUT ACCURACY
 
 It runs in the Python that has FUDGE, which need not have kika: standard library only. ``DIR`` is
 a folder that holds FUDGE's packages and is not installed in that Python.
@@ -114,6 +115,32 @@ def _probe(home):
     print(json.dumps({"fudge": fudgeVersion.__version__.split("+")[0], "python": "%d.%d" % sys.version_info[:2]}))
 
 
+def _reconstruct(gnds, out, accuracy):
+    """Write OUT, the evaluation with every cross section as a linear table at 0 K, with the label "recon".
+
+    FUDGE has no script for this step alone. Its reconstruction leaves the reactions without resonances as they are
+    evaluated, which may not be linear.
+    """
+    from fudge import GNDS_file, styles
+
+    accuracy = float(accuracy)
+    suite = GNDS_file.read(gnds)
+    suite.cullProcessedData(include_reconstructed_data=True)
+    style = styles.CrossSectionReconstructed("recon", suite.styles.getEvaluatedStyle().label)
+    print("Reconstructing resonances", flush=True)
+    if suite.supportsResonanceReconstruction():
+        suite.reconstructResonances(style, accuracy)
+    if style.label not in suite.styles:
+        suite.styles.add(style)
+    for group in (suite.reactions, suite.sums.crossSectionSums, suite.productions, suite.fissionComponents):
+        for reaction in group:
+            if style.label not in reaction.crossSection:
+                table = reaction.crossSection.evaluated.toPointwise_withLinearXYs(accuracy=accuracy, lowerEps=1e-8, upperEps=1e-8)
+                table.label = style.label
+                reaction.crossSection.add(table)
+    suite.saveToFile(out)
+
+
 def main(argv):
     _speak_utf8()
     home = None
@@ -124,6 +151,8 @@ def main(argv):
     if step == "probe":
         return _probe(home)
     _adapt()
+    if step == "reconstruct":
+        return _reconstruct(*arguments)
     script = _script(step, home)
     sys.argv = [script] + arguments
     runpy.run_path(script, run_name="__main__")

@@ -10,6 +10,8 @@ FRENDY is not a dependency of kika: it is a program of its own, installed apart.
 
 .. autofunction:: process_with_frendy
 
+.. autofunction:: reconstruct_with_frendy
+
 .. autofunction:: check_source
 
 .. autoclass:: FrendyInstall
