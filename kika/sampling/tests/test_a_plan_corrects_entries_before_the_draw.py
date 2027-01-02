@@ -96,7 +96,7 @@ def test_a_bounded_entry_is_drawn_and_the_report_says_so(below_minus_one, tmp_pa
     finding = next(f for f in PerturbationReport.read(tmp_path).to_dict()["findings"]
                    if f["title"] == "The covariance was repaired before the draw")
     assert "plan passed to the run" in str(finding)
-    assert "no logarithm" in str(finding)
+    assert "too negative for a positive quantity" in str(finding)
 
 
 def test_a_projection_ahead_of_the_bound_is_refused(below_minus_one):

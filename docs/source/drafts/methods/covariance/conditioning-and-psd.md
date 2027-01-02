@@ -180,8 +180,11 @@ measured above 250 rows; the finding is still raised, and its repairs carry
 
 ### The recommended plan
 
-`ConditioningReport.recommended_plan` gives every block exactly one step:
+`ConditioningReport.recommended_plan` gives every block one step, or two
+if it has entries with no logarithm:
 
+- a block in $\ln(1 + C)$ whose stated $C$ has entries of -1 or below gets `bounded_log` (below),
+  and then the step its definiteness needs, if any;
 - a block with a `distorts` definiteness finding gets the repair `psd_method="auto"`
   would choose ({eq}`eq-conditioning-and-psd-auto`): `clip` when $r < 10^{-2}$, `higham`
   otherwise;

@@ -137,3 +137,63 @@ def test_a_plan_file_that_is_not_json_is_refused(tmp_path):
     bad.write_text("not json", encoding="utf-8")
     with pytest.raises(ValueError, match="is not a conditioning plan"):
         perturbFromModel(TAPE, REQUEST, 1, seed=SEED, conditioningPlan=bad)
+
+
+@pytest.fixture
+def reachable_below_minus_one(monkeypatch):
+    """Rows 0 and 1 of the first MF33 block: uncertainties of 168 % and 124 %, covariance -2."""
+    assemble = model_perturbation.assembleRequest
+    placed = {}
+
+    def assembleWithANegativeEntry(*args, **kwargs):
+        blocks, index = assemble(*args, **kwargs)
+        out = []
+        for key, matrix in blocks:
+            if not placed and all(c.mf == 33 for c in index[key]["components"]):
+                matrix = np.array(matrix, dtype=float)
+                matrix[:2, :] = matrix[:, :2] = 0.0
+                matrix[0, 0], matrix[1, 1] = 1.68 ** 2, 1.24 ** 2
+                matrix[0, 1] = matrix[1, 0] = -2.0
+                placed["component"] = index[key]["components"][0]
+            out.append((key, matrix))
+        return out, index
+
+    monkeypatch.setattr(model_perturbation, "assembleRequest", assembleWithANegativeEntry)
+    return placed
+
+
+def test_a_covariance_no_positive_pair_has_takes_the_lowest_that_one_has(
+        reachable_below_minus_one, tmp_path):
+    first = perturbFromModel(TAPE, {33: None}, 4, seed=SEED, outputDir=tmp_path / "a", dryRun=True)
+    factors = np.array([s["set"].factors[reachable_below_minus_one["component"]]
+                        for s in first.samples])[:, :2]
+    assert (factors > 0).all()
+    # Fully anticorrelated logarithms: the covariance cannot be lower with these variances.
+    assert np.corrcoef(np.log(factors).T)[0, 1] == pytest.approx(-1.0, abs=1e-6)
+    sd = np.sqrt(np.log1p([1.68 ** 2, 1.24 ** 2]))
+    spread = np.log(factors).std(axis=0)
+    assert spread[0] / spread[1] == pytest.approx(sd[0] / sd[1], rel=1e-6)
+
+    lowest = np.expm1(-sd.prod())
+    told = [e for e in first.log if (e.payload or {}).get("check") == "log_domain"]
+    assert len(told) == 1 and told[0].level == "warning"
+    assert "relative covariance -2 taken as" in told[0].message and f"{lowest:.3g}" in told[0].message
+    assert [s.remedy for s in ConditioningPlan.read(
+        tmp_path / "a" / "conditioning_plan.json").steps][:2].count("bounded_log") == 1
+
+    said = next(f for f in PerturbationReport.read(tmp_path / "a").to_dict()["findings"]
+                if f["code"] == "covariance_below_minus_one")
+    assert said["status"] == "warn" and len(said["items"]) == 1
+    assert "states -2, the run takes" in said["items"][0]
+    assert "168 %" in said["items"][0] and "124 %" in said["items"][0]
+
+    reachable_below_minus_one.clear()
+    again = perturbFromModel(TAPE, {33: None}, 4, seed=SEED, dryRun=True,
+                             conditioningPlan=tmp_path / "a" / "conditioning_plan.json")
+    np.testing.assert_array_equal(
+        factors, np.array([s["set"].factors[reachable_below_minus_one["component"]]
+                           for s in again.samples])[:, :2])
+
+    reachable_below_minus_one.clear()
+    with pytest.raises(ValueError, match="relative covariance -2"):
+        perturbFromModel(TAPE, REQUEST, 1, seed=SEED, dryRun=True, conditioningPlan=False)

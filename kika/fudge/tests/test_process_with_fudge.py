@@ -2,6 +2,7 @@
 
 ``KIKA_FUDGE_HOME`` names a folder with FUDGE's packages (the one the KIKA app ships) and turns the last tests on.
 """
+import hashlib
 import os
 import sys
 import textwrap
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from kika.fudge import FudgeCancelled, FudgeError, FudgeFileExists, find_fudge, process_with_fudge
+from kika.fudge import FudgeCancelled, FudgeError, FudgeFileExists, find_fudge, process_with_fudge, reconstruct_with_fudge
 
 DATA = Path(__file__).parents[2] / "endf" / "tests" / "data"
 TAPE = DATA / "micro_mn55_mf2.endf"
@@ -20,7 +21,12 @@ SCRIPTS = {
         import sys, pathlib
         if pathlib.Path("evaluation.endf").read_text().startswith("BAD"):
             sys.stderr.write("WARNING: read ENDF error: MF6 is broken\\n"); sys.exit(1)
-        pathlib.Path(sys.argv[2]).write_text('<reactionSuite projectile="n" target="Mn55" interaction="nuclear">')
+        suite = '<reactionSuite projectile="n" target="Mn55" interaction="nuclear">'
+        if "--skipCovariances" not in sys.argv:
+            pathlib.Path("Covariances").mkdir()
+            pathlib.Path("Covariances/evaluation-covar.xml").write_text('<externalFile label="reactions" path="../evaluation.xml"/>')
+            suite += '<externalFile label="covariances" path="Covariances/evaluation-covar.xml" checksum="0" algorithm="sha1"/>'
+        pathlib.Path(sys.argv[2]).write_text(suite, encoding="utf-8")
         with open("accents", "w") as f: f.write("\u03c3")
         if pathlib.Path("accents").read_bytes() != b"\\xcf\\x83": sys.exit("not UTF-8")
         if "\u03c3" != pathlib.Path("accents").read_text(): sys.exit("not UTF-8")
@@ -75,7 +81,7 @@ def home(tmp_path):
     }
     for name, text in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(text)
+        (root / name).write_text(text, encoding="utf-8")
     return root
 
 
@@ -157,6 +163,28 @@ def test_the_reason_fudge_stops_reaches_the_caller(fudge, tmp_path, monkeypatch)
     assert list((tmp_path / "out").iterdir()) == []
 
 
+def test_an_evaluation_is_translated_with_its_covariances(fudge, tmp_path):
+    source, out, stages = tmp_path / "Mn & co.endf", tmp_path / "out", []
+    source.write_bytes(TAPE.read_bytes())
+    done = process_with_fudge(source, out, [], fudge=fudge, outputs=("evaluation",), progress=lambda *s: stages.append(s))
+    assert stages == [("translate", None)] and not done.ace
+    assert done.evaluation == out / "Mn & co.gnds.xml"
+    covariances = out / "Covariances" / "Mn & co.gnds-covar.xml"
+    assert sorted(p for p in out.rglob("*") if p.is_file()) == sorted([done.evaluation, covariances])
+    assert 'path="../Mn &amp; co.gnds.xml"' in covariances.read_text()
+    checksum = hashlib.sha1(covariances.read_bytes()).hexdigest()
+    assert f'path="Covariances/Mn &amp; co.gnds-covar.xml" checksum="{checksum}"' in done.evaluation.read_text()
+    with pytest.raises(FudgeFileExists, match="already has Mn & co.gnds.xml"):
+        process_with_fudge(source, out, [], fudge=fudge, outputs=("evaluation",))
+    with pytest.raises(FudgeError, match="is a GNDS file already"):
+        process_with_fudge(done.evaluation, out, [], fudge=fudge, outputs=("evaluation",))
+
+
+def test_the_evaluation_and_the_tables_in_one_run(fudge, tmp_path):
+    done = process_with_fudge(TAPE, tmp_path / "out", [300], fudge=fudge, outputs=("evaluation", "ace"))
+    assert done.evaluation.is_file() and len(done.ace) == 1 and done.gnds is None
+
+
 def test_a_table_at_another_temperature_is_an_error(fudge, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_FUDGE", "cold")
     with pytest.raises(FudgeError, match="not at"):
@@ -202,6 +230,11 @@ def test_only_incident_neutrons(fudge, tmp_path, name):
         process_with_fudge(DATA / name, tmp_path, [293.6], fudge=fudge)
 
 
+def test_what_is_wrong_in_the_file_is_said():
+    from kika.fudge.run import _last_words
+    assert _last_words(["MT102 has no end", "WARNING: read ENDF error: len( info.doRaise ) > 0"]) == "it finds an error in the file: MT102 has no end"
+
+
 real = pytest.mark.skipif(not os.environ.get("KIKA_FUDGE_HOME"), reason="KIKA_FUDGE_HOME is not set")
 
 
@@ -227,3 +260,23 @@ def test_the_real_one_agrees_with_kika(tmp_path):
     ratio = theirs[inside] / numpy.interp(e[inside], ek, ours)
     assert abs(numpy.median(ratio) - 1) < 2e-3
     assert numpy.quantile(abs(ratio - 1), 0.99) < 1e-2
+
+
+@real
+def test_the_real_one_reconstructs_as_kika(tmp_path):
+    """Total and capture at 0 K, for the evaluation in ``KIKA_FUDGE_TAPE``."""
+    numpy = pytest.importorskip("numpy")
+    from kika.endf import read_endf
+    from kika.endf.reconstruction import reconstruct_endf
+    from kika.nuclear_data.cross_section import CrossSection
+    tape = os.environ.get("KIKA_FUDGE_TAPE")
+    if not tape:
+        pytest.skip("KIKA_FUDGE_TAPE is not set")
+    done = reconstruct_with_fudge(tape, tmp_path / "fudge.pendf", fudge=find_fudge(home=os.environ["KIKA_FUDGE_HOME"]))
+    ours = tmp_path / "kika.pendf"
+    reconstruct_endf(tape).write_pendf(ours)
+    theirs, mine = ({mt: CrossSection.from_endf(s) for mt, s in read_endf(str(p), mf_numbers=[3]).mf[3].mt.items()} for p in (done.pendf, ours))
+    for mt in (1, 102):
+        e = numpy.geomspace(1.1e-5, 1e6, 20001)
+        ratio = numpy.interp(e, theirs[mt].energies, theirs[mt].values) / numpy.interp(e, mine[mt].energies, mine[mt].values)
+        assert abs(numpy.median(ratio) - 1) < 1e-3 and numpy.quantile(abs(ratio - 1), 0.99) < 5e-3

@@ -127,6 +127,9 @@ a tape that states no L=0 cross blocks is refused under `which="joint"`.
 
 ### `perturb_ACE_files`: multigroup factors on ACE cross-sections
 
+{py:func}`kika.sampling.processed_perturbation.perturbProcessed` does this for ACE and OpenMC
+HDF5 files, with a report and a rehearsal, and is the one to use in new work.
+
 `kika.sampling.ace_perturbation.perturb_ACE_files(ace_files, cov_files, mt_list,
 num_samples, ...)` reads a multigroup covariance matrix from a processed file
 (SCALE or NJOY format), draws group factors (always in log space) and multiplies each

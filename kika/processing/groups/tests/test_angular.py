@@ -176,3 +176,10 @@ def test_a_cross_section_that_changes_sign_inside_a_group():
     out = legendre_groups(rate, Cosines([(2, e[[0, 3]], [[1.0, 0.5], [1.0, 0.5]])], "lab"), [0, 1])
     assert out.size[0] == pytest.approx([1.5, 1.5], rel=1e-2)
     assert out.average[0] == pytest.approx([1.0, 0.5])
+
+
+@pytest.mark.parametrize("off, state", [(1e-15, GroupState.OK), (-1e-15, GroupState.OK), (1e-11, GroupState.PARTIAL_DATA)])
+def test_rounding_in_a_rate_that_cancels_is_not_missing_data(off, state):
+    rate = ReactionRate([1.0, 2.0, 3.0, 4.0], [0.0, 1.0, -1.0 - 1e-6, 0.0], [1.0, 4.0], Weight.constant())
+    integral, size = rate.times().integrals(rate.edges)
+    assert rate.result(integral, size, 1e-11 * size, integral, integral + off * size).state[0] == state

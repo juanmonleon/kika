@@ -452,8 +452,9 @@ the whole set to a suite as a run does.
 
 ## Handing in a conditioning plan
 
-By default the run inspects its blocks and applies the recommended plan, which repairs
-definiteness and nothing else.
+By default the run inspects its blocks and applies the recommended plan. It projects a block
+that is not positive semi-definite, and gives a relative covariance of -1 or below the lowest
+value a log draw can have there (next section).
 To change a repair, edit the plan the run wrote and hand it back; to draw every block
 exactly as stated, pass `False`:
 
@@ -487,9 +488,13 @@ run = perturbFromModel("Fe56.endf", REQUEST, 2, dryRun=True,
 
 Use linear for Legendre coefficients whose uncertainty straddles zero. Cross-sections and
 $\bar\nu$ are always drawn in log space, so that no sample is negative: asking for `"linear"`
-on MF 33 or MF 31 is an error. A log draw needs relative covariances above -1, and a request
-with an entry at or below that is refused whatever `conditioningPlan` says; leave the reaction
-the message names out of the request, and any sum over it (MT 1 brings its partials back in). MF 35 is always drawn linearly,
+on MF 33 or MF 31 is an error. A log draw needs relative covariances above -1, because no
+pair of positive factors of mean 1 has one at or below it. Some evaluations state them where the
+uncertainties exceed 100 %: Fe-56 of ENDF/B-VIII.1 has -2.0 between two neighbouring capture bins
+(582 to 620 keV). By default the run takes the lowest value the two uncertainties allow there,
+-0.67 in that case, and warns with the bins and both numbers. With `conditioningPlan=False` the
+request is refused. To leave such a reaction out, leave out any sum over it too (MT 1 brings its
+partials back in). MF 35 is always drawn linearly,
 as absolute deltas, whatever `space` says. A misspelt space is refused before the tape is
 read.
 
@@ -519,6 +524,59 @@ covariance for a reaction the evaluation does not carry at all (neither the sect
 any partial of it, MT 16 on a tape without it, say), its factor would have nothing to
 move: under `onMissing="raise"` the run refuses it with a `ValueError` naming the MT, and
 under `onMissing="skip"` it leaves those blocks out and says so in `run.notes`.
+
+## Perturbing an ACE or OpenMC HDF5 file
+
+A processed file states no covariance, so its run takes a group matrix from a second file:
+a COVFIL, COVERX or BOXER.
+{py:func}`kika.sampling.processed_perturbation.perturbProcessed` multiplies the cross
+sections of the file and writes files of the same format.
+
+```python
+from kika.sampling.processed_perturbation import inspectProcessed, perturbProcessed
+
+inspectProcessed("Fe56.h5", "fe56.covfil")["reactions"]   # what can be asked for
+run = perturbProcessed("Fe56.h5", "fe56.covfil", [2, 102], 4, seed=1, outputDir="run5")
+run.paths("hdf5")
+```
+
+`reactions=None` takes every cross section that the matrix states and the file holds. Only
+cross sections move: angular and energy distributions, heating and photon production stay
+as the file states them. To move those, perturb the evaluation and ask for `"ace"` or
+`"hdf5"` among its formats.
+
+The covariance of a sum (MT 4, MT 103) moves all its partials by one factor when none of
+them has a covariance of its own. The run directory, the report, `dryRun` and the
+conditioning plan work as in the rest of this page. One nuclide takes the same factors at
+all its temperatures, and the same seed gives the same samples whether the matrix is read
+from COVFIL, COVERX or BOXER. They are not those of `perturb_ACE_files` for that seed, though
+they follow the same covariance.
+
+`baseIndex` names an `xsdir` or a `cross_sections.xml`, and the run then writes a copy of it for
+every sample that points at the perturbed file. To perturb several nuclides of one
+library, give their runs the same `indexDir`, and `continueIndex=True` from the second on.
+
+## Several nuclides in one calculation: `independentNuclides`
+
+When sample *i* of one nuclide goes into a calculation with sample *i* of another, give
+both runs `independentNuclides=True`:
+
+```python
+for name in ("U235", "U238", "Fe56"):
+    perturbFromModel(f"{name}.endf", {33: None}, 128, seed=1,
+                     independentNuclides=True, outputDir=f"run/{name}")
+```
+
+Each nuclide then has a draw of its own, which the same seed repeats, and the order of the
+runs does not matter. Without it, the nuclides move together: with the same seed their
+leading directions take the same numbers, and the spread of the response is wrong, too
+large or too small depending on the signs of the sensitivities. Different seeds cure that
+for `"random"` and `"lhs"`, but not for `"sobol"`, the default: two Sobol sequences keep the
+same order whatever their seeds, and the correlation stays (about 0.65 in size, and of
+either sign). `perturb_ACE_files` adds the ZA to the seed, so with `"sobol"` its nuclides are
+correlated too.
+
+The covariances between nuclides that some evaluations state are not used.
 
 ## Using several processes: `nWorkers`
 

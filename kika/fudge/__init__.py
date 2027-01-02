@@ -10,7 +10,8 @@ from .run import (
     check_source,
     find_fudge,
     process_with_fudge,
+    reconstruct_with_fudge,
 )
 
 __all__ = ["GNDS_VERSIONS", "FudgeCancelled", "FudgeError", "FudgeFileExists", "FudgeInstall", "FudgeResult", "check_source",
-           "find_fudge", "process_with_fudge"]
+           "find_fudge", "process_with_fudge", "reconstruct_with_fudge"]

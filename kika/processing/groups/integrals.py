@@ -20,6 +20,8 @@ PROMISE = 1.0e-9
 END = 1.0e-6
 #: The same integral along two sets of panels, over itself.
 CLOSURE = 1.0e-10
+#: Two integrals of the same differ by rounding up to this part of the integral of the absolute value.
+CANCELLATION = 1.0e-13
 
 
 class GroupState(IntEnum):
@@ -359,6 +361,10 @@ class ReactionRate:
 
     def result(self, integral, size, error, divisor, covered, zero=GroupState.ZERO_RATE, rounding=0.0) -> GroupIntegrals:
         """Integrals against the rate, with the state of each group."""
+        if not self.positive:
+            # a rate that cancels is small beside the rounding of its parts
+            near = np.abs(divisor - covered) <= CANCELLATION * self.times().integrals(self.edges)[1]
+            covered = np.where(near & (covered != 0), divisor, covered)
         out = _result(self.edges, integral, size, error, divisor, covered, zero, rounding)
         out.state[~self.known & (out.state == GroupState.OK)] = GroupState.PARTIAL_DATA
         return replace(out, checks=out.checks | self.checks)

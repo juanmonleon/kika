@@ -69,6 +69,9 @@ TITLES = {
     "njoy_fallback": "NJOY was replaced by kika",
     "zero_variance": "A requested quantity has no stated uncertainty",
     "g4ndl_elastic_only": "G4NDL carries the elastic channel only",
+    "not_redone": "What the perturbation does not change in the file",
+    "group_range": "The file goes above the groups of the matrix",
+    "isomer_covariance": "The matrix does not say which state of the nuclide it is for",
 }
 #: Codes about how the run was executed, not about the samples: details only.
 _MECHANICS = {"workers"}
@@ -385,7 +388,9 @@ def _success_lead(ev, options, header, warnings) -> str:
     drawn = {e["subject"] for e in ev.of("checked", subject=True)}
     blocks = len(ev.of("drawn", subject=True))
     moved = _also_moved(ev, drawn)
-    source = ("the covariance of another file" if options.get("covarianceSource")
+    matrix = ((ev.first("read") or {}).get("payload") or {}).get("covarianceFormat")
+    source = (f"a {matrix} matrix" if matrix else
+              "the covariance of another file" if options.get("covarianceSource")
               else "the uncertainties the evaluation states")
     text = (f"{what} of {header['nuclide']} perturbed from {source}: "
             f"{_plural(len(drawn), 'component')} drawn in {_plural(blocks, 'block')}")
@@ -569,7 +574,7 @@ _REMEDY = {"clip": "negative eigenvalues clipped to zero",
            "rescale_to_family_median": "rescaled to the median of its family",
            "zero_regions": "covariances set to zero",
            "zero_rows": "bins left unperturbed",
-           "bounded_log": "covariances with no logarithm set to the lowest value possible",
+           "bounded_log": "covariances too negative for a positive quantity set to the lowest value possible",
            "restore_sum_rule": "changes of the normalisation removed"}
 
 
@@ -647,6 +652,29 @@ def _findings(ev) -> List[Dict[str, Any]]:
                 "back to change it."],
             "samples": [], "subjects": list(dict.fromkeys(r["subject"] for r in repairs)),
             "items": items + attribution}
+
+    below = [e for e in ev.of("inspected", subject=True) if (e["payload"] or {}).get("entries")]
+    if below:
+        entries = [x for e in below for x in e["payload"]["entries"]]
+        total = sum(int(e["payload"].get("n_below") or 0) for e in below)
+        items = [f"{x['bins'][0]}, with {x['bins'][1]}: the file states {x['stated']:.3g}, the run "
+                 f"takes {x['taken']:.3g} (uncertainties of {100 * x['sd'][0]:.3g} % "
+                 f"and {100 * x['sd'][1]:.3g} %)" for x in entries]
+        if total > len(entries):
+            items.append(f"And {total - len(entries)} more, all less negative in their block.")
+        key = "__below__"
+        order.insert(0, key)
+        groups[key] = {
+            "status": "warn", "title": "The file states covariances that no positive cross "
+                                       "section can have", "code": "covariance_below_minus_one",
+            "messages": [
+                "A relative covariance is the mean of the product of two factors, minus 1. Factors "
+                "of a cross section are positive, so it is always above -1. The file states a lower "
+                "one between the bins below, where the uncertainties are very large. There the run "
+                "takes the most negative value those uncertainties allow: one bin still goes down "
+                "whenever the other goes up, by less than the file states."],
+            "samples": [], "subjects": list(dict.fromkeys(e["subject"] for e in below)),
+            "items": items}
 
     out = []
     for key in order:
@@ -730,7 +758,10 @@ def _drawing(ev, options) -> List[str]:
                    "the space: their covariance is absolute and each row sums to zero.")
     mode = _conditioning_mode(ev)
     if mode == "auto":
-        out.append("Repairs to the covariance chosen by the pre-flight: only what makes a block "
+        out.append(("Repairs to the covariance chosen by kika: the variances that group averaging "
+                    "inflates, and what makes the matrix drawable, saved as conditioning_plan.json."
+                    ) if options.get("processed") else
+                   "Repairs to the covariance chosen by the pre-flight: only what makes a block "
                    "drawable, saved as conditioning_plan.json.")
     elif mode == "explicit":
         out.append("Repairs to the covariance taken from the plan passed to the run.")
@@ -757,7 +788,9 @@ def _drawing(ev, options) -> List[str]:
         out.append("Resonance region: the tabulated MF3 background only (see the warning).")
     out.append(f"{str(options.get('samplingMethod', '')).capitalize()} sequence, "
                f"{str(options.get('decompositionMethod', '')).upper()} decomposition, seed "
-               f"{options.get('seed')}. The same seed gives the same samples.")
+               f"{options.get('seed')}. The same seed gives the same samples."
+               + (" Drawn independently of the other nuclides with this seed."
+                  if options.get("independentNuclides") else ""))
     return out
 
 
@@ -839,7 +872,9 @@ def _steps(ev, options, failed_stage) -> List[str]:
     if read:
         fmt = (read["payload"] or {}).get("format")
         out.append(f"Read {read.get('subject') or 'the evaluation'}"
-                   + (f" ({_SOURCE_FORMAT.get(fmt, fmt)})" if fmt else "") + " and its covariances.")
+                   + (f" ({_SOURCE_FORMAT.get(fmt, fmt)})" if fmt else "")
+                   + (f" and the {read['payload']['covarianceFormat']} matrix."
+                      if (read["payload"] or {}).get("covarianceFormat") else " and its covariances."))
     if ev.has("reconstructed"):
         out.append(f"Rebuilt the cross sections of the resonance region with {_engine(ev)} at 0 K.")
     request = ev.first("request")
@@ -859,7 +894,9 @@ def _steps(ev, options, failed_stage) -> List[str]:
         out.append(f"Drew {_plural(int(options.get('nSamples') or 0), 'sample')}.")
     if ev.has("applied"):
         formats = options.get("formats") or []
-        out.append("For each sample: put the factors on the evaluation, checked them"
+        out.append("For each sample: put the factors on the "
+                   + ("cross sections of the file" if options.get("processed") else "evaluation")
+                   + ", checked them"
                    + ("." if options.get("dryRun") else f", and wrote {_formats_text(formats)}."))
     if ev.has("written"):
         out.append("Wrote the run's own files (factors, plan) and this report.")
@@ -879,7 +916,7 @@ _NJOY_FIXES = [
 ]
 
 
-_SOURCE_FORMAT = {"endf": "ENDF-6", "gnds": "GNDS"}
+_SOURCE_FORMAT = {"endf": "ENDF-6", "gnds": "GNDS", "ace": "ACE", "hdf5": "OpenMC HDF5"}
 
 
 def _failure(ev, error, failed_stage) -> Dict[str, Any]:
@@ -938,6 +975,7 @@ def _failure(ev, error, failed_stage) -> Dict[str, Any]:
 
 
 _CHECK_LABEL = {"inert_rows": "Rows with no variance", "rank": "Rank",
+                "log_domain": "Covariances of -1 or below",
                 "correlation_bound": "Correlations above 1", "definiteness": "Positive semidefinite",
                 "finiteness": "Finite", "symmetry": "Symmetric"}
 
@@ -1201,6 +1239,7 @@ def _details_html(d) -> str:
                           ("Covariance", f"<code>{_esc(h['covarianceSource'])}</code>"
                            if h.get("covarianceSource") else "from the same file")]),
         dl("Draw", [("Samples", _esc(o.get("nSamples"))), ("Seed", _esc(o.get("seed"))),
+                    ("Nuclides", "independent of each other" if o.get("independentNuclides") else None),
                     ("Space", _esc(space)), ("Sequence", _esc(o.get("samplingMethod"))),
                     ("Decomposition", _esc(o.get("decompositionMethod"))),
                     ("Grouping", _esc(o.get("grouping"))), ("PSD method", _esc(o.get("psdMethod"))),

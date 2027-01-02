@@ -10,6 +10,8 @@ FUDGE is not a dependency of kika: it runs in the Python that has it.
 
 .. autofunction:: process_with_fudge
 
+.. autofunction:: reconstruct_with_fudge
+
 .. autofunction:: check_source
 
 .. autoclass:: FudgeInstall

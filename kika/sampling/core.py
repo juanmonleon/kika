@@ -324,6 +324,7 @@ def prepare_blocks(
     psd_method: str = "auto",
     null_tol: Optional[float] = DEFAULT_NULL_TOL,
     negative_directions: str = "zero",
+    stable: bool = False,
     verbose: bool = True,
     logger=None,
 ) -> list:
@@ -343,6 +344,12 @@ def prepare_blocks(
         way; blocks that need another *space* or *returns* go through another
         call. With ``space="log"`` the matrices are taken as already
         ``log1p(Σ)``.
+    stable
+        ``True`` for a draw that the rounding of the matrix does not change. An eigenvector
+        has no sign of its own, and those of near-equal eigenvalues turn freely within
+        their plane, so two copies of a matrix that differ in the ninth digit give other
+        samples for one seed (of the same covariance). This fixes both, and leaves the null
+        directions out. ``False`` keeps the samples that a seed has always given.
 
     Returns
     -------
@@ -371,7 +378,7 @@ def prepare_blocks(
             matrix,
             space=space, returns=returns, method=method,
             psd_method=psd_method, null_tol=null_tol,
-            negative_directions=negative_directions,
+            negative_directions=negative_directions, stable=stable,
             verbose=verbose, logger=logger, label=str(key),
         )))
     return prepared
@@ -383,6 +390,7 @@ def realise_blocks(
     *,
     sampling_method: str = "sobol",
     seed: Optional[int] = None,
+    stream: Optional[int] = None,
     dtype=np.float64,
 ) -> Tuple[Dict[Hashable, np.ndarray], Dict[Hashable, Dict[str, Any]]]:
     """Draw the uncorrelated normals for every prepared block and correlate them.
@@ -427,6 +435,14 @@ def realise_blocks(
         the sequence is seeded with it; under ``"random"`` and ``"lhs"`` block
         *i* (its position in *prepared*) is seeded with
         ``seed + i × BLOCK_SEED_STRIDE``.
+    stream
+        A number, 0 or more, that tells this call from others that share *seed* and
+        whose samples are paired with these by replica: calls with different streams
+        are independent. The seed used is derived from both. Under Sobol a seed of
+        its own is not enough, for the reason above, so the replicas are also put in
+        an order of their own: the points are still those of one sequence, and its
+        first ones are no longer the first replicas. ``None`` leaves the draw as
+        *seed* alone gives it.
     dtype
         Output dtype of every sample array.
 
@@ -450,7 +466,7 @@ def realise_blocks(
     prepared = list(prepared)
     samples: Dict[Hashable, np.ndarray] = {}
     diagnostics: Dict[Hashable, Dict[str, Any]] = {}
-    normals = _block_normals(prepared, n_samples, sampling_method, seed)
+    normals = _block_normals(prepared, n_samples, sampling_method, seed, stream)
 
     for index, (block, (z, block_seed, columns)) in enumerate(zip(prepared, normals)):
         y = z @ block.factor.T
@@ -495,8 +511,12 @@ class _PreparedBlock:
         return int(self.factor.shape[1])
 
 
-def _block_normals(prepared, n_samples, sampling_method, seed):
+def _block_normals(prepared, n_samples, sampling_method, seed, stream=None):
     """``[(z, seed_recorded, sobol_columns_or_None), ...]``, one per block."""
+    order_seed = None
+    if stream is not None and seed is not None:
+        derived = np.random.SeedSequence(int(seed), spawn_key=(int(stream),)).generate_state(2)
+        seed, order_seed = int(derived[0]), int(derived[1])
     if sampling_method.lower() != "sobol":
         out = []
         for index, block in enumerate(prepared):
@@ -515,6 +535,8 @@ def _block_normals(prepared, n_samples, sampling_method, seed):
         columns[index][j] = dimension
     total = sum(block.rank for block in prepared)
     z = _uncorrelated(dim=total, n=n_samples, method="sobol", seed=seed)
+    if stream is not None:
+        z = z[np.random.default_rng(order_seed).permutation(n_samples)]
     return [(z[:, cols], seed, cols) for cols in columns]
 
 
@@ -567,6 +589,7 @@ def _decompose_one_block(
     verbose: bool,
     logger,
     label: str,
+    stable: bool = False,
 ) -> tuple:
     """Everything of one block's draw that does not touch the normals."""
     n = matrix.shape[0]
@@ -631,6 +654,11 @@ def _decompose_one_block(
     # behaved anyway.
     retained = np.clip(spectrum[keep], 0.0, None)
     factor = basis[:, keep] @ np.diag(np.sqrt(retained))
+    if stable:
+        # As many columns as the matrix has rows, whatever number of directions the
+        # rounding leaves above the tolerance: the normals drawn depend on it.
+        factor = np.zeros_like(basis)
+        factor[:, :n - n_null] = _stable_factor(basis[:, ~null], spectrum[~null])
 
     raw_eigenvalues = np.linalg.eigvalsh(matrix)
     lam_max = float(raw_eigenvalues.max()) if raw_eigenvalues.size else 0.0
@@ -651,6 +679,46 @@ def _decompose_one_block(
         "label": label,
     }
     return factor, matrix, space, returns, counting_tol, info
+
+
+#: Eigenvalues closer than this times the largest one share their directions in a stable draw.
+NEAR_EQUAL = 1.0e-6
+#: Components that hold nearly as much of a direction count as equal, and the first one fixes its
+#: sign: in a matrix with a symmetry they are equal but for the rounding.
+ALIKE = 1.0e-2
+
+
+def _stable_factor(basis: np.ndarray, spectrum: np.ndarray) -> np.ndarray:
+    """A factor of ``basis @ diag(spectrum) @ basis.T`` that does not depend on which basis of
+    near-equal eigenvalues, or which signs, the decomposition returned.
+
+    *spectrum* goes down. For the columns ``V`` of a group of near-equal eigenvalues, the
+    subspace is well defined though ``V`` is not, so a basis ``G`` is made of the subspace alone:
+    its projector, orthogonalised from the component that it holds most of, and each
+    column positive there. ``V sqrt(Λ) Vᵀ G`` is then the factor, exact because ``Vᵀ G`` is
+    orthogonal. A group of one is the eigenvector with its largest entry positive.
+    """
+    factor = np.empty_like(basis)
+    start, count = 0, len(spectrum)
+    while start < count:
+        stop = start + 1
+        while stop < count and spectrum[stop - 1] - spectrum[stop] <= NEAR_EQUAL * spectrum[0]:
+            stop += 1
+        vectors = basis[:, start:stop]
+        # Rows of `left` are the components seen from the subspace, less the directions taken.
+        left = vectors.copy()
+        turn = np.empty((stop - start, stop - start))
+        for column in range(stop - start):
+            held = np.einsum("ij,ij->i", left, left)
+            pivot = int(np.argmax(held >= held.max() * (1.0 - ALIKE)))
+            direction = left[pivot] / np.sqrt(held[pivot])
+            # Twice, for what the rounding leaves of the earlier ones.
+            direction = direction - turn[:, :column] @ (turn[:, :column].T @ direction)
+            turn[:, column] = direction / np.linalg.norm(direction)
+            left = left - np.outer(left @ turn[:, column], turn[:, column])
+        factor[:, start:stop] = (vectors * np.sqrt(spectrum[start:stop])) @ turn
+        start = stop
+    return factor
 
 
 def _realised_error(y: np.ndarray, matrix: np.ndarray, null_tol: float) -> float:

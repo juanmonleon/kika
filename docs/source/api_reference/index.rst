@@ -45,6 +45,7 @@ Reconstruction, broadening and the files a transport code reads, by kika or thro
    processing-doppler
    njoy
    fudge
+   frendy
 
 Covariances, sampling and uncertainty
 -------------------------------------

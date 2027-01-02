@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- `perturbFromModel` and `perturbProcessed` take `independentNuclides=True`, for samples of several nuclides used in one
+  calculation. Without it those samples are correlated: always with one seed, and with Sobol also with different seeds.
+- `kika.sampling.joint_blocks.perturbableReactions`: the reactions of a covariance suite that `perturbFromModel` can draw, those
+  stated in several matrices or as absolute ones included, without the cross sections.
+
 ### Changed results
 
 - The covariance of a reaction that MF31 or MF33 states as a sum of others: each sum applies between its own energies,
@@ -164,9 +171,12 @@
   evaluations, mostly of JENDL-5 and JEFF-4.0: Li-6 of JENDL-5 has 4.8 times the protons up to 20 MeV.
 - A probability table with a slightly negative sample between interfering resonances is now corrected
   where possible. Version 0.6.0 refused the whole table (JENDL-5 Ce-144).
-- A relative covariance of -1 or below is refused in every log-space draw. With
-  `conditioningPlan=False`, or in the ACE, PENDF and nu-bar samplers, it was drawn as 0
-  (ENDF/B-VIII.1 and JEFF-4.0 Fe-56 MT102 between 582 and 620 keV).
+- A relative covariance of -1 or below is no longer drawn as 0 in a log-space draw, as it was with
+  `conditioningPlan=False` and in the ACE, PENDF and nu-bar samplers (ENDF/B-VIII.1 and JEFF-4.0 Fe-56
+  MT102 between 582 and 620 keV). No pair of positive factors has it. `perturbFromModel` and
+  `perturbProcessed` now run where they stopped: by default they take the lowest value the two
+  uncertainties allow (-0.67 for the -2.0 of Fe-56) and warn. The other samplers, `conditioningPlan=False`
+  and Legendre coefficients in log space refuse it.
 
 - Dosimetry tables: the cross sections of isomers and other radionuclides (MF9, MF10) are now
   Doppler-broadened. MF10 was written at 0 K, and MF9 was multiplied after broadening.
@@ -276,8 +286,17 @@
 
 ### Added
 
+- `kika.sampling.processed_perturbation.perturbProcessed` perturbs the cross sections of an ACE or OpenMC HDF5 file with a group
+  covariance (COVFIL, COVERX or BOXER), and writes files of the same format, with the report, rehearsal and run directory of `perturbFromModel`.
+  `inspectProcessed` says beforehand which reactions the two files allow.
+- `kika.fudge.reconstruct_with_fudge` and `kika.frendy.reconstruct_with_frendy` reconstruct the cross sections of an evaluation at 0 K with
+  those codes, and nothing else, and write them as a PENDF.
+- `kika.frendy.process_with_frendy` processes an ENDF-6 evaluation with FRENDY, the code of the Japan Atomic Energy Agency:
+  incident neutrons to ACE, PENDF and multigroup files (GENDF, MATXS), and thermal scattering laws to ACE, for which it needs no other file.
+  Each temperature is a run of its own, several at once. FRENDY is not a dependency: `kika.frendy.find_frendy` starts the one it is given. Its ACE
+  tables have photons and probability tables, and their heating is zero. The four evaluations of ENDF/B-VIII.1 that its own notes say it processes wrongly are refused.
 - `kika.fudge.process_with_fudge` processes an incident-neutron evaluation (ENDF-6 or GNDS) with FUDGE, Livermore's code, and
-  keeps its ACE tables and its processed GNDS file. FUDGE is not a dependency: `kika.fudge.find_fudge` starts the one of the Python
+  keeps its ACE tables and its processed GNDS file, or translates it from ENDF-6 to GNDS with its covariances. FUDGE is not a dependency: `kika.fudge.find_fudge` starts the one of the Python
   or folder it is given. It also runs on Windows, where FUDGE alone does not start. The ACE tables of FUDGE have no photons and
   their heating is zero. Its `log` holds the commands that ran and what they printed.
   Neither the name of the user nor that of the computer reaches its files, where FUDGE alone writes both and stops if one has an accent.
