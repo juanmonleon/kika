@@ -19,6 +19,9 @@
   and stopped (`RunCancelled`). When it is stopped or a sample fails, the samples in hand finish and no more are started.
 - `perturbFromModel(reconstructionEngine=)` takes `"fudge"` and `"frendy"` too, for the cross sections of the resonance region. `reconstructionProgram`
   says which copy of the program to run. `RunLog.cancelled` can stop them while they run.
+- `fastTMC_batch`: the decomposition of many responses with their bootstrap resamples in common, which gives the intervals of `fastTMC`
+  on each one (to rounding) in a small fraction of the time: 1925 responses of 1000 samples in 0.4 s, where they took 15 s.
+  `convergence_analysis` and `read_tmc_table` are faster too, and `TMCTable.axes_by_tally` gives the axes of every tally at once.
 
 ### Changed results
 

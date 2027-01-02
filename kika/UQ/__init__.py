@@ -5,7 +5,7 @@ This module provides tools for uncertainty propagation and analysis
 in Monte Carlo neutron transport calculations.
 """
 
-from .fastTMC import fastTMC, create_summary_table
+from .fastTMC import fastTMC, fastTMC_batch, create_summary_table
 from .sandwich import (
     sandwich_uncertainty_propagation,
     UncertaintyResult,
@@ -27,6 +27,7 @@ from .tmc_table import TMCColumn, TMCReport, TMCTable, read_tmc_table, suggest_p
 
 __all__ = [
     'fastTMC',
+    'fastTMC_batch',
     'create_summary_table',
     'sandwich_uncertainty_propagation',
     'UncertaintyResult',

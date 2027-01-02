@@ -9,6 +9,8 @@ samples to assess convergence behavior.
 import numpy as np
 from typing import List, Dict, Optional
 
+from ._bootstrap import response_moments, resampled_moments
+
 
 def convergence_analysis(
     y_val: np.ndarray,
@@ -84,12 +86,7 @@ def convergence_analysis(
     has_sigma = y_sigma is not None
     if has_sigma:
         y_sigma = np.asarray(y_sigma, dtype=float)
-        # (sigma * y)**2 is per-sample, so square it once here and merely
-        # re-index it per bootstrap replicate below instead of re-multiplying
-        # and re-squaring the whole (n_bootstrap x n) resample at every
-        # sample count. Element-for-element the same products.
-        abs_err_sq = (y_sigma * y_val) ** 2
-
+    center, moments = response_moments([(y_val, y_sigma if has_sigma else None)])
     rng = np.random.default_rng(random_seed)
     alpha = 1.0 - ci_level
     lo_p = 100.0 * (alpha / 2.0)
@@ -106,12 +103,10 @@ def convergence_analysis(
         abs_mean = abs(mean_val)
         unc_pct = (std_obs / abs_mean * 100.0) if abs_mean > 0 else 0.0
 
-        # --- Vectorized bootstrap: shape (n_bootstrap, n) ---
-        idx = rng.integers(0, n, size=(n_bootstrap, n))
-        y_bs = y_sub[idx]
-
-        bs_means = y_bs.mean(axis=1)
-        bs_var = y_bs.var(axis=1, ddof=1)
+        # --- Bootstrap ---
+        bs_means, bs_var, var_within_bs = (
+            values[0] for values in resampled_moments(center, moments[:n], n_bootstrap, rng)
+        )
         bs_std = np.sqrt(bs_var)
         abs_bs_means = np.abs(bs_means)
         bs_unc_pct = np.where(
@@ -145,7 +140,6 @@ def convergence_analysis(
             nd_unc_pct = (np.sqrt(var_nd) / abs_mean * 100.0) if abs_mean > 0 else 0.0
 
             # Bootstrap decomposition
-            var_within_bs = abs_err_sq[:n][idx].mean(axis=1)
             var_nd_bs = np.maximum(bs_var - var_within_bs, 0.0)
             std_nd_bs = np.sqrt(var_nd_bs)
             bs_nd_unc_pct = np.where(
