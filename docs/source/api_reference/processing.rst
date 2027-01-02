@@ -111,8 +111,8 @@ Every covariance of a nuclide
    :members: NuclideCovariance, NuclideContribution
    :inherited-members:
 
-.. automodule:: kika.endf.material_covariance
-   :members: MaterialCovariance, MaterialContribution
+.. automodule:: kika.endf.nuclide_pair_covariance
+   :members: NuclidePairCovariance, NuclidePairContribution
 
 .. automodule:: kika.endf.nuclide_report
    :members: NuclideReport

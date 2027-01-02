@@ -302,7 +302,7 @@ def _with_others(contents) -> List[str]:
             left.setdefault(material, set()).add(mt)
     if left:
         out += ["<p>The evaluation gives covariances with these materials too, and the files do not have them. They need the cross sections of the other: "
-                "<code>write_multigroup</code> takes its run in <code>with_materials</code>.</p>",
+                "<code>write_multigroup</code> takes its run in <code>with_nuclides</code>.</p>",
                 _html_table(("Material", "Reactions of this one"), [(m, ", ".join(_name(mt) for mt in sorted(mts))) for m, mts in sorted(left.items())], nowrap=(0,))]
     return out
 

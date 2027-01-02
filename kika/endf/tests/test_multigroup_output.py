@@ -271,10 +271,10 @@ def test_the_files_of_two_materials(two_materials, tmp_path):
     one, other = two_materials
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        paths = one.write_multigroup(tmp_path, "ECCO33", FLUX, formats=("coverx", "boxer", "covfil"), with_materials=[other])
+        paths = one.write_multigroup(tmp_path, "ECCO33", FLUX, formats=("coverx", "boxer", "covfil"), with_nuclides=[other])
     assert [p.name for p in paths] == ["F19_293.6K_averages.csv", "F19_293.6K.coverx", "F19_293.6K.boxer", "F19_293.6K.gendf",
                                        "F19_with_Fe56_covariance.html", "F19_covariance.html"]
-    between = one.nuclide_covariance().with_material(other.nuclide_covariance()).groups("ECCO33", FLUX)
+    between = one.nuclide_covariance().with_nuclide(other.nuclide_covariance()).groups("ECCO33", FLUX)
     assert between._source.pairs == {(28, 2): "Fe56", (28, 102): "F19"}
     alone = other.cross_section_covariance().groups("ECCO33", FLUX)
     for read, path, digits in ((read_coverx, paths[1], 1e-6), (read_boxer, paths[2], 1e-7), (read_covfil, paths[3], 1e-5)):
@@ -290,9 +290,9 @@ def test_the_files_of_two_materials(two_materials, tmp_path):
             np.testing.assert_allclose(blocks[26056, 102, 26056, 102], np.nan_to_num(alone.relative_covariance(102)), rtol=digits, atol=1e-29)
             np.testing.assert_allclose(back.cross_sections[26056, 2], alone.average(2), rtol=digits)
     page = paths[-1].read_text(encoding="utf-8")
-    assert 'id="kc-others"' in page and "From the evaluation of" in page and "with_materials" not in page
+    assert 'id="kc-others"' in page and "From the evaluation of" in page and "with_nuclides" not in page
     second = paths[-2].read_text(encoding="utf-8")
-    assert "Fe56: covariance of the group averages" in second and 'id="kc-others"' in second and "with_materials" not in second
+    assert "Fe56: covariance of the group averages" in second and 'id="kc-others"' in second and "with_nuclides" not in second
     assert one.stages[-1].details["materials"] == ["Fe56"]
 
 
@@ -302,8 +302,8 @@ def test_the_page_says_what_needs_another_material(two_materials, tmp_path):
         warnings.simplefilter("ignore")
         paths = one.write_multigroup(tmp_path, "ECCO33", FLUX)
     page = paths[-1].read_text(encoding="utf-8")
-    assert "<code>with_materials</code>" in page and "Fe56" in page and "other materials are not given" not in page
+    assert "<code>with_nuclides</code>" in page and "Fe56" in page and "other materials are not given" not in page
     assert read_coverx(str(paths[1])).reactions_by_isotope() == {9019: [28]}
     for wrong in ([one], [other, other]):
         with pytest.raises(ValueError, match="each once"):
-            one.write_multigroup(tmp_path, "ECCO33", FLUX, with_materials=wrong)
+            one.write_multigroup(tmp_path, "ECCO33", FLUX, with_nuclides=wrong)

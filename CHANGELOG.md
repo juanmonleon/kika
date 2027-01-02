@@ -367,8 +367,8 @@
   over any group structure, with what is not known between two quantities marked. `groups(...).report_document()` is a page that
   says which File each part comes from and what the evaluation does not give. `sandwich_uncertainty_propagation` takes it, with its marks, and
   matches sensitivities to MT251 (`frame="lab"`) and to the fission spectrum, MT1018, which it shares out between the incident energy ranges of MF35.
-- `a.nuclide_covariance().with_material(b.nuclide_covariance())`: the covariances that the evaluations of two nuclides state between them (MF33), for
-  `sandwich_uncertainty_propagation` beside the matrix of each. `run.write_multigroup(..., with_materials=[other_run])` writes them in COVERX, BOXER and COVFIL.
+- `a.nuclide_covariance().with_nuclide(b.nuclide_covariance())`: the covariances that the evaluations of two nuclides state between them (MF33), for
+  `sandwich_uncertainty_propagation` beside the matrix of each. `run.write_multigroup(..., with_nuclides=[other_run])` writes them in COVERX, BOXER and COVFIL.
   The printed result of a propagation says that two nuclides are taken as independent, and between which ones a covariance was given.
 - In the group averages and covariances of a processed evaluation, a group bound that misses the first or last energy of the evaluation by less than a millionth
   of it is taken as that energy, and the output says so.

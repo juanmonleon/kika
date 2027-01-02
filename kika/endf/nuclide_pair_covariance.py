@@ -12,7 +12,7 @@ from ..processing.covariances.between import AveragesBetween
 from ..processing.covariances.contribution import CORRELATION
 from .spectrum_averages import is_spectrum
 
-__all__ = ["MaterialContribution", "MaterialCovariance"]
+__all__ = ["NuclidePairContribution", "NuclidePairCovariance"]
 
 #: Relative difference between two numbers of a tape, with six or seven digits, that says they are not the same.
 SAME = 1.0e-5
@@ -43,16 +43,16 @@ def evaluated_as(run) -> Evaluated:
     return Evaluated(_zaid(suite), str(suite.target), int(evaluation["mat"]) if evaluation.get("mat") else None, str(evaluation.get("library") or ""))
 
 
-class MaterialCovariance:
+class NuclidePairCovariance:
     """What the evaluations of two nuclides give of the covariance between them.
 
-    Returned by :meth:`~kika.endf.nuclide_covariance.NuclideCovariance.with_material`. What no evaluation states
+    Returned by :meth:`~kika.endf.nuclide_covariance.NuclideCovariance.with_nuclide`. What no evaluation states
     is taken as independent: two evaluations made apart share only the data that one of them can state.
 
     Parameters
     ----------
     one, other, of_one, of_other
-        Set by :meth:`~kika.endf.nuclide_covariance.NuclideCovariance.with_material`; not meant to be given by hand.
+        Set by :meth:`~kika.endf.nuclide_covariance.NuclideCovariance.with_nuclide`; not meant to be given by hand.
 
     Attributes
     ----------
@@ -92,7 +92,7 @@ class MaterialCovariance:
                          "a covariance is stated with an evaluation of the same library")
         self.notes = tuple(notes)
 
-    def groups(self, edges, weight, frame: Optional[str] = None, *, bounds=None, incident=None) -> "MaterialContribution":
+    def groups(self, edges, weight, frame: Optional[str] = None, *, bounds=None, incident=None) -> "NuclidePairContribution":
         """The covariances of the averages over groups.
 
         Parameters
@@ -102,7 +102,7 @@ class MaterialCovariance:
 
         Returns
         -------
-        MaterialContribution
+        NuclidePairContribution
         """
         asked = {k: v for k, v in dict(frame=frame, bounds=bounds, incident=incident).items() if v is not None}
         sides, cut = [source.groups(edges, weight, **asked) for source in self._sides], []
@@ -114,20 +114,20 @@ class MaterialCovariance:
             mine = copy(source)
             mine._by_mesh, mine._largest, mine.stated = {}, {}, replace(source.stated, cuts=cuts)
             cut.append(mine.groups(edges, weight, **asked)._averages)
-        return MaterialContribution(self, sides, cut)
+        return NuclidePairContribution(self, sides, cut)
 
 
-class MaterialContribution:
+class NuclidePairContribution:
     """The covariances between the averages of two nuclides.
 
-    Returned by :meth:`MaterialCovariance.groups`. Its methods take a quantity of the first nuclide and one of
+    Returned by :meth:`NuclidePairCovariance.groups`. Its methods take a quantity of the first nuclide and one of
     the second, as those of :class:`~kika.endf.nuclide_covariance.NuclideContribution` do. What is stated of two reactions
     reaches the sums they are in and the averages that they weigh.
 
     Parameters
     ----------
     source, sides, averages
-        Set by :meth:`MaterialCovariance.groups`; not meant to be given by hand.
+        Set by :meth:`NuclidePairCovariance.groups`; not meant to be given by hand.
 
     Attributes
     ----------
@@ -141,7 +141,7 @@ class MaterialContribution:
         As in :class:`~kika.processing.covariances.IntervalContribution`.
     """
 
-    def __init__(self, source: MaterialCovariance, sides, averages):
+    def __init__(self, source: NuclidePairCovariance, sides, averages):
         one, other = sides
         # The averages of *averages* have the energies of what is stated between the two; the sides are those of each nuclide alone.
         self._source, self.sides, self._cut = source, (one, other), tuple(averages)
@@ -157,7 +157,7 @@ class MaterialContribution:
 
     @property
     def notes(self) -> tuple:
-        """What a user should know: what :class:`MaterialCovariance` says, and the covariances that are larger than the variances allow."""
+        """What a user should know: what :class:`NuclidePairCovariance` says, and the covariances that are larger than the variances allow."""
         if self._notes is None:
             out = list(self._source.notes)
             for p, q in self._source.pairs:
@@ -170,7 +170,7 @@ class MaterialContribution:
             self._notes = tuple(out)
         return self._notes
 
-    def _stated_by_the_first(self) -> "MaterialContribution":
+    def _stated_by_the_first(self) -> "NuclidePairContribution":
         """What the evaluation of the first nuclide states, which is what a tape of its own can have."""
         mine = {pair: found for pair, found in self._source._blocks.items() if self._source.pairs[pair] == self.names[0]}
         if len(mine) == len(self._source._blocks):

@@ -12,7 +12,7 @@ from ..processing.groups.integrals import on_the_ends
 from .angular_covariance import AngularContribution, AngularCovariance, _read, _zaid
 from .group_averages import GroupAverages, nu_form
 from .interval_covariance import stated_and_tables
-from .material_covariance import Evaluated, MaterialCovariance, evaluated_as
+from .nuclide_pair_covariance import Evaluated, NuclidePairCovariance, evaluated_as
 from .resonance_covariance import combined_index
 from .spectrum_averages import FISSION, NEUTRONS, SPECTRUM, Emitted, NuclideAverages, Shape, is_spectrum
 from .spectrum_covariance import spectrum_covariance
@@ -64,7 +64,7 @@ class NuclideCovariance(AngularCovariance):
     reactions : tuple of int
         Those with a cross section, with a covariance or without it.
     other_materials : tuple
-        ``(MT, material, MT)`` of what the evaluation gives with another material, which is not here: :meth:`with_material` gives it.
+        ``(MT, material, MT)`` of what the evaluation gives with another material, which is not here: :meth:`with_nuclide` gives it.
     """
 
     def __init__(self, stated, table, temperature, resonances, angular: AngularTables, notes=(), zaid: int = 0,
@@ -78,7 +78,7 @@ class NuclideCovariance(AngularCovariance):
         self.reactions, self.name, self.other_materials = tuple(reactions), name, tuple(stated.other_materials)
         self._evaluated = evaluated or Evaluated(zaid, name)
 
-    def with_material(self, other: "NuclideCovariance") -> MaterialCovariance:
+    def with_nuclide(self, other: "NuclideCovariance") -> NuclidePairCovariance:
         """The covariances between the quantities of this nuclide and those of another.
 
         Parameters
@@ -88,7 +88,7 @@ class NuclideCovariance(AngularCovariance):
 
         Returns
         -------
-        ~kika.endf.material_covariance.MaterialCovariance
+        ~kika.endf.nuclide_pair_covariance.NuclidePairCovariance
             What either evaluation states with the other. Where both state the same covariance and do not agree, that of this one, with a note.
 
         Raises
@@ -101,10 +101,10 @@ class NuclideCovariance(AngularCovariance):
         ::
 
             u235, u238 = run_u235.nuclide_covariance(), run_u238.nuclide_covariance()
-            parts = [x.groups(edges, weight) for x in (u235, u238, u235.with_material(u238))]
+            parts = [x.groups(edges, weight) for x in (u235, u238, u235.with_nuclide(u238))]
             sandwich_uncertainty_propagation(profile, parts)
         """
-        return MaterialCovariance(self, other, self._evaluated, other._evaluated)
+        return NuclidePairCovariance(self, other, self._evaluated, other._evaluated)
 
     def groups(self, edges, weight, frame: Optional[str] = None, *, bounds=None, incident=None) -> "NuclideContribution":
         """The covariances of the averages over groups.

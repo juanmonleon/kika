@@ -835,7 +835,7 @@ class EndfProcessing:
         return nuclide_covariance(self, self._temperature(temperature))
 
     def write_multigroup(self, directory, structure, weight, *, temperatures=None, name=None, formats=("coverx",),
-                         with_materials=(), progress: Progress | None = None) -> list:
+                         with_nuclides=(), progress: Progress | None = None) -> list:
         """Write the group averages of the cross sections and their covariance as files, for each temperature.
 
         ``<name>_<T>K.coverx``, ``.gendf`` or ``.boxer`` has the relative covariances, those of
@@ -872,7 +872,7 @@ class EndfProcessing:
         formats : str or sequence of str
             The matrix files: ``"coverx"`` (binary, for SCALE; single precision), ``"covfil"`` (the GENDF tape
             of NJOY's ERRORR, which COVR reads) and ``"boxer"`` (the text of COVR's library option).
-        with_materials : sequence of EndfProcessing, optional
+        with_nuclides : sequence of EndfProcessing, optional
             The runs of other nuclides at the same temperatures. COVERX and BOXER files then have the
             matrices of all of them, and those that the evaluations state between every two (File 33).
             A COVFIL tape is of one material: it has those of this nuclide, and with the
@@ -893,10 +893,10 @@ class EndfProcessing:
             ``covariance-failed`` if File 2 or File 32 cannot be read whole, ``multigroup-failed``
             otherwise. No file is written.
         KeyError, ValueError, TypeError
-            As in :meth:`group_averages`; and if a run of *with_materials* is of the same nuclide as another.
+            As in :meth:`group_averages`; and if a run of *with_nuclides* is of the same nuclide as another.
         """
         from .multigroup_output import write_multigroup
-        return write_multigroup(self, directory, structure, weight, temperatures=temperatures, name=name, formats=formats, with_materials=with_materials,
+        return write_multigroup(self, directory, structure, weight, temperatures=temperatures, name=name, formats=formats, with_nuclides=with_nuclides,
                                 progress=progress)
 
     def interval_covariance(self, temperature=None):

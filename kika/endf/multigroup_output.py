@@ -16,7 +16,7 @@ from ..processing.covariances import NU, IntervalState, PairState
 from ..processing.covariances.contribution import NULL
 from ..processing.groups.integrals import checked_weight, on_the_ends, rounding_note
 from .group_averages import ends_of
-from .material_covariance import MaterialCovariance, evaluated_as
+from .nuclide_pair_covariance import NuclidePairCovariance, evaluated_as
 from .multigroup_report import (
     CLOSED, DOUBTFUL, GIVEN, MISSING, PARTLY, ZERO, Contents, Finding, Other, covariance_page, groups_of, in_short,
 )
@@ -161,7 +161,7 @@ class _Between:
     """The matrices between two nuclides of a file."""
 
     def __init__(self, one: _Nuclide, other: _Nuclide, edges, weight):
-        found = MaterialCovariance(one.source, other.source, one.evaluated, other.evaluated).groups(edges, weight)
+        found = NuclidePairCovariance(one.source, other.source, one.evaluated, other.evaluated).groups(edges, weight)
         self.sides, tape = (one, other), found._stated_by_the_first()
         self.blocks = self._relative(found)
         #: Those that the tape of the first one can have.
@@ -225,7 +225,7 @@ def checked_formats(formats) -> tuple:
 
 
 def write_multigroup(run, directory, structure, weight, *, temperatures=None, name: Optional[str] = None,
-                     formats=("coverx",), with_materials=(), progress=None) -> List[Path]:
+                     formats=("coverx",), with_nuclides=(), progress=None) -> List[Path]:
     """What :meth:`~kika.endf.EndfProcessing.write_multigroup` does."""
     from .process import ProcessingOutputError
 
@@ -237,10 +237,10 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
     for T in temps:
         run.cross_sections(T)
     edges, rounded = on_the_ends(structure, ends_of(run.cross_sections(temps[0])))
-    zaid, with_materials = _file_zaid(run), tuple(with_materials)
-    if len({zaid, *map(_file_zaid, with_materials)}) <= len(with_materials):
-        raise ValueError("the runs of with_materials are of other nuclides, each once")
-    for other in with_materials:
+    zaid, with_nuclides = _file_zaid(run), tuple(with_nuclides)
+    if len({zaid, *map(_file_zaid, with_nuclides)}) <= len(with_nuclides):
+        raise ValueError("the runs of with_nuclides are of other nuclides, each once")
+    for other in with_nuclides:
         for T in temps:
             other.cross_sections(T)
     name = name or str(run.reconstruction.suite.target)
@@ -263,7 +263,7 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
                 if matrix.num_matrices:
                     if _mat(run):
                         matrix.metadata["mat"] = {zaid: _mat(run)}
-                    nuclides = [own, *(_Nuclide(other, T, edges, weight) for other in with_materials)]
+                    nuclides = [own, *(_Nuclide(other, T, edges, weight) for other in with_nuclides)]
                     between = [_Between(*pair, edges, weight) for pair in combinations(nuclides, 2)]
                     has.others = [pair.said for pair in between]
                     matrix.metadata["awr"] = float(evaluation.get("awr") or 0.0)
@@ -273,7 +273,7 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
                         matrices.append((made[-1].name, T))
                         shared += [matrices[-1]] * (kind != "covfil")
                     _add_findings(has, run, found)
-                    for one, other in zip(nuclides[1:], with_materials) if shared else ():
+                    for one, other in zip(nuclides[1:], with_nuclides) if shared else ():
                         _add_findings(one.contents, other, one.found)
                         one.contents.others = [pair.said for pair in between if one in pair.sides]
                         theirs.setdefault(one.name, []).append(one.contents)
@@ -297,7 +297,7 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
                 if progress:
                     progress("write", (i + 1) / len(temps))
             about = f"{label}, {edges.size - 1} groups", f"weight {weight.name}"
-            for other, (called, those) in zip(with_materials, theirs.items()):
+            for other, (called, those) in zip(with_nuclides, theirs.items()):
                 made.append(Path(scratch) / f"{name}_with_{called}_covariance.html")
                 made[-1].write_text(covariance_page(those, name=called, files=shared, subtitle=" · ".join(
                     filter(None, (_library(other.reconstruction.evaluation or {}).strip("-"), *about)))), encoding="utf-8")
@@ -317,7 +317,7 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
                  + (f" and the covariance of {count} reaction{'s' if count > 1 else ''}" if count else ", no covariance to write"),
                  temperatures=temps, groups=int(edges.size - 1), structure=label, weight=weight.name, matrix_formats=list(formats),
                  reactions={f"{T:g}": mts for T, mts in reactions.items()}, tapes=[tape.name for one in contents for tape in one.tapes],
-                 omitted=omitted, notes=notes, materials=[str(other.reconstruction.suite.target) for other in with_materials])
+                 omitted=omitted, notes=notes, nuclides=[str(other.reconstruction.suite.target) for other in with_nuclides])
     serious = "; ".join(filter(None, [in_short(contents), *(f"{other}, {said}" for other, those in theirs.items() if (said := in_short(those)))]))
     if serious:
         warnings.warn(f"{name}, covariance files: {serious}. Read {paths[-1]} before you use them", stacklevel=3)

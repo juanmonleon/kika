@@ -274,7 +274,7 @@ def _missing(source, absent) -> list:
         for mt, material, _ in source.other_materials:
             by[str(material)].add(mt)
         out.append(f"<p>The evaluation gives {_many(len(source.other_materials), 'covariance')} with other materials, which need the cross sections of those. "
-                   "<code>with_material</code> gives them, with the matrix of the other nuclide:</p>")
+                   "<code>with_nuclide</code> gives them, with the matrix of the other nuclide:</p>")
         out.append(_html_table(("Material", "Reactions of this one"), [(m, _list(sorted(mts))) for m, mts in sorted(by.items())], nowrap=(0,)))
     lines = [line for line in source.notes if "with other materials" not in line]
     if lines:

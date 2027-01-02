@@ -14,7 +14,7 @@ from kika.sensitivities.sdf import SDFData
 from kika.UQ.fission_spectrum import NEGLIGIBLE, SpectrumParts, SpectrumRanges, ranges_of
 
 if TYPE_CHECKING:
-    from kika.endf.material_covariance import MaterialContribution
+    from kika.endf.nuclide_pair_covariance import NuclidePairContribution
     from kika.endf.nuclide_covariance import NuclideContribution
 
 
@@ -302,7 +302,7 @@ class PreparedCovariance:
 
 
 CovarianceInput = Union[
-    CrossSectionCovariance, "NuclideContribution", Sequence[Union[CrossSectionCovariance, "NuclideContribution", "MaterialContribution"]]
+    CrossSectionCovariance, "NuclideContribution", Sequence[Union[CrossSectionCovariance, "NuclideContribution", "NuclidePairContribution"]]
 ]
 LegendreCovarianceInput = Union[
     MultigroupLegendreCovariance, Sequence[MultigroupLegendreCovariance]
@@ -612,9 +612,9 @@ def _relative_block(absolute, one, other, unknown) -> np.ndarray:
     return block
 
 
-def _material_blocks(given: "MaterialContribution", source: str, expected_grid, energy_rtol, wanted, prepared: PreparedCovariance) -> List[str]:
+def _pair_blocks(given: "NuclidePairContribution", source: str, expected_grid, energy_rtol, wanted, prepared: PreparedCovariance) -> List[str]:
     """Add to *prepared* the blocks between two nuclides, and what to say of them."""
-    from kika.endf.material_covariance import larger
+    from kika.endf.nuclide_pair_covariance import larger
     from kika.processing.covariances import PairState
 
     _require_grid_match(expected_grid, given.edges, "eV", rtol=energy_rtol, source=source)
@@ -645,7 +645,7 @@ def _left_between(nuclides, materials) -> List[str]:
             pair = [n._source for n in (one, other)]
             stated = any(b._evaluated.is_called(material) for a, b in (pair, pair[::-1]) for material in a.stated.beyond)
             if stated and frozenset((one.zaid, other.zaid)) not in passed:
-                out.append(f"the evaluations state a covariance between {pair[0].name} and {pair[1].name} that was not passed (with_material gives it): they are taken as independent")
+                out.append(f"the evaluations state a covariance between {pair[0].name} and {pair[1].name} that was not passed (with_nuclide gives it): they are taken as independent")
     return out
 
 
@@ -731,8 +731,8 @@ def prepare_covariance(
         anything else, is not given. No sensitivity is to a production.
 
         Two nuclides are taken as independent, unless the sequence has what is given between them in the same groups,
-        ``one.with_material(other).groups(edges, weight)``
-        (:class:`~kika.endf.material_covariance.MaterialContribution`), beside the matrix of each.
+        ``one.with_nuclide(other).groups(edges, weight)``
+        (:class:`~kika.endf.nuclide_pair_covariance.NuclidePairContribution`), beside the matrix of each.
     legendre_covariance
         One multigroup Legendre covariance or a sequence of them. Its blocks are read
         from ``relative_matrices`` and are relative by construction.
@@ -768,14 +768,14 @@ def prepare_covariance(
 
 def _prepared(expected_grid, covariance, legendre_covariance, energy_rtol, wanted=None) -> PreparedCovariance:
     """:func:`prepare_covariance`, with the blocks of a nuclide only between the parameters in *wanted*."""
-    from kika.endf.material_covariance import MaterialContribution
+    from kika.endf.nuclide_pair_covariance import NuclidePairContribution
     from kika.endf.nuclide_covariance import NuclideContribution
     from kika.processing.groups.integrals import rounding_note
 
     report, given = AlignmentReport(), _as_list(covariance)
     nuclides = [c for c in given if isinstance(c, NuclideContribution)]
-    materials = [c for c in given if isinstance(c, MaterialContribution)]
-    blocks = _relative_xs_blocks([c for c in given if not isinstance(c, (NuclideContribution, MaterialContribution))], expected_grid, report, energy_rtol)
+    materials = [c for c in given if isinstance(c, NuclidePairContribution)]
+    blocks = _relative_xs_blocks([c for c in given if not isinstance(c, (NuclideContribution, NuclidePairContribution))], expected_grid, report, energy_rtol)
     legendre_blocks = _relative_legendre_blocks(
         _as_list(legendre_covariance), expected_grid, report, energy_rtol
     )
@@ -789,7 +789,7 @@ def _prepared(expected_grid, covariance, legendre_covariance, energy_rtol, wante
         if nuclide.rounded:
             out.assumptions += (f"nuclide covariance[{index}]: {rounding_note(nuclide.rounded)}",)
     for material in materials:
-        out.assumptions += tuple(_material_blocks(material, f"covariance between {' and '.join(material.names)}", expected_grid, energy_rtol, wanted, out))
+        out.assumptions += tuple(_pair_blocks(material, f"covariance between {' and '.join(material.names)}", expected_grid, energy_rtol, wanted, out))
     out.assumptions += tuple(_left_between(nuclides, materials))
     if not blocks and not nuclides:
         raise AlignmentError("at least one covariance block is required")

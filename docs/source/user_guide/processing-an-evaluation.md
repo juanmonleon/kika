@@ -191,12 +191,12 @@ gives it for only a part of a group, the file has a **zero**, which is not a sma
 it shows what each reaction has over the energy and which pairs of reactions are given, and starts with what is wrong, if anything is:
 energies without a covariance, and matrices or groups that are not to be used. In that case kika also warns on the screen when it writes the files. Covariances of
 angular distributions (MF 34) and of fission spectra (MF 35) are not in it. For a covariance with another material that the evaluation gives, pass the run
-of that material: `run.write_multigroup(..., with_materials=[other_run])`. To use it in a propagation without files:
+of that material: `run.write_multigroup(..., with_nuclides=[other_run])`. To use it in a propagation without files:
 
 ```python
 one, other = run.nuclide_covariance(), other_run.nuclide_covariance()
 edges, flux = sensitivity.grid_in("eV"), Weight.slowing_down()
-given = [one.groups(edges, flux), other.groups(edges, flux), one.with_material(other).groups(edges, flux)]
+given = [one.groups(edges, flux), other.groups(edges, flux), one.with_nuclide(other).groups(edges, flux)]
 sandwich_uncertainty_propagation(sensitivity, given)   # without the third, the two nuclides are independent
 ```
 

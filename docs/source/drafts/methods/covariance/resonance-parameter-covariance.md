@@ -412,6 +412,10 @@ memory for a heavy nuclide.
 - **Infinite dilution only.** There is no covariance of self-shielded cross-sections.
 - **An index below 0.3 is not a guarantee.** It looks at each parameter by itself and at the size of
   its uncertainty. It does not see a cancellation between large terms.
+  Nor does it see what a draw with a negative width does. A normal distribution gives one to a neutron width uncertain
+  by 40 % in some 1 % of the draws. If the total width is then close to zero, the capture of that draw has no bound,
+  even where the width weighs little to first order. Evaluations drawn from MF 32 can therefore spread more than the
+  matrix says.
 - **A width of zero with a variance** has no derivative in the R-matrix formalisms. Its variance is
   left out, and a note gives the change of the cross-section when the width moves by one standard
   deviation.

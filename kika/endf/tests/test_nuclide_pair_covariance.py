@@ -5,7 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from kika.endf.material_covariance import Evaluated
+from kika.endf.nuclide_pair_covariance import Evaluated
 from kika.endf.tests.test_cross_section_covariance import matrix, parts  # noqa: F401 - fixture
 from kika.endf.tests.test_nuclide_covariance import BANDS, FISSIONS, FLAT, MESH, moved_by, nuclide, sensitive_to, spectra  # noqa: F401 - fixtures
 from kika.endf.tests.test_resonance_covariance import run, tapes  # noqa: F401 - fixtures
@@ -38,7 +38,7 @@ def two(spectra, nuclide):  # noqa: F811
 
 def test_every_kind_of_quantity_against_its_cells(two, spectra):  # noqa: F811
     one, other = called(two[0], CURIUM, beyond={9237: {(18, 102): [STATED]}}), called(two[1], URANIUM)
-    found = one.with_material(other).groups(FISSIONS, FLAT, bounds=BANDS)
+    found = one.with_nuclide(other).groups(FISSIONS, FLAT, bounds=BANDS)
     assert found.names == ("Cm244", "U238") and found.zaids == (96244, 92238)
     cells = np.unique(np.r_[FISSIONS, MESH[1:-1]])
     row, column = (np.searchsorted(mesh, e[:-1], side="right") - 1 for mesh, e in ((MESH, cells), (COLUMNS, FISSIONS)))
@@ -63,7 +63,7 @@ def test_every_kind_of_quantity_against_its_cells(two, spectra):  # noqa: F811
 
 def test_the_matrix_and_the_order_of_the_two(two):
     one, other = called(two[0], CURIUM, beyond={9237: {(18, 102): [STATED]}}), called(two[1], URANIUM)
-    found, turned = one.with_material(other).groups(FISSIONS, FLAT), other.with_material(one).groups(FISSIONS, FLAT)
+    found, turned = one.with_nuclide(other).groups(FISSIONS, FLAT), other.with_nuclide(one).groups(FISSIONS, FLAT)
     whole, state = found.matrix((18, 456), (2, 102, (2, 1)))
     assert whole.shape == (12, 18) and (state == PairState.GIVEN).all()
     np.testing.assert_array_equal(whole[:6, 6:12], found.covariance(18, 102))
@@ -79,9 +79,9 @@ def test_two_evaluations_that_state_the_same_pair(two):
                 called(two[1], URANIUM, beyond={9637: {(102, 18): [Component(factor * NUMBERS.T, COLUMNS, MESH, True)]}}))
 
     one, other = pair(1 + 1e-7)
-    assert one.with_material(other).notes == ()
+    assert one.with_nuclide(other).notes == ()
     one, other = pair(.5)
-    first, second = one.with_material(other), other.with_material(one)
+    first, second = one.with_nuclide(other), other.with_nuclide(one)
     assert first.pairs == {(18, 102): "Cm244"} and second.pairs == {(102, 18): "U238"}
     assert "do not agree. That of Cm244 is used; that of U238 is 0.5 times it" in first.notes[0]
     a, b = first.groups(FISSIONS, FLAT).covariance(18, 102), second.groups(FISSIONS, FLAT).covariance(102, 18)
@@ -90,21 +90,21 @@ def test_two_evaluations_that_state_the_same_pair(two):
 
 def test_what_is_not_stated_and_what_is_not_read(two):
     one, other = called(two[0], CURIUM), called(two[1], URANIUM)
-    found = one.with_material(other)
+    found = one.with_nuclide(other)
     assert found.pairs == {} and "taken as independent" in found.notes[0] and not found.groups(FISSIONS, FLAT).covariance(18, 102).any()
-    unread = called(two[0], CURIUM, beyond={9237: {(18, 102): "the law LB=9 is not supported"}}).with_material(other)
+    unread = called(two[0], CURIUM, beyond={9237: {(18, 102): "the law LB=9 is not supported"}}).with_nuclide(other)
     given = unread.groups(FISSIONS, FLAT)
     assert "LB=9" in unread.notes[0] and (given.pair_state(456, 102) == PairState.NOT_GIVEN).all() and np.isnan(given.covariance(18, 102)).all()
     assert (given.pair_state(18, 2) == PairState.GIVEN).all()
     with pytest.raises(ValueError, match="needs two nuclides"):
-        one.with_material(one)
+        one.with_nuclide(one)
     with pytest.raises(KeyError):
         given.covariance(18, 999)
 
 
 def test_a_covariance_larger_than_the_variances_is_given_and_said(two):
     large = Component(50 * NUMBERS, MESH, COLUMNS, True)
-    found = called(two[0], CURIUM, beyond={9237: {(18, 102): [large]}}).with_material(called(two[1], URANIUM)).groups(FISSIONS, FLAT)
+    found = called(two[0], CURIUM, beyond={9237: {(18, 102): [large]}}).with_nuclide(called(two[1], URANIUM)).groups(FISSIONS, FLAT)
     assert np.isfinite(found.covariance(18, 102)).all() and "larger than the variances allow" in found.notes[0]
 
 
@@ -113,17 +113,17 @@ def test_the_propagation_of_two_nuclides(two):
     a, b = sensitive_to(FISSIONS, 18, zaid=96244), sensitive_to(FISSIONS, 2, 102, zaid=92238)
     profile = SensitivityProfile(FISSIONS, (*a.reactions, *b.reactions), energy_unit="eV", response=1.0)
     alone = [x.groups(FISSIONS, FLAT) for x in (one, other)]
-    between = one.with_material(other).groups(FISSIONS, FLAT)
+    between = one.with_nuclide(other).groups(FISSIONS, FLAT)
     assert all(mine is given for mine, given in zip(between.sides, alone)) and one.groups(FISSIONS, FLAT, bounds=BANDS) is not alone[0]
     apart, whole = (sandwich_uncertainty_propagation(profile, given, bootstrap=False) for given in (alone, [between, *alone]))
     wanted = 2 * a.reactions[0].sensitivity @ between.relative_covariance(18, 102) @ b.reactions[1].sensitivity
     np.testing.assert_allclose(whole.total_variance - apart.total_variance, wanted, rtol=1e-9)
-    assert any("with_material gives it" in text for text in apart.alignment_report.assumptions)
-    assert not any("with_material" in text for text in whole.alignment_report.assumptions)
+    assert any("with_nuclide gives it" in text for text in apart.alignment_report.assumptions)
+    assert not any("with_nuclide" in text for text in whole.alignment_report.assumptions)
     assert "The 2 nuclides are taken as independent." in repr(apart)
     assert "taken as independent, except for what is given between U-238 and Cm-244." in repr(whole)
     assert [(p.zaid, p.mt, q.zaid, q.mt) for p, q in whole.alignment_report.between_nuclides] == [(92238, 102, 96244, 18)]
-    large = called(two[0], CURIUM, beyond={9237: {(18, 102): [Component(50 * NUMBERS, MESH, COLUMNS, True)]}}).with_material(other).groups(FISSIONS, FLAT)
+    large = called(two[0], CURIUM, beyond={9237: {(18, 102): [Component(50 * NUMBERS, MESH, COLUMNS, True)]}}).with_nuclide(other).groups(FISSIONS, FLAT)
     said = sandwich_uncertainty_propagation(profile, [*alone, large], bootstrap=False).alignment_report.assumptions
     assert any("larger than the variances allow" in text for text in said)
 
