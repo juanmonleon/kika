@@ -26,4 +26,4 @@ FRENDY is not a dependency of kika: it is a program of its own, installed apart.
 
 .. py:data:: GROUP_FORMATS
 
-   The formats of the multigroup files (``gendf`` and ``matxs``), and the ending of each.
+   The formats of the multigroup files, and the ending of each.
