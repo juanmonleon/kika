@@ -24,4 +24,6 @@ FRENDY is not a dependency of kika: it is a program of its own, installed apart.
 
 .. autoexception:: FrendyFileExists
 
-.. autodata:: GROUP_FORMATS
+.. py:data:: GROUP_FORMATS
+
+   The formats of the multigroup files (``gendf`` and ``matxs``), and the ending of each.

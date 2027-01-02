@@ -229,7 +229,7 @@ def test_a_thermal_law_says_how_it_goes_to_g4ndl(tmp_path):
     if not path.is_file():
         pytest.skip(f"needs {path}")
     entry, = kika.convert([path], tmp_path, format="g4ndl").files
-    assert "write_g4ndl_thermal" in entry["error"]
+    assert "kika.process(path).write(" in entry["error"]
 
 
 def _above_zero_kelvin(tmp_path) -> Path:
