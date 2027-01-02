@@ -110,6 +110,17 @@ open("Fe56_noMF4.endf", "w", newline="").write(text)
 update_mf1_directory("Fe56_noMF4.endf")
 ```
 
+Or make a tape with sections of two evaluations of the same material:
+
+```python
+from kika.endf.writers import combine_sections
+
+out = combine_sections(base_text, donor_text, take=[(33, 2), (33, 102)], leave_out=[(34, 2)])
+for note in out.notes:       # what the sections no longer agree on
+    print(note.text)
+open("Fe56_combined.endf", "w", newline="").write(out.content)
+```
+
 `replace_mf_section` replaces a whole MF; `kika.endf.writers.redundant.recompute_redundant_mf3`
 rebuilds the stated sums of an edited tape on its own; `create_mf33_from_covariance` and
 `create_mf34_from_covariance` (in `kika.endf.writers`) write a covariance object as MF 33

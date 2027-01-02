@@ -22,6 +22,9 @@
 - `fastTMC_batch`: the decomposition of many responses with their bootstrap resamples in common, which gives the intervals of `fastTMC`
   on each one (to rounding) in a small fraction of the time: 1925 responses of 1000 samples in 0.4 s, where they took 15 s.
   `convergence_analysis` and `read_tmc_table` are faster too, and `TMCTable.axes_by_tally` gives the axes of every tally at once.
+- `combine_sections(base, donor, take, leave_out)` in `kika.endf.writers`: a tape with sections of two evaluations of a material, with its
+  directory, its LRP flag and the sums of MF3 kept right, and notes on what the sections no longer agree on (an MF4 without its MF3,
+  resonances and background of different files). `tape_sections` lists the sections of a tape with a digest that says which are the same.
 
 ### Changed results
 

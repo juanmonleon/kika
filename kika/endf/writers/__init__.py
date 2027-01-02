@@ -21,7 +21,7 @@ from .mf33_writer import (
     write_mf33_to_file,
 )
 from .update_directory import update_mf1_directory
-from .section_ops import remove_sections
+from .section_ops import CombinedTape, combine_sections, remove_sections, tape_sections
 from .redundant import (
     RedundantUpdate,
     recompute_redundant_mf3,
@@ -36,7 +36,10 @@ __all__ = [
     # MF1 directory maintenance
     'update_mf1_directory',
     # Section operations
+    'CombinedTape',
+    'combine_sections',
     'remove_sections',
+    'tape_sections',
     # MF3 summation cross sections
     'RedundantUpdate',
     'recompute_redundant_mf3',

@@ -27,7 +27,15 @@ from kika.endf.utils import (
     format_endf_tend_record,
     parse_endf_id,
 )
-from kika.endf.writers import remove_mf34_from_file, remove_sections
+from kika.endf.parsers.parse_mf1 import parse_mt451
+from kika.endf.parsers.parse_mf3 import parse_mf3_mt
+from kika.endf.writers import (
+    combine_sections,
+    remove_mf34_from_file,
+    remove_sections,
+    tape_sections,
+)
+from kika.endf.writers.section_ops import _cut
 
 DATA = Path(__file__).resolve().parent / "data"
 STRUCTURAL = DATA / "micro_fe56_structural.endf"
@@ -252,3 +260,218 @@ def test_real_tape_loses_exactly_the_fend_of_the_mf_it_loses():
     assert not [1 for _, mf, _ in _ids(out) if mf == 34]
     assert (_ids(content).count((MAT, 0, 0))
             - _ids(out).count((MAT, 0, 0))) == 1
+
+
+# --------------------------------------------------------------------------
+# A tape with sections of two evaluations
+# --------------------------------------------------------------------------
+
+def _read(path: Path) -> str:
+    return path.read_bytes().decode("cp1252", "surrogateescape")
+
+
+def _keys(content: str):
+    return {(s.mf, s.mt) for s in tape_sections(content)[1]}
+
+
+def _edited(content: str, mf: int, mt: int) -> str:
+    """*content* with the first record of a section changed."""
+    lines = content.splitlines(keepends=True)
+    at = next(i for i, line in enumerate(lines) if parse_endf_id(line)[1:] == (mf, mt))
+    lines[at] = " 9.990000+2" + lines[at][11:]
+    return "".join(lines)
+
+
+def _mf1(content: str):
+    return parse_mt451([line for line in content.splitlines()
+                        if len(line) >= 70 and parse_endf_id(line)[1:] == (1, 451)])
+
+
+@pytest.mark.parametrize("path", sorted(DATA.glob("*.endf")), ids=lambda p: p.stem)
+def test_cutting_a_tape_loses_nothing(path):
+    content = _read(path).replace("\r\n", "\n")
+    try:
+        tape = _cut(content)
+    except ValueError as error:
+        assert "several materials" in str(error)
+        return
+    lines = list(tape.head)
+    previous = None
+    for (mf, _), section in tape.sections.items():
+        if previous not in (None, mf) and previous in tape.fends:
+            lines.append(tape.fends[previous])
+        lines += section.lines + ([section.send] if section.send else [])
+        previous = mf
+    lines += ([tape.fends[previous]] if previous in tape.fends else []) + tape.tail
+    # These cut-down tapes have SEND and FEND records that close nothing.
+    kept, previous = [], (0, 0, 0)
+    for line in content.splitlines(keepends=True):
+        ident = parse_endf_id(line) if len(line) > 75 else (None, None, None)
+        closes_nothing = ident[2] == 0 and previous[2] == 0
+        stray = closes_nothing and (bool(ident[1]) or (ident[0] == tape.mat and previous[1] == 0))
+        if not stray:
+            kept.append(line)
+        previous = ident
+    assert "".join(lines) == "".join(kept)
+
+
+@pytest.mark.parametrize("mf", [3, 4, 33, 34])
+def test_a_whole_mf_taken_back_gives_the_tape_it_was_cut_from(mf):
+    """The last MF has nothing after it but MEND, and the others a higher MF."""
+    base, _ = remove_sections(FULL, [(mf, None)])
+    take = [key for key in _keys(FULL) if key[0] == mf]
+    out = combine_sections(base, FULL, take)
+    assert_valid_tape(out.content)
+    assert _keys(out.content) == _keys(FULL)
+    assert out.added == sorted(take) and not out.replaced
+
+
+def test_sections_are_replaced_added_and_left_out_at_once():
+    base, _ = remove_sections(FULL, [(4, None)])
+    donor = _edited(FULL, 33, 2)
+    out = combine_sections(base, donor, take=[(4, 2), (33, 2)], leave_out=[(34, 2)])
+    assert (out.added, out.replaced, out.removed) == ([(4, 2)], [(33, 2)], [(34, 2)])
+    assert_valid_tape(out.content)
+    assert {(int(mf), int(mt)) for mf, mt, *_ in _mf1(out.content)._directory} <= _keys(out.content)
+    assert (4, 2) in {(int(mf), int(mt)) for mf, mt, *_ in _mf1(out.content)._directory}
+
+
+def test_taking_what_is_already_there_changes_nothing():
+    assert combine_sections(FULL, FULL, take=[(3, 2), (4, 2)]).content == FULL
+
+
+def test_line_ends_and_record_width_are_those_of_the_base():
+    narrow = "".join(line[:75] + "\n" for line in FULL.splitlines())
+    windows = combine_sections(FULL.replace("\n", "\r\n"), _edited(FULL, 4, 2), [(4, 2)]).content
+    assert windows.count("\n") == windows.count("\r\n")
+    assert {len(line) for line in combine_sections(
+        narrow, _edited(FULL, 4, 2), [(4, 2)]).content.splitlines()} == {75}
+    assert max(len(line) for line in combine_sections(
+        FULL, _edited(narrow, 4, 2), [(4, 2)]).content.splitlines()) == 80
+
+
+def test_the_resonance_flag_follows_mf2():
+    base = _read(DATA / "micro_fe56_structural.endf").replace("\r\n", "\n")
+    donor = _edited(base, 2, 151).split("\n")
+    at = next(i for i, line in enumerate(donor) if parse_endf_id(line)[1:] == (1, 451))
+    donor[at] = donor[at][:22] + f"{2:11d}" + donor[at][33:]
+    out = combine_sections(base, "\n".join(donor), [(2, 151)])
+    first = next(line for line in out.content.split("\n") if parse_endf_id(line)[1:] == (1, 451))
+    assert int(first[22:33]) == 2
+
+
+def test_it_refuses_what_it_cannot_combine():
+    other = "\n".join(line[:66] + line[66:70].replace("2631", "2625") + line[70:]
+                      for line in FULL.split("\n"))
+    with pytest.raises(ValueError, match="different materials"):
+        combine_sections(FULL, other, [(4, 2)])
+    with pytest.raises(ValueError, match="MF5/MT18"):
+        combine_sections(FULL, FULL, [(5, 18)])
+
+
+def _kinds(out):
+    return [note.kind for note in out.notes]
+
+
+def test_it_says_what_the_sections_no_longer_agree_on():
+    # MF34/MT2 was about the MF4/MT2 that goes, and so was the elastic.
+    assert _kinds(combine_sections(FULL, leave_out=[(4, 2)])) == ["missing", "distribution"]
+    # the total still counts the capture, and MF33 does not describe it
+    assert _kinds(combine_sections(FULL, leave_out=[(3, 102)])) == ["sum"]
+    assert _kinds(combine_sections(FULL, leave_out=[(33, 1)])) == []
+    photons = _tape([(1, [451]), (3, [51]), (12, [51]), (14, [51])], n_lines=8)
+    assert _kinds(combine_sections(photons, leave_out=[(14, 51)])) == ["distribution"]
+    assert _kinds(combine_sections(photons, leave_out=[(12, 51)])) == ["missing"]
+    # what the base already lacked is not news
+    lacking, _ = remove_sections(FULL, [(4, 2)])
+    assert _kinds(combine_sections(lacking, leave_out=[(33, 1)])) == []
+
+
+def test_resonances_and_their_background_from_different_files_are_told():
+    base = _read(DATA / "micro_fe56_structural.endf")
+    donor = _edited(_edited(base, 2, 151), 3, 2)
+    assert "resonances" in _kinds(combine_sections(base, donor, [(3, 2)]))
+    assert "resonances" in _kinds(combine_sections(base, donor, [(2, 151)]))
+    assert "resonances" not in _kinds(combine_sections(base, donor, [(2, 151), (3, 2)]))
+
+
+def _elastic_lines(content: str):
+    return [line for line in content.splitlines()
+            if len(line.rstrip()) >= 70 and parse_endf_id(line)[1:] == (3, 2)]
+
+
+def _source_with_doubled_elastic() -> str:
+    """The structural tape with its MF3/MT2 values doubled.
+
+    Built rather than committed because the other micro-tape's MF3/MT2 is a
+    one-line stub, and a transfer needs a real section on the source side to say
+    anything about the total.
+    """
+    content = _read(STRUCTURAL).replace("\r\n", "\n")
+    lines = content.split("\n")
+    positions = [
+        i for i, line in enumerate(lines)
+        if len(line.rstrip()) >= 70 and parse_endf_id(line)[1:] == (3, 2)
+    ]
+    section = parse_mf3_mt([lines[i] for i in positions], 2)
+    section._cross_sections = [value * 2 for value in section.cross_sections]
+    rebuilt = str(section).split("\n")[:-1]  # HEAD + TAB1; the SEND stays put
+    return "\n".join(lines[:positions[0]] + rebuilt + lines[positions[-1] + 1:])
+
+
+def test_moving_an_mf3_partial_reports_on_the_summation_cross_sections():
+    """MT1 is the sum of MT2 and the non-elastic partials, so moving MT2 is a
+    statement about MT1 whether or not the user thought of it that way."""
+    dest = _read(STRUCTURAL)
+    out = combine_sections(dest, _source_with_doubled_elastic(), [(3, 2)])
+
+    assert [u.mt for u in out.redundant] == [1]
+    # the transfer itself landed, whatever was decided about the total
+    assert _elastic_lines(out.content) != _elastic_lines(dest)
+
+
+def test_a_cut_down_tape_has_its_total_reported_not_rebuilt():
+    """This tape keeps MT1, MT2 and MT102 out of a full Fe-56.
+
+    Summing what survived would put a fragment of the total in place of the
+    total, so the baseline gate has to refuse and say so.
+    """
+    dest = _read(STRUCTURAL)
+    out = combine_sections(dest, _source_with_doubled_elastic(), [(3, 2)])
+    total = next(u for u in out.redundant if u.mt == 1)
+
+    assert total.status == "skipped"
+    assert total.baseline_deviation > 0.5
+    assert "before the edit" in total.reason
+    # and MT1 is byte-identical to what it was
+    def mt1(text):
+        return [line for line in text.replace("\r\n", "\n").split("\n")
+                if len(line.rstrip()) >= 70 and parse_endf_id(line)[1:] == (3, 1)]
+    assert mt1(out.content) == mt1(dest)
+
+
+def test_a_tape_whose_total_did_add_up_has_it_rebuilt():
+    """The other half of the gate: same tape, same edit, opposite verdict.
+
+    The destination is first made sum-consistent, which is what
+    recompute_redundant_mf3 does when given no baseline to compare against.
+    Using it to build the fixture is not circular -- what is asserted here is
+    that the *transfer path* rebuilds and reports, which is what combine_sections wires.
+    """
+    from kika.endf.writers import recompute_redundant_mf3
+
+    dest, _ = recompute_redundant_mf3(_read(STRUCTURAL), changed_mts=None)
+    out = combine_sections(dest, _source_with_doubled_elastic(), [(3, 2)])
+    total = next(u for u in out.redundant if u.mt == 1)
+
+    assert total.status == "updated"
+    assert total.components == (2, 102)
+    assert total.baseline_deviation < 0.001
+    # doubling the elastic moves the total by a lot, and it did move
+    assert total.max_rel_change > 0.1
+    assert out.content != dest
+
+
+def test_a_transfer_that_touches_no_mf3_reports_nothing():
+    source, dest = _read(DATA / "micro_fe56_cov.endf"), _read(STRUCTURAL)
+    assert combine_sections(dest, source, [(34, 2)]).redundant == []
