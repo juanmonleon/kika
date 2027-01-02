@@ -11,6 +11,28 @@ import re
 _PERT_KEYWORDS = {"CELL", "MAT", "RHO", "METHOD", "RXN", "ERG"}
 _READ_CARD = re.compile(r"\s{0,4}READ\b.*?\bFILE\s*=\s*(\S+)", re.IGNORECASE)
 
+def _cell_numbers(tokens):
+    """The cells of a PERT card, with MCNP's ``nR`` (repeat) and ``nI`` (interpolate) written out."""
+    cells = []
+    between = 0
+    for token in tokens:
+        short = re.fullmatch(r"(\d*)([RI])", token, re.IGNORECASE)
+        if short and cells:
+            count = int(short.group(1) or 1)
+            if short.group(2).upper() == "R":
+                cells += [cells[-1]] * count
+            else:
+                between = count
+            continue
+        cell = int(token)
+        if between:
+            first = cells[-1]
+            cells += [round(first + (cell - first) * k / (between + 1)) for k in range(1, between + 1)]
+            between = 0
+        cells.append(cell)
+    return cells
+
+
 def _read_PERT(lines, start_index):
     """Internal helper function to read and parse a PERT card from MCNP input lines.
 
@@ -45,7 +67,7 @@ def _read_PERT(lines, start_index):
 
     pert_attrs = {}
     if "CELL" in values:
-        pert_attrs['cell'] = [int(x) for x in values["CELL"]]
+        pert_attrs['cell'] = _cell_numbers(values["CELL"])
     if "MAT" in values:
         pert_attrs['material'] = int(values["MAT"][0])
     if "RHO" in values:
@@ -111,11 +133,11 @@ def read_mcnp(file_path, pert_metadata=None):
     starts with ``PERT`` in any case; a material card is a line that starts with
     ``m`` followed by the material number. A PERT card takes the keywords ``CELL``,
     ``MAT``, ``RHO``, ``METHOD``, ``RXN`` and ``ERG``, each followed by its values
-    separated by blanks or commas; the first other keyword ends the card. The cards written by
+    separated by blanks or commas (``CELL`` also with MCNP's ``nR`` and ``nI``); the first other keyword ends the card. The cards written by
     :func:`~kika.mcnp.pert_generator.generate_PERTcards` are read back, with the ``zaid`` and
     ``original_material`` of the ``c kika:pert_zaid=<zaid> pert_mat=<material>``
-    comment line that precedes them (it applies to every PERT card after it, until
-    the next such comment).
+    comment line that precedes them. It applies to the PERT cards after it that name the same
+    perturbed material as the first one, until the next such comment.
 
     Parameters
     ----------
@@ -155,6 +177,7 @@ def read_mcnp(file_path, pert_metadata=None):
     i = 0
     current_zaid = None
     current_original_mat = None
+    current_pert_mat = None
     thermal = {}
     while i < len(lines):
         line = lines[i].strip()
@@ -163,10 +186,16 @@ def read_mcnp(file_path, pert_metadata=None):
         if zaid_match:
             current_zaid = int(zaid_match.group(1))
             current_original_mat = int(zaid_match.group(2)) if zaid_match.group(2) else None
+            current_pert_mat = None
             i += 1
         elif line[:4].upper() == "PERT":
             pert_obj, i = _read_PERT(lines, i)
             if pert_obj:
+                if current_zaid is not None and current_pert_mat is None:
+                    current_pert_mat = pert_obj.material
+                elif pert_obj.material != current_pert_mat:
+                    # A card of someone else, after those of the comment.
+                    current_zaid = current_original_mat = None
                 if current_zaid is not None:
                     pert_obj.zaid = current_zaid
                 if current_original_mat is not None:
