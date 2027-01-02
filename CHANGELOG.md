@@ -11,9 +11,17 @@
   calculation can then use the same matrix and groups.
 - `kika.sampling.joint_blocks.perturbableReactions`: the reactions of a covariance suite that `perturbFromModel` can draw, those
   stated in several matrices or as absolute ones included, without the cross sections.
+- `perturbFromModel` and `perturbProcessed` take `sumPartials`: `{4: [51, 52]}` moves those levels by the covariance of MT4, and
+  `{4: None}` all of them, in place of the covariances they have. The file does not say how the uncertainty of a sum is shared, and
+  the run notes the assumption. `kika.sampling.cross_section_sums.reactionLevels` and the `levels` of `inspectProcessed` say which
+  covariance can move each level.
 
 ### Changed results
 
+- `perturbFromModel` repairs an indefinite covariance of cross sections, Legendre coefficients or nu-bar with `clip_rescale`, which keeps the
+  uncertainties of the file, where `clip` raised them (MT2 of U-235 of ENDF/B-VIII.1 at 950 eV: 3.6 to 4.7 %). The samples of a seed change in
+  those blocks; blocks that need no repair and fission spectra, whose sum rule needs `clip`, give the same. To repeat an older run, pass its
+  `conditioning_plan.json` as `conditioningPlan`. `ConditioningReport.recommended_plan(sum_rule_blocks=)` names the blocks that keep `clip`.
 - The covariance of a reaction that MF31 or MF33 states as a sum of others: each sum applies between its own energies,
   where the first one was taken at all of them (Li-7 of ENDF/B-VIII.1, MT1 at 8.75 MeV: 77 % to 0.65 %), and a small
   cross section no longer sets it to zero. Where a reaction of the sum has a cross section and no covariance, the matrix

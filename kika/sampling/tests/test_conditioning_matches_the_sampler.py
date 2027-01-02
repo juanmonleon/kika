@@ -89,7 +89,9 @@ def test_the_recommendation_is_actionable_on_a_real_joint(blocks):
     after = inspect_blocks(conditioned)
 
     assert not after.findings("definiteness")
-    assert applied[0]["remedy"] == "clip"
+    assert applied[0]["remedy"] == "clip_rescale"
+    for (_, before), (_, now) in zip(blocks if isinstance(blocks, list) else blocks.items(), conditioned):
+        np.testing.assert_allclose(np.diag(now), np.diag(before), rtol=1e-12)
 
 
 def test_a_conditioned_draw_reports_no_repair_of_its_own(blocks):

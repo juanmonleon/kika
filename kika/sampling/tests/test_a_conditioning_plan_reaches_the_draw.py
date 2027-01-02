@@ -213,8 +213,8 @@ def test_without_a_plan_the_run_conditions_itself_and_writes_what_it_did(
         blocks, tmp_path):
     """Without a plan, the run conditions itself and writes down what it did.
 
-    ``conditioningPlan=None`` is "inspect and apply the recommendation": the
-    clip the draw would have made silently under ``psd_method="auto"``, with a
+    ``conditioningPlan=None`` is "inspect and apply the recommendation": a
+    projection that keeps the stated variances, with a
     name and a reason in the run directory. It must draw exactly what the same
     recommendation handed in explicitly draws -- the point is that the default
     is the explicit plan, not a different repair.
@@ -223,9 +223,9 @@ def test_without_a_plan_the_run_conditions_itself_and_writes_what_it_did(
     assert auto.conditioningMode == "auto"
     assert auto.report is not None and auto.report.samplable
     remedies = {record["block"]: record["remedy"] for record in auto.conditioning}
-    assert set(remedies.values()) == {"none", "clip"}, remedies
+    assert set(remedies.values()) == {"none", "clip_rescale"}, remedies
     assert [r for r in remedies if "MF34" in r] and all(
-        remedies[r] == "clip" for r in remedies if "MF34" in r)
+        remedies[r] == "clip_rescale" for r in remedies if "MF34" in r)
     assert all(remedies[r] == "none" for r in remedies if "MF33" in r)
 
     explicit = perturbFromModel(TAPE, REQUEST, 1, seed=SEED,

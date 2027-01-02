@@ -533,14 +533,12 @@ def _checks(ev, options, failed_stage) -> List[Dict[str, str]]:
                                              or "The pre-flight found a block it cannot draw.")
                     + ". No repair applies, so nothing was drawn."))
     elif repairs:
-        moved = max((r["payload"].get("stated_diagonal_max_relative_change") or 0.0)
-                    for r in repairs)
         remedies = sorted({r["payload"].get("remedy") for r in repairs if r["payload"].get("remedy")})
-        status = "warn" if moved > 0.01 else "note"
+        status = "warn" if _distorts(repairs) else "note"
         out.append((status, title,
                     f"{_plural(len({r['subject'] for r in repairs}), 'block')} repaired before the draw "
-                    f"({', '.join(_REMEDY.get(r, r) for r in remedies)}); the stated variances "
-                    f"moved by up to {moved:.1%}."))
+                    f"({', '.join(_REMEDY.get(r, r) for r in remedies)}); "
+                    f"{_change(repairs)}."))
     elif head is not None:
         mode = (ev.first("conditioned", subject=False) or {}).get("payload", {}).get("mode")
         out.append(("pass", title, "Every block is drawn exactly as the file states it."
@@ -584,6 +582,25 @@ _REMEDY = {"clip": "negative eigenvalues clipped to zero",
            "zero_rows": "bins left unperturbed",
            "bounded_log": "covariances too negative for a positive quantity set to the lowest value possible",
            "restore_sum_rule": "changes of the normalisation removed"}
+
+
+def _largest(repairs, name: str) -> float:
+    return max((r["payload"].get(name) or 0.0) for r in repairs)
+
+
+def _distorts(repairs) -> bool:
+    """More than 1 %, in a variance or in the matrix as a whole."""
+    return max(_largest(repairs, "stated_diagonal_max_relative_change"),
+               _largest(repairs, "frobenius_relative_change")) > 0.01
+
+
+def _change(repairs) -> str:
+    """What the repairs did to the stated uncertainties and to the matrix."""
+    moved = _largest(repairs, "stated_diagonal_max_relative_change")
+    whole = _largest(repairs, "frobenius_relative_change")
+    text = ("the stated uncertainties are kept" if moved < 1e-9
+            else f"the stated variances moved by up to {moved:.1%}")
+    return text + (f", and the covariances by {whole:.1%} overall" if whole >= 5e-4 else "")
 
 
 def _esc_plain(text) -> str:
@@ -632,23 +649,20 @@ def _findings(ev) -> List[Dict[str, Any]]:
 
     repairs = _repairs(ev)
     if repairs:
-        moved = max((r["payload"].get("stated_diagonal_max_relative_change") or 0.0)
-                    for r in repairs)
         attribution = [e["message"] for e in ev.of("inspected", subject=True)
                        if (e["payload"] or {}).get("layer1") is not None]
         items = []
         for r in repairs:
             p = r["payload"]
             items.append(f"{r['subject']}: {_REMEDY.get(p.get('remedy'), p.get('remedy'))}; "
-                         f"stated variances moved by up to "
-                         f"{(p.get('stated_diagonal_max_relative_change') or 0.0):.1%}"
+                         f"{_change([r])}"
                          + (f" ({_plural(p['n_rows_removed'], 'bin')} no longer perturbed)"
                             if p.get("n_rows_removed") else "") + ". "
                          f"Why: {p.get('reason', '')}")
         key = "__repairs__"
         order.insert(0, key)
         groups[key] = {
-            "status": "warn" if moved > 0.01 else "note",
+            "status": "warn" if _distorts(repairs) else "note",
             "title": "The covariance was repaired before the draw", "code": "covariance_repaired",
             "messages": [
                 "The plan passed to the run changes the covariance before the draw, so the "
@@ -665,8 +679,8 @@ def _findings(ev) -> List[Dict[str, Any]]:
     if below:
         entries = [x for e in below for x in e["payload"]["entries"]]
         total = sum(int(e["payload"].get("n_below") or 0) for e in below)
-        items = [f"{x['bins'][0]}, with {x['bins'][1]}: the file states {x['stated']:.3g}, the run "
-                 f"takes {x['taken']:.3g} (uncertainties of {100 * x['sd'][0]:.3g} % "
+        items = [f"{x['bins'][0]}, with {x['bins'][1]}: the file states {x['stated']:.4g}, the run "
+                 f"takes {x['taken']:.4g} (uncertainties of {100 * x['sd'][0]:.3g} % "
                  f"and {100 * x['sd'][1]:.3g} %)" for x in entries]
         if total > len(entries):
             items.append(f"And {total - len(entries)} more, all less negative in their block.")
@@ -784,6 +798,11 @@ def _drawing(ev, options) -> List[str]:
                      "common factor.")
         elif mode == "fill":
             text += " A total's block also moves the parts that have no covariance of their own."
+        for total, parts in (options.get("sumPartials") or {}).items():
+            text += (f" The covariance of MT{total} moves "
+                     + ("all its parts" if parts is None else
+                        f"MT{', MT'.join(str(mt) for mt in parts)}")
+                     + " by one common factor, as asked.")
         out.append(text)
     elif options.get("crossSectionSums") is False:
         out.append("Totals not rebuilt: each reaction moves by its own block only.")
@@ -1311,8 +1330,8 @@ _ABOUT = (
      "not, kika applies the smallest repair that makes it drawable and records how far it moved "
      "the stated variances.",
      (("pass", "Every block is drawn exactly as the file states it."),
-      ("note", "A block was repaired and its stated variances moved by 1 % or less."),
-      ("warn", "A block was repaired and its stated variances moved by more than 1 %."),
+      ("note", "A block was repaired, and neither its stated variances nor its covariances as a whole moved by more than 1 %."),
+      ("warn", "A block was repaired, and its stated variances or its covariances as a whole moved by more than 1 %."),
       ("fail", "No repair applies. Nothing is drawn."))),
     ("kp-about-written", "Every sample was written",
      "Each output asked for is written for each sample, and its size is recorded.",

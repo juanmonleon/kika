@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Set
 import numpy as np
 
 from kika._constants import MF3_SUM_ORDER, MF3_SUM_RULES, mf3SumComponents
+from kika.sampling.cross_section_sums import reactionLevels, resolveSumPartials
 from kika.sampling.joint_blocks import (ComponentKey, assembleRequest,
                                         describeRequest)
 from kika.sampling.model_perturbation import (RunResult, _blockLabel, _boundedEntries,
@@ -160,23 +161,28 @@ class _Choice(NamedTuple):
 
 
 def _choose(stated: Mapping[int, bool], present: Set[int],
-            reactions: Optional[Sequence[int]]) -> _Choice:
+            reactions: Optional[Sequence[int]],
+            partials: Optional[Mapping[int, Sequence[int]]] = None) -> _Choice:
     """Which of the *stated* covariances are drawn.
 
     *stated* maps each MT of the matrix to whether its variance is above zero anywhere.
     The covariance of a sum moves all its partials by one factor, and only where no
     reaction under it has a covariance of its own: the rule of ``perturbFromModel``.
+    A sum in *partials* moves the ones named there, whatever covariance they have.
     """
-    reach = {mt: _leaves(mt, present) for mt in stated}
+    partials = dict(partials or {})
+    given = {mt for mts in partials.values() for mt in mts}
+    reach = {mt: list(partials[mt]) if mt in partials
+             else [leaf for leaf in _leaves(mt, present) if leaf not in given] for mt in stated}
     usable = {mt for mt, leaves in reach.items() if leaves and stated[mt]}
-    decomposed = {mt: sorted(_under(mt) & usable) for mt in usable}
+    decomposed = {mt: [] if mt in partials else sorted(_under(mt) & usable) for mt in usable}
     governing = {mt for mt in usable if not decomposed[mt]}
     notes: List[str] = []
     if reactions is None:
         chosen, missing = set(governing), []
         dropped = sorted(usable - governing)
     else:
-        asked = sorted({int(mt) for mt in reactions})
+        asked = sorted(({int(mt) for mt in reactions} | set(partials)) - given)
         missing = [mt for mt in asked if mt not in usable]
         chosen, dropped = set(), []
         for mt in asked:
@@ -189,6 +195,16 @@ def _choose(stated: Mapping[int, bool], present: Set[int],
         parts = ", ".join(f"MT{p}" for p in decomposed[mt] if p in governing)
         notes.append(f"MT{mt} is a sum and the matrix also states {parts}, so it moves with "
                      f"them and its own covariance is not used")
+    for mt, mts in partials.items():
+        own = [p for p in mts if stated.get(p)]
+        note = (f"the covariance of MT{mt} moves MT{', MT'.join(map(str, mts))} by one common "
+                f"factor, as asked")
+        if own:
+            note += f", in place of the covariances MT{', MT'.join(map(str, own))} have"
+        if own or len(mts) < len(_leaves(mt, present)):
+            note += (f". This is an assumption: the file does not say how the uncertainty of "
+                     f"MT{mt} is shared")
+        notes.append(note)
     return _Choice({mt: reach[mt] for mt in sorted(chosen)}, notes, missing)
 
 
@@ -477,7 +493,8 @@ def inspectProcessed(source, covariance=None) -> Dict[str, Any]:
         ``groups``, ``energyRange`` (eV), ``warning`` (a text or ``None``) and ``reactions``: one dict per
         reaction that can be asked for, with ``mt``, ``partials`` (the reactions of the file that its covariance
         moves, when it is a sum) and ``movesWith`` (the reactions whose covariances are
-        used in place of its own).
+        used in place of its own), and ``levels``, as
+        :func:`~kika.sampling.cross_section_sums.reactionLevels` gives them.
 
     Raises
     ------
@@ -504,7 +521,8 @@ def inspectProcessed(source, covariance=None) -> Dict[str, Any]:
             row["movesWith"] = sorted(_choose(stated, present, [mt]).targets)
         rows.append(row)
     out.update(covarianceFormat=kind, groups=len(edges) - 1,
-               energyRange=(float(edges[0]), float(edges[-1])), reactions=rows, warning=warning)
+               energyRange=(float(edges[0]), float(edges[-1])), reactions=rows, warning=warning,
+               levels=reactionLevels(present, [row["mt"] for row in rows]))
     return out
 
 
@@ -666,7 +684,8 @@ def _groupRepairs(key, sigma, index, thresholds, maxRelativeStd, log, labels):
                   block=record["block"], remedy=record["remedy"], changed=True,
                   reason=record["reason"], n_rows_removed=record["n_rows_removed"],
                   stated_diagonal_max_relative_change=record.get(
-                      "stated_diagonal_max_relative_change"))
+                      "stated_diagonal_max_relative_change"),
+                  frobenius_relative_change=record.get("frobenius_relative_change"))
 
     _filled, below = _bound_log_domain(drawn[0][1], sigma)
     # `bounded_log` limits every correlation, so it must not hide one the file states above 1.
@@ -704,7 +723,9 @@ def perturbProcessed(source, covariance, reactions: Optional[Sequence[int]] = No
                      nullTol: Optional[float] = None, onMissing: str = "raise",
                      dryRun: bool = False, writeFactors: bool = True,
                      writeSets: bool = False, baseIndex=None, indexDir=None,
-                     continueIndex: bool = False, runLog=None, logger=None) -> RunResult:
+                     continueIndex: bool = False,
+                     sumPartials: Optional[Mapping[int, Optional[Sequence[int]]]] = None,
+                     runLog=None, logger=None) -> RunResult:
     """Draw *nSamples* realisations of a processed file's cross sections and write each one out.
 
     *source* is an ACE table or an OpenMC HDF5 file of incident neutrons and
@@ -791,6 +812,10 @@ def perturbProcessed(source, covariance, reactions: Optional[Sequence[int]] = No
         same folder and *continueIndex* to get one index per sample with all of them.
     continueIndex
         Start from the index already in *indexDir* when there is one, and not from *baseIndex*.
+    sumPartials
+        Which partials the covariance of a sum moves: ``{4: None}`` for all those of MT4, in
+        place of the covariances they have, and ``{4: [51, 52]}`` for those two. As in
+        ``perturbFromModel``.
     runLog, logger
         As in ``perturbFromModel``.
 
@@ -831,6 +856,8 @@ def perturbProcessed(source, covariance, reactions: Optional[Sequence[int]] = No
               decompositionMethod=decompositionMethod, samplingMethod=samplingMethod,
               dryRun=dryRun, formats=[], source=str(source), covarianceSource=str(covariance),
               outputDir=str(outputDir) if outputDir is not None else None,
+              sumPartials=({str(total): None if mts is None else [int(mt) for mt in mts]
+                            for total, mts in sumPartials.items()} if sumPartials else None),
               kikaVersion=_kikaVersion())
 
     with log.timed("read", "processed file and group covariance", subject=source.name) as info:
@@ -843,7 +870,7 @@ def perturbProcessed(source, covariance, reactions: Optional[Sequence[int]] = No
                     evaluation={"file": source.name, "path": str(source), "za": table.za,
                                 "nuclide": table.name})
     try:
-        return _run(table, za, stated, statedBlocks, edges, isomer, reactions, nSamples, seed,
+        return _run(table, za, stated, statedBlocks, edges, isomer, reactions, sumPartials, nSamples, seed,
                     independentNuclides, outputDir, energyRanges, labelPrefix, decompositionMethod, samplingMethod,
                     conditioningPlan, maxRelativeStd, nullTol, onMissing, dryRun, writeFactors,
                     writeSets, baseIndex, indexDir, continueIndex, log, covariance, kind,
@@ -852,7 +879,7 @@ def perturbProcessed(source, covariance, reactions: Optional[Sequence[int]] = No
         table.close()
 
 
-def _run(table, za, stated, statedBlocks, edges, isomer, reactions, nSamples, seed,
+def _run(table, za, stated, statedBlocks, edges, isomer, reactions, sumPartials, nSamples, seed,
          independentNuclides, outputDir, energyRanges, labelPrefix, decompositionMethod, samplingMethod, conditioningPlan,
          maxRelativeStd, nullTol, onMissing, dryRun, writeFactors, writeSets, baseIndex,
          indexDir, continueIndex, log, covariance, kind, keyText) -> RunResult:
@@ -870,7 +897,13 @@ def _run(table, za, stated, statedBlocks, edges, isomer, reactions, nSamples, se
     if isomer:
         warn(isomer, "isomer_covariance")
     present = {mt for grid in table.grids for mt in grid.sigma}
-    choice = _choose(stated, present, reactions)
+    partials, problems = resolveSumPartials(sumPartials, [mt for mt in stated if stated[mt]], present)
+    if problems and onMissing == "raise":
+        raise ValueError("; ".join(problems) + ". Drop them from sumPartials, or pass "
+                         "onMissing='skip'")
+    for text in problems:
+        warn(f"{text}; not done", "sum_partials")
+    choice = _choose(stated, present, reactions, partials)
     if choice.missing:
         text = (f"MT{', MT'.join(str(mt) for mt in choice.missing)}: asked for, and "
                 f"{covariance.name} states no cross-section covariance that reaches "
@@ -884,7 +917,7 @@ def _run(table, za, stated, statedBlocks, edges, isomer, reactions, nSamples, se
     for text in choice.notes:
         note(text, "sum_block")
     for mt, leaves in choice.targets.items():
-        if leaves != [mt]:
+        if leaves != [mt] and mt not in partials:
             note(f"MT{mt} is a sum: its covariance moves its {len(leaves)} partial(s) by the "
                  f"same factor", "sum_block")
     highest = max(grid.energies[-1] for grid in table.grids)
@@ -1008,7 +1041,9 @@ def _run(table, za, stated, statedBlocks, edges, isomer, reactions, nSamples, se
                             metadata=outputDir / "run_metadata.json")
         _writeRunMetadata(result, outputDir, None, None, table.path,
                           {33: sorted(reactions) if reactions is not None else None}, seed, "log",
-                          independentNuclides=independentNuclides)
+                          independentNuclides=independentNuclides,
+                          sumBlocks={"partials": {str(mt): list(mts) for mt, mts in partials.items()}}
+                          if partials else None)
         log.write(outputDir)
     return result
 

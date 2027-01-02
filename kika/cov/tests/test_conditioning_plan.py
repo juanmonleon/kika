@@ -191,7 +191,10 @@ def test_the_recommendation_repairs_definiteness_and_names_the_rest():
     plan = report.recommended_plan()
 
     (step,) = plan.steps
-    assert step.remedy == "clip"                  # what psd_method="auto" resolves to
+    assert step.remedy == "clip_rescale"
+    matrix = _slightly_indefinite()
+    ((_, repaired),), _applied = apply_plan({"indefinite": matrix}, plan)
+    np.testing.assert_allclose(np.diag(repaired), np.diag(matrix), rtol=1e-12)
     assert "λ_min/λ_max" in step.reason
 
 
@@ -210,6 +213,14 @@ def test_a_sum_rule_block_is_never_recommended_a_congruence():
     assert report.findings("sum_rule"), "fixture no longer carries a sum rule"
 
     (step,) = report.recommended_plan().steps
+    assert step.remedy == "clip"
+
+
+def test_a_block_named_as_a_spectrum_keeps_its_eigenvectors():
+    """A file can round the rule of a fission spectrum out of sight of the check."""
+    report = inspect_blocks({"band0": _slightly_indefinite()})
+    assert not report.findings("sum_rule")
+    (step,) = report.recommended_plan(sum_rule_blocks=["band0"]).steps
     assert step.remedy == "clip"
 
 
