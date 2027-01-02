@@ -105,13 +105,11 @@ correlation bound is judged against $\Sigma$ as the file states it: $\ln(1+x)$ i
 concave, so two bins stated fully correlated with different standard deviations come out
 of {eq}`eq-perturbation-pipeline-logcov` with a correlation above 1. No log-normal pair
 reproduces such a pair exactly, the file is not at fault, and the finding is a note left
-to the definiteness repair below, whose projection brings every $|\rho|$ back to at most 1
-and only raises variances. A correlation above 1 that the file states still blocks the
+to the definiteness repair below, whose projection brings every $|\rho|$ back to at most 1. A correlation above 1 that the file states still blocks the
 draw. The recommended
 **conditioning plan repairs definiteness and, first, what has no logarithm**: a block with a negative
 eigenvalue is projected onto the positive semi-definite cone by clipping the eigenvalues
-when $|\lambda_\text{min}|/\lambda_\text{max} < 10^{-2}$, and by Higham's nearest-PSD
-projection (keeping the diagonal) above; a block that carries a sum rule is always
+and scaling the result back to the stated variances (`clip_rescale`); a block that carries a sum rule is always
 clipped, because a congruence destroys $\Sigma\mathbf{1} = 0$. The plan is written to the
 run directory. A caller may hand in an edited plan, or `conditioningPlan=False` to draw
 every block exactly as stated. In log space a relative covariance of $-1$ or below has no

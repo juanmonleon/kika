@@ -35,6 +35,11 @@ carry none (an assumption the file does not make; what
 ``"never"``, which drops rule 4 and uses no sum's block at all. SANDY's
 ``Samples.iterate_xs_samples`` is ``"undecomposed"`` one level deep.
 
+A caller can also say which partials a sum's block moves (``sumPartials`` of
+``perturbFromModel``, :func:`resolveSumPartials`): all of them, in place of the
+covariances they have, or only some. That comes before the rules above, and it is the
+caller's assumption: the file does not say how a sum's uncertainty is shared.
+
 **Re-derived as a delta, not as a fresh sum.** ``S' = S + sum_p (p' - p)`` over
 the leaf partials under ``S``. Summing the partials afresh would also "repair"
 whatever the evaluation's own sum residual was -- JEFF-4.0 U-235 MT1 sits 2.3 %
@@ -64,7 +69,8 @@ import numpy as np
 from kika.sampling.joint_blocks import ComponentKey
 
 __all__ = ["SUM_BLOCK_MODES", "SumPlan", "SumScreen", "planCrossSectionSums",
-           "rederiveSum", "screenSumClaims", "suiteSumLayout", "sumLeaves",
+           "LEVEL_FAMILIES", "claimsReplacedBy", "reactionLevels", "rederiveSum",
+           "resolveSumPartials", "screenSumClaims", "suiteSumLayout", "sumLeaves",
            "sumMembers", "sumTree"]
 
 #: What a sum's own covariance block may do -- see the module docstring.
@@ -271,12 +277,14 @@ def readSumStatements(endfObj, present: Iterable[int], sums: Iterable[int]
 
 
 def _effectiveClaims(claims: Mapping[int, object], present: set,
-                     lumped: Optional[Mapping[int, Tuple[int, ...]]]
+                     lumped: Optional[Mapping[int, Tuple[int, ...]]],
+                     partials: Optional[Mapping[int, Tuple[int, ...]]] = None
                      ) -> Tuple[Dict[int, object], Dict[int, int]]:
     """Claims with every claimed lump replaced by its members in MF3.
 
     A member that carries a block of its own keeps it; the others take the
-    lump's. ``lumpOf`` maps each member a lump moves to the lump.
+    lump's. ``lumpOf`` maps each member a lump moves to the lump. A lump named in
+    *partials* moves only the members named there.
     """
     out = {int(mt): value for mt, value in claims.items()
            if not lumped or int(mt) not in lumped}
@@ -284,11 +292,113 @@ def _effectiveClaims(claims: Mapping[int, object], present: set,
     for lump, members in (lumped or {}).items():
         if lump not in claims:
             continue
-        for member in members:
+        for member in (partials or {}).get(lump, members):
             if member in present and member not in out:
                 out[member] = claims[lump]
                 lumpOf[member] = int(lump)
     return out, lumpOf
+
+
+def resolveSumPartials(sumPartials: Optional[Mapping[int, Optional[Iterable[int]]]],
+                       stated: Iterable[int], present: Iterable[int],
+                       sums: Optional[Iterable[int]] = None,
+                       lumped: Optional[Mapping[int, Tuple[int, ...]]] = None
+                       ) -> Tuple[Dict[int, Tuple[int, ...]], List[str]]:
+    """``({sum: partials its covariance moves}, problems)`` of a *sumPartials* request.
+
+    ``{4: None}`` is every partial of MT4 and ``{4: [51, 52]}`` those two; a lumped
+    reaction (*lumped*) is asked for in the same way. *stated* is every MT with a
+    covariance. What cannot be done is left out and said in *problems*: a sum without a
+    covariance, or a partial that is not one of its own.
+
+    Raises ``ValueError`` for a partial given to two sums.
+    """
+    stated = {int(mt) for mt in stated}
+    present = {int(mt) for mt in present}
+    leaves = sumLeaves(present, sums, claims=stated)
+    lumps = {int(mtl): tuple(mt for mt in members if mt in present)
+             for mtl, members in (lumped or {}).items()}
+    resolved: Dict[int, Tuple[int, ...]] = {}
+    problems: List[str] = []
+    owner: Dict[int, int] = {}
+    for total, wanted in (sumPartials or {}).items():
+        total = int(total)
+        under = lumps.get(total) or leaves.get(total)
+        if total not in stated:
+            problems.append(f"MT{total} states no covariance, so it cannot move its partials")
+            continue
+        if not under:
+            problems.append(f"MT{total} has no partials here for its covariance to move")
+            continue
+        chosen = sorted({int(mt) for mt in wanted}) if wanted is not None else sorted(under)
+        strange = [mt for mt in chosen if mt not in under]
+        if strange:
+            problems.append(f"{_mtList(strange)}: not under MT{total} here, so its covariance "
+                            f"cannot move {'it' if len(strange) == 1 else 'them'}")
+        chosen = [mt for mt in chosen if mt in under]
+        for mt in chosen:
+            if mt in owner:
+                raise ValueError(f"sumPartials gives MT{mt} to both MT{owner[mt]} and "
+                                 f"MT{total}; one covariance moves it")
+            owner[mt] = total
+        if chosen:
+            resolved[total] = tuple(chosen)
+    return resolved, problems
+
+
+def claimsReplacedBy(partials: Mapping[int, Tuple[int, ...]], claims: Iterable[int],
+                     present: Iterable[int], sums: Optional[Iterable[int]] = None,
+                     lumped: Optional[Mapping[int, Tuple[int, ...]]] = None
+                     ) -> Dict[int, int]:
+    """``{MT: sum}``: the claims left with nothing to move because a sum was given it.
+
+    *partials* as :func:`resolveSumPartials` gives it: a partial named there, and a
+    smaller sum or a lump every partial of which is.
+    """
+    claims = {int(mt) for mt in claims}
+    present = {int(mt) for mt in present}
+    owner = {mt: total for total, mts in partials.items() for mt in mts}
+    reach = sumLeaves(present, sums, claims=claims)
+    for mtl, members in (lumped or {}).items():
+        reach[int(mtl)] = tuple(mt for mt in members if mt in present)
+    out: Dict[int, int] = {}
+    for mt in sorted(claims - set(partials)):
+        under = (mt,) if mt in owner else reach.get(mt, ())
+        if under and all(leaf in owner for leaf in under):
+            out[mt] = owner[under[0]]
+    return out
+
+
+#: The reactions ENDF-6 gives by level or by chance, the ones a reader picks from.
+LEVEL_FAMILIES = (4, 16, 18, 103, 104, 105, 106, 107)
+
+
+def reactionLevels(present: Iterable[int], stated: Iterable[int],
+                   lumped: Optional[Mapping[int, Tuple[int, ...]]] = None
+                   ) -> List[Dict[str, object]]:
+    """The reactions a file divides in levels, and what gives each level its uncertainty.
+
+    One dict per reaction of :data:`LEVEL_FAMILIES` with more than one partial in
+    *present*: ``mt``; ``stated``, whether it has a covariance of its own; and ``levels``,
+    ``{"mt", "by"}`` with the MT whose covariance can move that level: its own number, that
+    of a lump that holds it, that of the reaction, or ``None``.
+    """
+    from kika.endf.writers.redundant import resolve_sum_components
+
+    present = {int(mt) for mt in present}
+    stated = {int(mt) for mt in stated}
+    lumpOf = {int(mt): int(mtl) for mtl, members in (lumped or {}).items()
+              if int(mtl) in stated for mt in members}
+    out: List[Dict[str, object]] = []
+    for total in LEVEL_FAMILIES:
+        levels = sorted(set(resolve_sum_components(total, present)) - {total})
+        if len(levels) < 2:
+            continue
+        own = total in stated
+        out.append({"mt": total, "stated": own, "levels": [
+            {"mt": mt, "by": mt if mt in stated else lumpOf.get(mt, total if own else None)}
+            for mt in levels]})
+    return out
 
 
 def unstatedClaims(claims: Iterable[int], present: Iterable[int]) -> List[int]:
@@ -388,7 +498,8 @@ def _layout(present, sums, claims):
 def screenSumClaims(claims: Iterable[int], present: Iterable[int],
                     sums: Iterable[int], *,
                     lumped: Optional[Mapping[int, Tuple[int, ...]]] = None,
-                    remainders: Optional[Mapping[int, Tuple[Remainder, ...]]] = None
+                    remainders: Optional[Mapping[int, Tuple[Remainder, ...]]] = None,
+                    partials: Optional[Mapping[int, Tuple[int, ...]]] = None
                     ) -> SumScreen:
     """Sort the claimed sums by whether the file decomposes them.
 
@@ -405,10 +516,13 @@ def screenSumClaims(claims: Iterable[int], present: Iterable[int],
     decomposed sum that is the total of a remainder statement on a partial
     present in MF3 (*remainders*) is *anchored* instead of discarded: its block
     is what the remainder is made of.
+
+    A sum named in *partials* (:func:`resolveSumPartials`) is in none of the three: its
+    block moves what is named there.
     """
     present = {int(mt) for mt in present}
     claims, _lumpOf = _effectiveClaims({int(mt): mt for mt in claims}, present,
-                                       lumped)
+                                       lumped, partials)
     claims = set(claims)
     sums = {int(s) for s in sums}
     virtual = _virtualClaims(claims, present)
@@ -421,7 +535,7 @@ def screenSumClaims(claims: Iterable[int], present: Iterable[int],
     discarded: Dict[int, Tuple[int, ...]] = {}
     undecomposed: Dict[int, Tuple[int, ...]] = {}
     anchored: Dict[int, Tuple[int, ...]] = {}
-    for total in sorted((sums | virtual) & claims):
+    for total in sorted(((sums | virtual) & claims) - set(partials or {})):
         own = tuple(mt for mt in _descendants(total, children) if mt in claims)
         if total in anchorsOf:
             anchored[total] = tuple(sorted(set(anchorsOf[total])))
@@ -437,7 +551,8 @@ def planCrossSectionSums(claims: Mapping[int, ComponentKey],
                          present: Iterable[int], sums: Iterable[int], *,
                          mode: str = "undecomposed",
                          lumped: Optional[Mapping[int, Tuple[int, ...]]] = None,
-                         remainders: Optional[Mapping[int, Tuple[Remainder, ...]]] = None
+                         remainders: Optional[Mapping[int, Tuple[Remainder, ...]]] = None,
+                         partials: Optional[Mapping[int, Tuple[int, ...]]] = None
                          ) -> SumPlan:
     """Decide, per MT, which block moves it and which sums are rebuilt.
 
@@ -454,18 +569,26 @@ def planCrossSectionSums(claims: Mapping[int, ComponentKey],
     In every mode a claimed lump (*lumped*) moves its members as if the block
     were theirs -- the file says it is -- and a partial MF33 states as a
     remainder (*remainders*) takes the difference when its total is claimed.
+
+    *partials*, ``{sum: partials}`` as :func:`resolveSumPartials` gives it, comes before
+    all of that: the sum's block moves the partials named there, whatever they carry, and
+    no other.
     """
     checkSumBlockMode(mode)
     sums = {int(s) for s in sums}
     present = {int(mt) for mt in present}
-    claims, lumpOf = _effectiveClaims(claims, present, lumped)
+    partials = {total: mts for total, mts in (partials or {}).items() if total in claims}
+    given = {mt: claims[total] for total, mts in partials.items() for mt in mts}
+    claims, lumpOf = _effectiveClaims(claims, present, lumped, partials)
     virtual = _virtualClaims(claims, present)
     children, parent = sumTree(present | virtual, sums | virtual)
     active = {int(partial): tuple(r for r in statements if r.total in claims)
               for partial, statements in (remainders or {}).items()
-              if int(partial) in present and int(partial) not in sums}
+              if int(partial) in present and int(partial) not in sums
+              and int(partial) not in given}
     active = {partial: rs for partial, rs in active.items() if rs}
-    screen = screenSumClaims(claims, present, sums, remainders=active)
+    screen = screenSumClaims(claims, present, sums, remainders=active,
+                             partials=partials)
 
     if mode == "never" and screen.undecomposed:
         named = "; ".join(
@@ -480,6 +603,9 @@ def planCrossSectionSums(claims: Mapping[int, ComponentKey],
 
     leafControl: Dict[int, ComponentKey] = {}
     for leaf in sorted(present - sums):
+        if leaf in given:
+            leafControl[leaf] = given[leaf]
+            continue
         if leaf in claims:
             leafControl[leaf] = claims[leaf]
             continue
@@ -488,7 +614,7 @@ def planCrossSectionSums(claims: Mapping[int, ComponentKey],
         node: Optional[int] = parent.get(leaf)
         while node is not None and node not in claims:
             node = parent.get(node)
-        if node is None:
+        if node is None or node in partials:
             continue
         if mode == "fill" or node in screen.undecomposed:
             leafControl[leaf] = claims[node]

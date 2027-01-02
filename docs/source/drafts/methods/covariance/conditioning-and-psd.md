@@ -185,11 +185,11 @@ if it has entries with no logarithm:
 
 - a block in $\ln(1 + C)$ whose stated $C$ has entries of -1 or below gets `bounded_log` (below),
   and then the step its definiteness needs, if any;
-- a block with a `distorts` definiteness finding gets the repair `psd_method="auto"`
-  would choose ({eq}`eq-conditioning-and-psd-auto`): `clip` when $r < 10^{-2}$, `higham`
-  otherwise;
-- unless the block also carries a `sum_rule` note, in which case it gets `clip`, with the
-  override written into the step's reason;
+- a block with a `distorts` definiteness finding gets `clip_rescale`, which keeps the
+  stated variances;
+- unless the block also carries a `sum_rule` note or the caller names it in `sum_rule_blocks`
+  (the sampler names every MF 35 band), in which case it gets `clip`, with the
+  choice written into the step's reason;
 - every other block gets an explicit `none` step, so that the plan says which blocks
   were looked at and left alone.
 
@@ -382,14 +382,16 @@ signs as $\operatorname{sign}(v_i^\top C v_i)$.
   somewhere whether anyone chose to or not. Capping a variance, rescaling an outlier or
   masking a row changes what the evaluation states, and is applied only when a plan says
   so.
-- **Clip for shallow negativity, Higham for deep.** Below $r = 10^{-2}$ the eigenvalues
+- **The plan keeps the variances.** They are what an uncertainty calculation is about, and a clip
+  alone raises them: in U-235 of ENDF/B-VIII.1 the MT 2 uncertainty at 950 eV goes from 3.6 to 4.7 %.
+- **`psd_method="auto"`: clip for shallow negativity, Higham for deep.** Below $r = 10^{-2}$ the eigenvalues
   being clipped are small, so the diagonal moves little and one eigendecomposition is
   enough; above it, clipping moves the stated variances appreciably and the diagonal is
   worth an iterative projection.
 - **A sum-rule block is always clipped.** Clipping keeps the eigenvectors, so
   $C\mathbf{1} = 0$ survives; a congruence (`clip_rescale`) does not keep it, and neither,
   in general, does Higham's projection, which restores a non-uniform diagonal. A spectrum drawn from a matrix without the sum rule is no longer normalised.
-- **`clip_rescale` is asked for by name only.** It gives a different numerical answer from
+- **`psd_method="auto"` never picks `clip_rescale`.** It gives a different numerical answer from
   `clip`, and is the right repair where the marginal uncertainties matter and no sum rule
   does (cross-sections, Legendre coefficients).
 - **The definiteness test has a round-off tolerance**, $n\varepsilon$ on the negativity
@@ -571,7 +573,7 @@ These are the measurements behind clipping every sum-rule block.
 **Plans.** A plan round-trips through JSON with its order; blocks come back in input order;
 steps run in plan order; each refusal of *Limits* raises; a sum-rule block is recommended
 `clip`; applying the recommendation to a sum-rule block makes it faithful and keeps
-$s < 10^{-9}$ (`kika/cov/tests/test_conditioning_plan.py`, 20 tests).
+$s < 10^{-9}$ (`kika/cov/tests/test_conditioning_plan.py`, 21 tests).
 
 **Against the draw, bit for bit.** On the MF 34 joint of Fe-56 elastic scattering in the
 committed micro-tape (orders 1-6, $252 \times 252$, indefinite), conditioning with a plan
@@ -579,7 +581,7 @@ and drawing with `psd_method="none"` gives the same samples, bit for bit, as dra
 raw block with `psd_method` set to the same repair, for `none`, `clip`, `clip_rescale` and
 `higham`
 (`kika/sampling/tests/test_conditioning_matches_the_sampler.py::test_conditioning_first_draws_what_repairing_inside_the_draw_draws`).
-The recommendation there is `clip`, and the conditioned block has no definiteness finding
+The recommendation there is `clip_rescale`, and the conditioned block has no definiteness finding
 left (`::test_the_recommendation_is_actionable_on_a_real_joint`). A plan holding only a
 variance cap, derived for the MF 33 draw, gives the same factors as the MF 33 sampler
 `kika.sampling.generators.generate_samples`

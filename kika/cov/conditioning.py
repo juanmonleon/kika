@@ -382,19 +382,27 @@ class ConditioningReport:
         parts += [str(b) for b in self.blocks if b.findings]
         return "\n".join(parts).rstrip()
 
-    def recommended_plan(self) -> "ConditioningPlan":
+    def recommended_plan(self, *, sum_rule_blocks=()) -> "ConditioningPlan":
         """A default plan for a human to accept or edit; it is never applied unseen.
 
         It repairs what stops the draw or that the draw would repair unseen. A
         block with a ``log_domain`` finding gets a ``bounded_log`` step, and one with
-        a ``"distorts"`` finding of the ``definiteness`` check a ``clip`` step after
+        a ``"distorts"`` finding of the ``definiteness`` check a projection after
         it. Every other block gets an explicit ``none`` step, so that the plan names
-        every block. The PSD repair is always ``clip``,
-        whatever ``psd_method="auto"`` would pick: it keeps the eigenvectors, so
-        it preserves a sum rule ``C·1 ≈ 0``, and it costs one decomposition where
-        Higham iterates. Capping a variance, rescaling an outlier and masking an
+        every block. The projection is ``clip_rescale``, which keeps every stated
+        variance and moves the correlations, whatever ``psd_method="auto"`` would
+        pick. A block with a sum rule ``C·1 ≈ 0`` gets ``clip``: it keeps the
+        eigenvectors, and so the rule, but not the variances. Both cost one
+        decomposition where Higham iterates. Capping a variance, rescaling an outlier and masking an
         inert row change what the evaluation states, so they are left out and
         listed in :attr:`ConditioningPlan.notes` with the remedies available.
+
+        Parameters
+        ----------
+        sum_rule_blocks : iterable
+            Keys of blocks that have a sum rule by construction (the bands of a fission
+            spectrum), beside those where the ``sum_rule`` check finds one: a file can
+            state one rounded out of sight of the check.
 
         Returns
         -------
@@ -405,6 +413,7 @@ class ConditioningReport:
         """
         steps: List[PlanStep] = []
         notes: List[str] = []
+        ruled = {block_key_text(key) for key in sum_rule_blocks}
 
         for block in self.blocks:
             definiteness = next(
@@ -412,7 +421,8 @@ class ConditioningReport:
                  if f.check == "definiteness" and f.severity == DISTORTS),
                 None,
             )
-            has_sum_rule = any(f.check == "sum_rule" for f in block.findings)
+            has_sum_rule = (block_key_text(block.key) in ruled
+                            or any(f.check == "sum_rule" for f in block.findings))
             below = next((f for f in block.findings if f.check == "log_domain"), None)
             if below is not None:
                 steps.append(PlanStep(key=block.key, remedy="bounded_log", reason=below.summary))
@@ -429,11 +439,11 @@ class ConditioningReport:
                     reason="no PSD repair needed or none applies",
                 ))
             else:
-                reason = (f"{definiteness.summary}; repaired by clip, the "
-                          f"default (Higham only when a plan names it)")
-                if has_sum_rule:
-                    reason += "; this block carries a sum rule, which clip preserves"
-                steps.append(PlanStep(key=block.key, remedy="clip", reason=reason))
+                remedy = "clip" if has_sum_rule else "clip_rescale"
+                reason = f"{definiteness.summary}; repaired by {remedy}, " + (
+                    "which preserves the sum rule of this block" if has_sum_rule
+                    else "which keeps the stated variances")
+                steps.append(PlanStep(key=block.key, remedy=remedy, reason=reason))
 
             for finding in block.findings:
                 if finding.check in ("definiteness", "sum_rule", "log_domain"):

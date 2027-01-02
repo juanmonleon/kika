@@ -337,7 +337,7 @@ Elapsed    3.4 s
      MF34: MT2 L=1, MT2 L=2, MT2 L=3 (ZA 26056)   126x126  union=per-component
 
 3  Pre-flight     (auto) 2 block(s) samplable; 1 would not reproduce the stated covariance without a repair
-   ! MF34: MT2 L=1, MT2 L=2, MT2 L=3 (ZA 26056): definiteness: not PSD: λ_min/λ_max = -3.445e-05 ...  -> clip (stated variances moved up to 4.4%)
+   ! MF34: MT2 L=1, MT2 L=2, MT2 L=3 (ZA 26056): definiteness: not PSD: λ_min/λ_max = -3.445e-05 ...  -> clip_rescale
      MF34: MT2 L=1, MT2 L=2, MT2 L=3 (ZA 26056): rank: rank 119 of 126 — 7 null direction(s) at tol 1e-10
      MF33: MT2 (ZA 26056): none (no change)
 ```
@@ -453,7 +453,8 @@ the whole set to a suite as a run does.
 ## Handing in a conditioning plan
 
 By default the run inspects its blocks and applies the recommended plan. It projects a block
-that is not positive semi-definite, and gives a relative covariance of -1 or below the lowest
+that is not positive semi-definite, keeping the variances of the file (or the normalisation of a
+fission spectrum), and gives a relative covariance of -1 or below the lowest
 value a log draw can have there (next section).
 To change a repair, edit the plan the run wrote and hand it back; to draw every block
 exactly as stated, pass `False`:
@@ -630,6 +631,10 @@ on Windows needs the usual `if __name__ == "__main__":` guard.
 - `samplingMethod` (`"sobol"`, `"lhs"`, `"random"`), `decompositionMethod` (`"svd"`,
   `"eigen"`), `nullTol`, `seed`: passed to the draw.
 - `crossSectionSums`, `sumBlocks`: how stated sums are kept consistent.
+- `sumPartials`: which partials the covariance of a sum moves. `{4: [51, 52]}` moves those
+  two levels by the covariance of MT4, and `{4: None}` every level, in place of the
+  covariances they have. All of them take one common factor. That is an assumption, which
+  the run notes: the file does not say how the uncertainty of a sum is shared.
 - `maxOutgoingPoints`: a cap on the size of a perturbed fission-spectrum table.
 - `labelPrefix`: the label of each realisation (`realization-0000`, ...).
 - `mat`: the MAT number of a tape written from a GNDS source.

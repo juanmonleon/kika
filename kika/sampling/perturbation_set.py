@@ -580,7 +580,7 @@ class PerturbationSet:
         return resolved
 
     def _applyCrossSectionsWithSums(self, suite, claims, mode="undecomposed",
-                                    lumped=None, remainders=None):
+                                    lumped=None, remainders=None, sumPartials=None):
         """Perturb the cross sections with MF3's sum rules held.
 
         :func:`~kika.sampling.cross_section_sums.planCrossSectionSums` decides
@@ -623,7 +623,8 @@ class PerturbationSet:
         za = next(iter(claims))[0]
         present, sums = suiteSumLayout(suite)
         plan = planCrossSectionSums(byMT, present, sums, mode=mode,
-                                    lumped=lumped, remainders=remainders)
+                                    lumped=lumped, remainders=remainders,
+                                    partials=sumPartials)
 
         def span(component):
             edges = np.asarray(self.binEdges[component], dtype=float)
@@ -723,7 +724,7 @@ class PerturbationSet:
                      maxOutgoingPoints: Optional[int] = None,
                      crossSectionSums: bool = True,
                      sumBlocks: str = "undecomposed",
-                     lumped=None, remainders=None
+                     lumped=None, remainders=None, sumPartials=None
                      ) -> Dict[ComponentKey, Dict[str, Any]]:
         """Put a perturbed form under :attr:`label` on every node this set covers.
 
@@ -778,6 +779,9 @@ class PerturbationSet:
             lump's block) and ``{partial: statements}`` for a partial stated as a
             total minus the others (it takes the difference). ``None`` for none.
             ``perturbFromModel`` reads them off the tape.
+        sumPartials
+            ``{sum: partials}``: the partials each of those sums' blocks moves, whatever
+            blocks they have, with *crossSectionSums* on. ``None`` for none.
 
         Returns
         -------
@@ -812,7 +816,7 @@ class PerturbationSet:
         if crossSectionSums and claims:
             diagnostics.update(self._applyCrossSectionsWithSums(
                 suite, claims, mode=sumBlocks, lumped=lumped,
-                remainders=remainders))
+                remainders=remainders, sumPartials=sumPartials))
         else:
             for (_za, mt), component in claims.items():
                 reaction = suite.reactionByENDF_MT(mt)

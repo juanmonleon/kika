@@ -267,6 +267,12 @@ range, then with `resonanceRegion="reconstructed"` (the default):
   $\sigma(E)$; applying both would scale it twice. Which to use is part of the request (see
   {doc}`./legendre-angular-perturbation`).
 
+`sumPartials` lets the caller choose instead. `{4: None}` carries the block of MT4 to every
+level, and the blocks the levels have are not drawn; `{4: [51, 52]}` carries it to those two,
+the other levels keep their own block if it was asked for and stay as evaluated otherwise.
+The levels named share one factor, so they are fully correlated, and the run notes that this
+is an assumption.
+
 ## Limits and failure modes
 
 Refused:
