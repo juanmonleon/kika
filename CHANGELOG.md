@@ -6,6 +6,9 @@
 
 - `perturbFromModel` and `perturbProcessed` take `independentNuclides=True`, for samples of several nuclides used in one
   calculation. Without it those samples are correlated: always with one seed, and with Sobol also with different seeds.
+- `perturbFromModel(covarianceSource=)` takes a COVFIL, COVERX or BOXER matrix too, for ENDF and GNDS evaluations: one factor per
+  group of the matrix for the cross sections, and the evaluation's own covariances for the rest. Samples and a sandwich-formula
+  calculation can then use the same matrix and groups.
 - `kika.sampling.joint_blocks.perturbableReactions`: the reactions of a covariance suite that `perturbFromModel` can draw, those
   stated in several matrices or as absolute ones included, without the cross sections.
 
