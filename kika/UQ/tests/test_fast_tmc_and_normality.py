@@ -12,7 +12,8 @@ import sys
 import numpy as np
 import pytest
 
-from kika.UQ.fastTMC import create_summary_table, fastTMC
+from kika.UQ.convergence import convergence_analysis
+from kika.UQ.fastTMC import create_summary_table, fastTMC, fastTMC_batch
 from kika.UQ.normality import anderson_darling_normal_p_value, normality_tests
 
 
@@ -78,3 +79,55 @@ def test_importing_the_sandwich_leaves_the_root_logger_alone():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          check=True).stdout.split()
     assert out == ["0", str(logging.WARNING)]
+
+
+def _replicates_one_by_one(y, sig, n_bootstrap, rng):
+    """The bootstrap as its definition reads: resample, then recompute each quantity."""
+    rows = []
+    for _ in range(n_bootstrap):
+        idx = rng.integers(0, len(y), size=len(y))
+        mean, var = y[idx].mean(), y[idx].var(ddof=1)
+        nuclear = max(var - np.mean((sig[idx] * y[idx]) ** 2), 0.0)
+        rows.append([mean, 100 * np.sqrt(var) / abs(mean), 100 * np.sqrt(nuclear) / abs(mean)])
+    return np.array(rows).T
+
+
+QUANTITIES = ("mean_tally", "percent_unc_observed", "percent_unc_nuclear_data")
+
+
+@pytest.mark.parametrize("mean", [3e-9, -2.0])
+def test_the_bootstrap_is_the_one_of_its_definition(mean, monkeypatch):
+    y, sig = _samples(mean, n=60)
+    expected = _replicates_one_by_one(y, sig, 200, np.random.default_rng(4))
+    monkeypatch.setattr("kika.UQ._bootstrap._BLOCK_ELEMENTS", 60 * 37)  # several blocks
+    result = fastTMC(y_val=y, y_sigma=sig, n_bootstrap=200, random_seed=4, verbose=False)
+    for name, values in zip(QUANTITIES, expected):
+        np.testing.assert_allclose(result["bootstrap"][name], values, rtol=1e-11)
+
+
+def test_a_batch_gives_what_each_response_gives_alone(monkeypatch):
+    responses = [_samples(m, n=n, seed=i) for i, (m, n) in
+                 enumerate([(1.0, 50), (-3.0, 50), (2e-8, 50), (5.0, 31), (1e4, 50), (7.0, 50)])]
+    responses[2] = (responses[2][0], None)
+    responses.append((np.full(50, 0.3), np.full(50, 0.01)))
+    monkeypatch.setattr(sys.modules["kika.UQ.fastTMC"], "_BATCH_REPLICATES", 4 * 100)  # two chunks
+    batch = fastTMC_batch(responses, n_bootstrap=100, random_seed=2)
+    for (y, sig), together in zip(responses, batch, strict=True):
+        alone = fastTMC(y_val=y, y_sigma=sig, n_bootstrap=100, random_seed=2, verbose=False)
+        assert set(alone) - set(together) == {"bootstrap"}
+        for name in set(together) - {"ci"}:
+            assert together[name] == alone[name] or np.isnan(together[name]) and np.isnan(alone[name])
+        for name in QUANTITIES:
+            np.testing.assert_allclose(together["ci"][name], alone["ci"][name], rtol=1e-11)
+
+
+def test_the_convergence_curve_resamples_each_prefix_in_turn():
+    y, sig = _samples(-2.0, n=25)
+    rng = np.random.default_rng(6)
+    for point in convergence_analysis(y, sig, n_bootstrap=80, random_seed=6):
+        n = point["n"]
+        mean, observed, nuclear = _replicates_one_by_one(y[:n], sig[:n], 80, rng)
+        for prefix, values in (("mean", mean), ("unc", observed), ("nd_unc", nuclear)):
+            np.testing.assert_allclose(
+                [point[f"{prefix}_ci_lower"], point[f"{prefix}_ci_upper"]],
+                np.percentile(values, [2.5, 97.5]), rtol=1e-9, atol=1e-9)

@@ -2,7 +2,7 @@ kika.UQ: fast TMC, convergence and normality
 ============================================
 
 .. automodule:: kika.UQ.fastTMC
-   :members: fastTMC, create_summary_table
+   :members: fastTMC, fastTMC_batch, create_summary_table
 
 .. automodule:: kika.UQ.convergence
    :members: convergence_analysis

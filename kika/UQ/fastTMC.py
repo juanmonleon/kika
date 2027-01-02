@@ -7,7 +7,9 @@ into statistical and nuclear data components using the Fast TMC methodology.
 
 import numpy as np
 import pandas as pd
-from typing import Dict, Tuple, Union, Optional, List
+from typing import Dict, Sequence, Tuple, Union, Optional, List
+
+from ._bootstrap import response_moments, resampled_moments
 
 
 def fastTMC(
@@ -138,6 +140,57 @@ def fastTMC(
         )
 
 
+def fastTMC_batch(
+    responses: Sequence[Tuple[np.ndarray, Optional[np.ndarray]]],
+    n_bootstrap: int = 1000,
+    ci_level: float = 0.95,
+    random_seed: Optional[int] = None,
+    reliability_threshold: float = 0.5,
+) -> List[Dict]:
+    """
+    Fast TMC decomposition of many responses, resampled together.
+
+    The same analysis as one ``fastTMC`` call per response, in a small fraction of the time:
+    responses with the same number of samples share their bootstrap resamples. With a
+    ``random_seed`` those are the resamples each separate call would draw, so the results agree
+    to rounding. Without one, the resamples are drawn once for the group and not once per response.
+
+    Parameters
+    ----------
+    responses : sequence of (y_val, y_sigma)
+        Sample results and relative 1-σ uncertainties (fractions) of each response, as
+        ``TMCTable.series`` gives them. ``y_sigma`` is None for a response without them.
+    n_bootstrap, ci_level, random_seed, reliability_threshold
+        As in ``fastTMC``.
+
+    Returns
+    -------
+    list of dict
+        One result per response, in order, with the keys of ``fastTMC`` except ``'bootstrap'``:
+        the replicates are not kept.
+    """
+    data = [
+        (np.asarray(y, dtype=float), None if sig is None else np.asarray(sig, dtype=float))
+        for y, sig in responses
+    ]
+    out = [_point_estimates(y, sig, reliability_threshold) for y, sig in data]
+
+    groups: Dict[int, List[int]] = {}
+    for i, (y, _) in enumerate(data):
+        groups.setdefault(y.size, []).append(i)
+
+    # Three replicate arrays per response are held until their percentiles are taken.
+    per_chunk = max(1, _BATCH_REPLICATES // max(n_bootstrap, 1))
+    for members in groups.values():
+        for first in range(0, len(members), per_chunk):
+            chunk = members[first:first + per_chunk]
+            replicates = _bootstrap_analysis([data[i] for i in chunk], n_bootstrap, random_seed)
+            intervals = _confidence_intervals(replicates, ci_level)
+            for k, i in enumerate(chunk):
+                out[i]['ci'] = {name: (lo[k], hi[k]) for name, (lo, hi) in intervals.items()}
+    return out
+
+
 def create_summary_table(results_dict: Dict[str, Dict]) -> pd.DataFrame:
     """
     Create a summary table from Fast TMC analysis results with separate CI columns.
@@ -180,6 +233,65 @@ def create_summary_table(results_dict: Dict[str, Dict]) -> pd.DataFrame:
     return summary_df
 
 
+def _point_estimates(
+    y: np.ndarray, sig: Optional[np.ndarray], reliability_threshold: float
+) -> Dict:
+    """Everything of a result that needs no resampling."""
+    if sig is None:
+        mean_tally = y.mean()
+        std_obs = np.sqrt(np.var(y, ddof=1))
+        return {
+            'mean_tally': mean_tally,
+            'percent_unc_observed': std_obs / abs(mean_tally) * 100.0 if mean_tally != 0 else 0.0,
+            'percent_unc_statistical': np.nan,
+            'percent_unc_nuclear_data': np.nan,
+            'is_reliable': True,  # Not applicable — no decomposition to judge
+            'stat_to_obs_ratio': np.nan,
+        }
+
+    if y.size != sig.size:
+        raise ValueError("y_val and y_sigma must have the same length")
+
+    if sig.mean() > 1.0:
+        raise ValueError(
+            "Relative uncertainties should be in fraction form (e.g., 0.05 for 5%). "
+            "If your uncertainties are in percent, divide by 100."
+        )
+
+    # Core FTMC calculation
+    mean_tally = y.mean()
+    abs_err = sig * y
+    mean_var_within = np.mean(abs_err**2)
+    var_observed = np.var(y, ddof=1)
+    var_nuclear = max(var_observed - mean_var_within, 0.0)
+
+    # Percentages of |mean|: a negative response (a reactivity
+    # difference, say) has a positive relative uncertainty, as in convergence.py.
+    scale = abs(mean_tally)
+    pct_obs = np.sqrt(var_observed) / scale * 100.0
+    pct_stat = np.sqrt(mean_var_within) / scale * 100.0
+    pct_nuc = np.sqrt(var_nuclear) / scale * 100.0
+
+    # Reliability check: statistical uncertainty must be LESS than reliability_threshold * observed
+    # to ensure reliable decomposition (i.e., statistical doesn't dominate)
+    # Default threshold is 0.5, meaning statistical must be < 50% of observed
+    if pct_obs > 0:
+        stat_to_obs_ratio = pct_stat / pct_obs
+        is_reliable = stat_to_obs_ratio < reliability_threshold
+    else:
+        stat_to_obs_ratio = 0.0
+        is_reliable = False
+
+    return {
+        'mean_tally': mean_tally,
+        'percent_unc_observed': pct_obs,
+        'percent_unc_statistical': pct_stat,
+        'percent_unc_nuclear_data': pct_nuc,
+        'is_reliable': is_reliable,
+        'stat_to_obs_ratio': stat_to_obs_ratio,
+    }
+
+
 def _single_tally_analysis(
     y_val: Union[np.ndarray, list],
     y_sigma: Union[np.ndarray, list],
@@ -190,71 +302,21 @@ def _single_tally_analysis(
     reliability_threshold: float
 ) -> Dict:
     """Core Fast TMC analysis for a single tally."""
-    # Convert to numpy arrays
     y = np.asarray(y_val, dtype=float)
-    sig = np.asarray(y_sigma, dtype=float).copy()
-    N = y.size
-    
-    # Validate input
-    if N != sig.size:
-        raise ValueError("y_val and y_sigma must have the same length")
-    
-    if sig.mean() > 1.0:
-        raise ValueError(
-            "Relative uncertainties should be in fraction form (e.g., 0.05 for 5%). "
-            "If your uncertainties are in percent, divide by 100."
-        )
-    
-    # Core FTMC calculation
-    mean_tally = y.mean()
-    abs_err = sig * y
-    mean_var_within = np.mean(abs_err**2)
-    var_observed = np.var(y, ddof=1)
-    var_nuclear = max(var_observed - mean_var_within, 0.0)
-    
-    # Standard deviations
-    std_obs = np.sqrt(var_observed)
-    std_stat = np.sqrt(mean_var_within)
-    std_nuc = np.sqrt(var_nuclear)
-    
-    # Convert to percentages of |mean|: a negative response (a reactivity
-    # difference, say) has a positive relative uncertainty, as in convergence.py.
-    scale = abs(mean_tally)
-    pct_obs = std_obs / scale * 100.0
-    pct_stat = std_stat / scale * 100.0
-    pct_nuc = std_nuc / scale * 100.0
-    
-    # Reliability check: statistical uncertainty must be LESS than reliability_threshold * observed
-    # to ensure reliable decomposition (i.e., statistical doesn't dominate)
-    # Default threshold is 0.5, meaning statistical must be < 50% of observed
-    if pct_obs > 0:
-        stat_to_obs_ratio = pct_stat / pct_obs
-        is_reliable = stat_to_obs_ratio < reliability_threshold
-    else:
-        stat_to_obs_ratio = 0.0
-        is_reliable = False
-    
-    # Bootstrap analysis
-    bootstrap_results = _bootstrap_analysis(
-        y, sig, n_bootstrap, random_seed, verbose
+    sig = np.asarray(y_sigma, dtype=float)
+    result = _point_estimates(y, sig, reliability_threshold)
+
+    replicates = _bootstrap_analysis([(y, sig)], n_bootstrap, random_seed)
+    _print_summary(
+        result['mean_tally'], result['percent_unc_observed'], result['percent_unc_statistical'],
+        result['percent_unc_nuclear_data'], result['is_reliable'], result['stat_to_obs_ratio'],
+        reliability_threshold, verbose,
     )
-    
-    _print_summary(mean_tally, pct_obs, pct_stat, pct_nuc, is_reliable, 
-                  stat_to_obs_ratio, reliability_threshold, verbose)
-    
-    # Compute confidence intervals
-    ci = _compute_confidence_intervals(bootstrap_results, ci_level, verbose)
-    
-    return {
-        'mean_tally': mean_tally,
-        'percent_unc_observed': pct_obs,
-        'percent_unc_statistical': pct_stat,
-        'percent_unc_nuclear_data': pct_nuc,
-        'is_reliable': is_reliable,
-        'stat_to_obs_ratio': stat_to_obs_ratio,
-        'bootstrap': bootstrap_results,
-        'ci': ci
-    }
+    ci = {name: (lo[0], hi[0]) for name, (lo, hi) in _confidence_intervals(replicates, ci_level).items()}
+    if verbose:
+        _print_intervals(ci, ci_level)
+
+    return {**result, 'bootstrap': {name: values[0] for name, values in replicates.items()}, 'ci': ci}
 
 
 def _values_only_analysis(
@@ -273,60 +335,20 @@ def _values_only_analysis(
     zeros, and the decomposition then gives the whole spread to nuclear data.
     """
     y = np.asarray(y_val, dtype=float)
-    N = y.size
-
-    mean_tally = y.mean()
-    var_observed = np.var(y, ddof=1)
-    std_obs = np.sqrt(var_observed)
-    pct_obs = std_obs / abs(mean_tally) * 100.0 if mean_tally != 0 else 0.0
-
-    # Bootstrap for CIs on mean and observed uncertainty (vectorized, see
-    # _bootstrap_analysis — same RNG stream as the old per-replicate loop)
-    rng = np.random.default_rng(random_seed)
-    bs_mean = np.empty(n_bootstrap)
-    bs_obs = np.empty(n_bootstrap)
-
-    for start, block in _bootstrap_blocks(n_bootstrap, N):
-        stop = start + block
-        idx = rng.integers(0, N, size=(block, N))
-        y_bs = y[idx]
-        means = y_bs.mean(axis=1)
-        bs_mean[start:stop] = means
-        std_obs_bs = np.sqrt(y_bs.var(axis=1, ddof=1))
-        bs_obs[start:stop] = np.where(means != 0, std_obs_bs / np.abs(means) * 100.0, 0.0)
-
-    alpha = 1 - ci_level
-    lo, hi = 100 * (alpha / 2), 100 * (1 - alpha / 2)
-
-    ci = {
-        'mean_tally': tuple(np.percentile(bs_mean, [lo, hi])),
-        'percent_unc_observed': tuple(np.percentile(bs_obs, [lo, hi])),
-        'percent_unc_nuclear_data': (np.nan, np.nan),
-    }
+    result = _point_estimates(y, None, 0.0)
+    replicates = _bootstrap_analysis([(y, None)], n_bootstrap, random_seed)
+    ci = {name: (lo[0], hi[0]) for name, (lo, hi) in _confidence_intervals(replicates, ci_level).items()}
 
     if verbose:
-        print(f"Values-only analysis (no uncertainty decomposition)")
-        print(f"  Mean tally value      : {mean_tally:.5e}")
-        print(f"  Observed uncertainty  : {pct_obs:.2f}%")
+        print("Values-only analysis (no uncertainty decomposition)")
+        print(f"  Mean tally value      : {result['mean_tally']:.5e}")
+        print(f"  Observed uncertainty  : {result['percent_unc_observed']:.2f}%")
         print(f"\nBootstrap {int(ci_level*100)}% CIs:")
         print(f"  * Mean tally          : {ci['mean_tally'][0]:.5e} - {ci['mean_tally'][1]:.5e}")
         print(f"  * Observed unc.       : {ci['percent_unc_observed'][0]:.2f}% - "
               f"{ci['percent_unc_observed'][1]:.2f}%")
 
-    return {
-        'mean_tally': mean_tally,
-        'percent_unc_observed': pct_obs,
-        'percent_unc_statistical': np.nan,
-        'percent_unc_nuclear_data': np.nan,
-        'is_reliable': True,  # Not applicable — no decomposition to judge
-        'stat_to_obs_ratio': np.nan,
-        'bootstrap': {
-            'mean_tally': bs_mean,
-            'percent_unc_nuclear_data': np.full(n_bootstrap, np.nan),
-            'percent_unc_observed': bs_obs,
-        },
-        'ci': ci,
-    }
+    return {**result, 'bootstrap': {name: values[0] for name, values in replicates.items()}, 'ci': ci}
 
 
 def _dataframe_analysis(
@@ -448,106 +470,51 @@ def _print_summary(mean_tally: float, pct_obs: float, pct_stat: float, pct_nuc: 
     print(f"    Statistical/Observed ratio: {stat_to_obs_ratio*100:.1f}%")
 
 
-# Cap on the number of (replicate x sample) floats held in memory at once by
-# the vectorized bootstrap. 4e6 elements is ~32 MB per intermediate array,
-# which keeps peak usage bounded for large N or large n_bootstrap while still
-# letting the common case (N ~ 500, n_bootstrap ~ 1000) run in a single block.
-_BOOTSTRAP_BLOCK_ELEMENTS = 4_000_000
-
-
-def _bootstrap_blocks(n_bootstrap: int, n_samples: int):
-    """Yield block sizes that partition ``n_bootstrap`` replicates.
-
-    Drawing the resampling indices block-by-block consumes the RNG stream in
-    exactly the same order as drawing them one replicate at a time, so the
-    blocked/vectorized bootstrap reproduces the old per-replicate loop
-    bit-for-bit for any given ``random_seed``.
-    """
-    per_block = max(1, _BOOTSTRAP_BLOCK_ELEMENTS // max(n_samples, 1))
-    done = 0
-    while done < n_bootstrap:
-        block = min(per_block, n_bootstrap - done)
-        yield done, block
-        done += block
+# Replicates (responses x n_bootstrap) kept at once by fastTMC_batch: 2e6 is ~50 MB
+# for the three quantities.
+_BATCH_REPLICATES = 2_000_000
 
 
 def _bootstrap_analysis(
-    y: np.ndarray,
-    sig: np.ndarray,
+    responses: Sequence[Tuple[np.ndarray, Optional[np.ndarray]]],
     n_bootstrap: int,
     random_seed: Optional[int],
-    verbose: bool
 ) -> Dict[str, np.ndarray]:
-    """Perform bootstrap analysis for confidence intervals.
+    """Replicates of each quantity, shape (responses, n_bootstrap), for responses of one sample count.
 
-    Vectorized over bootstrap replicates: each block resamples ``block x N``
-    indices in one draw instead of looping in Python. Same numbers, roughly
-    an order of magnitude faster — which matters because a Fast TMC run calls
-    this once per tally, and a full MCNP tally set is hundreds of tallies.
+    A response without sigmas has NaN nuclear-data replicates.
     """
-    rng = np.random.default_rng(random_seed)
-    N = len(y)
+    center, moments = response_moments(responses)
+    means, var_obs, var_within = resampled_moments(
+        center, moments, n_bootstrap, np.random.default_rng(random_seed)
+    )
+    scale = np.abs(means)
+    with_sigma = np.array([sig is not None for _, sig in responses])
 
-    bs_mean = np.empty(n_bootstrap)
-    bs_nuc = np.empty(n_bootstrap)
-    bs_obs = np.empty(n_bootstrap)
-
-    # (sig * y)**2 is a per-sample quantity, so it can be squared once here
-    # and merely re-indexed per replicate instead of re-multiplied and
-    # re-squared over the whole (block x N) resample. Element-for-element the
-    # same products, so the bootstrap draws stay bit-identical.
-    abs_err_sq = (sig * y) ** 2
-
-    for start, block in _bootstrap_blocks(n_bootstrap, N):
-        stop = start + block
-        idx = rng.integers(0, N, size=(block, N))
-        y_bs = y[idx]
-
-        # Mean for each bootstrap replicate
-        means = y_bs.mean(axis=1)
-        bs_mean[start:stop] = means
-
-        # Observed (total) uncertainty for each replicate
-        var_obs_bs = y_bs.var(axis=1, ddof=1)
-        bs_obs[start:stop] = np.sqrt(var_obs_bs) / np.abs(means) * 100.0
-
-        # Nuclear data uncertainty for each replicate
-        var_within_bs = abs_err_sq[idx].mean(axis=1)
-        var_nuc_bs = np.maximum(var_obs_bs - var_within_bs, 0.0)
-        bs_nuc[start:stop] = np.sqrt(var_nuc_bs) / np.abs(means) * 100.0
-
+    bs_obs = np.sqrt(var_obs) / scale * 100.0
+    bs_nuc = np.sqrt(np.maximum(var_obs - var_within, 0.0)) / scale * 100.0
+    bs_nuc[~with_sigma] = np.nan
+    bs_obs[~with_sigma] = np.where(means[~with_sigma] != 0, bs_obs[~with_sigma], 0.0)
     return {
-        'mean_tally': bs_mean,
+        'mean_tally': means,
         'percent_unc_nuclear_data': bs_nuc,
-        'percent_unc_observed': bs_obs
+        'percent_unc_observed': bs_obs,
     }
 
 
-def _compute_confidence_intervals(
-    bootstrap_results: Dict[str, np.ndarray],
-    ci_level: float,
-    verbose: bool
-) -> Dict[str, Tuple[float, float]]:
-    """Compute percentile confidence intervals from bootstrap results."""
+def _confidence_intervals(
+    replicates: Dict[str, np.ndarray], ci_level: float
+) -> Dict[str, Tuple[np.ndarray, np.ndarray]]:
+    """Percentile intervals ``(lower, upper)``, one value per response."""
     alpha = 1 - ci_level
-    lo, hi = 100 * (alpha / 2), 100 * (1 - alpha / 2)
-    
-    ci = {
-        'mean_tally': tuple(np.percentile(bootstrap_results['mean_tally'], [lo, hi])),
-        'percent_unc_nuclear_data': tuple(
-            np.percentile(bootstrap_results['percent_unc_nuclear_data'], [lo, hi])
-        ),
-        'percent_unc_observed': tuple(
-            np.percentile(bootstrap_results['percent_unc_observed'], [lo, hi])
-        ),
-    }
-    
-    if verbose:
-        print(f"\nBootstrap {int(ci_level*100)}% CIs:")
-        print(f"  * Mean tally                : {ci['mean_tally'][0]:.5e} - {ci['mean_tally'][1]:.5e}")
-        print(f"  * Observed unc.             : {ci['percent_unc_observed'][0]:.2f}% - "
-              f"{ci['percent_unc_observed'][1]:.2f}%")
-        print(f"  * Nuclear-data unc.         : {ci['percent_unc_nuclear_data'][0]:.2f}% - "
-              f"{ci['percent_unc_nuclear_data'][1]:.2f}%")
-    
-    return ci
+    limits = [100 * (alpha / 2), 100 * (1 - alpha / 2)]
+    return {name: tuple(np.percentile(values, limits, axis=1)) for name, values in replicates.items()}
+
+
+def _print_intervals(ci: Dict[str, Tuple[float, float]], ci_level: float):
+    print(f"\nBootstrap {int(ci_level*100)}% CIs:")
+    print(f"  * Mean tally                : {ci['mean_tally'][0]:.5e} - {ci['mean_tally'][1]:.5e}")
+    print(f"  * Observed unc.             : {ci['percent_unc_observed'][0]:.2f}% - "
+          f"{ci['percent_unc_observed'][1]:.2f}%")
+    print(f"  * Nuclear-data unc.         : {ci['percent_unc_nuclear_data'][0]:.2f}% - "
+          f"{ci['percent_unc_nuclear_data'][1]:.2f}%")
