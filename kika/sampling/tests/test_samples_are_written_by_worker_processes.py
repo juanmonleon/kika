@@ -26,6 +26,7 @@ import pytest
 from kika.endf import read_endf
 from kika.sampling.model_perturbation import TAPE_EMITTERS, perturbFromModel
 from kika.sampling.perturbation_set import readFactorsTable
+from kika.sampling.run_log import RunCancelled, RunLog
 
 # The micro-tapes keep Fe-56's resonance region (MF2, LRP=1) but are cut from
 # the full tape section by section, and NJOY cannot read them (RECONR stops at
@@ -126,3 +127,26 @@ def test_a_worker_that_dies_names_the_sample_and_the_reason(tmp_path):
         perturbFromModel(TAPE, REQUEST, 3, seed=SEED, outputDir=tmp_path,
                          formats=("endf-tape",), nWorkers=2)
     assert "0001" in str(failure.value)
+
+
+def test_a_run_over_workers_tells_how_it_goes_and_can_be_stopped(tmp_path):
+    class Stopping(RunLog):
+        stopped = False
+
+        def absorb(self, events):
+            super().absorb(events)
+            if self.of("applied"):
+                self.stopped = True
+                raise RunCancelled("enough")
+
+    log = Stopping()
+    with pytest.raises(RunCancelled, match="enough"):
+        perturbFromModel(TAPE, REQUEST, 400, seed=SEED, outputDir=tmp_path,
+                         formats=("endf-tape",), nWorkers=2, runLog=log)
+    assert log.stopped
+    # Those in hand were finished, and no more were taken.
+    written = sorted(p for p in tmp_path.glob("[0-9]*") if p.is_dir())
+    assert 1 <= len(written) < 200
+    assert len({e.sample for e in log.of("emitted")}) == len(written)
+    sizes = {next(folder.glob("*.endf")).stat().st_size for folder in written}
+    assert min(sizes) > 0.9 * max(sizes)

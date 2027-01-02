@@ -612,7 +612,8 @@ def _mtRanges(mts) -> str:
 
 def _redundancyNote(suite, pset, applied=None,
                     crossSectionSums: bool = True,
-                    sumBlocks: str = "undecomposed") -> Optional[str]:
+                    sumBlocks: str = "undecomposed",
+                    sumPartials=None) -> Optional[str]:
     """What this realisation did to MF3's sums -- or failed to do.
 
     With *crossSectionSums* on, the applier holds the sum rules
@@ -655,6 +656,10 @@ def _redundancyNote(suite, pset, applied=None,
         parts = [f"MF3 sums re-derived from their moved partials: "
                  f"{_mtRanges(rebuilt)}"]
         for total in sorted(riders):
+            if total in (sumPartials or {}):
+                parts.append(f"MT{total}'s block moved {_mtRanges(riders[total])} by one "
+                             f"common factor (sumPartials)")
+                continue
             parts.append(f"MT{total}'s block moved its unperturbed partials "
                          f"{_mtRanges(riders[total])} by one common factor"
                          + (" (sumBlocks='fill': an assumption, the file "
@@ -1605,8 +1610,54 @@ def _sumStatements(suite, endfObj, covarianceSource, log):
     return lumped, remainders
 
 
+def _requestSumPartials(suite, covariances, request, sumPartials, onMissing, log,
+                        lumped=None):
+    """The request with the sums of *sumPartials* in it, and what each of them moves.
+
+    Returns ``(request, partials, notes)``, *partials* as
+    :func:`~kika.sampling.cross_section_sums.resolveSumPartials` gives it. A partial given
+    to a sum is taken out of the request: its own covariance is not drawn.
+    """
+    from kika.sampling.cross_section_sums import resolveSumPartials, suiteSumLayout
+    from kika.sampling.joint_blocks import Selection, _asSelections
+
+    if not sumPartials:
+        return request, {}, []
+    selections = _asSelections(request)
+    if not any(s.mf == 33 for s in selections):
+        raise ValueError("sumPartials says which cross sections a sum's covariance moves, and "
+                         "the request names no cross section")
+    stated = _statedCrossSectionMTs(covariances)
+    present, sums = suiteSumLayout(suite)
+    partials, problems = resolveSumPartials(sumPartials, stated, present, sums, lumped)
+    if problems and onMissing == "raise":
+        raise ValueError("; ".join(problems) + ". Drop them from sumPartials, or pass "
+                         "onMissing='skip' to perturb the rest and record the omission")
+    notes = [f"{problem}; not done" for problem in problems]
+    for note in notes:
+        log.warning(note, subject="MF33", code="sum_partials")
+    rebuilt = {}
+    for selection in selections:
+        if selection.mf == 33 and selection.mt is not None:
+            wanted = {int(mt) for mt in (
+                selection.mt if isinstance(selection.mt, (list, tuple, set)) else [selection.mt])}
+            for mtl in set(partials) & set(lumped or {}):
+                # Asking for a member of a lump is asking for the lump's covariance.
+                more = {mt for mt in wanted & set(lumped[mtl]) if mt in present
+                        and mt not in stated and not any(mt in p for p in partials.values())}
+                partials[mtl] = tuple(sorted({*partials[mtl], *more}))
+            wanted |= set(partials)
+            wanted -= {mt for mts in partials.values() for mt in mts}
+            if not wanted:
+                raise ValueError("nothing to perturb. " + ". ".join(problems))
+            selection = Selection(mf=33, mt=sorted(wanted), index=selection.index,
+                                  relative=selection.relative)
+        rebuilt[selection.mf] = selection
+    return rebuilt, partials, notes
+
+
 def _expandNamedSums(suite, covariances, request, log, lumped=None,
-                     remainders=None):
+                     remainders=None, partials=None):
     """A named sum the file decomposes means the sections that decompose it.
 
     Asking for MT4 on a tape that states covariances for MT51 and MT52 is
@@ -1624,6 +1675,8 @@ def _expandNamedSums(suite, covariances, request, log, lumped=None,
     every member. A partial whose covariance is a total minus the others
     (:class:`~kika.sampling.cross_section_sums.Remainder`) is asked for through
     that total and those others.
+
+    A sum in *partials* (:func:`_requestSumPartials`) is left as it is named.
 
     Returns ``(request, notes)``; *request* unchanged when nothing applies.
     """
@@ -1653,6 +1706,8 @@ def _expandNamedSums(suite, covariances, request, log, lumped=None,
                   else [selection.mt])
         out = [int(mt) for mt in wanted]
         for mt in [int(mt) for mt in wanted]:
+            if mt in (partials or {}):
+                continue
             if mt in lumpOf and mt not in stated:
                 out.remove(mt)
                 out.append(lumpOf[mt])
@@ -1704,7 +1759,7 @@ def _expandNamedSums(suite, covariances, request, log, lumped=None,
 
 
 def _screenSumBlocks(suite, request, entries, onMissing: str, mode: str, log,
-                     lumped=None, remainders=None):
+                     lumped=None, remainders=None, partials=None):
     """Drop the sums' blocks this run has no use for, before the draw.
 
     A sum's own block is never applied to the sum (it has to equal its parts).
@@ -1721,6 +1776,9 @@ def _screenSumBlocks(suite, request, entries, onMissing: str, mode: str, log,
     block is drawn, because the remainder is made of it. Lumped reactions
     (MT851...) count as claims on their members.
 
+    The block of a sum in *partials* is drawn and moves what is named there; the blocks
+    that leaves with nothing to move are dropped.
+
     Taken out here rather than drawn and thrown away, so the draw, the factors
     table and ``run_metadata.json`` all hold exactly what reaches the tape --
     dropping a component from a joint normal draw is marginalising it, which
@@ -1728,9 +1786,11 @@ def _screenSumBlocks(suite, request, entries, onMissing: str, mode: str, log,
 
     Returns ``(entries, record, notes)``.
     """
-    from kika.sampling.cross_section_sums import screenSumClaims, suiteSumLayout
+    from kika.sampling.cross_section_sums import (claimsReplacedBy, screenSumClaims,
+                                                  sumLeaves, suiteSumLayout)
     from kika.sampling.joint_blocks import _asSelections
 
+    partials = partials or {}
     record: Dict[str, Any] = {"mode": mode, "discarded": {}, "undecomposed": {},
                               "dropped": {}, "anchored": {},
                               "lumped": {str(k): list(v)
@@ -1747,11 +1807,34 @@ def _screenSumBlocks(suite, request, entries, onMissing: str, mode: str, log,
     if not claimKeys or not getattr(suite, "sums", None):
         return entries, record, []
     present, sums = suiteSumLayout(suite)
-    screen = screenSumClaims(claimKeys, present, sums, lumped=lumped,
-                             remainders=remainders)
-
     notes: List[str] = []
     drop = set()
+    if partials:
+        unread = [total for total in partials if total not in claimKeys]
+        if unread:
+            raise ValueError(f"MT{', MT'.join(map(str, unread))}: sumPartials names it, and its "
+                             f"covariance cannot be drawn in this request")
+        record["partials"] = {str(total): list(mts) for total, mts in partials.items()}
+        replaced = claimsReplacedBy(partials, claimKeys, present, sums, lumped)
+        every = sumLeaves(present, sums, claims=claimKeys)
+        for total, mts in partials.items():
+            own = [mt for mt, by in replaced.items() if by == total]
+            left = [mt for mt in every.get(total, ()) if mt not in mts]
+            note = (f"MT{total}'s covariance moves {_mtRanges(mts)} by one common factor, as "
+                    f"asked (sumPartials)")
+            if own:
+                note += f", in place of the covariances {_mtRanges(own)} have"
+            if own or left:
+                note += (f". This is an assumption: the file does not say how the uncertainty "
+                         f"of MT{total} is shared")
+            notes.append(note)
+            (log.warning if own or left else log.note)(
+                note, subject=f"MF33/MT{total}", partials=list(mts), code="sum_partials")
+        for mt in replaced:
+            drop |= claimKeys.pop(mt)
+    screen = screenSumClaims(claimKeys, present, sums, lumped=lumped,
+                             remainders=remainders, partials=partials)
+
     for total, partials in screen.anchored.items():
         record["anchored"][str(total)] = list(partials)
         note = (f"MT{total}'s own covariance is drawn although the file "
@@ -2926,9 +3009,9 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
 
     ``None`` (the default) inspects the assembled blocks and applies
     :meth:`~kika.cov.conditioning.ConditioningReport.recommended_plan`, which
-    projects an indefinite block onto the PSD cone and does nothing else -- the
-    ``clip`` the draw would otherwise make silently, now with a name and a
-    reason in the run directory. ``False`` touches nothing: the blocks are
+    projects an indefinite block onto the PSD cone and does nothing else, with a
+    name and a reason in the run directory: ``clip_rescale``, which keeps the stated
+    variances, and ``clip`` for a fission spectrum, which has a sum rule to keep. ``False`` touches nothing: the blocks are
     drawn as the file states them, which is what an equivalence gate wants.
     An entry of -1 or below in a log-space block has no logarithm: ``None`` gives
     it the lowest value its two uncertainties allow if the block is of cross
@@ -2964,6 +3047,7 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
         return blocks, None, None, (), "none", ()
 
     attribution = ()
+    spectra = [key for key, _matrix in _splitBySemantics(blocks, index)[1]]
 
     report = None
     mode = "explicit"
@@ -3011,14 +3095,14 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
             if outputDir is not None:
                 folder = Path(outputDir)
                 folder.mkdir(parents=True, exist_ok=True)
-                report.recommended_plan().write(folder / "conditioning_plan.json")
+                report.recommended_plan(sum_rule_blocks=spectra).write(folder / "conditioning_plan.json")
                 log.event("written", "the plan recommended for the blocks that can be "
                           "repaired", subject="conditioning_plan.json", mode="auto",
                           refused=True)
                 planWritten = True
             traced = [item["text"] for item in attribution if item["severity"] == "blocks"]
             raise ValueError(_refusalMessage(report, traced, outOfLog, planWritten))
-        conditioningPlan = report.recommended_plan()
+        conditioningPlan = report.recommended_plan(sum_rule_blocks=spectra)
     else:
         conditioningPlan = _asPlan(conditioningPlan)
         # A projection would read an entry with no logarithm as zero, so it has
@@ -3048,7 +3132,8 @@ def _condition(blocks, index, conditioningPlan, log, labels=None, sectionFinding
                   changed=record["changed"], reason=record["reason"],
                   n_rows_removed=record["n_rows_removed"],
                   stated_diagonal_max_relative_change=record.get(
-                      "stated_diagonal_max_relative_change"))
+                      "stated_diagonal_max_relative_change"),
+                  frobenius_relative_change=record.get("frobenius_relative_change"))
     return blocks, conditioningPlan, report, tuple(applied), mode, attribution
 
 
@@ -3157,6 +3242,8 @@ class _SampleContext:
     #: MF33's lumped reactions and remainder statements, read once.
     lumped: Optional[Dict[int, Tuple[int, ...]]] = None
     remainders: Optional[Dict[int, Tuple[Any, ...]]] = None
+    #: What the blocks of some sums were asked to move; see ``perturbFromModel``.
+    sumPartials: Optional[Dict[int, Tuple[int, ...]]] = None
     #: The tape as given, when ``sourcePath`` is its reconstructed base; and
     #: RECONR's PENDF, which ACE is made from. ``None`` both when the tape
     #: needed no reconstruction.
@@ -3313,7 +3400,8 @@ def _processSample(number: int, drawn: Mapping[Hashable, np.ndarray],
                                     crossSectionSums=ctx.crossSectionSums,
                                     sumBlocks=ctx.sumBlocks,
                                     lumped=ctx.lumped,
-                                    remainders=ctx.remainders)
+                                    remainders=ctx.remainders,
+                                    sumPartials=ctx.sumPartials)
         info["components"] = [c.describe() for c in applied]
         positivity = _positivityCounts(applied)
         if positivity:
@@ -3392,7 +3480,7 @@ def _processSample(number: int, drawn: Mapping[Hashable, np.ndarray],
 
     notes = [(code, note) for code, note in (
         ("sums_rederived", _redundancyNote(suite, pset, applied, ctx.crossSectionSums,
-                                           ctx.sumBlocks)),
+                                           ctx.sumBlocks, ctx.sumPartials)),
         ("sum_rule", _sumRuleNote(applied)),
         ("spectrum_coverage", _spectrumNote(applied)),
         ("dropped_steps", _droppedStepsNote(applied)),
@@ -3433,20 +3521,21 @@ _WARNING_NOTES = frozenset({"sum_rule", "dropped_steps"})
 _WORKER: Dict[str, Any] = {}
 
 
-def _initWorker(context: _SampleContext) -> None:
+def _initWorker(context: _SampleContext, stop=None) -> None:
     """``Pool`` initializer: read the source once per worker process.
 
     The suite is mutable state -- a realisation is a labelled form put on it
     and taken off again -- so it cannot be shared between processes, and it
     is too large to pickle per sample. Each worker therefore decodes the tape
     itself, once, and works its samples on that copy. The draw is not
-    repeated: workers receive their factors from the parent.
+    repeated: workers receive their factors from the parent. Once the event
+    *stop* is set, they take no more samples.
     """
     from kika.sampling.run_log import RunLog
 
     suite, _covariances, endfObj, _path, _fmt, _reports = _readSource(
         context.sourcePath, RunLog())
-    _WORKER.update(context=context, suite=suite, endfObj=endfObj)
+    _WORKER.update(context=context, suite=suite, endfObj=endfObj, stop=stop)
 
 
 def _workerSample(task: Tuple[int, Mapping[Hashable, np.ndarray]]) -> Dict[str, Any]:
@@ -3461,6 +3550,8 @@ def _workerSample(task: Tuple[int, Mapping[Hashable, np.ndarray]]) -> Dict[str, 
     from kika.sampling.run_log import RunLog
 
     number, drawn = task
+    if _WORKER["stop"] is not None and _WORKER["stop"].is_set():
+        return {"sample": number, "skipped": True}
     log = RunLog()
     try:
         out = _processSample(number, drawn, _WORKER["context"],
@@ -3541,6 +3632,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                      maxOutgoingPoints: Optional[int] = None,
                      crossSectionSums: bool = True,
                      sumBlocks: str = "undecomposed",
+                     sumPartials: Optional[Mapping[int, Optional[Sequence[int]]]] = None,
                      resonanceRegion: str = "reconstructed",
                      reconstructionTolerance: float = 0.001,
                      reconstructionEngine: str = "kika",
@@ -3871,6 +3963,19 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         dropped with a warning otherwise. Whatever the mode, a request naming a sum the
         file decomposes is a request for the sections that decompose it, which the
         run adds.
+    sumPartials
+        Which partials a sum's covariance moves, when it is to be another choice than that
+        of *sumBlocks*: ``{4: None}`` moves every level of MT4 by the covariance of MT4, in
+        place of the covariances the levels have, and ``{4: [51, 52]}`` moves those two by
+        it. The other partials keep their own covariance, if the request reaches it, and
+        stay as evaluated otherwise. All the partials named for one sum take the same
+        factor. The file does not say how the uncertainty of a sum is shared among its
+        partials, so this is an assumption of the caller, and the run notes it. The sum is
+        added to the request and the partials are taken out of it; a lumped reaction
+        (MT851 to MT870) is accepted as a sum of its members. It needs *crossSectionSums*
+        and is refused with ``sumBlocks="never"``. A sum without a covariance, or a partial
+        that is not its own, is refused, or left out with a warning with
+        ``onMissing="skip"``.
     resonanceRegion
         ``"reconstructed"`` (the default): on an ENDF tape with LRP=1 whose MF2
         states a resolved or unresolved range, MF3 there is only a background
@@ -4010,6 +4115,8 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
               samplingMethod=samplingMethod, psdMethod=psdMethod,
               dryRun=dryRun, formats=list(formats), nWorkers=nWorkers,
               crossSectionSums=crossSectionSums, sumBlocks=sumBlocks,
+              sumPartials=({str(total): None if mts is None else [int(mt) for mt in mts]
+                            for total, mts in sumPartials.items()} if sumPartials else None),
               resonanceRegion=resonanceRegion,
               reconstructionTolerance=reconstructionTolerance,
               reconstructionEngine=reconstructionEngine,
@@ -4064,6 +4171,10 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     from kika.sampling.cross_section_sums import checkSumBlockMode
 
     checkSumBlockMode(sumBlocks)
+    if sumPartials and (not crossSectionSums or sumBlocks == "never"):
+        raise ValueError("sumPartials has a sum's covariance move its partials, which "
+                         + ("crossSectionSums=False" if not crossSectionSums
+                            else "sumBlocks='never'") + " rules out")
     original = request
     request = normaliseRequest(request, suite)
     if space == "linear":
@@ -4129,11 +4240,14 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     log.stage = "request"
     covariances, withoutQuantity = _collapseComponentForms(covariances, endfObj, sourcePath, pendfSource, log)
     expansionNotes: List[str] = []
-    lumped, remainders = {}, {}
+    lumped, remainders, partials = {}, {}, {}
     if crossSectionSums:
         lumped, remainders = _sumStatements(suite, endfObj, covarianceSource, log)
+        request, partials, partialNotes = _requestSumPartials(
+            suite, covariances, request, sumPartials, onMissing, log, lumped)
         request, expansionNotes = _expandNamedSums(
-            suite, covariances, request, log, lumped, remainders)
+            suite, covariances, request, log, lumped, remainders, partials)
+        expansionNotes = partialNotes + expansionNotes
     from kika.sampling.joint_blocks import QUANTITY_OF_MF
 
     skipped: List[str] = list(expansionNotes)
@@ -4210,7 +4324,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         if crossSectionSums:
             entries, sumRecord, sumNotes = _screenSumBlocks(
                 suite, request, entries, onMissing, sumBlocks, log,
-                lumped, remainders)
+                lumped, remainders, partials)
             skipped.extend(sumNotes)
         domains = componentDomains(covariances, request)
         blocks, index = assembleRequest(entries, grouping=grouping,
@@ -4361,7 +4475,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
         ace=ace if "ace" in formats else None, writeSets=writeSets,
         emitTapes=emitTapes, maxOutgoingPoints=maxOutgoingPoints,
         crossSectionSums=crossSectionSums, sumBlocks=sumBlocks,
-        lumped=lumped, remainders=remainders,
+        lumped=lumped, remainders=remainders, sumPartials=partials,
         originalSourcePath=originalSourcePath, pendfPath=pendfPath, resonanceTape=resonanceTape,
         hdf5=hdf5 if "hdf5" in formats else None,
         g4ndl=g4ndl if "g4ndl" in formats else None,
@@ -4379,7 +4493,9 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                 "nWorkers > 1 needs a path as source: each worker process "
                 "re-reads the tape itself, and a parsed object cannot be handed "
                 "to it. Pass the path, or nWorkers=1")
-        from multiprocessing import Pool
+        from multiprocessing import Event, Pool
+
+        from kika.sampling.run_log import RunCancelled
 
         workers = min(nWorkers, nSamples)
         log.note(f"{nSamples} sample(s) over {workers} worker process(es); the "
@@ -4388,23 +4504,27 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                  nWorkers=workers, code="workers")
         tasks = [(number, {key: samples[key][number] for key in samples})
                  for number in range(nSamples)]
-        done: Dict[int, Dict[str, Any]] = {}
         started = time.perf_counter()
+        stop, failure = Event(), None
         with Pool(processes=workers, initializer=_initWorker,
-                  initargs=(context,)) as pool:
-            for out in pool.imap_unordered(_workerSample, tasks, chunksize=1):
-                if "error" in out:
-                    log.absorb(out["events"])
-                    raise RuntimeError(
-                        f"sample {out['sample']} failed in a worker "
-                        f"process:\n{out['error']}")
-                done[out["sample"]] = out
-        # The workers' events first, in sample order, then the one line that
-        # says what the pool as a whole took -- wall clock, start-up included.
-        for number in range(nSamples):
-            out = done.pop(number)
-            log.absorb(out.pop("events"))
-            _recordSample(result, out, log)
+                  initargs=(context, stop)) as pool:
+            # In sample order and as they come, so that the log tells how the run goes. One
+            # that is stopped, or fails, lets the samples in hand finish: none is left half written.
+            for out in pool.imap(_workerSample, tasks, chunksize=1):
+                if out.get("skipped"):
+                    continue
+                try:
+                    log.absorb(out.pop("events"))
+                    if "error" in out:
+                        raise RuntimeError(
+                            f"sample {out['sample']} failed in a worker "
+                            f"process:\n{out['error']}")
+                    _recordSample(result, out, log)
+                except (RunCancelled, RuntimeError) as ended:
+                    failure = failure or ended
+                    stop.set()
+        if failure is not None:
+            raise failure
         log.event("applied", f"{nSamples} sample(s) on {workers} worker(s), "
                   f"start-up and tapes included",
                   seconds=time.perf_counter() - started, nWorkers=workers)

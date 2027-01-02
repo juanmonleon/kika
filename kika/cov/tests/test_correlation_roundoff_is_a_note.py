@@ -27,7 +27,7 @@ def test_roundoff_above_one_is_a_note_and_definiteness_takes_over():
     assert [f for f in report.findings if f.check == "definiteness"], \
         "the negative minor is reported where it belongs"
     plan = inspect_blocks({"c": _withCorrelation(1.0 + 2e-7)}).recommended_plan()
-    assert plan.steps[0].remedy == "clip"
+    assert plan.steps[0].remedy == "clip_rescale"
 
 
 def test_a_real_excess_still_blocks():
