@@ -1,9 +1,9 @@
-"""The resonance region is rebuilt by kika or by NJOY, and NJOY can be missing.
+"""The resonance region is rebuilt by kika, NJOY, FUDGE or FRENDY, and a program can be missing.
 
 ``perturbFromModel(reconstructionEngine=...)`` picks who rebuilds σ(E) at 0 K
-before the draw: kika (the default) or NJOY RECONR. NJOY that is missing or
+before the draw: kika (the default), NJOY RECONR, FUDGE or FRENDY. One that is missing or
 fails gives way to kika for the whole run, with a warning, so an ensemble never
-mixes engines. The draw does not depend on the engine: both give the same
+mixes engines. The draw does not depend on the engine: all give the same
 factors, and their reconstructed cross sections agree within the tolerance.
 
 The full tape is needed (the micro-tapes keep no MF2 to rebuild); the
@@ -100,3 +100,63 @@ def test_both_engines_draw_the_same_and_agree_within_the_tolerance(
     a, b = _values(kikaBase, 2, energies), _values(njoyBase, 2, energies)
     # Each table is within the tolerance of the same σ(E), so of each other within twice it.
     assert np.all(np.abs(a - b) <= 2 * (TOLERANCE * np.abs(b) + 1e-8))
+
+
+class _Program:
+    version = "1.2.3"
+
+
+def _stand_in(monkeypatch, tmp_path, engine, reconstruct):
+    """FUDGE or FRENDY played by *reconstruct*, with a cache of its own."""
+    import importlib
+
+    from kika.processing import njoy_pendf_cache
+
+    module = importlib.import_module(f"kika.{engine}")
+    monkeypatch.setattr(module, f"find_{engine}", lambda program=None: _Program())
+    monkeypatch.setattr(module, f"reconstruct_with_{engine}", reconstruct)
+    monkeypatch.setattr(njoy_pendf_cache, "DEFAULT_PENDF_CACHE_DIR", tmp_path / "cache")
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("engine", ["fudge", "frendy"])
+def test_fudge_and_frendy_give_the_tables_that_are_perturbed(fe56_b81_tape, kikaRun, tmp_path, monkeypatch, engine):
+    import shutil
+
+    from kika.sampling.resonance_region import reconstructPendf
+
+    pendf = reconstructPendf(fe56_b81_tape, engine="kika", tolerance=TOLERANCE)
+    asked = []
+
+    def reconstruct(source, out, **kwargs):
+        asked.append((kwargs["accuracy"], kwargs[engine].version))
+        shutil.copyfile(pendf, out)
+
+    _stand_in(monkeypatch, tmp_path, engine, reconstruct)
+    run, meta, base = _run(fe56_b81_tape, tmp_path / "one", reconstructionEngine=engine)
+    assert meta["resonanceRegion"]["engine"] == engine and f"_{engine}-1.2.3_" in base.name
+    key = ComponentKey(ZA, 33, 2)
+    np.testing.assert_array_equal(run.samples[0]["set"].factors[key], kikaRun[0].samples[0]["set"].factors[key])
+    # A second run reads what the first left.
+    _run(fe56_b81_tape, tmp_path / "two", reconstructionEngine=engine)
+    assert asked == [(TOLERANCE, "1.2.3")]
+
+
+@pytest.mark.slow
+def test_a_program_that_fails_gives_way_to_kika_and_a_stop_ends_the_run(fe56_b81_tape, tmp_path, monkeypatch):
+    from kika.sampling.run_log import RunCancelled, RunLog
+
+    def fails(*_args, **_kwargs):
+        raise RuntimeError("it stopped")
+
+    _stand_in(monkeypatch, tmp_path, "frendy", fails)
+    run, meta, _base = _run(fe56_b81_tape, tmp_path / "one", reconstructionEngine="frendy")
+    assert meta["resonanceRegion"]["engine"] == "kika"
+    assert [e.payload["code"] for e in run.log.of("warning")].count("frendy_fallback") == 1
+
+    class Stopped(RunLog):
+        def cancelled(self):
+            return True
+
+    with pytest.raises(RunCancelled):
+        _run(fe56_b81_tape, tmp_path / "two", reconstructionEngine="frendy", runLog=Stopped())

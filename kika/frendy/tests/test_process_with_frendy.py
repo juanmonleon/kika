@@ -290,3 +290,33 @@ def test_the_real_one_reconstructs_as_kika(tmp_path):
         e = numpy.geomspace(1.1e-5, 1e6, 20001)
         ratio = numpy.interp(e, theirs[mt].energies, theirs[mt].values) / numpy.interp(e, mine[mt].energies, mine[mt].values)
         assert abs(numpy.median(ratio) - 1) < 1e-3 and numpy.quantile(abs(ratio - 1), 0.99) < 5e-3
+
+
+def test_a_first_energy_that_is_there_twice_is_kept_once(tmp_path):
+    from kika.frendy.run import _drop_false_start
+
+    def section(mt, points):
+        fields = [f"{x:11.6f}" for point in points for x in point]
+        body = ["".join(f"{x:>11}" for x in (26056.0, 55.45, 0, 0, 0, 0)), "".join(f"{x:>11}" for x in (0.0, 0.0, 0, 0, 1, len(points))),
+                f"{len(points):11d}{2:11d}", *("".join(fields[i:i + 6]) for i in range(0, len(fields), 6))]
+        return [f"{line:<66}2631 3{mt:3d}{n:5d}" for n, line in enumerate(body, 1)] + [f"{'':66}2631 3  099999"]
+
+    again, plain = [(1, 9), (1, 8), (2, 7), (3, 6), (3, 5), (4, 4)], [(1, 3), (2, 2)]
+    pendf = tmp_path / "a.pendf"
+    pendf.write_text("\n".join([f"{'':66}   1 0  0    0", *section(2, again), *section(102, plain), f"{'':66}2631 0  0    0"]) + "\n")
+    _drop_false_start(pendf)
+    lines = pendf.read_text().splitlines()
+    assert lines[1:-1] == section(2, [(1, 9), *again[2:]]) + section(102, plain)
+
+
+@real
+def test_the_real_one_starts_once(tmp_path):
+    from kika.endf import read_endf
+    tape = os.environ.get("KIKA_FRENDY_TAPE")
+    if not tape:
+        pytest.skip("KIKA_FRENDY_TAPE is not set")
+    frendy = find_frendy(os.environ["KIKA_FRENDY"])
+    for pendf in (reconstruct_with_frendy(tape, tmp_path / "a.pendf", frendy=frendy).pendf,
+                  process_with_frendy(tape, tmp_path / "b", [293.6], frendy=frendy, outputs=("pendf",)).pendf):
+        for section in read_endf(str(pendf), mf_numbers=[3]).mf[3].mt.values():
+            assert section.energies[0] < section.energies[1]
