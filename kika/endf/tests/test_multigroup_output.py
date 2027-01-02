@@ -293,7 +293,7 @@ def test_the_files_of_two_materials(two_materials, tmp_path):
     assert 'id="kc-others"' in page and "From the evaluation of" in page and "with_nuclides" not in page
     second = paths[-2].read_text(encoding="utf-8")
     assert "Fe56: covariance of the group averages" in second and 'id="kc-others"' in second and "with_nuclides" not in second
-    assert one.stages[-1].details["materials"] == ["Fe56"]
+    assert one.stages[-1].details["nuclides"] == ["Fe56"]
 
 
 def test_the_page_says_what_needs_another_material(two_materials, tmp_path):
