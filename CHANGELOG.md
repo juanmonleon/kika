@@ -406,6 +406,8 @@
 
 ### Fixed
 
+- `read_mcnp` reads the `nR` and `nI` shorthand in the `CELL` of a PERT card (`CELL=1 2i 4`), where it raised. The isotope and material of a
+  `c kika:pert_zaid=` comment no longer pass to later PERT cards of another perturbed material, written by hand or by another program.
 - The processing report of a GNDS evaluation no longer says that it lacks MF1/MT451: its data checks read the GNDS file as an ENDF
   tape. They are now those of `kika.check`.
 - An evaluation read from GNDS with resolved resonances, such as Al-27 of ENDF/B-VIII.0, can be processed to ACE and HDF5. It stopped with "a pointwise cross section is needed".
