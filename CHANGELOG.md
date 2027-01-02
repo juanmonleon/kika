@@ -17,6 +17,8 @@
   covariance can move each level.
 - `perturbFromModel(nWorkers=)` puts the events of each sample in the log as it ends, no longer all at the end, so a run can be followed
   and stopped (`RunCancelled`). When it is stopped or a sample fails, the samples in hand finish and no more are started.
+- `perturbFromModel(reconstructionEngine=)` takes `"fudge"` and `"frendy"` too, for the cross sections of the resonance region. `reconstructionProgram`
+  says which copy of the program to run. `RunLog.cancelled` can stop them while they run.
 
 ### Changed results
 
@@ -303,7 +305,8 @@
   covariance (COVFIL, COVERX or BOXER), and writes files of the same format, with the report, rehearsal and run directory of `perturbFromModel`.
   `inspectProcessed` says beforehand which reactions the two files allow.
 - `kika.fudge.reconstruct_with_fudge` and `kika.frendy.reconstruct_with_frendy` reconstruct the cross sections of an evaluation at 0 K with
-  those codes, and nothing else, and write them as a PENDF.
+  those codes, and nothing else, and write them as a PENDF. FRENDY states the first energy of its tables twice, with two values; the second
+  one, which is not in the evaluation, is taken off here and in the PENDF of `process_with_frendy`.
 - `kika.frendy.process_with_frendy` processes an ENDF-6 evaluation with FRENDY, the code of the Japan Atomic Energy Agency:
   incident neutrons to ACE, PENDF and multigroup files (GENDF, MATXS), and thermal scattering laws to ACE, for which it needs no other file.
   Each temperature is a run of its own, several at once. FRENDY is not a dependency: `kika.frendy.find_frendy` starts the one it is given. Its ACE

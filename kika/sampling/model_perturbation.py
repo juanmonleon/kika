@@ -2514,19 +2514,20 @@ def _relativiseAbsoluteSections(covariances, request, endfObj, sourcePath, *,
     return covariances, notes
 
 
-_ENGINE_NAME = {"kika": "kika", "njoy": "NJOY RECONR"}
+_ENGINE_NAME = {"kika": "kika", "njoy": "NJOY RECONR", "fudge": "FUDGE", "frendy": "FRENDY"}
 
 
 class _PendfSource:
     """σ(E) at 0 K for this run, by the engine asked for, once per tape.
 
-    NJOY that is missing or fails is replaced by kika for the whole run, with a
-    warning: the reconstruction happens before the draw, so every sample of the
-    ensemble sees one engine.
+    Another program that is missing or fails is replaced by kika for the whole run,
+    with a warning: the reconstruction happens before the draw, so every sample of
+    the ensemble sees one engine.
     """
 
-    def __init__(self, engine: str, njoyExe, tolerance: float, log):
+    def __init__(self, engine: str, njoyExe, tolerance: float, log, program=None):
         self.engine, self.njoyExe, self.tolerance, self.log = engine, njoyExe, tolerance, log
+        self.program = program
         self.used: Optional[str] = None
         self._paths: Dict[str, Path] = {}
 
@@ -2538,22 +2539,26 @@ class _PendfSource:
         if key in self._paths:
             return self._paths[key]
         engine = self.used or self.engine
-        if engine == "njoy":
+        if engine != "kika":
+            name = engine.upper()
             try:
-                pendf = reconstructPendf(source, engine="njoy", tolerance=self.tolerance,
-                                         njoyExe=self.njoyExe)
+                pendf = reconstructPendf(source, engine=engine, tolerance=self.tolerance,
+                                         njoyExe=self.njoyExe, program=self.program,
+                                         cancelled=self.log.cancelled)
             except RunCancelled:
                 raise
             except Exception as failure:
+                if self.log.cancelled():
+                    raise RunCancelled(f"stopped while {name} reconstructed {Path(source).name}") from failure
                 self.log.warning(
-                    f"NJOY could not reconstruct {Path(source).name} "
+                    f"{name} could not reconstruct {Path(source).name} "
                     f"({type(failure).__name__}: {_firstLine(failure)}); kika "
                     f"reconstructed it instead, for the whole run",
-                    subject="reconstruction", code="njoy_fallback",
+                    subject="reconstruction", code=f"{engine}_fallback",
                     exception=type(failure).__name__)
                 engine = "kika"
             else:
-                self.used = "njoy"
+                self.used = engine
                 self._paths[key] = pendf
                 return pendf
         pendf = reconstructPendf(source, engine="kika", tolerance=self.tolerance)
@@ -3636,7 +3641,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                      resonanceRegion: str = "reconstructed",
                      reconstructionTolerance: float = 0.001,
                      reconstructionEngine: str = "kika",
-                     njoyExe=None,
+                     njoyExe=None, reconstructionProgram=None,
                      runLog=None, logger=None) -> RunResult:
     """Draw *nSamples* realisations of *request* and write each one out.
 
@@ -4002,14 +4007,20 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
     reconstructionEngine
         Who rebuilds σ(E) at 0 K wherever the run needs it (the resonance
         region, and absolute MF33 sections made relative): ``"kika"`` (the
-        default) or ``"njoy"``. NJOY that is missing or fails is replaced by kika
-        for the whole run, with a warning. A failed NJOY ACE run does not fall
+        default), ``"njoy"``, ``"fudge"`` or ``"frendy"``. A program that is missing
+        or fails is replaced by kika for the whole run, with a warning. It is not who
+        writes the ACE, which is ``AceOptions.engine``. A failed NJOY ACE run does not fall
         back to kika: it is recorded for that sample and temperature.
     njoyExe
         The NJOY executable for the reconstruction, used when
         ``reconstructionEngine="njoy"``. ``None``: ``AceOptions.njoyExe`` when
         *ace* is given, else the lookup in *resonanceRegion*. It does not choose
         the executable of the ACE runs, which is ``AceOptions.njoyExe``.
+    reconstructionProgram
+        The FUDGE or FRENDY of the reconstruction: a ``FudgeInstall`` or
+        ``FrendyInstall``, or what ``kika.fudge.find_fudge`` takes (a Python that has
+        FUDGE) or ``kika.frendy.find_frendy`` (its program). ``None``: FUDGE in the
+        Python that runs kika, or FRENDY on PATH. Not read with the other engines.
     runLog, logger
         A ``RunLog`` to record into, or ``None`` to make one. *logger* is a
         ``logging.Logger`` (or anything with ``info``, ``warning`` and ``error``)
@@ -4132,7 +4143,7 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                     f"every sample", subject="ace", code="njoy_fallback")
     pendfSource = _PendfSource(reconstructionEngine,
                                njoyExe or (ace.njoyExe if ace is not None else None),
-                               reconstructionTolerance, log)
+                               reconstructionTolerance, log, reconstructionProgram)
     suite, covariances, endfObj, sourcePath, sourceFormat, reports = \
         _readSource(source, log, covarianceSource, pendfSource)
     covReport, suiteReport = reports
