@@ -144,7 +144,14 @@ class TMCTable:
 
     def axes(self, tally: str) -> Dict[str, List[Union[float, str]]]:
         """The bin axes along which a tally's responses differ, each with its sorted distinct values."""
-        members = self.tallies()[tally]
+        return self._axes_of(self.tallies()[tally])
+
+    def axes_by_tally(self) -> Dict[str, Dict[str, List[Union[float, str]]]]:
+        """``axes`` of every tally, grouping the responses once."""
+        return {tally: self._axes_of(members) for tally, members in self.tallies().items()}
+
+    @staticmethod
+    def _axes_of(members: List[TMCColumn]) -> Dict[str, List[Union[float, str]]]:
         names = {axis for column in members for axis in column.coords}
         out: Dict[str, List[Union[float, str]]] = {}
         for axis in sorted(names):
@@ -255,21 +262,21 @@ def read_tmc_table(
     sigmas_out = None
     sigma_median = None
     if pair_map:
-        sigmas_out = pd.DataFrame(np.nan, index=values_out.index, columns=value_names)
-        for value_name, sigma_name in pair_map.items():
-            sigmas_out[value_name] = sigma_source[sigma_name].to_numpy(dtype=float)
+        paired_sigmas = np.full(values_out.shape, np.nan)
+        kept = [name for name in value_names if name in pair_map]
+        targets = pd.Index(value_names).get_indexer(kept)
+        paired_sigmas[:, targets] = sigma_source[[pair_map[name] for name in kept]].to_numpy(dtype=float)
+        sigmas_out = pd.DataFrame(paired_sigmas, index=values_out.index, columns=value_names)
         sigmas_out = _to_relative(sigmas_out, values_out, sigma_unit)
-        paired = sigmas_out[list(pair_map)].to_numpy(dtype=float)
+        paired = sigmas_out[kept].to_numpy(dtype=float)
         if np.isfinite(paired).any():
             sigma_median = float(np.nanmedian(paired))
 
-    empty_cells: Dict[str, int] = {}
-    for name in value_names:
-        bad = ~np.isfinite(values_out[name].to_numpy(dtype=float))
-        if sigmas_out is not None and name in pair_map:
-            bad |= ~np.isfinite(sigmas_out[name].to_numpy(dtype=float))
-        if bad.any():
-            empty_cells[name] = int(bad.sum())
+    bad = ~np.isfinite(values_out.to_numpy(dtype=float))
+    if sigmas_out is not None:
+        has_sigma = np.array([name in pair_map for name in value_names])
+        bad |= ~np.isfinite(sigmas_out.to_numpy(dtype=float)) & has_sigma
+    empty_cells = {name: int(n) for name, n in zip(value_names, bad.sum(axis=0)) if n}
 
     bins_df = _read(bins) if bins is not None else None
     columns, bins_missing = _describe(value_names, pair_map, bins_df)
@@ -353,10 +360,12 @@ def _set_index(df: pd.DataFrame, name: str, what: str) -> pd.DataFrame:
 
 
 def _numeric(df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
-    converted = df.apply(pd.to_numeric, errors="coerce")
-    non_numeric = [c for c in df.columns if converted[c].isna().all() and df[c].notna().any()]
-    keep = [c for c in df.columns if c not in non_numeric and converted[c].notna().any()]
-    return converted[keep].astype(float), non_numeric
+    # Columns already read as numbers, usually all of them, need no conversion one by one.
+    text = [c for c, dtype in df.dtypes.items() if not pd.api.types.is_numeric_dtype(dtype)]
+    converted = df.assign(**{c: pd.to_numeric(df[c], errors="coerce") for c in text}) if text else df
+    filled = converted.notna().any()
+    non_numeric = [c for c in text if not filled[c] and df[c].notna().any()]
+    return converted[[c for c in df.columns if filled[c]]].astype(float), non_numeric
 
 
 def _to_relative(sigmas: pd.DataFrame, values: pd.DataFrame, unit: SigmaUnit) -> pd.DataFrame:
