@@ -54,6 +54,7 @@ from kika.nuclear_data.model import (
     ShortRangeSelfScalingVariance,
     Sum,
 )
+from kika.nuclear_data.model.pops import pidFromMAT
 
 from .parameter_covariances import MF32MT151_KEY, decodeMF32MT, encodeMF32MT
 
@@ -299,21 +300,6 @@ def decodeMF33MT(mf33mt, report: Optional[ConversionReport] = None,
     return sections, report
 
 
-def otherEvaluationPid(mat1: int) -> Optional[str]:
-    """The PoPs id of the target ENDF-6's MAT table gives *mat1*, or ``None`` when it names none."""
-    from kika._constants import ENDF_MAT_TO_ZAID, ZAID_TO_ENDF_MAT, ZAID_TO_ENDF_MAT_ISOMER
-    from kika.nuclear_data.model.pops import pidFromZA
-
-    za = ENDF_MAT_TO_ZAID.get(int(mat1))
-    if za is None:
-        return None
-    if ZAID_TO_ENDF_MAT.get(za) == int(mat1):
-        return pidFromZA(za)
-    if ZAID_TO_ENDF_MAT_ISOMER.get(za) == int(mat1):
-        return f"{pidFromZA(za)}_m1"
-    return None
-
-
 def _crossMaterialForm(sub) -> Optional[CovarianceMatrix]:
     """A block with another material on the grids its one LB=5 or LB=6 record states, else ``None``."""
     from kika.endf.classes.mf33.mf33 import MF33MT
@@ -351,7 +337,7 @@ def _crossMaterialSections(section, mf: int, provenance, report):
         if mat1 in (0, own):
             continue
         colMT = int(sub.mt1)
-        pid = otherEvaluationPid(mat1)
+        pid = pidFromMAT(mat1)
         form = _crossMaterialForm(sub) if pid is not None else None
         if form is None:
             why = ("ENDF-6's MAT table names no target for it" if pid is None

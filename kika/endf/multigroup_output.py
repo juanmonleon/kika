@@ -325,9 +325,9 @@ def write_multigroup(run, directory, structure, weight, *, temperatures=None, na
 
 
 def _material_name(material) -> str:
-    from .model_adapter.covariances import otherEvaluationPid
+    from kika.nuclear_data.model.pops import pidFromMAT
 
-    return otherEvaluationPid(material) if isinstance(material, int) else str(material)
+    return pidFromMAT(material) if isinstance(material, int) else str(material)
 
 
 def _notes(found) -> list:

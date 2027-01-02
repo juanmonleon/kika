@@ -28,10 +28,10 @@ class Evaluated(NamedTuple):
 
     def is_called(self, material) -> bool:
         """Whether *material*, a MAT number or the name of a nuclide, is this one."""
-        from .model_adapter.covariances import otherEvaluationPid
+        from kika.nuclear_data.model.pops import pidFromMAT
 
         if isinstance(material, int):
-            return material == self.mat if self.mat else otherEvaluationPid(material) == self.name
+            return material == self.mat if self.mat else pidFromMAT(material) == self.name
         return str(material) == self.name
 
 

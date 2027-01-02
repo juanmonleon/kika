@@ -205,6 +205,10 @@ PERMANENT_IMPORTERS = {
     # Frozen build: `kika.endf.model_adapter`, in kika-api.spec's hiddenimports,
     # imports `.covariances` itself.
     "kika/endf/angular_covariance.py",
+    # A COVFIL, COVERX or BOXER matrix becomes the covariance sections of a suite in the
+    # form that the adapter gives to MF33 (`_matrixForm`). Imported inside the function.
+    # Frozen build: as above, and the module itself is in that list.
+    "kika/sampling/processed_perturbation.py",
     # The elastic adjustment's tape: it patches MF3/MT1-2 and MF4/MT2 of the
     # adjusted model into the source tape, as `_emitEndfDelta` above does, so it
     # decodes the tape and encodes those sections with the adapter. Frozen build:

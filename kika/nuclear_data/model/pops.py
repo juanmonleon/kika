@@ -14,11 +14,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import ClassVar, Dict, Iterator, List, Optional, Union
 
-from ..._constants import ATOMIC_NUMBER_TO_SYMBOL, SYMBOL_TO_ATOMIC_NUMBER
+from ..._constants import (ATOMIC_NUMBER_TO_SYMBOL, ENDF_MAT_TO_ZAID, SYMBOL_TO_ATOMIC_NUMBER, ZAID_TO_ENDF_MAT,
+                           ZAID_TO_ENDF_MAT_ISOMER)
 from .quantities import PhysicalQuantity
 from .units import check_mass_unit
 
-__all__ = ["Particle", "Nuclide", "Unorthodox", "Lepton", "MetaStable", "PoPs", "pidFromZA",
+__all__ = ["Particle", "Nuclide", "Unorthodox", "Lepton", "MetaStable", "PoPs", "pidFromMAT", "pidFromZA",
            "zaFromPid"]
 
 
@@ -275,6 +276,18 @@ def pidFromZA(za: int, lip: int = 0) -> str:
     # with the symbol alone; there is no A to write.
     pid = f"{symbol}{a}" if a else symbol
     return f"{pid}_e{int(lip)}" if lip and za >= 1000 else pid
+
+
+def pidFromMAT(mat: int) -> Optional[str]:
+    """The PoPs id of the target ENDF-6's MAT table gives *mat*, or ``None`` when it names none."""
+    za = ENDF_MAT_TO_ZAID.get(int(mat))
+    if za is None:
+        return None
+    if ZAID_TO_ENDF_MAT.get(za) == int(mat):
+        return pidFromZA(za)
+    if ZAID_TO_ENDF_MAT_ISOMER.get(za) == int(mat):
+        return f"{pidFromZA(za)}_m1"
+    return None
 
 
 def zaFromPid(pid: str) -> int:
