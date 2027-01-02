@@ -16,6 +16,8 @@ pytestmark = pytest.mark.tape
 
 #: Rounding of a written energy (12 figures): it moves a yield that climbs over a few eV.
 WRITTEN = 1e-11
+#: The widest climb, relative to its energy, that counts as a step (MT5 opens over 10 eV at 30 MeV).
+STEP = 1e-6
 #: The masses the tape states in MF6 (AWP).
 AWP = {9: 0.99862, 31: 1.99626, 32: 2.98960, 33: 2.98903, 34: 3.96713}
 
@@ -35,6 +37,15 @@ def _sigma(ace, mt):
     return sigma
 
 
+def _on_a_step(E, record):
+    """Whether each energy is where the yields of ``record`` open or climb over less than ``STEP``."""
+    edges = np.asarray(record.energies, dtype=float)
+    narrow = np.diff(edges) <= STEP * edges[1:]
+    low = np.append(edges[:-1][narrow], edges[[0, -1]])
+    high = np.append(edges[1:][narrow], edges[[0, -1]])
+    return np.any((E[:, None] * (1 + WRITTEN) >= low) & (E[:, None] * (1 - WRITTEN) <= high), axis=1)
+
+
 def test_protons_and_alphas_are_written(table):
     ptypes = list(table.secondary_particle_types.particle_ids)
     assert 9 in ptypes and 34 in ptypes and ptypes == sorted(ptypes)
@@ -45,7 +56,7 @@ def test_each_particle_is_produced_by_the_reactions_mtrh_names(table):
     for i, ipt in enumerate(table.secondary_particle_types.particle_ids):
         mts = [int(m) for m in table.reaction_mt_data.particle_production[i]]
         assert mts == sorted(mts)
-        production, moved = np.zeros(E.size), np.zeros(E.size)
+        production, moved, step = np.zeros(E.size), np.zeros(E.size), np.zeros(E.size, dtype=bool)
         for mt in mts:
             record = table.particle_production_xs.particle_cross_sections[i + 1][mt]
             assert record.mftype == 12 and record.mtmult == mt
@@ -53,12 +64,13 @@ def test_each_particle_is_produced_by_the_reactions_mtrh_names(table):
                                for f in (1.0, 1.0 - WRITTEN, 1.0 + WRITTEN))
             production += y * _sigma(table, mt)
             moved += np.maximum(np.abs(below - y), np.abs(above - y)) * _sigma(table, mt)
+            step |= _on_a_step(E, record)
         hpd = table.secondary_particle_cross_sections.particle_data[i + 1]
         start = int(hpd.energy_grid_index) - 1
         there = slice(start, start + len(hpd.xs_values))
         error = np.abs(np.asarray(hpd.xs_values) - production[there])
         assert np.all(error <= moved[there] + 1e-10 * production[there] + 1e-14 * production.max())
-        assert np.mean(moved[there] > 1e-10 * production[there]) < 0.03
+        assert np.all(step[there] | (moved[there] <= 1e-10 * production[there]))
         assert np.all(np.asarray(hpd.heating_numbers) >= 0)
 
 
