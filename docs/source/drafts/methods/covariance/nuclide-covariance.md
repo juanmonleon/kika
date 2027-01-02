@@ -194,30 +194,30 @@ Limits:
   (`kika/processing/covariances/tests/test_intervals.py::test_what_an_average_cannot_take_from_its_weight_is_exactly_zero`).
 - **Evaluations drawn from the covariances.** Na-23 with its File 32, and a File 33 made for the test, in five groups at 0 K. The numbers of both files are moved, and each moved evaluation is taken from the formulas of the resonances to the groups, without the derivatives that make the matrix. The responses are the scattering rate, the capture rate and a combination of parts of both.
   Moved by $2^{-7}$ of the deviation in each independent direction, the evaluations give the covariances of the matrix within $10^{-3}$ of the product of the two deviations (`kika/endf/tests/test_rates_of_drawn_evaluations.py::test_the_covariance_of_the_rates_is_that_of_the_evaluations_moved`). Over 200 evaluations drawn with the whole uncertainty, the variance is that of the matrix within three standard errors of a sample of that size, 30 % (`::test_evaluations_drawn_have_the_deviation_of_the_matrix`).
-- **Time**, against ERRORR (CPU seconds on one thread of an Intel i9-11900K, the least of 2 alternated runs, measured 2027-01-01 with other calculations on the machine, which move a time by up to some 15 %). Both start from the same tape, which has no File 32, and the same cross-sections at 293.6 K. Making those is not counted, and neither is starting Python and importing kika. Reading them and the tape is counted once in each code. NJOY is a local gfortran build of its development branch after the version 2016.79, with later corrections of ERRORR. It runs in two inputs, one for Files 31, 33 and 34 and one for File 35, each with the GROUPR module that the averages of $\bar\nu$ and of the spectrum need. The second input has to read the tapes again, and that time is taken off.
+- **Time**, against ERRORR (CPU seconds on one thread of an Intel i9-11900K with its memory at 2400 MT/s, the least of 4 alternated runs, measured 2027-01-02; the slowest of the four is up to 40 % over the least). Both start from the same tape, which has no File 32, and the same cross-sections at 293.6 K. Making those is not counted, and neither is starting Python and importing kika. Reading them and the tape is counted once in each code. NJOY is a local gfortran build of its development branch after the version 2016.79, with later corrections of ERRORR. It runs in two inputs, one for Files 31, 33 and 34 and one for File 35, each with the GROUPR module that the averages of $\bar\nu$ and of the spectrum need. The second input has to read the tapes again, and that time is taken off.
   The groups are the 33 of ECCO (the structure of the cell code of that name).
   *The same blocks* are those that ERRORR makes: every pair of File 31 and of File 33, the order 1 of the elastic scattering, and the spectrum of each range. *The whole matrix* has every block, with the parts of the weight.
 
   | Tape | kika, the same blocks | kika, the whole matrix | ERRORR and GROUPR |
   |---|---|---|---|
-  | U-235 of ENDF/B-VIII.1 | 7.9 s | 12 s | 15 s |
-  | Pu-239 of ENDF/B-VIII.1 | 6.8 s | 10 s | 16 s |
-  | U-235 of JENDL-5 | 11 s | 18 s | 14 s |
-  | Na-23 of JENDL-5 | 3.1 s | 3.5 s | 1.4 s |
-  | Fe-56 of JENDL-5 | 8.2 s | 9.3 s | 3.6 s |
-  | U-238 of ENDF/B-VIII.1 | 8.1 s | 10 s | 3.5 s |
+  | U-235 of ENDF/B-VIII.1 | 5.6 s | 8.4 s | 11 s |
+  | Pu-239 of ENDF/B-VIII.1 | 5.4 s | 8.9 s | 13 s |
+  | U-235 of JENDL-5 | 8.5 s | 13 s | 10 s |
+  | Na-23 of JENDL-5 | 2.3 s | 2.5 s | 1.2 s |
+  | Fe-56 of JENDL-5 | 6.4 s | 7.3 s | 2.5 s |
+  | U-238 of ENDF/B-VIII.1 | 6.7 s | 8.7 s | 2.7 s |
 
-  For the same blocks kika takes from 0.44 to 0.81 of the time of NJOY in the first three tapes, and from 2.2 to 2.3 times as much in the other three. In Fe-56 nearly half of the time of kika is reading, and half of the rest is the preparation of the integrals, one for each combination of a cross-section and the energies of a matrix. File 32 adds its own time ({doc}`resonance-parameter-covariance`):
+  For the same blocks kika takes from 0.41 to 0.83 of the time of NJOY in the first three tapes, and from 1.8 to 2.6 times as much in the other three. In Fe-56 nearly half of the time of kika is reading, and half of the rest is the preparation of the integrals, one for each combination of a cross-section and the energies of a matrix. File 32 adds its own time ({doc}`resonance-parameter-covariance`):
   the whole matrix of Th-232 of ENDF/B-VIII.1 takes 140 s in 33 groups at 0 K, with two processes and without reading the tape (measured 2026-12-31).
 
   *Two nuclides*: every pair of File 33 of the first and its blocks with the second, which ERRORR makes in one run. NJOY runs GROUPR for each material, on the 33 groups joined with the energies of the blocks, and ERRORR. Both codes read the same files: for each nuclide, a tape with Files 1, 2, 3 and 33, and its cross-sections. The reading is in parentheses (MODER in NJOY). The numbers of the blocks agree to $2\times10^{-5}$ of the largest.
 
   | First and second tape | kika | ERRORR and GROUPR |
   |---|---|---|
-  | Au-197 and U-235 of ENDF/B-VIII.1 | 2.5 s (1.5 s) | 2.5 s (2.3 s) |
-  | U-235 and U-238 of ENDF/B-VIII.1 | 7.6 s (1.9 s) | 17 s (3.8 s) |
-  | U-235 and Pu-239 of JENDL-5 | 5.1 s (1.2 s) | 8.7 s (1.9 s) |
-  | U-235 and U-238 of JENDL-5 | 5.5 s (1.4 s) | 13 s (3.8 s) |
+  | Au-197 and U-235 of ENDF/B-VIII.1 | 1.9 s (1.1 s) | 2.0 s (1.8 s) |
+  | U-235 and U-238 of ENDF/B-VIII.1 | 6.3 s (1.4 s) | 13 s (3.1 s) |
+  | U-235 and Pu-239 of JENDL-5 | 4.9 s (1.1 s) | 8.5 s (1.9 s) |
+  | U-235 and U-238 of JENDL-5 | 5.4 s (1.4 s) | 9.4 s (2.6 s) |
 
 ## Diagnostics
 
