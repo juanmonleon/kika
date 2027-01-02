@@ -3521,20 +3521,21 @@ _WARNING_NOTES = frozenset({"sum_rule", "dropped_steps"})
 _WORKER: Dict[str, Any] = {}
 
 
-def _initWorker(context: _SampleContext) -> None:
+def _initWorker(context: _SampleContext, stop=None) -> None:
     """``Pool`` initializer: read the source once per worker process.
 
     The suite is mutable state -- a realisation is a labelled form put on it
     and taken off again -- so it cannot be shared between processes, and it
     is too large to pickle per sample. Each worker therefore decodes the tape
     itself, once, and works its samples on that copy. The draw is not
-    repeated: workers receive their factors from the parent.
+    repeated: workers receive their factors from the parent. Once the event
+    *stop* is set, they take no more samples.
     """
     from kika.sampling.run_log import RunLog
 
     suite, _covariances, endfObj, _path, _fmt, _reports = _readSource(
         context.sourcePath, RunLog())
-    _WORKER.update(context=context, suite=suite, endfObj=endfObj)
+    _WORKER.update(context=context, suite=suite, endfObj=endfObj, stop=stop)
 
 
 def _workerSample(task: Tuple[int, Mapping[Hashable, np.ndarray]]) -> Dict[str, Any]:
@@ -3549,6 +3550,8 @@ def _workerSample(task: Tuple[int, Mapping[Hashable, np.ndarray]]) -> Dict[str, 
     from kika.sampling.run_log import RunLog
 
     number, drawn = task
+    if _WORKER["stop"] is not None and _WORKER["stop"].is_set():
+        return {"sample": number, "skipped": True}
     log = RunLog()
     try:
         out = _processSample(number, drawn, _WORKER["context"],
@@ -4490,7 +4493,9 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                 "nWorkers > 1 needs a path as source: each worker process "
                 "re-reads the tape itself, and a parsed object cannot be handed "
                 "to it. Pass the path, or nWorkers=1")
-        from multiprocessing import Pool
+        from multiprocessing import Event, Pool
+
+        from kika.sampling.run_log import RunCancelled
 
         workers = min(nWorkers, nSamples)
         log.note(f"{nSamples} sample(s) over {workers} worker process(es); the "
@@ -4499,23 +4504,27 @@ def perturbFromModel(source, request, nSamples: int = 1, *, seed: int = 0,
                  nWorkers=workers, code="workers")
         tasks = [(number, {key: samples[key][number] for key in samples})
                  for number in range(nSamples)]
-        done: Dict[int, Dict[str, Any]] = {}
         started = time.perf_counter()
+        stop, failure = Event(), None
         with Pool(processes=workers, initializer=_initWorker,
-                  initargs=(context,)) as pool:
-            for out in pool.imap_unordered(_workerSample, tasks, chunksize=1):
-                if "error" in out:
-                    log.absorb(out["events"])
-                    raise RuntimeError(
-                        f"sample {out['sample']} failed in a worker "
-                        f"process:\n{out['error']}")
-                done[out["sample"]] = out
-        # The workers' events first, in sample order, then the one line that
-        # says what the pool as a whole took -- wall clock, start-up included.
-        for number in range(nSamples):
-            out = done.pop(number)
-            log.absorb(out.pop("events"))
-            _recordSample(result, out, log)
+                  initargs=(context, stop)) as pool:
+            # In sample order and as they come, so that the log tells how the run goes. One
+            # that is stopped, or fails, lets the samples in hand finish: none is left half written.
+            for out in pool.imap(_workerSample, tasks, chunksize=1):
+                if out.get("skipped"):
+                    continue
+                try:
+                    log.absorb(out.pop("events"))
+                    if "error" in out:
+                        raise RuntimeError(
+                            f"sample {out['sample']} failed in a worker "
+                            f"process:\n{out['error']}")
+                    _recordSample(result, out, log)
+                except (RunCancelled, RuntimeError) as ended:
+                    failure = failure or ended
+                    stop.set()
+        if failure is not None:
+            raise failure
         log.event("applied", f"{nSamples} sample(s) on {workers} worker(s), "
                   f"start-up and tapes included",
                   seconds=time.perf_counter() - started, nWorkers=workers)

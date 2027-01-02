@@ -15,6 +15,8 @@
   `{4: None}` all of them, in place of the covariances they have. The file does not say how the uncertainty of a sum is shared, and
   the run notes the assumption. `kika.sampling.cross_section_sums.reactionLevels` and the `levels` of `inspectProcessed` say which
   covariance can move each level.
+- `perturbFromModel(nWorkers=)` puts the events of each sample in the log as it ends, no longer all at the end, so a run can be followed
+  and stopped (`RunCancelled`). When it is stopped or a sample fails, the samples in hand finish and no more are started.
 
 ### Changed results
 
