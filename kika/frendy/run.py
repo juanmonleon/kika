@@ -388,10 +388,51 @@ def process_with_frendy(source: Union[str, os.PathLike], out_dir: Union[str, os.
                 os.replace(made[output, t], kept[output, t])
                 getattr(result, output).append(kept[output, t])
         if "pendf" in outputs:
+            for t in job.temperatures:
+                _drop_false_start(made["pendf", t])
             result.pendf = kept["pendf", job.temperatures[0]]
             _join_materials([made["pendf", t] for t in job.temperatures], result.pendf)
     result.log = text
     return result
+
+
+def _drop_false_start(pendf: Path) -> None:
+    """Take the second point off the tables of MF3 that state their first energy twice.
+
+    FRENDY writes a point of 1.005e-5 eV as 1.0e-5, beside the one that is there, so a table starts with a step that is
+    not in the evaluation (0.25 % in the capture of Al-27), and no energy before it to read the first value from.
+    """
+    lines = pendf.read_text(encoding="ascii", errors="replace").splitlines()
+    kept: List[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line[70:72] != " 3" or line[72:75].strip() in ("", "0"):
+            kept.append(line)
+            i += 1
+            continue
+        end = i
+        while end < len(lines) and lines[end][70:75] == line[70:75]:
+            end += 1
+        kept.extend(_one_start(lines[i:end]))
+        i = end
+    if kept != lines:
+        pendf.write_text("\n".join(kept) + "\n", encoding="ascii", newline="\n")
+
+
+def _one_start(section: List[str]) -> List[str]:
+    """A section of MF3 whose first energy is there once."""
+    regions, points = int(section[1][44:55]), int(section[1][55:66])
+    first = 2 + (regions + 2) // 3
+    if points < 3 or section[first][:11] != section[first][22:33]:
+        return section
+    data = "".join(line[:66] for line in section[first:])[:22 * points]
+    data = data[:22] + data[44:]
+    ranges = "".join(line[:66] for line in section[2:first])[:22 * regions]
+    ranges = "".join(f"{int(ranges[k:k + 11]) - 1:11d}{ranges[k + 11:k + 22]}" for k in range(0, len(ranges), 22))
+    body = [section[0][:66], f"{section[1][:55]}{points - 1:11d}"]
+    body += [text[k:k + 66].ljust(66) for text in (ranges, data) for k in range(0, len(text), 66)]
+    return [f"{text}{section[0][66:75]}{n:5d}" for n, text in enumerate(body, 1)]
 
 
 def _ended_well(code: int, printed: Sequence[str]) -> bool:
@@ -470,6 +511,7 @@ def reconstruct_with_frendy(source: Union[str, os.PathLike], pendf: Union[str, o
             raise FrendyError(f"FRENDY stopped: {_fatal(printed)}", "\n".join(log))
         if not (work / "result.pendf").is_file():
             raise FrendyError("FRENDY did not write the PENDF", "\n".join(log))
+        _drop_false_start(work / "result.pendf")
         os.replace(work / "result.pendf", pendf)
     return FrendyResult(temperatures=[0.0], pendf=pendf, warnings=list(dict.fromkeys(_cautions(printed))), log="\n".join(log),
                         frendy_version=frendy.version)

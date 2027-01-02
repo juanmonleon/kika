@@ -13,7 +13,7 @@ never had the problem, because they perturb NJOY RECONR's output.
 
 The fix is the same idea, put where the model can use it:
 
-1. **σ(E) at 0 K once**, by kika or NJOY RECONR (:func:`reconstructPendf`),
+1. **σ(E) at 0 K once**, by kika, NJOY RECONR, FUDGE or FRENDY (:func:`reconstructPendf`),
    through a cache keyed by the tape's bytes, the engine and the tolerance.
 2. **A base tape** (:func:`reconstructedBase`): the original ENDF with its MF3
    replaced by RECONR's and MF1/451's LRP set to 2. ENDF-6 defines LRP=2 as
@@ -53,19 +53,24 @@ from typing import Iterable, List, Optional, Tuple
 __all__ = ["needsReconstruction", "reconstructPendf", "reconstructedBase",
            "resonanceRanges", "setLRP", "spliceMF3", "RECONSTRUCTION_ENGINES"]
 
-#: Who rebuilds σ(E) at 0 K: kika's own engine or NJOY RECONR.
-RECONSTRUCTION_ENGINES = ("kika", "njoy")
+#: Who rebuilds σ(E) at 0 K: kika's own engine, NJOY RECONR, FUDGE or FRENDY.
+RECONSTRUCTION_ENGINES = ("kika", "njoy", "fudge", "frendy")
 
 
 def reconstructPendf(source, *, engine: str, tolerance: float, njoyExe=None,
-                     cacheDir=None) -> Path:
+                     program=None, cancelled=None, cacheDir=None) -> Path:
     """The PENDF of *source* at 0 K by *engine*, cached by the tape's bytes.
 
     ``"njoy"`` is RECONR through :func:`~kika.processing.njoy_pendf_cache.get_or_create_pendf`
     (raises :class:`~kika.processing.njoy_pendf_cache.NjoyNotFoundError` without
     NJOY). ``"kika"`` is :func:`kika.endf.reconstruct_endf` at the same fractional
     tolerance, written and verified by ``write_pendf``; its cache name carries the
-    engine version, so a new engine never reads an old table.
+    engine version, so a new engine never reads an old table. ``"fudge"`` and
+    ``"frendy"`` run :func:`kika.fudge.reconstruct_with_fudge` and
+    :func:`kika.frendy.reconstruct_with_frendy` at that tolerance too, cached with
+    the version of the program. *program* is their ``FudgeInstall`` or
+    ``FrendyInstall``, or the path that ``find_fudge`` or ``find_frendy`` takes;
+    *cancelled*, asked while they run, stops them.
     """
     from kika.processing.njoy_pendf_cache import (DEFAULT_PENDF_CACHE_DIR, _is_complete_tape,
                                                   _sha256_of_file, find_njoy_executable,
@@ -75,7 +80,7 @@ def reconstructPendf(source, *, engine: str, tolerance: float, njoyExe=None,
     if engine == "njoy":
         exe = find_njoy_executable(njoyExe, why="this reconstruction")
         return get_or_create_pendf(source, tolerance=tolerance, njoy_exe=exe, cache_dir=cacheDir)
-    if engine != "kika":
+    if engine not in RECONSTRUCTION_ENGINES:
         raise ValueError(f"reconstruction engine is one of {RECONSTRUCTION_ENGINES}, not {engine!r}")
 
     from kika.endf.reconstruction import DEFAULT_MAX_POINTS, reconstruct_endf
@@ -83,10 +88,23 @@ def reconstructPendf(source, *, engine: str, tolerance: float, njoyExe=None,
 
     cache = Path(cacheDir) if cacheDir is not None else DEFAULT_PENDF_CACHE_DIR
     cache.mkdir(parents=True, exist_ok=True)
-    target = cache / f"{_sha256_of_file(source)}_kika-{ENGINE_VERSION}_{tolerance}.pendf"
+    version = ENGINE_VERSION
+    if engine != "kika":
+        from importlib import import_module
+
+        module = import_module(f"kika.{engine}")
+        if program is None or not hasattr(program, "version"):
+            program = getattr(module, f"find_{engine}")(program)
+        version = program.version
+    target = cache / f"{_sha256_of_file(source)}_{engine}-{version}_{tolerance}.pendf"
     if target.is_file() and _is_complete_tape(target):
         return target
     tmp = target.with_name(target.name + ".tmp")
+    if engine != "kika":
+        getattr(module, f"reconstruct_with_{engine}")(
+            source, tmp, accuracy=tolerance, replace=True, cancelled=cancelled, **{engine: program})
+        shutil.move(str(tmp), str(target))
+        return target
     options = ReconstructionOptions(rtol=tolerance, max_points=DEFAULT_MAX_POINTS)
     reconstruct_endf(source, options=options).write_pendf(tmp)
     shutil.move(str(tmp), str(target))

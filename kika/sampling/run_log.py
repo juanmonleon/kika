@@ -37,7 +37,7 @@ __all__ = ["Event", "RunLog", "RunCancelled", "EVENT_KINDS", "LEVELS"]
 EVENT_KINDS = (
     "started",      # the call, with its arguments
     "read",         # the source file decoded to the model
-    "reconstructed",  # the resonance region rebuilt by NJOY RECONR
+    "reconstructed",  # the resonance region rebuilt at 0 K
     "request",      # what the request became once normalised
     "assembled",    # the covariance blocks, with their dimensions
     "inspected",    # the pre-flight's findings, per block
@@ -334,6 +334,13 @@ class RunLog:
             raise
         self.event(kind, message, subject=subject, sample=sample,
                    seconds=time.perf_counter() - start, **payload, **extra)
+
+    def cancelled(self) -> bool:
+        """Whether the run is to stop, asked while a program of another (FUDGE, FRENDY) runs.
+
+        ``False`` here; a caller that can be told to stop overrides it.
+        """
+        return False
 
     def absorb(self, events) -> None:
         """Take in events recorded elsewhere, as they were.

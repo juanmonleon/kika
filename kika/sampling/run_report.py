@@ -67,6 +67,8 @@ TITLES = {
     "covariance_from_another_file": "The covariance comes from another file",
     "mat_from_table": "The MAT number was taken from kika's table",
     "njoy_fallback": "NJOY was replaced by kika",
+    "fudge_fallback": "FUDGE was replaced by kika",
+    "frendy_fallback": "FRENDY was replaced by kika",
     "zero_variance": "A requested quantity has no stated uncertainty",
     "g4ndl_elastic_only": "G4NDL carries the elastic channel only",
     "not_redone": "What the perturbation does not change in the file",
@@ -333,7 +335,7 @@ def _engine(ev) -> str:
     """Who rebuilt the resonance region, as a person names it."""
     done = ev.first("reconstructed")
     engine = ((done or {}).get("payload") or {}).get("engine")
-    return {"njoy": "NJOY RECONR", "kika": "kika"}.get(engine, "kika")
+    return {"njoy": "NJOY RECONR", "fudge": "FUDGE", "frendy": "FRENDY"}.get(engine, "kika")
 
 
 def _stage_title(stage_id: Optional[str]) -> str:
