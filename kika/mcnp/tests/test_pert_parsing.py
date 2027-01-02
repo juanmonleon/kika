@@ -159,3 +159,23 @@ def test_read_cards_in_a_loop_are_refused(tmp_path):
     with pytest.raises(ValueError, match="loop"):
         read_mcnp(str(tmp_path / "a.i"))
 
+
+
+def test_the_shorthand_of_mcnp_in_the_cells(tmp_path):
+    deck = tmp_path / "deck.i"
+    deck.write_text("PERT1:n CELL=1 2i 4 9 2R MAT=2 RXN=2\nPERT2:n CELL=10 i 20 MAT=2 RXN=2\n")
+    pert = read_mcnp(str(deck)).perturbation.pert
+    assert pert[1].cell == [1, 2, 3, 4, 9, 9, 9]
+    assert pert[2].cell == [10, 15, 20]
+
+
+def test_the_comment_of_kika_ends_at_a_card_with_another_material(tmp_path):
+    deck = tmp_path / "deck.i"
+    deck.write_text(
+        "c kika:pert_zaid=26056 pert_mat=2\n"
+        "PERT1:n CELL=1 MAT=201 RXN=2\nPERT2:n CELL=1 MAT=201 RXN=4\n"
+        "PERT3:n CELL=1 MAT=7 RXN=2\n"
+    )
+    pert = read_mcnp(str(deck)).perturbation.pert
+    assert [pert[i].zaid for i in (1, 2, 3)] == [26056, 26056, None]
+    assert pert[3].original_material is None
