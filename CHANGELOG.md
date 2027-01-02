@@ -20,6 +20,8 @@
 
 ### Changed results
 
+- `Material.to_integer_fractions` gives the simple ratio behind fractions written with a few decimals: 0.666667 and 0.333333
+  are 2 and 1, where they were 666667 and 333333. Fractions that no ratio of integers up to 200 gives back stay as they were.
 - `perturbFromModel` repairs an indefinite covariance of cross sections, Legendre coefficients or nu-bar with `clip_rescale`, which keeps the
   uncertainties of the file, where `clip` raised them (MT2 of U-235 of ENDF/B-VIII.1 at 950 eV: 3.6 to 4.7 %). The samples of a seed change in
   those blocks; blocks that need no repair and fission spectra, whose sum rule needs `clip`, give the same. To repeat an older run, pass its

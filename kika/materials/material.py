@@ -99,6 +99,32 @@ def _atomic_mass(zaid: int) -> float:
     return ATOMIC_MASS[z * 1000 + a]
 
 
+#: Above this, ``to_integer_fractions`` looks for a simpler ratio within the rounding of the fractions.
+_LARGEST_SIMPLE_INTEGER = 200
+
+
+def _ratio_behind_rounding(fractions: Dict[str, float]) -> Optional[Dict[str, int]]:
+    """The smallest integers that give back *fractions* when written with their decimals, or None.
+
+    The decimals are those of the fraction that has most, since trailing zeros are lost.
+    """
+    from decimal import Decimal
+
+    smallest = min(fractions.values())
+    if smallest <= 0:
+        return None
+    decimals = max(-Decimal(repr(float(f))).normalize().as_tuple().exponent for f in fractions.values())
+    # Strictly under half a unit of the last decimal.
+    tolerance = 0.5 * 10.0 ** -decimals * (1 - 1e-6)
+    total = sum(fractions.values())
+    for factor in range(1, int(_LARGEST_SIMPLE_INTEGER * smallest / max(fractions.values())) + 1):
+        ratio = {s: round(factor * f / smallest) for s, f in fractions.items()}
+        parts = sum(ratio.values())
+        if all(abs(ratio[s] * total / parts - f) < tolerance for s, f in fractions.items()):
+            return ratio
+    return None
+
+
 def _num(value: float) -> str:
     """*value* in the shortest form that reads back as the same float."""
     return repr(float(value))
@@ -905,7 +931,8 @@ class Material:
         Notes
         -----
         - Works for both atomic and weight fractions (fractions are just numbers).
-        - Results are approximate due to float precision.
+        - Results are approximate due to float precision, and fractions written with a few
+          decimals give the simple ratio they round (0.6667 and 0.3333 are 2 and 1).
         - The fractions will still sum to an integer total, not necessarily 1.0.
 
         Examples
@@ -951,6 +978,11 @@ class Material:
         if common_factor > 1:
             for symbol in integer_fracs:
                 integer_fracs[symbol] //= common_factor
+
+        # Fractions written with a few decimals are a rounded ratio: 0.666667 and
+        # 0.333333 are 2 and 1, not 666667 and 333333.
+        if max(integer_fracs.values()) > _LARGEST_SIMPLE_INTEGER:
+            integer_fracs = _ratio_behind_rounding({s: n.fraction for s, n in self.nuclide.items()}) or integer_fracs
 
         # Update the nuclide fractions
         for symbol, int_frac in integer_fracs.items():
